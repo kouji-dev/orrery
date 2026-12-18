@@ -84,7 +84,10 @@ fn at_1024_wide_the_status_items_are_cut_not_overlapped() {
     let shown = app.screen().texts();
     let keys = rect(&app, "text:keys");
     assert!(keys.x + keys.w <= x, "keys under the view: {keys:?}, {line}");
-    assert_eq!(shown.iter().filter(|t| **t == LONG).count(), 1, "only the pane's header says the long directory");
+    // Only the pane's header says the long directory, cut in the middle (UX C21): its start and its distinctive end.
+    let said: Vec<_> = shown.iter().filter(|t| t.starts_with("C:/p/a-folder") && t.ends_with("/and-deeper-still/the-shop")).collect();
+    assert_eq!(said.len(), 1, "only the pane's header says the long directory: {shown:?}");
+    assert!(said[0].contains('…') && said[0].len() < LONG.len(), "cut in the middle: {}", said[0]);
 }
 
 #[test]

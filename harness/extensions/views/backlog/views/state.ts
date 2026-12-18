@@ -1,17 +1,16 @@
 // The Backlog's state, shared by the terminal's drawing and the desktop's: the folder (the focused agent's), its
 // tickets, the tag filter (this view's own, never saved), and each act with its outcome said.
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
-import { computed, effect, signal } from "@getorrery/app/ui";
-import { addTicket, byTags, copyPrompt, deleteTicket, editTicket, loadBacklog, moveTicket, startAgent, startNew, step, tagCounts, titleProblem, type Edit, type Loaded, type Problem, type State, type Ticket } from "./backlog";
+import { desk, followed, live, notify } from "@getorrery/app";
+import { cleanup, computed, effect, signal } from "@getorrery/app/ui";
+import { addTicket, byTags, copyPrompt, deleteTicket, editTicket, fileOf, loadBacklog, moveTicket, startAgent, startNew, step, tagCounts, titleProblem, type Edit, type Loaded, type Problem, type State, type Ticket } from "./backlog";
 
 export function useBacklog() {
   const loaded = signal<Loaded | undefined>(undefined);
   const problem = signal<Problem | undefined>(undefined);
   const busy = signal(false);
-  let last: Agent | undefined;
   /** The session the view belongs to: the focused agent, else the last one focused, else the first. */
-  const agent = computed(() => (last = focused() ?? last ?? agents()[0]));
+  const agent = computed(() => followed());
   const folder = computed(() => agent()?.cwd);
   const tickets = () => {
     const l = loaded();
@@ -24,11 +23,11 @@ export function useBacklog() {
   const toggleTag = (g: string) => picked.update((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
   const clearTags = () => picked.set([]);
   const of = (s: State) => byTags(tickets(), filter()).filter((t) => t.state === s);
-  const load = async () => {
-    const f = folder();
-    if (!f) return;
-    loaded.set(await loadBacklog(f));
-  };
+  // The file read for the folder followed, and again when it changes (another window, an agent, a hand edit) while the
+  // view is shown. shortcut: a folder with no backlog yet has no file to watch; its first save is seen at the next show.
+  const feed = live(folder, loadBacklog, (l) => loaded.set(l), { watchOf: async (dir) => fileOf(dir) });
+  const load = feed.now;
+  cleanup(feed.stop);
   /** One act: busy while it runs; its tickets shown after, or its problem. */
   const act = async (fn: (f: string) => Promise<Loaded>, done?: string) => {
     const f = folder();
@@ -77,15 +76,13 @@ export function useBacklog() {
     busy.set(false);
     if (!r.ok) return problem.set(r);
     problem.set(undefined);
-    notify(r.copied ? "New agent is open. The ticket is on the clipboard: paste it once the agent runs." : "New agent is open. Copy the ticket's text into the agent once it runs.");
+    notify(r.seeded ? "New session is open with the ticket as its first prompt: pick an agent, then Create." : r.copied ? "New session is open. The ticket is on the clipboard: paste it once the agent runs." : "New session is open. Copy the ticket's text into the agent once it runs.");
     void load();
   };
   const copy = async (t: Ticket) =>
     notify((await copyPrompt(t)) ? "The ticket is on the clipboard." : "The ticket was not copied: select its text and copy it by hand.");
-  effect(() => {
-    folder();
-    void load();
-  });
-  return { loaded, problem, busy, folder, tickets, of, tags, filter, toggleTag, clearTags, load, save, update, move, remove, start, startNewSession, copy };
+  // Read and watched only while shown: hidden, nothing runs, and the view reads once when it is shown again.
+  effect(() => feed.sync(folder(), desk.self.shown()));
+  return { loaded, problem, busy, agent, folder, tickets, of, tags, filter, toggleTag, clearTags, load, save, update, move, remove, start, startNewSession, copy };
 }
 

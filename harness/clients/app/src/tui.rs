@@ -319,14 +319,14 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
         shell.set_fps_monitor(true);
     }
     loop {
-        if std::mem::take(&mut core.shared.lock().expect("shared").rescan) {
+        if std::mem::take(&mut core.shared.lock().rescan) {
             views.rescan(core, config);
         }
         views.tick(core);
         let list = views.describe();
         let changed = list != announced;
         if changed {
-            core.shared.lock().expect("shared").views = list.clone();
+            core.shared.lock().views = list.clone();
             let _ = core.shell.send("views", list.clone());
             announced = list;
         }
@@ -339,25 +339,20 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 m.js_heap, m.js_objects, m.nodes, m.node_ids
             );
         }
-        let (blocks, quit, view_focus, popup, footers, body, icons) = {
-            let s = core.shared.lock().expect("shared");
-            (
-                s.blocks.clone(),
-                s.quit,
-                s.view_focus.clone(),
-                s.popup.clone(),
-                s.footers.clone(),
-                s.body,
-                s.saved.icons.clone(),
-            )
+        // The screen is taken, not copied (audit 2026-12-17 P10).
+        let (screen, quit, body, icons) = {
+            let s = core.shared.lock();
+            (std::sync::Arc::clone(&s.screen), s.quit, s.body, s.saved.icons.clone())
         };
-        let popup_key = popup.as_ref().map(|p| p.key.clone());
+        let crate::host::Screen { blocks, view_focus, popup, footers, .. } = &*screen;
+        let popup_key = popup.as_ref().map(|p| &p.key);
         if quit || shell.exit_requested() {
             break;
         }
         // The shell decides which block has the keys (a click, an inner tab).
         let wanted = view_focus
-            .and_then(|k| views.list.iter().position(|v| v.key == k))
+            .as_ref()
+            .and_then(|k| views.list.iter().position(|v| &v.key == k))
             .map_or(Target::Shell, Target::View);
         if wanted != target {
             target = wanted;
@@ -377,6 +372,10 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
         // not shown, a hidden one) is never drawn and keeps its first frame due for ever: counting it redrew
         // the whole screen without rest, most of a core while nobody typed.
         let on_screen = |key: &str| blocks.iter().any(|b| b.key == key);
+        // A view is shown while its block is drawn (`desk.self.shown()`); told when that changes.
+        for v in &mut views.list {
+            v.set_shown(core, on_screen(&v.key));
+        }
         let asked: Option<String> = if redraw {
             Some("terminal".to_owned())
         } else if due(&shell) {
@@ -413,7 +412,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                         }
                     }
                 };
-                for b in blocks.iter().filter(|b| Some(&b.key) != popup_key.as_ref()) {
+                for b in blocks.iter().filter(|b| Some(&b.key) != popup_key) {
                     draw(f, b);
                 }
                 // The popup last, over the body dimmed (no dim without true colour: its frame tells it apart).
@@ -422,7 +421,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                         dim(f.buffer_mut(), body, area);
                     }
                     put(f.buffer_mut(), area, kept);
-                    for b in blocks.iter().filter(|b| Some(&b.key) == popup_key.as_ref()) {
+                    for b in blocks.iter().filter(|b| Some(&b.key) == popup_key) {
                         draw(f, b);
                     }
                 }
@@ -435,7 +434,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
             redraw = false;
             stats.frame(&who, started.elapsed());
             times.push(("frame".to_owned(), millis(started.elapsed())));
-            core.shared.lock().expect("shared").draw_ms.extend(times);
+            core.shared.lock().draw_ms.extend(times);
         }
         let wait = [&shell]
             .into_iter()
@@ -444,7 +443,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                     .list
                     .iter()
                     .filter(|v| on_screen(&v.key))
-                    .map(|v| &v.app),
+                    .map(|v| &*v.app),
             )
             .filter_map(AppView::next_frame_deadline)
             .min()
@@ -478,7 +477,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 Event::FocusGained => redraw = true,
                 Event::FocusLost => {}
                 Event::Paste(text) => {
-                    if target == Target::Shell && core.shared.lock().expect("shared").keys_to_agent
+                    if target == Target::Shell && core.shared.lock().keys_to_agent
                     {
                         let text = text.replace("\r\n", "\r").replace('\n', "\r");
                         let _ = core
@@ -531,12 +530,12 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                     if down && !footer {
                         let key = hit.map(|i| views.list[i].key.clone());
                         let _ = core.shell.send("view.focus", json!({ "key": key }));
-                        core.shared.lock().expect("shared").view_focus = key;
+                        core.shared.lock().screen_mut().view_focus = key;
                     }
                     // On the agent's terminal the mouse is the agent's: reported to its
                     // program when it reads the mouse; else only the wheel scrolls back.
                     // Never nsh's (its press there styled the whole terminal).
-                    let agent = core.shared.lock().expect("shared").agent_box;
+                    let agent = core.shared.lock().agent_box;
                     if hit.is_none()
                         && let Some(b) = agent.filter(|b| {
                             m.column >= b.x
@@ -591,7 +590,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                     // The agent has the keys: sent as the program reads them (nsh's
                     // Terminal takes no typing in a terminal backend).
                     if target == Target::Shell
-                        && core.shared.lock().expect("shared").keys_to_agent
+                        && core.shared.lock().keys_to_agent
                         && let Some(text) = key_bytes(k.code, k.modifiers)
                     {
                         let _ = core.shell.send("typed", json!({ "text": text }));

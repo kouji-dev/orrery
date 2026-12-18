@@ -108,6 +108,24 @@ export function byFile(matches: Match[]): { path: string; matches: Match[] }[] {
   return [...out].map(([path, ms]) => ({ path, matches: ms }));
 }
 
+/** The desktop list's fixed row heights, in points: a file's header, then each of its lines. */
+export const FILE_ROW = 28;
+export const LINE_ROW = 26;
+
+/** Where match `i`'s row starts in the desktop list (files as `byFile` draws them, each header above its lines); -1: none. */
+export function rowTop(matches: Match[], i: number): number {
+  const want = matches[i];
+  let top = 0;
+  for (const g of byFile(matches)) {
+    top += FILE_ROW;
+    for (const m of g.matches) {
+      if (m === want) return top;
+      top += LINE_ROW;
+    }
+  }
+  return -1;
+}
+
 /**
  * A match's line cut into runs, each found text a `hit`; the whole line one run when the text is not found again (a
  * regular expression rg reads otherwise than JavaScript).
@@ -174,7 +192,7 @@ export function replaceIn(text: string, q: string, o: Options, by: string, lines
 export type Replaced = { ok: true; count: number } | { ok: false; why: string; fix: string };
 
 /** A path rg printed that stays in the folder: never absolute, never a `..` step. */
-const safe = (path: string) => !/^([\\/]|[A-Za-z]:)/.test(path) && !path.split(/[\\/]/).includes("..");
+export const safe = (path: string) => !/^([\\/]|[A-Za-z]:)/.test(path) && !path.split(/[\\/]/).includes("..");
 
 /** Replace in one file of the folder searched: on `lines` (from 1) or every line. */
 export async function replaceInFile(cwd: string, path: string, q: string, o: Options, by: string, lines: readonly number[] | "all"): Promise<Replaced> {

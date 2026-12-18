@@ -9,7 +9,7 @@
     },
     "darwin-aarch64": {
       "signature": "c2lnLW1hYw==",
-      "url": "https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.0/Orrery.app.tar.gz"
+      "url": "https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.0/Orrery_0.30.0_aarch64.app.tar.gz"
     }
   }
 }

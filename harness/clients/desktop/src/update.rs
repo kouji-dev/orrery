@@ -24,10 +24,11 @@
 //! one version is tried 3 times, then waits for the person; installing quits the
 //! window, while the agents keep running in the node.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -182,7 +183,8 @@ pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Found, String> 
 /// # Errors
 ///
 /// Anything but a good signature by that key, said the same way.
-pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<(), String> {
+/// Answers the signature's trusted comment (covered by the signature).
+pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<String, String> {
     let text = |s: &str| {
         base64::engine::general_purpose::STANDARD
             .decode(s.trim())
@@ -192,9 +194,49 @@ pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<(), String> 
     let key = text(pubkey).and_then(|t| minisign_verify::PublicKey::decode(&t).ok());
     let sig = text(signature).and_then(|t| minisign_verify::Signature::decode(&t).ok());
     match (key, sig) {
-        (Some(key), Some(sig)) if key.verify(data, &sig, true).is_ok() => Ok(()),
+        (Some(key), Some(sig)) if key.verify(data, &sig, true).is_ok() => Ok(sig.trusted_comment().to_owned()),
         _ => Err(NOT_SIGNED.to_owned()),
     }
+}
+
+/// The version a trusted comment's signed file name carries: Tauri's signer writes `timestamp:<t>\tfile:<name>`, and
+/// the Windows setup is `Orrery_<version>_x64-setup.exe`, the Mac archive `Orrery_<version>_aarch64.app.tar.gz` (from
+/// 0.30.20). `None` when the name holds none (the Mac's `Orrery.app.tar.gz` of 0.30.19 and before).
+pub fn signed_version(trusted: &str) -> Option<semver::Version> {
+    let name = trusted.split('\t').find_map(|f| f.trim().strip_prefix("file:"))?;
+    name.split('_').find_map(|part| semver::Version::parse(part.trim_start_matches('v')).ok())
+}
+
+/// `data` as the setup of `offer`: a good signature by `pubkey`, and, when the signed file name carries a version,
+/// that version is the offer's (the feed's version is not signed: an old signed setup cannot pass as a newer one).
+///
+/// # Errors
+///
+/// A bad signature ([`verify`]), or a signed version that is not the offer's.
+pub fn verify_offer(data: &[u8], offer: &Offer, pubkey: &str) -> Result<(), String> {
+    let trusted = verify(data, &offer.asset.signature, pubkey)?;
+    // shortcut: a payload whose signed name holds no version (a Mac archive of 0.30.19 or before) is trusted on the
+    // feed's version; refuse it once no such release can be offered any more.
+    match signed_version(&trusted) {
+        Some(v) if semver::Version::parse(&offer.version).ok().as_ref() != Some(&v) => Err(format!(
+            "the download is signed as version {v}, not {}, so nothing was installed: try again later, or get \
+             Orrery from getorrery.dev",
+            offer.version
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The saved setup `file` checked again right before it runs: the temp folder is writable by anything the person
+/// runs, so the check at download time does not hold for the bytes that run now.
+///
+/// # Errors
+///
+/// The file cannot be read, or [`verify_offer`] refuses it.
+pub fn verify_saved(file: &Path, offer: &Offer, pubkey: &str) -> Result<(), String> {
+    let body = std::fs::read(file)
+        .map_err(|e| format!("could not read the downloaded update {} ({e}): check again to download it anew", file.display()))?;
+    verify_offer(&body, offer, pubkey)
 }
 
 /// What an update replaces, when the installer put this exe there: on Windows its folder (`uninstall.exe` beside
@@ -453,7 +495,7 @@ pub fn serve(core: &Core) {
         std::thread::spawn(move || {
             loop {
                 u.check(false);
-                let failures = *u.failures.lock().expect("update failures");
+                let failures = *u.failures.lock();
                 std::thread::sleep(next_wait(failures));
             }
         });
@@ -462,10 +504,10 @@ pub fn serve(core: &Core) {
 
 impl Updater {
     fn event(&self) -> Value {
-        let mut state = event(&self.state.lock().expect("update state"));
-        state["sessions"] = json!(*self.sessions.lock().expect("update sessions"));
+        let mut state = event(&self.state.lock());
+        state["sessions"] = json!(*self.sessions.lock());
         state["service"] = json!(self.service());
-        self.checked.lock().expect("update checked").stamp(state)
+        self.checked.lock().stamp(state)
     }
 
     /// `[updates] service` as the file says now; a file that does not read gives the default.
@@ -475,7 +517,7 @@ impl Updater {
 
     /// The terminals whose program still runs in the local node: what an update continues. 0 when no node answers.
     fn running_sessions(&self) -> u64 {
-        let Some(node) = self.core.node.lock().expect("node").clone() else {
+        let Some(node) = self.core.node.lock().clone() else {
             return 0;
         };
         let reply = self.core.rt.block_on(async {
@@ -491,7 +533,7 @@ impl Updater {
         if let State::Failed(why) = &state {
             orrery_app::log::warn("update", why);
         }
-        *self.state.lock().expect("update state") = state;
+        *self.state.lock() = state;
         self.send();
     }
 
@@ -501,19 +543,19 @@ impl Updater {
 
     /// The changelog, read again once it is older than [`CHANGELOG_KEPT`].
     fn changelog(&self) -> Result<Value, String> {
-        if let Some((at, v)) = &*self.log.lock().expect("update changelog") {
+        if let Some((at, v)) = &*self.log.lock() {
             if at.elapsed() < CHANGELOG_KEPT {
                 return Ok(v.clone());
             }
         }
         let v = changelog(&self.core.rt, CHANGELOG)?;
-        *self.log.lock().expect("update changelog") = Some((Instant::now(), v.clone()));
+        *self.log.lock() = Some((Instant::now(), v.clone()));
         Ok(v)
     }
 
     fn check(&self, asked: bool) {
         if matches!(
-            *self.state.lock().expect("update state"),
+            *self.state.lock(),
             State::Downloading(..) | State::Ready(..)
         ) {
             return;
@@ -526,7 +568,7 @@ impl Updater {
         };
         let found = find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key);
         {
-            let mut failures = self.failures.lock().expect("update failures");
+            let mut failures = self.failures.lock();
             *failures = if asked || found.is_ok() { 0 } else { *failures + 1 };
         }
         // A manual check that finds a version with no build for this system says so under the Updates row
@@ -535,12 +577,12 @@ impl Updater {
             Ok(Found::Lagging(version)) if asked => Err(lagging_message(version)),
             other => other.as_ref().map(drop).map_err(Clone::clone),
         };
-        self.checked.lock().expect("update checked").record(said, now());
+        self.checked.lock().record(said, now());
         match found {
             Ok(Found::Current) => self.set(State::None),
             Ok(Found::Lagging(_)) => self.set(State::None),
             Ok(Found::Offer(offer)) => {
-                *self.sessions.lock().expect("update sessions") = self.running_sessions();
+                *self.sessions.lock() = self.running_sessions();
                 self.set(State::Available(offer.clone()));
                 if self.auto && self.auto_turn(&offer.version) {
                     self.install();
@@ -568,7 +610,7 @@ impl Updater {
     }
 
     fn install(&self) {
-        let current = self.state.lock().expect("update state").clone();
+        let current = self.state.lock().clone();
         let (offer, file) = match current {
             State::Available(offer) => match self.download(&offer) {
                 Ok(file) => (offer, file),
@@ -582,7 +624,7 @@ impl Updater {
             },
             State::Failed(_) | State::None => {
                 self.check(true);
-                if matches!(*self.state.lock().expect("update state"), State::Available(_)) {
+                if matches!(*self.state.lock(), State::Available(_)) {
                     self.install();
                 }
                 return;
@@ -592,6 +634,12 @@ impl Updater {
         let Some(target) = &self.target else {
             return self.set(State::Failed(NOT_INSTALLED.to_owned()));
         };
+        // shortcut: the file can still change between this read and the setup starting (same user only), until it is
+        // run from a folder only this process can write.
+        if let Err(why) = verify_saved(&file, &offer, PUBKEY) {
+            let _ = std::fs::remove_file(&file);
+            return self.set(State::Failed(why));
+        }
         // What the new version says of itself, for its What's new: read once by it, then deleted.
         let _ = std::fs::write(
             scratch().join("installed.json"),
@@ -622,7 +670,7 @@ impl Updater {
 
     /// Asks the window to close as the person's quit does; a window that does not (macOS) is ended after a while.
     fn quit(&self) {
-        self.core.shared.lock().expect("shared").quit = true;
+        self.core.shared.lock().quit = true;
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(10));
             std::process::exit(0);
@@ -660,7 +708,7 @@ pub fn fetch(
     progress: &dyn Fn(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let body = get(rt, &offer.asset.url, MAX_SETUP, progress)?;
-    verify(&body, &offer.asset.signature, pubkey)?;
+    verify_offer(&body, offer, pubkey)?;
     let name = if cfg!(target_os = "macos") {
         format!("Orrery_{}.app.tar.gz", offer.version)
     } else {

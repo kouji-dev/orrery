@@ -2,7 +2,7 @@ name: Desktop release
 
 # The desktop app (`orrery-desktop`, decision 0163) with the harness beside it, released as the old ADE was, so an
 # installed old ADE updates into it: a `vX.Y.Z` release on kouji-dev/orrery-releases marked "latest", holding
-# Orrery_X.Y.Z_x64-setup.exe(.sig), Orrery_X.Y.Z_aarch64.dmg, Orrery.app.tar.gz(.sig) and latest.json; and
+# Orrery_X.Y.Z_x64-setup.exe(.sig), Orrery_X.Y.Z_aarch64.dmg, Orrery_X.Y.Z_aarch64.app.tar.gz(.sig) and latest.json; and
 # ade-mac-latest.json on that repository's main, which Macs read.
 #
 # By hand only, from an existing tag whose commit sets harness/clients/desktop/Cargo.toml's version to X.Y.Z
@@ -41,7 +41,7 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag }}
       - name: The tag matches the desktop crate's version
@@ -72,20 +72,20 @@ jobs:
         os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag }}
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin' || '' }}
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: NSIS on PATH
         if: runner.os == 'Windows'
         shell: pwsh
@@ -99,11 +99,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           shopt -s nullglob
           files=(dist-desktop/*-setup.exe dist-desktop/*.dmg dist-desktop/*.app.tar.gz dist-desktop/*.sig)
-          gh release upload "${{ inputs.tag }}" "${files[@]}" --repo "$REPO" --clobber
+          gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
 
   publish:
     needs: [prepare, build]
@@ -114,10 +115,10 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: latest.json, and publish as the latest release

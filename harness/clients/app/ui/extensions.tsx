@@ -5,7 +5,7 @@ import { cleanup, keymap, signal, Text, View, type Signal } from "nsh";
 import { call, explain } from "./orrery.js";
 import { C, CH, CW, clip, cols, mono, screen, say } from "./state.js";
 import { Buttons, Gap, Panel } from "./panels.js";
-import { Badge, Button, Kbd, clamp } from "./sdk/ui.js";
+import { Badge, Button, Kbd, Loading, clamp, desktop } from "./sdk/ui.js";
 
 /** Decision 0144 §2, word for word. */
 export const WORKSPACE = "Works with every agent";
@@ -329,7 +329,8 @@ export function Extensions() {
           </Buttons>
         </Panel>
       ) : rows() === null ? (
-        <View style={{ height: CH, flexDirection: "row" }}>
+        // The desktop's one loading piece (UX C20); the terminal keeps its line (its snapshots).
+        desktop ? <Loading text="Loading the list…" /> : <View style={{ height: CH, flexDirection: "row" }}>
           <Text style={{ color: C.ac }}>   ⠋ </Text>
           <Text style={{ color: C.d }}>Loading the list…</Text>
         </View>

@@ -1,14 +1,17 @@
 // The Worktrees tab: the worktrees of the agent's repository, the main one first. ↑/↓ moves, enter opens New
 // agent in the selected one, n makes a worktree for a new branch (from a base picked) beside the main one and opens
 // New agent there, l locks or unlocks the selected one, p prunes the ones whose folder is gone (asked first), r
-// reads again. Starting the agent stays the person's act, in New agent.
+// reads at once. The list reads again when a branch or a worktree changes (`live`, as the desktop's). Starting the
+// agent stays the person's act, in New agent.
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
+import { desk, followed, GIT_REFS, live, notify } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, Input, keymap, Pick, signal, Scroll, Text, View } from "@getorrery/app/ui";
 import { createWorktree, loadBranches, loadWorktrees, newAgentIn, pruneWorktrees, setLocked, worktreeText, type Listed, type Problem } from "./worktrees";
 import DesktopWorktrees from "./desktop";
+import { registerActions } from "./actions";
 
 export default function Worktrees() {
+  registerActions(); // before the desktop branch: an agent's commands are the same in both drawings
   if (desktop) return <DesktopWorktrees />;
   const listed = signal<Listed | undefined>(undefined);
   const selected = signal(0);
@@ -19,19 +22,24 @@ export default function Worktrees() {
   const pruning = signal(false);
   const problem = signal<Problem | undefined>(undefined);
   const busy = signal(false);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const cwd = computed(() => followed()?.cwd);
   const list = () => {
     const l = listed();
     return l?.ok ? l.worktrees : [];
   };
 
-  const load = async () => {
-    const c = cwd();
-    if (!c) return;
-    listed.set(await loadWorktrees(c));
-    selected.set(Math.min(selected(), Math.max(0, list().length - 1)));
-  };
+  // Read for the folder followed, again when a branch, HEAD or a worktree changes; nothing while hidden.
+  const follow = live(
+    cwd,
+    loadWorktrees,
+    (l) => {
+      listed.set(l);
+      selected.set(Math.min(selected(), Math.max(0, list().length - 1)));
+    },
+    GIT_REFS,
+  );
+  const load = follow.now;
+  cleanup(follow.stop);
 
   const create = async () => {
     const c = cwd();
@@ -77,10 +85,7 @@ export default function Worktrees() {
     }
   };
 
-  effect(() => {
-    cwd();
-    void load();
-  });
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   cleanup(
     keymap.bind(
       {

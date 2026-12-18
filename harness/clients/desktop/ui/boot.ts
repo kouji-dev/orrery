@@ -7,6 +7,7 @@ import { call, on, post } from "app/orrery.js";
 import { sessionsFailed } from "./bits.js";
 import { loaded } from "./sessions.js";
 import { updateExtensions, type ExtStep } from "./ext-update.js";
+import { minShowMs } from "./boot-lines.js";
 
 export type BootStep = "service" | "starting" | "connecting" | "replacing" | "sessions" | "restoring" | "views" | "extensions";
 export type BootState =
@@ -29,11 +30,16 @@ type Host =
 
 /** `undefined`: not answered yet; `null`: a host with no boot (an older one, a test's fake): the shell at once. */
 const host = signal<Host | null | undefined>(undefined);
+/** The host's steps heard at this start: a `starting` or `replacing` one makes it a cold start (`bootMinMs`). */
+const steps = new Set<string>();
 const take = (h: Host | null) => {
   const was = host();
   if (h && was && h.seq < was.seq) return;
+  if (h?.phase === "loading") steps.add(h.step);
   host.set(h ?? null);
 };
+/** How long the boot screen stays at least: the Monogram's 3.2 s on a cold start, nothing on a warm one. */
+export const bootMinMs = () => minShowMs(steps);
 call<Host | null>("boot").then(take, () => host.set(null));
 on("boot", take);
 
@@ -152,6 +158,7 @@ export function retry(): void {
 /** Stops the older service and starts the app's own (Restart, frame 04b), then the start goes on. */
 export function restart(): void {
   const was = host();
+  steps.add("replacing");
   host.set({ phase: "loading", step: "replacing", seq: was ? was.seq : 0 });
   call("bootRestart").catch(() => undefined);
 }

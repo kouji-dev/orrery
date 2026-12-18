@@ -15,8 +15,15 @@ test('options: release by default, debug to try quickly, a typo says what exists
 test('the files are named as the old ADE\'s, so its feed and updater take them', () => {
   assert.equal(artifacts('0.30.0', 'win32').setup, 'Orrery_0.30.0_x64-setup.exe');
   assert.match(artifacts('0.30.0', 'win32').payloads[0], /-setup\.exe$/);
-  assert.deepEqual(artifacts('0.30.0', 'darwin').payloads, ['Orrery.app.tar.gz']);
   assert.throws(() => artifacts('0.30.0', 'linux'), /Windows and macOS/);
+});
+
+test('the Mac update archive carries its version in the signed name, as the setup does', () => {
+  const mac = artifacts('0.30.0', 'darwin');
+  assert.equal(mac.archive, 'Orrery_0.30.0_aarch64.app.tar.gz');
+  assert.deepEqual(mac.payloads, [mac.archive]);
+  // What the updater reads from the signed name (update.rs `signed_version`): the part that parses as a version.
+  assert.equal(mac.archive.split('_').find((p) => /^\d+\.\d+\.\d+$/.test(p)), '0.30.0');
 });
 
 test('both binaries are built, into the shared target when set', () => {

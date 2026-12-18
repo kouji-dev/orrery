@@ -1,42 +1,58 @@
-// The Review tab on the desktop: the changed files, the picked file's diff with a comment under any line (a press
+// The Review tab on the desktop: the changed files (new ones against empty), the picked file's diff with a comment under any line (a press
 // on its number, or the + beside it), the focused agent's queued comments with an overall note (the board's
-// Review card), and Feedback: every agent's queued comments, each agent sent its own as one message. Same diff,
+// Review card), and Feedback: every agent's queued comments, each agent sent its own as one message. A file row's menu
+// (a right click, or shift+F10; the arrows, enter and esc walk it) shows its diff, opens it in Files or copies its path.
+// The list reads again when a file changes while the tab is shown. Same diff,
 // comments, queue and message as the terminal's (`./review`).
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
+import { agents, desk, followed, live, notify, run, sessionLabel } from "@getorrery/app";
 import {
   Badge,
   batch,
   Button,
   cleanup,
   Close,
+  cutMiddle,
   computed,
   DiffView,
   ds,
   effect,
   Empty,
   Field,
+  focusRing,
   Icon,
   IconButton,
   keymap,
   List,
+  Loading,
+  MenuList,
+  MenuRow,
+  MenuRule,
   Modal,
+  Muted,
   Notice,
   palette,
+  radius,
   Scroll,
+  Seg,
   signal,
   Text,
-  Toggle,
   untracked,
   View,
+  ViewBar,
+  tip,
 } from "@getorrery/app/ui";
 import {
   commentCounts,
+  discardQuestion,
   filePatch,
   lineOfComment,
   loadList,
-  loadPatches,
+  loadCommented,
   moved,
+  NEW_MAX,
+  nextItem,
+  openInFiles,
   patchCache,
   PER_MESSAGE,
   putAgent,
@@ -52,7 +68,9 @@ import {
   type Problem,
   type Queued,
   type Side,
+  WORKTREE_WATCH,
 } from "./review";
+import { diffLayout } from "./layout";
 
 const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const dir = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/") + 1));
@@ -69,6 +87,7 @@ async function reveal(list: any, i: number, size: number) {
   if (at && i > at.index && i < at.index + rows - 1) return;
   list.scrollToIndex({ index: i, viewPosition: 0.5 });
 }
+type MenuItem = { text: string; icon: string; disabled?: boolean; run: () => void };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // The shell's refusals are lower case without a stop: read as two sentences.
 const said = (p: Problem) => `${cap(p.why).replace(/\.?$/, ".")} ${cap(p.fix).replace(/\.?$/, ".")}`;
@@ -82,7 +101,7 @@ export default function DesktopReview() {
   const list = signal<Listing | undefined>(undefined);
   const picked = signal("");
   const draft = signal<{ side: Side; line: number; text: string } | undefined>(undefined);
-  const split = signal(false);
+  const layout = diffLayout();
   const problems = signal<Record<string, Problem>>({});
   const sending = signal(false);
   const feedback = signal(false);
@@ -91,8 +110,7 @@ export default function DesktopReview() {
   const version = signal(0);
   const cache = patchCache(() => version.update((n) => n + 1));
 
-  let last: Agent | undefined;
-  const agent = () => (last = focused() ?? last ?? agents()[0]);
+  const agent = followed;
   const files = computed(() => {
     const l = list();
     return l?.ok ? l.files : [];
@@ -120,23 +138,22 @@ export default function DesktopReview() {
     if (a) saveQueue(putAgent(readQueue(), a, cs, n));
   };
 
-  let reads = 0;
-  const load = async () => {
-    const a = agent();
-    if (!a) return;
-    const n = ++reads;
-    const l = await loadList(a.cwd);
-    if (n !== reads) return;
-    batch(() => {
-      cache.drop(a.cwd);
-      list.set(l);
-    });
-  };
+  // The list for the folder followed, again when a file of it changes while the tab is shown (`live`); an answer for
+  // a folder left meanwhile is dropped. Each read drops the patches: the shown one is read again (kept on screen meanwhile).
   const cwd = computed(() => agent()?.cwd);
-  effect(() => {
-    cwd();
-    void load();
-  });
+  const follow = live(
+    cwd,
+    loadList,
+    (l, dir) =>
+      batch(() => {
+        cache.drop(dir);
+        list.set(l);
+      }),
+    WORKTREE_WATCH,
+  );
+  const load = follow.now;
+  cleanup(follow.stop);
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   // The shown file's patch, read once per listing (a refresh drops them all).
   effect(() => {
     const f = file();
@@ -160,11 +177,8 @@ export default function DesktopReview() {
     const had = comments().find((c) => c.path === f.path && c.header === `L:${side}:${line}`);
     draft.set({ side, line, text: had?.text ?? "" });
   };
-  /** The commented files of a queue, read now: what its comments are checked against. */
-  const readCommented = async (cwd: string, cs: Comment[]) => {
-    const r = await loadPatches(cwd, [...new Set(cs.map((c) => c.path))]);
-    return r.ok ? r.files : undefined;
-  };
+  /** The commented files of a queue, read now (new files against empty): what its comments are checked against. */
+  const readCommented = (cwd: string, cs: Comment[]) => loadCommented(cwd, [...new Set(cs.map((c) => c.path))]);
   /** Whether the focused agent's comment's line moved, from the patches already read: unknown until its file is. */
   const staleHere = (c: Comment) => {
     if (!lineOfComment(c) || !c.quote) return false;
@@ -199,6 +213,9 @@ export default function DesktopReview() {
     if (r.sent) notify(`Review sent: ${plural(r.sent, "comment")}.`);
     if (!Object.keys(r.problems).length && !only && !queuedCount(readQueue())) feedback.set(false);
   };
+  /** The agent whose queued comments Discard asks about. */
+  const discarding = signal<string | undefined>(undefined);
+  const askDiscard = (id: string) => (readQueue()[id] ? discarding.set(id) : discard(id));
   const discard = (id: string) => {
     const q = { ...readQueue() };
     delete q[id];
@@ -209,13 +226,67 @@ export default function DesktopReview() {
     });
   };
 
-  cleanup(keymap.bind({ r: () => void load(), enter: () => (feedback() ? void send() : undefined) }, { when: "notEditing" }));
-  cleanup(keymap.bind("escape", () => (draft() ? draft.set(undefined) : feedback.set(false)), { when: "always" }));
+  /** up / down: the next file in the list (none while Feedback or a question is up). */
+  const step = (by: 1 | -1) => {
+    if (feedback() || discarding()) return;
+    const fs = files();
+    const i = fs.findIndex((f) => f.path === shown());
+    const next = fs[Math.min(fs.length - 1, Math.max(0, i + by))];
+    if (next) picked.set(next.path);
+  };
+  // The row's menu (a right click, or shift+F10 on the shown file, as Changes'); `at` is the item the arrows are on.
+  const menu = signal<{ x: number; y: number; file: ListFile; at: number } | undefined>(undefined);
+  const enabled = (f: ListFile) => menuItems(f).map((it) => (it === "rule" ? null : !!it.disabled));
+  const openMenu = (ev: any, f: ListFile) => {
+    draft.set(undefined);
+    pressed = f.path;
+    picked.set(f.path);
+    menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0, file: f, at: -1 });
+  };
+  /** shift+F10: the shown file's menu beside its row, the first item ready for the arrows. */
+  // shortcut: the row's place is counted at the list's 28-point rows; measure the row if a menu lands off it.
+  const menuByKey = async () => {
+    const f = file();
+    if (!f || !lst) return;
+    const i = files().findIndex((x) => x.path === f.path);
+    const [m, top] = await Promise.all([lst.measure(), lst.measureScrollPosition()]);
+    const h = m?.bounds?.size?.height ?? 0;
+    const y = (m?.pagePosition?.y ?? 0) + Math.min(Math.max(0, (i - (top?.index ?? 0)) * 28 + 28), Math.max(0, h - 28));
+    menu.set({ x: (m?.pagePosition?.x ?? 0) + 40, y, file: f, at: nextItem(enabled(f), -1, 1) });
+  };
+  /** The arrows walk the open menu's items, else the files. */
+  const arrow = (by: 1 | -1) => {
+    const m = menu();
+    if (m) return menu.set({ ...m, at: nextItem(enabled(m.file), m.at, by) });
+    step(by);
+  };
+  const choose = () => {
+    const m = menu();
+    const it = m && menuItems(m.file)[m.at];
+    if (!m || !it || it === "rule" || it.disabled) return;
+    menu.set(undefined);
+    it.run();
+  };
+  cleanup(
+    keymap.bind(
+      {
+        r: () => void load(),
+        enter: () => (menu() ? choose() : feedback() ? void send() : undefined),
+        up: () => arrow(-1),
+        down: () => arrow(1),
+        "shift+f10": () => (menu() || feedback() || discarding() || phase() !== "files" ? undefined : void menuByKey()),
+      },
+      { when: "notEditing" },
+    ),
+  );
+  cleanup(keymap.bind("escape", () => (menu() ? menu.set(undefined) : discarding() ? discarding.set(undefined) : draft() ? draft.set(undefined) : feedback.set(false)), { when: "always" }));
 
   // A file shown other than by a press on its row (the first after a read, the picked one gone) is scrolled into view.
   // `lst` is set once the List answers: nsh's other copies never do.
   let lst: any;
   let pressed = "";
+  /** The shown file's last patch read: drawn while a live read reads it again. */
+  let kept: FilePatch | undefined;
   const showFile = () => {
     const i = files().findIndex((f) => f.path === shown());
     if (lst && i >= 0) reveal(lst, i, 28).catch(() => {});
@@ -241,17 +312,42 @@ export default function DesktopReview() {
       {header()}
       <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row", minHeight: 0 }}>{body()}</View>
       {queue()}
+      {rowMenu()}
       {feedback() ? dialog() : null}
+      {discarding() ? confirmDiscard() : null}
     </View>
   );
+
+  /** Discard asks first: the queued comments cannot come back. */
+  function confirmDiscard() {
+    const id = discarding()!;
+    const q = readQueue()[id];
+    const close = () => discarding.set(undefined);
+    if (!q) return null;
+    const ask = discardQuestion(q);
+    return (
+      <Modal
+        title={ask.title}
+        size="sm"
+        onClose={close}
+        footer={[
+          <Button kind="ghost" text="Cancel" onPress={close} />,
+          <Button kind="danger" text="Discard" onPress={() => (close(), discard(id))} />,
+        ]}
+      >
+        <Text style={{ color: palette.d2 }}>{ask.text}</Text>
+      </Modal>
+    );
+  }
 
   function header() {
     const fs = files();
     const n = queuedCount(readQueue());
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", height: 40, gap: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
+      <ViewBar style={{ gap: 10, paddingRight: 12, backgroundColor: ds.panel }}>
         <Icon name="feedback" size={14} />
         <Text style={{ fontWeight: "600", color: palette.ink }}>Review</Text>
+        <Muted numberOfLines={1} style={{ flexShrink: 1000, minWidth: 0, fontSize: 12 }}>{sessionLabel()}</Muted>
         {fs.length ? (
           <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>
             {`${plural(fs.length, "file")} · `}
@@ -260,31 +356,50 @@ export default function DesktopReview() {
           </Text>
         ) : null}
         <View style={{ flexGrow: 1 }} />
-        {fs.length ? <Toggle options={["Unified", "Split"]} value={split() ? "Split" : "Unified"} onChange={(v) => split.set(v === "Split")} /> : null}
+        {fs.length ? (
+          <Seg
+            label="Diff layout"
+            options={[
+              { value: "unified", icon: "file", label: "Unified" },
+              { value: "split", icon: "split", label: "Side by side" },
+            ]}
+            value={layout.form()}
+            onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
+          />
+        ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <IconButton icon="feedback" title="Feedback · queued review comments" active={feedback()} onPress={() => void openFeedback()} />
+          <IconButton icon="feedback" size="sm" title="Feedback · queued review comments" active={feedback()} onPress={() => void openFeedback()} />
           {n ? <Badge text={String(n)} tint="ac" /> : null}
         </View>
-        <IconButton icon="↻" title="Read the diff again" onPress={() => void load()} />
-      </View>
+        <IconButton icon="refresh" size="sm" title="Read the diff again (r)" onPress={() => void load()} />
+      </ViewBar>
     );
   }
 
-  function quiet(text: string, action?: any) {
+  /** The kit's empty state, centred in what is left; no icon and `"error"`: a failure. */
+  function quiet(icon: string | undefined, text: string, body?: string, action?: any, tone?: "error") {
     return (
-      <View style={{ flexGrow: 1, padding: 24, gap: 12, alignItems: "flex-start" }}>
-        <Text style={{ color: palette.d }}>{text}</Text>
-        {action ?? null}
+      <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+        <Empty icon={icon} text={text} body={body} action={action} tone={tone} />
+      </View>
+    );
+  }
+  /** The kit's loading bars, as tall as what replaces them. A declaration, hoisted as `quiet` is: the pane may draw
+   *  before this line has run (a const here threw "reading is not initialized"). */
+  function reading(text: string) {
+    return (
+      <View style={{ padding: 12 }}>
+        <Loading text={text} rows={4} />
       </View>
     );
   }
 
-  /** Untracked files, under the list or the empty state. */
+  /** The new files past the first `NEW_MAX` (listed and reviewable), named under the list. */
   function newFiles() {
     const l = list();
     const u = l?.ok ? l.untracked : [];
     const n = u.length;
-    return n ? <Notice kind="info" text={n === 1 ? `${u[0]} is new: not in the diff until added.` : `${n} new files: not in the diff until added.`} /> : null;
+    return n ? <Notice kind="info" text={n === 1 ? `${u[0]} is new and not listed: only the first ${NEW_MAX} new files are.` : `${n} more new files are not listed: only the first ${NEW_MAX} are.`} /> : null;
   }
 
   function failed() {
@@ -295,23 +410,10 @@ export default function DesktopReview() {
   // Reads `phase()` only: the file list is made once (`fileList`) and placed here, never per pick, comment or keystroke.
   function body() {
     const p = phase();
-    if (p === "none") return quiet("Open a session to review its changes.");
-    if (p === "reading") return quiet("Reading the diff…");
-    if (p === "failed")
-      return (
-        <View style={{ flexGrow: 1, padding: 16, gap: 10, alignItems: "flex-start" }}>
-          <Notice kind="er" text={failed().why} />
-          <Text style={{ color: palette.d2 }}>{failed().fix}</Text>
-          <Button text="Read again" onPress={() => void load()} />
-        </View>
-      );
-    if (p === "empty")
-      return (
-        <View style={{ flexGrow: 1, padding: 24, gap: 12, alignItems: "flex-start" }}>
-          <Text style={{ color: palette.d }}>No changes since the last commit.</Text>
-          {newFiles()}
-        </View>
-      );
+    if (p === "none") return quiet("feedback", "Open a session to review its changes.");
+    if (p === "reading") return reading("Reading the diff…");
+    if (p === "failed") return quiet(undefined, failed().why, failed().fix, <Button size="sm" text="Try again" onPress={() => void load()} />, "error");
+    if (p === "empty") return quiet("check-circle", "No changes since the last commit.", undefined, <Button size="sm" text="Refresh" onPress={() => void load()} />);
     return (
       <View style={{ flexGrow: 1, flexDirection: "row", minHeight: 0 }}>
         {/* Gives way first in a narrow pane: the diff keeps the room. */}
@@ -324,6 +426,14 @@ export default function DesktopReview() {
     );
   }
 
+  /** A file's path (a rename's both), and as shown: cut in the middle, the whole as its tooltip (UX C21). */
+  function fullPath(f: ListFile) {
+    return f.from ? `${f.from} → ${f.path}` : f.path;
+  }
+  function shownPath(f: ListFile) {
+    return f.from ? `${cutMiddle(f.from, 40)} → ${cutMiddle(f.path, 40)}` : cutMiddle(f.path, 60);
+  }
+
   /** The shown file: its name, then its patch once read. */
   function pane() {
     const f = file();
@@ -332,29 +442,60 @@ export default function DesktopReview() {
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         <View style={{ flexDirection: "row", alignItems: "center", height: 30, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
           <Icon name="file" size={14} />
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
-            {f.from ? `${f.from} → ${f.path}` : f.path}
+          <Text tooltip={tip(shownPath(f) === fullPath(f) ? undefined : fullPath(f))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
+            {shownPath(f)}
           </Text>
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>Click a line number to comment</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>Click a line number to comment</Text>
         </View>
-        {f.binary ? quiet("Binary file: no lines to show.") : patchPane(f)}
+        {f.binary ? quiet("file", "Binary file: no lines to show.", f.path) : patchPane(f)}
       </View>
     );
   }
 
   function patchPane(f: ListFile) {
     const s = patchState(f.path);
-    if (!s || s.state === "loading") return quiet("Reading the file's diff…");
-    if (s.state === "failed")
-      return (
-        <View style={{ flexGrow: 1, padding: 16, gap: 10, alignItems: "flex-start" }}>
-          <Notice kind="er" text={s.why} />
-          <Text style={{ color: palette.d2 }}>{s.fix}</Text>
-          <Button text="Read again" onPress={() => void cache.want(f, true)} />
-        </View>
-      );
+    if (s?.state === "ok") kept = s.file;
+    // A live read drops the patches: the one shown stays until its new one is read, so a save does not flash.
+    if ((!s || s.state === "loading") && kept?.path === f.path) return fileDiff(kept);
+    if (!s || s.state === "loading") return reading("Reading the file's diff…");
+    if (s.state === "failed") return quiet(undefined, s.why, s.fix, <Button size="sm" text="Try again" onPress={() => void cache.want(f, true)} />, "error");
+    // A new file is known to be binary only once its patch is read.
+    if (s.file.binary) return quiet("file", "Binary file: no lines to show.", f.path);
     return fileDiff(s.file);
+  }
+
+  /** The row menu's items for `f`, in order; `"rule"` between groups. Nothing in it changes a file. */
+  function menuItems(f: ListFile): (MenuItem | "rule")[] {
+    const dir = cwd();
+    return [
+      { text: "Show diff", icon: "git", run: () => (pressed = f.path, picked.set(f.path)) },
+      { text: "Open file", icon: "file", disabled: !dir, run: () => dir && void openInFiles(dir, f.path).then((why) => why && notify(why)) },
+      "rule",
+      { text: "Copy path", icon: "copy", run: () => void run("clipboard", [f.path]).then((r) => notify(r.ok ? `Copied: ${f.path}` : "The path was not copied: select it and copy it by hand.")) },
+    ];
+  }
+
+  function rowMenu() {
+    const m = menu();
+    if (!m) return null;
+    return (
+      // A press anywhere else closes it.
+      <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => menu.set(undefined)}>
+        <MenuList width={200} style={{ position: "absolute", left: Math.max(0, m.x - 4), top: m.y }}>
+          {menuItems(m.file).map((it, i) =>
+            it === "rule" ? (
+              <MenuRule />
+            ) : (
+              // The item the arrows are on: the hover's fill (the kit's MenuRow has no focus of its own).
+              <View style={{ borderRadius: radius.xs, backgroundColor: i === m.at ? ds.hover : "transparent" }}>
+                <MenuRow text={it.text} icon={it.icon} disabled={it.disabled} onPress={() => (menu.set(undefined), it.run())} />
+              </View>
+            ),
+          )}
+        </MenuList>
+      </View>
+    );
   }
 
   /** One row, made once per path: every prop reads its signal through a getter, so a change updates it in place. */
@@ -368,7 +509,9 @@ export default function DesktopReview() {
           pressed = f().path;
           picked.set(f().path);
         }}
+        onContextMenu={(ev: any) => openMenu(ev, f())}
         hoverStyle={{ backgroundColor: on() ? palette.sel : palette.chip }}
+        focusVisibleStyle={focusRing()}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -383,7 +526,8 @@ export default function DesktopReview() {
         }}
       >
         <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: 150, color: on() ? palette.ink : palette.d2 }}>{name(f().path)}</Text>
-        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 11, color: palette.dd }}>{dir(f().path)}</Text>
+        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 11, color: palette.d }}>{dir(f().path)}</Text>
+        {f().isNew ? <Badge text="new" tint="ok" /> : null}
         {n() ? <Badge text={String(n())} tint="ac" /> : null}
         <Text style={{ fontFamily: ds.mono, fontSize: 11 }}>
           <Text style={{ color: palette.ok }}>{f().added ? `+${f().added}` : ""}</Text>
@@ -407,12 +551,12 @@ export default function DesktopReview() {
         <DiffView
           style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
           patch={filePatch(f)}
-          layout={split() ? "split" : "unified"}
+          layout={layout.form()}
           fontFamily={ds.mono}
           annotations={annotations}
           onLineNumberPress={({ line }: { line: { side: Side; line: number } }) => begin(line.side, line.line)}
           renderAddAnnotation={(r: { side: Side; end: number }) => (
-            <View onPress={() => begin(r.side, r.end)} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
+            <View onPress={() => begin(r.side, r.end)} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
               <Text style={{ fontSize: 12, fontWeight: "700", color: palette.onPri }}>+</Text>
             </View>
           )}
@@ -430,7 +574,7 @@ export default function DesktopReview() {
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, margin: 6, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
         <Icon name="feedback" size={14} tone="ac" />
-        <Text onPress={() => begin(at.side, at.line)} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink, cursor: "pointer" }}>{c.text}</Text>
+        <Text onPress={() => begin(at.side, at.line)} focusVisibleStyle={focusRing()} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink, cursor: "pointer" }}>{c.text}</Text>
         <Close onPress={() => setMine(setLineComment(comments(), f, at.side, at.line, ""))} />
       </View>
     );
@@ -472,7 +616,7 @@ export default function DesktopReview() {
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink }}>
             {`Review · ${plural(cs.length, "comment")} in ${plural(groups.size, "file")}`}
           </Text>
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>sent as one turn</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>sent as one turn</Text>
         </View>
         <Scroll style={{ flexShrink: 1 }}>
           <View style={{ flexDirection: "column", gap: 4 }}>
@@ -481,9 +625,9 @@ export default function DesktopReview() {
                 <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{path}</Text>
                 {list.map((c) => (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 8 }}>
-                    <Text style={{ width: 44, flexShrink: 0, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{lineLabel(c).replace(":", "L")}</Text>
+                    <Text style={{ width: 44, flexShrink: 0, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{lineLabel(c).replace(":", "L")}</Text>
                     <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
-                      {c.quote ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{`“${c.quote}”`}</Text> : null}
+                      {c.quote ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{`“${c.quote}”`}</Text> : null}
                       <Text style={{ color: palette.ink }}>{c.text}</Text>
                       {staleHere(c) ? movedText() : null}
                     </View>
@@ -504,7 +648,7 @@ export default function DesktopReview() {
             disabled={!cs.length || sending()}
             onPress={() => a && void send([a.id])}
           />
-          <Button text="Discard" onPress={() => a && discard(a.id)} />
+          <Button text="Discard" onPress={() => a && askDiscard(a.id)} />
         </View>
       </View>
     );
@@ -526,11 +670,11 @@ export default function DesktopReview() {
     return (
       <Modal
         title="Feedback"
-        width={560}
+        size="md"
         onClose={close}
         footer={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>OK sends each agent its comments as one message</Text>
+            <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>OK sends each agent its comments as one message</Text>
             <Button text="Cancel" icon="close" onPress={close} />
             <Button text={sending() ? "Sending…" : "OK"} icon="enter" kind="primary" disabled={!n || sending()} onPress={() => void send()} />
           </View>
@@ -538,7 +682,7 @@ export default function DesktopReview() {
       >
         {q.length ? (
           <View style={{ flexDirection: "column", gap: 14 }}>
-            <Text style={{ fontSize: 13, color: palette.dd }}>{`${plural(n, "comment")} · ${plural(q.length, "agent")}`}</Text>
+            <Text style={{ fontSize: 13, color: palette.d }}>{`${plural(n, "comment")} · ${plural(q.length, "agent")}`}</Text>
             {q.map(group)}
           </View>
         ) : (
@@ -558,12 +702,12 @@ export default function DesktopReview() {
     return (
       <View style={{ flexDirection: "column", gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: state ? palette.dd : palette.ok }} />
+          <View style={{ width: 7, height: 7, borderRadius: radius.pill, backgroundColor: state ? palette.dd : palette.ok }} />
           <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 13, color: palette.d2 }}>{q.name}</Text>
           <Badge text={String(q.comments.length)} />
           {state ? <Badge text={state} tint="er" /> : null}
           <View style={{ flexGrow: 1 }} />
-          <Button text="Discard" icon="trash" kind="ghost" size="sm" onPress={() => discard(q.agent)} />
+          <Button text="Discard" icon="trash" kind="ghost" size="sm" onPress={() => askDiscard(q.agent)} />
         </View>
         {state ? <Text style={{ fontSize: 12, color: palette.d }}>{`${q.name} ${state === "closed" ? "is closed" : "has exited"}: these can no longer be sent to it. Copy what you need, then discard them.`}</Text> : null}
         {problem ? <Notice kind="er" text={said(problem)} /> : null}

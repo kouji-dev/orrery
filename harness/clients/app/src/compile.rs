@@ -38,6 +38,24 @@ pub fn modules(root: &Path, sets: &[SetDescription]) -> Result<Vec<(String, Stri
     Ok(out)
 }
 
+/// What [`modules`] reads under `root`: each module file with its modification time and size, in order. Equal
+/// stamps compile to the same modules (the app keeps them by it); an added, removed or saved file moves it.
+#[allow(dead_code)] // `build.rs` includes this file and only compiles.
+pub fn stamp(root: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>, u64)> {
+    let mut files = Vec::new();
+    collect(root, &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let meta = std::fs::metadata(&p).ok();
+            let at = meta.as_ref().and_then(|m| m.modified().ok());
+            let len = meta.map_or(0, |m| m.len());
+            (p, at, len)
+        })
+        .collect()
+}
+
 /// nsh's primitives, by their home module: what its compiler makes in place (`nsh_bundler`'s `PRIMITIVES`).
 const PRIMITIVES: &[(&str, &[&str])] = &[
     (

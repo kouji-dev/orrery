@@ -54,6 +54,13 @@ function waiting(step: BootStep, s: number, done?: number, total?: number, name?
   }
 }
 
+/** How long the boot screen stays at least (the Monogram plays once, 3.2 s) after these host steps: only a cold start,
+ *  one that had to start or replace the service; a warm start shows the app as soon as it is ready. */
+export function minShowMs(steps: Iterable<string>): number {
+  for (const s of steps) if (s === "starting" || s === "replacing") return 3200;
+  return 0;
+}
+
 /** Frame 04b's two lines: an older Orrery's service runs here, and what restarting it costs. */
 export function oldWords(n: number | null): { what: string; fix: string } {
   return { what: "Orrery needs to restart its background service.", fix: n === null ? "Running sessions will end." : `${n} running ${sessions(n)} will end.` };

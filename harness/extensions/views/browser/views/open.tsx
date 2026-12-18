@@ -3,22 +3,14 @@
 // (args: the focused pane, the address). Opened from Go to ("Open a web page"), it asks for an address and opens the
 // page beside the focused pane.
 //
-// Limits: this view is a VM of its own while the extension is installed, for one command; the dialog stays open after
-// a page opens (Esc closes it).
+// Limits: this view is a VM of its own while the extension is installed, for one command; the dialog closes once a page
+// opens, and stays open (the reason in the key bar) when none did.
 import { signal, Text, View } from "nsh";
-import { command, desk, notify } from "@getorrery/app";
+import { command } from "@getorrery/app";
 import { Input, ds, palette } from "@getorrery/app/ui";
-import { registerActions } from "./actions";
+import { openBeside, registerActions, submitAddress } from "./actions";
 
-const KIND = "browser:page";
-
-/** A web page beside `of` (the focused pane when none is given), at `address` when one is given. */
-async function open(of = "", address = "") {
-  const r = await desk.openPane(KIND, { where: "beside", ...(of ? { of } : {}), ...(address.trim() ? { state: address.trim() } : {}) });
-  if (!r.ok) notify(`✗ No web page opened: ${"refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
-}
-
-command("browser.open", ([of, address]) => open(of, address));
+command("browser.open", ([of, address]) => void openBeside(of, address));
 // The described actions an agent runs (`orrery command run browser.<id>`, views/actions.ts): here because this entry is always loaded.
 registerActions();
 
@@ -34,8 +26,8 @@ export default function Open() {
         autoFocus
         submitBehavior="submit"
         onChange={({ value }: any) => typed.set(value)}
-        onSubmit={() => void open("", typed()).then(() => typed.set(""))}
-        style={{ height: 28, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.dd }}
+        onSubmit={() => void submitAddress(typed()).then((ok) => ok && typed.set(""))}
+        style={{ height: 28, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.d }}
       />
       <Text style={{ fontSize: 12, color: palette.d }}>Enter opens it. A running session's globe does the same beside that session.</Text>
     </View>

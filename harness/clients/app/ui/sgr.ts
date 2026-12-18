@@ -20,6 +20,8 @@ function carried(st: { carry: string }, text: string): string {
  * nsh draws it; upgrade when nsh draws SGR 2.
  */
 export function faint(st: FaintState, text: string): string {
+  // Every output chunk of every terminal comes here: one with no escape and nothing carried is left as it is.
+  if (!st.carry && !text.includes("\x1b")) return text;
   if (text.includes("\x1bc")) Object.assign(st, { on: false, fg: "39", grey: false });
   text = carried(st, text);
   return text.replace(/\x1b\[([0-9;]*)m/g, (seq: string, body: string) => {
@@ -55,6 +57,7 @@ export const BLINK_MS = 530;
 /** The caret the program last asked for (DECSCUSR `ESC[n q`) in `text`; `was` when it asks nothing. 0 and 1 are a
  *  blinking block (a terminal's default), 2 a steady one, 3 and 4 an underline, 5 and 6 a bar. */
 export function caretShape(text: string, was: Caret): Caret {
+  if (!text.includes(" q")) return was;
   const all = [...text.matchAll(/\x1b\[(\d*) q/g)];
   if (!all.length) return was;
   const n = Number(all[all.length - 1][1] || 0);
@@ -95,7 +98,10 @@ export type Modes = {
  * shortcut: a mode cut across two chunks is missed (the node's snapshot sets it again on the next attach).
  */
 export function trackModes(m: Modes, text: string): boolean {
+  // Every mode is a private one (`ESC[?`): a chunk with none skips the sixteen scans; what follows is the same.
+  const any = text.includes("\x1b[?");
   const last = (on: string, off: string) => {
+    if (!any) return undefined;
     const [a, b] = [text.lastIndexOf(on), text.lastIndexOf(off)];
     return a === b ? undefined : a > b;
   };
@@ -297,6 +303,8 @@ const rgb = (code: 38 | 48, [r, g, b]: Rgb) => `${code};2;${r};${g};${b}`;
  * background (Windows Terminal's dim), and the underline colour is dropped.
  */
 export function windowColours(st: ColourState, text: string, c: TermColours): string {
+  // As `faint`: a chunk with no escape and nothing carried is left as it is.
+  if (!st.carry && !text.includes("\x1b")) return text;
   if (text.includes("\x1bc")) Object.assign(st, colourState(), { carry: st.carry });
   text = carried(st, text);
   return text.replace(/\x1b\[([0-9;:]*)m/g, (_seq: string, body: string) => {
@@ -384,6 +392,7 @@ export function fromBase64(b64: string): string | null {
  */
 export function clipboardWrites(text: string): string[] {
   const out: string[] = [];
+  if (!text.includes("\x1b]52;")) return out;
   for (const m of text.matchAll(/\x1b\]52;[^;\x07\x1b]*;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/g)) {
     const t = m[1] ? fromBase64(m[1]) : null;
     if (t) out.push(t);
@@ -406,6 +415,7 @@ export function oscRgb(css: string): string | null {
  */
 export function colourReplies(text: string, c: { fg: string; bg: string }): string[] {
   const out: string[] = [];
+  if (!text.includes("\x1b]1")) return out;
   for (const m of text.matchAll(/\x1b\](1[01]);\?(\x07|\x1b\\)/g)) {
     const rgb = oscRgb(m[1] === "10" ? c.fg : c.bg);
     if (rgb) out.push(`\x1b]${m[1]};${rgb}${m[2]}`);

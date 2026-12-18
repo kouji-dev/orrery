@@ -3,18 +3,20 @@
 // folder. A session's state is `lifecycle.ts`'s. Every change goes through the store (`sessions.ts`); where a drag
 // lands is `raildata.ts`'s.
 import { cleanup, computed, effect, signal, untracked, Scroll, Text, View } from "nsh";
-import { Button, Icon, IconButton, Input, Tip, ds, keymap, palette, tip } from "@getorrery/app/ui";
+import { Button, Icon, IconButton, Input, Tip, ds, focusRing, keymap, palette, tip, fs, radius } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
-import { say, screen, statusColor, tabs } from "app/state.js";
+import { say, screen, tabs } from "app/state.js";
+import { StateMark } from "app/catalog/state-mark.js";
 import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, overlay, railDraw, railFullW, railIcons as icons, railOpen, railShownW, railW, settleRail } from "./shell.js";
-import { NameField, loadLaunchers, loadSessions, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
+import { NameField, loadLaunchers, loadSessions, markOf, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
 import { dropFolder, keep, step, type Spot } from "./raildata.js";
 import { caretMenu, folderMenu, sessionsWord, type Entry } from "./menus.js";
 import { act, draft, folderOf, folders, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessions, type Session } from "./sessions.js";
-import { stateOf, type Run } from "./lifecycle.js";
+import { offerUndo, stateOf } from "./lifecycle.js";
 import { showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
 import { Sections } from "./sidebar.js";
+import { followWorking, turn } from "./strip.js";
 
 /** A folder row's height (board `.ss-fold` in `data-layout="folders"`). */
 const ROW = 28;
@@ -51,14 +53,6 @@ const cursor = signal<string | null>(null);
 const renaming = signal<string | null>(null);
 /** New folder's field, last in the list. */
 const adding = signal(false);
-/** The line over the New session button after a folder is deleted: what happened, and its Undo. */
-const toast = signal<{ text: string; undo: () => void } | null>(null);
-let toastN = 0;
-function tell(text: string, undo: () => void) {
-  const mine = ++toastN;
-  toast.set({ text, undo });
-  setTimeout(() => mine === toastN && toast.set(null), 8000);
-}
 
 /** The folders shown, in order (the filter keeps a folder whose name or one of its sessions' names has it). */
 const lists = computed(() => keep(folders(), sessions(), icons() ? "" : query()));
@@ -90,8 +84,8 @@ function deleteFolder(name: string) {
       saveFolder(name)
         .then(() => (after ? moveFolder(name, after) : null))
         .then(() => moved.reduce<Promise<unknown>>((p, s) => p.then(() => moveSession(s, name, null)), Promise.resolve()))
-        .then(() => (toast.set(null), say(`✓ ${name} is back, with its sessions`)), fail);
-    tell(`Deleted folder ${name} · ${sessionsWord(moved.length)} moved to home`, undo);
+        .then(() => say(`✓ ${name} is back, with its sessions`), fail);
+    offerUndo(`Deleted folder ${name} · ${sessionsWord(moved.length)} moved to home`, undo);
   }, fail);
 }
 
@@ -119,9 +113,9 @@ function removeDuplicates(name: string) {
   }
   if (!dups.length) return say(kept ? `✗ ${sessionsWord(kept)} in ${name} repeat another but have a tab open: close the tab, then try again` : `✓ ${name} has no duplicate sessions`);
   const undo = () =>
-    dups.reduce<Promise<unknown>>((p, s) => p.then(() => saveSession(s)), Promise.resolve()).then(() => (toast.set(null), say(`✓ ${sessionsWord(dups.length)} back in ${name}`)), fail);
+    dups.reduce<Promise<unknown>>((p, s) => p.then(() => saveSession(s)), Promise.resolve()).then(() => say(`✓ ${sessionsWord(dups.length)} back in ${name}`), fail);
   dups.reduce<Promise<unknown>>((p, s) => p.then(() => removeSession(s.name)), Promise.resolve()).then(
-    () => tell(`Removed ${sessionsWord(dups.length)} that repeat another in ${name}${kept ? ` · ${sessionsWord(kept)} with a tab open kept` : ""}`, undo),
+    () => offerUndo(`Removed ${sessionsWord(dups.length)} that repeat another in ${name}${kept ? ` · ${sessionsWord(kept)} with a tab open kept` : ""}`, undo),
     fail,
   );
 }
@@ -233,7 +227,7 @@ function Ghost() {
         alignItems: "center",
         gap: 7,
         paddingHorizontal: 9,
-        borderRadius: 6,
+        borderRadius: radius.sm,
         borderWidth: 1,
         borderColor: ds.hair2,
         backgroundColor: ds.elev,
@@ -241,15 +235,15 @@ function Ghost() {
       }}
     >
       <Icon name="folder" size={12} tone="d" />
-      <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "500", color: palette.ink }}>{dragged() ?? ""}</Text>
-      <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.ac }}>{target() === undefined ? "" : "move here"}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: fs.meta, fontWeight: "500", color: palette.ink }}>{dragged() ?? ""}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: palette.ac }}>{target() === undefined ? "" : "move here"}</Text>
     </View>
   );
 }
 
 /** The insertion line above a row a drag would land before. */
 const Line = (p: { on: () => boolean }) => (
-  <View style={{ position: "absolute", left: 6, right: 6, top: -1, height: 2, borderRadius: 1, backgroundColor: p.on() ? palette.pri : "transparent" }} />
+  <View style={{ position: "absolute", left: 6, right: 6, top: -1, height: 2, borderRadius: radius.pill, backgroundColor: p.on() ? palette.pri : "transparent" }} />
 );
 
 // ── The rows (board `.ss-fold` in `data-layout="folders"`: one line of 28) ─────────────────────────────────────
@@ -259,69 +253,26 @@ const hovered = signal<string | null>(null);
 const hoverOn = (key: string) => ({ onMouseEnter: () => hovered.set(key), onMouseLeave: () => hovered() === key && hovered.set(null) });
 const rowsOf = (name: string) => sessions().filter((s) => folderOf(s.name) === name);
 
-/** The working mark's angle: it turns while a session works (`MOTION`), a step every 100 ms, a turn in 1.2 s. */
-const turn = signal(0);
-let turning: any = null;
-function followWorking(any: boolean) {
-  const tick = () => {
-    turn.update((d) => (d + 30) % 360);
-    turning = setTimeout(tick, 100);
-  };
-  if (any && motion() && !turning) turning = setTimeout(tick, 100);
-  if ((!any || !motion()) && turning) {
-    clearTimeout(turning);
-    turning = null;
-  }
-}
 
-/** A state's mark at the plate's corner (board `.ss-fdot`): running a dot, working a turning ring (still under reduced
- *  motion), needs you a dot; stopped none. Its label says the state without colour. */
-function Mark(p: { run: () => Run; at: number }) {
-  const c = () => (p.run() === "needs-you" ? statusColor("needs-you") : statusColor("running")) ?? palette.ac;
-  const spin = () => p.run() === "working";
-  // Stopped: a transparent point, there only to carry its label.
-  const z = () => (spin() ? 9 : p.run() === "stopped" ? 1 : 7);
-  return (
-    <View
-      accessibilityLabel={p.run() === "needs-you" ? "needs you" : p.run()}
-      style={{
-        position: "absolute",
-        right: p.at - (spin() ? 1 : 0),
-        top: p.at - (spin() ? 1 : 0),
-        width: z(),
-        height: z(),
-        borderRadius: z() / 2,
-        borderWidth: spin() ? 1.5 : 0,
-        borderColor: c(),
-        ...(spin() && motion() ? { borderRightColor: "transparent", transform: [{ rotate: `${turn()}deg` }] } : {}),
-        backgroundColor: spin() || p.run() === "stopped" ? "transparent" : c(),
-        boxShadow: spin() || p.run() === "stopped" ? undefined : `0 0 0 2px ${ds.panel}`,
-      }}
-    />
-  );
-}
+/** A state's mark at the plate's corner (board `.ss-fdot`): the window's one mark (`StateMark`), turning while a
+ *  session works (still under reduced motion). Its label says the state without colour. */
+const Mark = (p: { run: () => ReturnType<typeof markOf>; at: number }) => <StateMark state={p.run} at={p.at} angle={() => (motion() ? turn() : null)} />;
 
 /** The folder's plate (board `.ss-finit`): its initial, and its sessions' strongest state at its corner. */
 function Plate(p: { name: string; at: number }) {
-  const run = () => strongest(rowsOf(p.name).map((s) => stateOf(s.name)));
+  const run = () => strongest(rowsOf(p.name).map((s) => markOf(s.name)));
   return (
-    <View style={{ width: 20, height: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderTopWidth: 3, borderColor: ds.hair2, borderRadius: 4, backgroundColor: palette.chip, flexShrink: 0 }}>
-      <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: palette.d2 }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+    <View style={{ width: 20, height: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderTopWidth: 3, borderColor: ds.hair2, borderRadius: radius.xs, backgroundColor: palette.chip, flexShrink: 0 }}>
+      <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, fontWeight: "600", color: palette.d2 }}>{p.name.slice(0, 1).toUpperCase()}</Text>
       <Mark run={run} at={p.at} />
     </View>
   );
 }
 
-/** The ⋯ that opens a row's menu: over the row's right end, 24 square. */
+/** The ⋯ that opens a row's menu: over the row's right end, 24 square, on the row's own fill so the name ends under it. */
 const More = (p: { label: string; bg: () => string | undefined; onPress: (e?: any) => void }) => (
-  <View
-    accessibilityLabel={p.label}
-    tooltip={tip(p.label)}
-    onPress={p.onPress}
-    hoverStyle={{ backgroundColor: ds.elevHover }}
-    style={{ position: "absolute", right: 1, top: 1, width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", backgroundColor: p.bg() }}
-  >
-    <Icon name="more" size={13} tone="d" />
+  <View style={{ position: "absolute", right: 1, top: 1, borderRadius: radius.sm, backgroundColor: p.bg() }}>
+    <IconButton icon="more" size="sm" title={p.label} label={p.label} onPress={p.onPress} />
   </View>
 );
 
@@ -341,7 +292,7 @@ function pressFolder(name: string, e: any, last: { at: number }) {
 function FolderRow(p: { name: string }) {
   const editing = () => renaming() === p.name;
   const shown = () => shownFolder() === p.name;
-  const bg = () => (shown() ? palette.sel : cursor() === p.name ? palette.bar : undefined);
+  const bg = () => (shown() ? palette.sel : undefined);
   const last = { at: 0 };
   return (
     <View ref={spot(p.name)} style={{ flexShrink: 0 }}>
@@ -352,6 +303,7 @@ function FolderRow(p: { name: string }) {
         onContextMenu={(e: any) => folderMenuOf(p.name, e)}
         {...hoverOn(p.name)}
         hoverStyle={{ backgroundColor: shown() ? palette.sel : palette.bar }}
+        focusVisibleStyle={focusRing()}
         style={{
           height: ROW,
           marginHorizontal: 6,
@@ -360,20 +312,22 @@ function FolderRow(p: { name: string }) {
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
-          borderRadius: 5,
+          borderRadius: radius.sm,
           backgroundColor: bg(),
+          // The keyboard cursor is the focus ring (UX C22); hover alone stays a fill.
+          ...(cursor() === p.name ? focusRing() : {}),
           cursor: "pointer",
         }}
       >
         <Plate name={p.name} at={-5} />
         <View style={{ flexDirection: "row", alignItems: "center", flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
           {editing() ? (
-            <NameField name={p.name} label="The folder's name" save={(v) => rename(p.name, v)} done={() => renaming.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, fontSize: 13 }} />
+            <NameField name={p.name} label="The folder's name" save={(v) => rename(p.name, v)} done={() => renaming.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, fontSize: fs.meta }} />
           ) : (
-            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: shown() ? "500" : "400", color: shown() ? palette.ink : palette.d2 }}>{p.name}</Text>
+            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, fontWeight: shown() ? "500" : "400", color: shown() ? palette.ink : palette.d2 }}>{p.name}</Text>
           )}
         </View>
-        {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: 11.5, color: palette.d, flexShrink: 0 }}>{String(rowsOf(p.name).length)}</Text>}
+        {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{String(rowsOf(p.name).length)}</Text>}
         {!editing() && hovered() === p.name ? <More label={`Folder ${p.name}`} bg={() => bg() ?? palette.bar} onPress={(e) => folderMenuOf(p.name, e)} /> : null}
       </View>
     </View>
@@ -397,7 +351,7 @@ function NewFolder() {
   return (
     <View style={{ height: ROW, marginHorizontal: 6, paddingLeft: 8, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
       <Icon name="folder" size={14} tone="dd" />
-      <NameField name="" label="The new folder's name" save={save} done={() => adding.set(false)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, fontSize: 13 }} />
+      <NameField name="" label="The new folder's name" save={save} done={() => adding.set(false)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, fontSize: fs.meta }} />
     </View>
   );
 }
@@ -414,7 +368,8 @@ function IconFolder(p: { name: string }) {
         onPress={() => (cursor.set(p.name), showFolder(p.name))}
         onContextMenu={(e: any) => folderMenuOf(p.name, e)}
         hoverStyle={{ backgroundColor: shown() ? palette.sel : palette.bar }}
-        style={{ width: 36, height: 28, marginHorizontal: 6, marginTop: 4, alignItems: "center", justifyContent: "center", borderRadius: 5, backgroundColor: shown() ? palette.sel : cursor() === p.name ? palette.bar : undefined, cursor: "pointer", flexShrink: 0 }}
+        focusVisibleStyle={focusRing()}
+        style={{ width: 36, height: 28, marginHorizontal: 6, marginTop: 4, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, backgroundColor: shown() ? palette.sel : undefined, ...(cursor() === p.name ? focusRing() : {}), cursor: "pointer", flexShrink: 0 }}
       >
         <Plate name={p.name} at={-6} />
       </View>
@@ -450,7 +405,7 @@ function Nothing() {
       {lines() ? (
         <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 4 }}>
           <Text style={{ color: palette.d2 }}>{lines()![0]}</Text>
-          {lines()![1] ? <Text style={{ fontSize: 12, color: palette.d }}>{lines()![1]}</Text> : null}
+          {lines()![1] ? <Text style={{ fontSize: fs.badge, color: palette.d }}>{lines()![1]}</Text> : null}
         </View>
       ) : null}
     </View>
@@ -497,17 +452,8 @@ function List() {
 function Start(p: { caret: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-      <View
-        tooltip={tip("New session…")}
-        accessibilityLabel="New session"
-        onPress={() => dialog({ folder: shownFolder() ?? undefined })}
-        hoverStyle={{ backgroundColor: ds.priHover }}
-        focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
-        style={{ width: 24, height: 24, borderRadius: 5, backgroundColor: palette.pri, alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-      >
-        <Icon name="plus" size={14} color={palette.onPri} />
-      </View>
-      {p.caret ? <IconButton icon="chevron-down" size={24} title="More: Shell in ~, New folder" label="More ways to start" onPress={caret} /> : null}
+      <IconButton icon="plus" size="sm" kind="primary" title="New session…" label="New session" onPress={() => dialog({ folder: shownFolder() ?? undefined })} />
+      {p.caret ? <IconButton icon="chevron-down" size="sm" title="More: Shell in ~, New folder" label="More ways to start" onPress={caret} /> : null}
     </View>
   );
 }
@@ -523,12 +469,12 @@ function Head() {
       ) : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
           <Icon name="folder" size={14} tone="ac" />
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d, letterSpacing: 1.44 }}>FOLDERS</Text>
-          <View style={{ height: 18, minWidth: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderRadius: 9, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{String(folders().length)}</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d, letterSpacing: 1.44 }}>FOLDERS</Text>
+          <View style={{ height: 18, minWidth: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d2 }}>{String(folders().length)}</Text>
           </View>
           <View style={{ flexGrow: 1 }} />
-          <IconButton icon="search" size={24} title="Filter folders and sessions · /" label="Filter sessions" onPress={() => startFilter("")} />
+          <IconButton icon="search" size="sm" title="Filter folders and sessions · /" label="Filter sessions" onPress={() => startFilter("")} />
         </View>
       )}
       {start}
@@ -552,22 +498,10 @@ function Filter() {
           query.set(value);
           cursor.set(null);
         }}
-        style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingHorizontal: 6, fontSize: 13, color: palette.ink, placeholderColor: palette.dd, backgroundColor: ds.bg, borderWidth: 1, borderColor: ds.ind, borderRadius: 4 }}
+        style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingHorizontal: 6, fontSize: fs.meta, color: palette.ink, placeholderColor: palette.d, backgroundColor: ds.bg, borderWidth: 1, borderColor: ds.ind, borderRadius: radius.xs }}
       />
-      <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d, flexShrink: 0 }}>{String(lists().length)}</Text>
-      <IconButton icon="close" size={24} title="Clear the filter · Esc" label="Clear the filter" onPress={() => stopFilter()} />
-    </View>
-  );
-}
-
-/** Deleted a folder: what happened, and Undo, for 8 seconds. */
-function Toast() {
-  return (
-    <View style={{ marginHorizontal: 8, marginBottom: 6, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow, flexShrink: 0 }}>
-      <Icon name="check" size={13} tone="ok" />
-      <Text style={{ numberOfLines: 2, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{toast()?.text ?? ""}</Text>
-      <Button text="Undo" size="sm" kind="ghost" onPress={() => toast()?.undo()} />
-      <IconButton icon="close" size={24} title="Dismiss" onPress={() => toast.set(null)} />
+      <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d, flexShrink: 0 }}>{String(lists().length)}</Text>
+      <IconButton icon="close" size="sm" title="Clear the filter · Esc" label="Clear the filter" onPress={() => stopFilter()} />
     </View>
   );
 }
@@ -597,6 +531,17 @@ function readMode() {
     () => (modeSaved = untracked(railOpen)),
   );
 }
+/** `[layout] rail` changed in the file while open (`config-sync.ts`): the rail takes that form, and it is not written back. */
+export const syncRail = () =>
+  call<{ layout?: { rail?: string } }>("about").then(
+    (a) => {
+      if (modeSaved === null) return;
+      const open = a?.layout?.rail !== "icons";
+      modeSaved = open;
+      railOpen.set(open);
+    },
+    () => undefined,
+  );
 /** Writes the form when it changed since read or written (a narrow window's hidden rail is not a form: never written). */
 function saveMode(open: boolean) {
   if (modeSaved === null || open === modeSaved) return;
@@ -612,8 +557,8 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
   effect(() => saveMode(railOpen()));
   effect(() => followRail(railOpen()));
   // The working mark turns while any session works.
-  effect(() => followWorking(sessions().some((s) => stateOf(s.name) === "working")));
-  cleanup(() => followWorking(false));
+  effect(() => followWorking("rail", sessions().some((s) => stateOf(s.name) === "working")));
+  cleanup(() => followWorking("rail", false));
   // `notEditing`: a terminal's keys go to its input, so F2 reaches the program there, never this binding.
   cleanup(keymap.bind({ f2: renameSelected }, { when: "notEditing" }));
   // Icons only shows no filter.
@@ -625,7 +570,6 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
     adding.set(false);
   });
   // Made once each: beside the parts that change with the form, they would be made again each time it does.
-  const toastBox = <View style={{ flexShrink: 0 }}>{toast() ? <Toast /> : null}</View>;
   // The views placed at the sidebar's ends (decision 0191): none in icons only (`sections` is empty there).
   const top = <Sections at="top" />;
   const bottom = <Sections at="bottom" />;
@@ -650,7 +594,6 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
           <List />
         </View>
       )}
-      {toastBox}
       {bottom}
       </View>
       </View>

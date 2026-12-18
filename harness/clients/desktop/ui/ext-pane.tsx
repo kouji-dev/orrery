@@ -9,8 +9,8 @@
 // Limits: a middle press closes an item only where nsh reports the pressed button on `onPress`; the strip scrolls a
 // whole item a wheel notch, never by points; `openPane`'s `side` is not honoured (a pane opens right of `of`).
 import { effect, signal, untracked, Text, View } from "nsh";
-import { Button, Empty, FileIcon, ICONS, Icon, IconButton, ds, palette, tip } from "@getorrery/app/ui";
-import { post } from "app/orrery.js";
+import { Button, Empty, FileIcon, ICONS, Icon, IconButton, deskTab, deskTabLine, ds, focusRing, palette, tip, fs } from "@getorrery/app/ui";
+import { explain, post } from "app/orrery.js";
 import { LOCAL, desktopCommands, say, screen } from "app/state.js";
 import { focusExtra } from "app/panels.js";
 import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, isExt, selfOf, type Facts, type Item, type PaneOpts } from "./arrange.js";
@@ -52,7 +52,7 @@ import {
  * pane its button is on); a refusal is said.
  */
 export function runAction(a: Pick<PaneAction, "ext" | "run" | "title">, args: string[] = []) {
-  const tell = (r: { ok: boolean; error?: string; refused?: { why: string; fix: string } }) => r.ok || say(`✗ ${a.title}: ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
+  const tell = (r: { ok: boolean; error?: string; refused?: { why: string; fix: string } }) => r.ok || say(`✗ ${a.title}: ${explain(r)}`);
   if (!paneHooks.run) return say(`✗ ${a.title} did not run: the window is still starting, try again`);
   const now = paneHooks.run(a.ext, a.run, args, tell);
   if (now) tell(now);
@@ -62,7 +62,7 @@ export function Actions(p: { on: () => string; facts: () => Facts; pane: () => s
   return (
     <>
       {actionsOn(paneActions(), p.on(), p.facts()).map((a) => (
-        <IconButton icon={a.icon} size={24} title={a.title} label={a.title} onPress={() => (focusPane(p.pane()), runAction(a, [p.pane()]))} />
+        <IconButton icon={a.icon} size="sm" title={a.title} label={a.title} onPress={() => (focusPane(p.pane()), runAction(a, [p.pane()]))} />
       ))}
     </>
   );
@@ -91,27 +91,19 @@ function ItemTab(p: { pane: () => Pane; item: () => Item }) {
   const close = () => void closeExtItem(p.pane().id, p.item().id);
   const icon = () => p.item().icon;
   return (
-    <View
+    <View focusVisibleStyle={focusRing()}
       // shortcut: nsh's `onPress` is assumed to carry the pressed button; a middle press does nothing where it does not.
       onPress={(e: any) => (middle(e) ? close() : (focusPane(p.pane().id), showExtItem(p.pane().id, p.item().id)))}
       accessibilityLabel={`${p.item().title}${p.item().dirty ? ", unsaved" : ""}`}
       tooltip={tip(p.item().id)}
-      hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
-      style={{ height: ITEM_STRIP - 1, maxWidth: 220, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? ds.bg : "transparent", cursor: "pointer" }}
+      hoverStyle={deskTab(on()).hoverStyle}
+      style={{ ...deskTab(on()).style, height: ITEM_STRIP - 1, maxWidth: 220, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
     >
-      {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
+      {on() ? deskTabLine() : null}
       {icon() && icon()! in ICONS ? <Icon name={icon()!} size={14} tone="d" /> : <FileIcon name={p.item().title} size={14} />}
-      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12.5, color: on() ? palette.ink : palette.d }}>{p.item().title}</Text>
+      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, color: on() ? palette.ink : palette.d }}>{p.item().title}</Text>
       {p.item().dirty ? <View accessibilityLabel="unsaved" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: palette.d2, flexShrink: 0 }} /> : null}
-      <View
-        tooltip={tip(p.item().dirty ? "Close · it asks first: unsaved changes" : "Close")}
-        accessibilityLabel={`Close ${p.item().title}`}
-        onPress={close}
-        hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
-        style={{ width: 22, height: 22, borderRadius: 4, alignItems: "center", justifyContent: "center", opacity: on() ? 1 : 0.45, flexShrink: 0, cursor: "pointer" }}
-      >
-        <Icon name="close" size={10} tone="dd" />
-      </View>
+      <IconButton icon="close" size="sm" dim={!on()} title={p.item().dirty ? "Close · it asks first: unsaved changes" : "Close"} label={`Close ${p.item().title}`} onPress={close} />
     </View>
   );
 }
@@ -176,7 +168,7 @@ export function ExtPane(p: { pane: () => Pane; tab: () => DeskTab }) {
         ) : null}
         <View style={{ flexGrow: 1 }} />
         <Actions on={() => p.pane().kind!} facts={() => NO_FACTS} pane={() => id} />
-        <IconButton icon="close" size={24} title="Close pane" label="Close pane" onPress={() => void closeExtPane(id)} />
+        <IconButton icon="close" size="sm" title="Close pane" label="Close pane" onPress={() => void closeExtPane(id)} />
       </View>
       {p.pane().items ? <ItemStrip pane={p.pane} /> : null}
       <Off pane={p.pane} />

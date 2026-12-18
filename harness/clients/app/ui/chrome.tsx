@@ -20,6 +20,7 @@ import {
   refocus,
   layoutPick,
   leaderPending,
+  machineLabel,
   machineOf,
   mono,
   say,
@@ -165,7 +166,7 @@ export function TabHeader() {
     const tab = t();
     if (!tab || cols() < 60) return "";
     // The route beside the machine's name (decision 0161): `(ssh)` or `(relay)`.
-    return `    ${tab.machine === LOCAL ? LOCAL : `${tab.machine} (${machineOf(tab.machine)?.how ?? "ssh"})`} · ${home(tab.cwd)}`;
+    return `    ${tab.machine === LOCAL ? machineLabel(LOCAL) : `${tab.machine} (${machineOf(tab.machine)?.how ?? "ssh"})`} · ${home(tab.cwd)}`;
   };
   const word = () => (away(t()) ? "reconnecting" : statusWord(t()!.status()));
   return (

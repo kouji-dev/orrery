@@ -3,7 +3,7 @@
 import { computed, effect, keymap, signal, untracked } from "nsh";
 import { call, on, params } from "app/orrery.js";
 import { KEYS } from "app/panels.js";
-import { current, desktopCommands, popup, screen, say, viewFocus } from "app/state.js";
+import { current, desktopCommands, screen, say, viewFocus } from "app/state.js";
 import { findBytes, openFind, windowChords } from "app/terminal.js";
 import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
@@ -35,16 +35,13 @@ export function chordOf(what: string, key: string): string | null {
 const GRAPH = "git-graph:graph";
 const PERFORMANCE = "performance:processes";
 
-/**
- * Commit and push are the Changes view's (`command("commit")` there): the first press opens its dialog on the shown
- * session, a press while it shows runs the view's command.
- */
-function changesKey(name: "commit" | "push", run: (what: string) => void) {
+/** The commit and push keys open the Changes dialog on the shown session: commit and push are done there (the view
+ *  declares no `commit` or `push` command a second press could run). */
+function changesKey(name: "commit" | "push") {
   const t = untracked(current);
   const v = changesFor(t);
   if (!v) return say(`✗ ${name === "commit" ? "Commit" : "Push"} is the Changes add-on's: install Changes (Add-ons), then show a session in a git repository.`);
-  if (untracked(popup) !== v.key) return openChanges(v.key, t);
-  run(`ext:${v.key}:${name}`);
+  openChanges(v.key, t);
 }
 
 /** Back / Forward: what was shown and focused, a move through it not added again (`nav.ts`). */
@@ -73,7 +70,7 @@ function runChord(what: string, run: (what: string) => void, open?: (key: string
   if (what === "sidebar") return railOpen.update((o) => !o);
   if (what === "mode") return setMode(mode() === "ide" ? "agent" : "ide");
   if (what.startsWith("pane-")) return focusToward(({ left: "left", right: "right", up: "top", down: "bottom" } as const)[what.slice(5) as "left"] ?? "left");
-  if (what === "commit" || what === "push") return changesKey(what, run);
+  if (what === "commit" || what === "push") return changesKey(what);
   if (what === "split") return toggleSplit();
   if (what === "next-waiting") return showNextWaiting();
   if (what === "back" || what === "forward") return goBy(what === "back" ? -1 : 1);

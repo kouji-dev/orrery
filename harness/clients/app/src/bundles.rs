@@ -40,27 +40,30 @@ pub fn dev_ui(dir: std::path::PathBuf) {
 
 /// The kit's file icons (`sdk/file-icons.ts`: the drawings and the matcher), a module of its own beside the kit.
 const FILE_ICONS: &str = "@getorrery/app/file-icons";
+/// The kit's text helpers (`sdk/text.ts`), a module of its own beside the kit, as the file icons.
+const KIT_TEXT: &str = "@getorrery/app/text";
 
 /// `@getorrery/app`, `@getorrery/app/ui` and the kit's file icons as a view gets them: the checkout's with `--dev`
 /// (the built-in ones when it does not compile), else the built-in ones.
-fn sdk_modules() -> (String, String, String) {
+fn sdk_modules() -> (String, String, String, String) {
     let built = || {
         (
             shell_module("sdk/app.ts").to_owned(),
             ui_module().to_owned(),
             shell_module("sdk/file-icons.ts").to_owned(),
+            shell_module("sdk/text.ts").to_owned(),
         )
     };
     let Some(dir) = DEV_UI.get() else {
         return built();
     };
-    let sets = [nsh_base::registry().into()];
-    let Ok(live) = modules(dir, &sets) else {
+    let compiled = compiled(dir);
+    let Ok(live) = compiled.as_ref() else {
         return built();
     };
     let pick = |rel: &str| live.iter().find(|(r, _)| r == rel).map(|(_, c)| c.clone());
-    match (pick("sdk/app.ts"), pick("sdk/ui.tsx"), pick("sdk/file-icons.ts")) {
-        (Some(app), Some(ui), Some(icons)) => (app, ui, icons),
+    match (pick("sdk/app.ts"), pick("sdk/ui.tsx"), pick("sdk/file-icons.ts"), pick("sdk/text.ts")) {
+        (Some(app), Some(ui), Some(icons), Some(text)) => (app, ui, icons, text),
         _ => built(),
     }
 }
@@ -125,21 +128,22 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
     if crate::wasm_views::is_wasm(&entry) {
         return Ok(tree());
     }
-    let sets = [nsh_base::registry().into()];
-    let compiled = modules(dir, &sets)?;
+    let compiled = compiled(dir);
     let mut chunks = Vec::new();
-    for (rel, code) in compiled {
-        chunks.push(Chunk::source(stem(&rel).to_owned(), code.clone()));
-        chunks.push(Chunk::source(chunk_id(&rel), code));
+    for (rel, code) in compiled.as_ref().as_ref().map_err(Clone::clone)? {
+        chunks.push(Chunk::source(stem(rel).to_owned(), code.clone()));
+        chunks.push(Chunk::source(chunk_id(rel), code.clone()));
     }
-    let (sdk, kit, icons) = sdk_modules();
+    let (sdk, kit, icons, text) = sdk_modules();
     chunks.push(Chunk::source("@getorrery/app", sdk));
     // The kit imports its file icons by a relative path (the shell's layout); a view has them under a name.
     chunks.push(Chunk::source(
         "@getorrery/app/ui",
-        kit.replace("\"./file-icons.js\"", &format!("{FILE_ICONS:?}")),
+        kit.replace("\"./file-icons.js\"", &format!("{FILE_ICONS:?}"))
+            .replace("\"./text.js\"", &format!("{KIT_TEXT:?}")),
     ));
     chunks.push(Chunk::source(FILE_ICONS, icons));
+    chunks.push(Chunk::source(KIT_TEXT, text));
     let main = format!(
         // `rooted`: in a window a view's text takes the window's colour and font, as the shell's.
         "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nimport {{ rooted }} from \"@getorrery/app/ui\";\nif (typeof view.default === \"function\") mount(rooted(view.default));\n",
@@ -148,6 +152,21 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
     Ok(Bundle::source(main)
         .with_chunks(chunks)
         .with_policy(policy(VIEW_CAPABILITIES)))
+}
+
+type Compiled = Result<Vec<(String, String)>, String>;
+type Stamp = Vec<(std::path::PathBuf, Option<std::time::SystemTime>, u64)>;
+
+/// Every view folder's modules, compiled once while its files stay as they were (audit 2026-12-17 P5): a pane's
+/// second copy, a theme switch and a Reload of an unchanged view compile nothing.
+static COMPILED: std::sync::LazyLock<crate::cache::Cache<std::path::PathBuf, Stamp, Compiled>> =
+    std::sync::LazyLock::new(|| crate::cache::Cache::new(64));
+
+/// The modules of `dir` ([`modules`]), compiled again only when a file under it was added, removed or saved.
+fn compiled(dir: &Path) -> std::sync::Arc<Compiled> {
+    COMPILED.get(&dir.to_path_buf(), crate::compile::stamp(dir), || {
+        modules(dir, &[nsh_base::registry().into()])
+    })
 }
 
 /// A pane's copy (decision 0184): as [`view`], and with nsh's web view when its extension's `[requires] web` lists
@@ -204,7 +223,21 @@ pub fn tree() -> Bundle {
 
 #[cfg(test)]
 mod tests {
-    use super::web_capabilities;
+    use super::{compiled, web_capabilities};
+
+    /// Audit 2026-12-17 P5: each pane copy, each theme switch and each Reload compiled its extension's TSX again.
+    #[test]
+    fn a_view_folder_is_compiled_once_until_a_file_in_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        let first = compiled(dir.path());
+        assert!(first.is_ok(), "{first:?}");
+        assert!(std::sync::Arc::ptr_eq(&first, &compiled(dir.path())), "the same files: not compiled again");
+        std::fs::write(dir.path().join("more.ts"), "export const n = 1;\n").unwrap();
+        let second = compiled(dir.path());
+        assert!(!std::sync::Arc::ptr_eq(&first, &second), "a file added: compiled again");
+        assert_eq!(second.as_ref().as_ref().unwrap().len(), 2);
+    }
 
     fn access(web: &[&str]) -> nsh_engine::Access {
         let web: Vec<String> = web.iter().map(|s| (*s).to_owned()).collect();

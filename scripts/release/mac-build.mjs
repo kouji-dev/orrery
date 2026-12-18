@@ -7,7 +7,7 @@
 //   pnpm release:desktop:mac fetch <provider> <id>      Bitrise, CircleCI: the finished build into the release
 //
 // The tag defaults to `v` + harness/clients/desktop/Cargo.toml's version; it must be pushed. Each build runs the
-// same steps (codemagic.yaml `desktop-mac`, bitrise.yml, .circleci/config.yml). Codemagic holds the signing key and
+// same body, scripts/release/mac-ci.sh (from codemagic.yaml `desktop-mac`, bitrise.yml, .circleci/config.yml). Codemagic holds the signing key and
 // uploads into the draft `vX.Y.Z` on kouji-dev/orrery-releases itself. Bitrise and CircleCI hold no secret: their
 // build is unsigned and stays theirs until `fetch` downloads it here, signs the update archive with this PC's key
 // (TAURI_SIGNING_PRIVATE_KEY in ~/.tauri/release.env) and uploads the three files into the release `vX.Y.Z`, a
@@ -27,7 +27,6 @@
 // file names against the version, not what is inside) and wants the release to exist (the Windows build opens it);
 // free allowances at 2026-12: Codemagic 250 minutes a month, Bitrise 6 builds without a card, CircleCI 30,000
 // credits a month (150 minutes on m4pro.medium).
-import { execFileSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -35,11 +34,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cargoVersion } from './bump-harness.mjs';
-import { sign } from './desktop-package.mjs';
+import { artifacts, sign } from './desktop-package.mjs';
+import { REPO, draftState, run } from './gh.mjs';
 import { signingEnv } from './local-desktop.mjs';
 import { parseEnvFile } from './local-harness.mjs';
 
-const REPO = 'kouji-dev/orrery-releases';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = 'say one of: start [--tag vX.Y.Z] [--only codemagic|bitrise|circleci], status <provider> <id>, fetch <provider> <id> [--tag vX.Y.Z]';
 export const ORDER = ['codemagic', 'bitrise', 'circleci'];
@@ -199,7 +198,8 @@ export async function startFirst(order, env, tag, yml, send, say) {
 
 /** The two files of version `v` among a build's `kept`, or a refusal naming what it kept instead. */
 export function macFiles(kept, v) {
-  const want = [`Orrery_${v}_aarch64.dmg`, 'Orrery.app.tar.gz'];
+  const { dmg, archive } = artifacts(v, 'darwin');
+  const want = [dmg, archive];
   const found = want.map((n) => kept.find((a) => a.name === n));
   if (found.some((a) => !a)) {
     throw new Error(`the build kept ${kept.map((a) => a.name).join(', ') || 'nothing'}, not ${want.join(' and ')}: is it a finished build of v${v}?`);
@@ -215,13 +215,8 @@ async function getJson(url, headers) {
 
 /** A finished Bitrise or CircleCI build into the release: downloaded, the update archive signed here, uploaded. */
 async function fetchBuild(o, env, tag) {
-  const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  let draft;
-  try {
-    draft = gh(['release', 'view', tag, '--repo', REPO, '--json', 'isDraft', '--jq', '.isDraft']);
-  } catch {
-    throw new Error(`${tag} has no release on ${REPO} yet: pnpm release:desktop:local build on Windows opens it`);
-  }
+  const draft = draftState(tag);
+  if (draft === null) throw new Error(`${tag} has no release on ${REPO} yet: pnpm release:desktop:local build on Windows opens it`);
   Object.assign(process.env, signingEnv());
   const files = macFiles(await PROVIDERS[o.provider].artifacts(env, o.id, getJson), tag.slice(1));
   const dir = mkdtempSync(join(tmpdir(), 'orrery-mac-fetch-'));
@@ -232,10 +227,10 @@ async function fetchBuild(o, env, tag) {
       if (!r.ok) throw new Error(`${f.name}: ${refusal(r.status, await r.text())}`);
       await pipeline(Readable.fromWeb(r.body), createWriteStream(join(dir, f.name)));
     }
-    const archive = join(dir, 'Orrery.app.tar.gz');
+    const archive = join(dir, files[1].name);
     sign(archive);
-    console.log(`  upload into ${tag} (${draft === 'true' ? 'a draft' : 'published: the Mac joins it'})`);
-    gh(['release', 'upload', tag, ...files.map((f) => join(dir, f.name)), `${archive}.sig`, '--repo', REPO, '--clobber']);
+    console.log(`  upload into ${tag} (${draft ? 'a draft' : 'published: the Mac joins it'})`);
+    run('gh', ['release', 'upload', tag, ...files.map((f) => join(dir, f.name)), `${archive}.sig`, '--repo', REPO, '--clobber']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

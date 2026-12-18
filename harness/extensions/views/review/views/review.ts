@@ -1,7 +1,7 @@
 // What the Review view knows, apart from drawing: read the agent's diff, split it into files and hunks, keep a
 // comment per hunk, and write the comments as one message for the agent.
 
-import { agents, exec, notify, run, setShared, shared, type ExecResult, type Result, command } from "@getorrery/app";
+import { agents, exec, notify, run, setShared, setStored, shared, stored, type ExecResult, type LiveOptions, type Result, command } from "@getorrery/app";
 
 export interface Hunk {
   /** `@@ -12,6 +12,8 @@ fn main`. */
@@ -40,6 +40,16 @@ export type Diff = { ok: true; files: FilePatch[]; untracked: string[] } | { ok:
 /** `--no-ext-diff` and `--no-color` so a person's git config never changes what is parsed. */
 export const DIFF_ARGS = ["-c", "core.quotePath=false", "diff", "HEAD", "--no-color", "--no-ext-diff"];
 export const UNTRACKED_ARGS = ["ls-files", "--others", "--exclude-standard"];
+
+/**
+ * What `live` watches for Review: the session's folder; a change wakes a read unless it is in git's own data (other
+ * than the index, HEAD and refs, which change the diff) or in a dependency or build folder.
+ */
+// shortcut: other ignored folders (a build's output elsewhere) still wake a read, at most one a SETTLE_MS; ask git
+// (`check-ignore`, as Changes' `settle`) if that shows in a busy repository.
+export const WORKTREE_WATCH: LiveOptions = {
+  wakes: (p) => (p.includes("/.git/") ? /\/\.git\/(index|HEAD|packed-refs|refs\/.+)$/.test(p) : !/\/(node_modules|target)\//.test(p)),
+};
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
@@ -218,8 +228,11 @@ export interface ListFile {
   added: number;
   deleted: number;
   binary: boolean;
+  /** A file git does not track yet: its patch is read against empty (`loadNewPatch`). */
+  isNew?: true;
 }
 
+/** `untracked`: the new files past `NEW_MAX`, named only; the first `NEW_MAX` are in `files` (`isNew`). */
 export type Listing = { ok: true; files: ListFile[]; untracked: string[] } | { ok: false; why: string; fix: string };
 export type Patches = { ok: true; files: FilePatch[] } | { ok: false; why: string; fix: string };
 
@@ -255,13 +268,41 @@ export function commentCounts(comments: Comment[]): Map<string, number> {
   return m;
 }
 
-/** The changed files with their counts, and the untracked ones: no patch text. */
+/** New files reviewed per read, against empty; past it they are only named (one git call each). */
+export const NEW_MAX = 20;
+/** A new file against empty: git maps `/dev/null` itself on every system, and exits 1 when the two differ. */
+export const newFileArgs = (path: string) => ["-c", "core.quotePath=false", "diff", "--no-index", "--no-color", "--no-ext-diff", "--", "/dev/null", path];
+
+/** A file git does not track yet, as the patch that adds it. */
+export async function loadNewPatch(cwd: string, path: string): Promise<Patches> {
+  const d = await exec("git", newFileArgs(path), { cwd });
+  if (!d.ok || (d.value.code !== 0 && d.value.code !== 1)) return { ok: false, ...failure(d) };
+  return { ok: true, files: parsePatch(d.value.stdout) };
+}
+
+const untrackedOf = (u: Result<ExecResult>) => (u.ok && u.value.code === 0 ? u.value.stdout.split("\n").filter(Boolean) : []);
+
+/** The changed files with their counts, then the first `NEW_MAX` untracked ones (`isNew`): no patch text. */
 export async function loadList(cwd: string): Promise<Listing> {
   const d = await exec("git", LIST_ARGS, { cwd });
   if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
-  const u = await exec("git", UNTRACKED_ARGS, { cwd });
-  const untracked = u.ok && u.value.code === 0 ? u.value.stdout.split("\n").filter(Boolean) : [];
-  return { ok: true, files: parseNumstat(d.value.stdout), untracked };
+  const untracked = untrackedOf(await exec("git", UNTRACKED_ARGS, { cwd }));
+  const fresh = untracked.slice(0, NEW_MAX).map((path): ListFile => ({ path, added: 0, deleted: 0, binary: false, isNew: true }));
+  return { ok: true, files: [...parseNumstat(d.value.stdout), ...fresh], untracked: untracked.slice(NEW_MAX) };
+}
+
+/**
+ * The patches of `paths` as they are now, new files included (read against empty): what a queue's comments are
+ * checked against. Nothing when the diff cannot be read.
+ */
+export async function loadCommented(cwd: string, paths: string[]): Promise<FilePatch[] | undefined> {
+  const r = await loadPatches(cwd, paths);
+  if (!r.ok) return undefined;
+  const missing = paths.filter((p) => !r.files.some((f) => f.path === p));
+  if (!missing.length) return r.files;
+  const fresh = untrackedOf(await exec("git", [...UNTRACKED_ARGS, "--", ...missing], { cwd })).slice(0, NEW_MAX);
+  const more = await Promise.all(fresh.map((p) => loadNewPatch(cwd, p)));
+  return [...r.files, ...more.flatMap((m) => (m.ok ? m.files : []))];
 }
 
 /** The patches of `paths` only (a rename needs both its paths); none asked, no git call. */
@@ -297,7 +338,7 @@ export function patchCache(onChange: () => void) {
       if (f.binary || (m.has(f.path) && !again)) return;
       const g = gen;
       put(f.path, { state: "loading" });
-      const r = await loadPatches(cwd, f.from ? [f.from, f.path] : [f.path]);
+      const r = f.isNew ? await loadNewPatch(cwd, f.path) : await loadPatches(cwd, f.from ? [f.from, f.path] : [f.path]);
       if (g !== gen) return;
       const file = r.ok ? r.files.find((x) => x.path === f.path) : undefined;
       put(
@@ -327,13 +368,19 @@ function failure(r: Result<ExecResult>): { why: string; fix: string } {
   return { why: stderr || `git exited with code ${r.value.code}.`, fix: "Fix what git says, then press r." };
 }
 
-/** The agent's changes since the last commit, staged and not, and the new files git does not track yet. */
+/**
+ * The agent's changes since the last commit, staged and not, then the first `NEW_MAX` new files git does not track
+ * yet, each against empty; `untracked` names the new files past them, and any whose patch could not be read.
+ */
 export async function loadDiff(cwd: string): Promise<Diff> {
   const d = await exec("git", DIFF_ARGS, { cwd });
   if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
-  const u = await exec("git", UNTRACKED_ARGS, { cwd });
-  const untracked = u.ok && u.value.code === 0 ? u.value.stdout.split("\n").filter(Boolean) : [];
-  return { ok: true, files: parsePatch(d.value.stdout), untracked };
+  const untracked = untrackedOf(await exec("git", UNTRACKED_ARGS, { cwd }));
+  const first = untracked.slice(0, NEW_MAX);
+  const fresh = await Promise.all(first.map((p) => loadNewPatch(cwd, p)));
+  const unread = first.filter((_, i) => !fresh[i].ok);
+  const files = [...parsePatch(d.value.stdout), ...fresh.flatMap((r) => (r.ok ? r.files : []))];
+  return { ok: true, files, untracked: [...unread, ...untracked.slice(NEW_MAX)] };
 }
 
 /**
@@ -376,6 +423,15 @@ export type Queue = Record<string, Queued>;
 export type Problem = { why: string; fix: string };
 
 export const queuedCount = (q: Queue) => Object.values(q).reduce((n, a) => n + a.comments.length, 0);
+
+/** The desktop's Discard question on an agent's queued comments: what goes, said before it goes. */
+export function discardQuestion(q: Queued) {
+  const n = q.comments.length;
+  return {
+    title: `Discard ${n} ${n === 1 ? "comment" : "comments"}?`,
+    text: `The review comments queued for ${q.name}${q.note.trim() ? ", and the overall note," : ""} are deleted. This cannot be undone.`,
+  };
+}
 
 /** An agent's comments and note set (its place in the queue kept); one with no comment leaves the queue. */
 export function putAgent(q: Queue, a: { id: string; name: string; cwd: string; machine: string }, comments: Comment[], note: string): Queue {
@@ -437,11 +493,36 @@ export function serveComment(): () => void {
   });
 }
 
-/** The queue as every view of this extension sees it, kept by the app while it runs. */
-export const readQueue = (): Queue => shared<Queue>(QUEUE) ?? {};
+/** The queue as every view of this extension sees it; before it is published again after a restart, as kept on disk. */
+export const readQueue = (): Queue => shared<Queue>(QUEUE) ?? stored<Queue>(QUEUE) ?? {};
+/** How long the queue waits before it is kept on disk: typing a note writes once, not per key. */
+export const KEEP_MS = 400;
+let keeping: ReturnType<typeof setTimeout> | undefined;
 export function saveQueue(q: Queue): void {
   setShared(QUEUE, q);
   setShared(QUEUED, queuedCount(q));
+  if (keeping !== undefined) clearTimeout(keeping);
+  keeping = setTimeout(() => {
+    keeping = undefined;
+    keepQueue(q).catch(() => {});
+  }, KEEP_MS);
+}
+/** Keeps `q` on disk for the next start; refused (over the 64 KB an extension keeps): a notice, and false. */
+export async function keepQueue(q: Queue): Promise<boolean> {
+  const r = await setStored(QUEUE, q);
+  if (!r.ok) notify(`✗ Review could not keep your comments for the next start: ${"refused" in r ? `${r.refused.why}. ${r.refused.fix}` : r.error}`);
+  return r.ok;
+}
+/**
+ * After a restart: the queue kept on disk is published again, once, so the feedback count and every view see it.
+ * Call from an effect: `stored` arrives after the module loads. True when it published.
+ */
+export function restoreQueue(): boolean {
+  const kept = stored<Queue>(QUEUE);
+  if (shared(QUEUE) !== undefined || !kept) return false;
+  setShared(QUEUE, kept);
+  setShared(QUEUED, queuedCount(kept));
+  return true;
 }
 
 /**
@@ -468,4 +549,26 @@ export async function sendQueue(
     saveQueue(dropSent(readQueue(), a.agent, batch));
   }
   return { sent, problems };
+}
+
+/**
+ * Where a menu's arrows land from item `at` going `by`: the next item that is enabled (`false`), past rules (`null`)
+ * and disabled items (`true`); `at` when there is none that way. The same rule as Changes' row menu.
+ */
+// shortcut: a copy of Changes' and Graph's `nextItem`; one in the kit would serve all three.
+export function nextItem(disabled: (boolean | null)[], at: number, by: 1 | -1): number {
+  for (let i = at + by; i >= 0 && i < disabled.length; i += by) if (disabled[i] === false) return i;
+  return at;
+}
+
+/**
+ * Open a changed file in the Files extension (`open-file`): git's paths are from the repository's top, so the top is
+ * asked first. A refusal or a failure, said; nothing when it opened.
+ */
+export async function openInFiles(cwd: string, path: string): Promise<string | undefined> {
+  const t = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
+  const top = t.ok && t.value.code === 0 ? t.value.stdout.trim() : cwd;
+  const r = await run("open-file", [`${top.replace(/[\\/]+$/, "")}/${path}`, cwd]);
+  if (r.ok) return undefined;
+  return "refused" in r ? `${r.refused.why} ${r.refused.fix}` : r.error;
 }

@@ -41,8 +41,8 @@ fn machines_lists_every_machine_the_shell_knows() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let ws = tempfile::tempdir().unwrap();
     let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
-    core.shared.lock().unwrap().machines = json!([
-        { "name": "this computer", "ssh": null, "local": true, "state": "connected" },
+    core.shared.lock().machines = json!([
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "local": true, "state": "connected" },
         { "name": "box", "ssh": "me@box", "local": false, "state": "lost" },
     ]);
     let dir = tempfile::tempdir().unwrap();

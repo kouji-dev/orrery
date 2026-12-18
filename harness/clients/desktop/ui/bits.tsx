@@ -1,9 +1,10 @@
 // Small pieces the shell's parts share: a state's dot, a launcher's icon, a splitter, and what the rail and the
 // bars read from the host (the sessions, launchers). Logic stays the app's and the store's; this draws and groups.
 import { cleanup, effect, signal, Text, View } from "nsh";
-import { Button, IconButton, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt } from "@getorrery/app/ui";
+import { Button, Check, IconButton, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt, fs, radius } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
-import { active, refocus, say, screen, statusColor, tabs, views, type Status, type Tab } from "app/state.js";
+import { active, alive, refocus, say, screen, tabs, views, type Status, type Tab } from "app/state.js";
+import { StateMark } from "app/catalog/state-mark.js";
 import { act, load } from "./sessions.js";
 import { renaming, type Launcher } from "app/panels.js";
 import { type Wired } from "app/wiring.js";
@@ -106,30 +107,39 @@ export interface Question {
   title: string;
   text: string;
   yes: string;
-  act: () => void;
+  /** `ticked`: the question's `tick`, when it has one (always off at first). */
+  act: (ticked: boolean) => void;
   /** Cancel, Esc or a press outside: whoever asked hears no. */
   no?: () => void;
+  /** A tick under the text, off by default: a further step the yes also takes (Delete session's worktree). */
+  tick?: string;
 }
 export const question = signal<Question | null>(null);
+const ticked = signal(false);
 export function Confirm() {
   const q = () => question();
   cleanup(overlay());
   const no = () => {
     const was = q()?.no;
     question.set(null);
+    ticked.set(false);
     was?.();
   };
   const yes = () => {
     const act = q()?.act;
+    const on = !!q()?.tick && ticked();
     question.set(null);
-    act?.();
+    ticked.set(false);
+    act?.(on);
   };
-  cleanup(keymap.bind({ enter: yes }, { when: "notEditing" }));
+  // The yes button is always the destructive one: Enter never presses it.
+  cleanup(keymap.bind({ enter: no }, { when: "notEditing" }));
   return (
     // `fixed`: over the whole window, whichever bar mounts it.
     <View style={{ position: "fixed", left: 0, top: 0, width: W(), height: H() }}>
-      <Modal title={q()?.title ?? ""} width={440} onClose={no} footer={[<Button text="Cancel" size="sm" onPress={no} />, <Button text={q()?.yes ?? "Yes"} kind="danger" size="sm" onPress={yes} />]}>
+      <Modal title={q()?.title ?? ""} size="sm" onClose={no} footer={[<Button text="Cancel" size="sm" onPress={no} />, <Button text={q()?.yes ?? "Yes"} kind="danger" size="sm" onPress={yes} />]}>
         <Text style={{ color: palette.d2 }}>{q()?.text ?? ""}</Text>
+        {q()?.tick ? <View style={{ marginTop: 10 }}><Check checked={ticked()} label={q()!.tick} onChange={(v) => ticked.set(v)} /></View> : null}
         {/* An agent's terminal is a real control: the dialog takes the keys from it. */}
         <View focusable autoFocus ref={(r: any) => [0, 50, 200].forEach((ms) => setTimeout(() => r?.focus?.(), ms))} style={{ width: 1, height: 1, opacity: 0 }} />
       </Modal>
@@ -189,7 +199,7 @@ export function keptBehind(data: string): boolean {
 
 /** Copy through the shell's own route; a refusal is said with its fix. */
 function asked(ask: Asked | undefined, name: string, path: string, done: string) {
-  const tell = (r: Parameters<Parameters<Asked>[3]>[0]) => say(r.ok ? done : `✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
+  const tell = (r: Parameters<Parameters<Asked>[3]>[0]) => say(r.ok ? done : `✗ ${explain(r)}`);
   // The rail hands the route over when it is first shown.
   if (!ask) return say("✗ It did not run: show the sidebar once (the bar's Sidebar button), then try again");
   const now = ask("", name, [path], tell);
@@ -232,15 +242,19 @@ export function openSession(name: string) {
   else say(`✗ ${name} is not running, and this window cannot start it: reopen the window, then open it again.`);
 }
 
-/** A state's dot, on its halo (`.o-dot`): 8 points in 14. */
-export function Dot(p: { status: Status; size?: number }) {
-  const c = () => statusColor(p.status) ?? palette.d;
-  const s = p.size ?? 8;
-  return (
-    <View style={{ width: s + 6, height: s + 6, borderRadius: (s + 6) / 2, backgroundColor: c() + "33", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-      <View style={{ width: s, height: s, borderRadius: s / 2, backgroundColor: c() }} />
-    </View>
-  );
+/** A state's mark: the window's one (`StateMark`), one size; `size` is no longer read (UX C7) and goes with its last caller. */
+export const Dot = (p: { status: Status; size?: number }) => <StateMark state={() => p.status} />;
+
+/**
+ * What a session's mark shows (UX A7), reactive: its live terminal's own state, `done` included; `exited` while its
+ * ended terminal is still listed (it crashed or was quit); else `stopped`. `stateOf` (lifecycle.ts) keeps done as
+ * running and exited as stopped, for Start, Stop and a folder's strongest state: marks read this instead.
+ */
+export function markOf(session: string): Status | "stopped" {
+  const own = tabs().filter((t) => t.kind !== "view" && t.name === session);
+  const live = own.find((t) => t.kind === "orrery" || alive(t.status()));
+  if (live) return live.kind === "orrery" ? "running" : live.status();
+  return own.some((t) => t.status() === "exited") ? "exited" : "stopped";
 }
 
 /** A launcher's icon chip: its glyph in its brand's colour on a tint of it; a plain chip when it has none. */
@@ -248,7 +262,7 @@ export function LauncherIcon(p: { icon?: { glyph: string; color?: string }; size
   const s = p.size ?? 14;
   const c = () => p.icon?.color ?? palette.d;
   return (
-    <View style={{ width: s, height: s, borderRadius: 4, borderWidth: 1, borderColor: c() + "5c", backgroundColor: c() + "29", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <View style={{ width: s, height: s, borderRadius: radius.xs, borderWidth: 1, borderColor: c() + "5c", backgroundColor: c() + "29", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
       <Text style={{ fontSize: Math.round(s * 0.62), lineHeight: s - 2, color: c() }}>{p.icon?.glyph ?? "·"}</Text>
     </View>
   );
@@ -265,8 +279,17 @@ export function Splitter(p: { axis: "x" | "y"; style: () => any; start: () => nu
   // off the pointer's place, as the kit's Splitter does.
   const place = (e: any) => Number((p.axis === "x" ? (e?.pageX ?? e?.nativeEvent?.pageX) : (e?.pageY ?? e?.nativeEvent?.pageY)) ?? 0);
   const drag = signal(false);
+  const over = signal(false);
+  // The band keeps its width; the press area takes `REACH` more on each side (UX C9: a 4-point band was hard to hit).
+  // shortcut: where a view's native window lies beside the band, that side's extra is under the window and gets no press.
+  const box = () => {
+    const s = p.style();
+    return p.axis === "x" ? { ...s, left: (s.left ?? 0) - REACH, width: (s.width ?? 0) + 2 * REACH } : { ...s, top: (s.top ?? 0) - REACH, height: (s.height ?? 0) + 2 * REACH };
+  };
   return (
     <View
+      onMouseEnter={() => over.set(true)}
+      onMouseLeave={() => over.set(false)}
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
       onResponderGrant={(e: any) => {
@@ -283,11 +306,20 @@ export function Splitter(p: { axis: "x" | "y"; style: () => any; start: () => nu
         p.end?.();
       }}
       onResponderTerminate={() => drag.set(false)}
-      hoverStyle={{ backgroundColor: palette.pri + "55" }}
-      style={{ position: "absolute", cursor: p.axis === "x" ? "col-resize" : "row-resize", backgroundColor: drag() ? palette.pri + "88" : "transparent", ...p.style() }}
-    />
+      style={{ position: "absolute", cursor: p.axis === "x" ? "col-resize" : "row-resize", ...box() }}
+    >
+      <View
+        style={{
+          position: "absolute",
+          ...(p.axis === "x" ? { left: REACH, top: 0, bottom: 0, width: p.style().width } : { top: REACH, left: 0, right: 0, height: p.style().height }),
+          backgroundColor: drag() ? palette.pri + "88" : over() ? palette.pri + "55" : "transparent",
+        }}
+      />
+    </View>
   );
 }
+/** How far a splitter's press area reaches past its band, each side: a 4-point band takes presses over 12. */
+const REACH = 4;
 
 /** A thin rule (`--hair`). */
 export const Hair = (p: { vertical?: boolean; height?: number }) =>
@@ -317,7 +349,7 @@ export function NameField(p: { name: string; label: string; save: (name: string)
       onChange={({ value }: any) => draft.set(value)}
       onSubmit={() => void p.save(draft()).then((why) => why === null && p.done())}
       accessibilityLabel={p.label}
-      style={{ height: 20, fontSize: 12, paddingHorizontal: 4, color: palette.ink, backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair2, borderRadius: 4, ...p.style }}
+      style={{ height: 20, fontSize: fs.badge, paddingHorizontal: 4, color: palette.ink, backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.xs, ...p.style }}
     />
   );
 }
@@ -329,8 +361,8 @@ export function NameField(p: { name: string; label: string; save: (name: string)
 export function SmallIcon(p: { icon: string; label: string; tip: string; ghost?: boolean; onPress?: () => void }) {
   return (
     // The press on both: a click lands on the inner button (the innermost takes it), a screen reader's on this view.
-    <View accessibilityLabel={p.label} onPress={p.onPress} style={{ width: 22, height: 22, flexShrink: 0, borderRadius: 5, borderWidth: 1, borderColor: p.ghost ? "transparent" : ds.hair, opacity: p.onPress ? 1 : 0.4 }}>
-      <IconButton icon={p.icon} size={20} title={p.tip} tone="d2" onPress={p.onPress} />
+    <View accessibilityLabel={p.label} onPress={p.onPress} style={{ width: 22, height: 22, flexShrink: 0, borderRadius: radius.sm, borderWidth: 1, borderColor: p.ghost ? "transparent" : ds.hair, opacity: p.onPress ? 1 : 0.4 }}>
+      <IconButton icon={p.icon} size="sm" title={p.tip} tone="d2" onPress={p.onPress} />
     </View>
   );
 }

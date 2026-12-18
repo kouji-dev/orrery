@@ -8,7 +8,7 @@
 // Limits: a page answers only while its VM runs (a closed pane has none): a call times out after 10 s saying so; the
 // actions move the page, they never read its content; `go`, `back`, `forward` and `reload` answer when the page took
 // the order, not when it finished loading: read `current` for `loading` and `error`.
-import { agents, command, desk, openUrl, setShared, shared, type Action, type Caller } from "@getorrery/app";
+import { agents, closeSelf, command, desk, notify, openUrl, setShared, shared, type Action, type Caller } from "@getorrery/app";
 import { hasOtherScheme, isLocal, toUrl, type Seen } from "./address";
 
 export const KIND = "browser:page";
@@ -197,4 +197,18 @@ export function registerActions(): () => void {
     command<{ page?: string }, { visits: Seen[] }>(by("history"), async (input, caller) => ({ visits: (await stateOf(pick(input.page, caller))).visits })),
   ];
   return () => off.forEach((f) => f());
+}
+
+/** A web page beside `of` (the focused pane when none is given), at `address` when one is given. True once it opened. */
+export async function openBeside(of = "", address = ""): Promise<boolean> {
+  const r = await desk.openPane(KIND, { where: "beside", ...(of ? { of } : {}), ...(address.trim() ? { state: address.trim() } : {}) });
+  if (!r.ok) notify(`✗ No web page opened: ${"refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
+  return r.ok;
+}
+
+/** The "Open a web page" dialog's Enter: opens the page beside the focused pane, then closes the dialog; it stays open when none opened. */
+export async function submitAddress(address: string): Promise<boolean> {
+  const opened = await openBeside("", address);
+  if (opened) await closeSelf();
+  return opened;
 }

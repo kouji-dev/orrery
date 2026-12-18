@@ -1,7 +1,7 @@
 // Go to (the old ADE's Search Everywhere): a session, a folder, a view, a command or a file, by part of its name
 // (a session by its folder or directory too). The palette's box (board: `.o-palette`); the logic is `../goto.ts`.
 import { cleanup, computed, List, signal, Text, View } from "nsh";
-import { Icon, Input, ds, keymap, palette } from "@getorrery/app/ui";
+import { Icon, Input, ds, keyText, keymap, palette, fs } from "@getorrery/app/ui";
 import { listEntries } from "app/panels.js";
 import { call, explain, params, post } from "app/orrery.js";
 import { showInPane, showView } from "app/layout.js";
@@ -10,8 +10,11 @@ import { LOCAL, active, base, current, extCommands, hiddenViews, say, screen, ta
 import { belowOpen, railOpen, railTab, setMode, sideOpen } from "../shell.js";
 import { loadSessions, openSession } from "../bits.js";
 import { short } from "../raildata.js";
-import { draft, folders, home, sessions } from "../sessions.js";
-import { PREFIXES, first, parse, inFolder, isHead, move, remember, search, segments, type Item, type Kind, type Row } from "../goto.js";
+import { folders, home, sessions } from "../sessions.js";
+import { PREFIXES, first, parse, inFolder, isHead, move, remember, search, segments, sessionItem, stateWord, type Item, type Kind, type Row } from "../goto.js";
+import { StateMark } from "app/catalog/state-mark.js";
+import { stateOf } from "../lifecycle.js";
+import { showFolder } from "../tabs.js";
 
 const shut = () => screen.set(null);
 /** What was picked here, newest first: it leads an empty query. Lasts while the app runs. */
@@ -96,10 +99,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
     return f.state === "ready" ? f.paths.map((path) => ({ kind: "file" as const, id: `file:${path}`, title: path })) : [];
   });
   const items = computed<Item[]>(() => [
-    ...sessions().map((s) => {
-      const dir = short(s.dir, home());
-      return { kind: "session" as const, id: `session:${s.name}`, title: s.name, sub: s.folder ? `${s.folder} · ${dir}` : dir, also: [s.folder ?? "", dir] };
-    }),
+    ...sessions().map((s) => sessionItem(s, short(s.dir, home()), stateOf(s.name))),
     ...views()
       .filter((v) => v.kind !== "json")
       .map((v) => ({ kind: "view" as const, id: `view:${v.key}`, title: v.title, sub: v.ext })),
@@ -134,10 +134,9 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
         return p.run(id);
       case "file":
         return openFile(inFolder(folder, id), folder);
-      // A folder: New session in it, as its menu's New session here.
+      // A folder: shown, as a press on it in the sidebar (UX A26); New session in it is its strip's or its menu's.
       case "folder":
-        draft.set({ folder: id });
-        return screen.set("new-agent");
+        return showFolder(id);
     }
   };
 
@@ -203,7 +202,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
               pick.set(-1);
               scroll({ index: 0 });
             }}
-            style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 30, fontSize: 15, color: palette.ink, placeholderColor: palette.dd, backgroundColor: "transparent", borderWidth: 0 }}
+            style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 30, fontSize: fs.body, color: palette.ink, placeholderColor: palette.d, backgroundColor: "transparent", borderWidth: 0 }}
           />
         </View>
         {rows().length ? (
@@ -224,7 +223,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
               return (
                 <View style={{ flexShrink: 0 }}>
                   {isHead(r()) ? (
-                    <Text style={{ height: HEAD_H, paddingHorizontal: 14, paddingTop: 9, fontSize: 11, fontWeight: "600", color: palette.dd }}>{(r() as { head: string }).head}</Text>
+                    <Text style={{ height: HEAD_H, paddingHorizontal: 14, paddingTop: 9, fontSize: fs.tag, fontWeight: "600", color: palette.d }}>{(r() as { head: string }).head}</Text>
                   ) : (
                     <View
                       onPress={() => go(r())}
@@ -234,6 +233,9 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
                       <Icon name={ICON[hit().item.kind]} size={14} tone={on() ? "ac" : "d"} />
                       <Matched text={hit().item.title} hits={hit().hits} />
                       <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d }}>{hit().item.sub ?? ""}</Text>
+                      {/* A session's state: the window's one mark and its word (UX A26). */}
+                      {hit().item.state ? <StateMark state={() => hit().item.state} /> : null}
+                      {hit().item.state ? <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 12, color: palette.d }}>{stateWord(hit().item.state!)}</Text> : null}
                     </View>
                   )}
                 </View>
@@ -245,7 +247,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
         )}
         {filesLine() ? <Text style={{ numberOfLines: 1, paddingHorizontal: 14, paddingBottom: 8, fontSize: 12, color: palette.d }}>{filesLine()}</Text> : null}
         <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-          <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.dd }}>{"↑↓ move  ·  enter go  ·  esc close  ·  > commands  @ sessions  # folders"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: fs.tag, color: palette.d }}>{`${keyText("up")}${keyText("down")} move  ·  ${keyText("enter")} go  ·  ${keyText("esc")} close  ·  > commands  @ sessions  # folders`}</Text>
         </View>
       </View>
     </View>

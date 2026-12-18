@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cargoVersion } from './bump-harness.mjs';
+// Only the repository: this script's runners are async and labelled per lane, unlike gh.mjs's.
+import { REPO } from './gh.mjs';
 
 // A harness release from this PC, by the flow GitHub ran (plan 19): stamp, commit, tag,
 // push, build, publish. Only the Mac build runs elsewhere: on Codemagic (codemagic.yaml) when
@@ -27,7 +29,6 @@ import { cargoVersion } from './bump-harness.mjs';
 //     -> crates.io  |  npm publish
 //     -> install test, publish, lists  |  npm visible -> ADE bump
 
-const REPO = 'kouji-dev/orrery-releases';
 const RUST_VERSION = '1.97.0';
 const WINDOWS = 'x86_64-pc-windows-msvc';
 const MAC = 'aarch64-apple-darwin';

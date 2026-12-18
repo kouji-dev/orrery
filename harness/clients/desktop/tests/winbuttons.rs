@@ -89,6 +89,22 @@ fn close_with_nothing_running_quits() {
     node.wait_call(&mut app, "quit", |_| true);
 }
 
+/// The window cannot be made smaller than 640 by 400 (`MIN_WINDOW`), and at that size the whole bar fits: the close
+/// button is in the window.
+#[test]
+fn at_its_minimum_size_the_close_button_is_in_the_window() {
+    assert!(include_str!("../ui/winbuttons.tsx").contains("MIN_WINDOW = { width: 640, height: 400 }"), "the minimum moved");
+    let node = Node::new();
+    let mut app = start_with(&node, |config| {
+        config.environment.os = nsh_core::platform::Os::Windows;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        config.viewport = nsh_core::Size::new(nsh_core::Points(640.0), nsh_core::Points(400.0));
+    });
+    app.wait_for("label:Close").unwrap();
+    let r = rect(&app, "label:Close");
+    assert!(r.x + r.w <= 640.0 && r.x >= 0.0, "Close is cut off at 640 wide: {r:?}");
+}
+
 #[test]
 fn off_windows_the_system_keeps_its_buttons() {
     let node = Node::new();

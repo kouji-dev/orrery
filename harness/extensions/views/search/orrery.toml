@@ -6,7 +6,7 @@ runtime = "none"
 
 [extension]
 id = "search"
-version = "0.1.0"
+version = "0.1.1"
 
 [listing]
 title       = "Search"
@@ -21,3 +21,35 @@ write = ["workspace"]
 entry = "views/panel.tsx"
 place = "tab"
 title = "Search"
+
+# Described actions: what an agent runs with `orrery command run search.<id>`. Written from views/actions.ts
+# (test/actions.test.ts keeps the two equal).
+[action.find]
+title       = "Search: find a text"
+description = "Finds a text in every file of the folder with ripgrep, else git grep, and returns each matching line (at most 500). Only reads. Acts on the folder of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.find.input]
+query = { type = "string", description = "The text to find; a regular expression when regex is true." }
+caseSensitive = { type = "boolean", description = "Match case; off by default.", optional = true }
+wholeWord = { type = "boolean", description = "Match whole words only.", optional = true }
+regex = { type = "boolean", description = "Read query as a regular expression.", optional = true }
+include = { type = "string", description = "Globs of the files to search, separated by commas (*.ts, src/**).", optional = true }
+exclude = { type = "string", description = "Globs of the files to leave out, separated by commas.", optional = true }
+
+[action.find.returns]
+tool = { type = "string", description = "rg or git grep." }
+matches = { type = "array", description = "Objects { path, line, text }; path is from the folder searched, line from 1." }
+capped = { type = "boolean", description = "More matched than were returned: narrow the search." }
+
+[action.open]
+title       = "Search: open a result"
+description = "Opens a file of the folder in the Files extension at a line, for the person to look at. Refused when Files is not installed or is closed. Acts on the folder of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.open.input]
+path = { type = "string", description = "A path as search.find returns it, from the folder searched." }
+line = { type = "number", description = "The line to show, from 1.", optional = true }
+
+[action.open.returns]
+opened = "boolean"

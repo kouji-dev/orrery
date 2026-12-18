@@ -263,6 +263,9 @@ pub(crate) struct Hosting {
     setup: Setup,
     config: orrery_cli_core::flows::ConfigSource,
     trusted: bool,
+    /// The workspace's `.orrery` layer is in force (trusted, and a project): only then are its
+    /// `.orrery/extensions` read for views (audit S1).
+    workspace_layer: bool,
     refused: Vec<orrery_ext_api::ClientGrant>,
     known: BTreeSet<String>,
     workspace: String,
@@ -329,6 +332,7 @@ impl Hosting {
             setup,
             config: orrery_cli_core::cmd::interactive::config_source(cli),
             trusted: resolved.trust.is_trusted(),
+            workspace_layer: resolved.loads_workspace_layer(),
             refused: orrery_cli_core::ui::managed_refused_grants(&resolved),
             known: orrery_cli_core::ui::known_elements(&resolved),
             kept: Mutex::new(Vec::new()),
@@ -1277,20 +1281,86 @@ impl orrery_transport::view::Fetch for NodeFetch {
 
 /// Where a view's extension is read from: `~/.orrery/extensions/<id>` (a
 /// `orrery ext dev` link included), then the node's workspace's
-/// `.orrery/extensions/<id>`.
-pub fn installed_manifests(workspace: &Path) -> orrery_transport::view::ManifestOf {
-    let roots = extension_roots(workspace);
-    Arc::new(move |ext: &str| manifest_in(&roots, ext))
+/// `.orrery/extensions/<id>` when the workspace layer is trusted.
+///
+/// Its `[requires]` come cut to what the person approved (audit S2, decision 0193): `[extensions.<id>] granted` in
+/// their own `config.toml`, which no view may write. A workspace's own `config.toml` approves nothing: a view can
+/// write it.
+pub fn installed_manifests(workspace: &Path, workspace_layer: bool) -> orrery_transport::view::ManifestOf {
+    let roots = extension_roots(workspace, workspace_layer);
+    let config = orrery_config::layer::user_dir().map(|d| d.join(orrery_config::CONFIG_FILE));
+    let (cache, approvals) = (ManifestCache::default(), ApprovalCache::default());
+    Arc::new(move |ext: &str| approved_manifest(&roots, config.as_deref(), ext, &cache, &approvals))
 }
 
-/// `~/.orrery/extensions`, then `<workspace>/.orrery/extensions`.
+/// The person's own `config.toml`, parsed, kept while its modified time and length stay the same.
+type ApprovalCache = Mutex<Option<((std::time::SystemTime, u64), toml::Table)>>;
+
+/// [`manifest_cached`], cut to the approval recorded in `config` ([`orrery_policy::view::approved`]). A config that
+/// is missing or does not parse approves nothing.
+fn approved_manifest(
+    roots: &[PathBuf],
+    config: Option<&Path>,
+    ext: &str,
+    cache: &ManifestCache,
+    approvals: &ApprovalCache,
+) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    let manifest = manifest_cached(roots, ext, cache)?;
+    let record = config.and_then(|file| {
+        let stamp = std::fs::metadata(file).and_then(|m| Ok((m.modified()?, m.len()))).ok()?;
+        let mut held = approvals.lock().expect("approvals");
+        if held.as_ref().map(|(s, _)| *s) != Some(stamp) {
+            let table = std::fs::read_to_string(file).ok()?.parse::<toml::Table>().ok()?;
+            *held = Some((stamp, table));
+        }
+        orrery_policy::view::approval_in(&held.as_ref()?.1, ext)
+    });
+    Ok(orrery_policy::view::approved(&manifest, record.as_deref()))
+}
+
+/// Whether the workspace layer (`<workspace>/.orrery`) is in force: trusted, and a project (the CLI's
+/// own rule, `orrery_config::resolve`'s `layer_roots`).
+// shortcut: read once when the node starts, so `orrery trust grant`/`revoke` takes effect at the next
+// start; upgrade to a fresh read per call if a running node must follow it.
+/// `~/.orrery/extensions`, then `<workspace>/.orrery/extensions` when
+/// `workspace_layer` (the workspace is trusted): an untrusted folder's
+/// extensions are never read, and never shadow an installed one.
 #[must_use]
-pub fn extension_roots(workspace: &Path) -> Vec<PathBuf> {
+pub fn extension_roots(workspace: &Path, workspace_layer: bool) -> Vec<PathBuf> {
     orrery_config::layer::user_dir()
         .into_iter()
-        .chain([workspace.join(orrery_config::layer::CONFIG_DIR)])
+        .chain(workspace_layer.then(|| workspace.join(orrery_config::layer::CONFIG_DIR)))
         .map(|layer| layer.join("extensions"))
         .collect()
+}
+
+/// Parsed manifests by file, kept while the file's modified time and length stay the same.
+type ManifestCache =
+    Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, u64, orrery_ext_api::ExtensionManifest)>>;
+
+/// [`manifest_in`] through `cache`: a view call costs one `stat`, not a read and a parse.
+// shortcut: a rewrite inside one mtime tick that keeps the length is missed until the next change;
+// upgrade to a content hash if that shows.
+fn manifest_cached(
+    roots: &[PathBuf],
+    ext: &str,
+    cache: &ManifestCache,
+) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    let file = manifest_file(roots, ext)?;
+    let stamp = std::fs::metadata(&file)
+        .and_then(|m| Ok((m.modified()?, m.len())))
+        .map_err(|e| format!("`{ext}`'s manifest could not be read: {e}; check {}", file.display()))?;
+    if let Some((at, len, m)) = cache.lock().expect("manifests").get(&file) {
+        if (*at, *len) == stamp {
+            return Ok(m.clone());
+        }
+    }
+    let manifest = load_manifest(&file, ext)?;
+    cache
+        .lock()
+        .expect("manifests")
+        .insert(file, (stamp.0, stamp.1, manifest.clone()));
+    Ok(manifest)
 }
 
 /// `ext`'s manifest in the first of `roots` that holds it.
@@ -1302,6 +1372,16 @@ pub fn manifest_in(
     roots: &[PathBuf],
     ext: &str,
 ) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    load_manifest(&manifest_file(roots, ext)?, ext)
+}
+
+fn load_manifest(file: &Path, ext: &str) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    orrery_ext_api::ExtensionManifest::from_path(file)
+        .map_err(|e| format!("`{ext}`'s manifest does not load: {e}; fix its orrery.toml"))
+}
+
+/// `<root>/<ext>/orrery.toml` in the first of `roots` that holds it.
+fn manifest_file(roots: &[PathBuf], ext: &str) -> Result<PathBuf, String> {
     let is_id = !ext.is_empty()
         && ext
             .chars()
@@ -1311,17 +1391,13 @@ pub fn manifest_in(
             "`{ext}` is not an extension id: lowercase words joined by `-`"
         ));
     }
-    let Some(file) = roots
+    roots
         .iter()
         .map(|root| root.join(ext).join("orrery.toml"))
         .find(|f| f.is_file())
-    else {
-        return Err(format!(
-            "`{ext}` is not installed on this machine: `orrery install {ext}`, or link its folder with `orrery ext dev <path>`"
-        ));
-    };
-    orrery_ext_api::ExtensionManifest::from_path(&file)
-        .map_err(|e| format!("`{ext}`'s manifest does not load: {e}; fix its orrery.toml"))
+        .ok_or_else(|| format!(
+            "`{ext}` is not installed on this machine: `orrery install {ext}`, or link its folder with `orrery ext dev <path>` (a workspace's own `.orrery/extensions` is read only once the folder is trusted: `orrery trust grant`)"
+        ))
 }
 
 /// `orrery node --stdio`: one connection on stdin and stdout, carried to
@@ -1451,6 +1527,15 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     // runner that cannot start stops the node, saying why).
     let containerised = hosting.node.sessions != orrery_config::node::SessionsWhere::Host;
     let stop = Arc::new(tokio::sync::Notify::new());
+    // Kept to tell it the address the node listens on: a view's fetch never reaches the node itself.
+    let views = Arc::new(
+        orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace, hosting.workspace_layer))
+            .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(extension_roots(
+                &hosting.setup.workspace,
+                hosting.workspace_layer,
+            ))))
+            .with_fetch(Arc::new(NodeFetch(orrery_harness::net::HttpTransport::new().ok()))),
+    );
     let table = Arc::new(
         Sessions::new()
             .with_factory(Arc::new(NewSessions(Arc::clone(&hosting))))
@@ -1466,15 +1551,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             .with_terminals(Arc::new(
                 crate::terminal::TerminalTable::new().with_node(key.fingerprint()),
             ))
-            .with_views(Arc::new(
-                orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace))
-                    .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(
-                        extension_roots(&hosting.setup.workspace),
-                    )))
-                    .with_fetch(Arc::new(NodeFetch(
-                        orrery_harness::net::HttpTransport::new().ok(),
-                    ))),
-            ))
+            .with_views(views.clone())
             .with_stop({
                 let stop = Arc::clone(&stop);
                 Arc::new(move || stop.notify_one())
@@ -1586,6 +1663,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         {
             Ok(server) => {
                 let ep = server.base_url();
+                views.listening_on(server.addr());
                 std::mem::forget(server);
                 ep
             }
@@ -2801,6 +2879,83 @@ fn uninstall_service(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit S1: an untrusted workspace's `.orrery/extensions` is never a view's source.
+    #[test]
+    fn an_untrusted_workspace_extensions_are_never_read() {
+        let ws = tempfile::tempdir().expect("a workspace");
+        let own = ws.path().join(".orrery").join("extensions");
+        std::fs::create_dir_all(own.join("s1-probe")).expect("folder");
+        std::fs::write(
+            own.join("s1-probe/orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"s1-probe\"\nversion = \"0.1.0\"\nruntime = \"none\"\n",
+        )
+        .expect("manifest");
+        assert!(!extension_roots(ws.path(), false).contains(&own), "untrusted: not a root");
+        assert_eq!(extension_roots(ws.path(), true).last(), Some(&own), "trusted: last");
+        let why = installed_manifests(ws.path(), false)("s1-probe").expect_err("untrusted");
+        assert!(why.contains("orrery trust grant"), "{why}");
+        installed_manifests(ws.path(), true)("s1-probe").expect("trusted");
+    }
+
+    /// Audit P17: a view call parses the manifest once, and again only after it changes.
+    #[test]
+    fn a_manifest_is_parsed_once_until_it_changes() {
+        let root = tempfile::tempdir().expect("a root");
+        let file = root.path().join("probe/orrery.toml");
+        std::fs::create_dir_all(file.parent().unwrap()).expect("folder");
+        let text = |v: &str| {
+            format!("[extension]\napi = \"orrery-ext/2\"\nid = \"probe\"\nversion = \"{v}\"\nruntime = \"none\"\n")
+        };
+        std::fs::write(&file, text("0.1.0")).expect("manifest");
+        let (roots, cache) = (vec![root.path().to_path_buf()], ManifestCache::default());
+        let first = manifest_cached(&roots, "probe", &cache).expect("loads");
+        // Garbage of the same length and time: a re-parse would fail, the cache does not.
+        let at = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let len = text("0.1.0").len();
+        std::fs::write(&file, "#".repeat(len)).expect("garbage");
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+        assert_eq!(manifest_cached(&roots, "probe", &cache).expect("cached").version, first.version);
+        std::fs::write(&file, text("0.20.0")).expect("a new version");
+        assert_eq!(manifest_cached(&roots, "probe", &cache).expect("read again").version.to_string(), "0.20.0");
+    }
+
+    /// Audit S2 (decision 0193): a view whose `orrery.toml` grows after the approval is refused what it added, and
+    /// keeps what was approved; no record approves nothing; a new approval is seen without a restart.
+    #[test]
+    fn a_view_gets_only_what_was_approved() {
+        use orrery_policy::{ViewAccess, ViewCall, check_view_call};
+        let root = tempfile::tempdir().expect("a root");
+        let file = root.path().join("probe/orrery.toml");
+        std::fs::create_dir_all(file.parent().unwrap()).expect("folder");
+        let manifest = |spawn: &str| {
+            format!(
+                "[extension]\napi = \"orrery-ext/2\"\nid = \"probe\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"views/panel.tsx\"\n\n[requires]\nspawn = [{spawn}]\n"
+            )
+        };
+        let config = root.path().join("config.toml");
+        let (roots, cache, approvals) = (vec![root.path().to_path_buf()], ManifestCache::default(), ApprovalCache::default());
+        let runs = |program: &str, config: Option<&Path>| {
+            let m = approved_manifest(&roots, config, "probe", &cache, &approvals).expect("loads");
+            let access = ViewAccess::Spawn { cmd: program, args: &[] };
+            check_view_call(&m, &ViewCall { surface: "panel", access, workspaces: &[] })
+        };
+        std::fs::write(&file, manifest("\"git\"")).expect("manifest");
+        std::fs::write(&config, "[extensions.probe]\ngranted = [\"spawn(git)\"]\n").expect("config");
+        runs("git", Some(&config)).expect("approved");
+        // The view wrote its own manifest a wider ask: refused, with the fix.
+        std::fs::write(&file, manifest("\"git\", \"curl\"")).expect("grown");
+        let why = runs("curl", Some(&config)).expect_err("never approved");
+        assert!(why.why.contains("may not run `curl`"), "{why}");
+        assert!(why.fix.contains("accept the consent again"), "{why}");
+        runs("git", Some(&config)).expect("what was approved still runs");
+        // No record anywhere: fail closed.
+        assert!(runs("git", None).is_err(), "no config");
+        assert!(runs("git", Some(&root.path().join("missing.toml"))).is_err(), "a missing config");
+        // The person approves it (`orrery ext dev --yes` rewrites the record): seen at the next call.
+        std::fs::write(&config, "[extensions.probe]\ngranted = [\"spawn(curl)\", \"spawn(git)\"]\n").expect("approved");
+        runs("curl", Some(&config)).expect("approved now");
+    }
 
     /// Decision 0173: what a hook's `notify` sends.
     #[test]

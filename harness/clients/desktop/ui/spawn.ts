@@ -63,6 +63,22 @@ export function worktreeArgs(dir: string, branch: string, existing: boolean): st
   return existing ? ["worktree", "add", dir, branch] : ["worktree", "add", "-b", branch, dir];
 }
 
+/** Asked in a worktree: the main repository's `.git`, absolute. Its parent is where `worktree remove` runs. */
+export const COMMON_DIR = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+/** `COMMON_DIR`'s answer as the repository's top folder; null when it is no `<top>/.git` (a bare repository, nothing). */
+export function repoTopOf(out: string): string | null {
+  const d = out.trim().replace(/[\\/]+$/, "");
+  const m = /^(.+)[\\/]\.git$/.exec(d);
+  return m ? m[1] : null;
+}
+/**
+ * What deleting a worktree session with "also remove its worktree" runs (audit A18), in the repository's top folder,
+ * in order. Never forced: git refuses a worktree with changes and a branch not merged, and the session is kept.
+ */
+export function dropWorktreeArgs(dir: string, branch: string | undefined): string[][] {
+  return [["worktree", "remove", dir], ...(branch ? [["branch", "-d", branch]] : [])];
+}
+
 /** `rev-parse`'s answer: the top folder and the branch, or null when the folder is not a repository. */
 export function parseHead(out: string): { top: string; branch: string } | null {
   const [top, branch] = out.split(/\r?\n/).map((l) => l.trim());
@@ -144,82 +160,19 @@ export type Run = "stopped" | "running" | "working" | "needs-you";
 export function runOf(status: string): Run {
   return status === "working" || status === "needs-you" ? status : "running";
 }
-const RANK: Run[] = ["stopped", "running", "working", "needs-you"];
-/** A folder's state: its sessions' strongest (needs you > working > running > stopped). */
-export function strongest(runs: Run[]): Run {
-  return runs.reduce<Run>((a, b) => (RANK.indexOf(b) > RANK.indexOf(a) ? b : a), "stopped");
+/** Stop asks first while the agent works or waits for you (a permission, a question): both end what it was doing. */
+export const asksBeforeStop = (run: Run) => run === "working" || run === "needs-you";
+/** Weakest first. `done`, `exited` and `idle` come from a mark (`markOf` in bits.tsx), never from `runOf`. */
+const RANK = ["stopped", "exited", "idle", "running", "done", "working", "needs-you"];
+/**
+ * A folder's state: its sessions' strongest (needs you > working > done > running > idle > exited > stopped). Given
+ * `stateOf`'s states it answers one of them; given marks, done and exited come through for the folder's mark (UX A7).
+ */
+export function strongest<T extends string>(runs: T[]): T | "stopped" {
+  return runs.reduce<T | "stopped">((a, b) => (RANK.indexOf(b) > RANK.indexOf(a) ? b : a), "stopped");
 }
 /** What Continue adds: `resume` with the CLI's session id when the session has one, else the launcher's `continue`. */
 export function continueArgs(cont: string[] | undefined, resume: string[] | undefined, session: string | undefined): string[] {
   const r = resumeArgs(resume, session);
   return r.length ? r : (cont ?? []);
-}
-
-/** Throws when a lifecycle case is wrong; `lifecycle.test.ts` runs it. */
-export function lifecycleCheck(): void {
-  const eq = (a: unknown, b: unknown, what: string) => {
-    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
-  };
-  eq(runOf("working"), "working", "working");
-  eq(runOf("needs-you"), "needs-you", "needs you");
-  eq(runOf("done"), "running", "done is running");
-  eq(runOf("running"), "running", "running");
-  eq(strongest([]), "stopped", "an empty folder");
-  eq(strongest(["running", "stopped"]), "running", "running over stopped");
-  eq(strongest(["working", "needs-you", "running"]), "needs-you", "needs you first");
-  eq(strongest(["running", "working"]), "working", "working over running");
-  eq(continueArgs(["--continue"], ["--resume", "{session}"], undefined), ["--continue"], "continue");
-  eq(continueArgs(["--continue"], ["--resume", "{session}"], "abc"), ["--resume", "abc"], "resume with the session id");
-  eq(continueArgs(undefined, ["--resume", "{session}"], undefined), [], "no continue");
-  eq(continueArgs(["resume", "--last"], undefined, "abc"), ["resume", "--last"], "no resume template");
-}
-
-/** Throws when a case is wrong; `spawn.test.ts` runs it. */
-export function selfCheck(): void {
-  const eq = (a: unknown, b: unknown, what: string) => {
-    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
-  };
-  eq(branchProblem("fix/login"), null, "plain name");
-  eq(branchProblem("feat/a.b_c-1"), null, "dots inside");
-  for (const bad of ["", " ", "a b", "a..b", "-x", "x/", "x.lock", "a~1", "a:b", "@", "x.", ".hidden", "a/.b", "a//b", "a@{1}"])
-    if (branchProblem(bad) === null) throw new Error(`accepted ${JSON.stringify(bad)}`);
-  eq(slug("fix/login bug"), "fix-login-bug", "slug");
-  eq(slug("///"), "branch", "empty slug");
-  eq(worktreeDir("C:/p/shop", "fix/login"), "C:/p/shop-worktrees/fix-login", "forward slashes");
-  eq(worktreeDir("C:\\p\\shop\\", "x"), "C:\\p\\shop-worktrees\\x", "backslashes");
-  eq(worktreeDir("/home/me/api", "main"), "/home/me/api-worktrees/main", "posix");
-  eq(worktreeDir("C:/p/shop", "fix/a", "{repo}-wt"), "C:/p/shop-wt/fix-a", "[new-session] worktrees with {repo}");
-  eq(worktreeDir("C:/p/shop", "x", "~/wt/", "C:\\Users\\me\\"), "C:\\Users\\me/wt/x", "~ is the home folder");
-  eq(worktreeDir("C:\\p\\shop", "x", "D:\\wt"), "D:\\wt\\x", "a drive, backslashes");
-  eq(worktreeDir("C:/p/shop", "x", " "), "C:/p/shop-worktrees/x", "blank: the default");
-  eq(branchFor("agent/{name}", "Fix Login"), "agent/fix-login", "{name} slugged");
-  eq(branchFor("agent/{name}", " "), "", "no name typed: waits");
-  eq(branchFor("wip", ""), "wip", "no {name}: as it is");
-  eq(branchFor(undefined, "x"), "", "unset: nothing proposed");
-  eq(runFor("claude", ["claude"], ["bash"]), { agent: "claude" }, "a launcher");
-  eq(runFor("bash", ["claude"], ["bash"]), { shell: "bash" }, "a shell");
-  eq(runFor("pi", ["claude"], ["bash"]), null, "gone: the default shell");
-  eq(worktreeArgs("D", "b", true), ["worktree", "add", "D", "b"], "existing branch");
-  eq(worktreeArgs("D", "b", false), ["worktree", "add", "-b", "b", "D"], "new branch");
-  eq(parseHead("C:/p/shop\nmain\n"), { top: "C:/p/shop", branch: "main" }, "head");
-  eq(parseHead(""), null, "not a repository");
-  eq(parseBranches("main\r\n  fix/a\n\n"), ["main", "fix/a"], "branches");
-  eq(parseOrigin("origin\norigin/HEAD\norigin/main\norigin/fix/b\nfork/x\n", ["main"]), ["fix/b"], "origin's branches not here yet");
-  if (!worktreeRefusal("fatal: 'main' is already checked out at 'C:/p/shop'", "D", "main").includes("checked out in another folder")) throw new Error("checked out");
-  if (!worktreeRefusal("fatal: a branch named 'x' already exists", "D", "x").includes("pick it from the list")) throw new Error("branch exists");
-  if (!worktreeRefusal("fatal: 'D' already exists", "D", "x").includes("remove that folder")) throw new Error("path exists");
-  if (!worktreeRefusal("boom", "D", "x").includes("boom")) throw new Error("git's words");
-  eq(commandLine(["claude", "--settings", "{".repeat(40), "--model", "opus"]), "claude --settings … --model opus", "long argument elided");
-  eq(commandLine(["codex", "--config", "model_reasoning_effort=high"]), "codex --config model_reasoning_effort=high", "plain");
-  eq(commandLine(["x", "a b", ""]), 'x "a b" ""', "quoted");
-  eq(uniqueName("shell", ["shell", "shell 2"]), "shell 3", "unique");
-  eq(uniqueName("api", ["shell"]), "api", "free");
-  eq(defaultName("", "C:/Users/me", "pwsh", []), "pwsh", "home: the shell's name");
-  eq(defaultName("C:/Users/me/", "C:/Users/me", "shell", ["shell"]), "shell 2", "home typed");
-  eq(defaultName("C:\\code\\payments", "C:/Users/me", "shell", ["payments"]), "payments 2", "the directory's last part");
-  eq(needsRestart({ dir: "C:/a" }, { dir: "C:\\a\\" }), false, "same directory");
-  eq(needsRestart({ dir: "C:/a", run: "claude" }, { dir: "C:/a" }), true, "an agent no more");
-  eq(needsRestart({ branch: "main" }, { branch: "main", shell: undefined }), false, "nothing that runs changed");
-  eq(resumeArgs(["--resume", "{session}"], "abc"), ["--resume", "abc"], "resume");
-  eq(resumeArgs(["--resume", "{session}"], undefined), [], "no session");
 }

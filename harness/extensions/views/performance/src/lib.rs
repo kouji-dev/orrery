@@ -133,7 +133,7 @@ fn line_desktop(load: Option<&Outcome<Processes>>) -> Node {
             .clone()
             .child(el("Icon").prop("name", "x-circle").prop("size", 13).prop("tone", "er"))
             .child(item(s, 1))
-            .child(link("Retry", "retry", "Read the processes again"))
+            .child(link("Try again", "retry", "Read the processes again"))
     };
     let p = match load {
         Some(Outcome::Ok(p)) => p,
@@ -420,12 +420,12 @@ fn pad(n: Node) -> Node {
     view().style(json!({ "paddingHorizontal": 14, "paddingVertical": 12 })).child(n)
 }
 
-/// A failed read: the kit's banner with why and the fix, and Retry.
+/// A failed read: the kit's banner with why and the fix, and Try again.
 fn failure(line: &str) -> Node {
     view()
         .style(json!({ "padding": 14, "gap": 12, "alignItems": "flex-start" }))
         .child(el("Notice").prop("kind", "er").text(line))
-        .child(button("Retry").prop("icon", "refresh").prop("size", "sm").on("press", "retry"))
+        .child(button("Try again").prop("icon", "refresh").prop("size", "sm").on("press", "retry"))
 }
 
 fn hint() -> Node {
@@ -768,11 +768,11 @@ mod tests {
         assert_eq!(kinds, ["View", "Icon", "Muted", "View", "Muted", "Icon"]);
         assert_eq!(a[1].props, r#"{"name":"x-circle","size":13,"tone":"er"}"#);
         assert_eq!(a[2].text.as_deref(), Some("Performance: no answer in 30 s."));
-        assert_eq!(a[4].text.as_deref(), Some("Retry"));
+        assert_eq!(a[4].text.as_deref(), Some("Try again"));
         assert_eq!(a[3].on, [("press".to_owned(), "retry".to_owned())]);
         let r = Outcome::Refused { why: "Not declared.".into(), fix: "Add it.".into() };
         assert_eq!(flatten(&line_desktop(Some(&r)))[2].text.as_deref(), Some("Performance: Not declared. Add it."));
-        // Retry reads at once, not two seconds later.
+        // Try again reads at once, not two seconds later.
         let mut l = Line { reading: loaded(e), desktop: true };
         let before = l.reading.at;
         l.handle(Event::new("retry", "null"));
@@ -853,7 +853,7 @@ mod tests {
         let a = flatten(&failed.render());
         let notice = a.iter().find(|e| e.kind == "Notice").expect("the kit's failure banner");
         assert_eq!(notice.text.as_deref(), Some("Performance: Not declared. Add it."));
-        let retry = a.iter().find(|e| e.text.as_deref() == Some("Retry")).unwrap();
+        let retry = a.iter().find(|e| e.text.as_deref() == Some("Try again")).unwrap();
         assert_eq!(retry.on, [("press".to_owned(), "retry".to_owned())]);
         let mut lone = model::tests::board();
         lone.views.clear();

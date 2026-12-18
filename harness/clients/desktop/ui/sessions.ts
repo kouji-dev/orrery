@@ -16,6 +16,8 @@ export interface Session {
   /** The agent CLI's own session id, resumed through its launcher. */
   session?: string;
   machine?: string;
+  /** New session made its folder with `git worktree add` (audit A18): Delete offers to remove it. Never written false. */
+  worktree?: boolean;
 }
 /** `[[shells]]`. */
 export interface Shell {

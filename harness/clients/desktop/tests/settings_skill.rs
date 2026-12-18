@@ -171,9 +171,64 @@ fn settings_rows_show_each_state_and_each_button_works() {
     assert_eq!(removes, 2, "Claude Code and Codex are installed");
     app.press("text:/^Remove$/ >> nth=0").unwrap();
     app.wait_for("text:Remove Orrery's skill from Claude Code?").unwrap();
-    app.press_key("enter").unwrap();
+    app.press("text:/^Remove$/ >> nth=2").unwrap();
     app.wait_for_gone("text:Remove Orrery's skill from Claude Code?", GONE).unwrap();
     app.wait(Duration::from_millis(400)).unwrap();
     assert!(!home.has(".claude/skills") && !home.has(".claude/CLAUDE.md"));
     assert_eq!(home.key(), Some(SkillsInstall::Agents(vec!["codex".into()])));
+}
+
+/// The first start with Welcome due (no saved agent, never seen): `home`'s skills answered by the real host.
+fn welcome(node: &Node, home: &Home) -> Headless {
+    let (h, c) = (home.0.clone(), home.config());
+    node.channel.handle("orrery.skills", move |call| orrery_desktop::skills::answer(call, Some(h.clone()), Some(c.clone())));
+    let mut about = about();
+    about["welcome"] = serde_json::json!({ "seen": false, "version": null });
+    node.answer("about", about);
+    let mut app = start(node);
+    app.wait_for("text:Welcome to Orrery").unwrap();
+    app
+}
+
+/// The key the host wrote, waited for: the install runs after Welcome has closed.
+fn key_when(app: &mut Headless, home: &Home, want: SkillsInstall) {
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while home.key().as_ref() != Some(&want) {
+        assert!(std::time::Instant::now() < end, "skills.install is {:?}, not {want:?}", home.key());
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+
+/// UX A29: Welcome asks the skill question itself, the dialog never shows over it or after it; Start an agent with
+/// All agents found writes `skills.install = "all"` and installs, as the dialog's Install does.
+#[test]
+fn welcome_asks_for_the_skill_and_no_dialog_follows() {
+    let home = Home::new("welcome-all", &[".claude", ".codex"]);
+    let node = Node::new();
+    let mut app = welcome(&node, &home);
+    app.wait_for("text:Orrery's skill for your agents").unwrap();
+    app.wait_for("label:All agents found (2)").unwrap();
+    app.wait_for("label:Not now").unwrap();
+    assert!(!app.shows(TITLE), "the dialog shows over Welcome");
+    app.press("text:Start an agent").unwrap();
+    app.wait_for_gone("text:Welcome to Orrery", GONE).unwrap();
+    key_when(&mut app, &home, SkillsInstall::All);
+    assert!(home.has(".claude/skills/orrery/SKILL.md") && home.has(".agents/skills/orrery/SKILL.md"));
+    app.wait(Duration::from_millis(600)).unwrap();
+    assert!(!app.shows(TITLE), "the dialog followed Welcome");
+}
+
+/// Skip (and ×) is the dialog's Not now: nothing installed, `skills.install = "off"`, no dialog after.
+#[test]
+fn welcome_skip_is_not_now_for_the_skill() {
+    let home = Home::new("welcome-skip", &[".claude"]);
+    let node = Node::new();
+    let mut app = welcome(&node, &home);
+    app.wait_for("text:Orrery's skill for your agents").unwrap();
+    app.press("text:Skip").unwrap();
+    app.wait_for_gone("text:Welcome to Orrery", GONE).unwrap();
+    key_when(&mut app, &home, SkillsInstall::Off);
+    assert!(!home.has(".claude/skills"));
+    app.wait(Duration::from_millis(600)).unwrap();
+    assert!(!app.shows(TITLE));
 }

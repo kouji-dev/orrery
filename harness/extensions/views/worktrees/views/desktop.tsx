@@ -1,12 +1,13 @@
 // The Worktrees tab on the desktop: the repository's worktrees, the main one first, each with its branch, how far
 // it is ahead of and behind its upstream, its changed files and the agents working in it. A row's press selects
-// it; New agent here, Lock or Unlock, and Delete (asked first; git refuses a worktree with changes), act on it. New
-// worktree makes one for a new branch from a base picked, beside the main one. Prune (asked first) forgets the
-// worktrees whose folder is gone. Same logic and keys as the terminal's (`./worktrees`).
+// it; New agent here (a), Lock or Unlock, and Delete (asked first; git refuses a worktree with changes), act on it.
+// Enter, or a press on an agent's name, puts that agent in front. New worktree makes one for a new branch from a base
+// picked, beside the main one. Prune (asked first) forgets the worktrees whose folder is gone. The list reads again
+// when a branch or a worktree changes. Same logic and keys as the terminal's (`./worktrees`).
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
-import { Badge, Button, cleanup, computed, ds, effect, Empty, Field, Icon, IconButton, keymap, Loading, Modal, Notice, palette, Pick, Scroll, signal, Text, View } from "@getorrery/app/ui";
-import { createWorktree, loadBranches, loadStatus, loadWorktrees, newAgentIn, pruneWorktrees, removeWorktree, samePath, setLocked, type Listed, type Problem, type Worktree, type WtStatus } from "./worktrees";
+import { agents, desk, followed, GIT_REFS, live, notify, sessionLabel, type Agent } from "@getorrery/app";
+import { Badge, Button, cleanup, computed, ds, effect, Empty, Field, focusRing, Icon, IconButton, keymap, Loading, Modal, Muted, Notice, palette, Pick, radius, Scroll, signal, Text, tip, View, ViewBar } from "@getorrery/app/ui";
+import { createWorktree, focusAgent, loadBranches, loadStatus, loadWorktrees, mapLimit, newAgentIn, pruneWorktrees, removeWorktree, samePath, setLocked, STATUS_AT_ONCE, type Listed, type Problem, type Worktree, type WtStatus } from "./worktrees";
 
 
 const DOT: Record<Agent["state"], string> = { running: palette.lv, "needs-you": palette.at, exited: palette.dd };
@@ -24,24 +25,29 @@ export default function DesktopWorktrees() {
   const asking = signal<string | undefined>(undefined);
   const problem = signal<Problem | undefined>(undefined);
   const busy = signal(false);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const cwd = computed(() => followed()?.cwd);
   const list = () => {
     const l = listed();
     return l?.ok ? l.worktrees : [];
   };
+  const agentsIn = (w: Worktree) => agents().filter((a) => samePath(a.cwd, w.path));
 
-  const load = async () => {
-    const c = cwd();
-    if (!c) return;
-    const l = await loadWorktrees(c);
-    listed.set(l);
-    selected.set(Math.min(selected(), Math.max(0, list().length - 1)));
-    if (!l.ok) return;
-    // Each worktree's state in its own folder, all at once: a slow one does not hold the others.
-    const read = await Promise.all(l.worktrees.map(async (w) => [w.path, w.bare || w.prunable ? undefined : await loadStatus(w.path)] as const));
-    states.set(Object.fromEntries(read));
-  };
+  // The folder's list, then each worktree's state in its own folder, a few at once; dropped when the folder changed
+  // meanwhile. Read again when a branch, HEAD or a worktree changes in the repository's git folder.
+  const follow = live(
+    cwd,
+    loadWorktrees,
+    async (l, dir) => {
+      listed.set(l);
+      selected.set(Math.min(selected(), Math.max(0, list().length - 1)));
+      if (!l.ok) return;
+      const read = await mapLimit(l.worktrees, STATUS_AT_ONCE, async (w) => [w.path, w.bare || w.prunable ? undefined : await loadStatus(w.path)] as const);
+      if (cwd() === dir) states.set(Object.fromEntries(read));
+    },
+    GIT_REFS,
+  );
+  const load = follow.now;
+  cleanup(follow.stop);
   const create = async () => {
     const c = cwd();
     const main = list()[0];
@@ -58,6 +64,10 @@ export default function DesktopWorktrees() {
   const here = async (w: Worktree) => {
     if (w.bare || w.prunable) return;
     const r = await newAgentIn(w.path);
+    problem.set(r.ok ? undefined : r);
+  };
+  const front = async (a: Agent) => {
+    const r = await focusAgent(a);
     problem.set(r.ok ? undefined : r);
   };
   const remove = async (w: Worktree) => {
@@ -105,16 +115,22 @@ export default function DesktopWorktrees() {
   };
   const stale = () => list().filter((w) => w.prunable).length;
 
-  effect(() => {
-    cwd();
-    void load();
-  });
+  // Read and watched only while shown: hidden, nothing runs, and the view reads once when it is shown again.
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   cleanup(
     keymap.bind(
       {
         up: () => selected.update((i) => Math.max(0, i - 1)),
         down: () => selected.update((i) => Math.min(list().length - 1, i + 1)),
+        // Enter goes to the agent working there; `a` starts a new one.
         enter: () => {
+          const w = list()[selected()];
+          if (!w) return;
+          const a = agentsIn(w)[0];
+          if (a) void front(a);
+          else notify(`No agent works in ${base(w.path)}: press a to start one.`);
+        },
+        a: () => {
           const w = list()[selected()];
           if (w) void here(w);
         },
@@ -143,15 +159,16 @@ export default function DesktopWorktrees() {
 
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", minWidth: 0, backgroundColor: ds.panel, fontFamily: ds.ui, fontSize: 13 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", height: 36, gap: 6, paddingLeft: 12, paddingRight: 6, borderBottomWidth: 1, borderColor: ds.hair }}>
+      <ViewBar>
         <Icon name="branch" size={14} color={palette.d} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, fontSize: 13, fontWeight: "600", color: palette.ink }}>Worktrees</Text>
-        {listed()?.ok ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{String(list().length)}</Text> : null}
+        {listed()?.ok ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(list().length)}</Text> : null}
+        <Muted numberOfLines={1} style={{ flexShrink: 1000, minWidth: 0, fontSize: 12 }}>{sessionLabel()}</Muted>
         <View style={{ flexGrow: 1 }} />
         {stale() ? <Button kind="ghost" size="sm" icon="trash" text={`Prune ${stale()}`} onPress={() => pruning.set(true)} /> : null}
         <Button size="sm" icon="plus" text="New worktree" disabled={!list().length || naming()} onPress={() => void startNaming()} />
-        <IconButton icon="refresh" size={24} title="Read again (r)" onPress={() => void load()} />
-      </View>
+        <IconButton icon="refresh" size="sm" title="Read again (r)" onPress={() => void load()} />
+      </ViewBar>
       {naming() ? (
         <View style={{ flexDirection: "row", alignItems: "flex-end", flexWrap: "wrap", gap: 8, padding: 10, borderBottomWidth: 1, borderColor: ds.hair }}>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 160 }}>
@@ -184,15 +201,16 @@ export default function DesktopWorktrees() {
       {pruning() ? (
         <Modal
           title="Prune worktrees"
-          width={420}
+          size="sm"
           onClose={() => pruning.set(false)}
-          footer={[<Button kind="ghost" text="Keep" onPress={() => pruning.set(false)} />, <Button kind="danger" text={busy() ? "Pruning…" : "Prune"} disabled={busy()} onPress={() => void prune()} />]}
+          footer={[<Button kind="ghost" text="Cancel" onPress={() => pruning.set(false)} />, <Button kind="danger" text={busy() ? "Pruning…" : "Prune"} disabled={busy()} onPress={() => void prune()} />]}
         >
           <Text style={{ fontSize: 14, color: palette.d2 }}>
             {`git forgets the ${stale()} worktree${stale() === 1 ? "" : "s"} whose folder is gone. Their branches and commits stay; a locked one is kept.`}
           </Text>
         </Modal>
       ) : null}
+      {asking() ? deleteModal(list().find((w) => w.path === asking())) : null}
     </View>
   );
 
@@ -200,7 +218,7 @@ export default function DesktopWorktrees() {
     if (!cwd()) return <Empty icon="branch" text="No session open" body="Open a session in a git repository to see its worktrees." />;
     const l = listed();
     if (!l) return <View style={{ padding: 12 }}><Loading text="Reading worktrees…" rows={3} /></View>;
-    if (!l.ok) return <Empty icon="warning" text={l.why} body={l.fix} action={<Button text="Read again" icon="refresh" onPress={() => void load()} />} />;
+    if (!l.ok) return <Empty tone="error" text={l.why} body={l.fix} action={<Button text="Try again" icon="refresh" onPress={() => void load()} />} />;
     return (
       <View style={{ flexDirection: "column", paddingBottom: 8 }}>
         <Each of={l.worktrees} key={(w: Worktree) => w.path}>
@@ -218,13 +236,14 @@ export default function DesktopWorktrees() {
   function row(w: Worktree, i: number) {
     const sel = i === selected();
     const st = states()[w.path];
-    const on = agents().filter((a) => samePath(a.cwd, w.path));
+    const on = agentsIn(w);
     return (
       <View
         onPress={() => {
           asking.set(undefined);
           selected.set(i);
         }}
+        focusVisibleStyle={focusRing()}
         hoverStyle={{ backgroundColor: sel ? palette.sel : palette.chip }}
         style={{
           flexDirection: "row",
@@ -255,16 +274,22 @@ export default function DesktopWorktrees() {
             {w.prunable ? <Badge text="✗ folder gone" tint="er" /> : null}
           </View>
           <View style={{ flexDirection: "row", height: 16, overflow: "hidden" }}>
-            <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, lineHeight: 16, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>
+            <Text tooltip={tip(w.path)} style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, lineHeight: 16, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>
               {`${w.head} · ${base(w.path)}`}
             </Text>
           </View>
           {on.length ? (
             <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
               {on.map((a) => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: DOT[a.state] ?? palette.dd }} />
-                  <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{a.name}</Text>
+                <View
+                  accessibilityLabel={`Go to ${a.name}`}
+                  onPress={() => void front(a)}
+                  focusVisibleStyle={focusRing()}
+                  hoverStyle={{ backgroundColor: palette.chip }}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 4, borderRadius: radius.xs, cursor: "pointer" }}
+                >
+                  <View style={{ width: 6, height: 6, borderRadius: radius.pill, backgroundColor: DOT[a.state] ?? palette.dd }} />
+                  <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d2 }}>{a.name}</Text>
                 </View>
               ))}
             </View>
@@ -281,26 +306,34 @@ export default function DesktopWorktrees() {
     return (
       <View style={{ flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
         {st.ahead !== undefined ? (
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: st.ahead || st.behind ? palette.d2 : palette.dd }}>{`↑${st.ahead} ↓${st.behind}`}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: st.ahead || st.behind ? palette.d2 : palette.d }}>{`↑${st.ahead} ↓${st.behind}`}</Text>
         ) : (
-          <Text style={{ fontSize: 11, color: palette.dd }}>no upstream</Text>
+          <Text style={{ fontSize: 11, color: palette.d }}>no upstream</Text>
         )}
-        {st.changed ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.at }}>{`● ${st.changed} changed`}</Text> : <Text style={{ fontSize: 11, color: palette.dd }}>clean</Text>}
+        {st.changed ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.at }}>{`● ${st.changed} changed`}</Text> : <Text style={{ fontSize: 11, color: palette.d }}>clean</Text>}
       </View>
     );
   }
 
-  /** Under the selected row: New agent here and Delete (not on the main one); or Delete's question. */
+  /** Delete's question, as every confirm: Cancel first, the red button last. */
+  function deleteModal(w: Worktree | undefined) {
+    if (!w) return null;
+    const close = () => asking.set(undefined);
+    return (
+      <Modal
+        title={`Delete ${base(w.path)}`}
+        size="sm"
+        onClose={close}
+        footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="danger" text={busy() ? "Deleting…" : "Delete"} disabled={busy()} onPress={() => void remove(w)} />]}
+      >
+        <Text style={{ fontSize: 14, color: palette.d2 }}>{`The folder ${w.path} is deleted. Its branch ${w.branch || "(detached)"} stays; git refuses a worktree with changes.`}</Text>
+      </Modal>
+    );
+  }
+
+  /** Under the selected row: New agent here, Lock and Delete (not on the main one). */
   function actions(w: Worktree, i: number) {
     const pad = { flexDirection: "row" as const, alignItems: "center" as const, flexWrap: "wrap" as const, gap: 6, paddingLeft: 36, paddingRight: 12, paddingVertical: 6, backgroundColor: palette.sel, borderBottomWidth: 1, borderColor: ds.hair };
-    if (asking() === w.path)
-      return (
-        <View style={pad}>
-          <Text style={{ fontSize: 13, color: palette.ink }}>{`Delete the folder ${base(w.path)}? Its branch stays.`}</Text>
-          <Button kind="danger" size="sm" text={busy() ? "Deleting…" : "Delete"} disabled={busy()} onPress={() => void remove(w)} />
-          <Button size="sm" text="Keep" onPress={() => asking.set(undefined)} />
-        </View>
-      );
     return (
       <View style={pad}>
         <Button kind="primary" size="sm" icon="plus" text="New agent here" disabled={w.bare || w.prunable} onPress={() => void here(w)} />

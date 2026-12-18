@@ -2,29 +2,137 @@
 // and sessions, the machines, the shown session's directory, the last thing said, Send feedback, the leader's key; then the footer
 // views, each a child window the host draws right of these items to the strip's end (`footerBlocks`), which ends its
 // words at the right (Performance) in these items' type: 12 points, `--ink-3`, the UI font, 14 apart.
-import { Text, View } from "nsh";
-import { Icon, Kbd, ds, palette, tip } from "@getorrery/app/ui";
-import { params } from "app/orrery.js";
-import { current, leaderPending, machines, notice, statusColor } from "app/state.js";
+import { effect, signal, untracked, Text, View } from "nsh";
+import { Icon, Kbd, cutMiddle, ds, focusRing, palette, tip } from "@getorrery/app/ui";
+import { StateMark } from "app/catalog/state-mark.js";
+import { call, explain, params } from "app/orrery.js";
+import { LOCAL, current, leaderPending, machines, notice, say } from "app/state.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
-import { loadSessions } from "./bits.js";
-import { stateOf } from "./lifecycle.js";
+import { loadSessions, popup } from "./bits.js";
+import { canContinue, continueLast, start, stateOf, undoOffer } from "./lifecycle.js";
 import { short } from "./raildata.js";
 import { sessionsWord } from "./menus.js";
-import { folders, home, sessions } from "./sessions.js";
+import { folders, home, loaded, sessions } from "./sessions.js";
 import { openFeedback } from "./feedback-dialog.js";
+import { deskTabs, shownFolder } from "./tabs.js";
+import { paneKind } from "./arrange.js";
+import { bootMinMs } from "./boot.js";
+import { healChecked } from "./heal.js";
+import { dirsIn, keep, stoppedByRestart, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
 
-const Sep = () => <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>·</Text>;
+// ── What was said (UX A5): the last 20 behind the footer's mark; a failure stays until dismissed ────────────────────
+export const said = signal<Notice[]>([]);
+/** The failure the footer keeps after its six seconds, until its ✕. */
+const pinned = signal<string | null>(null);
+/** The restart's offer (UX A19): words and an act, until pressed or dismissed. Never acts by itself. */
+const offer = signal<{ text: string; label: string; act: () => void; dismiss?: string } | null>(null);
 
-/** A count with its state's dot: the dot keeps the colour, the words stay readable. */
-function Count(p: { n: number; word: string; colour?: string; strong?: boolean }) {
+/**
+ * A folder shown in front: each of its sessions' folders on this machine is asked once a run whether its own setup
+ * (`.orrery`) loads (audit A8). One that has a setup and is not trusted gets the footer's lasting offer; nothing is
+ * trusted without the press.
+ */
+export function watchTrust() {
+  const asked = new Set<string>();
+  effect(() => {
+    const f = shownFolder();
+    if (f === null || !loaded()) return;
+    const dirs = untracked(() => dirsIn(sessions(), f, LOCAL)).filter((d) => !asked.has(d));
+    for (const d of dirs) {
+      asked.add(d);
+      void call<TrustState>("orrery.trust", { op: "state", folder: d }).then((a) => {
+        const text = a && trustOffer(a);
+        if (!text || untracked(offer)) return;
+        offer.set({
+          text,
+          label: "Trust",
+          dismiss: "Dismiss · it stays not loaded",
+          act: () => {
+            offer.set(null);
+            void call<TrustState>("orrery.trust", { op: "grant", folder: a.folder }).then(
+              (g) => say(trustGranted(g)),
+              (e) => say(`✗ ${a.folder} is not trusted: ${explain(e)}`),
+            );
+          },
+        });
+      }, () => undefined); // An older host has no trust call: nothing to offer.
+    }
+  });
+}
+
+/** Keeps every notice the app says, once: `main.tsx` calls it at start. */
+export function watchNotices() {
+  effect(() => {
+    const n = notice();
+    if (!n) return;
+    untracked(() => {
+      said.set(keep(said(), n, Date.now()));
+      if (n.startsWith("✗")) pinned.set(n);
+    });
+  });
+}
+
+/** After a cold start with nothing running (a reboot), the open agent sessions it stopped: offered, never started here. */
+export function offerContinue(running: number, tabsRead: Promise<void>) {
+  const cold = untracked(bootMinMs) > 0;
+  let asked = false;
+  // The open tabs read first: an agent session not open in a tab is not offered.
+  void Promise.all([healChecked, tabsRead]).then(([healed]) => {
+    // The heal continues its own sessions; it said so.
+    if (healed) return;
+    effect(() => {
+      if (asked || !loaded()) return;
+      asked = true;
+      untracked(() => {
+        const open = deskTabs().flatMap((t) => t.panes.filter((p) => paneKind(p) === "terminal").map((p) => p.session));
+        const names = stoppedByRestart(cold, running, sessions(), open, (n) => stateOf(n) === "stopped");
+        if (!names.length) return;
+        const n = names.length;
+        offer.set({
+          text: `${n} agent ${n === 1 ? "session was" : "sessions were"} stopped when the computer restarted`,
+          label: n === 1 ? "Continue it" : "Continue all",
+          act: () => {
+            offer.set(null);
+            const left = names.filter((x) => sessions().some((s) => s.name === x));
+            left.forEach((x) => void (canContinue(x) ? continueLast(x) : start(x)));
+            say(`✓ Continuing ${left.length} agent ${left.length === 1 ? "session" : "sessions"}.`);
+          },
+        });
+      });
+    });
+  });
+}
+
+/** The notices, newest first; a pick shows that one in the footer again, until dismissed. */
+function noticeList(e: any) {
+  const list = untracked(said).slice().reverse();
+  popup(
+    list.length
+      ? [...list.map((n, i) => ({ id: String(i), label: n.text, icon: n.error ? "alert" : "info" })), "sep" as const, { id: "clear", label: "Clear the list", icon: "trash" }]
+      : [{ id: "none", label: "Nothing said yet", icon: "info", disabled: true }],
+    (id) => {
+      if (id === "clear") return (said.set([]), pinned.set(null));
+      const n = list[Number(id)];
+      if (n) pinned.set(n.text);
+    },
+    e,
+  );
+}
+
+const Sep = () => <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d }}>·</Text>;
+
+/** A count with its state's mark (the window's one, UX C7): the mark keeps the colour, the words stay readable. */
+function Count(p: { n: number; word: string; state: string | null; colour?: string; strong?: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.colour ?? palette.d }} />
+      <StateMark state={p.state} />
       <Text style={{ fontSize: 12, color: p.strong ? p.colour : palette.d }}>{`${p.n} ${p.word}`}</Text>
     </View>
   );
 }
+
+/** A small pressable of the strip, with the window's focus ring. */
+const press = { focusVisibleStyle: focusRing(), hoverStyle: { backgroundColor: palette.chip } };
 
 export function StatusBar(p: { run: (command: string) => void }) {
   loadSessions();
@@ -34,41 +142,73 @@ export function StatusBar(p: { run: (command: string) => void }) {
   const waiting = () => states().filter((r) => r === "needs-you").length;
   const connected = () => machines().filter((m) => m.state === "connected").length;
   const folder = () => short(current()?.cwd ?? params.cwd, home());
+  const counts = () => `${folders().length} ${folders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`;
+  const machinesText = () => `${connected()}/${machines().length} ${machines().length === 1 ? "machine" : "machines"}`;
   // With footer views the items keep to their room and the last thing said stops growing: the rest is the views'.
   const shared = () => footerViews().length > 0;
+  // The last thing said (its six seconds), else the failure kept until dismissed.
+  const shown = () => notice() ?? pinned();
+  const kept = () => !notice() && !!pinned();
+  // A delete's Undo (UX A17) over the restart's offer while it lasts; the offer shows again after.
+  const shownOffer = () => (undoOffer() ? { text: undoOffer()!.text, label: "Undo", act: undoOffer()!.act } : offer());
+  const dismiss = () => (undoOffer() ? undoOffer.set(null) : offer.set(null));
   return (
     <View style={{ height: STATUS, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, backgroundColor: ds.panel, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0, overflow: "hidden" }}>
       <View
         onLayout={(e: any) => statusEnd.set(Math.round((e?.bounds?.origin?.x ?? 0) + (e?.bounds?.size?.width ?? 0)))}
         style={{ flexDirection: "row", alignItems: "center", gap: 14, height: STATUS - 1, minWidth: 0, maxWidth: statusRoom() - 14, flexShrink: 1, flexGrow: shared() ? 0 : 1, overflow: "hidden" }}
       >
-        <Count n={running()} word="running" colour={statusColor("running")} />
-        <Count n={waiting()} word="need attention" colour={waiting() ? statusColor("needs-you") : palette.d} strong={waiting() > 0} />
+        <Count n={running()} word="running" state="running" />
+        <Count n={waiting()} word="needs you" state={waiting() ? "needs-you" : null} colour={palette.at} strong={waiting() > 0} />
         {narrow() ? null : (
-          <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d, flexShrink: 1, minWidth: 0 }}>{`${folders().length} ${folders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`}</Text>
+          <Text tooltip={tip(counts())} style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d, flexShrink: 1, minWidth: 0 }}>{counts()}</Text>
         )}
-        <View tooltip={tip("Machines")} onPress={() => p.run("machines")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
+        <View tooltip={tip(`Machines: ${machinesText()}`)} accessibilityLabel={`${connected()} of ${machines().length} machines connected`} onPress={() => p.run("machines")} {...press} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 4, cursor: "pointer", flexShrink: 0.001, minWidth: 0, overflow: "hidden" }}>
+          {/* Cut last (shrink weighs by size): with the notices' mark, the fixed items outgrew a shared strip's 55% at 1024 wide. */}
           <Icon name="machines" size={13} tone="d" />
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: connected() === machines().length ? palette.ok : palette.at }} />
-          <Text style={{ fontSize: 12, color: palette.d }}>{`${connected()}/${machines().length} ${machines().length === 1 ? "machine" : "machines"}`}</Text>
+          <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0, backgroundColor: connected() === machines().length ? palette.ok : palette.at }} />
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>{machinesText()}</Text>
         </View>
-        {/* The directory gives way to the last thing said (a few seconds): a refusal's fix was cut at "or the…". */}
-        {notice() ? null : (
+        {/* The notices' mark (UX A5): the last 20 said, newest first; a failure in the error colour. */}
+        <View tooltip={tip(said().length ? `The last ${said().length} notices` : "Notices: nothing said yet")} accessibilityLabel="Notices" onPress={noticeList} {...press} style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 18, paddingHorizontal: 4, borderRadius: 4, cursor: "pointer", flexShrink: 0 }}>
+          <Icon name="history" size={13} tone={said().some((n) => n.error) ? "er" : "d"} />
+          {said().length ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(said().length)}</Text> : null}
+        </View>
+        {/* The restart's offer (UX A19), or a delete's Undo (UX A17): words and a button, until pressed or dismissed. */}
+        {shownOffer() ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>
+            <Text tooltip={tip(shownOffer()!.text)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d2 }}>{shownOffer()!.text}</Text>
+            <View accessibilityLabel={shownOffer()!.label} onPress={() => shownOffer()?.act()} {...press} style={{ height: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer", flexShrink: 0 }}>
+              <Text style={{ fontSize: 12, fontWeight: "500", color: palette.ac }}>{shownOffer()!.label}</Text>
+            </View>
+            <View tooltip={tip(undoOffer() ? "Dismiss · it stays deleted" : (offer()?.dismiss ?? "Dismiss · nothing starts"))} accessibilityLabel="Dismiss" onPress={dismiss} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+              <Icon name="close" size={10} tone="d" />
+            </View>
+          </View>
+        ) : null}
+        {/* The directory gives way to what was said: a refusal's fix was cut at "or the…". */}
+        {shown() ? null : (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: shared() ? 1000 : 1, minWidth: 0, maxWidth: 420, overflow: "hidden" }}>
             <Icon name="folder" size={11} tone="d" />
-            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>
-              {folder()}
+            {/* Cut in the middle (UX C21): the folder's own name, at the end, stays; the whole path is the tooltip. */}
+            <Text tooltip={tip(folder())} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>
+              {cutMiddle(folder(), 56)}
             </Text>
           </View>
         )}
-        {notice() ? <Sep /> : null}
-        {notice() ? (
-          <Text style={{ numberOfLines: 1, ...(shared() ? {} : { flexGrow: 1, flexBasis: 0 }), flexShrink: 1, minWidth: 0, color: notice()!.startsWith("✗") ? palette.er : palette.d2, fontSize: 12 }}>
-            {notice()!}
+        {shown() ? <Sep /> : null}
+        {shown() ? (
+          <Text tooltip={tip(shown()!)} style={{ numberOfLines: 1, ...(shared() ? {} : { flexGrow: 1, flexBasis: 0 }), flexShrink: 1, minWidth: 0, color: shown()!.startsWith("✗") ? palette.er : palette.d2, fontSize: 12 }}>
+            {shown()!}
           </Text>
         ) : (
           <View style={{ flexGrow: shared() ? 0 : 1 }} />
         )}
+        {kept() ? (
+          <View tooltip={tip("Dismiss · it stays in the notices")} accessibilityLabel="Dismiss the failure" onPress={() => pinned.set(null)} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+            <Icon name="close" size={10} tone="d" />
+          </View>
+        ) : null}
         {leaderPending() ? <Text style={{ fontSize: 12, color: palette.ac, flexShrink: 0 }}>leader…</Text> : null}
         {/* Send feedback (board `#feedback`): the send arrow then its words; a narrow window keeps the arrow, and so
             does a strip shared with footer views (the items have 55% of it: the words pushed the keys hint out). */}
@@ -76,14 +216,13 @@ export function StatusBar(p: { run: (command: string) => void }) {
           tooltip={tip(narrow() || shared() ? "Send feedback" : "Send feedback to the Orrery team")}
           accessibilityLabel="Send feedback"
           onPress={openFeedback}
-          hoverStyle={{ backgroundColor: palette.chip }}
-          focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
+          {...press}
           style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 18, paddingHorizontal: 4, borderRadius: 4, cursor: "pointer", flexShrink: 0 }}
         >
           <Icon name="send" size={13} tone="d" />
           {narrow() || shared() ? null : <Text style={{ fontSize: 12, color: palette.d }}>Send feedback</Text>}
         </View>
-        <View tooltip={tip("Keys")} onPress={() => p.run("keys")} style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer", flexShrink: 0 }}>
+        <View tooltip={tip("Keys")} accessibilityLabel="Keys" onPress={() => p.run("keys")} {...press} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 4, cursor: "pointer", flexShrink: 0 }}>
           <Kbd k={params.leader} />
           <Text style={{ fontSize: 12, color: palette.d }}>keys</Text>
         </View>

@@ -210,6 +210,8 @@ pub fn due(waiting: u64, since_last: Duration) -> bool {
 pub fn report_form(lines: &[(String, u32)], more: u32, key: &str, version: &str, system: &str) -> Value {
     let (mut text, mut more) = (String::new(), more);
     for (l, n) in lines {
+        // Again here: a line an older version kept was masked by an older list.
+        let l = orrery_app::log::mask(l);
         if text.len() + l.len() > REPORT_MAX {
             more += n;
         } else if *n > 1 {

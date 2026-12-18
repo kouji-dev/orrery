@@ -17,7 +17,8 @@
 //!   a glob over the absolute path, or over the path inside a workspace.
 //! - `read = ["processes"]`: `processes()`, checked by [`check_processes`];
 //!   never a path.
-//! - `ui = ["links"]`: `openUrl(url)`, checked by [`check_links`].
+//! - `ui = ["links"]`: `openUrl(url)`, checked by [`check_links`] and, with
+//!   the scheme, [`check_open_url`].
 //! - `ui = ["run:<name>"]`: `run(name, args)` of another extension's command,
 //!   checked by [`check_run`].
 //! - `true`: everything; `false` or absent: nothing.
@@ -84,7 +85,7 @@ pub const LINKS: &str = "links";
 pub const LINKS_SENTENCE: &str = "open web and mail links in your browser or mail app";
 
 /// Whether `manifest`'s views may call `openUrl(url)`: `[requires] ui` holds
-/// `"links"` (or is `true`). The scheme is the host's to check, not this.
+/// `"links"` (or is `true`). The scheme is [`check_open_url`]'s to check, not this.
 ///
 /// # Errors
 ///
@@ -146,6 +147,107 @@ pub fn check_run(manifest: &ExtensionManifest, name: &str) -> Result<(), Refused
     ))
 }
 
+/// Whether a view of `caller` running `name` reaches another extension's command (`commands`, as views declared
+/// them: `{ ext, name }`), so its manifest must say `ui = ["run:<name>"]` ([`check_run`]). Its own extension's
+/// commands, the app's (nobody declared them) and `open-file` stay free.
+#[must_use]
+pub fn run_needs_consent(commands: &[serde_json::Value], caller: &str, name: &str) -> bool {
+    let by = |c: &&serde_json::Value| c["name"] == name;
+    name != "open-file"
+        && !commands.iter().filter(by).any(|c| c["ext"] == caller)
+        && commands.iter().any(|c| by(&c))
+}
+
+/// A view's `openUrl(url)`: refused unless its extension declares `[requires] ui = ["links"]` ([`check_links`]) and
+/// `url` is an `http`, `https` or `mailto` address. Any other scheme (`file:`, another app's) would hand the view a
+/// way past `[requires] read` and `spawn`.
+///
+/// # Errors
+///
+/// [`Refused`], with the fix.
+pub fn check_open_url(manifest: &ExtensionManifest, url: &str) -> Result<(), Refused> {
+    check_links(manifest)?;
+    let lower = url.to_ascii_lowercase();
+    let web = ["http://", "https://"]
+        .iter()
+        .any(|p| lower.strip_prefix(p).is_some_and(|host| !host.is_empty() && !host.starts_with('/')));
+    let mail = lower.strip_prefix("mailto:").is_some_and(|to| !to.is_empty());
+    if (web || mail) && !url.chars().any(char::is_control) {
+        return Ok(());
+    }
+    let shown: String = url.chars().filter(|c| !c.is_control()).take(80).collect();
+    Err(Refused::new(
+        format!("`{}` may not open `{shown}`: only http, https and mailto links open", manifest.name.as_str()),
+        "pass an address that starts with https://, http:// or mailto:",
+    ))
+}
+
+/// The `tabs` op's asks (harness decision 0184).
+pub const TABS_ASKS: [&str; 9] =
+    ["openPane", "openItem", "closePane", "focusPane", "movePane", "closeItem", "showItem", "setPane", "updateItem"];
+
+/// Whether the view `key` of `ext` (its `manifest`) may make the `tabs` call `ask` with `args`: a new pane only of a
+/// kind it declares (`args.kind`); any other only on a pane of its own kinds (`args.pane`, looked up in `desk.panes`);
+/// `setPane` and `updateItem` only on its own copy.
+///
+/// # Errors
+///
+/// [`Refused`], each with the fix.
+pub fn check_tabs(
+    manifest: &ExtensionManifest,
+    ext: &str,
+    key: &str,
+    ask: &str,
+    args: &serde_json::Value,
+    desk: &serde_json::Value,
+) -> Result<(), Refused> {
+    use serde_json::Value;
+    if !TABS_ASKS.contains(&ask) {
+        return Err(Refused::new(format!("`{ask}` is not a tabs call"), format!("use one of: {}", TABS_ASKS.join(", "))));
+    }
+    let declared: Vec<String> = manifest.panes.iter().map(|p| format!("{ext}:{}", p.id)).collect();
+    let fix_kinds = || {
+        if declared.is_empty() {
+            format!("declare a [pane.<id>] in {ext}'s orrery.toml, then open it as `{ext}:<id>`")
+        } else {
+            format!("use a kind {ext} declares: {}", declared.join(", "))
+        }
+    };
+    if matches!(ask, "openPane" | "openItem") {
+        let kind = args["kind"].as_str().unwrap_or_default();
+        if !declared.iter().any(|d| d == kind) {
+            return Err(Refused::new(format!("`{ext}` declares no pane kind `{kind}`"), fix_kinds()));
+        }
+        return Ok(());
+    }
+    let pane = match &args["pane"] {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let found = desk["panes"].as_array().into_iter().flatten().find(|p| match &p["id"] {
+        Value::String(s) => *s == pane,
+        other => other.to_string() == pane,
+    });
+    let Some(found) = found else {
+        return Err(Refused::new(
+            format!("no open pane `{pane}`"),
+            "pass the id of an open pane of yours (`pane()` names your own)",
+        ));
+    };
+    let kind = found["kind"].as_str().unwrap_or_default();
+    if kind.split_once(':').map(|(e, _)| e) != Some(ext) {
+        return Err(Refused::new(format!("pane `{pane}` is `{kind}`, not one of `{ext}`'s"), fix_kinds()));
+    }
+    if matches!(ask, "setPane" | "updateItem") && !key.ends_with(&format!("@{pane}")) {
+        return Err(Refused::new(
+            format!("`{ask}` changes only the caller's own pane, and `{key}` is not pane `{pane}`"),
+            format!("call {ask} from pane `{pane}`'s own view"),
+        ));
+    }
+    Ok(())
+}
+
 /// Whether `input` fits the described action `action` (decision 0186 §3): every field it needs, of its type, and
 /// none it does not name. Checked by the app before the handler runs.
 ///
@@ -183,6 +285,50 @@ pub fn check_action_result(action: &ActionDescriptor, result: &serde_json::Value
             shape(returns)
         )),
     }
+}
+
+/// What the person approved of `ext`'s `[requires]` (audit S2, decision 0193): `[extensions.<id>] granted` in
+/// `config`, their own layer's `config.toml`, as `orrery install`, `orrery ext dev` and the app's consent write it
+/// (one `aspect(target)` per entry, `aspect(*)` for a whole aspect). `None` when nothing is recorded, or the value
+/// is not a list of strings.
+#[must_use]
+pub fn approval_in(config: &toml::Table, ext: &str) -> Option<Vec<String>> {
+    config
+        .get("extensions")?
+        .get(ext)?
+        .get("granted")?
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// `manifest` with its `[requires]` cut to `record`, what the person approved ([`approval_in`]): an entry the
+/// manifest asks for and nobody approved is dropped, so every check of this module refuses it, with the usual fix
+/// (`then accept the consent again`). `None` (nothing recorded) approves nothing: fail closed. The reading is
+/// `orrery_registry::within_record`'s, written again here because this crate cannot depend on that one.
+#[must_use]
+pub fn approved(manifest: &ExtensionManifest, record: Option<&[String]>) -> ExtensionManifest {
+    let record = record.unwrap_or_default();
+    let ok = |aspect: Aspect, target: &str| {
+        let name = orrery_ext_api::broker::aspect_name(aspect);
+        record.iter().any(|r| *r == format!("{name}({target})"))
+    };
+    let mut out = manifest.clone();
+    out.requires = manifest
+        .requires
+        .iter()
+        .map(|(aspect, req)| {
+            let kept = match req {
+                Requirement::Unqualified(all) => Requirement::Unqualified(*all && ok(*aspect, "*")),
+                Requirement::Scoped(entries) => {
+                    Requirement::Scoped(entries.iter().filter(|e| ok(*aspect, e)).cloned().collect())
+                }
+            };
+            (*aspect, kept)
+        })
+        .collect();
+    out
 }
 
 /// What a call does, as policy sees it.
@@ -287,6 +433,12 @@ pub fn check_access(
         }
         ViewAccess::Spawn { cmd, args } => {
             let program = strip_exe(cmd);
+            if let Some(flag) = git_refusal(program, args) {
+                return Err(Refused::new(
+                    format!("`{ext}` may not run `git` with `{flag}`: it makes git run another program, or read another repository or config"),
+                    "drop the flag: pass the repository as `cwd`, and keep config in the repository; `-c` is allowed only for core.quotePath, merge.conflictStyle and core.editor=true",
+                ));
+            }
             let line = std::iter::once(program)
                 .chain(args.iter().map(String::as_str))
                 .collect::<Vec<_>>()
@@ -317,6 +469,17 @@ pub fn check_access(
                         verb(aspect)
                     ),
                     "name an absolute path, or pass `cwd` with a relative one",
+                ));
+            }
+            // Orrery's folders (its config, where the approval is recorded, and the installed extensions) are
+            // never a view's to write (audit S2). A linked folder's `orrery.toml` stays writable: what it then
+            // asks for is cut to the approval ([`approved`]).
+            // shortcut: checks the path as written (a symlink inside a workspace that points here is not seen);
+            // upgrade to a canonical path if that shows.
+            if aspect == Aspect::Write && guarded(path, orrery_home().as_deref()) {
+                return Err(Refused::new(
+                    format!("`{ext}` may not write `{shown}`: it is inside Orrery's own folder or an extensions folder, which no view may change"),
+                    "change Orrery's settings and extensions with `orrery` itself (`orrery install`, `orrery ext dev`, `orrery config`), not from a view",
                 ));
             }
             let inside: Vec<String> = call
@@ -426,6 +589,112 @@ fn aspect_key(aspect: Aspect) -> &'static str {
         Aspect::Net => "net",
         _ => "read",
     }
+}
+
+/// Git options that run another program or point git at another repository or config: refused in a
+/// view's `exec` whatever `[requires] spawn` says (audit S10). Global ones count before the subcommand only.
+const GIT_GLOBAL_REFUSED: &[&str] = &["-c", "--config-env", "--exec-path", "-C", "--git-dir", "--work-tree"];
+/// Refused wherever they stand: they name the program git runs on the other end.
+const GIT_ANYWHERE_REFUSED: &[&str] = &["--upload-pack", "--receive-pack", "--exec"];
+/// `git clone`'s own: `-u` runs a program, `-c`/`--config`/`--template` plant config and hooks.
+const GIT_CLONE_REFUSED: &[&str] = &["-u", "-c", "--config", "--template"];
+/// The global options that take the next argument as their value (the refused ones stop the scan first).
+const GIT_GLOBAL_VALUED: &[&str] = &["--namespace", "--super-prefix", "--attr-source"];
+/// `-c` values that run nothing: a key ending in `=` takes any value, else the whole pair must match.
+const GIT_SAFE_CONFIG: &[&str] = &["core.quotepath=", "merge.conflictstyle=", "core.editor=true"];
+
+/// The flag `program args` must not run with, when `program` is git.
+fn git_refusal<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    if !name.eq_ignore_ascii_case("git") {
+        return None;
+    }
+    // A long option is taken by any unambiguous prefix (`--upload-pa=x`).
+    let is = |list: &[&str], arg: &str| {
+        list.iter()
+            .any(|f| *f == arg || (arg.len() > 2 && arg.starts_with("--") && f.starts_with("--") && f.starts_with(arg)))
+    };
+    let mut subcommand: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(f, _)| f);
+        if is(GIT_ANYWHERE_REFUSED, flag) {
+            return Some(flag);
+        }
+        match subcommand {
+            // Short ones may be stuck to their value or bundled (`-uX`, `-qc`).
+            Some(sub)
+                if sub.eq_ignore_ascii_case("clone")
+                    && (is(GIT_CLONE_REFUSED, flag)
+                        || (!arg.starts_with("--") && arg.starts_with('-') && arg[1..].contains(['u', 'c']))) =>
+            {
+                return Some(flag);
+            }
+            Some(_) => {}
+            None if !arg.starts_with('-') => subcommand = Some(arg),
+            None if flag == "-c" => {
+                let pair = it.next().map(|v| v.to_ascii_lowercase()).unwrap_or_default();
+                let safe = GIT_SAFE_CONFIG
+                    .iter()
+                    .any(|s| if s.ends_with('=') { pair.starts_with(s) } else { pair == *s });
+                if !safe {
+                    return Some(flag);
+                }
+            }
+            None if is(GIT_GLOBAL_REFUSED, flag) => return Some(flag),
+            None if GIT_GLOBAL_VALUED.contains(&flag) && !arg.contains('=') => {
+                it.next();
+            }
+            None => {}
+        }
+    }
+    None
+}
+
+/// Whether a view's `exec` may run in `cwd`: inside a folder the node knows as a workspace. No `cwd` runs
+/// where the node runs.
+///
+/// # Errors
+///
+/// [`Refused`], with the fix.
+pub fn check_exec_cwd(manifest: &ExtensionManifest, cwd: Option<&Path>, workspaces: &[PathBuf]) -> Result<(), Refused> {
+    let Some(cwd) = cwd else {
+        return Ok(());
+    };
+    let ext = manifest.name.as_str();
+    let shown = slashed(cwd);
+    let inside = cwd.is_absolute()
+        && !cwd.components().any(|c| c == Component::ParentDir)
+        && workspaces.iter().any(|root| relative_to(cwd, root).is_some());
+    if inside {
+        return Ok(());
+    }
+    Err(Refused::new(
+        format!("`{ext}` may not run a program in `{shown}`: it is not inside a folder an agent works in"),
+        "pass as `cwd` an absolute path inside the workspace, without `..`",
+    ))
+}
+
+/// Orrery's home: `ORRERY_HOME` when set, else `~/.orrery` (as `orrery_config::layer::user_dir`, which
+/// this crate cannot reach).
+fn orrery_home() -> Option<PathBuf> {
+    use orrery_platform::{Os, Paths as _};
+    match std::env::var_os("ORRERY_HOME").filter(|d| !d.is_empty()) {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => Some(Os::home()?.join(".orrery")),
+    }
+}
+
+/// Whether `path` is inside `home` or any `.orrery/extensions` folder. Case is folded everywhere: a
+/// case-insensitive disk (macOS's default) opens `.Orrery` as `.orrery`.
+fn guarded(path: &Path, home: Option<&Path>) -> bool {
+    let p = path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let in_home = home.is_some_and(|h| {
+        let h = h.to_string_lossy().replace('\\', "/").to_lowercase();
+        let h = h.trim_end_matches('/');
+        !h.is_empty() && (p == h || p.starts_with(&format!("{h}/")))
+    });
+    in_home || p.contains("/.orrery/extensions/") || p.ends_with("/.orrery/extensions")
 }
 
 fn strip_exe(cmd: &str) -> &str {
@@ -740,6 +1009,117 @@ net = [\"api.github.com\"]
         assert!(e.contains("`id` wants a string, not a number"), "{e}");
     }
 
+    /// Audit S10: a bare `spawn = ["git"]` no longer lets a view make git run another program.
+    #[test]
+    fn git_flags_that_run_programs_are_refused() {
+        let m = manifest("spawn = [\"git\"]");
+        let all = manifest("spawn = true");
+        let ws = [root()];
+        let line = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        for bad in [
+            "-c core.sshCommand=evil fetch",
+            "-c core.editor=vim rebase --continue",
+            "-C /elsewhere status",
+            "--git-dir=/x status",
+            "--work-tree /x status",
+            "--exec-path=/x status",
+            "--config-env=core.pager=X log",
+            "--namespace n -C /x status",
+            "fetch --upload-pack=evil origin",
+            "fetch --upl=evil origin",
+            "push --receive-pack evil origin",
+            "rebase --exec evil main",
+            "clone -u evil url",
+            "clone -qcfoo=bar url",
+            "clone --template=/x url",
+        ] {
+            let args = line(bad);
+            let why = check_view_call(&m, &spawn("git", &args, &ws)).expect_err(bad);
+            assert!(why.why.contains("may not run `git` with"), "{bad}: {why}");
+            assert!(check_view_call(&all, &spawn("C:/Git/bin/git.exe", &args, &ws)).is_err(), "spawn = true: {bad}");
+        }
+        for good in [
+            "-c core.quotePath=false diff HEAD",
+            "-c core.editor=true rebase --continue",
+            "-c merge.conflictStyle=diff3 merge feat",
+            "switch -c feat",
+            "log -C --oneline",
+            "--no-pager log",
+            "status",
+        ] {
+            check_view_call(&m, &spawn("git", &line(good), &ws)).expect(good);
+        }
+    }
+
+    /// Audit S10: `exec`'s `cwd` is a workspace folder, or none.
+    #[test]
+    fn exec_cwd_must_be_inside_a_workspace() {
+        let m = manifest("spawn = [\"git\"]");
+        let ws = [root()];
+        check_exec_cwd(&m, None, &ws).expect("no cwd");
+        check_exec_cwd(&m, Some(&root()), &ws).expect("the workspace");
+        check_exec_cwd(&m, Some(&root().join("src")), &ws).expect("inside");
+        let outside = root().parent().unwrap().join("other");
+        let why = check_exec_cwd(&m, Some(&outside), &ws).unwrap_err();
+        assert!(why.why.contains("not inside a folder an agent works in"), "{why}");
+        assert!(check_exec_cwd(&m, Some(&root().join("../other")), &ws).is_err(), "`..`");
+        assert!(check_exec_cwd(&m, Some(Path::new("src")), &ws).is_err(), "relative");
+    }
+
+    /// Audit S2: no record of consent exists, so a view never writes Orrery's folders, whatever it asks.
+    #[test]
+    fn a_view_never_writes_orrerys_folders() {
+        let m = manifest("write = true");
+        let ws = [root()];
+        let write = |p: &Path| {
+            check_view_call(&m, &ViewCall { surface: "panel", access: ViewAccess::Write(p), workspaces: &ws })
+        };
+        let own = root().join(".orrery/extensions/changes/orrery.toml");
+        let why = write(&own).unwrap_err();
+        assert!(why.why.contains("which no view may change"), "{why}");
+        assert!(why.fix.contains("orrery install"), "{why}");
+        assert!(write(&root().join(".ORRERY/Extensions")).is_err(), "case folded");
+        write(&root().join(".orrery/backlog.json")).expect("the workspace's own .orrery stays writable");
+        let home = root().join("home/.orrery");
+        assert!(guarded(&home.join("config.toml"), Some(&home)));
+        assert!(guarded(&home, Some(&home)));
+        assert!(!guarded(&root().join("home/.orrery-dev/x"), Some(&home)), "a sibling is not inside");
+        let read = ViewCall { surface: "panel", access: ViewAccess::Read(&own), workspaces: &ws };
+        check_view_call(&manifest("read = true"), &read).expect("reading stays a [requires] question");
+    }
+
+    /// Audit S2 (decision 0193): a view gets only what is both in its live `[requires]` and approved.
+    #[test]
+    fn a_views_grants_are_capped_by_what_was_approved() {
+        let ws = [root()];
+        let config: toml::Table =
+            "[extensions.changes]\ngranted = [\"spawn(git)\", \"write(*)\"]\n".parse().expect("a config");
+        let record = approval_in(&config, "changes");
+        assert_eq!(record.as_deref(), Some(&["spawn(git)".to_owned(), "write(*)".to_owned()][..]));
+        assert_eq!(approval_in(&config, "other"), None, "another extension's record is not this one's");
+        // The manifest grew after the approval: `gh` and `read` were never approved.
+        let grown = manifest("spawn = [\"git\", \"gh\"]\nwrite = true\nread = [\"workspace\"]");
+        let capped = approved(&grown, record.as_deref());
+        check_view_call(&capped, &spawn("git", &[], &ws)).expect("approved, still runs");
+        let note = root().join("notes/a.md");
+        let write = ViewCall { surface: "panel", access: ViewAccess::Write(&note), workspaces: &ws };
+        check_view_call(&capped, &write).expect("write(*) approves the whole aspect");
+        let why = check_view_call(&capped, &spawn("gh", &[], &ws)).unwrap_err();
+        assert_eq!(why.why, "`changes` may not run `gh`: its [requires] spawn lists git only");
+        assert!(why.fix.ends_with("then accept the consent again"), "the fix names the approval: {why}");
+        let read = ViewCall { surface: "panel", access: ViewAccess::Read(&note), workspaces: &ws };
+        assert!(check_view_call(&capped, &read).is_err(), "an aspect nobody approved");
+        // A scoped approval never stands for a whole aspect.
+        let all = approved(&manifest("spawn = true"), Some(&["spawn(git)".to_owned()]));
+        assert!(check_view_call(&all, &spawn("git", &[], &ws)).is_err(), "spawn = true needs spawn(*)");
+        // Nothing recorded approves nothing: fail closed.
+        let none = approved(&grown, None);
+        assert!(check_view_call(&none, &spawn("git", &[], &ws)).is_err(), "no record");
+        // A manifest that asks for nothing loses nothing (the app's shipped views).
+        let bare = manifest("");
+        assert_eq!(approved(&bare, None).requires, bare.requires);
+    }
+
     #[test]
     fn an_unknown_surface_is_refused() {
         let m = manifest("spawn = true");
@@ -751,5 +1131,77 @@ net = [\"api.github.com\"]
         assert_eq!(why.why, "`changes` has no view `nope`");
         assert!(why.fix.contains("panel"), "{why}");
         check_view_call(&m, &spawn("anything", &[], &[])).expect("spawn = true");
+    }
+
+    // Moved from the app's host (audit 2026-12-17 A9): the consent rules live here, beside `check_run`.
+
+    #[test]
+    fn only_another_extensions_command_asks_for_the_run_entry() {
+        let commands = [
+            serde_json::json!({ "key": "review:panel", "ext": "review", "name": "review.comment" }),
+            serde_json::json!({ "key": "files:tree", "ext": "files", "name": "open-file" }),
+        ];
+        assert!(run_needs_consent(&commands, "changes", "review.comment"), "another extension's");
+        assert!(!run_needs_consent(&commands, "review", "review.comment"), "its own");
+        assert!(!run_needs_consent(&commands, "changes", "open-file"), "open-file is exempt");
+        assert!(!run_needs_consent(&commands, "changes", "new-agent"), "the app's own");
+        assert!(!run_needs_consent(&commands, "changes", "nobody.declared"), "the shell answers not a command");
+    }
+
+    #[test]
+    fn a_link_opens_only_with_ui_links_and_a_web_or_mail_scheme() {
+        let m = manifest("ui = [\"links\"]");
+        for ok in ["https://getorrery.dev/docs", "HTTP://localhost:4400", "mailto:team@example.com"] {
+            check_open_url(&m, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in ["file:///C:/Windows/system32/calc.exe", "vscode://open", "ms-settings:", "getorrery.dev", "", "https://", "https:///x", "mailto:", "https://a.dev/\nx"] {
+            let r = check_open_url(&m, bad).unwrap_err();
+            assert!(r.why.contains("only http, https and mailto links open"), "{bad}: {r}");
+            assert!(r.fix.contains("https://"), "{bad}: {r}");
+        }
+    }
+
+    #[test]
+    fn a_link_from_an_extension_without_ui_links_is_refused_with_the_fix() {
+        let r = check_open_url(&manifest("read = [\"workspace\"]"), "https://getorrery.dev").unwrap_err();
+        assert!(r.why.contains("asks for no [requires] ui"), "{r}");
+        assert!(r.fix.contains("ui = [\"links\"]"), "{r}");
+    }
+
+    /// `docs` with one pane kind, `docs:editor`.
+    fn with_pane() -> ExtensionManifest {
+        ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n",
+            "orrery.toml",
+        )
+        .expect("a manifest")
+    }
+
+    #[test]
+    fn a_tabs_call_reaches_only_the_callers_own_kinds_and_panes() {
+        use serde_json::json;
+        let m = with_pane();
+        let desk = json!({ "panes": [{ "id": "p1", "kind": "docs:editor" }, { "id": "p2", "kind": "files:editor" }] });
+        let own = "docs:editor@p1";
+        let check = |ask: &str, args: serde_json::Value| check_tabs(&m, "docs", own, ask, &args, &desk);
+        // Allowed: its own kind, its own pane, its own copy.
+        check("openPane", json!({ "kind": "docs:editor" })).unwrap();
+        check("openItem", json!({ "kind": "docs:editor", "item": { "id": "a.md" } })).unwrap();
+        check("closePane", json!({ "pane": "p1" })).unwrap();
+        check("setPane", json!({ "pane": "p1", "title": "a.md" })).unwrap();
+        // Another extension's kind, or one it does not declare: the fix names the kinds it does.
+        for kind in ["files:editor", "docs:viewer"] {
+            let r = check("openPane", json!({ "kind": kind })).unwrap_err();
+            assert!(r.fix.contains("docs:editor"), "{kind}: {r}");
+        }
+        // Another's pane, or one that is not open.
+        let r = check("closePane", json!({ "pane": "p2" })).unwrap_err();
+        assert!(r.why.contains("files:editor"), "{r}");
+        assert!(check("focusPane", json!({ "pane": "p9" })).unwrap_err().why.contains("p9"));
+        // Its own kind but another copy: setPane and updateItem are the copy's own.
+        let other = json!({ "panes": [{ "id": "p3", "kind": "docs:editor" }] });
+        assert!(check_tabs(&m, "docs", own, "closePane", &json!({ "pane": "p3" }), &other).is_ok());
+        assert!(check_tabs(&m, "docs", own, "updateItem", &json!({ "pane": "p3" }), &other).is_err());
+        assert!(check("dropPane", json!({})).unwrap_err().fix.contains("openItem"));
     }
 }

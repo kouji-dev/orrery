@@ -2,7 +2,7 @@
 // the terminal's layout mode does, Cancel leaves it. The desktop offers Right (a button on each session, in this
 // order) and Bottom: it has no left column, so `[layout] left` is listed under Right and moves there when changed.
 import { signal, Text, View } from "nsh";
-import { Button, IconButton, Modal, Muted, Pick, ds, palette } from "@getorrery/app/ui";
+import { Button, IconButton, Modal, Muted, Pick, ds, palette, fs } from "@getorrery/app/ui";
 import { screen } from "app/state.js";
 import { commit, loadFileLayout, rowsNow } from "../panes.js";
 import { place, shift, spot, type Row, type Spot } from "../arrange.js";
@@ -26,7 +26,7 @@ function Line(p: { row: Row; set: (to: Spot) => void; move: (by: -1 | 1) => void
     <View style={{ height: 36, flexDirection: "row", alignItems: "center", gap: 8, opacity: r.installed ? 1 : 0.55 }}>
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.ink }}>{r.title}</Text>
-        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 11.5, color: palette.dd }}>
+        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>
           {r.installed ? r.key : "not installed: kept in the file as it is"}
         </Text>
       </View>
@@ -58,7 +58,7 @@ export function LayoutDialog() {
     shut();
   };
   return (
-    <Modal title="Layout" width={560} onClose={shut} footer={[<Button text="Cancel" onPress={shut} />, <Button text="Save" kind="primary" onPress={save} />]}>
+    <Modal title="Layout" size="md" onClose={shut} footer={[<Button text="Cancel" onPress={shut} />, <Button text="Save" kind="primary" onPress={save} />]}>
       {rows().length === 0 ? <Muted>No view goes in a pane yet: add one on the Add-ons screen.</Muted> : null}
       {GROUPS.map(([g, label, hint]) => {
         const list = rows().filter((r) => shownAt(r) === g);

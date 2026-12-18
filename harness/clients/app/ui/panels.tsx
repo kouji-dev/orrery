@@ -6,7 +6,8 @@ import { Input } from "nsh/base";
 import { Badge, Button, Kbd, lookName, clamp } from "./sdk/ui.js";
 import { ask, call, explain, params, post } from "./orrery.js";
 import { PLAIN } from "./state.js";
-import { C, CH, CW, LOCAL, active, alive, askFrom, badge, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
+import { onChange } from "./changed.js";
+import { C, CH, CW, LOCAL, active, alive, askFrom, badge, base, cols, current, extCommands, fromNode, hiddenViews, machineLabel, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
 
 /** A launcher from an installed extension (decision 0148), or any command. */
 export interface Launcher {
@@ -329,7 +330,7 @@ export function StartPanel(p: { first: boolean; size: () => { cols: number; rows
               <Choice
                 on={on() === m().name}
                 off={!ready(m())}
-                title={m().local ? LOCAL : m().name}
+                title={machineLabel(m().name)}
                 tail={m().local ? undefined : `${m().how ?? "ssh"}  `}
                 badge={m().local ? undefined : badge(m(), true)}
                 onPress={() => (ready(m()) ? goTo(m().name) : undefined)}
@@ -598,7 +599,7 @@ export function listEntries(kind: "commands" | "keys"): ListEntry[] {
       { key: "", title: "Settings", what: "settings", leader: false },
       { key: "", title: "Welcome", what: "welcome", leader: false },
       { key: "", title: "What's new", what: "whats-new", leader: false },
-      { key: "", title: "Pause all agents", what: "pause", leader: false },
+      { key: "", title: "Stop all agents", what: "pause", leader: false },
       { key: "", title: "Run all paused agents", what: "run-all", leader: false },
       { key: "", title: "Restart service", what: "restart-service", leader: false },
     );
@@ -707,13 +708,19 @@ export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
   // Files tree and Changes do not empty when a file takes the centre. A terminal's tab bar keeps its own rule.
   let agent: Tab | undefined;
+  // A tab's status flips often; the views hear the focus only when what they read changed.
+  const send = onChange((focus: unknown) => post("focus", focus));
   effect(() => {
     const shown = current();
     if (shown?.kind !== "view") agent = shown;
-    else if (agent && !tabs().includes(agent)) agent = tabs().find((x) => x.kind !== "view");
+    else if (agent && !tabs().includes(agent)) {
+      // Its session closed: refuse rather than show another session's data (UX A23).
+      agent = undefined;
+      if (params.desktop) say("✗ The session this view was opened on is closed: open the view again from a session's tab");
+    }
     const t = (params.desktop ? focusExtra.stopped?.() : undefined) ?? (params.desktop && shown?.kind === "view" ? (agent ?? shown) : shown);
     const extra = params.desktop && t && t.kind !== "view" ? focusExtra.of?.(t) : undefined;
-    post("focus", {
+    send({
       tab: t ? { ...described(t), ...extra } : null,
       tabs: tabs().map(described),
       // What each needs-you asks, in the CLI's words: a notification's body (decision 0173 §7); the views never see it.

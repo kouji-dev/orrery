@@ -29,7 +29,7 @@ The tab shows one state at a time, with how many tickets each holds and the file
 | `[` `]` | Moves it back or on: To do, Doing, Done |
 | `d` | Deletes it, after `y` (`n` keeps it) |
 | `s` | Sends it to the agent's session (asked first) |
-| `o` | Starts it in a new session: New agent opens in the folder, the ticket on the clipboard |
+| `o` | Starts it in a new session: New session opens in the folder with the ticket as its first prompt |
 | `c` | Copies it (its title, then its notes) to the clipboard |
 | `r` | Reads the file again |
 
@@ -47,11 +47,12 @@ Pressing a ticket (or `enter`) opens its page in place of the board; **Back** or
 - the **tags**: `×` removes one, the field adds one on `,` or `enter`;
 - the **notes**, shown as Markdown; **Edit** turns them into a text field (**Save notes**, or `esc` to drop the edit);
 - when it was created and last updated;
-- **Start a session on it**, **Start in a new session**, **Copy prompt** and **Delete** (asked first).
+- **Send to *session*** (the session it is typed into, by name), **Start in a new session**, **Copy prompt** and
+  **Delete** (asked first).
 
 **Add ticket** and `e` open a dialog with the title, the notes and the tags. The other keys are the terminal's.
 
-**Start a session on it** (`s`) types the ticket (its title, then its notes) into the session the tab belongs to (the
+**Send to *session*** (`s`) types the ticket (its title, then its notes) into the session the tab belongs to (the
 focused agent, else the last one focused) and presses Enter. The app asks first: *backlog wants to type this into
 claude · shop*, with **Send**, **Cancel** and **Always for backlog**. Once the send is accepted, a To do ticket moves to
 Doing and a notice says where it went. Nothing is sent, and the ticket stays where it is, when:
@@ -64,11 +65,28 @@ Doing and a notice says where it went. Nothing is sent, and the ticket stays whe
 | You press Cancel | The app's refusal and its fix. |
 | The send failed | The ticket was not sent, and why: try again, start in a new session, or copy the prompt. |
 
-**Start in a new session** (`o`) copies the ticket to the clipboard, opens New agent with the folder filled in, and
-moves a To do ticket to Doing once New agent opens. Pick the agent and press Start, then paste the ticket into it.
-When the copy fails New agent still opens, and the notice says to copy the text by hand.
+**Start in a new session** (`o`) opens New session with the folder as its directory and the ticket (its title, then
+its notes) as its **First prompt**, and moves a To do ticket to Doing once the dialog opens. Pick the agent and press
+Create: the app asks before it types the prompt in. An older app, one that does not take a first prompt there, gets
+the folder alone and the ticket on the clipboard instead, to paste once the agent runs; when that copy fails the
+notice says to copy the text by hand.
 
 **Copy prompt** (`c`) puts the same text on the clipboard, to paste anywhere.
+
+## Agents can drive it
+
+An agent in a session runs Backlog's actions with `orrery command run backlog.<id>` ([What agents can do in the
+app](../automate/agents-in-the-app.md)), on the backlog of its own session's folder (else the focused session's):
+
+| Action | Input | Answers |
+|---|---|---|
+| `backlog.list` | `state` (optional: `todo`, `doing` or `done`) | `tickets`: each `{ id, title, notes, state, tags }` |
+| `backlog.add` | `title`, `notes` and `tags` (optional) | `id` |
+| `backlog.edit` | `id`, and any of `title`, `notes`, `tags` | `id` |
+| `backlog.move` | `id`, `state` | `id`, `state` |
+
+An empty title, an unknown id or state, or tags that are not strings are refused with what to pass; nothing is
+written then.
 
 ## The file
 
@@ -100,8 +118,9 @@ from before tags reads as is). A field the tab does not know is kept when it sav
   is committed and pulled.
 - **Start sends to the tab's session only**: the focused agent, else the last focused. It does not open a new
   agent; **Start in a new session** does.
-- **Start in a new session does not type the ticket in**: paste it once the agent runs. The ticket moves to Doing when
-  New agent opens, even if you then close it without starting.
+- **Start in a new session types the ticket only after you say yes**, once the agent is created; on an older app it
+  is on the clipboard, to paste. The ticket moves to Doing when New session opens, even if you then close it without
+  creating.
 - **It types into whatever runs there.** A shell is caught on the desktop only (a session made from Run is an
   agent); in the terminal ADE, or a CLI typed into a desktop shell, the ticket is typed as is. Send it while the
   agent waits for input: typed mid-turn, it queues or interrupts as that agent decides.
@@ -112,6 +131,10 @@ from before tags reads as is). A field the tab does not know is kept when it sav
   kept; two at the same instant, the last wins.
 - **A file that is not valid JSON** is not overwritten: the tab says so, and to fix or delete it.
 - **No due dates, owners or links** to an issue tracker; a ticket is a title, notes and tags.
-- **The list is not read again by itself**: an edit of the file by hand or by an agent shows on `r`.
+- **The list is read again by itself only while the tab is shown**: an edit of the file by hand, by an agent or by
+  another window shows within a moment; hidden, nothing is read, and the tab reads once when shown again. A folder
+  with no file yet is not watched: its first save elsewhere shows when the tab is shown again, or on `r`.
+- **Agents cannot delete a ticket** or send one to a session: those stay the person's, in the tab.
+- **An agent's action needs the tab loaded**: the app loads the view on the first call, so a call can take a moment.
 - **It asks to read and write `.orrery/backlog.json`** in the agent's folder, and nothing else; each send is asked
   for by the app, unless you chose **Always for backlog**.

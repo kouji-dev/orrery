@@ -4,7 +4,7 @@
 // knows where the panes are and what a drop does. Pointer-based: a drop over a view's own window is not seen, so the
 // views leave the screen while a drag lasts (`overlay`).
 import { computed, signal, untracked, Text, View } from "nsh";
-import { ds, keymap, palette } from "@getorrery/app/ui";
+import { ds, keymap, palette, radius } from "@getorrery/app/ui";
 import { deskTabs, dropOnPane, paneToNewTab, type DeskTab } from "./tabs.js";
 import { PANE_HEAD, TOP, overlay, paneRect, shownPanes } from "./shell.js";
 
@@ -135,9 +135,9 @@ function DropZone(p: { pane: () => string }) {
     <>
     {on() ? (
     <View
-      style={{ position: "absolute", ...zone(), alignItems: "center", justifyContent: "center", borderWidth: 2, borderRadius: 6, borderColor: ok() ? ds.ind : palette.er, backgroundColor: (ok() ? ds.ind : palette.er) + "26" }}
+      style={{ position: "absolute", ...zone(), alignItems: "center", justifyContent: "center", borderWidth: 2, borderRadius: radius.sm, borderColor: ok() ? ds.ind : palette.er, backgroundColor: (ok() ? ds.ind : palette.er) + "26" }}
     >
-      <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: ds.elev }}>
+      <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: ds.elev }}>
         <Text style={{ fontSize: 12, color: palette.ink }}>{ok() ? `Group · ${edge()}` : "A tab holds three at most"}</Text>
       </View>
     </View>

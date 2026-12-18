@@ -122,9 +122,8 @@ pub fn serve_node(
     tick: Duration,
 ) -> Result<PipeServer, TransportError> {
     let ns = Os::shared_name(name, true).map_err(TransportError::Io)?;
-    let listener = ListenerOptions::new()
-        .name(ns)
-        .create_tokio()
+    let listener = orrery_platform::owner_only_listener(ListenerOptions::new().name(ns))
+        .and_then(|o| o.create_tokio())
         .map_err(TransportError::Io)?;
     let owned = name.to_owned();
     let task = tokio::spawn(async move {
@@ -357,6 +356,8 @@ pub async fn connect(
     let conn = interprocess::local_socket::tokio::Stream::connect(ns)
         .await
         .map_err(TransportError::Io)?;
+    // Before a byte goes out: the name may have been taken first by another account (audit S12).
+    orrery_platform::served_by_this_user(&conn).map_err(TransportError::Io)?;
     let (mut reader, mut writer) = tokio::io::split(conn);
     let json = Codec::new(WireFormat::Json);
     write_body(&mut writer, &json.encode(&hello)?).await?;

@@ -18,7 +18,7 @@
 // - The name's slide is its left margin moving (the kit has no transform). The full name is a tooltip on every row,
 //   not only on a cut one: the kit does not say when a name is cut.
 
-import { cleanup, computed, desktop, ds, effect, Input, keymap, Muted, palette, signal, Scroll, Text, untracked, View } from "@getorrery/app/ui";
+import { cleanup, computed, desktop, ds, effect, focusRing, Input, keymap, Muted, palette, radius, signal, Scroll, Text, untracked, View } from "@getorrery/app/ui";
 import * as ui from "@getorrery/app/ui";
 import { currentHeading, easeOut, filterHeadings, OUTLINE_MAX, OUTLINE_MS, outlineFrame, stepSel, type Heading } from "./markdown";
 
@@ -175,6 +175,7 @@ export function Outline(p: {
           pressedAt = Date.now();
           press(h());
         }}
+        focusVisibleStyle={focusRing()}
         accessibilityLabel={h().title}
         tooltip={h().title}
         style={{
@@ -183,11 +184,11 @@ export function Outline(p: {
           flexDirection: "row",
           alignItems: "center",
           paddingHorizontal: 4,
-          borderRadius: 6,
+          borderRadius: radius.sm,
           backgroundColor: k() > 0.9 && lit() ? palette.chip : "transparent",
         }}
       >
-        <View style={{ flexShrink: 0, width: TICK[h().depth - 1], height: cur() ? 3 : 2, marginLeft: SET[h().depth - 1], borderRadius: 2, backgroundColor: cur() ? palette.ink : palette.dd }} />
+        <View style={{ flexShrink: 0, width: TICK[h().depth - 1], height: cur() ? 3 : 2, marginLeft: SET[h().depth - 1], borderRadius: radius.pill, backgroundColor: cur() ? palette.ink : palette.dd }} />
         <Text
           style={{
             numberOfLines: 1,
@@ -197,7 +198,7 @@ export function Outline(p: {
             opacity: f().name,
             fontSize: h().depth === 3 ? 12 : 12.5,
             fontWeight: h().depth === 1 ? "600" : cur() ? "500" : "400",
-            color: cur() || lit() ? palette.ink : h().depth === 3 ? palette.dd : h().depth === 1 ? palette.d2 : palette.d,
+            color: cur() || lit() ? palette.ink : h().depth === 3 ? palette.d : h().depth === 1 ? palette.d2 : palette.d,
           }}
         >
           {h().title}
@@ -230,7 +231,7 @@ export function Outline(p: {
             maxHeight: Math.max(60, p.size() - 32),
             padding: 6,
             borderWidth: 1,
-            borderRadius: 10,
+            borderRadius: radius.md,
             borderColor: `${ds.hair2}${hex(f().panel)}`,
             backgroundColor: `${ds.elev}${hex(f().panel)}`,
             boxShadow: k() > 0 ? ds.shadow : "none",

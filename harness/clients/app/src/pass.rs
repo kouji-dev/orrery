@@ -6,14 +6,17 @@
 //! Limits: the keys, the tray, the updater and the Start-menu shortcut are still Windows' own, in its loop; a
 //! system whose window embeds no child view yet refuses [`Sys::surface`], and its views are listed as not shown.
 
-use std::path::PathBuf;
-
 use nsh_engine::{Bundle, HostChannel};
 use serde_json::{Value, json};
 
 use super::{Look, Rect};
 use super::{font, font_installed};
-use crate::{host::Core, layout::AdeConfig, views::Status};
+use crate::{
+    host::{Core, Screen},
+    layout::AdeConfig,
+    views::{Placed, Rules, Status, View},
+};
+use std::sync::Arc;
 
 /// The system's side of the window.
 pub trait Sys {
@@ -29,11 +32,18 @@ pub trait Sys {
     fn in_front(&self) -> bool;
     /// The keys go to this view, or to the shell.
     fn focus(&mut self, view: Option<&Self::Surface>);
+    /// Whether the window is seen: false while it is minimized or hidden (the tray), when no view is shown.
+    fn seen(&self) -> bool;
 }
 
-/// One view's surface: a child of the window running the view's bundle.
+/// One view's surface: a child of the window running the view's bundle (or, in the terminal, its `AppView`).
 pub trait Surface {
-    fn load(&self, view: Bundle);
+    /// Runs this bundle; why not, when it cannot start (the window's always can: a VM's errors come later).
+    fn load(&mut self, view: Bundle) -> Result<(), String>;
+    /// Why its VM stopped since it was last asked, taken; never on a system that reports none.
+    fn failed(&self) -> Option<String> {
+        None
+    }
     /// Shown at this rectangle of the window, in pixels; hidden with none.
     fn place(&mut self, at: Option<Rect>);
     /// Over every other view (the popup's).
@@ -44,94 +54,22 @@ pub trait Surface {
     fn close(self);
 }
 
-/// An extension's view in the window: its own VM on a surface.
-pub struct View<A> {
-    pub key: String,
-    /// Its launch parameters, without the look: `load` adds the one shown now.
-    params: serde_json::Map<String, Value>,
-    ext: String,
-    surface: String,
-    title: String,
-    place: String,
-    /// `[surface.<id>] shows` (decision 0164 §6).
-    shows: &'static str,
-    /// A sidebar section's height (`"25%"`, `"240px"`): `[layout.height]`, else the manifest's (decision 0191 §3).
-    height: String,
-    order: usize,
-    dev: bool,
-    dir: PathBuf,
-    entry: String,
-    pub app: A,
-    channel: HostChannel,
-    status: Status,
-    loaded: bool,
-    good: bool,
-    shown: Option<Rect>,
-    /// Its rectangle and what is cut out of it: the popup's frame, an open menu.
-    clipped: Option<(Rect, Vec<Rect>)>,
-    /// A Rust view's instance (decision 0157); its surface runs `ui/tree.tsx`.
-    wasm: Option<crate::wasm_views::WasmView>,
-    /// A linked Rust view's crate, built again on save.
-    rebuild: Option<crate::wasm_views::Rebuild>,
-    /// What a linked view's reload on save follows.
-    stamp: Option<std::time::SystemTime>,
-    /// A pane copy's `[requires] web` schemes (decision 0184 §9): its engine gets a web view for them. Empty for a
-    /// surface's view, which never gets one.
-    web: Vec<String>,
-}
+/// The window's rules for its views: no consent asked again (the desktop has no screen for it yet), the look in the
+/// params as a view loads.
+pub(crate) const WINDOW: Rules = Rules { reask_grown_requires: false, reload_on_theme: true };
 
 /// The client's `orrery.serveLocal` (the desktop's loopback file server, decision 0181), served to a pane copy whose
 /// extension lists `file` under `[requires] web`. A client that sets none gives no copy the call.
 pub type ServeLocal = std::sync::Arc<dyn Fn(nsh_engine::HostCall) + Send + Sync>;
-static SERVE_LOCAL: std::sync::OnceLock<ServeLocal> = std::sync::OnceLock::new();
+pub(crate) static SERVE_LOCAL: std::sync::OnceLock<ServeLocal> = std::sync::OnceLock::new();
 
 /// Sets the client's `orrery.serveLocal` for pane copies (once; a second call is ignored).
 pub fn serve_local(handler: ServeLocal) {
     let _ = SERVE_LOCAL.set(handler);
 }
 
-// shortcut: the view list repeats views.rs's for this backend (views.rs is
-// generic over the terminal's AppView only); fold it in once views.rs takes
-// either backend. A linked view reloads on save as in the terminal; a changed
-// `[requires]` is not asked again here (Reload asks the harness).
-/// A held view of `ext` installed again (a newer version, in the same folder or another): it loads again in place,
-/// so the new one shows without restarting the app. Its state in the old one is lost.
-fn refresh<A>(view: &mut View<A>, ext: &crate::extensions::Installed, entry: &str) {
-    let now = crate::views::stamp(&ext.dir, entry);
-    if view.dir != ext.dir || view.entry != entry || view.stamp != now {
-        (view.dir, view.entry, view.dev, view.stamp) = (ext.dir.clone(), entry.to_owned(), ext.dev, now);
-        view.loaded = false;
-    }
-}
-
-/// A new view's channel, served as `key` of `ext` (`surface`: its surface or pane id), with its params and its
-/// surface in the window; or why the window gave it none.
-fn open<S: Sys>(
-    sys: &mut S,
-    core: &Core,
-    look: &Look,
-    key: &str,
-    ext: &str,
-    surface: &str,
-) -> Result<(HostChannel, serde_json::Map<String, Value>, S::Surface), String> {
-    let channel = HostChannel::new();
-    // As the shell's: a view's text takes the window's colour and font from these.
-    let mut params = serde_json::Map::new();
-    params.insert("window".into(), json!(true));
-    params.insert("desktop".into(), json!(look.desktop));
-    if !look.desktop
-        && let Some(font) = font(font_installed)
-    {
-        params.insert("font".into(), font);
-    }
-    channel.set_params(params.clone());
-    core.serve_view(&channel, key, ext, surface);
-    let app = sys.surface(&channel)?;
-    Ok((channel, params, app))
-}
-
-/// The views of the installed extensions, and a copy of a pane for each one `wanted` names (the shell's `panes`:
-/// `[{ key, ext, pane, id }]`, decision 0184); the shell's `paneKinds` is returned.
+/// The window's views, through both clients' rescan ([`crate::views::rescan`]): its own placement (a sidebar on the
+/// desktop, the heights) and its surfaces, each view's params saying it runs in a window.
 fn rescan<S: Sys>(
     list: &mut Vec<View<S::Surface>>,
     sys: &mut S,
@@ -139,223 +77,39 @@ fn rescan<S: Sys>(
     config: &AdeConfig,
     look: &Look,
     wanted: &Value,
+    installed_again: bool,
 ) -> Value {
-    // Why views got no surface, each reason once (a system whose window runs none yet says so here).
-    let mut refused: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let installed = crate::extensions::with_views(&core.workspace);
-    let mut next = Vec::new();
-    for ext in &installed {
-        for (surface, decl) in &ext.manifest.views {
-            let key = format!("{}:{surface}", ext.id);
+    crate::views::rescan(
+        list,
+        core,
+        WINDOW,
+        wanted,
+        installed_again,
+        |key, decl| {
             // Only the desktop has a sidebar: elsewhere a sidebar view is at `pane.left` (decision 0191 §7).
             let (place, order) = if look.desktop {
-                config.place_with_sidebar(&key, decl.place.as_str())
+                config.place_with_sidebar(key, decl.place.as_str())
             } else {
-                config.place(&key, decl.place.as_str())
+                config.place(key, decl.place.as_str())
             };
-            let height = config.height(&key, decl.height).to_string();
-            let title = decl
-                .title
-                .clone()
-                .unwrap_or_else(|| crate::extensions::title_case(surface));
-            if let Some(pos) = list.iter().position(|v| v.key == key) {
-                let mut view = list.remove(pos);
-                (view.place, view.order, view.title, view.shows, view.height) = (place, order, title, decl.shows.as_str(), height);
-                refresh(&mut view, ext, &decl.entry);
-                next.push(view);
-                continue;
+            Placed { place, order, height: Some(config.height(key, decl.height).to_string()), hidden: None }
+        },
+        |key, ext, surface| {
+            let channel = HostChannel::new();
+            // As the shell's: a view's text takes the window's colour and font from these.
+            let mut params = serde_json::Map::new();
+            params.insert("window".into(), json!(true));
+            params.insert("desktop".into(), json!(look.desktop));
+            if !look.desktop
+                && let Some(font) = font(font_installed)
+            {
+                params.insert("font".into(), font);
             }
-            let (channel, params, app) = match open(sys, core, look, &key, &ext.id, surface) {
-                Ok(opened) => opened,
-                Err(why) => {
-                    *refused.entry(why).or_default() += 1;
-                    continue;
-                }
-            };
-            next.push(View {
-                key,
-                ext: ext.id.clone(),
-                surface: surface.clone(),
-                title,
-                place,
-                shows: decl.shows.as_str(),
-                height,
-                order,
-                dev: ext.dev,
-                dir: ext.dir.clone(),
-                entry: decl.entry.clone(),
-                app,
-                channel,
-                params,
-                status: Status::Ready,
-                loaded: false,
-                good: false,
-                shown: None,
-                clipped: None,
-                wasm: None,
-                rebuild: crate::views::rebuild(ext, decl),
-                // A linked view's reload on save follows it; an installed one's reload after an install (`rescan`).
-                stamp: crate::views::stamp(&ext.dir, &decl.entry),
-                web: Vec::new(),
-            });
-        }
-    }
-    // A copy per open pane, its own VM and channel like a view's. A key naming an extension that is not installed,
-    // or a pane it does not declare, gets none: the shell draws that pane as missing.
-    for p in wanted.as_array().into_iter().flatten() {
-        let (Some(ext_id), Some(pane)) = (p["ext"].as_str(), p["pane"].as_str()) else {
-            continue;
-        };
-        let id = match &p["id"] {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        // The host makes the key: a post cannot take a surface's key, nor another extension's.
-        let key = format!("{ext_id}:{pane}@{id}");
-        if p["key"].as_str() != Some(key.as_str()) || next.iter().any(|v| v.key == key) {
-            continue;
-        }
-        let Some(ext) = installed.iter().find(|i| i.id == ext_id) else {
-            continue;
-        };
-        let Some(decl) = ext.manifest.panes.iter().find(|d| d.id == pane) else {
-            continue;
-        };
-        if let Some(pos) = list.iter().position(|v| v.key == key) {
-            let mut view = list.remove(pos);
-            view.title = decl.title.clone();
-            refresh(&mut view, ext, &decl.entry);
-            // shortcut: a newer version's `web` takes effect at its next load; `file` added later gets no
-            // `orrery.serveLocal` until the pane is opened again.
-            view.web = ext.manifest.web_schemes().to_vec();
-            next.push(view);
-            continue;
-        }
-        let (channel, params, app) = match open(sys, core, look, &key, &ext.id, pane) {
-            Ok(opened) => opened,
-            Err(why) => {
-                *refused.entry(why).or_default() += 1;
-                continue;
-            }
-        };
-        let web = ext.manifest.web_schemes().to_vec();
-        // The call is the client's; the copy's policy (`bundles::pane_view`) is what lets its VM reach it.
-        if let Some(serve) = SERVE_LOCAL.get().filter(|_| web.iter().any(|s| s == "file")) {
-            let serve = serve.clone();
-            channel.handle("orrery.serveLocal", move |call| serve(call));
-        }
-        next.push(View {
-            key,
-            ext: ext.id.clone(),
-            surface: pane.to_owned(),
-            title: decl.title.clone(),
-            place: PANE_PLACE.to_owned(),
-            shows: "always",
-            height: String::new(),
-            order: 0,
-            dev: ext.dev,
-            dir: ext.dir.clone(),
-            entry: decl.entry.clone(),
-            app,
-            channel,
-            params,
-            status: Status::Ready,
-            loaded: false,
-            good: false,
-            shown: None,
-            clipped: None,
-            wasm: None,
-            rebuild: None,
-            stamp: crate::views::stamp(&ext.dir, &decl.entry),
-            web,
-        });
-    }
-    for (why, n) in refused {
-        crate::log::warn("host", &format!("{n} view(s) are not shown: {why}"));
-    }
-    for gone in std::mem::take(list) {
-        gone.app.close();
-    }
-    next.sort_by(|a, b| {
-        (a.place.as_str(), a.order, a.key.as_str()).cmp(&(
-            b.place.as_str(),
-            b.order,
-            b.key.as_str(),
-        ))
-    });
-    core.shared.lock().expect("shared").channels = next
-        .iter()
-        .map(|v| (v.key.clone(), v.channel.clone()))
-        .collect();
-    *list = next;
-    crate::extensions::pane_kinds(&installed)
-}
-
-/// The `place` the views list gives a pane's copy: the shell places it by its pane, never by a place.
-const PANE_PLACE: &str = "pane";
-
-fn load<A: Surface>(view: &mut View<A>, core: &Core) {
-    view.loaded = true;
-    // The desktop's look as the shell shows it now (`light` or `dark`): the kit reads it as the view loads.
-    let look = core.shared.lock().expect("shared").theme["look"].clone();
-    if look.is_string() {
-        let mut params = view.params.clone();
-        params.insert("theme".into(), look);
-        view.channel.set_params(params);
-    }
-    let is_wasm = crate::wasm_views::is_wasm(&view.entry);
-    if let Some(wasm) = view.wasm.as_ref().filter(|_| is_wasm) {
-        // Its block's own VM again too: the kit there reads the look as it loads (light, dark).
-        if let Ok(bundle) = crate::bundles::view(&view.dir, &view.entry) {
-            view.app.load(bundle);
-        }
-        wasm.load(&view.dir.join(&view.entry));
-        return;
-    }
-    match crate::bundles::pane_view(&view.dir, &view.entry, &view.web) {
-        Ok(bundle) if is_wasm => {
-            let wasm = crate::wasm_views::WasmView::new(
-                core,
-                &view.channel,
-                &view.key,
-                &view.ext,
-                &view.surface,
-            );
-            wasm.load(&view.dir.join(&view.entry));
-            view.wasm = Some(wasm);
-            view.app.load(bundle);
-        }
-        Ok(bundle) => {
-            view.app.load(bundle);
-            view.status = Status::Ready;
-            view.good = true;
-        }
-        // The last good one keeps running (decision 0147 §2).
-        Err(why) if view.good => view.status = Status::Stale(why),
-        Err(why) => view.status = Status::Stopped(why),
-    }
-}
-
-/// The views as the shell lists them (the shape of `views::Views::describe`).
-
-fn describe<A>(list: &[View<A>]) -> Value {
-    Value::Array(
-        list.iter()
-            .map(|v| {
-                let (state, detail) = match &v.status {
-                    Status::Ready => ("ready", Value::Null),
-                    Status::Stopped(why) => ("stopped", json!(why)),
-                    Status::Stale(why) => ("stale", json!(why)),
-                    Status::Refused(r) => ("refused", r.clone()),
-                    Status::Consent(c) => ("consent", c.clone()),
-                    Status::Building => ("building", Value::Null),
-                };
-                json!({
-                    "key": v.key, "ext": v.ext, "surface": v.surface, "title": v.title,
-                    "place": v.place, "shows": v.shows, "height": v.height, "dev": v.dev, "state": state, "detail": detail,
-                })
-            })
-            .collect(),
+            channel.set_params(params.clone());
+            core.serve_view(&channel, key, ext, surface);
+            let app = sys.surface(&channel)?;
+            Ok((channel, params, app))
+        },
     )
 }
 
@@ -365,6 +119,8 @@ pub struct Pass<S: Sys> {
     announced: Value,
     /// The shell's `panes` the copies were last made for.
     panes: Value,
+    /// The screen as of the last pass: the same `Arc` as the shared one means nothing was laid out since.
+    screen: Arc<Screen>,
     /// `paneKinds` as of the last scan, and as last sent to the shell.
     kinds: Value,
     kinds_announced: Value,
@@ -384,13 +140,14 @@ impl<S: Sys> Pass<S> {
     /// The views found and given their surfaces; nothing loaded yet.
     pub fn new(sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> Self {
         // Only the desktop's shell draws panes and answers the `tabs` op (decision 0184).
-        core.shared.lock().expect("shared").desktop = look.desktop;
+        core.shared.lock().desktop = look.desktop;
         let mut views = Vec::new();
-        let kinds = rescan(&mut views, sys, core, config, look, &Value::Null);
+        let kinds = rescan(&mut views, sys, core, config, look, &Value::Null, false);
         Self {
             views,
             announced: Value::Null,
             panes: Value::Null,
+            screen: Arc::default(),
             kinds,
             kinds_announced: Value::Null,
             last_poll: std::time::Instant::now(),
@@ -409,25 +166,25 @@ impl<S: Sys> Pass<S> {
 
     /// One pass, every 50 ms or sooner: false when the app was asked to quit.
     pub fn tick(&mut self, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> bool {
-        let (rescan_asked, reload, refused, blocks, quit, view_focus, popup, footers, hold, panes) = {
-            let mut s = core.shared.lock().expect("shared");
+        // The screen is taken, not copied (audit 2026-12-17 P10): a pass with nothing laid out since copies nothing.
+        let (rescan_asked, reload, folders_told, refused, quit, hold, screen) = {
+            let mut s = core.shared.lock();
             (
                 std::mem::take(&mut s.rescan),
                 std::mem::take(&mut s.reload),
-                std::mem::take(&mut s.refused),
-                s.blocks.clone(),
+                std::mem::take(&mut s.folders_told),
+                std::mem::take(&mut core.registry.lock().refused),
                 s.quit,
-                s.view_focus.clone(),
-                s.popup.clone(),
-                s.footers.clone(),
                 s.hold_views,
-                s.panes.clone(),
+                Arc::clone(&s.screen),
             )
         };
         if quit {
             return false;
         }
-        let menus = core.shared.lock().expect("shared").menus.clone();
+        let laid_out = !Arc::ptr_eq(&screen, &self.screen);
+        self.screen = Arc::clone(&screen);
+        let Screen { blocks, popup, footers, menus, view_focus, panes } = &*screen;
         if menus.is_empty() {
             self.menu_asked = false;
         }
@@ -438,11 +195,9 @@ impl<S: Sys> Pass<S> {
             self.menus_open = false;
             self.menu_asked = true;
         }
-        // shortcut: a change of the open panes reads the extensions from disk again, as an install does; cache the
-        // scan if opening a pane ever feels slow.
-        if rescan_asked || panes != self.panes {
-            self.kinds = rescan(&mut self.views, sys, core, config, look, &panes);
-            self.panes = panes;
+        if rescan_asked || (laid_out && *panes != self.panes) {
+            self.kinds = rescan(&mut self.views, sys, core, config, look, panes, rescan_asked);
+            self.panes = panes.clone();
         }
         if self.kinds != self.kinds_announced {
             let _ = core.shell.send("paneKinds", self.kinds.clone());
@@ -485,8 +240,8 @@ impl<S: Sys> Pass<S> {
             if hold {
                 continue;
             }
-            if !view.loaded || reload.contains(&view.key) {
-                load(view, core);
+            if !view.loaded || reload.contains(&view.key) || (folders_told && refused_outside(&view.status)) {
+                view.load(core, WINDOW);
             }
             // A linked view reloads on save (shortcut: polled each pass of the loop, like
             // the terminal's every 500 ms; a file watcher if folders get large).
@@ -494,7 +249,7 @@ impl<S: Sys> Pass<S> {
                 let now = crate::views::stamp(&view.dir, &view.entry);
                 if now.is_some() && now != view.stamp {
                     view.stamp = now;
-                    load(view, core);
+                    view.load(core, WINDOW);
                 }
             }
             if let Some(build) = view.rebuild.as_mut().and_then(|r| r.tick()) {
@@ -508,13 +263,13 @@ impl<S: Sys> Pass<S> {
                 view.status = Status::Refused(r.clone());
             }
         }
-        let list = describe(&self.views);
+        let list = crate::views::describe(&self.views);
         if list != self.announced {
             // A view that stopped, kept its last good build, or was refused: why, once per change.
             for v in list.as_array().into_iter().flatten().filter(|v| matches!(v["state"].as_str(), Some("stopped" | "stale" | "refused")) && !self.announced.as_array().is_some_and(|a| a.contains(v))) {
                 crate::log::warn(&format!("view:{}", v["key"].as_str().unwrap_or_default()), &format!("{}: {}", v["state"].as_str().unwrap_or_default(), v["detail"].as_str().map_or_else(|| v["detail"].to_string(), str::to_owned)));
             }
-            core.shared.lock().expect("shared").views = list.clone();
+            core.shared.lock().views = list.clone();
             let _ = core.shell.send("views", list.clone());
             self.announced = list;
         }
@@ -528,6 +283,7 @@ impl<S: Sys> Pass<S> {
         }
         let menu_px: Vec<super::Rect> =
             menus.iter().map(|m| super::pixels(m, look.unit, dpi)).collect();
+        let seen = sys.seen();
         for view in &mut self.views {
             let at = blocks
                 .iter()
@@ -543,6 +299,8 @@ impl<S: Sys> Pass<S> {
                 view.app.place(at);
                 view.shown = at;
             }
+            // Shown while placed in a window that is seen (`desk.self.shown()`); told when that changes.
+            crate::views::tell_shown(core, &view.channel, &view.key, view.wasm.as_ref(), &mut view.told, at.is_some() && seen);
             // The shell draws the popup's frame in the main window: the views under it are cut away there,
             // and the popup's own view goes over every other one.
             let is_popup = Some(view.key.as_str()) == popup_key;
@@ -570,9 +328,9 @@ impl<S: Sys> Pass<S> {
             }
         }
         // The shell decides which block has the keys (a click, an inner tab).
-        if view_focus != self.focus {
+        if *view_focus != self.focus {
             sys.focus(view_focus.as_ref().and_then(|k| self.views.iter().find(|v| &v.key == k)).map(|v| &v.app));
-            self.focus = view_focus;
+            self.focus = view_focus.clone();
         }
         true
     }
@@ -608,10 +366,14 @@ impl Sys for Closed {
         true
     }
     fn focus(&mut self, _view: Option<&Never>) {}
+    // No view has a surface here, so none is shown.
+    fn seen(&self) -> bool {
+        true
+    }
 }
 
 impl Surface for Never {
-    fn load(&self, _view: Bundle) {
+    fn load(&mut self, _view: Bundle) -> Result<(), String> {
         match *self {}
     }
     fn place(&mut self, _at: Option<Rect>) {
@@ -643,9 +405,29 @@ pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
     });
 }
 
+/// Refused only because no session's folder held its file (`outside`, host.rs): worth loading once the node is told
+/// the sessions' folders.
+fn refused_outside(status: &Status) -> bool {
+    matches!(status, Status::Refused(r) if r["outside"] == true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit A21: only a refusal for want of a session's folder is tried again after `sessions.folders`.
+    #[test]
+    fn only_an_outside_refusal_is_tried_again_once_the_folders_are_told() {
+        use crate::node::CallError;
+        assert!(refused_outside(&Status::Refused(json!({ "why": "w", "fix": "f", "outside": true }))));
+        assert!(!refused_outside(&Status::Refused(json!({ "why": "w", "fix": "f" }))));
+        assert!(!refused_outside(&Status::Ready));
+        let shared = parking_lot::Mutex::new(crate::host::Shared::default());
+        assert!(crate::host::folders_told(&shared, Err(CallError::fault("no"))).is_err());
+        assert!(!shared.lock().folders_told, "a refused post tells nothing");
+        assert!(crate::host::folders_told(&shared, Ok(json!({}))).is_ok());
+        assert!(shared.lock().folders_told);
+    }
 
     /// What the Mac's window missed: with no surface at all, the shell is still told the views (an empty list, so
     /// its start goes on), and Quit ends the pass.
@@ -653,15 +435,16 @@ mod tests {
     fn a_window_with_no_surface_still_lists_the_views_and_quits() {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
         let config = AdeConfig { leader: String::new(), file: Default::default() };
         let look = Look::cells();
-        assert!(core.shared.lock().unwrap().views.is_null());
+        assert!(core.shared.lock().views.is_null());
         let mut sys = Closed;
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert_eq!(core.shared.lock().unwrap().views, json!([]));
-        core.shared.lock().unwrap().quit = true;
+        assert_eq!(core.shared.lock().views, json!([]));
+        core.shared.lock().quit = true;
         assert!(!pass.tick(&mut sys, &core, &config, &look));
     }
 
@@ -682,11 +465,117 @@ mod tests {
             true
         }
         fn focus(&mut self, _view: Option<&Counted>) {}
+        fn seen(&self) -> bool {
+            true
+        }
+    }
+
+    /// A window that is seen while its flag says so (minimized: not seen).
+    struct Seen(std::rc::Rc<std::cell::Cell<bool>>);
+
+    impl Sys for Seen {
+        type Surface = Counted;
+        fn surface(&mut self, _channel: &HostChannel) -> Result<Counted, String> {
+            Ok(Counted(std::rc::Rc::default()))
+        }
+        fn reload_shell(&mut self, _shell: Bundle) {}
+        fn scale(&self) -> u32 {
+            96
+        }
+        fn in_front(&self) -> bool {
+            true
+        }
+        fn focus(&mut self, _view: Option<&Counted>) {}
+        fn seen(&self) -> bool {
+            self.0.get()
+        }
+    }
+
+    /// Audit 2026-12-17 P2: every view (a surface's too, not only a pane's) is told whether it is shown, in its props
+    /// as a pane's `__pane` is: shown while its block is placed in a window that is seen; not while it has no block
+    /// or the window is minimized.
+    #[test]
+    fn every_view_is_told_whether_it_is_shown_and_a_minimized_window_shows_none() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
+        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"sidebar.top\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let mut look = Look::cells();
+        look.desktop = true;
+        let window = std::rc::Rc::new(std::cell::Cell::new(true));
+        let mut sys = Seen(window.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        let key = "fx:panel";
+        let shown = |core: &Core| core.registry.lock().props.get(key).map(|p| p[crate::views::SHOWN].clone());
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(shown(&core), Some(json!(false)), "no block yet: not shown");
+        core.shared.lock().screen_mut().blocks = vec![crate::host::Block { key: key.into(), x: 0, y: 0, w: 20, h: 10 }];
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(shown(&core), Some(json!(true)), "placed in a seen window: shown");
+        window.set(false);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(shown(&core), Some(json!(false)), "the window minimized: not shown");
+        window.set(true);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(shown(&core), Some(json!(true)), "restored: shown again");
+        core.shared.lock().screen_mut().blocks.clear();
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(shown(&core), Some(json!(false)), "its block gone (another tab in front): not shown");
+    }
+
+    /// Audit 2026-12-17 P10: a pass with nothing laid out since the last copies nothing (it holds the very screen the
+    /// shell's last post made), and a write to any part of the screen is a new one, seen at the next pass.
+    #[test]
+    fn a_pass_with_nothing_laid_out_copies_nothing_and_sees_each_write() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let mut look = Look::cells();
+        look.desktop = true;
+        let mut sys = Counting(std::rc::Rc::default());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert!(Arc::ptr_eq(&pass.screen, &core.shared.lock().screen), "the pass holds the shared screen, not a copy");
+        let held = Arc::clone(&pass.screen);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert!(Arc::ptr_eq(&pass.screen, &held), "nothing laid out: the same screen, nothing copied");
+        let block = || crate::host::Block { key: "fx:panel".into(), x: 0, y: 0, w: 20, h: 10 };
+        let writes: [(&str, Box<dyn Fn(&mut Screen)>); 6] = [
+            ("blocks", Box::new(move |s| s.blocks = vec![block()])),
+            ("popup", Box::new(move |s| s.popup = Some(block()))),
+            ("footers", Box::new(|s| s.footers = vec!["fx:panel".into()])),
+            ("menus", Box::new(move |s| s.menus = vec![block()])),
+            ("view_focus", Box::new(|s| s.view_focus = Some("fx:panel".into()))),
+            ("panes", Box::new(|s| s.panes = json!([]))),
+        ];
+        for (name, write) in writes {
+            let before = Arc::clone(&pass.screen);
+            write(core.shared.lock().screen_mut());
+            assert!(!Arc::ptr_eq(&before, &core.shared.lock().screen), "{name}: written while a pass holds it, a new screen");
+            assert!(pass.tick(&mut sys, &core, &config, &look));
+            assert!(Arc::ptr_eq(&pass.screen, &core.shared.lock().screen), "{name}: seen at the next pass");
+        }
+        assert!(pass.frame.is_some(), "the popup's frame was read");
+        assert!(pass.menus_open, "the open menu was read");
+        assert_eq!(pass.focus.as_deref(), Some("fx:panel"), "the focus was read");
+        assert_eq!(pass.panes, json!([]), "the panes were read");
     }
 
     impl Surface for Counted {
-        fn load(&self, _view: Bundle) {
+        fn load(&mut self, _view: Bundle) -> Result<(), String> {
             self.0.set(self.0.get() + 1);
+            Ok(())
         }
         fn place(&mut self, _at: Option<Rect>) {}
         fn raise(&mut self) {}
@@ -700,6 +589,7 @@ mod tests {
     fn a_view_installed_again_loads_again_without_a_restart() {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
         let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -715,7 +605,7 @@ mod tests {
         let mut sys = Counting(loads.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         let mut tick = |rescan: bool| {
-            core.shared.lock().unwrap().rescan = rescan;
+            core.shared.lock().rescan = rescan;
             assert!(pass.tick(&mut sys, &core, &config, &look));
             loads.get()
         };
@@ -728,12 +618,48 @@ mod tests {
         assert_eq!(tick(true), first + 1, "the new version loads in place");
     }
 
+    /// Audit 2026-12-17 P5: opening or closing a pane read every installed manifest from disk again. Now only an
+    /// install or a removal does; a pane opened takes the list as last read, and a closed copy's registrations go.
+    #[test]
+    fn opening_a_pane_reads_no_manifest_and_closing_it_forgets_its_copy() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
+        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("docs");
+        std::fs::create_dir_all(dir.join("panes")).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("panes/editor.tsx"), "export default function V() { return null; }\n").unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let mut look = Look::cells();
+        look.desktop = true;
+        let mut sys = Counting(std::rc::Rc::default());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        // The manifest is gone from disk: a pane opened now still gets its copy, from the list as read.
+        std::fs::remove_file(dir.join("orrery.toml")).unwrap();
+        let key = "docs:editor@p1";
+        core.shared.lock().screen_mut().panes = json!([{ "key": key, "ext": "docs", "pane": "editor", "id": "p1" }]);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert!(pass.views().iter().any(|v| v.key == key), "the copy is made without reading the folder");
+        // Closed: its props go with it.
+        core.registry.lock().props.insert(key.to_owned(), json!({ "__pane": {} }));
+        core.shared.lock().screen_mut().panes = json!([]);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert!(!pass.views().iter().any(|v| v.key == key));
+        assert!(!core.registry.lock().props.contains_key(key), "a closed copy's props go");
+    }
+
     /// A view placed in the sidebar (decision 0191): the desktop gets its place and height, the person's `[layout]`
     /// moves and sizes it, and a client with no sidebar gets it at `pane.left`.
     #[test]
     fn a_sidebar_view_is_listed_with_its_place_and_height_and_falls_back_to_the_left_pane() {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
         let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("backlog");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -749,7 +675,7 @@ mod tests {
             let mut sys = Counting(std::rc::Rc::default());
             let mut pass = Pass::new(&mut sys, &core, config, &look);
             assert!(pass.tick(&mut sys, &core, config, &look));
-            let views = core.shared.lock().unwrap().views.clone();
+            let views = core.shared.lock().views.clone();
             let v = views.as_array().and_then(|l| l.iter().find(|v| v["key"] == "backlog:list")).cloned().expect("listed");
             pass.close();
             (v["place"].as_str().unwrap_or_default().to_owned(), v["height"].as_str().unwrap_or_default().to_owned())

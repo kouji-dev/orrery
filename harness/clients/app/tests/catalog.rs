@@ -521,7 +521,7 @@ fn on_the_desktop_at_lists_the_folders_files_and_enter_inserts_one() {
 /// The Review view's shared `queue`, as the host hands it to the shell, with two comments for `agent`.
 fn review_queue(agent: &str) -> Value {
     json!({ "ext": "review", "key": "queue", "value": { agent: {
-        "agent": agent, "name": "Orrery", "cwd": "C:/p/shop", "machine": "this computer",
+        "agent": agent, "name": "Orrery", "cwd": "C:/p/shop", "machine": orrery_app::machines::LOCAL,
         "comments": [
             { "path": "src/a.rs", "header": "L:new:1", "where": "line 2", "text": "why two?" },
             { "path": "src/a.rs", "header": "@@ -10 +11,0 @@", "where": "lines 12-19", "text": "split this hunk" },

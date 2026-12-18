@@ -5,7 +5,13 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { askLine, failedLine, footer, merge, plan, waitLine } from "./heal-lines.ts";
+import { askLine, failedLine, footer, merge, olderChip, plan, waitLine } from "./heal-lines.ts";
+
+test("Heal chip: what the top bar says while the older service stays", () => {
+  assert.equal(olderChip(0), "Service is older");
+  assert.equal(olderChip(1), "Service is older · waiting for 1 agent");
+  assert.equal(olderChip(3), "Service is older · waiting for 3 agents");
+});
 
 test("Heal plan: notes what runs, waits for working and needs-you", () => {
   const p = plan([

@@ -406,7 +406,7 @@ export function serveOpenFile(fallbackRoot: () => string | undefined): () => voi
 // ── Changing the tree ───────────────────────────────────────────────────────
 // Files and folders change only inside the agent's folder: a path outside it is refused here, before any call.
 // A new file is a write (checked by the node against `[requires] write`); a new folder, a rename, a delete, a copy
-// and a reveal are app commands (`fs.mkdir`, `fs.rename`, `fs.remove`, `clipboard`, `reveal`).
+// and a reveal are app commands (`fs.mkdir`, `fs.rename`, `fs.trash` then `fs.remove`, `clipboard`, `reveal`).
 
 export type Done = { ok: true } | ({ ok: false } & Problem);
 
@@ -498,9 +498,38 @@ export async function movePath(root: string, from: string, to: string): Promise<
   return inside(root, from) && inside(root, to) ? app("fs.rename", [from, to], "move") : outside(root);
 }
 
+/**
+ * Delete's question: first to the Recycle Bin or Trash (`fs.trash`); once the trash failed (`trashFailed`: another
+ * machine, a drive with no trash, an Orrery without the command), to delete for good, saying why and "permanently".
+ */
+export function deleteQuestion(name: string, folder: boolean, trashFailed?: Problem): { title: string; text: string; go: string } {
+  if (!trashFailed)
+    return {
+      title: `Move ${name} to the trash?`,
+      text: `${folder ? "The folder and everything in it go" : "The file goes"} to the Recycle Bin or Trash, where it can be restored.`,
+      go: "Move to trash",
+    };
+  return {
+    title: `Delete ${name} permanently?`,
+    text: `${trashFailed.why} ${folder ? "The folder and everything in it are" : "The file is"} deleted for good instead. This cannot be undone.`,
+    go: "Delete permanently",
+  };
+}
+
 /** `path` deleted, a folder with all it holds. */
 export async function removePath(root: string, path: string): Promise<Done> {
   return inside(root, path) ? app("fs.remove", [path], "delete") : outside(root);
+}
+
+/**
+ * Delete's act: `path` to the trash, or for good (`permanently`, asked after the trash failed). A trash that failed is
+ * `retry`: nothing was deleted, and the question asks again, to delete for good.
+ */
+export async function deletePath(root: string, path: string, permanently: boolean): Promise<Done | ({ ok: false; retry: true } & Problem)> {
+  if (permanently) return removePath(root, path);
+  if (!inside(root, path)) return outside(root);
+  const r = await app("fs.trash", [path], "move to the trash");
+  return r.ok ? r : { ...r, retry: true };
 }
 
 /** `text` on the system clipboard. */

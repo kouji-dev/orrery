@@ -27,8 +27,8 @@
 //!
 //! [keys]
 //! leader = "ctrl+space"
-//! preset = "vscode"             # or "intellij"; "orrery" (the default): the leader only
-//! terminal = ["back"]           # commands whose chord a terminal keeps while it has the keys (unset: ["close"]; [] = none)
+//! preset = "vscode"             # or "intellij", "mac" (VS Code's with ⌘); "orrery" (the default): the leader only
+//! terminal = ["back"]           # commands whose chord a terminal keeps while it has the keys (unset: ["close", "sidebar"]; [] = none)
 //!
 //! [keys.bind]                   # the desktop app's direct chords, over the preset's
 //! goto = "ctrl+p"
@@ -281,6 +281,9 @@ pub struct DeskTab {
     /// The session a file was opened from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// A view's tab (a view placed `tab`): its key, `"<ext>:<view>"`; no panes and no file then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// `[tabs.items] "<kind>" = [ids]`: the items each extension pane of this tab holds (decision 0184 §8). The kind must
     /// be the kind of a pane in `panes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -395,6 +398,10 @@ pub struct Session {
     /// A `[machines.<name>]`; this computer when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// `true`: Orrery made `dir` as a git worktree on `branch` for this session, so deleting the session may remove
+    /// the worktree and delete the branch (never forced). Needs `dir` and `branch`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
 }
 
 /// `[migration]`.
@@ -584,6 +591,8 @@ pub enum KeyPreset {
     Vscode,
     /// IntelliJ's chords.
     Intellij,
+    /// VS Code's chords for macOS: ⌘ where VS Code has ctrl (Settings offers it on macOS only).
+    Mac,
 }
 
 /// The shell's commands a chord can run (`[keys.bind]`'s keys).
@@ -1275,7 +1284,20 @@ impl AdeConfig {
     fn check_tabs(&self) -> Result<(), String> {
         for (i, t) in self.tabs.iter().enumerate() {
             let n = i + 1;
+            if let Some(v) = &t.view {
+                if t.file.is_some() || !t.panes.is_empty() {
+                    return Err(format!(
+                        "[[tabs]] {n} has a view and panes or a file: a view's tab shows the view alone; remove `panes` and `file`, or `view`"
+                    ));
+                }
+                if pane_kind(v) != Some(v.as_str()) {
+                    return Err(format!(
+                        "[[tabs]] {n} has view = \"{v}\", which is no view's key: write \"<extension>:<view>\", like view = \"review:panel\""
+                    ));
+                }
+            }
             match (&t.file, t.panes.len()) {
+                _ if t.view.is_some() => {}
                 (Some(_), 0) => {}
                 (Some(_), _) => {
                     return Err(format!(
@@ -1352,7 +1374,8 @@ impl AdeConfig {
         let mut warnings = Vec::new();
         let mut out = Vec::new();
         for t in &self.tabs {
-            if t.file.is_some() {
+            // A view's tab passes as written: whether its extension is installed is the desktop's to say.
+            if t.file.is_some() || t.view.is_some() {
                 out.push(DeskTab {
                     items: None,
                     item: None,
@@ -1464,6 +1487,12 @@ impl AdeConfig {
                     shells()
                 ));
             }
+            if s.worktree && (s.dir.is_none() || s.branch.is_none()) {
+                return Err(format!(
+                    "[[sessions]] `{}` has worktree = true without `dir` and `branch`: a worktree Orrery made has both; add them, or remove `worktree`",
+                    s.name
+                ));
+            }
         }
         Ok(())
     }
@@ -1495,7 +1524,8 @@ impl AdeConfig {
             .try_fold(Self::default(), |acc, p| Ok(acc.over(Self::read(p)?)))
     }
 
-    /// The person's file, then the workspace's over it.
+    /// The person's file, then the workspace's over it: the workspace's only
+    /// once the folder is trusted ([`workspace_layer`]).
     ///
     /// # Errors
     ///
@@ -1503,10 +1533,65 @@ impl AdeConfig {
     pub fn load(workspace: Option<&Path>) -> Result<Self, AdeError> {
         let paths: Vec<PathBuf> = user_path()
             .into_iter()
-            .chain(workspace.map(workspace_path))
+            .chain(workspace.and_then(workspace_layer))
             .collect();
         Self::layered(&paths)
     }
+}
+
+/// `<workspace>/.orrery/config-ade.toml` to read, or `None` while the folder
+/// is not trusted: it can set shells, commands and URLs, so a cloned folder
+/// gets no say until `orrery trust grant <path>`. Writing still goes to
+/// [`workspace_path`].
+#[must_use]
+pub fn workspace_layer(workspace: &Path) -> Option<PathBuf> {
+    workspace_trusted(workspace).then(|| workspace_path(workspace))
+}
+
+/// Whether `workspace`'s own layers load: the harness CLI's decision
+/// ([`crate::trust::decide`] over the managed, organisation and user layers
+/// plus the stored answer), for the app's config-ade.toml and extensions.
+/// Fails closed: a base layer that cannot be read is untrusted.
+#[must_use]
+pub fn workspace_trusted(workspace: &Path) -> bool {
+    trusted_here().lock().is_ok_and(|t| t.iter().any(|w| w == workspace))
+        || trusted_in(&crate::ConfigPaths::for_workspace(workspace))
+}
+
+/// [`workspace_trusted`] over `paths` given whole (a sandbox's, in a test), the answer stored in its `user_dir`.
+#[must_use]
+pub fn trusted_at(paths: &crate::ConfigPaths) -> bool {
+    trusted_here().lock().is_ok_and(|t| t.iter().any(|w| *w == paths.workspace_root)) || trusted_in(paths)
+}
+
+/// Trusts `workspace` for the life of this process, with nothing written: for a program that made the folder
+/// itself (a test's sandbox). No file and no variable reaches this, so a cloned folder cannot.
+pub fn trust_in_process(workspace: &Path) {
+    if let Ok(mut t) = trusted_here().lock() {
+        t.push(workspace.to_path_buf());
+    }
+}
+
+fn trusted_here() -> &'static std::sync::Mutex<Vec<PathBuf>> {
+    static HERE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    &HERE
+}
+
+fn trusted_in(paths: &crate::ConfigPaths) -> bool {
+    // A root holding the user directory is no project: its `.orrery` is the user's own.
+    if !paths.is_project() {
+        return true;
+    }
+    let Ok(base) = paths.collect_base().and_then(|f| crate::merge::merge(&f)) else {
+        return false;
+    };
+    let store = paths
+        .user_dir
+        .as_ref()
+        .and_then(|d| crate::TrustStore::open(d, &paths.workspace_root).ok());
+    crate::trust::decide(&base.values, store.as_ref(), &paths.workspace_root)
+        .state
+        .is_trusted()
 }
 
 /// `~/.orrery/config-ade.toml` (the home in use: `ORRERY_HOME` when set).
@@ -1873,6 +1958,26 @@ fn remove_named(path: &Path, array: &str, name: &str) -> Result<bool, AdeError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// S4: a workspace's config-ade.toml (shells, commands, URLs) loads only once the folder is trusted.
+    #[test]
+    fn an_untrusted_workspace_layer_is_skipped_until_trusted() {
+        let (home, ws) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let paths = crate::ConfigPaths::sandboxed(ws.path(), home.path());
+        assert!(!trusted_in(&paths), "an unanswered folder is not trusted");
+        crate::TrustStore::open(home.path(), ws.path())
+            .unwrap()
+            .record(ws.path(), true)
+            .unwrap();
+        assert!(trusted_in(&paths), "trusted once granted");
+        crate::TrustStore::open(home.path(), ws.path())
+            .unwrap()
+            .record(ws.path(), false)
+            .unwrap();
+        assert!(!trusted_in(&paths), "a no stays a no");
+        // The home folder is no project: its `.orrery` is the person's own.
+        assert!(trusted_in(&crate::ConfigPaths::sandboxed(home.path(), home.path().join(".orrery"))));
+    }
 
     #[test]
     fn updates_are_two_keys_and_anything_else_is_refused() {
@@ -2347,6 +2452,7 @@ leader = \"ctrl+b\"
             (3, Some(KeyPreset::Vscode)),
             "binds merge by command"
         );
+        assert_eq!(AdeConfig::parse("[keys]\npreset = \"mac\"\n", "t").unwrap().keys.preset, Some(KeyPreset::Mac));
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[keys]\npreset = \"emacs\"\n").contains("unknown variant"));
         assert!(err("[keys.bind]\nfly = \"ctrl+f\"\n").contains("not a command"));
@@ -2543,6 +2649,20 @@ terminal = [\"find\"]
         );
         assert!(err("[[tabs]]\npanes = [\"a\"]\nsplit = \"diagonal\"\n").contains("diagonal"));
         assert!(err("[[tabs]]\npanes = [\"a\"]\nfrom = \"a\"\n").contains("without `file`"));
+    }
+
+    /// Audit A20: a view's tab is `[[tabs]] view`, alone, passed as written; audit A18: `worktree` needs `dir` and `branch`.
+    #[test]
+    fn a_view_tab_and_a_worktree_mark_are_checked() {
+        let c = AdeConfig::parse("[[tabs]]\nview = \"review:panel\"\nfolder = \"shop\"\n[[folders]]\nname = \"shop\"\n", "t").unwrap();
+        let (tabs, warnings) = c.open_tabs();
+        assert_eq!((tabs[0].view.as_deref(), warnings.len()), (Some("review:panel"), 0));
+        let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
+        assert!(err("[[tabs]]\nview = \"review:panel\"\npanes = [\"a\"]\n").contains("view alone"));
+        assert!(err("[[tabs]]\nview = \"Review\"\n").contains("review:panel"));
+        let ok = "[[sessions]]\nname = \"a\"\ndir = \"C:/w/a\"\nbranch = \"a\"\nworktree = true\n";
+        assert!(AdeConfig::parse(ok, "t").unwrap().sessions[0].worktree);
+        assert!(err("[[sessions]]\nname = \"a\"\ndir = \"C:/w/a\"\nworktree = true\n").contains("without `dir` and `branch`"));
     }
 
     #[test]

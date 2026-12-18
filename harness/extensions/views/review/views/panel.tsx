@@ -1,27 +1,32 @@
 // The Review tab: the agent's diff one hunk at a time, a comment per hunk, kept in a queue per agent, and sent to
 // the agent as one message. n/p move through the hunks of every file, c writes the comment on this one (enter keeps
 // it, escape drops the edit), x removes it, s sends this agent's, f opens Feedback (every agent's queued comments:
-// j/k pick one, x removes it, d discards its agent's, o writes that agent's note, enter sends each agent its own,
-// esc closes), r reads the diff again. Nothing is written to a file.
+// j/k pick one, x removes it, d discards its agent's (asked first: y discards, n or esc cancels), o writes that agent's note, enter sends each agent its own,
+// esc closes), r reads the diff again (it also reads again when a file changes, while shown). Nothing is written to a file.
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
+import { agents, desk, followed, live, notify } from "@getorrery/app";
 import { cleanup, computed, desktop, DiffView, effect, Input, keymap, Modal, signal, Text, View } from "@getorrery/app/ui";
 import DesktopReview from "./desktop";
+import { registerActions } from "./actions";
 import {
   commentOn,
+  discardQuestion,
   flatten,
   hunkPatch,
   loadDiff,
   moved,
+  NEW_MAX,
   PER_MESSAGE,
   putAgent,
   queuedCount,
   readQueue,
+  restoreQueue,
   saveQueue,
   sendQueue,
   serveComment,
   serveDiscard,
   setComment,
+  WORKTREE_WATCH,
   type Comment,
   type Diff,
   type Problem,
@@ -37,8 +42,11 @@ const who = (q: Queued) => ({ id: q.agent, name: q.name, cwd: q.cwd, machine: q.
 // and the card can discard before Review's tab is ever opened.
 serveDiscard();
 serveComment();
+// The queue kept from the last run, published once it arrives with the app's first answer.
+effect(() => void restoreQueue());
 
 export default function Review() {
+  registerActions(); // before the desktop branch: an agent's commands are the same in both drawings
   if (desktop) return <DesktopReview />;
   const diff = signal<Diff | undefined>(undefined);
   const at = signal(0);
@@ -48,10 +56,11 @@ export default function Review() {
   const problems = signal<Record<string, Problem>>({});
   const feedback = signal(false);
   const pick = signal(0);
+  /** The agent whose queued comments `d` asks to discard. */
+  const asking = signal<string | undefined>(undefined);
 
   // A tab view is the focused tab while it is seen: keep the agent focused last (else the first).
-  let last: Agent | undefined;
-  const agent = () => (last = focused() ?? last ?? agents()[0]);
+  const agent = followed;
   const hunks = () => {
     const d = diff();
     return d?.ok ? flatten(d.files) : [];
@@ -66,19 +75,21 @@ export default function Review() {
   const rows = () => Object.values(readQueue()).flatMap((q) => q.comments.map((c) => ({ q, c })));
   const picked = () => rows()[Math.min(pick(), rows().length - 1)];
 
-  const load = async () => {
-    const a = agent();
-    if (!a) return;
-    diff.set(await loadDiff(a.cwd));
-    at.set(Math.min(at(), Math.max(0, hunks().length - 1)));
-  };
-
-  // A string: the diff is read again when the folder changes, not on every change of the tabs.
+  // A string: the diff is read again when the folder changes, not on every change of the tabs; and when a file of it
+  // changes, while the tab is shown (`live`, as the desktop's).
   const cwd = computed(() => agent()?.cwd);
-  effect(() => {
-    cwd();
-    void load();
-  });
+  const follow = live(
+    cwd,
+    loadDiff,
+    (d) => {
+      diff.set(d);
+      at.set(Math.min(at(), Math.max(0, hunks().length - 1)));
+    },
+    WORKTREE_WATCH,
+  );
+  const load = follow.now;
+  cleanup(follow.stop);
+  effect(() => follow.sync(cwd(), desk.self.shown()));
 
   const save = () => {
     const h = current();
@@ -104,7 +115,7 @@ export default function Review() {
   cleanup(
     keymap.bind(
       {
-        n: () => (feedback() ? undefined : at.update((i) => Math.min(hunks().length - 1, i + 1))),
+        n: () => (asking() ? asking.set(undefined) : feedback() ? undefined : at.update((i) => Math.min(hunks().length - 1, i + 1))),
         p: () => (feedback() ? undefined : at.update((i) => Math.max(0, i - 1))),
         j: () => feedback() && pick.update((i) => Math.min(rows().length - 1, i + 1)),
         k: () => feedback() && pick.update((i) => Math.max(0, i - 1)),
@@ -130,10 +141,17 @@ export default function Review() {
           if (h) setMine(setComment(comments(), h.file, h.hunk, ""));
         },
         d: () => {
+          // Asks first: y discards, n or esc cancels.
           const r = picked();
           if (!feedback() || !r) return;
+          asking.set(r.q.agent);
+        },
+        y: () => {
+          const id = asking();
+          if (!id) return;
+          asking.set(undefined);
           const q = { ...readQueue() };
-          delete q[r.q.agent];
+          delete q[id];
           saveQueue(q);
         },
         f: () => {
@@ -150,7 +168,7 @@ export default function Review() {
       { when: "notEditing" },
     ),
   );
-  cleanup(keymap.bind("escape", () => (editing() ? editing.set(false) : feedback.set(false)), { when: "always" }));
+  cleanup(keymap.bind("escape", () => (asking() ? asking.set(undefined) : editing() ? editing.set(false) : feedback.set(false)), { when: "always" }));
 
   return <View style={{ flexGrow: 1, flexDirection: "column" }}>{feedback() ? dialog() : body()}</View>;
 
@@ -169,7 +187,7 @@ export default function Review() {
           <Text>{d.fix}</Text>
         </View>
       );
-    const untracked = d.untracked.length ? <Text>{`New, not in the diff until added: ${d.untracked.join(", ")}`}</Text> : null;
+    const untracked = d.untracked.length ? <Text>{`New files not shown (past the first ${NEW_MAX}, or unreadable): ${d.untracked.join(", ")}`}</Text> : null;
     const h = current();
     const total = queuedCount(readQueue());
     if (!h)
@@ -233,6 +251,7 @@ export default function Review() {
             </View>
           );
         })}
+        {asking() && readQueue()[asking()!] ? <Text>{` ${discardQuestion(readQueue()[asking()!]).title} y discard · n or esc cancel`}</Text> : null}
         <Text>{" j/k pick · x remove · d discard agent · o note · enter OK: each agent its comments as one message · esc cancel"}</Text>
       </Modal>
     );

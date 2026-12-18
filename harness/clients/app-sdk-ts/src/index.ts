@@ -118,6 +118,9 @@ export interface Tab {
   view?: string;
 }
 
+/** The local machine's name in `Agent.machine` and `Machine.name`; another machine goes by its `[machines.<name>]`. */
+export const LOCAL_MACHINE = "local";
+
 export interface Machine {
   /** `local`, or the name under `[machines.<name>]`. */
   name: string;
@@ -338,7 +341,11 @@ export interface DeskSelf {
   saved(): string | undefined;
   /** Changes one of the pane's items: its title, icon, or `dirty` (unsaved changes). A change, not a read. */
   updateItem(id: string, patch: { title?: string; icon?: string; dirty?: boolean }): Promise<Result<void>>;
-  /** False while the pane is not drawn: stop the work. Reactive. */
+  /**
+   * False while this view is not drawn: stop the work, and read again when it is true. Every view has it, a pane's
+   * and a `[surface.*]`'s (tab, sidebar, footer): not shown while its place is not on screen or the window is
+   * minimized or hidden. Reactive. Outside a pane it is the one `desk.self` call that is not refused.
+   */
   shown(): boolean;
 }
 
@@ -421,7 +428,11 @@ export interface AppBridge {
   call(method: string, params: unknown): Promise<Result<unknown>>;
   shared(key: string): unknown;
   setShared(key: string, value: unknown): void;
+  stored(key: string): unknown;
+  setStored(key: string, value: unknown): Promise<Result<void>>;
   notify(text: string): void;
+  closeSelf(): Promise<Result<void>>;
+  worktreePath(top: string, branch: string): Promise<Result<string>>;
 }
 
 const KEY = Symbol.for("orrery.app.bridge");
@@ -540,8 +551,152 @@ export const call = (method: string, params: unknown = {}): Promise<Result<unkno
 /** A value every view of this extension sees (reactive). */
 export const shared = <T = unknown>(key: string): T | undefined => bridge().shared(key) as T | undefined;
 export const setShared = (key: string, value: unknown): void => bridge().setShared(key, value);
+/**
+ * A value this extension kept with `setStored`, across restarts (reactive; every view of the extension sees it).
+ * Limits: 64 KB per extension in all; never another extension's.
+ */
+export const stored = <T = unknown>(key: string): T | undefined => bridge().stored(key) as T | undefined;
+/** Keep `value` (JSON) under `key` across restarts; `null` removes it. Refused, nothing kept, past 64 KB. */
+export const setStored = (key: string, value: unknown): Promise<Result<void>> => bridge().setStored(key, value);
 /** A short notice in the key bar. */
 export const notify = (text: string): void => bridge().notify(text);
+/** Close this view's popup, as Esc does. Refused unless this view is the popup open now (`place = "popup"`). */
+export const closeSelf = (): Promise<Result<void>> => bridge().closeSelf();
+/**
+ * The folder New session makes a worktree of `branch` in, for the repository at `top`: `[new-session] worktrees`
+ * when set, else `<repo>-worktrees/<branch>` beside it. A path only: nothing is made.
+ */
+export const worktreePath = (top: string, branch: string): Promise<Result<string>> => bridge().worktreePath(top, branch);
+
+/** How long `follower`'s `changed()` waits: a burst of folder switches reads once. */
+export const FOLLOW_DELAY = 150;
+
+/**
+ * Reads for the folder a view follows (the focused agent's): `changed()` on each change of it reads once, `ms` after
+ * the last one; `now()` reads at once (a refresh key, after a write). An answer for a folder no longer followed is
+ * dropped: a slow read never draws over a newer folder's. `stop()` when the view goes. Call `changed()` only while
+ * `desk.self.shown()`, so a hidden view reads nothing and reads once when it is shown again.
+ */
+export function follower<T>(
+  folder: () => string | undefined,
+  read: (dir: string) => Promise<T>,
+  apply: (value: T, dir: string) => void,
+  ms = FOLLOW_DELAY,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const now = async () => {
+    stop();
+    const dir = folder();
+    if (!dir) return;
+    const value = await read(dir);
+    if (folder() === dir) apply(value, dir);
+  };
+  return {
+    changed: () => {
+      stop();
+      timer = setTimeout(() => void now(), ms);
+    },
+    now,
+    stop,
+  };
+}
+
+let lastFollowed: Agent | undefined;
+/**
+ * The agent a view follows: the focused one, else the one focused last, else the first. Reactive. What `followed()`
+ * names is what a view of "the session's repository" reads and acts on.
+ */
+export const followed = (): Agent | undefined => (lastFollowed = focused() ?? lastFollowed ?? agents()[0]);
+
+/**
+ * Which session a view shows, in the words of its header: `fix-login · C:/p/shop` (the agent's name, then its
+ * folder), or "" with none. With two repositories open, it says which one the view reads and acts on. Reactive.
+ */
+export function sessionLabel(a: Agent | undefined = followed()): string {
+  return a ? `${a.name} · ${a.cwd}` : "";
+}
+
+/** How long `live` gathers a watch's changes before one read: a save shows within about this, a build is one read. */
+export const SETTLE_MS = 1000;
+
+/** What `live` watches for a folder, and which of the changes wake a read. */
+export interface LiveOptions {
+  /** The path to watch for `dir` (default `dir` itself); undefined watches nothing (reads still follow the folder). */
+  watchOf?: (dir: string) => Promise<string | undefined>;
+  /** Whether a changed path (forward slashes) wakes a read; default every one. The watched path itself always does. */
+  wakes?: (path: string) => boolean;
+  /** Override `SETTLE_MS`. */
+  settle?: number;
+  /** Override `FOLLOW_DELAY`. */
+  ms?: number;
+}
+
+/**
+ * A `follower` kept live: call `sync(folder, desk.self.shown())` from an effect. Shown with a folder, it reads once
+ * and watches it (`opts.watchOf`), reading again `SETTLE_MS` after a burst of changes; hidden or with no folder, it
+ * reads nothing and unwatches, and reads once when shown again. `now()` reads at once (a refresh key, after a write);
+ * `stop()` when the view goes. Needs `[requires] read` for the watched path: refused, the view still reads on `now()`.
+ */
+export function live<T>(folder: () => string | undefined, read: (dir: string) => Promise<T>, apply: (value: T, dir: string) => void, opts: LiveOptions = {}) {
+  const f = follower(folder, read, apply, opts.ms);
+  let on: string | undefined;
+  let gen = 0;
+  let unwatch: Unwatch | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = () => {
+    gen++;
+    on = undefined;
+    unwatch?.();
+    unwatch = undefined;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    f.stop();
+  };
+  const sync = (dir: string | undefined, shown: boolean) => {
+    if (!shown || !dir) return off();
+    if (dir === on) return;
+    off();
+    on = dir;
+    const g = gen;
+    f.changed();
+    void (async () => {
+      const at = opts.watchOf ? await opts.watchOf(dir) : dir;
+      if (!at || g !== gen) return;
+      const root = at.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      const r = await watch(at, (p) => {
+        const path = p.replace(/\\/g, "/");
+        if (g !== gen || (opts.wakes && path.replace(/\/+$/, "").toLowerCase() !== root && !opts.wakes(path))) return;
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          void f.now();
+        }, opts.settle ?? SETTLE_MS);
+      });
+      if (!r.ok) return;
+      if (g !== gen) r.value();
+      else unwatch = r.value;
+    })();
+  };
+  return { sync, now: f.now, stop: off };
+}
+
+/**
+ * `live`'s options for a view of a repository's branches and commits (Git graph, Worktrees, Pull requests): it watches
+ * the repository's git folder (`git rev-parse --git-common-dir`, shared by every worktree) and reads again when a
+ * branch, HEAD, a tag or a worktree changes; an edited file or git's objects wake nothing. Needs `[requires] spawn`
+ * for git. A git folder outside every session's folder (a worktree's main checkout with no session) is refused:
+ * no watch then, `r` still reads.
+ */
+export const GIT_REFS: LiveOptions = {
+  watchOf: async (dir) => {
+    const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: dir });
+    return r.ok && r.value.code === 0 ? r.value.stdout.trim() || undefined : undefined;
+  },
+  wakes: (p) => /\/(HEAD|packed-refs|refs\/.+|worktrees(\/[^/]+(\/HEAD)?)?)$/.test(p),
+};
 
 // ── Desk ────────────────────────────────────────────────────────────────────
 
@@ -570,8 +725,16 @@ const self: DeskSelf = {
   save: (state) => own((pane) => ask("setPane", { pane, state })),
   saved: () => ownPane()?.state,
   updateItem: (item, patch) => own((pane) => ask("updateItem", { pane, item, ...patch })),
-  shown: () => ownPane()?.shown ?? false,
+  shown: () => isShown(bridge().props(), ownPane()),
 };
+
+/**
+ * Whether a view is shown: the host's `__shown` (its place drawn, the window seen; every view gets it), and a pane's
+ * own `shown` too. A host that says nothing leaves a pane's `shown` alone, and a view that is not a pane shown (an older app: it must still load).
+ */
+function isShown(props: Readonly<Record<string, unknown>>, pane: { shown?: boolean } | undefined): boolean {
+  return props.__shown === undefined ? (pane?.shown ?? true) : props.__shown === true && (pane?.shown ?? true);
+}
 
 export const desk: Desk = {
   folders: () => desktop().folders,

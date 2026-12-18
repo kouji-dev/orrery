@@ -43,7 +43,7 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       DRY: ${{ !(github.event_name == 'push' || inputs.publish) && '--dry-run' || '' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: The tag matches the crates
@@ -54,14 +54,14 @@ jobs:
           if [ "$got" != "${TAG#harness-v}" ]; then
             echo "::error::$TAG but orrery-cli is $got: bump with pnpm release:harness"; exit 1
           fi
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_VERSION }}
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: .
           key: release-crates
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: crates.io (orrery-* SDK crates)

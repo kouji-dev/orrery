@@ -5,9 +5,9 @@
 import { batch, effect, signal, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { say, views, type ViewInfo } from "app/state.js";
-import { start, stateOf } from "./lifecycle.js";
+import { confirm, start, stateOf } from "./lifecycle.js";
 import { folderOf, folders, loaded, sessions, setFolderOpen } from "./sessions.js";
-import { question } from "./bits.js";
+import { unsavedIn, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
   copyKey,
@@ -187,9 +187,13 @@ export function splitPane(pane: string, dir: "row" | "column", session?: string)
 export const swapPane = (pane: string, session: string) => apply(swapIn(now(), pane, session));
 /** Never stops the session. */
 export const closePane = (pane: string) => apply(closePaneIn(now(), pane));
-export const closeTab = (tab: string) => apply(closeTabIn(now(), tab));
-export const closeOthers = (tab: string) => apply(closeOthersIn(now(), tab));
-export const closeRight = (tab: string) => apply(closeRightIn(now(), tab));
+/** A move that drops tabs: the unsaved items of the panes it drops ask first (as a pane's ✕ does). Resolves whether it went. */
+const dropping = (next: Lay | string) => askDiscard(unsavedIn(now(), next), () => apply(next));
+export const closeTab = (tab: string) => dropping(closeTabIn(now(), tab));
+export const closeOthers = (tab: string) => dropping(closeOthersIn(now(), tab));
+export const closeRight = (tab: string) => dropping(closeRightIn(now(), tab));
+/** Quitting: every open pane's unsaved items ask first; `go` runs once answered yes (at once when none). */
+export const askBeforeQuit = (go: () => void) => void askDiscard(unsavedIn(now(), { tabs: [], shown: null, focus: null }), go);
 export const paneToNewTab = (pane: string) => apply(toNewTabIn(now(), pane, fresh));
 export const dropOnPane = (what: { tab: string } | { session: string }, pane: string, edge: Edge) => apply(dropIn(now(), what, pane, edge, fresh));
 export const renameTab = (tab: string, name: string) => apply(renameIn(now(), tab, name));
@@ -225,8 +229,17 @@ export function focusToward(side: Edge) {
   const i = t.panes.findIndex((p) => p.id === l.focus) + (side === "left" || side === "top" ? -1 : 1);
   if (i >= 0 && i < t.panes.length) focusPane(t.panes[i].id);
 }
-/** A view's tab (a view placed `tab`); shows the one already open. */
-export const openViewTab = (key: string, title: string) => apply(viewIn(now(), key, title, fresh));
+/** A view tab's session (UX A23): the one in front when it was opened, named in its title. Forgets closed tabs. */
+const viewFor = new Map<string, string>();
+export const viewSessionOf = (tab: string) => viewFor.get(tab);
+/** A view's tab (a view placed `tab`), on the session in front; shows the one already open, moved to that session. */
+export function openViewTab(key: string, title: string) {
+  const l = now();
+  const { lay, session } = viewOnSession(l, viewIn(l, key, title, fresh), title);
+  for (const id of viewFor.keys()) if (!lay.tabs.some((t) => t.id === id)) viewFor.delete(id);
+  if (session && lay.shown) viewFor.set(lay.shown, session);
+  apply(lay);
+}
 
 // ── Extension panes (decision 0184): the kinds the host says are installed, and the moves a view asks for ────────
 
@@ -315,7 +328,7 @@ function askDiscard(dirty: string[], go: () => void): Promise<boolean> {
   if (!dirty.length) return (go(), Promise.resolve(true));
   const what = dirty.length === 1 ? dirty[0] : `${dirty[0]} and ${dirty.length - 1} more`;
   return new Promise((done) =>
-    question.set({
+    confirm({
       title: `Close ${what}?`,
       text: `${what} ${dirty.length === 1 ? "has" : "have"} unsaved changes.`,
       yes: "Discard",
@@ -372,12 +385,16 @@ export function loadTabs(): Promise<void> {
   return call<{ tabs?: SavedTab[]; dropped?: string[] }>("tabs").then(
     (a) => {
       const gone = a?.dropped ?? [];
-      if (gone.length) say(`${gone[0]}${gone.length > 1 ? ` (and ${gone.length - 1} more)` : ""}. Open the session again from the sidebar if you still want it.`);
+      if (gone.length) say(`${gone[0]}${gone.length > 1 ? ` (and ${gone.length - 1} more)` : ""}. Open the session again from Go to (leader f) or its folder's strip if you still want it.`);
       const known = untracked(loaded) ? untracked(sessions).map((s) => s.name) : null;
       // A press made before the answer stays, after what was saved.
       const mine = now();
       const fronts: string[] = [];
-      const l = fromSaved(a?.tabs ?? [], known, fresh, fronts);
+      // The installed views, once known: a tab of one no longer installed is left out, a line each (audit A20).
+      const installed = untracked(views).map((v) => ({ key: v.key, title: v.title }));
+      const dropped: string[] = [];
+      const l = fromSaved(a?.tabs ?? [], known, fresh, fronts, installed.length ? installed : null, dropped);
+      for (const line of dropped) say(line);
       // Terminals only: an extension pane's own key is no session, and would go as a gone one.
       if (!known) unchecked = l.tabs.flatMap((t) => t.panes.filter((p) => paneKind(p) === "terminal").map((p) => p.session));
       const kept = mine.tabs.filter((t) => !t.panes.some((p) => whereIn(l, p.session)));

@@ -34,7 +34,7 @@ import time
 from bare_orrery import Tui
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", ".."))
-CHANGES = os.path.join(REPO, "harness", "extensions", "examples", "changes")
+CHANGES = os.path.join(REPO, "harness", "extensions", "views", "changes")
 CHANGES_RS = os.path.join(REPO, "harness", "extensions", "examples", "changes-rs")
 MARK = "e2e-hello-from-the-agent"
 

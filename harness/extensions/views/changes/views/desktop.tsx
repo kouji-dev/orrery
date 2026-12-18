@@ -1,0 +1,602 @@
+// The Changes dialog on the desktop (the board's `changes-dialog`; the shell draws its frame and title row). It only
+// shows what changed, nothing of git's machinery. Left: "N changes +a −b", the Tree / Flat switch, then every changed
+// file once (staged and unstaged edits of a file are one row) in the kit's tree rows: names in git colours, a folder's
+// count, the file's `+a −b`. Right: the picked file against the last commit (Unified or Side by side) with Open in a
+// tab; a binary file, a large diff and a failure each say so. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first). No
+// staging, commit or conflict handling: those are the terminal's or the agent's. Opened on a file (from Files: `props().path`), that file is picked once listed.
+
+import { notify, props } from "@getorrery/app";
+import {
+  Button,
+  cleanup,
+  Close,
+  computed,
+  cutMiddle,
+  ds,
+  effect,
+  Empty,
+  Field,
+  Icon,
+  IconButton,
+  keymap,
+  List,
+  Loading,
+  MenuList,
+  MenuRow,
+  MenuRule,
+  Modal,
+  Notice,
+  palette,
+  Seg,
+  signal,
+  strongest,
+  Text,
+  TreeRow,
+  untracked,
+  VCS_LETTER,
+  tip,
+  View,
+  ViewBar,
+  type GitState,
+} from "@getorrery/app/ui";
+import {
+  badFileName,
+  deleteFile,
+  deskRows,
+  discard,
+  discardAsk,
+  GIT,
+  grouped,
+  loadHeadSides,
+  mergedChanges,
+  nextItem,
+  openFile,
+  openOutside,
+  phase,
+  renameFile,
+  revealFile,
+  sums,
+  tooLarge,
+  type FileChange,
+  type Sides,
+} from "./changes";
+import { controller, diffLayout, handedChange, listForm } from "./controller";
+import { DiffPane } from "./diffpane";
+
+type Confirm = { title: string; text: string; yes: string; run: () => void };
+type MenuItem = { text: string; icon: string; danger?: boolean; disabled?: boolean; run: () => void };
+type DeskRow = ReturnType<typeof deskRows>[number];
+type DirRow = Extract<DeskRow, { dir: true }>;
+type FileRow = Extract<DeskRow, { dir: false }>;
+/** What a row shows of a change: a file git does not track yet is a new file, as an added one (A, green). */
+const shownAs = (k: FileChange["kind"]): GitState => (GIT[k] === "untracked" ? "added" : GIT[k]);
+type DirInfo = { inside: FileChange[]; state: GitState | undefined };
+const NO_DIR: DirInfo = { inside: [], state: undefined };
+/** One line of the list pane, in order, with a key that stays while it does. */
+type Entry = { k: string; t: "dir"; r: DirRow; d: DirInfo } | { k: string; t: "file"; r: FileRow };
+type Of<T extends Entry["t"]> = Extract<Entry, { t: T }>;
+/** A recycled cell's entry as one kind: while the cell turns into another kind it keeps the last, so a row being
+ * replaced never reads a field its new entry lacks. */
+const keep = <T extends Entry["t"]>(e: () => Entry, t: T) => computed<Of<T>>((prev) => (e().t === t ? (e() as Of<T>) : prev!));
+/** Scrolls a `List` so item `i` is in the middle, only when it is out of view (`scrollToIndex` always moves). */
+// shortcut: rows counted at `size` each (the list's estimate), so a row at the very edge may count as out; measure rows if that shows.
+async function reveal(list: any, i: number, size: number) {
+  const [m, at] = await Promise.all([list.measure(), list.measureScrollPosition()]);
+  const rows = Math.floor((m?.bounds?.size?.height ?? 0) / size);
+  if (at && i > at.index && i < at.index + rows - 1) return;
+  list.scrollToIndex({ index: i, viewPosition: 0.5 });
+}
+
+/** Every folder's files and colour (`src/`: each file whose path starts with it), once per change. */
+function dirInfo(files: FileChange[]) {
+  const m = new Map<string, FileChange[]>();
+  for (const c of files)
+    for (let i = c.path.indexOf("/"); i >= 0; i = c.path.indexOf("/", i + 1)) {
+      const k = c.path.slice(0, i + 1);
+      const inside = m.get(k);
+      if (inside) inside.push(c);
+      else m.set(k, [c]);
+    }
+  const out = new Map<string, DirInfo>();
+  for (const [k, inside] of m) out.set(k, { inside, state: strongest(inside.map((c) => shownAs(c.kind))) });
+  return out;
+}
+
+export default function DesktopChanges() {
+  /** The picked file's path. */
+  const pick = signal<string | undefined>(undefined);
+  const sides = signal<Sides | "reading" | undefined>(undefined);
+  /** Large diffs the person asked to see anyway (paths). */
+  const shown = signal<ReadonlySet<string>>(new Set());
+  const g = controller((dir) => readSides(dir));
+  const { state, busy, problem, cwd, changes, refresh, run } = g;
+  const list = listForm();
+  const folded = signal<ReadonlySet<string>>(new Set());
+  const layout = diffLayout();
+  const confirm = signal<Confirm | undefined>(undefined);
+
+  /** Every changed file once, against the last commit. */
+  const all = computed(() => mergedChanges(changes().staged, changes().unstaged));
+  const picked = (): FileChange | undefined => {
+    const p = pick();
+    return p === undefined ? undefined : all().find((c) => c.path === p);
+  };
+  /** A large change not asked for yet: drawn folded, its sides never read. */
+  const isFolded = (p: string) => {
+    const c = picked();
+    return !!c && tooLarge(c) && !shown().has(p);
+  };
+  async function readSides(dir: string) {
+    const c = picked();
+    const p = pick();
+    if (!c || !p || isFolded(p)) return sides.set(undefined);
+    if (!sides()) sides.set("reading");
+    const s = await loadHeadSides(dir, c);
+    if (pick() !== p) return;
+    // The same texts again (a read after a change elsewhere) keep the drawn diff: a new one is highlighted anew.
+    const was = sides();
+    if (!(typeof was === "object" && JSON.stringify(was) === JSON.stringify(s))) sides.set(s);
+  }
+  function choose(p: string) {
+    pick.set(p);
+    sides.set(undefined);
+    const dir = cwd();
+    if (dir) void readSides(dir);
+  }
+  // A pick is a git path in the folder it was made in: a folder change drops it and what was drawn for it (the
+  // handed-file effect below picks the new folder's first file once its list is read).
+  effect(() => {
+    cwd();
+    pick.set(undefined);
+    sides.set(undefined);
+  });
+
+  // A press only picks, however many times: the file opens from the button over its change (`openPicked`).
+  const press = (file: FileChange) => {
+    if (pick() === file.path) return;
+    pressed = file.path;
+    choose(file.path);
+  };
+  // The row's menu (a right click, or shift+F10 on the picked file); `at` is the item the arrows are on.
+  const menu = signal<{ x: number; y: number; file: FileChange; at: number } | undefined>(undefined);
+  const naming = signal<FileChange | undefined>(undefined);
+  const newName = signal("");
+  const nameWhy = signal("");
+  const openMenu = (ev: any, file: FileChange) => {
+    press(file);
+    menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0, file, at: -1 });
+  };
+  /** shift+F10: the picked file's menu beside its row, the first item ready for the arrows. */
+  // shortcut: the row's place is counted at the list's 22-point estimate; measure the row if a menu lands off it.
+  const menuByKey = async () => {
+    const c = picked();
+    if (!c || !lst) return;
+    const i = entries().findIndex((e) => e.k === `f:${c.path}`);
+    const [m, top] = await Promise.all([lst.measure(), lst.measureScrollPosition()]);
+    const h = m?.bounds?.size?.height ?? 0;
+    const y = (m?.pagePosition?.y ?? 0) + Math.min(Math.max(0, (i - (top?.index ?? 0)) * 22 + 22), Math.max(0, h - 22));
+    menu.set({ x: (m?.pagePosition?.x ?? 0) + 40, y, file: c, at: 0 });
+  };
+  /** up / down: the next file in the list, folders passed over. */
+  const step = (by: 1 | -1) => {
+    const fs = entries().filter((e): e is Of<"file"> => e.t === "file");
+    const i = fs.findIndex((e) => e.r.change.path === pick());
+    const next = fs[Math.min(fs.length - 1, Math.max(0, i < 0 ? 0 : i + by))];
+    if (next) choose(next.r.change.path);
+  };
+  const arrow = (by: 1 | -1) => {
+    const m = menu();
+    if (m) return menu.set({ ...m, at: nextItem(menuItems(m.file).map((it) => (it === "rule" ? null : !!it.disabled)), m.at, by) });
+    if (!naming() && !confirm()) step(by);
+  };
+  /** A file command that changes nothing git lists: said only when it fails. */
+  const outside = (file: FileChange, what: (dir: string, c: FileChange) => Promise<{ ok: true } | { ok: false; why: string; fix: string }>) => {
+    const dir = cwd();
+    if (dir) void what(dir, file).then((r) => !r.ok && notify(`${r.why} ${r.fix}`.trim()));
+  };
+  const deleteOne = (c: FileChange) =>
+    confirm.set({ title: "Delete this file?", text: `${c.path} is deleted from disk. This cannot be undone here; git still holds the last committed version, when there is one.`, yes: "Delete", run: () => void run("Deleting…", (d) => deleteFile(d, c), `Deleted ${c.path}`) });
+  const discardOne = (c: FileChange) =>
+    confirm.set(discardAsk(c, () => void run("Discarding…", (d) => discard(d, c, true), `Discarded the changes to ${c.path}`)));
+  const rename = () => {
+    const c = naming();
+    if (!c) return;
+    const why = badFileName(newName());
+    if (why) return nameWhy.set(why);
+    naming.set(undefined);
+    if (newName().trim() !== c.path.slice(c.path.lastIndexOf("/") + 1)) void run("Renaming…", (d) => renameFile(d, c, newName()), `Renamed to ${newName().trim()}`);
+  };
+  const openPicked = (file: FileChange) => {
+    const dir = cwd();
+    if (dir) void openFile(dir, file).then((why) => why && notify(why));
+  };
+  const fold = (key: string) => {
+    const next = new Set(folded());
+    if (!next.delete(key)) next.add(key);
+    folded.set(next);
+  };
+  // A file handed over (`{ path, at }`: the shell opened this dialog on it, from Files) is picked once its change is
+  // listed, each hand-over once; with none, the first file is, so the right side is never empty.
+  let handed = 0;
+  effect(() => {
+    const h = props() as { path?: unknown; at?: unknown };
+    const files = all();
+    const at = Number(h.at) || 0;
+    let next: string | undefined;
+    if (typeof h.path === "string" && h.path && at !== handed) {
+      next = handedChange(changes(), h.path)?.path;
+      if (next) handed = at;
+    }
+    if (!next && !untracked(picked)) next = files[0]?.path;
+    if (next) untracked(() => choose(next!));
+  });
+
+  // Each opening of the dialog (the shell stamps `at`) reads git again: a change the watch missed shows. Not the
+  // opening this view started on: its first read is that one.
+  let opened = Number((untracked(props) as { at?: unknown }).at) || 0;
+  effect(() => {
+    const at = Number((props() as { at?: unknown }).at) || 0;
+    if (at && at !== opened) {
+      opened = at;
+      void refresh();
+    }
+  });
+
+  cleanup(
+    keymap.bind(
+      {
+        r: () => void refresh(),
+        t: () => list.pick(list.form() === "tree" ? "flat" : "tree"),
+        escape: () => (menu() ? menu.set(undefined) : naming() ? naming.set(undefined) : confirm() ? confirm.set(undefined) : undefined),
+        // The arrows walk the open menu's items, else the files; nothing while a question is up.
+        up: () => arrow(-1),
+        down: () => arrow(1),
+        enter: () => {
+          const m = menu();
+          const it = m && menuItems(m.file)[m.at];
+          if (!m || !it || it === "rule" || it.disabled) return;
+          menu.set(undefined);
+          it.run();
+        },
+        "shift+f10": () => (menu() || naming() || confirm() ? undefined : void menuByKey()),
+      },
+      { when: "notEditing" },
+    ),
+  );
+
+  // Nothing but the kit's Loading at the full size until the folder's first answer: no list drawn small, then
+  // jumping when it arrives. A computed: a new status (same phase) keeps the list and its scroll.
+  const now = computed(() => phase(cwd(), state()));
+  // What fills the dialog, as one word: the list below is built again only when it changes, keeping its scroll.
+  const fill = computed(() => (now() !== "ready" ? now() : !state()?.ok ? "failed" : all().length ? "list" : "clean"));
+  // The whole pane as one flat list (folders and files), built once per change of the files, the form or a fold. Each
+  // entry carries what its row draws (a folder's files and colour), so a row does O(1) work and never walks the files.
+  const entries = computed(() => {
+    const files = all();
+    const dirs = list.form() === "tree" ? dirInfo(files) : undefined;
+    return deskRows(files, list.form(), folded()).map((r): Entry => (r.dir ? { k: `d:${r.key}`, t: "dir", r, d: dirs?.get(r.key) ?? NO_DIR } : { k: `f:${r.change.path}`, t: "file", r }));
+  });
+  // A file picked other than by a press on its row (handed over, or the first after a read) is scrolled
+  // into view, its folders unfolded first. `lst` is set once the List answers: nsh's other copies never do.
+  let lst: any;
+  let pressed: string | undefined;
+  const showPick = () => {
+    const p = pick();
+    if (!p) return;
+    if (list.form() === "tree" && [...folded()].some((k) => p.startsWith(k))) folded.set(new Set([...folded()].filter((k) => !p.startsWith(k))));
+    const i = entries().findIndex((e) => e.k === `f:${p}`);
+    if (lst && i >= 0) reveal(lst, i, 22).catch(() => {});
+  };
+  effect(() => {
+    const own = pick() === pressed;
+    pressed = undefined;
+    if (!own) untracked(showPick);
+  });
+  // Made once, the list included: nsh runs a child expression again whenever a signal it reads changes, and a list
+  // made there is made anew. The `List` makes only the rows near the viewport and recycles them as it scrolls: a cell
+  // is built again only when its entry's kind changes; otherwise its row reads the new entry through getters.
+  const listPane = (
+    <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
+      {/* `.ss-clist`: 360 wide, the list beside the diff; never over 40 % of a small dialog, so the diff keeps its room. */}
+      <View style={{ width: 360, maxWidth: "40%", flexShrink: 0, flexDirection: "column", borderRightWidth: 1, borderColor: ds.hair }}>
+        {head()}
+        <List
+          ref={(r: any) => void r?.measure?.().then(() => ((lst = r), untracked(showPick)), () => {})}
+          style={{ flexGrow: 1, flexBasis: 0 }}
+          contentStyle={{ paddingTop: 2, paddingBottom: 6 }} each={entries()} keyExtractor={(e: Entry) => e.k} estimatedItemSize={22}>
+          {(e: () => Entry) => {
+            const t = computed(() => e().t);
+            return <View style={{ flexDirection: "column" }}>{t() === "file" ? fileRow(keep(e, "file")) : dirRow(keep(e, "dir"))}</View>;
+          }}
+        </List>
+      </View>
+      {diff()}
+    </View>
+  );
+  return (
+    <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.panel }}>
+      {notices()}
+      {fill() === "loading" ? (
+        <View style={{ flexGrow: 1, flexBasis: 0, paddingHorizontal: 12, paddingVertical: 8 }}>
+          <Loading text="Reading git…" rows={6} />
+        </View>
+      ) : fill() === "none" ? (
+        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+          <Empty icon="branch" text="Open a session to see the changes in its folder." />
+        </View>
+      ) : fill() === "failed" ? (
+        failed()
+      ) : fill() === "clean" ? (
+        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+          <Empty
+            icon="check-circle"
+            text="No changes"
+            body={`The working tree in ${cwd()} is clean.`}
+            action={<Button size="sm" text="Refresh" onPress={() => void refresh()} />}
+          />
+        </View>
+      ) : (
+        listPane
+      )}
+      {confirmSheet()}
+      {rowMenu()}
+      {nameSheet()}
+    </View>
+  );
+
+  function failed() {
+    const s = state();
+    if (!s || s.ok) return null;
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+        <Empty tone="error" text={s.why} body={s.fix} action={<Button size="sm" text="Try again" onPress={() => void refresh()} />} />
+      </View>
+    );
+  }
+
+  /** What runs now (a rename, a delete) and the last failure (the words and the fix). */
+  function notices() {
+    const p = problem();
+    if (!busy() && !p) return null;
+    return (
+      <View style={{ flexDirection: "column", gap: 6, padding: 8, flexShrink: 0, borderBottomWidth: 1, borderColor: ds.hair }}>
+        {busy() ? <Notice kind="info" text={busy()} /> : null}
+        {p ? (
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 4 }}>
+              <Notice kind="er" text={p.why} />
+              <Text style={{ fontSize: 12, color: palette.d2 }}>{p.fix}</Text>
+            </View>
+            <Close onPress={() => problem.set(undefined)} />
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  /** `+a −b` in the add and delete colours, mono. */
+  function addDel(t: { add: number; del: number }, size = 12) {
+    return (
+      <Text style={{ fontFamily: ds.mono, fontSize: size }}>
+        <Text style={{ color: palette.ok }}>{`+${t.add} `}</Text>
+        <Text style={{ color: palette.er }}>{`−${t.del}`}</Text>
+      </Text>
+    );
+  }
+
+  /** `.ss-clhead`: 34 high, "N changes +a −b", the Tree / Flat switch. */
+  function head() {
+    const n = all().length;
+    return (
+      <ViewBar style={{ gap: 8, paddingRight: 8 }}>
+        <Text style={{ fontSize: 12, color: palette.d2 }}>{`${n} ${n === 1 ? "change" : "changes"}`}</Text>
+        {addDel(sums(all()))}
+        <View style={{ flexGrow: 1 }} />
+        <Seg
+          label="List layout"
+          options={[
+            { value: "tree", icon: "branch", label: "Tree" },
+            { value: "flat", icon: "menu", label: "Flat" },
+          ]}
+          value={list.form()}
+          onChange={(v) => list.pick(v === "flat" ? "flat" : "tree")}
+        />
+      </ViewBar>
+    );
+  }
+
+  /** A folder: its colour and count come with its entry; a press folds it. */
+  function dirRow(e: () => Of<"dir">) {
+    const r = () => e().r;
+    const d = () => e().d;
+    return (
+      <TreeRow
+        label={r().name.replace(/\/$/, "")}
+        depth={r().depth}
+        folder
+        open={r().open}
+        git={{ state: d().state, count: d().inside.length }}
+        plainName
+        onPress={() => fold(r().key)}
+      />
+    );
+  }
+
+  /** A file: name, hint (Flat), git colour and counts; a press picks it, a right click opens its menu. */
+  function fileRow(e: () => Of<"file">) {
+    const c = () => e().r.change;
+    return (
+      <View onContextMenu={(ev: any) => openMenu(ev, c())}>
+        <TreeRow
+          label={e().r.name}
+          hint={e().r.hint}
+          depth={e().r.depth}
+          git={{ state: shownAs(c().kind), add: c().added ?? 0, del: c().deleted ?? 0 }}
+          plainName
+          selected={pick() === c().path}
+          onPress={() => void press(c())}
+        />
+      </View>
+    );
+  }
+
+  /** The right side (`.ss-cdiff`): the file's path, letter and counts, Open in a tab, Unified / Side by side, its change against the last commit. */
+  function diff() {
+    const c = picked();
+    const p = pick();
+    if (!c || !p)
+      return (
+        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center", backgroundColor: ds.well }}>
+          <Empty icon="diff" text="Pick a file to see its change." />
+        </View>
+      );
+    const s = sides();
+    const name = c.path.replace(/\/$/, "");
+    // UX C21: the path cut in its middle, the whole as its tooltip.
+    const full = c.from ? `${c.from} → ${name}` : name;
+    const cut = c.from ? `${cutMiddle(c.from, 40)} → ${cutMiddle(name, 40)}` : cutMiddle(name, 60);
+    const st = shownAs(c.kind);
+    const ink = st === "added" ? palette.ok : st === "conflicted" ? palette.at : st === "deleted" || st === "untracked" ? palette.d : palette.ch;
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
+        <ViewBar style={{ gap: 8, paddingRight: 10, backgroundColor: ds.panel }}>
+          <Icon name="file" size={14} />
+          <Text tooltip={tip(cut === full ? undefined : full)} style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontFamily: ds.mono, fontSize: 13, color: ink, textDecorationLine: st === "deleted" ? "line-through" : "none" }}>
+            {cut}
+          </Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink }}>{VCS_LETTER[st]}</Text>
+          {addDel({ add: c.added ?? 0, del: c.deleted ?? 0 }, 11)}
+          <View style={{ flexGrow: 1 }} />
+          {st === "deleted" ? null : <IconButton icon="external" size="sm" title="Open in a tab" label={`Open ${name} in a tab`} onPress={() => openPicked(c)} />}
+          <Seg
+            label="Diff layout"
+            options={[
+              { value: "unified", icon: "file", label: "Unified" },
+              { value: "split", icon: "split", label: "Side by side" },
+            ]}
+            value={layout.form()}
+            onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
+          />
+        </ViewBar>
+        {isFolded(p) ? (
+          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+            <Empty
+              icon="alert"
+              text={`Large diff: ${grouped((c.added ?? 0) + (c.deleted ?? 0))} lines changed`}
+              body="It is folded so the dialog stays quick."
+              action={
+                <Button
+                  size="sm"
+                  kind="primary"
+                  text="Show anyway"
+                  onPress={() => {
+                    shown.set(new Set([...shown(), p]));
+                    choose(p);
+                  }}
+                />
+              }
+            />
+          </View>
+        ) : !s || s === "reading" ? (
+          <View style={{ padding: 12 }}>
+            <Loading text="Reading the change…" rows={4} />
+          </View>
+        ) : !s.ok ? (
+          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+            {/binary/.test(s.why) ? (
+              <Empty icon="file" text="Binary file: no preview" body={name} />
+            ) : /over 1 MB/.test(s.why) ? (
+              <Empty tone="error" text={s.why} body={s.fix} />
+            ) : (
+              <Empty tone="error" text={s.why} body={s.fix} action={<Button size="sm" text="Try again" onPress={() => choose(p)} />} />
+            )}
+          </View>
+        ) : (
+          <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+            <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+              <DiffPane old={s.old} new={s.new} name={name} split={layout.form() === "split"} />
+            </View>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  /** The row menu's items for `file`, in order; `"rule"` between groups. */
+  function menuItems(file: FileChange): (MenuItem | "rule")[] {
+    const gone = file.kind === "deleted";
+    return [
+      { text: "Open diff", icon: "git", run: () => press(file) },
+      { text: "Open file", icon: "file", disabled: gone, run: () => openPicked(file) },
+      "rule",
+      { text: "Rename…", icon: "rename", disabled: gone || !!busy(), run: () => (newName.set(file.path.slice(file.path.lastIndexOf("/") + 1)), nameWhy.set(""), naming.set(file)) },
+      "rule",
+      { text: "Open in default app", icon: "external", disabled: gone, run: () => outside(file, openOutside) },
+      { text: "Show in file manager", icon: "folder-open", disabled: gone, run: () => outside(file, revealFile) },
+      "rule",
+      { text: "Discard changes", icon: "discard", danger: true, disabled: file.kind === "conflict" || !!busy(), run: () => discardOne(file) },
+      { text: "Delete", icon: "trash", danger: true, disabled: gone || !!busy(), run: () => deleteOne(file) },
+    ];
+  }
+
+  function rowMenu() {
+    const m = menu();
+    if (!m) return null;
+    const items = menuItems(m.file);
+    return (
+      // A press anywhere else closes it.
+      <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => menu.set(undefined)}>
+        <MenuList width={220} style={{ position: "absolute", left: Math.max(0, m.x - 4), top: m.y }}>
+          {items.map((it, i) =>
+            it === "rule" ? (
+              <MenuRule />
+            ) : (
+              // The item the arrows are on: the hover's fill (the kit's MenuRow has no focus of its own).
+              <View style={{ borderRadius: 4, backgroundColor: i === m.at ? ds.hover : "transparent" }}>
+                <MenuRow text={it.text} icon={it.icon} danger={it.danger} disabled={it.disabled} onPress={() => (menu.set(undefined), it.run())} />
+              </View>
+            ),
+          )}
+        </MenuList>
+      </View>
+    );
+  }
+
+  function nameSheet() {
+    const c = naming();
+    if (!c) return null;
+    const close = () => naming.set(undefined);
+    return (
+      <Modal title={`Rename ${c.path}`} size="sm" onClose={close} footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" text="Rename" onPress={rename} />]}>
+        <Field value={newName()} onChange={({ value }: { value: string }) => (nameWhy.set(""), newName.set(value))} onSubmit={rename} accessibilityLabel={`New name for ${c.path}`} />
+        {nameWhy() ? <Text style={{ fontSize: 12, color: palette.er }}>{nameWhy()}</Text> : null}
+      </Modal>
+    );
+  }
+
+  function confirmSheet() {
+    const c = confirm();
+    if (!c) return null;
+    const close = () => confirm.set(undefined);
+    return (
+      <Modal
+        title={c.title}
+        size="sm"
+        onClose={close}
+        footer={[
+          <Button kind="ghost" text="Cancel" onPress={close} />,
+          <Button
+            kind="danger"
+            text={c.yes}
+            onPress={() => {
+              close();
+              c.run();
+            }}
+          />,
+        ]}
+      >
+        <Text style={{ color: palette.d2 }}>{c.text}</Text>
+      </Modal>
+    );
+  }
+}

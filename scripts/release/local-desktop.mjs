@@ -1,7 +1,7 @@
 // A desktop app release (`orrery-desktop` with the harness beside it, decision 0163 §6) from this PC and this Mac,
 // by the steps the Desktop release workflow runs (.github/workflows/desktop-release.yml): a `vX.Y.Z` release on
 // kouji-dev/orrery-releases holding Orrery_X.Y.Z_x64-setup.exe(.sig), Orrery_X.Y.Z_aarch64.dmg,
-// Orrery.app.tar.gz(.sig) and latest.json, and ade-mac-latest.json on that repository's main, which Macs read.
+// Orrery_X.Y.Z_aarch64.app.tar.gz(.sig) and latest.json, and ade-mac-latest.json on that repository's main, which Macs read.
 //
 //   pnpm release:desktop:local build             on Windows, and on the Mac: package, sign, upload into the draft
 //   pnpm release:desktop:local build --dry-run   package this working tree into dist-desktop: nothing signed or public
@@ -22,17 +22,15 @@
 // Limits: Windows x64 and Apple silicon only, each built on its own system (no cross build); unsigned for
 // SmartScreen and Gatekeeper (ad-hoc on macOS); it never bumps the version, commits, tags or pushes this
 // repository; a published Windows installer is never replaced (release a new version); no install test is run.
-import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cargoVersion } from './bump-harness.mjs';
 import { OLD_ADE_LAST, continuesOldAde } from './desktop-latest-json.mjs';
+import { REPO, assetNames, confirm, draftState, out, run, tryOut } from './gh.mjs';
 import { parseEnvFile } from './local-harness.mjs';
 
-const REPO = 'kouji-dev/orrery-releases';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USAGE = 'say one of: build [--dry-run] [--no-build], status, publish [--yes]';
 
@@ -90,23 +88,6 @@ export function publishPlan(draft, has) {
 
 const say = (text) => console.log(`\n=== ${text}`);
 
-function out(cmd, args) {
-  return execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
-
-function tryOut(cmd, args) {
-  try {
-    return out(cmd, args);
-  } catch {
-    return null;
-  }
-}
-
-function run(cmd, args, env = {}) {
-  const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...env } });
-  if (r.error || r.status !== 0) throw new Error(`${cmd} ${args.slice(0, 4).join(' ')} failed (${r.error?.message ?? `exit ${r.status}`})`);
-}
-
 /** The signing key: the environment's, else ~/.tauri/release.env's. Never printed. */
 export function signingEnv() {
   const file = join(homedir(), '.tauri', 'release.env');
@@ -158,16 +139,6 @@ function release({ strict }) {
   return { version, tag, notes };
 }
 
-/** null: no release; true: a draft; false: published. */
-function draftState(tag) {
-  const d = tryOut('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'isDraft', '--jq', '.isDraft']);
-  return d === null ? null : d === 'true';
-}
-
-function assetNames(tag) {
-  return (tryOut('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'assets', '--jq', '.assets[].name']) ?? '').split(/\r?\n/).filter(Boolean);
-}
-
 function build(o) {
   if (!['win32', 'darwin'].includes(process.platform)) throw new Error(`the desktop app packages on Windows and macOS, not ${process.platform}`);
   const { version, tag, notes } = release({ strict: !o.dryRun });
@@ -211,13 +182,6 @@ function status(tag = release({ strict: false }).tag) {
   else if (draft === false && has.mac && !tryOut('gh', ['api', `repos/${REPO}/contents/ade-mac-latest.json`, '--jq', '.content'])?.length) {
     console.log('  next: pnpm release:desktop:local publish (the Mac feed)');
   }
-}
-
-async function confirm(question, expected) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise((ok) => rl.question(question, ok));
-  rl.close();
-  if (answer.trim() !== expected) throw new Error('not confirmed: nothing was published');
 }
 
 async function publish(o) {

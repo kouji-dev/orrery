@@ -1,6 +1,7 @@
 // The `orrery` module (plan 53 C2): the node, to the shell. Every call goes
 // through the host channel the Rust host answers; nothing here is trusted.
 import { host } from "nsh";
+import { LOCAL } from "./machine.js";
 
 /** A refused or failed node request: the reply as the node wrote it. */
 export interface Refusal {
@@ -9,8 +10,12 @@ export interface Refusal {
   code?: string;
 }
 
-/** Reads a rejection back into the node's reply. */
+/**
+ * Reads a rejection back into the node's reply: the one place the wire's JSON (`CallError` in `node.rs`) is parsed.
+ * A reply already read (a `Result` with `refused` or `error`) is taken as it is.
+ */
 export function refusal(e: unknown): Refusal {
+  if (e && typeof e === "object" && !(e instanceof Error)) return e as Refusal;
   const message = e instanceof Error ? e.message : String(e);
   try {
     const parsed = JSON.parse(message);
@@ -35,13 +40,13 @@ export function request<T = unknown>(json: { t: string; [k: string]: unknown }):
 
 /** A node request on `machine`: this computer's node, or another's over SSH (`machines.rs`). */
 export function ask<T = unknown>(machine: string, json: { t: string; [k: string]: unknown }): Promise<T> {
-  if (machine === "this computer") return request<T>(json);
+  if (machine === LOCAL) return request<T>(json);
   return host.call("orrery.machineRequest", { machine, request: json }) as Promise<T>;
 }
 
 /** Keys to a terminal on `machine`. */
 export function typeTo(machine: string, terminal: string, text: string): void {
-  if (machine === "this computer") post("input", { terminal, text });
+  if (machine === LOCAL) post("input", { terminal, text });
   else post("machineInput", { machine, terminal, text });
 }
 

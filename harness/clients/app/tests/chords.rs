@@ -70,7 +70,7 @@ fn ctrl_w_closes_in_every_preset_and_a_terminal_keeps_it_by_default() {
     // IntelliJ took VS Code's ctrl+w over its own ctrl+f4 (one chord per command), Orrery's names VS Code's.
     assert!(!KEYS_TS.contains("\"ctrl+f4\""), "a preset still binds ctrl+f4");
     assert!(KEYS_TS.contains("close: \"ctrl+w\"") && KEYS_TS.contains("close: VSCODE.close"), "close is not ctrl+w in every preset");
-    assert!(KEYS_TS.contains("export const TERMINAL_DEFAULT = [\"close\"];"), "unset [keys] terminal no longer leaves close to a terminal");
+    assert!(KEYS_TS.contains("export const TERMINAL_DEFAULT = [\"close\", \"sidebar\"];"), "unset [keys] terminal no longer leaves close and sidebar to a terminal");
     assert_eq!(spelled("ctrl+w"), "ctrl+w");
 }
 

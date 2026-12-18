@@ -77,7 +77,7 @@ fn block(b: &Value, key: &str) -> Option<Value> {
 fn a_tab_view_opens_one_strip_tab_that_holds_the_view_and_closes_with_it() {
     let (node, mut app) = opened();
     leader(&mut app, "h");
-    app.wait_for("label:Tab Git graph").unwrap();
+    app.wait_for("label:Tab Git graph · api").unwrap();
     // The centre is the view: its block fills the panes' room (right of the rail, under the top bar).
     let b = blocks_when(&node, &mut app, |b| block(b, GRAPH).is_some());
     let g = block(&b, GRAPH).unwrap();
@@ -89,18 +89,18 @@ fn a_tab_view_opens_one_strip_tab_that_holds_the_view_and_closes_with_it() {
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_none());
     app.send_host_event("dev.run", json!({ "line": format!("open {GRAPH}") })).unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_some());
-    assert_eq!(count(&app, "Tab Git graph"), 1);
+    assert_eq!(count(&app, "Tab Git graph · api"), 1);
     // The leader's w closes it: the tab and the view go, the sessions' tabs stay.
     leader(&mut app, "w");
-    app.wait_for_gone("label:Tab Git graph", GONE).unwrap();
+    app.wait_for_gone("label:Tab Git graph · api", GONE).unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_none());
     app.wait_for("label:Tab api").unwrap();
     // And it opens again, once.
     leader(&mut app, "h");
-    app.wait_for("label:Tab Git graph").unwrap();
+    app.wait_for("label:Tab Git graph · sh").unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_some());
-    app.press("label:Close tab Git graph").unwrap();
-    app.wait_for_gone("label:Tab Git graph", GONE).unwrap();
+    app.press("label:Close tab Git graph · sh").unwrap();
+    app.wait_for_gone("label:Tab Git graph · sh", GONE).unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_none());
 }
 
@@ -108,15 +108,15 @@ fn a_tab_view_opens_one_strip_tab_that_holds_the_view_and_closes_with_it() {
 fn a_view_tab_never_joins_a_group() {
     let (_node, mut app) = opened();
     leader(&mut app, "h");
-    app.wait_for("label:Tab Git graph").unwrap();
+    app.wait_for("label:Tab Git graph · api").unwrap();
     app.press("label:Tab api").unwrap();
     app.wait_for("label:Pane api").unwrap();
     app.wait(GONE / 3).unwrap();
     // Dragged onto the pane's left edge: it stays a tab of its own.
-    let (t, p) = (rect(&app, "label:Tab Git graph"), rect(&app, "label:Pane api"));
-    app.drag("label:Tab Git graph", point(Points(p.x + 20.0 - (t.x + t.w / 2.0)), Points(p.y + 200.0 - (t.y + t.h / 2.0)))).unwrap();
+    let (t, p) = (rect(&app, "label:Tab Git graph · api"), rect(&app, "label:Pane api"));
+    app.drag("label:Tab Git graph · api", point(Points(p.x + 20.0 - (t.x + t.w / 2.0)), Points(p.y + 200.0 - (t.y + t.h / 2.0)))).unwrap();
     app.wait(GONE / 3).unwrap();
-    assert_eq!(count(&app, "Tab Git graph"), 1);
+    assert_eq!(count(&app, "Tab Git graph · api"), 1);
     assert!(app.screen().id("label:Tab api +1").is_err(), "the view joined a group");
     app.wait_for("label:Pane api").unwrap();
 }
@@ -129,7 +129,7 @@ fn the_pane_menu_opens_the_tab_views_that_apply_to_its_session() {
     app.wait_for("id:submenu >> label:Git graph").unwrap();
     app.wait_for("id:submenu >> label:Search").unwrap();
     app.press("id:submenu >> label:Git graph").unwrap();
-    app.wait_for("label:Tab Git graph").unwrap();
+    app.wait_for("label:Tab Git graph · api").unwrap();
     blocks_when(&node, &mut app, |b| block(b, GRAPH).is_some());
     // A shell in a plain folder: Search, no Git graph.
     app.press("label:Tab sh").unwrap();

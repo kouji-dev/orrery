@@ -42,5 +42,7 @@ export function footer(r: { continued: number; started: number; failed: { name: 
 export const waitLine = (n: number) => `service update waits for ${plural(n, "agent", "agents")} to finish · Restart now: Commands › Restart service`;
 /** `[updates] service = "ask"`: the window never restarts on its own. */
 export const askLine = "Orrery's service is older than the app: Restart service (Commands › Restart service)";
+/** The top bar's chip while the older service stays (`n`: agents the restart waits for). */
+export const olderChip = (n: number) => (n ? `Service is older · waiting for ${plural(n, "agent", "agents")}` : "Service is older");
 /** The new node did not start: the note stays, nothing runs until it does. */
 export const failedLine = (what: string, fix: string) => `✗ The new service did not start: ${what} ${fix}`.trim();

@@ -36,13 +36,18 @@ export function setMode(m: "agent" | "ide", save = true) {
   if (save && m !== was)
     call("setting", { key: ["layout", "mode"], value: m }).catch((e) => say(`✗ The mode is shown but not saved: ${explain(e)}. Set [layout] mode in config-ade.toml by hand.`));
 }
-/** `[layout] mode`, read once at start: `agent` opens in Agent mode; unset or `ide`, IDE mode. And `[layout] motion`. */
-export const loadMode = () =>
+/**
+ * `[layout] mode`, read at start: `agent` opens in Agent mode; unset or `ide`, IDE mode. And `[layout] motion`.
+ * `sync` (the file changed while open, `config-sync.ts`): the file's word wins both ways, unset is the default again.
+ */
+export const loadMode = (sync = false) =>
   call<{ layout?: { mode?: string; motion?: string } }>("about").then(
     (a) => {
       const m = a?.layout?.motion;
       if (m === "on" || m === "off") motionSetting.set(m);
-      if (a?.layout?.mode === "agent") setMode("agent", false);
+      else if (sync) motionSetting.set("system");
+      const want = a?.layout?.mode === "agent" ? "agent" : "ide";
+      if (untracked(mode) !== want && (sync || want === "agent")) setMode(want, false);
     },
     () => undefined,
   );

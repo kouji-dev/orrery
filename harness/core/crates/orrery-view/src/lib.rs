@@ -238,6 +238,25 @@ pub fn desktop() -> bool {
     state().theme.desktop()
 }
 
+impl State {
+    /// Whether this view is shown now, as `desk.self.shown()` of `@getorrery/app`: false while its place is not on
+    /// screen (another tab in front, a pane's hidden tab, a closed popup) or the window is minimized or hidden. Every
+    /// view has it, a pane's and a `[surface]`'s. Stop the work while false; [`every`] already waits. An older ADE
+    /// that does not say is read as not shown outside a pane.
+    pub fn shown(&self) -> bool {
+        let pane = self.props["__pane"]["shown"].as_bool();
+        match self.props["__shown"].as_bool() {
+            None => pane.unwrap_or(false),
+            Some(host) => host && pane.unwrap_or(true),
+        }
+    }
+}
+
+/// Whether this view is shown now: `state().shown()` (see [`State::shown`]).
+pub fn shown() -> bool {
+    state().shown()
+}
+
 /// What a program produced.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -705,10 +724,20 @@ pub struct Action {
     pub exposed: bool,
 }
 
-/// The reserved `run` names of described commands (no new call across the boundary).
-const DESCRIBE: &str = "orrery:describe";
-const ACTION: &str = "orrery:action";
-const ANSWER: &str = "orrery:answer";
+/// The reserved `run` names this crate sends for calls that have no WIT call of their own: one list, which the ADE's
+/// host answers by (audit 2026-12-17 A8). Not for a view to send itself.
+#[doc(hidden)]
+pub mod reserved {
+    /// [`super::command_with`]: `[name, descriptor JSON]`, a described command (decision 0186).
+    pub const DESCRIBE: &str = "orrery:describe";
+    /// [`super::run_action`]: `[name, input JSON]`, answered with the handler's result.
+    pub const ACTION: &str = "orrery:action";
+    /// [`super::answer`]: `[call id, { ok, value | error }]`, a described command's result to its caller.
+    pub const ANSWER: &str = "orrery:answer";
+    /// [`super::set_setting`]: `[key, value]`, the kit's `saveSetting`.
+    pub const SET_SETTING: &str = "orrery:set-setting";
+}
+use reserved::{ACTION, ANSWER, DESCRIBE, SET_SETTING};
 
 /// Add a described command (decision 0186). The app checks each call's input against `action.input`, then reports
 /// it as the event `command:<id>` whose data is `{ input, caller, call }`; answer it with [`answer`]. A wrong
@@ -754,8 +783,11 @@ pub fn bind_key_always(chord: &str) {
 /// Ask for the event `tick` every `seconds` (1 at least), for a view that shows something that moves by itself:
 /// a clock, a meter. A view that never asks gets none, and costs nothing while idle. `cancel("tick")` stops it.
 ///
-/// Limits: the tick comes whether the view is shown or not (a pane's hidden tab, a closed popup), each one a
-/// `handle` and a `render`; it stops with the view. Asked for twice with the same `seconds`, one runs.
+/// While the view is not [`shown`] (its place not on screen, the window minimized) no tick comes; the first one it
+/// missed comes once as soon as it is shown again, so it draws fresh at once.
+///
+/// Limits: it stops with the view. Asked for twice with the same `seconds`, one runs. An older ADE, which does not
+/// say whether a view is shown, sends the tick either way.
 pub fn every(seconds: u32) {
     // The host hears it where it hears a view's keys: no new call across the boundary.
     host::bind_key(&every_chord(seconds));
@@ -781,9 +813,6 @@ fn every_chord(seconds: u32) -> String {
 fn after_chord(ms: u32, id: &str) -> String {
     format!("after:{ms}:{id}")
 }
-
-/// The reserved `run` name the host answers by writing a setting (no new call across the boundary).
-const SET_SETTING: &str = "orrery:set-setting";
 
 /// Save this extension's setting `key` (`[extensions.<id>] <key> = "<value>"` in the person's `config.toml`), as
 /// writing it by hand does. Only a key the manifest declares under `[settings]`, with one of its values: anything
@@ -855,6 +884,17 @@ pub fn log(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit 2026-12-17 P2: every view reads whether it is shown, as `desk.self.shown()` does in TypeScript.
+    #[test]
+    fn a_view_reads_whether_it_is_shown_as_the_typescript_sdk_does() {
+        let shown = |props: Value| State { props, ..State::default() }.shown();
+        assert!(!shown(json!({})), "an ADE that says nothing: not shown outside a pane");
+        assert!(shown(json!({ "__pane": { "shown": true } })), "…and a pane as its pane says");
+        assert!(shown(json!({ "__shown": true })) && !shown(json!({ "__shown": false })));
+        assert!(!shown(json!({ "__shown": false, "__pane": { "shown": true } })), "a minimized window hides a pane in front");
+        assert!(!shown(json!({ "__shown": true, "__pane": { "shown": false } })), "a pane's hidden tab");
+    }
 
     #[test]
     fn ok_parses_into_the_type() {

@@ -7,8 +7,10 @@ import { cleanup, clamp, desktop, Input, keymap, Muted, Scroll, signal, Text, To
 import { fileOf, STATES, takeTags, type State, type Ticket } from "./backlog";
 import { useBacklog } from "./state";
 import DesktopBacklog from "./desktop";
+import { registerActions } from "./actions";
 
 export default function Backlog() {
+  registerActions(); // before the desktop branch: an agent's commands are the same in both drawings
   if (desktop) return <DesktopBacklog />;
   const b = useBacklog();
   const shown = signal<State>("todo");
@@ -109,7 +111,7 @@ export default function Backlog() {
         ) : null}
         {asking() && current() ? <Text>{`Delete "${current()!.title}"? y delete · n keep`}</Text> : null}
         {b.problem() ? <Text>{`✗ ${b.problem()!.why} ${b.problem()!.fix}`}</Text> : null}
-        <Text>{form() ? "enter save · tab next field · escape cancel" : "←→ state · ↑↓ move · a add · e edit · [ ] move · d delete · s start · o new session · c copy · r refresh"}</Text>
+        <Text>{form() ? "enter save · tab next field · escape cancel" : "←→ state · ↑↓ move · a add · e edit · [ ] move · d delete · s send · o new session · c copy · r refresh"}</Text>
       </View>
     );
   }

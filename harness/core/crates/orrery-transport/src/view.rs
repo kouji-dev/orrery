@@ -1,6 +1,6 @@
 //! A view's machine calls, answered by the node (harness decision 0143):
 //! `view.exec`, `view.read`, `view.write`, `view.list`, `view.watch` and
-//! `view.unwatch`, `view.mkdir`, `view.rename` and `view.remove` (checked as
+//! `view.unwatch`, `view.mkdir`, `view.rename`, `view.remove` and `view.trash` (checked as
 //! a write, and kept inside the agent's folder `cwd`: never it, never `.git`,
 //! never through a link out of it), `view.call` (decision 0151), which reaches the
 //! extension's own process through [`ExtCalls`], and `view.fetch` (decision
@@ -23,29 +23,54 @@
 //! - `mkdir`, `rename` and `remove` check their paths, then act: a link made
 //!   in between is not caught. A folder deleted half-way (a file held open)
 //!   stays half-deleted, with the error.
-//! - A watch says *that* something under its path changed, not what. A
-//!   connection that falls 256 frames behind loses changes until it reads;
-//!   the view reads again on the next one. A watch ends with its connection.
+//! - `trash` moves to the system's Recycle Bin or Trash; where there is none
+//!   (a network drive, a system without one) it fails and deletes nothing.
+//! - Every path is checked twice: as written, then where it really is (links
+//!   and `..` resolved). A link inside a grant that points out of it is
+//!   refused; a link to nothing is refused. The check and the open are two
+//!   steps: a link swapped in between is not caught.
+//! - A watch says *that* something under its path changed, not what. It
+//!   sends at most one `view.changed` every 200 ms, `paths` naming every path
+//!   changed in that window (`path`: the one path, or the watched path when
+//!   there are several). Past 1000 paths, or when the connection fell 256
+//!   frames behind, it names the watched path: the view reads it all again.
+//!   A watch ends with its connection.
+//! - Changes inside `node_modules`, `target` and `.git/objects` under a
+//!   watched folder are never reported (the folder itself appearing or going
+//!   is). Folders are still watched recursively: a large tree costs the
+//!   node's file-watch handles.
+//! - One extension holds at most 32 watches on one connection.
 //! - A `call` waits for its method's answer, up to the call's ceiling.
-//! - Folders are watched recursively: a large tree (`node_modules`) costs
-//!   the node's file-watch handles.
 //! - `fetch` is a GET of JSON-ish text up to 4 MiB, `https` to a public host
-//!   or `http` to `localhost`. A host is resolved and refused when any
+//!   or `http` to `localhost`, never to the node's own port. A host is resolved and refused when any
 //!   address is private; the request then dials by name, so DNS rebinding in
 //!   between is not caught. A URL or header still holding `${…}` is refused:
 //!   the node places no credential yet.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use orrery_ext_api::ExtensionManifest;
 use orrery_policy::{ViewAccess, ViewCall, check_view_call};
-use orrery_proto::view::{Refused, VIEW_CAP_BYTES, VIEW_IMAGE_CAP_BYTES, ViewFrame, ViewRequest};
+use orrery_proto::view::{Refused, VIEW_CAP_BYTES, VIEW_IMAGE_CAP_BYTES, ViewRequest};
 use serde_json::{Value, json};
 
 use crate::node::Push;
+
+/// The most watches one extension holds on one connection.
+pub const WATCHES_CAP: usize = 32;
+
+/// A watch sends at most one `view.changed` a window this long, naming every path changed in it.
+pub const WATCH_BATCH: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// The most paths one `view.changed` names; past it, the frame names the watched path only (read it all again).
+const WATCH_PATHS_CAP: usize = 1000;
+
+/// Folders whose insides a watch never reports: a build's or a package manager's output and git's object store.
+/// The folder itself appearing or going is still reported.
+const WATCH_IGNORED: [&str; 2] = ["node_modules", "target"];
 
 /// The installed manifest of an extension, by id, or why there is none (in
 /// words that say how to install or link it).
@@ -127,14 +152,47 @@ fn changed_paths(event: notify::Result<notify::Event>, root: &str, lost: &std::s
     out
 }
 
+/// Whether `path` (slashed, as [`changed_paths`] gives it) is inside a folder no watch reports: under
+/// `node_modules`, `target` or `.git/objects` below `root`. The watched path itself is never ignored.
+fn ignored(root: &str, path: &str) -> bool {
+    let Some(rel) = path.strip_prefix(root.trim_end_matches('/')).and_then(|r| r.strip_prefix('/')) else {
+        return false;
+    };
+    // The last part is the entry itself: `node_modules` made or deleted is still a change.
+    let mut folders: Vec<&str> = rel.split('/').collect();
+    folders.pop();
+    let named = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    folders.iter().any(|f| WATCH_IGNORED.iter().any(|i| named(f, i)))
+        || folders.windows(2).any(|w| named(w[0], ".git") && named(w[1], "objects"))
+}
+
+/// One batch's `view.changed`: `paths` every path changed in the window; `path`, which views from before
+/// `paths` read, the one path, or the watched path `root` when there are several (read it all again).
+fn changed_frame(watch: &str, root: &str, paths: BTreeSet<String>) -> Value {
+    let paths: Vec<String> = paths.into_iter().collect();
+    let path = if paths.len() == 1 { paths[0].clone() } else { root.to_owned() };
+    json!({ "t": "view.changed", "watch": watch, "path": path, "paths": paths })
+}
+
+/// One open watch.
+struct Watch {
+    /// The extension that holds it.
+    ext: String,
+    /// Its connection's push: which connection holds it.
+    push: Push,
+    _watcher: notify::RecommendedWatcher,
+}
+
 /// The node's view calls and the watches they hold.
 pub struct Views {
     manifest_of: ManifestOf,
     calls: Option<Arc<dyn ExtCalls>>,
     fetch: Option<Arc<dyn Fetch>>,
-    /// Watch id → (the extension that holds it, the watcher).
-    watches: Mutex<HashMap<String, (String, notify::RecommendedWatcher)>>,
+    /// Watch id → the watch.
+    watches: Mutex<HashMap<String, Watch>>,
     next: AtomicU64,
+    /// The port the node's own HTTP listener is on: a `view.fetch` never reaches it.
+    own_port: Mutex<Option<u16>>,
 }
 
 impl std::fmt::Debug for Views {
@@ -153,7 +211,15 @@ impl Views {
             fetch: None,
             watches: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
+            own_port: Mutex::new(None),
         }
+    }
+
+    /// The node's HTTP listener is on `addr`: a `view.fetch` to `localhost` on its port is refused, so a view
+    /// cannot read the node's own `/events` or `/control` with the node's standing. Call it once the listener
+    /// is bound (a `:0` listen knows its port only then).
+    pub fn listening_on(&self, addr: std::net::SocketAddr) {
+        *self.own_port.lock().expect("own port") = Some(addr.port());
     }
 
     /// Answer `view.call` through `calls`. Without it, every call is refused
@@ -219,26 +285,56 @@ impl Views {
                 },
             )
         };
+        // The workspaces as written and as they are on disk: a real path is checked against both.
+        let takes_no_path = matches!(
+            request,
+            ViewRequest::Exec { .. } | ViewRequest::Call { .. } | ViewRequest::Fetch { .. } | ViewRequest::Unwatch { .. }
+        );
+        let mut real_workspaces = workspaces.to_vec();
+        if !takes_no_path {
+            real_workspaces.extend(workspaces.iter().filter_map(|w| on_disk(w, true).ok()));
+        }
+        // A path's real place (every link and `..` resolved) is what the grant must cover, after the path as
+        // written: a link inside a workspace that points out of it is refused.
+        let check_real = |real: &Path, write: bool| {
+            let access = if write { ViewAccess::Write(real) } else { ViewAccess::Read(real) };
+            check_view_call(
+                &manifest,
+                &ViewCall {
+                    surface,
+                    access,
+                    workspaces: &real_workspaces,
+                },
+            )
+        };
+        // shortcut: checked, then opened by path; a link swapped in between is not caught, upgrade to
+        // openat-style handles if a view ever races its own folder.
+        let reach = |path: &Path, write: bool| -> Result<PathBuf, ViewFailure> {
+            check(if write { ViewAccess::Write(path) } else { ViewAccess::Read(path) })?;
+            let real = on_disk(path, true).map_err(|e| {
+                format!("could not reach `{}`: {e}; check it exists and so does every folder above it", path.display())
+            })?;
+            check_real(&real, write)?;
+            Ok(real)
+        };
         match &request {
             ViewRequest::Exec { cmd, args, cwd, .. } => {
                 check(ViewAccess::Spawn { cmd, args })?;
+                orrery_policy::view::check_exec_cwd(&manifest, cwd.as_deref().map(Path::new), workspaces)?;
                 exec(cmd, args, cwd.as_deref().map(Path::new)).await
             }
             ViewRequest::Read { path, cwd, .. } => {
-                let path = resolve(path, cwd.as_deref())?;
-                check(ViewAccess::Read(&path))?;
+                let path = reach(&resolve(path, cwd.as_deref())?, false)?;
                 read(&path).await
             }
             ViewRequest::Image { path, cwd, .. } => {
-                let path = resolve(path, cwd.as_deref())?;
-                check(ViewAccess::Read(&path))?;
+                let path = reach(&resolve(path, cwd.as_deref())?, false)?;
                 image(&path).await
             }
             ViewRequest::Write {
                 path, text, cwd, ..
             } => {
-                let path = resolve(path, cwd.as_deref())?;
-                check(ViewAccess::Write(&path))?;
+                let path = reach(&resolve(path, cwd.as_deref())?, true)?;
                 if let Some(why) = not_utf8(&path).await {
                     return Err(why.into());
                 }
@@ -254,6 +350,7 @@ impl Views {
                 let path = resolve(path, Some(cwd))?;
                 check(ViewAccess::Write(&path))?;
                 let path = in_folder(Path::new(cwd), &path)?;
+                check_real(&path, true)?;
                 tokio::fs::create_dir(&path).await.map_err(|e| {
                     format!("could not make `{}`: {e}; check its folder exists and the name is free", path.display())
                 })?;
@@ -264,6 +361,8 @@ impl Views {
                 check(ViewAccess::Write(&from))?;
                 check(ViewAccess::Write(&to))?;
                 let (from, to) = (in_folder(Path::new(cwd), &from)?, in_folder(Path::new(cwd), &to)?);
+                check_real(&from, true)?;
+                check_real(&to, true)?;
                 // A rename over an existing file replaces it on Unix: never.
                 if std::fs::symlink_metadata(&to).is_ok() && !same_entry(&from, &to) {
                     return Err(format!("`{}` is already there: pick another name", to.display()).into());
@@ -273,21 +372,26 @@ impl Views {
                 })?;
                 Ok(json!({}))
             }
-            ViewRequest::Remove { path, cwd, .. } => {
+            ViewRequest::Remove { path, cwd, .. } | ViewRequest::Trash { path, cwd, .. } => {
                 let path = resolve(path, Some(cwd))?;
                 check(ViewAccess::Write(&path))?;
                 let path = in_folder(Path::new(cwd), &path)?;
-                remove(&path).await?;
+                check_real(&path, true)?;
+                if matches!(request, ViewRequest::Trash { .. }) {
+                    to_trash(path).await?;
+                } else {
+                    remove(&path).await?;
+                }
                 Ok(json!({}))
             }
             ViewRequest::List { path, cwd, .. } => {
-                let path = resolve(path, cwd.as_deref())?;
-                check(ViewAccess::Read(&path))?;
+                let path = reach(&resolve(path, cwd.as_deref())?, false)?;
                 list(&path).await
             }
             ViewRequest::Watch { path, cwd, .. } => {
                 let path = resolve(path, cwd.as_deref())?;
-                check(ViewAccess::Read(&path))?;
+                // Checked at its real place, watched as written: the changes it names keep the view's spelling.
+                reach(&path, false)?;
                 let push = push.ok_or_else(|| {
                     "view.watch streams `view.changed` frames: send it over the node's pipe or WebSocket, not `POST /control`".to_owned()
                 })?;
@@ -303,6 +407,14 @@ impl Views {
                     .await?)
             }
             ViewRequest::Fetch { url, headers, .. } => {
+                let own = *self.own_port.lock().expect("own port");
+                if orrery_proto::mods::is_local_url(url) && own.is_some() && url_port(url) == own {
+                    return Err(Refused::new(
+                        format!("`{url}` is this node's own listener: a view may not reach the node through it"),
+                        "fetch from another local service, or ask the node through a `view.*` call",
+                    )
+                    .into());
+                }
                 check(ViewAccess::Net { url })?;
                 if let Some(why) = orrery_proto::mods::url_problem(url) {
                     return Err(format!("`{url}` is refused: {why}").into());
@@ -325,7 +437,7 @@ impl Views {
             ViewRequest::Unwatch { watch, .. } => {
                 let mut watches = self.watches.lock().expect("watches");
                 match watches.get(watch) {
-                    Some((owner, _)) if owner == ext => {
+                    Some(w) if w.ext == ext => {
                         watches.remove(watch);
                         Ok(json!({}))
                     }
@@ -341,21 +453,42 @@ impl Views {
 
     fn watch(self: &Arc<Self>, ext: &str, path: &Path, push: Push) -> Result<Value, ViewFailure> {
         use notify::Watcher as _;
+        let held = self
+            .watches
+            .lock()
+            .expect("watches")
+            .values()
+            .filter(|w| w.ext == ext && w.push.same_channel(&push))
+            .count();
+        if held >= WATCHES_CAP {
+            return Err(format!(
+                "`{ext}` holds {held} watches on this connection, the most one extension may: `view.unwatch` one it no longer needs (one watch on a folder covers everything under it)"
+            )
+            .into());
+        }
         let id = format!("w-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        let (named, tx) = (id.clone(), push.clone());
         let root = path.to_string_lossy().replace('\\', "/");
         // Changes were lost (the system's queue overflowed in a build, or the connection was full): the next
-        // frame that goes out is followed by one naming the watched path itself, so the view reads it all again.
-        let lost = std::sync::atomic::AtomicBool::new(false);
+        // frame that goes out also names the watched path itself, so the view reads it all again.
+        let lost = Arc::new(AtomicBool::new(false));
+        // What changed since the last frame, and the wake for the task that sends it (below).
+        let pending = Arc::new(Mutex::new(BTreeSet::<String>::new()));
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let (seen, rung, gone_lost, watched) = (Arc::clone(&pending), Arc::clone(&wake), Arc::clone(&lost), root.clone());
+        // shortcut: a recursive watch still holds the system's handles under ignored folders (`node_modules`,
+        // `target`); only their events are dropped. Upgrade to a per-folder watch if handles run out on Linux.
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                for path in changed_paths(event, &root, &lost) {
-                    let frame = ViewFrame::Changed { watch: named.clone(), path };
-                    // shortcut: a change lost while nothing else changes waits for the next one (or the view's
-                    // own refresh); upgrade to a timer if that shows.
-                    if serde_json::to_value(&frame).is_ok_and(|value| tx.try_send(value).is_err()) {
-                        lost.store(true, Ordering::Relaxed);
-                    }
+                let paths = changed_paths(event, &watched, &gone_lost);
+                let mut set = seen.lock().expect("pending");
+                let before = set.len();
+                set.extend(paths.into_iter().filter(|p| !ignored(&watched, p)));
+                if set.len() > WATCH_PATHS_CAP {
+                    set.clear();
+                    set.insert(watched.clone());
+                }
+                if set.len() != before {
+                    rung.notify_one();
                 }
             })
             .map_err(|e| format!("could not watch `{}`: {e}", path.display()))?;
@@ -370,16 +503,28 @@ impl Views {
                 path.display()
             )
         })?;
-        self.watches
-            .lock()
-            .expect("watches")
-            .insert(id.clone(), (ext.to_owned(), watcher));
-        // The watch ends with its connection.
+        self.watches.lock().expect("watches").insert(
+            id.clone(),
+            Watch { ext: ext.to_owned(), push: push.clone(), _watcher: watcher },
+        );
+        // One frame a window, every path changed in it; the watch ends with its connection.
         let views = Arc::clone(self);
-        let gone = id.clone();
+        let named = id.clone();
         tokio::spawn(async move {
-            push.closed().await;
-            views.watches.lock().expect("watches").remove(&gone);
+            loop {
+                tokio::select! {
+                    () = push.closed() => break,
+                    () = wake.notified() => {}
+                }
+                tokio::time::sleep(WATCH_BATCH).await;
+                let paths = std::mem::take(&mut *pending.lock().expect("pending"));
+                // shortcut: a batch lost while nothing else changes waits for the next change (or the view's own
+                // refresh); upgrade to a retry timer if that shows.
+                if !paths.is_empty() && push.try_send(changed_frame(&named, &root, paths)).is_err() {
+                    lost.store(true, Ordering::Relaxed);
+                }
+            }
+            views.watches.lock().expect("watches").remove(&named);
         });
         Ok(json!({ "watch": id }))
     }
@@ -408,7 +553,7 @@ fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
     if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return Err(refuse(format!("`{}` names `..`", path.display())));
     }
-    let root = std::fs::canonicalize(folder).map_err(|e| {
+    let root = on_disk(folder, true).map_err(|e| {
         Refused::new(
             format!("the agent's folder `{}` cannot be read: {e}", folder.display()),
             "check the folder exists on the agent's machine",
@@ -417,14 +562,15 @@ fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(refuse(format!("`{}` is the agent's folder or above it", path.display())));
     };
-    let parent = std::fs::canonicalize(parent).map_err(|e| {
+    // The folder it goes in must be there: `on_disk` alone would accept a missing last part.
+    let parent = std::fs::canonicalize(parent).map(plain).map_err(|e| {
         Refused::new(
             format!("`{}` cannot be reached: {e}", parent.display()),
             "check the folder it goes in exists, then try again",
         )
     })?;
     let Ok(rel) = parent.strip_prefix(&root) else {
-        let why = if std::fs::canonicalize(path).is_ok_and(|p| p == root) { "is the agent's folder itself" } else { "is outside the agent's folder" };
+        let why = if on_disk(path, true).is_ok_and(|p| p == root) { "is the agent's folder itself" } else { "is outside the agent's folder" };
         return Err(refuse(format!("`{}` {why}", path.display())));
     };
     let git = |s: &std::ffi::OsStr| s.to_string_lossy().eq_ignore_ascii_case(".git");
@@ -435,6 +581,71 @@ fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
         ));
     }
     Ok(parent.join(name))
+}
+
+/// Where `path` really is: every link and `..` on its way resolved, and the path itself too when `follow` and it
+/// exists (a read or a write goes through a link there); otherwise its folder resolved and its name kept. Written
+/// without Windows' `\\?\`, so it compares with paths as people write them. Every path a view names goes
+/// through here before policy sees it: a check on the text alone would follow a link out of the grant.
+///
+/// # Errors
+///
+/// The path's folder is not there, or the path is a link to nothing (writing through it would make the file
+/// wherever it points).
+fn on_disk(path: &Path, follow: bool) -> std::io::Result<PathBuf> {
+    if follow {
+        match std::fs::canonicalize(path) {
+            Ok(real) => return Ok(plain(real)),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            Err(_) if std::fs::symlink_metadata(path).is_ok() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "it is a link to something that is not there; remove the link or make what it points to",
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            Ok(plain(std::fs::canonicalize(parent)?).join(name))
+        }
+        _ => std::fs::canonicalize(path).map(plain),
+    }
+}
+
+/// `path` without Windows' verbatim prefix (`\\?\C:\…` → `C:\…`, `\\?\UNC\h\s` → `\\h\s`); as it is elsewhere.
+fn plain(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(s) = path.to_str()
+    {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+/// The port `url` dials: the one it names, else its scheme's (`http` 80, `https` 443).
+fn url_port(url: &str) -> Option<u16> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?;
+    let port = match host.strip_prefix('[') {
+        Some(v6) => v6.split_once(']')?.1.strip_prefix(':'),
+        None => host.split_once(':').map(|(_, p)| p),
+    };
+    match port {
+        Some(p) => p.parse().ok(),
+        None if scheme.eq_ignore_ascii_case("https") => Some(443),
+        None if scheme.eq_ignore_ascii_case("http") => Some(80),
+        None => None,
+    }
 }
 
 /// The app shell's `view.files { folder }`: the files under an agent's folder, as `files` answers.
@@ -549,6 +760,16 @@ async fn remove(path: &Path) -> Result<(), String> {
         tokio::fs::remove_file(path).await
     };
     done.map_err(|e| format!("could not delete `{shown}`: {e}; close what holds it open, then try again"))
+}
+
+/// `path` moved to the system's Recycle Bin or Trash (a link alone, never what it points to). A system or a drive
+/// with no trash, or a file too large for it, fails: nothing is deleted, and the view may ask to delete for good.
+async fn to_trash(path: PathBuf) -> Result<(), String> {
+    let shown = path.display().to_string();
+    tokio::task::spawn_blocking(move || trash::delete(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("could not move `{shown}` to the trash: {e}; delete it permanently instead, or close what holds it open"))
 }
 
 async fn exec(cmd: &str, args: &[String], cwd: Option<&Path>) -> Result<Value, ViewFailure> {
@@ -847,6 +1068,32 @@ mod tests {
         assert!(missing.is_err(), "the agent's folder is required");
     }
 
+    /// Audit B18: `view.trash` is checked as `view.remove` is, before anything moves. Every case here is refused,
+    /// so no test puts a file in this machine's real trash.
+    #[test]
+    fn a_trash_is_checked_as_a_delete_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("work");
+        std::fs::create_dir_all(ws.join(".git")).unwrap();
+        std::fs::write(ws.join("a.txt"), "a").unwrap();
+        std::fs::write(tmp.path().join("outside.txt"), "o").unwrap();
+        let rt = runtime();
+        let ask = |views: &Arc<Views>, path: &Path| {
+            let r = json!({ "t": "view.trash", "ext": "files", "surface": "file", "path": path.to_string_lossy(), "cwd": ws.to_string_lossy() });
+            rt.block_on(views.answer(&r, std::slice::from_ref(&ws), None))
+        };
+        let writes = views_requiring("read = [\"workspace\"]\nwrite = [\"workspace\"]");
+        let reads = views_requiring("read = [\"workspace\"]");
+        assert!(ask(&reads, &ws.join("a.txt")).is_err(), "no write grant");
+        assert!(ask(&writes, &ws).is_err(), "the agent's folder itself");
+        assert!(ask(&writes, &ws.join(".git")).is_err(), "never .git");
+        assert!(ask(&writes, &tmp.path().join("outside.txt")).is_err(), "outside the agent's folder");
+        assert!(ask(&writes, &ws.join("..").join("outside.txt")).is_err(), "a `..` out of it");
+        assert!(ws.join("a.txt").exists() && ws.join(".git").exists() && tmp.path().join("outside.txt").exists());
+        let r: ViewRequest = serde_json::from_value(json!({ "t": "view.trash", "ext": "files", "surface": "tree", "path": "a", "cwd": "C:/w" })).unwrap();
+        assert_eq!(r.origin(), ("files", "tree"));
+    }
+
     /// `view.image` for an extension with `[requires] read = ["workspace"]`, `ws` the node's workspaces.
     fn image_answer(path: &Path, ws: &Path) -> Result<Value, ViewFailure> {
         let manifest = ExtensionManifest::from_toml_str(
@@ -909,6 +1156,151 @@ mod tests {
         std::fs::write(&big, &bytes).unwrap();
         let why = error(image_answer(&big, tmp.path()));
         assert!(why.contains(&format!("{} bytes", VIEW_IMAGE_CAP_BYTES + 1)) && why.contains("5 MiB"), "{why}");
+    }
+
+    /// Views over `files`, a surface `file`, with `requires` as its `[requires]` table body.
+    fn views_requiring(requires: &str) -> Arc<Views> {
+        let manifest = ExtensionManifest::from_toml_str(
+            &format!("[extension]\napi = \"orrery-ext/2\"\nid = \"files\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[requires]\n{requires}\n\n[surface.file]\nentry = \"views/file.tsx\"\n"),
+            "orrery.toml",
+        )
+        .unwrap();
+        Arc::new(Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))))
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()
+    }
+
+    /// S9: a path inside the workspace as written, outside it on disk (`..`, or a link), is refused for every
+    /// call that takes a path.
+    #[test]
+    fn a_path_that_leaves_the_workspace_on_disk_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("work");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(ws.join("sub")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "s").unwrap();
+        std::fs::write(ws.join("mine.txt"), "m").unwrap();
+        let views = views_requiring("read = [\"workspace\"]\nwrite = [\"workspace\"]");
+        let rt = runtime();
+        let ask = |t: &str, path: &Path| {
+            let (push, _rx) = tokio::sync::mpsc::channel(8);
+            let r = json!({ "t": t, "ext": "files", "surface": "file", "path": path.to_string_lossy(), "text": "x" });
+            rt.block_on(views.answer(&r, std::slice::from_ref(&ws), Some(&push)))
+        };
+        let refused = |r: Result<Value, ViewFailure>| matches!(r, Err(ViewFailure::Refused(_)));
+        // Inside, as written and on disk: answered.
+        assert_eq!(ask("view.read", &ws.join("mine.txt")).unwrap()["text"], "m");
+        // `..` that climbs out: the text starts with the workspace, the file does not live there.
+        let climbed = ws.join("sub").join("..").join("..").join("outside");
+        assert!(refused(ask("view.read", &climbed.join("secret.txt"))));
+        assert!(refused(ask("view.list", &climbed)));
+        assert!(refused(ask("view.watch", &climbed)));
+        assert!(refused(ask("view.write", &climbed.join("new.txt"))));
+        assert!(!outside.join("new.txt").exists());
+        // A link inside the workspace to a folder outside it.
+        if link_dir(&outside, &ws.join("out")) {
+            assert!(refused(ask("view.read", &ws.join("out").join("secret.txt"))));
+            assert!(refused(ask("view.list", &ws.join("out"))));
+            assert!(refused(ask("view.watch", &ws.join("out"))));
+            assert!(refused(ask("view.write", &ws.join("out").join("new.txt"))));
+            assert!(!outside.join("new.txt").exists());
+        }
+    }
+
+    /// S13: `view.fetch` never reaches the node's own listener; another local port still goes out.
+    #[test]
+    fn a_fetch_to_the_nodes_own_port_is_refused() {
+        struct Answered;
+        impl Fetch for Answered {
+            fn get<'a>(&'a self, _: &'a str, _: &'a std::collections::BTreeMap<String, String>, _: u64) -> CallFuture<'a> {
+                Box::pin(async { Ok(json!({ "status": 200, "text": "{}", "truncated": false })) })
+            }
+        }
+        assert_eq!(url_port("http://localhost:7420/events"), Some(7420));
+        assert_eq!(url_port("http://[::1]:9/x"), Some(9));
+        assert_eq!(url_port("http://user@localhost/x"), Some(80));
+        assert_eq!(url_port("https://example.com"), Some(443));
+        let manifest = ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"board\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.board]\npath = \"./board.json\"\n\n[requires]\nnet = [\"localhost\"]\n",
+            "board/orrery.toml",
+        )
+        .unwrap();
+        let views = Arc::new(Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))).with_fetch(Arc::new(Answered)));
+        views.listening_on("127.0.0.1:7420".parse().unwrap());
+        let rt = runtime();
+        let fetch = |url: &str| {
+            rt.block_on(views.answer(&json!({ "t": "view.fetch", "ext": "board", "surface": "board", "url": url }), &[], None))
+        };
+        for own in ["http://localhost:7420/events", "http://127.0.0.1:7420/control", "http://[::1]:7420/"] {
+            match fetch(own) {
+                Err(ViewFailure::Refused(r)) => assert!(r.why.contains("own listener"), "{r:?}"),
+                other => panic!("{own}: {other:?}"),
+            }
+        }
+        assert_eq!(fetch("http://localhost:7421/runs").unwrap()["status"], 200);
+    }
+
+    /// S20: one extension holds at most [`WATCHES_CAP`] watches on one connection; another connection has its own.
+    #[test]
+    fn watches_are_capped_per_extension_per_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let views = views_requiring("read = [\"workspace\"]");
+        let rt = runtime();
+        let ws = [tmp.path().to_path_buf()];
+        let watch = json!({ "t": "view.watch", "ext": "files", "surface": "file", "path": tmp.path().to_string_lossy() });
+        let (one, _rx1) = tokio::sync::mpsc::channel(8);
+        for _ in 0..WATCHES_CAP {
+            rt.block_on(views.answer(&watch, &ws, Some(&one))).unwrap();
+        }
+        let why = error(rt.block_on(views.answer(&watch, &ws, Some(&one))));
+        assert!(why.contains("view.unwatch") && why.contains(&WATCHES_CAP.to_string()), "{why}");
+        let (two, _rx2) = tokio::sync::mpsc::channel(8);
+        assert!(rt.block_on(views.answer(&watch, &ws, Some(&two))).is_ok());
+    }
+
+    /// P3: changes under `node_modules`, `target` and `.git/objects` are dropped; many changes in a window go out
+    /// as one frame naming them all.
+    #[test]
+    fn a_watch_ignores_build_output_and_batches_its_changes() {
+        assert!(ignored("/r", "/r/node_modules/a/b.js"));
+        assert!(ignored("/r", "/r/app/target/debug/x"));
+        assert!(ignored("/r", "/r/.git/objects/ab/cdef"));
+        assert!(!ignored("/r", "/r/node_modules"), "the folder itself appearing is a change");
+        assert!(!ignored("/r", "/r/.git/HEAD"));
+        assert!(!ignored("/r", "/r/src/a.rs"));
+        assert!(!ignored("/r/node_modules/pkg", "/r/node_modules/pkg/a.js"), "a watch inside one is reported");
+        assert!(!ignored("/r", "/r"));
+        let one = changed_frame("w-1", "/r", BTreeSet::from(["/r/a".to_owned()]));
+        assert_eq!(one, json!({ "t": "view.changed", "watch": "w-1", "path": "/r/a", "paths": ["/r/a"] }));
+        let many = changed_frame("w-1", "/r", BTreeSet::from(["/r/a".to_owned(), "/r/b".to_owned()]));
+        assert_eq!(many["path"], "/r", "a view reading `path` only reads it all again");
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("node_modules")).unwrap();
+        let views = views_requiring("read = [\"workspace\"]");
+        let rt = runtime();
+        let (push, mut rx) = tokio::sync::mpsc::channel(256);
+        let watch = json!({ "t": "view.watch", "ext": "files", "surface": "file", "path": tmp.path().to_string_lossy() });
+        rt.block_on(views.answer(&watch, &[tmp.path().to_path_buf()], Some(&push))).unwrap();
+        for i in 0..30 {
+            std::fs::write(tmp.path().join(format!("f{i}.txt")), "x").unwrap();
+            std::fs::write(tmp.path().join("node_modules").join(format!("m{i}.js")), "x").unwrap();
+        }
+        let frames: Vec<Value> = rt.block_on(async {
+            let mut frames = Vec::new();
+            let until = tokio::time::Instant::now() + std::time::Duration::from_millis(1500);
+            while let Ok(Some(f)) = tokio::time::timeout_at(until, rx.recv()).await {
+                frames.push(f);
+            }
+            frames
+        });
+        assert!(!frames.is_empty() && frames.len() <= 9, "at most one frame a window: {}", frames.len());
+        let named: Vec<&str> = frames.iter().flat_map(|f| f["paths"].as_array().unwrap()).filter_map(Value::as_str).collect();
+        assert!(named.iter().any(|p| p.ends_with("f29.txt")), "{named:?}");
+        assert!(!named.iter().any(|p| p.ends_with(".js")), "node_modules' insides are dropped: {named:?}");
     }
 
     #[test]

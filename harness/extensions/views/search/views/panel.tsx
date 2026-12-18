@@ -7,11 +7,13 @@
 import { agents, focused, notify, type Agent } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, Input, keymap, Modal, Muted, signal, Scroll, Text, untracked, View } from "@getorrery/app/ui";
 import DesktopSearch from "./desktop";
+import { registerActions } from "./actions";
 import { byFile, countHits, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, search, type Found, type Options } from "./search";
 
 type Typing = "query" | "by" | "include" | "exclude" | null;
 
 export default function Search() {
+  registerActions(); // before the desktop branch: an agent's commands are the same in both drawings
   if (desktop) return <DesktopSearch />;
   const query = signal("");
   const by = signal("");

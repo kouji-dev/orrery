@@ -1,7 +1,7 @@
 // Stop an agent, Quit, and Send (an extension's prompt, asked first): the terminal's panels' meaning and copy,
 // as dialogs. The acts are the app's (`app/panels.js`).
 import { cleanup, Text, View } from "nsh";
-import { Button, Modal, Muted, ds, keymap, palette } from "@getorrery/app/ui";
+import { Button, Modal, Muted, ds, keymap, palette, radius } from "@getorrery/app/ui";
 import { answerSend, pendingSend, runningAgents, stopAllAndQuit, stopTab } from "app/panels.js";
 import { post } from "app/orrery.js";
 import { screen, tabs } from "app/state.js";
@@ -13,11 +13,12 @@ const keys = (k: Record<string, () => void>) => cleanup(keymap.bind(k, { when: "
 export function Stop(p: { index: () => number }) {
   const t = () => tabs()[p.index()];
   const stop = () => stopTab(p.index());
-  keys({ enter: stop, escape: shut });
+  // Enter cancels: the red button is never the default (Tab to it, or press it).
+  keys({ enter: shut, escape: shut });
   return (
     <Modal
       title={`Stop ${t()?.name ?? "this agent"}?`}
-      width={440}
+      size="sm"
       onClose={shut}
       footer={[<Button text="Cancel" onPress={shut} />, <Button text="Stop and close" kind="danger" onPress={stop} />]}
     >
@@ -35,12 +36,12 @@ export function Quit() {
   return (
     <Modal
       title={`Close the window · ${n() === 1 ? "1 session keeps" : `${n()} sessions keep`} running`}
-      width={480}
+      size="sm"
       onClose={shut}
       footer={[<Button text="Stop all and quit" onPress={stopAllAndQuit} />, <Button text="Close window" kind="primary" onPress={close} />]}
     >
       <Text style={{ color: palette.d2 }}>Your sessions run in Orrery's background service, not in this window. Open Orrery again and they are back as you left them: folders, sessions and what runs in them.</Text>
-      <View style={{ borderRadius: 6, borderWidth: 1, borderColor: ds.hair, flexDirection: "column", overflow: "hidden" }}>
+      <View style={{ borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, flexDirection: "column", overflow: "hidden" }}>
         {running().slice(0, 8).map((t, i) => (
           <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderColor: ds.hair }}>
             <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 13, fontWeight: "500", color: palette.ink }}>{t.name}</Text>
@@ -60,7 +61,7 @@ export function Send() {
   return (
     <Modal
       title={`Send to ${s()?.agent ?? "the agent"}?`}
-      width={600}
+      size="md"
       onClose={() => answerSend(false)}
       footer={[
         <Button text="Cancel" onPress={() => answerSend(false)} />,
@@ -69,7 +70,7 @@ export function Send() {
       ]}
     >
       <Text style={{ color: palette.d2 }}>{`${s()?.ext ?? "An extension"} wants to type this into ${s()?.agent ?? "the agent"}, then press Enter:`}</Text>
-      <View style={{ padding: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
+      <View style={{ padding: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
         <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{lines().slice(0, 12).join("\n")}</Text>
         {lines().length > 12 ? <Muted style={{ fontSize: 12 }}>{`… ${lines().length - 12} more lines`}</Muted> : null}
       </View>

@@ -35,7 +35,7 @@ http = { version = "1", optional = true }
 # Local pins: only this crate talks to Docker. `notify` is the version the ADE
 # already resolves, so the tree links one copy.
 bollard = "0.19"
-notify = "6.1.1"
+notify = "8"
 
 [features]
 # One pod per session on Kubernetes, and the warm pool (decision 0015).

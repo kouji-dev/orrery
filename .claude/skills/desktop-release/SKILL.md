@@ -24,7 +24,8 @@ Released from the owner's PC (Windows) and a hosted Mac (Codemagic, then Bitrise
 5. **`changelog.json`, by hand** (below). The script does not write it.
 6. A changed view: bump its `orrery.toml` version, `pnpm release:views publish --only <id> --yes` (it commits
    `extensions.json`). Then check the list (below).
-7. Check: the release is "Latest" with 5 assets; `latest.json` and `ade-mac-latest.json` say X.Y.Z with the notes;
+7. Check: the release is "Latest" with 5 assets (the Mac archive is `Orrery_X.Y.Z_aarch64.app.tar.gz` from
+   0.30.20; older releases hold `Orrery.app.tar.gz`); `latest.json` and `ade-mac-latest.json` say X.Y.Z with the notes;
    `changelog.json`'s first entry is `vX.Y.Z`.
 
 ## Mac build (`scripts/release/mac-build.mjs`)
@@ -38,10 +39,13 @@ no token) is said and the next is tried; `--only <provider>` asks one.
 | Bitrise | `bitrise.yml` (uploaded by the script before each build) | 6 builds without a card | `BITRISE_API_TOKEN`, `BITRISE_APP_SLUG` |
 | CircleCI | `.circleci/config.yml` as the tag has it | 30,000 credits a month, 200 a minute | `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT_SLUG`, `CIRCLECI_DEFINITION_ID` |
 
-- The three configs run the same steps: a change to one goes into all three.
+- The three configs run one body, `scripts/release/mac-ci.sh <tag> <out-dir> [--sign]`: a build change goes there,
+  never into a config. A config keeps only its tag, its artifact folder and (Codemagic) the signing and upload.
+- Bitrise builds the tag's code with this working tree's `bitrise.yml`: a tag older than `mac-ci.sh` (0.30.19 and
+  older) fails there; build it on Codemagic or CircleCI, which use the tag's own config.
 - Codemagic holds the signing key and `GH_TOKEN` (group `desktop_release`): it signs and uploads into the **draft**.
 - **Bitrise and CircleCI hold no secret.** Their build is unsigned and uploads nothing. `fetch` downloads its `.dmg`
-  and `Orrery.app.tar.gz` here, signs the archive with this PC's key and uploads the three files into the release,
+  and `Orrery_X.Y.Z_aarch64.app.tar.gz` here, signs the archive with this PC's key and uploads the three files into the release,
   a draft or a published one (then `pnpm release:desktop:local publish` again for the Mac feed). Never add the
   signing key or a GitHub token to either.
 - Never print a token.
@@ -86,5 +90,6 @@ per release, written by hand from the CHANGELOG section, never from commit subje
 
 - No signing: Windows SmartScreen warns on a new installer.
 - A published zip is never replaced: a changed view needs a new version.
+- `fetch` wants `Orrery_X.Y.Z_aarch64.app.tar.gz`: a Bitrise or CircleCI build of 0.30.19 or older is refused.
 - `changelog.json` holds the app's releases only; a view's release has no entry.
 - Never during a release: another commit on `main` (the release pushes by SHA).

@@ -5,7 +5,7 @@
 import { escCloses } from "./bits.js";
 import * as nsh from "nsh";
 import { cleanup, signal, Text, View } from "nsh";
-import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keymap, palette, tip } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
+import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keymap, palette, tip, fs } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
 import { overlay } from "./shell.js";
 import { KINDS, SENT_MS, after, counter, emptyDraft, mailto, missing, onSend, plain, request, type Answer, type Draft, type Failure, type Phase } from "./feedback.js";
@@ -150,14 +150,14 @@ export function Feedback() {
   const sent = (
     <View style={{ alignItems: "center", gap: 6, paddingVertical: 18 }}>
       <Icon name="check-circle" size={28} tone="ok" />
-      <Text style={{ fontSize: 15, fontWeight: "600", color: palette.ink }}>Sent. Thank you.</Text>
+      <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>Sent. Thank you.</Text>
       <Muted style={{ fontSize: 13 }}>It reached the Orrery team. If you left your email, the answer comes there.</Muted>
     </View>
   );
   return (
     <Modal
       title="Send feedback"
-      width={480}
+      size="sm"
       onClose={close}
       footer={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

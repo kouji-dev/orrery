@@ -6,7 +6,7 @@ runtime = "none"
 
 [extension]
 id = "git-graph"
-version = "0.1.0"
+version = "0.1.1"
 
 [listing]
 title       = "Git graph"
@@ -14,6 +14,12 @@ description = "The branches and history of the agent's repository as a graph, wi
 
 [requires]
 spawn = ["git"]
+# The git folder watched, so the view reads again when a branch or a worktree changes (`GIT_REFS`).
+read  = ["workspace"]
+
+# The diff's Unified / Side by side switch, `[extensions.git-graph] diff` in config.toml (the same key as Changes' and Review's).
+[settings]
+diff = ["unified", "split"]
 
 [surface.graph]
 shows = "repository"

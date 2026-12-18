@@ -1,6 +1,7 @@
 // Packages the desktop app (`orrery-desktop`, decision 0163 §6) with the harness (`orrery`) beside it, as the old
 // ADE was distributed: Windows `Orrery_<v>_x64-setup.exe` (NSIS, per-user), macOS `Orrery.app` in
-// `Orrery_<v>_aarch64.dmg` and `Orrery.app.tar.gz` (what the updater swaps in). `--sign` writes each update
+// `Orrery_<v>_aarch64.dmg` and `Orrery_<v>_aarch64.app.tar.gz` (what the updater swaps in; the version in the name is
+// signed, so the updater binds the archive to it). `--sign` writes each update
 // payload's `.sig` with Tauri's signer (minisign), from TAURI_SIGNING_PRIVATE_KEY[_PASSWORD], the old ADE's key.
 //
 //   node scripts/release/desktop-package.mjs [--profile release|debug] [--out dist-desktop] [--sign] [--no-build]
@@ -33,7 +34,10 @@ export function parseArgs(argv) {
 /** What one platform's package is made of. */
 export function artifacts(version, platform) {
   if (platform === 'win32') return { setup: `Orrery_${version}_x64-setup.exe`, payloads: [`Orrery_${version}_x64-setup.exe`] };
-  if (platform === 'darwin') return { dmg: `Orrery_${version}_aarch64.dmg`, archive: 'Orrery.app.tar.gz', payloads: ['Orrery.app.tar.gz'] };
+  if (platform === 'darwin') {
+    const archive = `Orrery_${version}_aarch64.app.tar.gz`;
+    return { dmg: `Orrery_${version}_aarch64.dmg`, archive, payloads: [archive] };
+  }
   throw new Error(`the desktop app packages on Windows and macOS, not ${platform}`);
 }
 

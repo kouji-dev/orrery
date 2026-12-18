@@ -83,7 +83,7 @@ fn a_session_on_another_machine_has_the_button_off() {
     node.answer(
         "machines",
         json!([
-            { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+            { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
             { "name": "devbox", "ssh": "me@devbox", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
         ]),
     );

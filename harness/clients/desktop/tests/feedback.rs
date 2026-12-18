@@ -380,3 +380,16 @@ fn with_sending_off_the_footer_opens_the_mail_app_and_no_dialog() {
     let urls = app.screen().opened_urls().to_vec();
     assert!(urls.len() == 1 && urls[0].starts_with("mailto:maintainer@example.test?"), "{urls:?}");
 }
+
+#[test]
+fn a_report_masks_its_lines_again_before_it_is_sent() {
+    // Lines an older version kept, masked by its shorter list.
+    let kept = [
+        ("git: push to https://bob:hunter2@github.com/o/r failed".to_owned(), 1),
+        ("host: refused ghp_abcDEF123".to_owned(), 2),
+    ];
+    let form = host::report_form(&kept, 0, KEY, "0.30.19", "Windows");
+    let text = form["message"].as_str().unwrap();
+    assert!(!text.contains("hunter2") && !text.contains("abcDEF123"), "{text}");
+    assert!(text.contains("https://***@github.com") && text.contains("ghp_*** (x2)"), "{text}");
+}

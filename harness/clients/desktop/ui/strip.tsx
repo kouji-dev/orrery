@@ -1,17 +1,20 @@
 // The session strip (decision 0179, board `proposal-folder-tabs`): a row under the top bar with the tabs of the folder
 // in front: a session, a group, a file, a view, a web page. `+` is New session in this folder; the button before it
 // lists the folder's sessions that no tab shows. Each session's mark carries its state.
+import * as nsh from "nsh";
 import { cleanup, effect, signal, untracked, Text, View } from "nsh";
-import { AgentIcon, Icon, ds, palette, tip } from "@getorrery/app/ui";
-import { screen, statusColor, views } from "app/state.js";
+import { AgentIcon, Icon, IconButton, deskTab, deskTabLine, ds, focusRing, fs, palette, radius, tip } from "@getorrery/app/ui";
+import { StateMark as Mark } from "app/catalog/state-mark.js";
+import { screen, views } from "app/state.js";
 import { STRIP, TOP, centre, motion, viewSession } from "./shell.js";
-import { NameField, launchers, loadLaunchers, popup } from "./bits.js";
+import { NameField, launchers, loadLaunchers, markOf, popup } from "./bits.js";
 import { draft, folderOf, sessions } from "./sessions.js";
 import { stateOf, type Run } from "./lifecycle.js";
 import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
 import { overflowMenu, tabAdded, type Entry } from "./menus.js";
 import { isExt, paneKind, paneName, paneless } from "./arrange.js";
+import { ticker } from "./raildata.js";
 import { iconOf } from "./pane.js";
 import { renameSession, renamingSession, sessionAct, sessionEntries, sessionSubject } from "./session-menu.js";
 
@@ -23,45 +26,16 @@ const PLUS_W = 26;
 const SESSIONS_W = 44;
 const MORE_W = 44;
 
-/** The working mark's angle: it turns while a session works (`MOTION`), a step every 100 ms, a turn in 1.2 s. */
-const turn = signal(0);
-let turning: any = null;
-function followWorking(any: boolean) {
-  const step = () => {
-    turn.update((d) => (d + 30) % 360);
-    turning = setTimeout(step, 100);
-  };
-  if (any && motion() && !turning) turning = setTimeout(step, 100);
-  if ((!any || !motion()) && turning) {
-    clearTimeout(turning);
-    turning = null;
-  }
-}
+/** The working mark's angle, the strip's and the rail's: it turns while a session works (`MOTION`), a step every
+ *  100 ms, a turn in 1.2 s, on one timer (`ticker`). */
+export const turn = signal(0);
+const follow = ticker(() => turn.update((d) => (d + 30) % 360));
+/** `who` (the strip, the rail) shows work or not. The timer stops under reduced motion and while the window is not seen
+ *  (nsh's `lifecycle()` is `background` when it is minimized or hidden), and starts again when it shows. */
+export const followWorking = (who: string, any: boolean) => follow(who, any, motion() && String((nsh as any).lifecycle?.() ?? "active") !== "background");
 
-/** A state's mark at an icon's corner (rail's `Mark` at HEAD): running a dot, working a turning ring, needs you a dot; stopped none. */
-function StateMark(p: { run: () => Run }) {
-  const c = () => (p.run() === "needs-you" ? statusColor("needs-you") : statusColor("running")) ?? palette.ac;
-  const spin = () => p.run() === "working";
-  const z = () => (spin() ? 9 : p.run() === "stopped" ? 1 : 7);
-  return (
-    <View
-      accessibilityLabel={p.run() === "needs-you" ? "needs you" : p.run()}
-      style={{
-        position: "absolute",
-        right: -3 - (spin() ? 1 : 0),
-        top: -3 - (spin() ? 1 : 0),
-        width: z(),
-        height: z(),
-        borderRadius: z() / 2,
-        borderWidth: spin() ? 1.5 : 0,
-        borderColor: c(),
-        ...(spin() && motion() ? { borderRightColor: "transparent", transform: [{ rotate: `${turn()}deg` }] } : {}),
-        backgroundColor: spin() || p.run() === "stopped" ? "transparent" : c(),
-        boxShadow: spin() || p.run() === "stopped" ? undefined : `0 0 0 2px ${ds.panel}`,
-      }}
-    />
-  );
-}
+/** A state's mark at an icon's corner: the window's one mark, turning while the session works (still under reduced motion). */
+const StateMark = (p: { run: () => string }) => <Mark state={p.run} at={-3} angle={() => (motion() ? turn() : null)} />;
 
 /** A tab's mark (`.ss-mark`): the launcher's when an agent runs in the session, else a terminal's; its state at the corner. */
 function TabMark(p: { session: string }) {
@@ -74,11 +48,11 @@ function TabMark(p: { session: string }) {
       {s()?.run ? (
         <AgentIcon brand={s()!.run!} label={l()?.title ?? s()!.run!} dim={run() === "stopped"} glyph={l()?.glyph ?? s()!.run!.slice(0, 1).toUpperCase()} color={l()?.color ?? undefined} size={14} />
       ) : (
-        <View style={{ width: 14, height: 14, borderRadius: 4, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", opacity: run() === "stopped" ? 0.5 : 1 }}>
+        <View style={{ width: 14, height: 14, borderRadius: radius.xs, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", opacity: run() === "stopped" ? 0.5 : 1 }}>
           <Icon name="terminal" size={10} tone="d" />
         </View>
       )}
-      <StateMark run={run} />
+      <StateMark run={() => markOf(p.session)} />
     </View>
   );
 }
@@ -87,7 +61,7 @@ function TabMark(p: { session: string }) {
 const soleSession = (t: DeskTab): string | null => (!paneless(t) && t.panes.length === 1 && paneKind(t.panes[0]) === "terminal" ? t.panes[0].session : null);
 /** An extension pane's mark: its icon (else its kind's), in the terminal mark's box. */
 const ExtMark = (p: { pane: Pane }) => (
-  <View style={{ width: 14, height: 14, borderRadius: 4, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+  <View style={{ width: 14, height: 14, borderRadius: radius.xs, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
     <Icon name={p.pane.icon ?? kindOf(p.pane.kind)?.icon ?? "panel"} size={10} tone="d" />
   </View>
 );
@@ -131,9 +105,9 @@ export function Strip() {
   // The folder's sessions no tab shows: Open ones are tabs already.
   const closed = () => sessions().filter((s) => folderOf(s.name) === shownFolder() && !whereOpen(s.name));
   effect(() => {
-    followWorking(tabs().some((t) => t.panes.some((x) => paneKind(x) === "terminal" && stateOf(x.session) === "working")));
+    followWorking("strip", tabs().some((t) => t.panes.some((x) => paneKind(x) === "terminal" && stateOf(x.session) === "working")));
   });
-  cleanup(() => followWorking(false));
+  cleanup(() => followWorking("strip", false));
   // Crowded, the tabs shrink toward their minimum; past it only the tabs that fit are drawn, from `first`, and the
   // overflow button lists them all. Never drawn cut.
   const first = signal(0);
@@ -251,14 +225,15 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : undefined)}
-              hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
+              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : tabName(t()))}
+              hoverStyle={deskTab(on()).hoverStyle}
+              focusVisibleStyle={focusRing()}
               {...drag(t)}
               // `.ss-tab`: 10 in on the left, 2 on the right (the ✕'s press area ends it), 6 between.
-              style={{ height: STRIP - 1, minWidth: tabMin(), maxWidth: TAB_MAX, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", opacity: dragged() === t().id ? 0.4 : 1, cursor: "pointer" }}
+              style={{ height: STRIP - 1, minWidth: tabMin(), maxWidth: TAB_MAX, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, ...deskTab(on()).style, opacity: dragged() === t().id ? 0.4 : 1, cursor: "pointer" }}
             >
-              {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
-              {drop() ? <View style={{ position: "absolute", left: -1, top: 4, bottom: 4, width: 2, borderRadius: 1, backgroundColor: ds.ind }} /> : null}
+              {on() ? deskTabLine() : null}
+              {drop() ? <View style={{ position: "absolute", left: -1, top: 4, bottom: 4, width: 2, borderRadius: radius.pill, backgroundColor: ds.ind }} /> : null}
               {t().view ? (
                 <Icon name={iconOf(views().find((v) => v.key === t().view!.key) ?? ({ ext: "" } as any))} size={13} tone="d" />
               ) : (
@@ -277,20 +252,12 @@ export function Strip() {
                 <NameField name={sole()!} label="The session's name" save={(name) => renameSession(sole()!, name)} done={() => renamingSession.set(null)} style={{ width: 100, flexShrink: 1, minWidth: 0 }} />
               ) : (
                 // Grows in a tab held at its minimum, so the ✕ stays at the right end.
-                <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>
+                <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: fs.meta, fontWeight: on() ? "500" : "400" }}>
                   {tabName(t())}
                 </Text>
               )}
               {/* No hover of the tab reaches its children in nsh: the others' ✕ is dimmed, full under the pointer. */}
-              <View
-                tooltip={tip("Close the tab: what runs in it keeps running")}
-                accessibilityLabel={`Close tab ${tabName(t())}`}
-                onPress={() => closeDeskTab(t().id)}
-                hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
-                style={{ width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", opacity: on() ? 1 : 0.45, flexShrink: 0, cursor: "pointer" }}
-              >
-                <Icon name="close" size={11} tone="dd" />
-              </View>
+              <IconButton icon="close" size="sm" dim={!on()} title="Close the tab: what runs in it keeps running" label={`Close tab ${tabName(t())}`} onPress={() => closeDeskTab(t().id)} />
             </View>
           );
         }}
@@ -304,22 +271,16 @@ export function Strip() {
           accessibilityLabel={`${closed().length} more sessions`}
           onPress={unopened}
           hoverStyle={{ backgroundColor: palette.chip }}
-          style={{ height: 24, minWidth: SESSIONS_W - 6, marginLeft: 2, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, flexShrink: 0, cursor: "pointer" }}
+          focusVisibleStyle={focusRing()}
+          style={{ height: 24, minWidth: SESSIONS_W - 6, marginLeft: 2, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: radius.xs, flexShrink: 0, cursor: "pointer" }}
         >
           <Icon name="terminal" size={12} tone="d" />
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(closed().length)}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d }}>{String(closed().length)}</Text>
         </View>
       ) : null}
       {/* `.ss-tnew`: New session in this folder; a drop past the last tab lands here. */}
-      <View
-        testID="strip-new"
-        tooltip={tip("New session")}
-        accessibilityLabel="New session"
-        onPress={newSession}
-        hoverStyle={{ backgroundColor: palette.chip }}
-        style={{ width: 24, height: 24, marginLeft: 2, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer", borderLeftWidth: over() && over()!.before === null ? 2 : 0, borderColor: ds.ind }}
-      >
-        <Icon name="plus" size={13} tone="d" />
+      <View style={{ marginLeft: 2, flexShrink: 0 }}>
+        <IconButton icon="plus" size="sm" testID="strip-new" title="New session" label="New session" drop={!!over() && over()!.before === null} onPress={newSession} />
       </View>
       {/* Not every tab fits: the count left out, and a menu of them all. */}
       <View style={{ flexGrow: 1 }} />
@@ -329,10 +290,11 @@ export function Strip() {
           accessibilityLabel={`Every tab: ${tabs().length - inView().length} not shown`}
           onPress={more}
           hoverStyle={{ backgroundColor: palette.chip }}
-          style={{ width: MORE_W - 4, height: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, flexShrink: 0, cursor: "pointer" }}
+          focusVisibleStyle={focusRing()}
+          style={{ width: MORE_W - 4, height: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: radius.xs, flexShrink: 0, cursor: "pointer" }}
         >
           <Icon name="chevron-down" size={12} tone="d" />
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(tabs().length - inView().length)}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d }}>{String(tabs().length - inView().length)}</Text>
         </View>
       ) : null}
     </View>

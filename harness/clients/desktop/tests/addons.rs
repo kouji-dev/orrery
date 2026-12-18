@@ -343,10 +343,27 @@ fn remove_keeps_the_configuration_unless_ticked() {
     app.wait_for("text:Remove Ollama 0.3.0?").unwrap();
     app.wait_for("text:[extensions.ollama] in your config.toml").unwrap();
     app.wait_for("text:/^Kept unless ticked: installing Ollama again picks it back up/").unwrap();
-    app.press_key("enter").unwrap();
+    press_remove(&mut app);
     let sent = node.wait_call(&mut app, "remove", |d| d["id"] == "ollama");
     assert_eq!(sent["purge"], false);
     app.wait_for("text:/Its configuration \\[extensions\\.ollama\\] is kept/").unwrap();
+}
+
+/// The dialog's red Remove (drawn last, over the list's): Enter cancels a removal, it is never the default.
+fn press_remove(app: &mut nsh_testing::Headless) {
+    let n = app.screen().count("text:/^Remove$/").unwrap();
+    app.press(&format!("text:/^Remove$/ >> nth={}", n - 1)).unwrap();
+}
+
+#[test]
+fn enter_cancels_a_removal() {
+    let node = Node::new();
+    let mut app = addons(&node);
+    app.press("label:Remove").unwrap();
+    app.wait_for("text:Remove Ollama 0.3.0?").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_gone("text:Remove Ollama 0.3.0?", GONE).unwrap();
+    node.never(&mut app, "remove", |_| true);
 }
 
 #[test]
@@ -356,7 +373,7 @@ fn remove_with_the_box_ticked_asks_to_purge_the_configuration() {
     app.press("label:Remove").unwrap();
     app.press("label:Also remove its configuration").unwrap();
     app.wait_for("text:/^Its configuration goes too/").unwrap();
-    app.press_key("enter").unwrap();
+    press_remove(&mut app);
     let sent = node.wait_call(&mut app, "remove", |d| d["id"] == "ollama");
     assert_eq!(sent["purge"], true);
 }

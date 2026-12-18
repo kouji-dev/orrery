@@ -441,9 +441,10 @@ impl ExtChannel {
         // the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
         // on the name fails this) and remote clients refused
         // (`PIPE_REJECT_REMOTE_CLIENTS`).
-        let listener = interprocess::local_socket::ListenerOptions::new()
-            .name(Os::name(&private.name)?)
-            .create_tokio()?;
+        let listener = orrery_platform::owner_only_listener(
+            interprocess::local_socket::ListenerOptions::new().name(Os::name(&private.name)?),
+        )?
+        .create_tokio()?;
         Ok(Self {
             listener,
             endpoint: format!("pipe:{}", private.name),

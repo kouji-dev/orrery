@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, fail, refuse, type Double } from "@getorrery/app/testing";
-import { addTicket, byTags, copyPrompt, deleteTicket, editTicket, fileOf, ICON, loadBacklog, moveTicket, parseBacklog, promptOf, serialize, startAgent, startNew, step, tagCounts, takeTags, titleProblem, withTags, type Ticket } from "../views/backlog";
+import { addTicket, sendLabel, byTags, copyPrompt, deleteTicket, editTicket, fileOf, ICON, loadBacklog, moveTicket, parseBacklog, promptOf, serialize, startAgent, startNew, step, tagCounts, takeTags, titleProblem, withTags, type Ticket } from "../views/backlog";
 import type { Agent } from "@getorrery/app";
 
 const F = "C:/p/shop";
@@ -130,17 +130,24 @@ describe("with the double", () => {
     expect(app.writes).toEqual([]);
   });
 
-  it("starts in a new session: the text to the clipboard, then New agent in the folder, the ticket to doing", async () => {
-    app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({ notes: "500" })]) } }).install();
-    expect(await startNew(F, T({ notes: "500" }))).toEqual({ ok: true, copied: true });
-    expect(runs()).toEqual([["clipboard", ["Fix login\n\n500"]], ["agent.new", [F]]]);
+  it("starts in a new session with the ticket as New session's first prompt when the app takes one (audit B10)", async () => {
+    app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({ notes: "500" })]), "run shell.can": true } }).install();
+    expect(await startNew(F, T({ notes: "500" }))).toEqual({ ok: true, copied: false, seeded: true });
+    expect(runs()).toEqual([["shell.can", ["agent.new.prompt"]], ["agent.new", [F, "Fix login\n\n500"]]]);
+    expect(JSON.parse(app.writes[0].text).tickets[0].state).toBe("doing");
+  });
+
+  it("an older app (shell.can refused or not true): the folder alone, the text to the clipboard, the ticket to doing", async () => {
+    app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({ notes: "500" })]), "run shell.can": fail("shell.can is not a command") } }).install();
+    expect(await startNew(F, T({ notes: "500" }))).toEqual({ ok: true, copied: true, seeded: false });
+    expect(runs()).toEqual([["shell.can", ["agent.new.prompt"]], ["clipboard", ["Fix login\n\n500"]], ["agent.new", [F]]]);
     expect(JSON.parse(app.writes[0].text).tickets[0].state).toBe("doing");
   });
 
   it("opens New agent even when the copy fails, and says how to start by hand when New agent does not open", async () => {
     app = createDouble({ answers: { [`read ${FILE}`]: serialize([T({})]), "run clipboard": fail("no clipboard") } }).install();
-    expect(await startNew(F, T({}))).toEqual({ ok: true, copied: false });
-    expect(runs().map(([n]) => n)).toEqual(["clipboard", "agent.new"]);
+    expect(await startNew(F, T({}))).toEqual({ ok: true, copied: false, seeded: false });
+    expect(runs().map(([n]) => n)).toEqual(["shell.can", "clipboard", "agent.new"]);
     app.uninstall();
     app = createDouble({ answers: { "run agent.new": fail("no such command") } }).install();
     expect(await startNew(F, T({}))).toMatchObject({ ok: false, fix: expect.stringContaining(F) });
@@ -151,5 +158,12 @@ describe("with the double", () => {
     app = createDouble().install();
     expect(await copyPrompt(T({ notes: "500" }))).toBe(true);
     expect(runs()).toEqual([["clipboard", ["Fix login\n\n500"]]]);
+  });
+});
+
+describe("the send button names its session (audit B23)", () => {
+  it("says which existing session the ticket is typed into", () => {
+    expect(sendLabel({ name: "claude · shop" })).toBe("Send to claude · shop");
+    expect(sendLabel(undefined)).toBe("Send to the session");
   });
 });

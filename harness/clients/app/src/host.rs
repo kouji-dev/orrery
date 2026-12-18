@@ -7,17 +7,18 @@
 //! `surface` itself (decision 0143 §2): a view cannot claim another's id,
 //! because its channel is its own.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use base64::Engine as _;
 use nsh_engine::{HostCall, HostChannel};
 use serde_json::{Value, json};
 
-use crate::node::{Listener, Node};
+use crate::node::{CallError, Listener, Node};
 use orrery_ext_api::ActionDescriptor;
 
 /// A view block on screen, in cells, as the shell laid it out.
@@ -28,6 +29,34 @@ pub struct Block {
     pub y: u16,
     pub w: u16,
     pub h: u16,
+}
+
+/// What the shell laid out for the views, as the window's and the terminal's loops read it on every pass (every
+/// 50 ms while seen). It sits behind one `Arc` in [`Shared::screen`]: a pass takes the `Arc` (no copy) and a pass
+/// that finds the same one (`Arc::ptr_eq`) has nothing new. A write goes through `Arc::make_mut`, which gives a new
+/// one while a pass holds the old: no write can be missed, since there is no other way in (audit 2026-12-17 P10).
+#[derive(Clone, Debug, Default)]
+pub struct Screen {
+    pub blocks: Vec<Block>,
+    /// The open popup's whole frame (title row included), keyed by its view: drawn last, over the body dimmed.
+    pub popup: Option<Block>,
+    /// The footer views: a press on one reaches it without taking the keys from the agent.
+    pub footers: Vec<String>,
+    /// Where the shell draws an open menu (and its submenu), in its units: cut out of every view's window over it,
+    /// so the menu shows over the views while they stay on screen (`orrery.menus`).
+    pub menus: Vec<Block>,
+    /// The view block keys go to, or the shell.
+    pub view_focus: Option<String>,
+    /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id }]`.
+    /// The window's pass makes a view copy for each; the terminal reads none.
+    pub panes: Value,
+}
+
+impl Shared {
+    /// The screen to write: a new one when a pass holds the last (see [`Screen`]).
+    pub fn screen_mut(&mut self) -> &mut Screen {
+        Arc::make_mut(&mut self.screen)
+    }
 }
 
 /// What the shell, the views and the node's frames share.
@@ -55,9 +84,6 @@ pub struct Shared {
     /// The desktop's tabs as its shell posted them with `orrery.focus` (decision 0184 §4): `{ folders, tabs, panes,
     /// sessions, folder, tab }`, passed to the views as `desk`; null from any other shell.
     pub desk: Value,
-    /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id }]`.
-    /// The window's pass makes a view copy for each; the terminal reads none.
-    pub panes: Value,
     /// The desktop app's window runs this host: its shell draws panes and answers the `tabs` op.
     pub desktop: bool,
     /// What each tab's needs-you asks, by its id (`{ "t-01": "Claude needs your permission to use Bash" }`): for a
@@ -65,20 +91,12 @@ pub struct Shared {
     pub ask_texts: Value,
     /// `{ colour }`, for the views' `theme()`.
     pub theme: Value,
-    pub blocks: Vec<Block>,
-    /// The open popup's whole frame (title row included), keyed by its view: drawn last, over the body dimmed.
-    pub popup: Option<Block>,
-    /// The footer views: a press on one reaches it without taking the keys from the agent.
-    pub footers: Vec<String>,
-    /// Where the shell draws an open menu (and its submenu), in its units: cut out of every view's window over it,
-    /// so the menu shows over the views while they stay on screen (`orrery.menus`).
-    pub menus: Vec<Block>,
+    /// Where the shell put the views, read by both clients' loops on every pass: see [`Screen`].
+    pub screen: Arc<Screen>,
     /// The body's first row and its height, in cells: what a popup dims.
     pub body: (u16, u16),
     /// Each part's last draw time in milliseconds ("shell", each view's key, "frame"), for `processes()`.
     pub draw_ms: HashMap<String, f32>,
-    /// The view block keys go to, or the shell.
-    pub view_focus: Option<String>,
     /// The agent's terminal is shown and has the keys: the terminal client
     /// encodes them and sends them as `typed` (nsh's Terminal takes none there).
     pub keys_to_agent: bool,
@@ -88,31 +106,53 @@ pub struct Shared {
     pub quit: bool,
     /// Views to load again (the shell's Reload).
     pub reload: Vec<String>,
+    /// A node took the sessions' folders (`sessions.folders`, decision 0177): the views refused `outside` load again,
+    /// so a pane restored before that post (Files at start) reads a stopped session's folder (audit A21).
+    pub folders_told: bool,
     /// The direct chords the shell listens for now (`orrery.chords`), as `[keys.bind]` spells them: the window
     /// catches these before the focused view or terminal hears them. Empty while a screen has the keys.
     pub chords: Vec<String>,
-    /// The commands views declared (`{ key, ext, name }`): a shell that starts again asks for them
-    /// (`orrery.viewCommands`), since a view declares its commands once, as it loads.
-    /// shortcut: a removed extension's commands stay listed until the app closes (running one answers that its
-    /// view is gone); clear them in `rescan` if that ever confuses.
-    pub commands: Vec<Value>,
-    /// Every installed extension's `[action.<id>]` descriptors, by extension (decision 0186 §6): known before any view
-    /// loads. Filled where the views are read ([`crate::views::Views::rescan`]).
-    pub manifest_actions: Vec<(String, ActionDescriptor)>,
-    /// Described actions' calls on their way, by call id: answered by the view's `answer`, else after 30 s.
-    calls: HashMap<String, ActionCall>,
-    next_call: u64,
     /// The extensions changed (an install): read them again.
     pub rescan: bool,
     /// The window loads no view yet: the node is still being reached (the desktop's boot screen). A view asks the
     /// node as it loads, and before the node is there it would only hear "not connected".
     pub hold_views: bool,
-    /// Refused machine calls, by view key, for its block.
-    pub refused: Vec<(String, Value)>,
     /// Answers to a linked view's consent asked again (view key, allowed).
     pub consent: Vec<(String, bool)>,
-    /// A view's `run` / `openTab`, waiting for the shell's `orrery.answer`.
-    pub asks: HashMap<String, Reply>,
+    /// Every machine as the shell lists them (`orrery.focus`), for a view's `machines()`.
+    pub machines: Value,
+    /// The views as the shell lists them (`views` event, `orrery.views`).
+    pub views: Value,
+    /// `orrery ade import --check --json`, or the answer since (decision 0159).
+    pub migration: Option<Value>,
+    /// `[[projects]]` and `[[agents]]` of `config-ade.toml`, and the agents' sessions.
+    pub saved: crate::saved::Saved,
+}
+
+/// What the host keeps for the loaded views, under its own lock ([`Core::registry`]), apart from the shell-posted
+/// state in [`Shared`] that the window's loop reads on every pass.
+///
+/// Lock order: [`Shared`] first, then [`ViewRegistry`]. Code that needs both takes `shared` and then `registry`, and
+/// never locks `shared` while it holds `registry`.
+#[derive(Default)]
+pub struct ViewRegistry {
+    /// The views' channels, by key, for frames and broadcasts.
+    pub channels: HashMap<String, HostChannel>,
+    /// The commands views declared (`{ key, ext, name }`): a shell that starts again asks for them
+    /// (`orrery.viewCommands`), since a view declares its commands once, as it loads. A view that is gone takes
+    /// its own with it ([`Core::forget_views`]).
+    pub commands: Vec<Value>,
+    /// Every installed extension's `[action.<id>]` descriptors, by extension (decision 0186 §6): known before any view
+    /// loads. Filled each time the installed extensions are read ([`Core::installed`]).
+    pub manifest_actions: Vec<(String, ActionDescriptor)>,
+    /// Described actions' calls on their way, by call id: answered by the view's `answer`, else after 30 s.
+    calls: HashMap<String, ActionCall>,
+    next_call: u64,
+    /// Refused machine calls, by view key, for its block.
+    pub refused: Vec<(String, Value)>,
+    /// A view's `run` / `openTab`, waiting for the shell's `orrery.answer`: by ask id, the asking view's key and
+    /// its reply.
+    pub asks: HashMap<String, (String, Reply)>,
     pub next_ask: u64,
     /// What `openTab(surface, props)` gave each view, by key (`props()`).
     pub props: HashMap<String, Value>,
@@ -120,16 +160,18 @@ pub struct Shared {
     pub watches: crate::watches::Watches,
     /// `shared(key)`, per extension.
     kv: HashMap<(String, String), Value>,
-    /// Every machine as the shell lists them (`orrery.focus`), for a view's `machines()`.
-    pub machines: Value,
-    /// The views' channels, by key, for frames and broadcasts.
-    pub channels: HashMap<String, HostChannel>,
-    /// The views as the shell lists them (`views` event, `orrery.views`).
-    pub views: Value,
-    /// `orrery ade import --check --json`, or the answer since (decision 0159).
-    pub migration: Option<Value>,
-    /// `[[projects]]` and `[[agents]]` of `config-ade.toml`, and the agents' sessions.
-    pub saved: crate::saved::Saved,
+    /// `stored(key)`, per extension, as last read from or written to its file ([`crate::stored`]).
+    stored: HashMap<String, serde_json::Map<String, Value>>,
+}
+
+impl ViewRegistry {
+    /// Keeps the view `key`'s ask for the shell's `orrery.answer`, under a new ask id.
+    fn ask(&mut self, key: &str, reply: Reply) -> String {
+        self.next_ask += 1;
+        let id = format!("ask-{}", self.next_ask);
+        self.asks.insert(id.clone(), (key.to_owned(), reply));
+        id
+    }
 }
 
 /// How long a described action's call waits for its view to load and answer.
@@ -166,6 +208,9 @@ pub struct Core {
     /// Traced in the log while `[log] trace` is on ([`crate::log::Shell`]).
     pub shell: crate::log::Shell,
     pub shared: Arc<Mutex<Shared>>,
+    /// The views' channels, commands, calls, asks, props, values and watches; locked after `shared`, never before
+    /// ([`ViewRegistry`]).
+    pub registry: Arc<Mutex<ViewRegistry>>,
     pub workspace: PathBuf,
     /// JSON surfaces, their feeds and rules (decision 0155).
     pub surfaces: Arc<crate::surfaces::Runner>,
@@ -174,6 +219,36 @@ pub struct Core {
     terms: Arc<Mutex<HashMap<String, Term>>>,
     /// Bumped by each [`Self::listener`], made for each node connection: a new one hears `actions.serve` again.
     links: Arc<std::sync::atomic::AtomicU64>,
+    /// The installed extensions as last read ([`Self::installed`]).
+    installed: Arc<crate::cache::Cache<(), (), Exts>>,
+}
+
+/// The installed extensions as one read of the disk found them ([`Core::installed`]).
+pub struct Exts {
+    /// The person's and the workspace's ([`crate::extensions::scan`]).
+    pub scanned: Vec<crate::extensions::Installed>,
+    /// The ones that would not load.
+    pub broken: Vec<crate::extensions::Broken>,
+    /// Orrery's own ([`crate::extensions::shipped`]).
+    pub shipped: Vec<crate::extensions::Installed>,
+    /// The ones whose views the app runs ([`crate::extensions::with_views`]).
+    pub views: Vec<crate::extensions::Installed>,
+}
+
+impl Exts {
+    fn read(workspace: &std::path::Path) -> Self {
+        let copy = |i: &crate::extensions::Installed| crate::extensions::Installed {
+            id: i.id.clone(),
+            dir: i.dir.clone(),
+            dev: i.dev,
+            manifest: i.manifest.clone(),
+        };
+        let (scanned, broken) = crate::extensions::scan(workspace);
+        let shipped = crate::extensions::shipped();
+        let mut views: Vec<_> = scanned.iter().map(copy).collect();
+        crate::extensions::add_shipped_views(&mut views, shipped.iter().map(copy).collect());
+        Self { scanned, broken, shipped, views }
+    }
 }
 
 /// A terminal as the host streams it: its subscription ([`crate::attach`]) and its batching ([`Outbox`]).
@@ -190,15 +265,76 @@ impl Core {
             node: Arc::default(),
             shell: crate::log::Shell::default(),
             shared: Arc::default(),
+            registry: Arc::default(),
             workspace,
             surfaces: Arc::default(),
             terms: Arc::default(),
             links: Arc::default(),
+            installed: Arc::new(crate::cache::Cache::new(1)),
         }
     }
 
     fn node(&self) -> Option<Node> {
-        self.node.lock().expect("node").clone()
+        self.node.lock().clone()
+    }
+
+    /// The installed extensions, read from disk only the first time and after [`Self::refresh_installed`]: an
+    /// install, a removal, the extensions screen opened. Never call it with `shared` locked.
+    pub fn installed(&self) -> Arc<Exts> {
+        self.installed.get(&(), (), || self.read_installed())
+    }
+
+    /// The installed extensions read from disk again, kept for every reader after; off the UI thread where it can.
+    pub fn refresh_installed(&self) -> Arc<Exts> {
+        crate::extensions::forget_detected();
+        self.installed.put((), (), self.read_installed())
+    }
+
+    /// The described actions are known from the manifests, before any view loads (decision 0186 §6), wherever the
+    /// views are read: the terminal's and the window's alike.
+    fn read_installed(&self) -> Exts {
+        let exts = Exts::read(&self.workspace);
+        self.registry.lock().manifest_actions = exts
+            .views
+            .iter()
+            .flat_map(|i| i.manifest.described.iter().map(|a| (i.id.clone(), a.clone())))
+            .collect();
+        exts
+    }
+
+    /// What the host keeps for views, without the views a rescan closed (`gone`, by key: a closed pane's copy, a
+    /// removed extension's view) and, for `shared(key)`, kept only for the installed extensions (`exts`): their
+    /// commands, props, refusals and asks go (an ask is answered that its view closed), their described calls wait
+    /// for a view that declares them again, and their watches are stopped in the node that holds them. Only keys a
+    /// rescan held are cut: what arrives for a pane before its copy is made (its props) stays.
+    pub fn forget_views(&self, gone: &std::collections::HashSet<String>, exts: &std::collections::HashSet<String>) {
+        let dead = |k: &str| gone.contains(k);
+        let mut s = self.registry.lock();
+        s.commands.retain(|c| !c["key"].as_str().is_some_and(dead));
+        s.props.retain(|k, _| !dead(k));
+        s.refused.retain(|(k, _)| !dead(k));
+        s.kv.retain(|(e, _), _| exts.contains(e));
+        s.stored.retain(|e, _| exts.contains(e));
+        for c in s.calls.values_mut() {
+            if c.key.as_deref().is_some_and(dead) {
+                c.key = None;
+            }
+        }
+        let asked: Vec<String> = s.asks.iter().filter(|(_, (k, _))| dead(k)).map(|(id, _)| id.clone()).collect();
+        let closed: Vec<Reply> = asked.iter().filter_map(|id| s.asks.remove(id)).map(|(_, r)| r).collect();
+        let dropped = s.watches.drop_views(|v| !dead(v));
+        drop(s);
+        for reply in closed {
+            reply(Err(CallError::fault("its view closed before the window answered").to_string()));
+        }
+        unwatch(dropped);
+    }
+
+    /// The view `key` loads again (Reload, a save, a new look): its old VM's watches end with it, stopped in their
+    /// node; the new one watches again by itself.
+    pub fn view_reloaded(&self, key: &str) {
+        let dropped = self.registry.lock().watches.drop_views(|v| v != key);
+        unwatch(dropped);
     }
 
     /// The node a shell's terminal id streams from (`<machine>/t-01` is another machine's), and its id there.
@@ -214,7 +350,7 @@ impl Core {
     /// shell is answered without the snapshot.
     pub(crate) fn attach(&self, key: &str, node: Option<Node>, request: Value, reply: Reply) {
         if node.is_some() {
-            self.terms.lock().expect("terms").entry(key.to_owned()).or_default().sub.begin();
+            self.terms.lock().entry(key.to_owned()).or_default().sub.begin();
         }
         self.send_attach(key.to_owned(), node, request, reply);
     }
@@ -225,7 +361,7 @@ impl Core {
         let core = self.clone();
         let node2 = node.clone();
         self.forward_to(node, reply, request, move |answer| {
-            let mut terms = core.terms.lock().expect("terms");
+            let mut terms = core.terms.lock();
             match (terms.get_mut(&key), &answer) {
                 (Some(term), Ok(value)) => {
                     let takes = term.sub.attached(value);
@@ -254,7 +390,7 @@ impl Core {
     /// `terminal.detach` for the shell's terminal `key`: its subscription ends (the node's id for it is the
     /// host's); a terminal streamed without one (an older node) answers at once.
     pub(crate) fn detach(&self, key: &str, node: Option<Node>, reply: Reply) {
-        let gone = self.terms.lock().expect("terms").remove(key);
+        let gone = self.terms.lock().remove(key);
         match gone.and_then(|t| t.sub.sub()) {
             Some(sub) => self.forward_to(node, reply, json!({ "t": "terminal.detach", "sub": sub }), |r| r),
             None => reply(Ok(json!({}))),
@@ -315,7 +451,7 @@ impl Core {
                 let (core, key) = (self.clone(), key.to_owned());
                 self.rt.spawn(async move {
                     tokio::time::sleep(wait).await;
-                    let mut terms = core.terms.lock().expect("terms");
+                    let mut terms = core.terms.lock();
                     if let Some(term) = terms.get_mut(&key) {
                         core.flush(&key, term, std::time::Instant::now());
                     }
@@ -347,7 +483,7 @@ impl Core {
     pub fn listener(&self) -> Listener {
         self.links.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let shell = self.shell.clone();
-        let shared = Arc::clone(&self.shared);
+        let registry = Arc::clone(&self.registry);
         let core = self.clone();
         Arc::new(move |frame: Value| {
             let t = frame["t"].as_str().unwrap_or_default().to_owned();
@@ -356,8 +492,11 @@ impl Core {
                 // `terminal.state` (decision 0151): what the CLI is doing, also after a snapshot.
                 "terminal.output" | "terminal.resync" | "terminal.size" | "terminal.exit" | "terminal.state"
                 | "terminal.renamed" => {
-                    let mut terms = core.terms.lock().expect("terms");
-                    let term = terms.entry(terminal.clone()).or_default();
+                    let mut terms = core.terms.lock();
+                    // A terminal never attached here, or detached since (a late frame): it passes as it comes, and
+                    // no entry is made for it (one a terminal ever heard of would never go).
+                    let mut loose = Term::default();
+                    let term = terms.get_mut(&terminal).unwrap_or(&mut loose);
                     let takes = term.sub.frame(&frame);
                     let states = core.deliver(&terminal, term, takes);
                     drop(terms);
@@ -365,7 +504,8 @@ impl Core {
                 }
                 "node.lost" => {
                     crate::log::warn("node", "the link to this computer's node is lost");
-                    shared.lock().expect("shared").watches.forget_gone();
+                    registry.lock().watches.forget_gone();
+                    core.surfaces.forget_gone();
                     let _ = shell.send(t, frame);
                 }
                 "view.changed" => {
@@ -373,7 +513,7 @@ impl Core {
                     if core.surfaces.changed(watch) {
                         return;
                     }
-                    let s = shared.lock().expect("shared");
+                    let s = registry.lock();
                     for channel in s.watches.views(watch).iter().filter_map(|k| s.channels.get(k)) {
                         let _ = channel.send("view.changed", frame.clone());
                     }
@@ -393,13 +533,17 @@ impl Core {
             let mut request = call.data().clone();
             // New agent with a saved agent: its session is put in here, never in the shell.
             if request.get("saved").is_some() {
-                let s = core.shared.lock().expect("shared");
+                let s = core.shared.lock();
                 request = crate::saved::resume(request, &s.saved.sessions);
             }
             let terminal = request["terminal"].as_str().unwrap_or_default().to_owned();
             match request["t"].as_str() {
                 Some("terminal.attach") => core.attach(&terminal, core.node(), request, reply_to(call)),
                 Some("terminal.detach") => core.detach(&terminal, core.node(), reply_to(call)),
+                Some("sessions.folders") => {
+                    let shared = Arc::clone(&core.shared);
+                    core.forward(call, request, move |r| folders_told(&shared, r));
+                }
                 _ => core.forward(call, request, |v| v),
             }
         });
@@ -424,16 +568,16 @@ impl Core {
             let core = core.clone();
             std::thread::spawn(move || {
                 let d = call.data().clone();
-                let (list, _) = crate::extensions::scan(&core.workspace);
+                let exts = core.installed();
                 let launcher = d["launcher"].as_str().unwrap_or_default();
-                let request = match crate::extensions::answer_keys(&list, &crate::extensions::shipped(), launcher, d["answer"].as_str().unwrap_or_default()) {
+                let request = match crate::extensions::answer_keys(&exts.scanned, &exts.shipped, launcher, d["answer"].as_str().unwrap_or_default()) {
                     Ok(keys) => json!({
                         "t": "terminal.answer",
                         "terminal": d["terminal"],
                         "ask": d["ask"],
                         "input": base64::engine::general_purpose::STANDARD.encode(keys),
                     }),
-                    Err(why) => return call.reject(json!({ "error": why }).to_string()),
+                    Err(why) => return call.reject(CallError::fault(why).to_string()),
                 };
                 let node = match d["machine"].as_str() {
                     None | Some(crate::machines::LOCAL) => core.node(),
@@ -459,27 +603,33 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.launchers", move |call| {
-            let workspace = core.workspace.clone();
+            let core = core.clone();
             // `{ probe: false }`: the list as it is declared, nothing run (New session draws it while it checks).
             let probe = call.data()["probe"] != false;
             std::thread::spawn(move || {
-                let (list, _) = crate::extensions::scan(&workspace);
-                call.resolve(Value::Array(crate::extensions::launchers_as(
-                    &list,
-                    &crate::extensions::shipped(),
-                    probe,
-                )));
+                let exts = core.installed();
+                // `{ id }`: a session starts, so only its launcher is probed (the rest answer what is remembered).
+                let list = match call.data()["id"].as_str() {
+                    Some(id) => crate::extensions::launchers_only(&exts.scanned, &exts.shipped, id),
+                    None => crate::extensions::launchers_as(&exts.scanned, &exts.shipped, probe),
+                };
+                call.resolve(Value::Array(list));
             });
         });
         let core = self.clone();
         ch.handle("orrery.extensions", move |call| {
-            let (list, broken) = crate::extensions::scan(&core.workspace);
-            call.resolve(json!({
-                "installed": list.iter().map(crate::extensions::describe).collect::<Vec<_>>(),
-                // Shipped views that need a consent before they run (Welcome offers them; `offered`).
-                "offered": crate::extensions::offered(&list, &crate::extensions::shipped()),
-                "broken": broken.iter().map(|b| json!({ "id": b.id, "why": b.why })).collect::<Vec<_>>(),
-            }));
+            let core = core.clone();
+            // Read from disk again, off the UI thread: the screen shows what is installed now (a CLI install too),
+            // and every later reader gets it.
+            std::thread::spawn(move || {
+                let exts = core.refresh_installed();
+                call.resolve(json!({
+                    "installed": exts.scanned.iter().map(crate::extensions::describe).collect::<Vec<_>>(),
+                    // Shipped views that need a consent before they run (Welcome offers them; `offered`).
+                    "offered": crate::extensions::offered(&exts.scanned, &exts.shipped),
+                    "broken": exts.broken.iter().map(|b| json!({ "id": b.id, "why": b.why })).collect::<Vec<_>>(),
+                }));
+            });
         });
         ch.handle("orrery.browse", |call| {
             std::thread::spawn(move || {
@@ -494,15 +644,17 @@ impl Core {
         let progress = ch.clone();
         ch.handle("orrery.install", move |call| {
             let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
-            let shared = Arc::clone(&core.shared);
+            let core = core.clone();
             let progress = progress.clone();
             std::thread::spawn(move || {
                 // The consent was the app's dialog (decision 0144 §2): `--yes` is that answer.
                 // Each step the CLI says on stderr is `install.progress { id, step, n, of }` as it comes.
-                let result = run_install(&crate::node::harness_bin(), &id, &|step, n| {
-                    let _ = progress.send("install.progress", json!({ "id": id, "step": step, "n": n, "of": 3 }));
+                let result = run_install(&crate::node::harness_bin(), &id, &|step, n, of| {
+                    let _ = progress.send("install.progress", json!({ "id": id, "step": step, "n": n, "of": of }));
                 });
-                shared.lock().expect("shared").rescan = true;
+                // Read here, off the UI thread; the views' rescan takes this list.
+                core.refresh_installed();
+                core.shared.lock().rescan = true;
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
@@ -512,21 +664,22 @@ impl Core {
         ch.handle("orrery.remove", move |call| {
             let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
             let purge = call.data()["purge"].as_bool().unwrap_or(false);
-            let shared = Arc::clone(&core.shared);
+            let core = core.clone();
             std::thread::spawn(move || {
                 let mut argv = vec!["remove", id.as_str()];
                 if purge {
                     argv.push("--purge-config");
                 }
                 let result = run_harness(&argv);
-                shared.lock().expect("shared").rescan = true;
+                core.refresh_installed();
+                core.shared.lock().rescan = true;
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
         // `orrery.viewShared`: every value a view shared (`setShared`), for a shell that starts after it was set.
         let core = self.clone();
         ch.handle("orrery.viewShared", move |call| {
-            let s = core.shared.lock().expect("shared");
+            let s = core.registry.lock();
             let all: Vec<Value> = s
                 .kv
                 .iter()
@@ -549,15 +702,15 @@ impl Core {
                         .collect()
                 })
                 .unwrap_or_default();
-            core.shared.lock().expect("shared").chords = chords;
+            core.shared.lock().chords = chords;
             call.resolve(Value::Null);
         });
         let core = self.clone();
         ch.handle("orrery.viewCommands", move |call| {
             // A shell asks this as it starts. What views asked the shell before (`view.ask`) will never be
             // answered by the one that is gone: say so now, instead of leaving each to its 30 s timeout.
-            let mut s = core.shared.lock().expect("shared");
-            let left: Vec<Reply> = s.asks.drain().map(|(_, reply)| reply).collect();
+            let mut s = core.registry.lock();
+            let left: Vec<Reply> = s.asks.drain().map(|(_, (_, reply))| reply).collect();
             let commands = json!(s.commands);
             drop(s);
             for reply in left {
@@ -567,7 +720,7 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.views", move |call| {
-            let views = core.shared.lock().expect("shared").views.clone();
+            let views = core.shared.lock().views.clone();
             call.resolve(views);
         });
         let core = self.clone();
@@ -578,10 +731,12 @@ impl Core {
                 .unwrap_or_default();
             let d = call.data();
             let n = |k: &str| u16::try_from(d["body"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
-            let mut s = core.shared.lock().expect("shared");
-            s.blocks = blocks;
-            s.popup = block(&d["popup"]);
-            s.footers = d["footers"]
+            let mut s = core.shared.lock();
+            s.body = (n("y"), n("h"));
+            let screen = s.screen_mut();
+            screen.blocks = blocks;
+            screen.popup = block(&d["popup"]);
+            screen.footers = d["footers"]
                 .as_array()
                 .map(|a| {
                     a.iter()
@@ -589,7 +744,6 @@ impl Core {
                         .collect()
                 })
                 .unwrap_or_default();
-            s.body = (n("y"), n("h"));
         });
         let core = self.clone();
         ch.handle("orrery.menus", move |call| {
@@ -597,7 +751,7 @@ impl Core {
                 .as_array()
                 .map(|a| a.iter().filter_map(block).collect())
                 .unwrap_or_default();
-            core.shared.lock().expect("shared").menus = rects;
+            core.shared.lock().screen_mut().menus = rects;
         });
         let core = self.clone();
         ch.handle("orrery.processes", move |call| {
@@ -608,7 +762,8 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.focus", move |call| {
-            let mut s = core.shared.lock().expect("shared");
+            let mut s = core.shared.lock();
+            let registry = core.registry.lock();
             s.focus = call.data()["tab"].clone();
             s.tabs = call.data()["tabs"].clone();
             s.desk = call.data()["desk"].clone();
@@ -616,13 +771,13 @@ impl Core {
             let theme = call.data()["theme"].clone();
             // The desktop went light or dark: every view loads again, with the new look in its params.
             if theme["look"] != s.theme["look"] && !s.theme.is_null() {
-                let keys: Vec<String> = s.channels.keys().cloned().collect();
+                let keys: Vec<String> = registry.channels.keys().cloned().collect();
                 s.reload.extend(keys);
             }
             s.theme = theme;
             s.machines = call.data()["machines"].clone();
             let state = app_state(&s);
-            for channel in s.channels.values() {
+            for channel in registry.channels.values() {
                 let _ = channel.send("app.state", state.clone());
             }
         });
@@ -630,17 +785,17 @@ impl Core {
         // makes and drops their view copies.
         let core = self.clone();
         ch.handle("orrery.panes", move |call| {
-            core.shared.lock().expect("shared").panes = call.data()["panes"].clone();
+            core.shared.lock().screen_mut().panes = call.data()["panes"].clone();
         });
         let core = self.clone();
         ch.handle("orrery.viewFocus", move |call| {
-            core.shared.lock().expect("shared").view_focus =
+            core.shared.lock().screen_mut().view_focus =
                 call.data()["key"].as_str().map(str::to_owned);
         });
         let core = self.clone();
         ch.handle("orrery.keysToAgent", move |call| {
             let d = call.data();
-            let mut s = core.shared.lock().expect("shared");
+            let mut s = core.shared.lock();
             s.keys_to_agent = d["on"] == true;
             let n = |k: &str| u16::try_from(d["box"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
             s.agent_box = d["box"].is_object().then(|| AgentBox {
@@ -658,7 +813,6 @@ impl Core {
             if let Some(key) = call.data()["key"].as_str() {
                 core.shared
                     .lock()
-                    .expect("shared")
                     .reload
                     .push(key.to_owned());
             }
@@ -679,7 +833,7 @@ impl Core {
                     }
                 }));
             }
-            let s = core.shared.lock().expect("shared");
+            let s = core.registry.lock();
             if let Some(channel) = d["key"].as_str().and_then(|k| s.channels.get(k)) {
                 let _ = channel.send("command", d);
             }
@@ -699,7 +853,7 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.quit", move |_| {
-            core.shared.lock().expect("shared").quit = true
+            core.shared.lock().quit = true
         });
         // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
         // Only a `✗` line is a failure; the other footer lines are plain notes, logged at INFO.
@@ -726,6 +880,7 @@ impl Core {
             );
         });
         crate::layout::serve(self);
+        crate::config_watch::serve(self);
         crate::views::serve(self);
         crate::machines::serve(self);
         crate::surfaces::serve(self);
@@ -789,7 +944,7 @@ impl Core {
         // The host's, never the view's (decision 0143 §2).
         o.insert("ext".into(), json!(ext));
         o.insert("surface".into(), json!(surface));
-        let focus = self.shared.lock().expect("shared").focus.clone();
+        let focus = self.shared.lock().focus.clone();
         if t != "view.call"
             && !o.contains_key("cwd")
             && let Some(cwd) = focus.get("cwd").cloned()
@@ -805,13 +960,13 @@ impl Core {
             // To the node that holds the watch, whatever is focused now. A watch whose node went away (replaced
             // after an update, a lost link) ended with it: answered here, not an error.
             let id = request["watch"].as_str().unwrap_or_default();
-            match self.shared.lock().expect("shared").watches.release(id, key) {
+            match self.registry.lock().watches.release(id, key) {
                 Some(holder) => node = Some(holder),
                 None => return reply(Ok(json!({}))),
             }
         }
         let holder = node.clone();
-        let shared = Arc::clone(&self.shared);
+        let registry = Arc::clone(&self.registry);
         let key = key.to_owned();
         let core = self.clone();
         let (ext, surface, kind) = (ext.to_owned(), surface.to_owned(), t.to_owned());
@@ -822,27 +977,26 @@ impl Core {
         self.forward_to(node, reply, request, move |reply| match reply {
             Ok(value) => {
                 if let (Some(watch), Some(holder)) = (value["watch"].as_str(), holder) {
-                    shared.lock().expect("shared").watches.hold(watch, &key, holder);
+                    registry.lock().watches.hold(watch, &key, holder);
                 }
                 Ok(value)
             }
-            Err(r) if r.get("refused").is_some() => {
+            Err(e @ CallError::Refused { .. }) => {
                 // Refused only because no running session's folder holds the path: said in the person's words,
                 // and marked `outside`, so the shell tries the view again once a session starts there.
-                let refused = match &path {
+                let e = match &path {
                     Some(p) if core.manifest_of(&ext).is_ok_and(|m| outside_workspaces(&m, &surface, &kind, p)) => {
                         outside_refusal(p)
                     }
-                    _ => r["refused"].clone(),
+                    _ => e,
                 };
-                shared
+                registry
                     .lock()
-                    .expect("shared")
                     .refused
-                    .push((key.clone(), refused.clone()));
-                Err(json!({ "refused": refused }))
+                    .push((key.clone(), e.wire()["refused"].take()));
+                Err(e)
             }
-            Err(r) => Err(r),
+            Err(e) => Err(e),
         });
     }
 
@@ -856,24 +1010,28 @@ impl Core {
             "state" => {
                 // The extension's own part, in this answer only: the `app.state` broadcast is the same for every view.
                 let settings = settings(e);
-                let s = self.shared.lock().expect("shared");
+                let stored = self.stored_of(e);
+                let s = self.shared.lock();
                 let mut state = app_state(&s);
                 state["settings"] = settings;
-                state["shared"] = s
+                state["shared"] = self
+                    .registry
+                    .lock()
                     .kv
                     .iter()
                     .filter(|((ext, _), _)| ext == e)
                     .map(|((_, name), v)| (name.clone(), v.clone()))
                     .collect::<serde_json::Map<_, _>>()
                     .into();
+                state["stored"] = stored.into();
                 reply(Ok(state));
             }
             // The shell carries them out and answers (`orrery.answer`); a link only once its extension may and its scheme is one that opens.
             op @ ("run" | "openTab" | "openUrl") => {
                 if op == "openUrl" {
-                    let checked = self
-                        .manifest_of(e)
-                        .and_then(|m| open_url_check(&m, d["url"].as_str().unwrap_or_default()));
+                    let checked = self.manifest_of(e).and_then(|m| {
+                        orrery_policy::check_open_url(&m, d["url"].as_str().unwrap_or_default()).map_err(refused_by)
+                    });
                     if let Err(why) = checked {
                         return reply(Err(why));
                     }
@@ -884,9 +1042,8 @@ impl Core {
                     && let Some((owner, _)) = self.described(name)
                 {
                     if owner != e {
-                        let checked = self.manifest_of(e).and_then(|m| {
-                            orrery_policy::view::check_run(&m, name).map_err(|r| refusal(r.why, r.fix))
-                        });
+                        let checked =
+                            self.manifest_of(e).and_then(|m| orrery_policy::view::check_run(&m, name).map_err(refused_by));
                         if let Err(why) = checked {
                             return reply(Err(why));
                         }
@@ -895,22 +1052,15 @@ impl Core {
                     return self.run_action(name, d["input"].clone(), caller, reply);
                 }
                 let consent = op == "run"
-                    && run_needs_consent(&self.shared.lock().expect("shared").commands, e, name);
+                    && orrery_policy::run_needs_consent(&self.registry.lock().commands, e, name);
                 if consent {
-                    let checked = self.manifest_of(e).and_then(|m| {
-                        orrery_policy::view::check_run(&m, name).map_err(|r| {
-                            json!({ "refused": { "why": r.why, "fix": r.fix } }).to_string()
-                        })
-                    });
+                    let checked =
+                        self.manifest_of(e).and_then(|m| orrery_policy::view::check_run(&m, name).map_err(refused_by));
                     if let Err(why) = checked {
                         return reply(Err(why));
                     }
                 }
-                let mut s = self.shared.lock().expect("shared");
-                s.next_ask += 1;
-                let id = format!("ask-{}", s.next_ask);
-                s.asks.insert(id.clone(), reply);
-                drop(s);
+                let id = self.registry.lock().ask(k, reply);
                 let _ = shell.send(
                     "view.ask",
                     json!({ "key": k, "ext": e, "ask": d, "id": id }),
@@ -919,7 +1069,7 @@ impl Core {
             // Decision 0184: the desktop's shell opens, moves and closes panes; the caller only reaches its own kinds.
             "tabs" => {
                 let (desktop, desk) = {
-                    let s = self.shared.lock().expect("shared");
+                    let s = self.shared.lock();
                     (s.desktop, s.desk.clone())
                 };
                 if !desktop {
@@ -930,14 +1080,13 @@ impl Core {
                 }
                 let ask = d["ask"].as_str().unwrap_or_default().to_owned();
                 let args = d["args"].clone();
-                if let Err(why) = self.manifest_of(e).and_then(|m| tabs_check(&m, e, k, &ask, &args, &desk)) {
+                let checked = self
+                    .manifest_of(e)
+                    .and_then(|m| orrery_policy::check_tabs(&m, e, k, &ask, &args, &desk).map_err(refused_by));
+                if let Err(why) = checked {
                     return reply(Err(why));
                 }
-                let mut s = self.shared.lock().expect("shared");
-                s.next_ask += 1;
-                let id = format!("ask-{}", s.next_ask);
-                s.asks.insert(id.clone(), reply);
-                drop(s);
+                let id = self.registry.lock().ask(k, reply);
                 let _ = shell.send(
                     "view.ask",
                     json!({ "key": k, "ext": e, "ask": "tabs", "id": id, "what": ask, "args": args }),
@@ -948,7 +1097,7 @@ impl Core {
                     && let Err(r) = self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"])
                 {
                     // Said in the view's block, as a refused machine call is.
-                    self.shared.lock().expect("shared").refused.push((k.to_owned(), r.clone()));
+                    self.registry.lock().refused.push((k.to_owned(), r.clone()));
                     return reply(Err(json!({ "refused": r }).to_string()));
                 }
                 let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": d }));
@@ -957,7 +1106,7 @@ impl Core {
             // A described command's handler answered (`{ call, ok, value | error | refused }`): to its caller.
             "answer" => {
                 let id = d["call"].as_str().unwrap_or_default();
-                let mut s = self.shared.lock().expect("shared");
+                let mut s = self.registry.lock();
                 // Only the view the call went to answers it.
                 let mine = s.calls.get(id).is_some_and(|c| c.key.as_deref() == Some(k));
                 let call = if mine { s.calls.remove(id) } else { None };
@@ -969,22 +1118,22 @@ impl Core {
                     let value = d.get("value").cloned().unwrap_or(Value::Null);
                     orrery_policy::view::check_action_result(&c.action, &value)
                         .map(|()| value)
-                        .map_err(|e| json!({ "error": e }).to_string())
+                        .map_err(|e| CallError::fault(e).to_string())
                 } else if d["refused"].is_object() {
                     Err(json!({ "refused": d["refused"] }).to_string())
                 } else {
                     let error = d["error"].as_str().unwrap_or("its handler failed");
-                    Err(json!({ "error": format!("`{}`: {error}", c.action.id) }).to_string())
+                    Err(CallError::fault(format!("`{}`: {error}", c.action.id)).to_string())
                 };
                 (c.reply)(answer);
                 reply(Ok(Value::Null));
             }
             "props" => {
-                let s = self.shared.lock().expect("shared");
+                let s = self.registry.lock();
                 reply(Ok(s.props.get(k).cloned().unwrap_or(Value::Null)));
             }
             "shared" => {
-                let s = self.shared.lock().expect("shared");
+                let s = self.registry.lock();
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
                 reply(Ok(s
                     .kv
@@ -994,7 +1143,7 @@ impl Core {
             }
             "setShared" => {
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
-                let mut s = self.shared.lock().expect("shared");
+                let mut s = self.registry.lock();
                 s.kv.insert((e.to_owned(), name.clone()), d["value"].clone());
                 // The shell hears it too (`view.shared`): a count a bar shows, like Review's queued comments.
                 let _ = shell.send("view.shared", json!({ "ext": e, "key": name, "value": d["value"] }));
@@ -1007,6 +1156,46 @@ impl Core {
                 }
                 reply(Ok(Value::Null));
             }
+            // Kept across restarts, the extension's own file only, capped (`crate::stored`); every view of it hears it.
+            "setStored" => {
+                let Some(home) = orrery_config::layer::user_dir() else {
+                    return reply(Err(refusal("No Orrery home was found".to_owned(), "Set ORRERY_HOME, or HOME / USERPROFILE".to_owned())));
+                };
+                let name = d["key"].as_str().unwrap_or_default().to_owned();
+                let value = d["value"].clone();
+                let mut s = self.registry.lock();
+                let values = s.stored.entry(e.to_owned()).or_insert_with(|| crate::stored::load(&home, e));
+                if let Err(why) = crate::stored::set(&home, e, values, &name, value.clone()) {
+                    return reply(Err(why));
+                }
+                let prefix = format!("{e}:");
+                for (key, channel) in &s.channels {
+                    if key.starts_with(&prefix) {
+                        let _ = channel.send("stored", json!({ "key": name, "value": value }));
+                    }
+                }
+                reply(Ok(Value::Null));
+            }
+            // A popup view closes itself, as Esc does: refused unless it is the popup open now.
+            "closeSelf" => {
+                let open = self.shared.lock().screen.popup.as_ref().is_some_and(|p| p.key == k);
+                if !open {
+                    return reply(Err(refusal(
+                        "this view is not the popup open now".to_owned(),
+                        "call closeSelf only from a view declared with place = \"popup\", while it is open".to_owned(),
+                    )));
+                }
+                let _ = shell.send("popup.close", json!({}));
+                reply(Ok(Value::Null));
+            }
+            // The folder New session makes a worktree in (`[new-session] worktrees`), for a view that makes one.
+            "worktreePath" => {
+                let (top, branch) = (d["top"].as_str().unwrap_or_default(), d["branch"].as_str().unwrap_or_default());
+                if top.trim().is_empty() || branch.trim().is_empty() {
+                    return reply(Err(refusal("worktreePath needs the repository's folder and a branch".to_owned(), "pass both: worktreePath(top, branch)".to_owned())));
+                }
+                reply(crate::sessions::worktree_path(&self.workspace, top, branch));
+            }
             // The kit's `saveSetting`: the view's own `[extensions.<e>] <key>` only, as its manifest's `[settings]` allows.
             "setSetting" => {
                 let (key, value) = (d["key"].as_str().unwrap_or_default(), d["value"].as_str().unwrap_or_default());
@@ -1014,6 +1203,13 @@ impl Core {
             }
             other => reply(Err(format!("`{other}` is not an @getorrery/app call"))),
         }
+    }
+
+    /// What extension `e` stored ([`crate::stored`]), read from its file the first time only; empty without a home.
+    fn stored_of(&self, e: &str) -> serde_json::Map<String, Value> {
+        let Some(home) = orrery_config::layer::user_dir() else { return serde_json::Map::new() };
+        let mut s = self.registry.lock();
+        s.stored.entry(e.to_owned()).or_insert_with(|| crate::stored::load(&home, e)).clone()
     }
 
     /// A view's `processes()` (decision 0160 §8, §9): refused unless its extension declares
@@ -1025,12 +1221,10 @@ impl Core {
             Err(why) => return reply(Err(why)),
         };
         if let Err(r) = orrery_policy::view::check_processes(&manifest) {
-            return reply(Err(
-                json!({ "refused": { "why": r.why, "fix": r.fix } }).to_string()
-            ));
+            return reply(Err(refused_by(r)));
         }
         let (views, remote, frame) = {
-            let s = self.shared.lock().expect("shared");
+            let s = self.shared.lock();
             let ms = |k: &str| s.draw_ms.get(k).copied().unwrap_or(0.0);
             let views: Vec<Value> = s
                 .views
@@ -1068,7 +1262,7 @@ impl Core {
     /// view loads, and each one a view described in code. Its `exposed` is the descriptor's: `orrery command list`
     /// shows only those (decision 0188).
     pub fn actions(&self) -> Vec<ActionInfo> {
-        let s = self.shared.lock().expect("shared");
+        let s = self.registry.lock();
         let mut out: Vec<ActionInfo> = s
             .manifest_actions
             .iter()
@@ -1103,7 +1297,7 @@ impl Core {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(node) = core.node() else { continue };
                 let link = core.links.load(std::sync::atomic::Ordering::Relaxed);
-                let sessions = local_terminals(&core.shared.lock().expect("shared").tabs);
+                let sessions = local_terminals(&core.shared.lock().tabs);
                 if said.as_ref().is_some_and(|(l, s, at)| *l == link && *s == sessions && at.elapsed() < Duration::from_secs(15)) {
                     continue;
                 }
@@ -1131,7 +1325,7 @@ impl Core {
             },
             "actions.run" => {
                 let session = frame["session"].as_str().unwrap_or_default();
-                let shown = local_terminals(&self.shared.lock().expect("shared").tabs).iter().any(|t| t == session);
+                let shown = local_terminals(&self.shared.lock().tabs).iter().any(|t| t == session);
                 if !shown {
                     return done(Err(refusal(
                         format!("no session `{session}` in this Orrery window"),
@@ -1141,7 +1335,7 @@ impl Core {
                 let caller = json!({ "kind": "agent", "session": session, "node": frame["node"] });
                 self.run_action(id, frame["input"].clone(), caller, done);
             }
-            ask => done(Err(json!({ "error": format!("this Orrery window does not answer `{ask}`: update Orrery") }).to_string())),
+            ask => done(Err(CallError::fault(format!("this Orrery window does not answer `{ask}`: update Orrery")).to_string())),
         }
     }
 
@@ -1159,7 +1353,7 @@ impl Core {
         if let Err(r) = orrery_policy::view::check_action_input(&action, &input) {
             return reply(Err(refusal(r.why, r.fix)));
         }
-        let mut s = self.shared.lock().expect("shared");
+        let mut s = self.registry.lock();
         s.next_call += 1;
         let call = format!("call-{}", s.next_call);
         let key = s
@@ -1173,14 +1367,14 @@ impl Core {
             deliver(&mut s, &call, &key);
         }
         drop(s);
-        let shared = Arc::clone(&self.shared);
+        let registry = Arc::clone(&self.registry);
         self.rt.spawn(async move {
             tokio::time::sleep(ACTION_ANSWER).await;
-            let late = shared.lock().expect("shared").calls.remove(&call);
+            let late = registry.lock().calls.remove(&call);
             if let Some(c) = late {
                 let what = if c.key.is_none() { "its view did not load" } else { "its view did not answer" };
                 let error = format!("`{}` got no answer in 30 s: {what}; look at `{}`'s view, then run it again", c.action.id, c.ext);
-                (c.reply)(Err(json!({ "error": error }).to_string()));
+                (c.reply)(Err(CallError::fault(error).to_string()));
             }
         });
     }
@@ -1189,7 +1383,7 @@ impl Core {
     /// its manifest's), and the calls waiting for it sent. A wrong descriptor, or one its manifest says otherwise, is
     /// refused (`{ why, fix }`) and nothing is kept.
     fn declare(&self, key: &str, ext: &str, name: &str, given: &Value) -> Result<(), Value> {
-        let mut s = self.shared.lock().expect("shared");
+        let mut s = self.registry.lock();
         let manifest = s.manifest_actions.iter().find(|(e, a)| e == ext && a.id == name).map(|(_, a)| a.clone());
         let code = if given.is_null() {
             None
@@ -1225,12 +1419,18 @@ impl Core {
 
     /// The manifest of `ext`, an extension with views; else the error a view's call answers.
     fn manifest_of(&self, ext: &str) -> Result<orrery_ext_api::ExtensionManifest, String> {
-        crate::extensions::with_views(&self.workspace)
-            .into_iter()
+        self.installed()
+            .views
+            .iter()
             .find(|i| i.id == ext)
-            .map(|i| i.manifest)
+            // Cut to what the person approved (decision 0193): the live file alone grants nothing.
+            // shortcut: the record is read per call, cache it with the installed list if a view calls these often.
+            .map(|i| {
+                let record = orrery_policy::view::approval_in(&crate::views::approvals(), ext);
+                orrery_policy::view::approved(&i.manifest, record.as_deref())
+            })
             .ok_or_else(|| {
-                json!({ "error": format!("no extension `{ext}` is installed: install it, then ask again") }).to_string()
+                CallError::fault(format!("no extension `{ext}` is installed: install it, then ask again")).to_string()
             })
     }
 
@@ -1241,24 +1441,25 @@ impl Core {
         &self,
         call: HostCall,
         request: Value,
-        map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
+        map: impl FnOnce(Result<Value, CallError>) -> Result<Value, CallError> + Send + 'static,
     ) {
         self.forward_to(self.node(), reply_to(call), request, map);
     }
 
-    /// As [`Self::forward`], to `node` (another machine's, or none).
+    /// As [`Self::forward`], to `node` (another machine's, or none). The error is typed until here, and written as
+    /// its JSON only for `reply` (the channel's edge).
     fn forward_to(
         &self,
         node: Option<Node>,
         reply: Reply,
         request: Value,
-        map: impl FnOnce(Result<Value, Value>) -> Result<Value, Value> + Send + 'static,
+        map: impl FnOnce(Result<Value, CallError>) -> Result<Value, CallError> + Send + 'static,
     ) {
         let Some(node) = node else {
-            return reply(Err(
-                json!({ "error": "not connected to the node: start it with `orrery node up`, then reopen the app" })
-                    .to_string(),
-            ));
+            return reply(Err(CallError::Away(
+                "not connected to the node: start it with `orrery node up`, then reopen the app".to_owned(),
+            )
+            .to_string()));
         };
         // A view's call is logged as the view's (`ext:surface`, the key's form); the shell's as the host's.
         let t = request["t"].as_str().unwrap_or_default().to_owned();
@@ -1271,9 +1472,9 @@ impl Core {
             use crate::watches::{Failure, explained, failure};
             // Only a fault is a warning (and so an error report): a refusal is the policy answering, a node that
             // is away or older is a state already said once, and the view shows each of them with its fix.
-            let answer = map(node.request(request).await).map_err(|r| {
-                let kind = failure(&r, older);
-                let why = explained(r, kind).to_string();
+            let answer = map(node.request(request).await).map_err(|e| {
+                let kind = failure(&e, older);
+                let why = explained(e, kind).to_string();
                 match kind {
                     Failure::Unsupported => {}
                     Failure::Refused => ::log::debug!("{area}: {t} refused: {why}"),
@@ -1289,21 +1490,26 @@ impl Core {
 }
 
 /// Where a view's call is answered: a JSX view's `HostCall`, or a Rust view's
-/// waiting thread. A refusal or an error is the reply as JSON.
+/// waiting thread. A refusal or an error is a [`CallError`]'s JSON.
+// shortcut: the error is still a string here because `views.rs`, `pass.rs` and `wasm_views.rs` share this alias;
+// it becomes `Result<Value, CallError>` once they take it (audit 2026-12-17 A5), and `CallError::from_wire` goes.
 pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
 fn reply_to(call: HostCall) -> Reply {
     Box::new(move |r| call.reply(r))
 }
 
-/// Whether a view of `caller` running `name` reaches another extension's command (`commands`, as views declared
-/// them), so its manifest must say `ui = ["run:<name>"]`. Its own extension's commands, the app's (nobody declared
-/// them) and `open-file` stay free.
-fn run_needs_consent(commands: &[Value], caller: &str, name: &str) -> bool {
-    let by = |c: &&Value| c["name"] == name;
-    name != "open-file"
-        && !commands.iter().filter(by).any(|c| c["ext"] == caller)
-        && commands.iter().any(|c| by(&c))
+/// A policy refusal as a [`Reply`] carries it.
+/// A `sessions.folders` answer passed on as it came; taken, it marks [`Shared::folders_told`] for the next pass.
+pub(crate) fn folders_told(shared: &Mutex<Shared>, r: Result<Value, CallError>) -> Result<Value, CallError> {
+    if r.is_ok() {
+        shared.lock().folders_told = true;
+    }
+    r
+}
+
+fn refused_by(r: orrery_proto::view::Refused) -> String {
+    CallError::Refused { refused: r, outside: false }.to_string()
 }
 
 /// Whether a view call `t` on `path`, refused by the node, was refused only because no workspace (a running
@@ -1320,39 +1526,18 @@ fn outside_workspaces(manifest: &orrery_ext_api::ExtensionManifest, surface: &st
 }
 
 /// The refusal [`outside_workspaces`] finds, in the person's words: what holds no file, and what to do.
-fn outside_refusal(path: &std::path::Path) -> Value {
-    json!({
-        "why": format!("no running session's folder holds {}", path.display()),
-        "fix": "Start the session that works in this folder, or open the file from a session",
-        "outside": true,
-    })
-}
-
-/// A view's `openUrl(url)`: refused, as the reply's JSON, unless its extension declares `[requires] ui = ["links"]`
-/// and `url` is an `http`, `https` or `mailto` address. Any other scheme (`file:`, another app's) would hand the
-/// view a way past `[requires] read` and `spawn`.
-fn open_url_check(manifest: &orrery_ext_api::ExtensionManifest, url: &str) -> Result<(), String> {
-    let refused = |why: String, fix: &str| Err(json!({ "refused": { "why": why, "fix": fix } }).to_string());
-    if let Err(r) = orrery_policy::view::check_links(manifest) {
-        return refused(r.why, &r.fix);
+fn outside_refusal(path: &std::path::Path) -> CallError {
+    CallError::Refused {
+        refused: orrery_proto::view::Refused::new(
+            format!("no running session's folder holds {}", path.display()),
+            "Start the session that works in this folder, or open the file from a session",
+        ),
+        outside: true,
     }
-    let lower = url.to_ascii_lowercase();
-    let web = ["http://", "https://"]
-        .iter()
-        .any(|p| lower.strip_prefix(p).is_some_and(|host| !host.is_empty() && !host.starts_with('/')));
-    let mail = lower.strip_prefix("mailto:").is_some_and(|to| !to.is_empty());
-    if (web || mail) && !url.chars().any(char::is_control) {
-        return Ok(());
-    }
-    let shown: String = url.chars().filter(|c| !c.is_control()).take(80).collect();
-    refused(
-        format!("`{}` may not open `{shown}`: only http, https and mailto links open", manifest.name.as_str()),
-        "pass an address that starts with https://, http:// or mailto:",
-    )
 }
 
 /// Sends the described action's call `id` to the view `key`: its handler gets `{ name, input, caller, call }`.
-fn deliver(s: &mut Shared, id: &str, key: &str) {
+fn deliver(s: &mut ViewRegistry, id: &str, key: &str) {
     let Some(c) = s.calls.get_mut(id) else {
         return;
     };
@@ -1364,20 +1549,12 @@ fn deliver(s: &mut Shared, id: &str, key: &str) {
 
 /// A reply's refusal or error in words (`why: fix`, or the error), for a notice.
 fn said(e: &str) -> String {
-    match serde_json::from_str::<Value>(e) {
-        Ok(v) if v["refused"].is_object() => format!(
-            "{}: {}",
-            v["refused"]["why"].as_str().unwrap_or_default(),
-            v["refused"]["fix"].as_str().unwrap_or_default()
-        ),
-        Ok(v) if v["error"].is_string() => v["error"].as_str().unwrap_or_default().to_owned(),
-        _ => e.to_owned(),
-    }
+    CallError::from_wire(e).said()
 }
 
 /// A refusal as a view's call reads it: `{ refused: { why, fix } }`.
 fn refusal(why: String, fix: String) -> String {
-    json!({ "refused": { "why": why, "fix": fix } }).to_string()
+    CallError::refused(why, fix).to_string()
 }
 
 /// No action `id`, or one an agent may not see (decision 0188 §4: the same words).
@@ -1406,80 +1583,12 @@ fn action_answer(call: Value, r: Result<Value, String>) -> Value {
     let mut answer = json!({ "t": "actions.answer", "call": call, "ok": r.is_ok() });
     match r {
         Ok(value) => answer["value"] = value,
-        Err(e) => {
-            let said: Value = serde_json::from_str(&e).unwrap_or(Value::Null);
-            for k in ["refused", "error"] {
-                if !said[k].is_null() {
-                    answer[k] = said[k].clone();
-                }
-            }
-            if said["refused"].is_null() && said["error"].is_null() {
-                answer["error"] = json!(e);
-            }
-        }
+        Err(e) => match CallError::from_wire(&e) {
+            refused @ CallError::Refused { .. } => answer["refused"] = refused.wire()["refused"].take(),
+            other => answer["error"] = json!(other.said()),
+        },
     }
     answer
-}
-
-/// The `tabs` op's asks (decision 0184).
-const TABS_ASKS: [&str; 9] =
-    ["openPane", "openItem", "closePane", "focusPane", "movePane", "closeItem", "showItem", "setPane", "updateItem"];
-
-/// Whether the view `key` of `ext` (its `manifest`) may make the `tabs` call `ask` with `args`: a new pane only of a
-/// kind it declares (`args.kind`); any other only on a pane of its own kinds (`args.pane`, looked up in `desk.panes`);
-/// `setPane` and `updateItem` only on its own copy. Each refusal says the fix.
-fn tabs_check(
-    manifest: &orrery_ext_api::ExtensionManifest,
-    ext: &str,
-    key: &str,
-    ask: &str,
-    args: &Value,
-    desk: &Value,
-) -> Result<(), String> {
-    if !TABS_ASKS.contains(&ask) {
-        return Err(refusal(format!("`{ask}` is not a tabs call"), format!("use one of: {}", TABS_ASKS.join(", "))));
-    }
-    let declared: Vec<String> = manifest.panes.iter().map(|p| format!("{ext}:{}", p.id)).collect();
-    let fix_kinds = || {
-        if declared.is_empty() {
-            format!("declare a [pane.<id>] in {ext}'s orrery.toml, then open it as `{ext}:<id>`")
-        } else {
-            format!("use a kind {ext} declares: {}", declared.join(", "))
-        }
-    };
-    if matches!(ask, "openPane" | "openItem") {
-        let kind = args["kind"].as_str().unwrap_or_default();
-        if !declared.iter().any(|d| d == kind) {
-            return Err(refusal(format!("`{ext}` declares no pane kind `{kind}`"), fix_kinds()));
-        }
-        return Ok(());
-    }
-    let pane = match &args["pane"] {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    };
-    let found = desk["panes"].as_array().into_iter().flatten().find(|p| match &p["id"] {
-        Value::String(s) => *s == pane,
-        other => other.to_string() == pane,
-    });
-    let Some(found) = found else {
-        return Err(refusal(
-            format!("no open pane `{pane}`"),
-            "pass the id of an open pane of yours (`pane()` names your own)".to_owned(),
-        ));
-    };
-    let kind = found["kind"].as_str().unwrap_or_default();
-    if kind.split_once(':').map(|(e, _)| e) != Some(ext) {
-        return Err(refusal(format!("pane `{pane}` is `{kind}`, not one of `{ext}`'s"), fix_kinds()));
-    }
-    if matches!(ask, "setPane" | "updateItem") && !key.ends_with(&format!("@{pane}")) {
-        return Err(refusal(
-            format!("`{ask}` changes only the caller's own pane, and `{key}` is not pane `{pane}`"),
-            format!("call {ask} from pane `{pane}`'s own view"),
-        ));
-    }
-    Ok(())
 }
 
 /// What a JSX view's `@getorrery/app` reads (`app.state`, op `state`).
@@ -1515,12 +1624,30 @@ pub(crate) fn view_machines(s: &Shared) -> Value {
 /// A view's `settings()`: the person's `[extensions.<id>]` in `config.toml`, as JSON.
 pub(crate) fn settings(ext: &str) -> Value {
     // shortcut: the user layer only, as surfaces.rs reads it; read the workspace layer once the app resolves config with trust.
-    orrery_config::layer::user_dir()
-        .and_then(|d| std::fs::read_to_string(d.join("config.toml")).ok())
-        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+    type Settings = crate::cache::Cache<PathBuf, Option<(std::time::SystemTime, u64)>, Option<toml::Table>>;
+    // Read and parsed again only when the file's time or size moved: a view asks `state` at every load.
+    static READ: std::sync::LazyLock<Settings> = std::sync::LazyLock::new(|| crate::cache::Cache::new(4));
+    let Some(path) = orrery_config::layer::user_dir().map(|d| d.join("config.toml")) else {
+        return json!({});
+    };
+    let table = READ.get(&path, crate::cache::file_stamp(&path), || {
+        std::fs::read_to_string(&path).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+    });
+    table
+        .as_ref()
+        .as_ref()
         .and_then(|t| t.get("extensions")?.get(ext).cloned())
         .and_then(|v| serde_json::to_value(v).ok())
         .unwrap_or_else(|| json!({}))
+}
+
+/// Stops each `(watch, view key, node)` in the node that holds it, as the view's own `view.unwatch` would.
+fn unwatch(dropped: Vec<(String, String, Node)>) {
+    for (watch, key, node) in dropped {
+        let (ext, rest) = key.split_once(':').unwrap_or((key.as_str(), ""));
+        let surface = rest.split('@').next().unwrap_or_default();
+        node.post(&json!({ "t": "view.unwatch", "watch": watch, "ext": ext, "surface": surface }));
+    }
 }
 
 /// A block as the shell posted it.
@@ -1636,9 +1763,9 @@ pub(crate) fn run_bin(bin: &std::path::Path, args: &[&str]) -> Result<String, St
 
 /// `orrery install <id> --yes` as [`run_bin`] runs it, with `on_step(step, n)` for each `orrery: <step> …` line
 /// on its stderr as it comes (`downloading` 1, `verifying` 2, `installing` 3). Those lines are left out of the error.
-pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str, u32)) -> Result<String, String> {
+pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str, u32, u32)) -> Result<String, String> {
     use std::io::{BufRead, Read};
-    let args = ["install", id, "--yes"];
+    let args = ["install", id, "--yes", "--json"];
     let mut command = std::process::Command::new(bin);
     command
         .args(args)
@@ -1660,7 +1787,7 @@ pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str
     let mut err = Vec::new();
     for line in std::io::BufReader::new(child.stderr.take().expect("piped")).lines().map_while(Result::ok) {
         match step_of(&line) {
-            Some((step, n)) => on_step(step, n),
+            Some((step, n, of)) => on_step(&step, n, of),
             None => err.push(line),
         }
     }
@@ -1675,13 +1802,13 @@ pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str
     Err(err)
 }
 
-/// `orrery: verifying ./x…` → `("verifying", 2)`; any other line is `None`.
-fn step_of(line: &str) -> Option<(&'static str, u32)> {
-    let verb = line.strip_prefix("orrery: ")?.split_whitespace().next()?;
-    ["downloading", "verifying", "installing"]
-        .into_iter()
-        .zip(1..)
-        .find(|(s, _)| *s == verb)
+/// `{"step":2,"of":3,"verb":"verifying","id":"x"}` (`orrery install --json`) → `("verifying", 2, 3)`; any other
+/// line is `None`.
+fn step_of(line: &str) -> Option<(String, u32, u32)> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    let n = u32::try_from(v["step"].as_u64()?).ok()?;
+    let of = u32::try_from(v["of"].as_u64()?).ok()?;
+    Some((v["verb"].as_str()?.to_owned(), n, of))
 }
 
 /// The largest image a paste saves, as the old ADE's (`pasted_image.rs`).
@@ -1828,8 +1955,7 @@ pub fn mouse_text(d: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        OUT_FRAME, Outbox, PASTE_MAX, mouse_text, open_url_check, outside_refusal, outside_workspaces, run_needs_consent,
-        save_pasted, step_of, utf8_prefix,
+        OUT_FRAME, Outbox, PASTE_MAX, mouse_text, outside_refusal, outside_workspaces, save_pasted, step_of, utf8_prefix,
     };
     use super::{Arc, Core, Mutex, Reply, Value};
 
@@ -1840,10 +1966,12 @@ mod tests {
 
     #[test]
     fn an_install_step_line_is_progress_and_any_other_line_is_the_error() {
-        assert_eq!(step_of("orrery: downloading jira…"), Some(("downloading", 1)));
-        assert_eq!(step_of("orrery: verifying ./x…"), Some(("verifying", 2)));
-        assert_eq!(step_of("orrery: installing jira…"), Some(("installing", 3)));
-        assert_eq!(step_of("orrery: could not fetch the index"), None);
+        assert_eq!(
+            step_of(r#"{"step":2,"of":3,"verb":"verifying","id":"jira"}"#),
+            Some(("verifying".to_owned(), 2, 3))
+        );
+        assert_eq!(step_of(r#"{"step":1,"of":2,"verb":"verifying","id":"./x"}"#).map(|s| s.2), Some(2));
+        assert_eq!(step_of("orrery: verifying ./x…"), None);
         assert_eq!(step_of("error: verifying failed"), None);
     }
 
@@ -1860,31 +1988,61 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Ok(json!({})), "answered at once, though no node is connected");
     }
 
+    /// Audit A1: a panic while the shared state is held does not poison it. With a std mutex every later lock
+    /// panicked and the whole desktop went down with the one handler that failed.
     #[test]
-    fn only_another_extensions_command_asks_for_the_run_entry() {
-        let commands = [
-            serde_json::json!({ "key": "review:panel", "ext": "review", "name": "review.comment" }),
-            serde_json::json!({ "key": "files:tree", "ext": "files", "name": "open-file" }),
-        ];
-        assert!(run_needs_consent(&commands, "changes", "review.comment"), "another extension's");
-        assert!(!run_needs_consent(&commands, "review", "review.comment"), "its own");
-        assert!(!run_needs_consent(&commands, "changes", "open-file"), "open-file is exempt");
-        assert!(!run_needs_consent(&commands, "changes", "new-agent"), "the app's own");
-        assert!(!run_needs_consent(&commands, "changes", "nobody.declared"), "the shell answers not a command");
+    fn a_panic_holding_the_shared_state_leaves_it_usable() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let shared = Arc::clone(&core.shared);
+        let died = std::thread::spawn(move || {
+            let mut s = shared.lock();
+            s.rescan = true;
+            panic!("a handler fails while it holds the state");
+        })
+        .join();
+        assert!(died.is_err(), "the thread panicked");
+        assert!(core.shared.lock().rescan, "the lock is taken again and the write before the panic is read");
     }
 
     fn manifest(requires: &str) -> orrery_ext_api::ExtensionManifest {
         orrery_ext_api::ExtensionManifest::from_toml_str(
             &format!(
-                "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"views/panel.tsx\"\n\n[requires]\n{requires}\n"
+                "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"views/panel.tsx\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n\n[requires]\n{requires}\n"
             ),
             "orrery.toml",
         )
         .expect("a manifest")
     }
 
-    fn refused(r: Result<(), String>) -> serde_json::Value {
-        serde_json::from_str::<serde_json::Value>(&r.unwrap_err()).expect("JSON")["refused"].clone()
+    /// Audit 2026-12-17 A9: the host keeps no consent rule of its own: `openUrl`, `tabs` and another extension's
+    /// `run` are answered with the refusal `orrery_policy` gives, word for word.
+    #[test]
+    fn the_host_asks_policy_for_links_tabs_and_runs() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let m = manifest("read = [\"workspace\"]");
+        let installed = crate::extensions::Installed { id: "docs".into(), dir: std::env::temp_dir(), dev: false, manifest: m.clone() };
+        core.installed.put((), (), super::Exts { scanned: Vec::new(), broken: Vec::new(), shipped: Vec::new(), views: vec![installed] });
+        {
+            let mut s = core.shared.lock();
+            s.desktop = true;
+            s.desk = json!({ "panes": [{ "id": "p2", "kind": "files:editor" }] });
+            core.registry.lock().commands = vec![json!({ "key": "review:panel", "ext": "review", "name": "review.comment" })];
+        }
+        let got: Got = Arc::default();
+        let policy = |r: Result<(), orrery_proto::view::Refused>| {
+            let r = r.unwrap_err();
+            json!({ "why": r.why, "fix": r.fix })
+        };
+        core.view_app("docs:panel", "docs", json!({ "op": "openUrl", "url": "https://getorrery.dev" }), keep(&got));
+        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::check_open_url(&m, "https://getorrery.dev")));
+        let args = json!({ "pane": "p2" });
+        core.view_app("docs:panel", "docs", json!({ "op": "tabs", "ask": "closePane", "args": args }), keep(&got));
+        let desk = core.shared.lock().desk.clone();
+        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::check_tabs(&m, "docs", "docs:panel", "closePane", &args, &desk)));
+        core.view_app("docs:panel", "docs", json!({ "op": "run", "name": "review.comment" }), keep(&got));
+        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::view::check_run(&m, "review.comment")));
     }
 
     /// A core whose installed extension `review` describes `review.comment` in its manifest (as `rescan` fills it),
@@ -1901,13 +2059,13 @@ mod tests {
             "orrery.toml",
         )
         .expect("a manifest");
-        core.shared.lock().unwrap().manifest_actions = m.described.iter().map(|a| ("review".to_owned(), a.clone())).collect();
+        core.registry.lock().manifest_actions = m.described.iter().map(|a| ("review".to_owned(), a.clone())).collect();
         (rt, core, Arc::default())
     }
 
     fn keep(got: &Got) -> Reply {
         let got = Arc::clone(got);
-        Box::new(move |r| got.lock().unwrap().push(r))
+        Box::new(move |r| got.lock().push(r))
     }
 
     #[test]
@@ -1917,20 +2075,20 @@ mod tests {
         assert_eq!((listed.len(), listed[0].action.id.as_str(), listed[0].loaded), (1, "review.comment", false));
         // Called before the view declared it: it waits, then reaches the view that does.
         core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
-        assert!(got.lock().unwrap().is_empty(), "nothing answered yet");
+        assert!(got.lock().is_empty(), "nothing answered yet");
         core.view_app("review:panel", "review", json!({ "op": "command", "name": "review.comment" }), keep(&got));
         assert!(core.actions()[0].loaded);
-        assert_eq!(got.lock().unwrap().pop(), Some(Ok(Value::Null)), "the declaration answered");
+        assert_eq!(got.lock().pop(), Some(Ok(Value::Null)), "the declaration answered");
         // Another view cannot answer it; its own view's answer reaches the caller, checked against `returns`.
         core.view_app("other:panel", "other", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
-        assert!(got.lock().unwrap().pop().unwrap().is_err());
+        assert!(got.lock().pop().unwrap().is_err());
         core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
-        let answers = std::mem::take(&mut *got.lock().unwrap());
+        let answers = std::mem::take(&mut *got.lock());
         assert_eq!(answers, vec![Ok(json!({ "id": "c1" })), Ok(Value::Null)]);
         // A result that does not fit `returns` is an error naming the field.
         core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
         core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-2", "ok": true, "value": { "id": 7 } }), keep(&got));
-        let first = got.lock().unwrap().remove(0).unwrap_err();
+        let first = got.lock().remove(0).unwrap_err();
         assert!(first.contains("`id` wants a string"), "{first}");
     }
 
@@ -1940,12 +2098,12 @@ mod tests {
         core.run_action("review.comment", json!({ "path": "a.rs", "line": "3" }), json!({ "kind": "menu" }), keep(&got));
         core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "agent" }), keep(&got));
         core.run_action("review.nope", Value::Null, json!({ "kind": "agent" }), keep(&got));
-        let why: Vec<Value> = got.lock().unwrap().drain(..).map(refusal_of).collect();
+        let why: Vec<Value> = got.lock().drain(..).map(refusal_of).collect();
         assert_eq!(why[0]["why"], "`review.comment`: its input `line` wants a number, not a string");
         // Not exposed, to an agent: the same words as no such action (decision 0188 §4).
         assert_eq!(why[1], why[2].to_string().replace("review.nope", "review.comment").parse::<Value>().unwrap());
         assert!(why[2]["why"].as_str().unwrap().contains("no action `review.nope`"));
-        assert!(core.shared.lock().unwrap().calls.is_empty(), "a refused call runs nothing");
+        assert!(core.registry.lock().calls.is_empty(), "a refused call runs nothing");
     }
 
     /// `orrery command`'s asks (decision 0188), relayed by a real node table to this core over the node wire, as
@@ -1966,8 +2124,8 @@ mod tests {
         )
         .expect("a manifest");
         {
-            let mut s = core.shared.lock().unwrap();
-            s.manifest_actions = m.described.iter().map(|a| ("notes".to_owned(), a.clone())).collect();
+            let mut s = core.shared.lock();
+            core.registry.lock().manifest_actions = m.described.iter().map(|a| ("notes".to_owned(), a.clone())).collect();
             s.tabs = json!([{ "terminal": "t-01", "kind": "agent" }, { "terminal": "box/t-01", "kind": "agent" }]);
         }
         let table = Arc::new(orrery_transport::node::Sessions::new());
@@ -1994,7 +2152,7 @@ mod tests {
                 orrery_transport::listener::channel::serve_node_only(&served, Box::pin(inbound), &out).await;
             });
             let node = crate::node::Node::lines(app_r, app_w, core.listener()).await.unwrap();
-            *core.node.lock().unwrap() = Some(node);
+            *core.node.lock() = Some(node);
         });
         let ask = |raw: Value| rt.block_on(table.node_request(&raw)).expect("answered");
         // Before the window has said it serves them: no window, at once.
@@ -2034,7 +2192,7 @@ mod tests {
         let running = rt.spawn(async move { t.node_request(&run("notes.note", json!({ "text": "hi" }), "t-01")).await });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let caller = loop {
-            if let Some(c) = core.shared.lock().unwrap().calls.get("call-1") {
+            if let Some(c) = core.registry.lock().calls.get("call-1") {
                 break c.caller.clone();
             }
             assert!(std::time::Instant::now() < deadline, "the call never reached the app");
@@ -2044,6 +2202,108 @@ mod tests {
         core.view_app("notes:panel", "notes", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "n1" } }), keep(&got));
         let done = rt.block_on(running).unwrap().expect("answered");
         assert_eq!((done.ok, done.value), (true, Some(json!({ "id": "n1" }))));
+    }
+
+    /// Audit 2026-12-17 A12 + P14: a closed view's commands, props, shared values and asks stayed for the whole run,
+    /// and a described call could still go to its key.
+    #[test]
+    fn a_closed_views_registrations_go_with_it_and_its_calls_wait_for_a_new_one() {
+        let (_rt, core, got) = with_action();
+        let (board, panel) = ("review:board@p1", "review:panel");
+        core.view_app(board, "review", json!({ "op": "command", "name": "review.comment" }), keep(&got));
+        core.view_app(panel, "review", json!({ "op": "command", "name": "other" }), keep(&got));
+        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
+        got.lock().clear();
+        {
+            let mut s = core.registry.lock();
+            s.props.insert(board.to_owned(), json!({ "x": 1 }));
+            s.props.insert(panel.to_owned(), json!({ "x": 2 }));
+            s.kv.insert(("review".to_owned(), "n".to_owned()), json!(1));
+            s.kv.insert(("removed".to_owned(), "n".to_owned()), json!(1));
+            s.asks.insert("ask-1".to_owned(), (board.to_owned(), keep(&got)));
+            s.refused.push((board.to_owned(), json!({})));
+        }
+        let set = |l: &[&str]| l.iter().map(|k| (*k).to_owned()).collect::<std::collections::HashSet<String>>();
+        core.forget_views(&set(&[board]), &set(&["review"]));
+        let s = core.registry.lock();
+        let keys: Vec<&str> = s.commands.iter().filter_map(|c| c["key"].as_str()).collect();
+        assert_eq!(keys, [panel], "the closed view's commands go");
+        assert_eq!(s.props.keys().collect::<Vec<_>>(), [panel]);
+        assert_eq!(s.kv.keys().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["review"], "a removed extension's values go");
+        assert!(s.asks.is_empty() && s.refused.is_empty());
+        assert_eq!(s.calls["call-1"].key, None, "the call waits for a view that declares it again");
+        drop(s);
+        let answered = got.lock().pop().expect("the ask is answered");
+        assert!(answered.unwrap_err().contains("closed"));
+    }
+
+    /// UX audit 2026-12-17 B26: a view closes its own popup, and only while it is the one open.
+    #[test]
+    fn only_the_open_popup_closes_itself() {
+        let (_rt, core, got) = with_action();
+        let close = |k: &str| {
+            core.view_app(k, "browser", json!({ "op": "closeSelf" }), keep(&got));
+            got.lock().pop().expect("answered")
+        };
+        assert!(close("browser:open").unwrap_err().contains("not the popup open now"), "no popup open");
+        core.shared.lock().screen_mut().popup = Some(super::Block { key: "browser:open".to_owned(), ..super::Block::default() });
+        assert!(close("browser:page@p1").is_err(), "another view of it cannot close it");
+        assert_eq!(close("browser:open"), Ok(Value::Null));
+    }
+
+    /// UX audit 2026-12-17 B9: the folder needs both parts.
+    #[test]
+    fn worktree_path_needs_a_folder_and_a_branch() {
+        let (_rt, core, got) = with_action();
+        core.view_app("worktrees:panel", "worktrees", json!({ "op": "worktreePath", "top": "C:/p/shop" }), keep(&got));
+        assert!(got.lock().pop().unwrap().unwrap_err().contains("worktreePath(top, branch)"));
+    }
+
+    /// Audit A8: trust is the shell's (`orrery.trust`); a view asking for it is refused and nothing is recorded.
+    #[test]
+    fn a_view_cannot_read_or_grant_trust() {
+        let (_rt, core, got) = with_action();
+        for op in ["trust", "orrery.trust"] {
+            core.view_app("x:panel", "x", json!({ "op": op, "ask": "grant", "folder": "C:/p/shop" }), keep(&got));
+            assert!(got.lock().pop().unwrap().unwrap_err().contains("is not an @getorrery/app call"), "{op}");
+        }
+    }
+
+    /// Audit 2026-12-17 P14: a frame for a terminal never attached here (or detached since) made an entry that never
+    /// went.
+    #[test]
+    fn a_late_terminal_frame_passes_and_makes_no_entry() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let listen = core.listener();
+        listen(json!({ "t": "terminal.output", "terminal": "t-9", "data": "aGk=", "seq": 1 }));
+        listen(json!({ "t": "terminal.exit", "terminal": "t-9" }));
+        assert!(core.terms.lock().is_empty());
+    }
+
+    /// Audit 2026-12-17 A10 + P7: every `openUrl`, `tabs`, run and refusal read every manifest from disk. Now the
+    /// list is read once, and again only when it is refreshed (an install, a removal, the extensions screen); the
+    /// manifests' actions come with it.
+    #[test]
+    fn the_installed_extensions_are_read_once_until_they_are_refreshed() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(ws.path());
+        let dir = ws.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("memo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"memo\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\n\n[action.jot]\ntitle = \"Jot\"\ndescription = \"Jots a memo down.\"\n",
+        )
+        .unwrap();
+        let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
+        assert!(core.manifest_of("memo").is_ok());
+        assert!(core.actions().iter().any(|a| a.action.id == "memo.jot"), "its actions are known with it");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(core.manifest_of("memo").is_ok(), "not read from disk again");
+        core.refresh_installed();
+        assert!(core.manifest_of("memo").unwrap_err().contains("no extension `memo`"));
+        assert!(!core.actions().iter().any(|a| a.action.id == "memo.jot"));
     }
 
     #[test]
@@ -2062,7 +2322,7 @@ mod tests {
         let (_rt, core, got) = with_action();
         let differs = json!({ "op": "command", "name": "review.comment", "action": { "title": "Other", "description": "Adds a comment.", "input": { "path": "string", "line": "number" }, "returns": { "id": "string" } } });
         core.view_app("review:panel", "review", differs, keep(&got));
-        let why = refusal_of(got.lock().unwrap().pop().unwrap())["why"].clone();
+        let why = refusal_of(got.lock().pop().unwrap())["why"].clone();
         assert!(why.as_str().unwrap().contains("orrery.toml says `title = \"Comment\"`, the code says `title = \"Other\"`"), "{why}");
         assert!(!core.actions()[0].loaded, "nothing kept");
         // Described in code only: listed once declared, with its own descriptor.
@@ -2072,70 +2332,12 @@ mod tests {
         assert!(clear.loaded && clear.action.exposed);
     }
 
-    /// `docs` with one pane kind, `docs:editor`.
-    fn with_pane() -> orrery_ext_api::ExtensionManifest {
-        orrery_ext_api::ExtensionManifest::from_toml_str(
-            "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n",
-            "orrery.toml",
-        )
-        .expect("a manifest")
-    }
-
-    #[test]
-    fn a_tabs_call_reaches_only_the_callers_own_kinds_and_panes() {
-        use super::tabs_check;
-        use serde_json::json;
-        let m = with_pane();
-        let desk = json!({ "panes": [{ "id": "p1", "kind": "docs:editor" }, { "id": "p2", "kind": "files:editor" }] });
-        let own = "docs:editor@p1";
-        let check = |ask: &str, args: serde_json::Value| tabs_check(&m, "docs", own, ask, &args, &desk);
-        // Allowed: its own kind, its own pane, its own copy.
-        check("openPane", json!({ "kind": "docs:editor" })).unwrap();
-        check("openItem", json!({ "kind": "docs:editor", "item": { "id": "a.md" } })).unwrap();
-        check("closePane", json!({ "pane": "p1" })).unwrap();
-        check("setPane", json!({ "pane": "p1", "title": "a.md" })).unwrap();
-        // Another extension's kind, or one it does not declare: the fix names the kinds it does.
-        for kind in ["files:editor", "docs:viewer"] {
-            let r = refused(check("openPane", json!({ "kind": kind })));
-            assert!(r["fix"].as_str().unwrap().contains("docs:editor"), "{kind}: {r}");
-        }
-        // Another's pane, or one that is not open.
-        let r = refused(check("closePane", json!({ "pane": "p2" })));
-        assert!(r["why"].as_str().unwrap().contains("files:editor"), "{r}");
-        assert!(refused(check("focusPane", json!({ "pane": "p9" })))["why"].as_str().unwrap().contains("p9"));
-        // Its own kind but another copy: setPane and updateItem are the copy's own.
-        let other = json!({ "panes": [{ "id": "p3", "kind": "docs:editor" }] });
-        assert!(tabs_check(&m, "docs", own, "closePane", &json!({ "pane": "p3" }), &other).is_ok());
-        assert!(tabs_check(&m, "docs", own, "updateItem", &json!({ "pane": "p3" }), &other).is_err());
-        assert!(refused(check("dropPane", json!({})))["fix"].as_str().unwrap().contains("openItem"));
-    }
-
     #[test]
     fn app_state_carries_the_desk_and_null_without_one() {
         let mut s = super::Shared::default();
         assert!(super::app_state(&s)["desk"].is_null());
         s.desk = serde_json::json!({ "folder": "f1", "tab": "t1", "panes": [] });
         assert_eq!(super::app_state(&s)["desk"]["tab"], "t1");
-    }
-
-    #[test]
-    fn a_link_opens_only_with_ui_links_and_a_web_or_mail_scheme() {
-        let m = manifest("ui = [\"links\"]");
-        for ok in ["https://getorrery.dev/docs", "HTTP://localhost:4400", "mailto:team@example.com"] {
-            open_url_check(&m, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
-        }
-        for bad in ["file:///C:/Windows/system32/calc.exe", "vscode://open", "ms-settings:", "getorrery.dev", "", "https://", "https:///x", "mailto:", "https://a.dev/\nx"] {
-            let r = refused(open_url_check(&m, bad));
-            assert!(r["why"].as_str().unwrap().contains("only http, https and mailto links open"), "{bad}: {r}");
-            assert!(r["fix"].as_str().unwrap().contains("https://"), "{bad}: {r}");
-        }
-    }
-
-    #[test]
-    fn a_link_from_an_extension_without_ui_links_is_refused_with_the_fix() {
-        let r = refused(open_url_check(&manifest("read = [\"workspace\"]"), "https://getorrery.dev"));
-        assert!(r["why"].as_str().unwrap().contains("asks for no [requires] ui"), "{r}");
-        assert!(r["fix"].as_str().unwrap().contains("ui = [\"links\"]"), "{r}");
     }
 
     #[test]
@@ -2150,7 +2352,7 @@ mod tests {
         assert!(!outside_workspaces(&ws, "tree", "view.read", file));
         assert!(!outside_workspaces(&ws, "panel", "view.read", &file.join("..").join("b.md")));
         assert!(!outside_workspaces(&ws, "panel", "view.exec", file));
-        let r = outside_refusal(file);
+        let r = outside_refusal(file).wire()["refused"].take();
         assert_eq!(r["outside"], true);
         assert!(r["why"].as_str().unwrap().starts_with("no running session's folder holds"), "{r}");
         assert_eq!(r["fix"], "Start the session that works in this folder, or open the file from a session");

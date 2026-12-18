@@ -29,7 +29,8 @@ await run("review.comment", [agent.id, "docs/readme.md", "line 12", "Say why thi
 
 - Not sent until the person presses Send in Review (or OK on its card): a comment only waits in the queue.
 - At most 50 comments go in one message; the rest stay queued for the next Send.
-- The queue lives in the app's memory: closing the app loses every comment not sent.
+- The queue is kept on disk (the app's per-extension store, 64 KB) and comes back after a restart. A change is written
+  400 ms after the last one: quitting within that loses it. A queue over 64 KB is not kept, and a notice says so.
 - Served from app start, tab open or not; not while Review is not installed, is still loading, or failed to start.
 - `path` is taken as given (backslashes turned to `/`); it is not checked to exist.
 - A failure (unknown agent, no file, empty text) is a notification, not an answer: `run` answers before Review hears

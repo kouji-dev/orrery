@@ -1,7 +1,8 @@
 // Welcome: the first run's screen, before New agent. What Orrery is, the agent CLIs found here, and the starter
-// views offered by name, each installed only when the person ticks it and allows it (the consent Add-ons asks).
+// views offered by name, each installed only when the person ticks it and allows it (the consent Add-ons asks), and,
+// when it is still open, the first start's question about Orrery's skill (`skills.tsx`), so it is one screen.
 import { signal, Text, View } from "nsh";
-import { AgentIcon, Badge, Button, Check, Chip, Modal, Muted, Notice, ds, palette } from "@getorrery/app/ui";
+import { AgentIcon, Badge, Button, Check, Chip, Loading, Modal, Muted, Notice, ds, palette, radius } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { AGENT, WORKSPACE, asksLines, loadExtensions, type Row } from "app/extensions.js";
 import { type Launcher } from "app/panels.js";
@@ -9,6 +10,7 @@ import { say, screen } from "app/state.js";
 import { InstallSteps, installing, stepLabel } from "./addons.js";
 import { Grants } from "./addons-run.js";
 import { offeredRows } from "./welcome-offer.js";
+import { answerSkill, skillDue, skills } from "../skills.js";
 
 /** The starter views, in the order offered. */
 const STARTERS = ["files", "changes", "search", "review", "worktrees", "git-graph", "pull-requests", "backlog"];
@@ -65,11 +67,25 @@ export function Welcome() {
   /** Every ticked row, both sections: one consent asks for them all, then each installs in turn. */
   const pickedRows = (): Row[] => [...chosen().map((s) => s.row!), ...offered().filter((r) => picked().includes(r.id))];
 
-  const finish = () => {
+  // Orrery's skill (decision 0189 §6), asked here rather than in a dialog after Welcome (UX A29): the same choices and
+  // keys. Start an agent answers it; Skip and × are its Not now.
+  const skillPick = signal<"all" | "some" | "off">("all");
+  const skillTicked = signal<string[]>((skills()?.agents ?? []).map((a) => a.id));
+  const skillAgents = () => skills()?.agents ?? [];
+  const finish = (start = false) => {
     if (busy()) return;
+    if (skillDue()) answerSkill(!start || skillPick() === "off" || (skillPick() === "some" && !skillTicked().length) ? "off" : skillPick() === "some" ? skillTicked() : undefined);
     markSeen();
     screen.set("start");
   };
+  // `[feedback] errors` (decision 0182: on unless set false), as Settings › About writes it: a failed write puts the tick back.
+  const reports = signal(true);
+  call<any>("about").then((a) => reports.set(a?.feedback?.errors ?? true), () => undefined);
+  const tickReports = (on: boolean) => {
+    reports.set(on);
+    call("setting", { key: ["feedback", "errors"], value: String(on) }).catch((e) => (reports.set(!on), say(`✗ Error reports: ${explain(e)}. Change it in Settings › About.`)));
+  };
+  const tickSkill =(id: string, on: boolean) => skillTicked.set(on ? [...skillTicked().filter((t) => t !== id), id] : skillTicked().filter((t) => t !== id));
   // One after the other, as Add-ons installs: a failure is said on its own line and the rest go on.
   const install = async () => {
     consent.set(false);
@@ -97,12 +113,12 @@ export function Welcome() {
     <>
       <Modal
         title="Welcome to Orrery"
-        width={640}
+        size="md"
         onClose={() => (consent() ? undefined : finish())}
         footer={[
-          <Button text="Skip" kind="ghost" disabled={busy()} onPress={finish} />,
+          <Button text="Skip" kind="ghost" disabled={busy()} onPress={() => finish()} />,
           <Button text={busy() ? "Installing…" : pickedRows().length ? `Install selected (${pickedRows().length})` : "Install selected"} disabled={busy() || !pickedRows().length} onPress={() => consent.set(true)} />,
-          <Button text="Start an agent" kind="primary" disabled={busy()} onPress={finish} />,
+          <Button text="Start an agent" kind="primary" disabled={busy()} onPress={() => finish(true)} />,
         ]}
       >
         <View style={{ gap: 2 }}>
@@ -118,7 +134,7 @@ export function Welcome() {
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             <Each of={found()}>
               {(l: () => Launcher) => (
-                <View style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+                <View style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
                   <AgentIcon brand={l().id} label={l().title} glyph={l().glyph ?? l().title.slice(0, 1).toUpperCase()} color={l().color ?? undefined} size={16} />
                   <Text style={{ numberOfLines: 1, fontSize: 13, color: palette.ink }}>{l().title}</Text>
                   <Text style={{ fontSize: 12, color: palette.ok }}>✓</Text>
@@ -136,10 +152,40 @@ export function Welcome() {
           </Each>
         </View>
 
+        {skillDue() ? (
+          <View style={{ gap: 2 }}>
+            {label("Orrery's skill for your agents")}
+            <Muted style={{ fontSize: 12, marginBottom: 4 }}>So your agents can use Orrery's commands. Nothing else is changed.</Muted>
+            <Check checked={skillPick() === "all"} label={`All agents found (${skillAgents().length})`} onChange={() => skillPick.set("all")} />
+            <Check
+              checked={skillPick() === "some"}
+              label="Only the ones I tick"
+              onChange={() => {
+                // Every agent ticked at first, as the dialog does (the list may have come after Welcome opened).
+                if (!skillTicked().length) skillTicked.set(skillAgents().map((x) => x.id));
+                skillPick.set("some");
+              }}
+            />
+            {skillPick() === "some"
+              ? skillAgents().map((a) => (
+                  <View style={{ paddingLeft: 30 }}>
+                    <Check checked={skillTicked().includes(a.id)} label={a.title} onChange={(on) => tickSkill(a.id, on)} />
+                  </View>
+                ))
+              : null}
+            <Check checked={skillPick() === "off"} label="Not now" onChange={() => skillPick.set("off")} />
+          </View>
+        ) : null}
+
+        <View style={{ gap: 2 }}>
+          <Check checked={reports()} label="Send error reports" onChange={tickReports} />
+          <Muted style={{ fontSize: 12, paddingLeft: 30 }}>Orrery's own warnings and errors, with its version and your system. Keys, tokens and your home folder are masked first.</Muted>
+        </View>
+
         <View style={{ gap: 6 }}>
           {label("Views to add")}
           {failed() ? <Notice kind="er" text={`Could not reach the extensions list: ${failed()}. Skip, and add views later from Add-ons.`} /> : null}
-          {rows() === null && !failed() ? <Muted>⠋ Loading the list…</Muted> : null}
+          {rows() === null && !failed() ? <Loading text="Loading the list…" /> : null}
           <View style={{ borderWidth: 1, borderColor: ds.hair, borderRadius: 8 }}>
             <Each of={starters()}>
               {(s: () => { id: string; row?: Row }, i: () => number) => {
@@ -203,7 +249,7 @@ function Consent(p: { rows: Row[]; cancel: () => void; allow: () => void }) {
   return (
     <Modal
       title={p.rows.length === 1 ? `Install ${p.rows[0].title} ${p.rows[0].version}` : `Install ${p.rows.length} views`}
-      width={540}
+      size="md"
       onClose={p.cancel}
       footer={[<Button text="Cancel" onPress={p.cancel} />, <Button text="Allow and install" kind="primary" onPress={p.allow} />]}
     >

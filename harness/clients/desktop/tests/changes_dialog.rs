@@ -1,5 +1,5 @@
 //! The kit's checkbox, icon switch and git-coloured tree row (`app/ui/sdk/ui.tsx`), and the Changes dialog
-//! (`extensions/examples/changes/views/desktop.tsx`), headless with the desktop's params: a view's `orrery.app` and
+//! (`extensions/views/changes/views/desktop.tsx`), headless with the desktop's params: a view's `orrery.app` and
 //! `view.*` calls answered here as the host and a node would, git's answers from a fake repository.
 
 mod common;
@@ -104,7 +104,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
 }
 
 fn changes_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/examples/changes")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/changes")
 }
 
 /// The board's colours, graphite (`palette` in the kit): `--vcs-modified`, `--vcs-conflicted`, `--vcs-deleted`.

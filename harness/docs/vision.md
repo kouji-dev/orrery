@@ -350,6 +350,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0190](decisions/0190-menus-have-names-and-extensions-add-items.md) | The app's menus are named `app.<name>`; an extension adds items by `[[menu]] on = …` pointing at an action, in their own group at the bottom; a view's own menu is closed unless the view publishes it. |
 | [0191](decisions/0191-the-sidebar-takes-views.md) | Two places, `sidebar.top` and `sidebar.bottom`: folding sections of a set height (`%` or `px`) that scroll their own content, the sessions fill the middle; the terminal ADE falls back to `pane.left`. |
 | [0192](decisions/0192-the-web-pane-is-the-browser-extension.md) | The web pane's extension is `browser` (pane `browser:page`, actions `browser.<name>`); `web` stays the tool that fetches a page for the model. Amends 0184 §9. |
+| [0193](decisions/0193-a-views-grants-are-capped-by-what-was-approved.md) | Proposed. A view call is allowed only when its grant is in both the live `[requires]` and the person's approval (`[extensions.<id>] granted` in their own `config.toml`); no record approves nothing. Audit S2. |
 
 ## 6 · Open questions
 

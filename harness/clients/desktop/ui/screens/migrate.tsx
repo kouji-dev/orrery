@@ -3,7 +3,7 @@
 // for every source (`openMigration`). Asked once at the first start (`checkMigrations`, and the app's shared
 // `checkMigration`); Settings › Migrations and the palette open it too.
 import { cleanup, signal, Text, View } from "nsh";
-import { Badge, Button, Check, Icon, Modal, Muted, Notice, Seg, ds, keymap, palette, type CheckState } from "@getorrery/app/ui";
+import { Badge, Button, Check, Icon, Modal, Muted, Notice, Seg, ds, keymap, palette, type CheckState, fs, radius } from "@getorrery/app/ui";
 import { explain } from "app/orrery.js";
 import { plural } from "app/migrate.js";
 import { say, screen } from "app/state.js";
@@ -174,7 +174,7 @@ export function Migrate() {
   const what = (s: PlannedSession) =>
     s.note ?? (shell(s) ? (s.unrecorded ? "shell · no agent recorded" : "shell") : `${title(s.tool)} · ${(s.resumes ?? !!s.session) ? "continues its conversation" : "starts fresh"}`);
   const unrecorded = () => all().reduce((n, f) => n + f.sessions.filter((s) => s.unrecorded).length, 0);
-  const mono = { fontFamily: ds.mono, fontSize: 11.5, color: palette.d };
+  const mono = { fontFamily: ds.mono, fontSize: fs.badge, color: palette.d };
   const b = (n: number | string) => <Text style={{ fontWeight: "600", color: palette.ink }}>{String(n)}</Text>;
 
   const intro = () => {
@@ -211,7 +211,7 @@ export function Migrate() {
         ];
 
   return (
-    <Modal title={picker().length ? "Coming from another app" : `Coming from ${name()}`} width={600} onClose={close} footer={footer()}>
+    <Modal title={picker().length ? "Coming from another app" : `Coming from ${name()}`} size="md" onClose={close} footer={footer()}>
       {phase() === "loading" ? <Muted>{`Looking for ${name()} on this computer…`}</Muted> : null}
       {phase() === "failed" ? (
         <View style={{ gap: 8 }}>
@@ -251,7 +251,7 @@ export function Migrate() {
             </View>
           ) : null}
           {/* .ss-migsum */}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 6, backgroundColor: palette.sel }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.sm, backgroundColor: palette.sel }}>
             <Text style={{ fontSize: 13, color: palette.d2 }}>
               {b(plan()!.projects)}
               {` ${UNITS[src()][0]} → `}
@@ -270,7 +270,7 @@ export function Migrate() {
             <Notice kind="ok" text={`Everything from ${name()} is here already: nothing new to bring.`} />
           ) : (
             // .ss-miglist
-            <View style={{ borderWidth: 1, borderColor: ds.hair, borderRadius: 6, overflow: "hidden" }}>
+            <View style={{ borderWidth: 1, borderColor: ds.hair, borderRadius: radius.sm, overflow: "hidden" }}>
               {all().map((f, i) => (
                 <View>
                   {/* .ss-migp */}
@@ -290,7 +290,7 @@ export function Migrate() {
                       {shell(s) ? <Icon name="terminal" size={14} /> : <LauncherIcon icon={icon(s.tool)} />}
                       <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: 200, fontSize: 13, color: palette.d2 }}>{s.name}</Text>
                       <Text style={{ ...mono, numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>{[s.dir, s.branch].filter(Boolean).join(" · ")}</Text>
-                      <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 11.5, color: s.note ? palette.at : palette.d }}>{what(s)}</Text>
+                      <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: fs.badge, color: s.note ? palette.at : palette.d }}>{what(s)}</Text>
                     </View>
                   ))}
                 </View>

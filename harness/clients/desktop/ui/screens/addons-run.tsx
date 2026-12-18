@@ -1,7 +1,7 @@
 // Add-ons' batches (board: Add-ons §04, §05, §08): one consent for every ticked extension, the installs run one at a
 // time with each one's steps, and the remove that keeps an extension's configuration unless asked.
 import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Check, Chip, Modal, Muted, ds, palette } from "@getorrery/app/ui";
+import { Badge, Button, Check, Chip, Modal, Muted, ds, palette, fs, radius } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
 import { AGENT, WORKSPACE, asksLines, type Row as Ext } from "app/extensions.js";
 import { say } from "app/state.js";
@@ -51,14 +51,14 @@ export function InstallSteps(p: { id: string }) {
   const secs = () => Math.floor((now() - since) / 1000);
   return (
     <View accessibilityLabel={`Install progress ${n()} of 3`} style={{ gap: 3, paddingTop: 4 }}>
-      <View style={{ height: 3, flexDirection: "row", borderRadius: 2, backgroundColor: palette.chip, overflow: "hidden" }}>
+      <View style={{ height: 3, flexDirection: "row", borderRadius: radius.pill, backgroundColor: palette.chip, overflow: "hidden" }}>
         <View style={{ flexGrow: n(), flexBasis: 0, backgroundColor: palette.ac }} />
         <View style={{ flexGrow: 3 - n(), flexBasis: 0 }} />
       </View>
       {STEPS.map(([name], i) => {
         const state = () => (i + 1 < n() ? "done" : i + 1 === n() ? "now" : "next");
         return (
-          <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: state() === "done" ? palette.ok : state() === "now" ? palette.ink : palette.dd }}>
+          <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: state() === "done" ? palette.ok : state() === "now" ? palette.ink : palette.d }}>
             {`${state() === "done" ? "✓" : state() === "now" ? "⠋" : " "} ${name}${state() === "now" && secs() >= 3 ? `  ${secs()} s` : ""}`}
           </Text>
         );
@@ -171,13 +171,13 @@ export function Progress() {
   return (
     <Modal
       title={doing(jobs(), { install: "installing", update: "updating", remove: "removing" })}
-      width={600}
+      size="md"
       onClose={hide}
       footer={
         running()
-          ? [<Muted style={{ flexGrow: 1, flexBasis: 0, fontSize: 12.5 }}>{`${running()} of ${jobs().length} still running`}</Muted>, <Button text="Hide" onPress={hide} />]
+          ? [<Muted style={{ flexGrow: 1, flexBasis: 0, fontSize: fs.meta }}>{`${running()} of ${jobs().length} still running`}</Muted>, <Button text="Hide" onPress={hide} />]
           : [
-              <Text style={{ flexGrow: 1, flexBasis: 0, numberOfLines: 3, fontSize: 12.5, color: failed().length ? palette.er : palette.d2 }}>{summary()}</Text>,
+              <Text style={{ flexGrow: 1, flexBasis: 0, numberOfLines: 3, fontSize: fs.meta, color: failed().length ? palette.er : palette.d2 }}>{summary()}</Text>,
               failed().length ? <Button text={failed().length === 1 ? `Retry ${failed()[0].r.title}` : `Retry ${failed().length}`} icon="refresh" onPress={retry} /> : null,
               <Button text="Done" icon="check" kind="primary" onPress={hide} />,
             ]
@@ -199,7 +199,7 @@ export function Progress() {
             <View style={{ gap: 3, paddingVertical: 6, borderTopWidth: 1, borderColor: ds.hair }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={{ numberOfLines: 1, flexShrink: 1, fontWeight: "500", color: palette.ink }}>{j().r.title}</Text>
-                <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{VERSION(j().r, j().act)}</Text>
+                <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{VERSION(j().r, j().act)}</Text>
                 <View style={{ flexGrow: 1 }} />
                 <Text style={{ fontSize: 12, color: tint() }}>{word()}</Text>
               </View>
@@ -281,7 +281,7 @@ export function Consent(p: { list: { r: Ext; act: Act }[]; cancel: () => void; a
   return (
     <Modal
       title={title()}
-      width={600}
+      size="md"
       onClose={p.cancel}
       footer={[
         <Muted style={{ flexGrow: 1, flexBasis: 0, fontSize: 12 }}>{one ? "Enter install · Esc cancel" : "Space untick · Enter install · Esc cancel"}</Muted>,
@@ -303,7 +303,7 @@ export function Consent(p: { list: { r: Ext; act: Act }[]; cancel: () => void; a
             <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 7, opacity: on() ? 1 : 0.55 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <Text style={{ fontWeight: "500", color: palette.ink }}>{`${r.title} ${VERSION(r, x.act)}`}</Text>
-                {what ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{what}</Text> : null}
+                {what ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{what}</Text> : null}
               </View>
               {on() ? (
                 <View style={{ gap: 7 }}>
@@ -331,12 +331,13 @@ export function Remove(p: { list: Ext[]; cancel: () => void; remove: (purge: boo
   const one = p.list.length === 1;
   const r = p.list[0];
   const name = one ? r.title : "them";
-  cleanup(keymap.bind({ enter: () => p.remove(purge()) }, { when: "always" }));
-  cleanup(takeKeys((k) => (k === "enter" ? p.remove(purge()) : undefined)));
+  // Enter cancels: the red button is never the default.
+  cleanup(keymap.bind({ enter: p.cancel }, { when: "always" }));
+  cleanup(takeKeys((k) => (k === "enter" ? p.cancel() : undefined)));
   return (
     <Modal
       title={one ? `Remove ${r.title} ${r.current || r.version}?` : `Remove ${p.list.length} extensions?`}
-      width={480}
+      size="sm"
       onClose={p.cancel}
       footer={[<Button text="Cancel" onPress={p.cancel} />, <Button text="Remove" icon="trash" kind="danger" onPress={() => p.remove(purge())} />]}
     >
@@ -346,7 +347,7 @@ export function Remove(p: { list: Ext[]; cancel: () => void; remove: (purge: boo
       <Text style={{ color: palette.d2 }}>Its views close and Orrery agents drop its tools.</Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Check checked={purge()} label="Also remove its configuration" onChange={(on) => purge.set(on)} />
-        <Text style={{ numberOfLines: 1, flexShrink: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{one ? `[extensions.${r.id}] in your config.toml` : "[extensions.<id>] of each, in your config.toml"}</Text>
+        <Text style={{ numberOfLines: 1, flexShrink: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{one ? `[extensions.${r.id}] in your config.toml` : "[extensions.<id>] of each, in your config.toml"}</Text>
       </View>
       <Muted>{purge() ? `Its configuration goes too: installing ${name} again starts from its defaults.` : `Kept unless ticked: installing ${name} again picks it back up.`}</Muted>
     </Modal>

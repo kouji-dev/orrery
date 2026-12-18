@@ -10,12 +10,12 @@ import {
   pickInstallers,
 } from './desktop-latest-json.mjs';
 
-const files = ['Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig', 'Orrery.app.tar.gz', 'Orrery_0.30.0_aarch64.dmg', 'notes.md'];
+const files = ['Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig', 'Orrery_0.30.0_aarch64.app.tar.gz', 'Orrery_0.30.0_aarch64.dmg', 'notes.md'];
 
 test('each platform key takes its update payload, never the dmg', () => {
   assert.deepEqual(pickInstallers(files), [
     { key: 'windows-x86_64', file: 'Orrery_0.30.0_x64-setup.exe' },
-    { key: 'darwin-aarch64', file: 'Orrery.app.tar.gz' },
+    { key: 'darwin-aarch64', file: 'Orrery_0.30.0_aarch64.app.tar.gz' },
   ]);
   assert.deepEqual(pickInstallers(['notes.md']), []);
 });
@@ -59,8 +59,8 @@ test('the script writes the feed the desktop app\'s Rust test reads (tests/fixtu
   try {
     writeFileSync(join(dir, 'Orrery_0.30.0_x64-setup.exe'), 'setup');
     writeFileSync(join(dir, 'Orrery_0.30.0_x64-setup.exe.sig'), 'c2lnLXdpbg==');
-    writeFileSync(join(dir, 'Orrery.app.tar.gz'), 'app');
-    writeFileSync(join(dir, 'Orrery.app.tar.gz.sig'), 'c2lnLW1hYw==');
+    writeFileSync(join(dir, 'Orrery_0.30.0_aarch64.app.tar.gz'), 'app');
+    writeFileSync(join(dir, 'Orrery_0.30.0_aarch64.app.tar.gz.sig'), 'c2lnLW1hYw==');
     const out = join(dir, 'latest.json');
     const script = fileURLToPath(new URL('./desktop-latest-json.mjs', import.meta.url));
     execFileSync(process.execPath, [script, '--version', '0.30.0', '--dir', dir,

@@ -1,7 +1,7 @@
 // The command palette (board: `.o-palette`) and the keys' list. Entries are the app's (`listEntries`): the
 // shell's commands, the views Layout mode hid, extensions' commands; `run` is the shell's.
 import { cleanup, signal, Text, View } from "nsh";
-import { Icon, Input, Kbd, Muted, Scroll, ds, keymap, palette } from "@getorrery/app/ui";
+import { Icon, Input, Kbd, Muted, Scroll, ds, focusRing, keyText, keymap, palette, fs } from "@getorrery/app/ui";
 import { listEntries, type ListEntry } from "app/panels.js";
 import { call, explain, params } from "app/orrery.js";
 import { say, screen } from "app/state.js";
@@ -38,7 +38,7 @@ function Frame(p: { children?: any; foot: string }) {
       >
         {p.children}
         <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-          <Text style={{ fontSize: 11, color: palette.dd }}>{p.foot}</Text>
+          <Text style={{ fontSize: 11, color: palette.d }}>{p.foot}</Text>
         </View>
       </View>
     </View>
@@ -48,7 +48,7 @@ function Frame(p: { children?: any; foot: string }) {
 /** `ctrl+space` then the key, or an extension's name. */
 function Hint(p: { e: ListEntry }) {
   if (!p.e.key) return null;
-  if (!p.e.leader) return <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.dd }}>{p.e.key}</Text>;
+  if (!p.e.leader) return <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.d }}>{keyText(p.e.key)}</Text>;
   return (
     <View style={{ flexDirection: "row", gap: 4, alignItems: "center", flexShrink: 0 }}>
       <Kbd k={params.leader} />
@@ -102,7 +102,7 @@ function Commands(props: { run: (what: string) => void }) {
             q.set(value);
             pick.set(0);
           }}
-          style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 30, fontSize: 15, color: palette.ink, placeholderColor: palette.dd, backgroundColor: "transparent", borderWidth: 0 }}
+          style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 30, fontSize: fs.body, color: palette.ink, placeholderColor: palette.d, backgroundColor: "transparent", borderWidth: 0 }}
         />
       </View>
       <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
@@ -110,7 +110,7 @@ function Commands(props: { run: (what: string) => void }) {
           {(e: () => ListEntry, i: () => number) => {
             const on = () => pick() === i();
             return (
-              <View
+              <View focusVisibleStyle={focusRing()}
                 onPress={() => p.run(e().what)}
                 hoverStyle={{ backgroundColor: palette.chip }}
                 style={{ height: 34, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderLeftWidth: 2, borderColor: on() ? palette.pri : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer", flexShrink: 0 }}
@@ -152,7 +152,7 @@ function Keys() {
       <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
         {groups.map(([g, list]) => (
           <View style={{ flexShrink: 0 }}>
-            <Text style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, fontSize: 11, fontWeight: "600", color: palette.dd }}>{g}</Text>
+            <Text style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, fontSize: 11, fontWeight: "600", color: palette.d }}>{g}</Text>
             {list.map((e) => (
               <View style={{ height: 30, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, flexShrink: 0 }}>
                 <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, color: palette.d2 }}>{e.title}</Text>

@@ -5,7 +5,7 @@ runtime = "none"
 
 [extension]
 id = "worktrees"
-version = "0.1.0"
+version = "0.1.2"
 
 [listing]
 title       = "Worktrees"
@@ -13,9 +13,32 @@ description = "See the worktrees of the agent's repository, and make one for a n
 
 [requires]
 spawn = ["git"]
+# The git folder watched, so the view reads again when a branch or a worktree changes (`GIT_REFS`).
+read  = ["workspace"]
 
 [surface.worktrees]
 shows = "repository"
 entry = "views/panel.tsx"
 place = "tab"
 title = "Worktrees"
+
+# Described actions (audit B24): what an agent runs with `orrery command run worktrees.<id>`. Written from
+# views/actions.ts (`toToml`; test/actions.test.ts keeps the two equal). Delete, prune and lock are not exposed.
+[action.list]
+title       = "Worktrees: list worktrees"
+description = "Lists the worktrees of the repository, the main one first, with each one's folder, branch and state. Only reads. Acts on the repository of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.list.returns]
+worktrees = { type = "array", description = "Objects { path, branch, head, main, locked, prunable, bare }; branch is empty when detached." }
+
+[action.open]
+title       = "Worktrees: open New agent in one"
+description = "Opens New agent with a worktree's folder filled in; starting the agent stays the person's act. Acts on the repository of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.open.input]
+path = { type = "string", description = "A worktree's folder, as worktrees.list gives it." }
+
+[action.open.returns]
+opened = "boolean"

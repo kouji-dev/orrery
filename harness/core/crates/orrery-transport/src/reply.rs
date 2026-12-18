@@ -25,6 +25,10 @@
 use orrery_agui::Frame;
 use serde::{Deserialize, Serialize};
 
+/// The `code` of a reply to a request this node does not have (harness decision 0180 §3): a client reads it by this
+/// code, not by the words of serde's "unknown variant". A node from before it sends no code.
+pub const UNSUPPORTED: &str = "unsupported";
+
 /// The tag a [`Reply`] carries in `t`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplyTag {

@@ -2,8 +2,9 @@
 // logic. It draws; `app/wiring.js` does everything else, as for the terminal's shell.
 import * as nsh from "nsh";
 import { computed, effect, mount, signal, untracked, Text, View } from "nsh";
-import { Button, Icon, ds, look, palette, setLook, windowText } from "@getorrery/app/ui";
-import { ask, call, on, params, post, request } from "app/orrery.js";
+import { Button, Icon, ds, look, palette, setLook, windowText, fs, radius } from "@getorrery/app/ui";
+import { ask, call, explain, on, params, post, request } from "app/orrery.js";
+import { onChange } from "app/changed.js";
 import { LOCAL, PLAIN, active, current, machines, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
 import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/panels.js";
@@ -20,7 +21,7 @@ import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRest
 import { BelowPane, PopupFrame } from "./panes.js";
 import { isChanges, paneKind } from "./arrange.js";
 import { openWebPage, watchExtPanes } from "./ext-pane.js";
-import { StatusBar } from "./statusbar.js";
+import { StatusBar, offerContinue, watchNotices, watchTrust } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { SkillsFirstStart } from "./skills.js";
 import { NeedsQueue, watchQueue } from "./needs.js";
@@ -31,20 +32,21 @@ import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
 import { viewKeyOf } from "./arrange.js";
-import { closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, paneHooks, shownFolder, watchTabs } from "./tabs.js";
+import { askBeforeQuit, closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, paneHooks, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
-import { boot, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
+import { boot, bootMinMs, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
 import { Boot } from "./boot-screen.js";
 import { restartNow, watchHeal } from "./heal.js";
 import { tween } from "./shell.js";
+import { watchConfig } from "./config-sync.js";
+// Commands' Stop all agents and Run all (`pause`, `run-all`) register with the shell there.
+import "./pause.js";
 
 /** The boot screen is over the shell (it fades out once `boot()` is ready): the views' windows stay hidden under it. */
 const covered = signal(true);
 /** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
 const HANDOVER_MS = 320;
-/** The boot screen stays at least this long: the Monogram plays once (3.2 s, the old ADE's), also on a start that takes no time. */
-const BOOT_MIN_MS = 3200;
 
 /** The focused pane is no terminal (a web page, an extension's pane): it has the keyboard, no terminal beside it. */
 const webFocused = () => {
@@ -87,10 +89,10 @@ function FolderEmpty() {
   };
   return (
     <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 8, width: centre().w, paddingHorizontal: 24 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 40, height: 40, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
         <Icon name="folder" size={18} tone="d2" />
       </View>
-      <Text style={{ fontSize: 15, fontWeight: "600", color: palette.ink }}>No session open in this folder</Text>
+      <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>No session open in this folder</Text>
       <Text style={{ color: palette.d, textAlign: "center", maxWidth: 360 }}>{`Open one from the list at the start of the strip above, or start a new one in ${shownFolder() ?? "it"}.`}</Text>
       <View style={{ marginTop: 6 }}>
         <Button text="New session…" icon="plus" kind="primary" onPress={start} />
@@ -113,7 +115,11 @@ function App() {
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
   focusExtra.stopped = () => {
-    const ps = shownDesk()?.panes ?? [];
+    const d = shownDesk();
+    // A view's tab reads the session it was opened on, running or not (UX A23): never another one's data.
+    const on = d ? viewSessionOf(d.id) : undefined;
+    if (on) return sessionTab(on);
+    const ps = d?.panes ?? [];
     const p = ps.find((x) => x.id === focusedPane()) ?? ps[0];
     // A web or an extension pane is no session: the views keep the one they had.
     const t = p?.session && paneKind(p) === "terminal" ? sessionTab(p.session) : undefined;
@@ -122,20 +128,26 @@ function App() {
   // Before `wire`: its focus post carries `desk` from the start, and a view's tabs call finds the desktop's panes.
   watchExtPanes();
   const wired = wire(terminalSize);
-  const { closing, runCommand, closePopup } = wired;
+  const { closing, closePopup } = wired;
+  // Quit asks first while a pane holds unsaved items (the app's runner knows no desk panes); the leader's q asks
+  // through `quitGuard` (pause.ts).
+  const runCommand = (what: string) => (what === "quit" ? askBeforeQuit(() => wired.runCommand(what)) : wired.runCommand(what));
   paneHooks.run = wired.runAsked;
   // After `wire`: the heal takes back the app's `node.lost` line while this window replaces the node (decision 0180).
   watchHeal();
   watchQueue();
+  watchNotices();
+  watchTrust();
   watchScreens();
   watchUpdates();
+  watchConfig();
   loadMode();
   watchKeys(runCommand, wired.openView);
   viewOpen.open = wired.openView;
   loadSessions();
   // What was open last time (`[[tabs]]`), saved again as it changes; the focused pane drives the app's shown tab.
   watchTabs();
-  loadTabs();
+  const tabsRead = loadTabs();
   watchFocus();
   // A start that finds sessions running (the node kept them while the window was closed) says so, once.
   // The same list tells the boot screen which terminals it waits for (each one's first output: attached again).
@@ -145,6 +157,8 @@ function App() {
         const running = (r?.terminals ?? []).filter((x) => !String(x.name ?? "").startsWith(PLAIN) && x.state !== "exited");
         restoreFrom(running.map((x) => String(x.terminal ?? "")).filter(Boolean));
         sayRestored(running.length);
+        // After a reboot: the stopped agent sessions offered in the footer, never started by themselves (UX A19).
+        offerContinue(running.length, tabsRead);
       },
       () => restoreFrom([]),
     );
@@ -189,7 +203,7 @@ function App() {
     // `open-file <path>`: as a view's `run("open-file", [path])`: the Files extension opens it in the tab's Files pane.
     else if (what === "open-file") {
       const r = wired.runAsked("", "open-file", [arg], () => undefined);
-      if (r && !r.ok) say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
+      if (r && !r.ok) say(`✗ ${explain(r)}`);
     }
     else if (what === "queue") queueOpen.set(arg !== "off");
     // `web [address]`: a web page right of the focused pane (decision 0178), on that address when one is given; a path or
@@ -220,7 +234,7 @@ function App() {
   });
 
   // Where the host draws each view (its child window), in points.
-  let posted = "";
+  const sendBlocks = onChange((payload: unknown) => post("blocks", payload));
   effect(() => {
     // Under the boot screen no view's window shows: they come once it has faded.
     const frame = covered() || overlays() > 0 || screen() ? null : popupFrame();
@@ -233,11 +247,7 @@ function App() {
       footers: foot.map((b) => b.key),
       body: { y: TOP, h: body().h },
     };
-    const json = JSON.stringify(payload);
-    if (json !== posted) {
-      posted = json;
-      post("blocks", payload);
-    }
+    sendBlocks(payload);
   });
 
   /** A session drawn in one of the panes (the split shows two); a screen's backdrop dims it, never hides it. */
@@ -324,7 +334,7 @@ function App() {
 
       {updateOffered() && !screen() ? <UpdatePopup open={openChangelog} /> : null}
       {queueOpen() && !screen() ? <NeedsQueue /> : null}
-      {screen() ? <Screens wired={wired} /> : null}
+      {screen() ? <Screens wired={{ ...wired, runCommand }} /> : null}
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
       {question() ? <Confirm /> : null}
       {feedbackOpen() ? <Feedback /> : null}
@@ -397,8 +407,8 @@ function Root() {
       covered.set(false);
       return;
     }
-    // A start faster than the Monogram plays (a Mac's, the node already running) still shows it: `BOOT_MIN_MS`.
-    setTimeout(() => tween(1, 0, HANDOVER_MS, (v) => fade.set(v), () => covered.set(false)), Math.max(0, BOOT_MIN_MS - (Date.now() - since)));
+    // A cold start (the service had to be started) plays the Monogram once, however fast; a warm one hands over at once.
+    setTimeout(() => tween(1, 0, HANDOVER_MS, (v) => fade.set(v), () => covered.set(false)), Math.max(0, bootMinMs() - (Date.now() - since)));
   });
   return (
     <View style={{ width: W(), height: H(), backgroundColor: ds.bg }}>

@@ -155,11 +155,11 @@ pub fn add_project(workspace: &Path, folder: &str) -> Result<String, String> {
 
 /// `orrery ade import --check --json`, once: what the first run asks about.
 pub fn check(core: &Core) -> Result<Value, String> {
-    if let Some(v) = core.shared.lock().expect("shared").migration.clone() {
+    if let Some(v) = core.shared.lock().migration.clone() {
         return Ok(v);
     }
     let v = import(&["--check"])?;
-    core.shared.lock().expect("shared").migration = Some(v.clone());
+    core.shared.lock().migration = Some(v.clone());
     Ok(v)
 }
 
@@ -175,10 +175,10 @@ pub(crate) fn import(extra: &[&str]) -> Result<Value, String> {
 /// Reads `config-ade.toml` again and tells every view (`app.state`).
 pub fn refresh(core: &Core) {
     let saved = read(&core.workspace);
-    let mut s = core.shared.lock().expect("shared");
+    let mut s = core.shared.lock();
     s.saved = saved;
     let state = crate::host::app_state(&s);
-    for channel in s.channels.values() {
+    for channel in core.registry.lock().channels.values() {
         let _ = channel.send("app.state", state.clone());
     }
 }
@@ -186,7 +186,7 @@ pub fn refresh(core: &Core) {
 /// The shell's `orrery.migration` (`{ op: "check" | "import" | "skip" }`, each
 /// answered with the harness's JSON) and `orrery.saved` (the agents, no sessions).
 pub fn serve(core: &Core) {
-    core.shared.lock().expect("shared").saved = read(&core.workspace);
+    core.shared.lock().saved = read(&core.workspace);
     let c = core.clone();
     core.shell.handle("orrery.migration", move |call| {
         let op = call.data()["op"].as_str().unwrap_or_default().to_owned();
@@ -197,7 +197,7 @@ pub fn serve(core: &Core) {
                 "import" | "skip" => {
                     let r = import(if op == "skip" { &["--skip"] } else { &[] });
                     // What is asked now: the answer, recorded.
-                    core.shared.lock().expect("shared").migration = r.as_ref().ok().cloned();
+                    core.shared.lock().migration = r.as_ref().ok().cloned();
                     refresh(&core);
                     r
                 }
@@ -208,7 +208,7 @@ pub fn serve(core: &Core) {
     });
     let c = core.clone();
     core.shell.handle("orrery.saved", move |call| {
-        let s = c.shared.lock().expect("shared");
+        let s = c.shared.lock();
         call.resolve(json!({ "projects": s.saved.projects, "savedAgents": s.saved.agents }));
     });
     // A view's Remove (`orrery.savedRemove { kind, name }`): the file, then every view's state.

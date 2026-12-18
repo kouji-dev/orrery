@@ -104,6 +104,34 @@ fn vscodes_ctrl_p_opens_go_to() {
     app.wait_for(GOTO).unwrap();
 }
 
+/// config-ade.toml edited by hand while the window is open (UX A30): the host says `config.changed`, the shell reads
+/// `[keys]` again and the new chord works, with no restart. A file that does not read is said, with what to do.
+#[test]
+fn a_config_edit_while_open_is_taken_without_a_restart() {
+    let node = Node::new();
+    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    node.answer("about", about());
+    no_saved_tabs(&node);
+    let mut app = start(&node);
+    app.wait_for("text:Commands").unwrap();
+    node.wait_call(&mut app, "about", |_| true);
+    app.wait(Duration::from_millis(200)).unwrap();
+    app.send_host_event("chord", json!({ "chord": "ctrl+p" })).unwrap();
+    assert!(app.wait_for_gone(GOTO, GONE).is_ok(), "orrery's preset binds no ctrl+p");
+
+    node.channel.send("config.changed", json!({ "problem": "config-ade.toml: line 3: expected `]`" })).unwrap();
+    app.wait_for("text:/config-ade.toml is not applied: config-ade.toml: line 3/").unwrap();
+
+    let mut edited = about();
+    edited["keys"] = json!({ "preset": "vscode", "bind": {} });
+    node.answer("about", edited);
+    node.channel.send("config.changed", json!({})).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.send_host_event("chord", json!({ "chord": "ctrl+p" })).unwrap();
+    app.wait_for(GOTO).unwrap();
+}
+
 #[test]
 fn a_bound_chord_runs_its_command() {
     let mut app = with_keys(json!({ "preset": "orrery", "bind": { "settings": "alt+s" } }));
@@ -196,16 +224,20 @@ fn press(app: &mut Headless, key: &str) {
     app.wait(Duration::from_millis(150)).unwrap();
 }
 
-/// Commit and push: the first press opens Changes on the shown session, a press while it shows runs its command;
-/// graph opens the Git graph's tab, performance the Processes popup.
+/// Commit and push open Changes on the shown session, every press (UX B7: the view declares no `commit` or `push`
+/// command, so a press while it shows runs none); graph opens the Git graph's tab, performance the Processes popup.
 fn git_keys_run_their_commands(keys: Value, [commit, push, graph, perf]: [&str; 4]) {
     let (node, mut app, _) = in_repo(keys, one_session());
+    let changes = |node: &Node| node.calls("viewProps").iter().filter(|d| d["key"] == "changes:panel").count();
+    let before = changes(&node);
     press(&mut app, commit);
     node.wait_call(&mut app, "viewProps", |d| d["key"] == "changes:panel");
+    node.wait_call(&mut app, "viewFocus", |d| d["key"] == "changes:panel");
     press(&mut app, commit);
-    node.wait_call(&mut app, "viewCommand", |d| d["key"] == "changes:panel" && d["name"] == "commit");
     press(&mut app, push);
-    node.wait_call(&mut app, "viewCommand", |d| d["key"] == "changes:panel" && d["name"] == "push");
+    // Each press opened Changes again (its `viewProps` read git again); none ran a command the view lacks.
+    assert_eq!(changes(&node) - before, 3, "commit, commit, push: three openings of Changes");
+    node.never(&mut app, "viewCommand", |d| d["key"] == "changes:panel");
     press(&mut app, perf);
     node.wait_call(&mut app, "viewProps", |d| d["key"] == "performance:processes");
     press(&mut app, graph);
@@ -235,7 +267,8 @@ fn split_unsplits_a_split_tab_with_its_chord_and_the_leader() {
 
 #[test]
 fn the_window_takes_only_the_presets_chords_so_a_shells_keys_reach_the_terminal() {
-    let shell = ["ctrl+c", "ctrl+d", "ctrl+r", "ctrl+l", "ctrl+a", "ctrl+e", "ctrl+k", "ctrl+u", "ctrl+w", "alt+b", "alt+f"];
+    // ctrl+b too: the sidebar's chord is left to a terminal by default (Claude Code's background key, tmux's prefix).
+    let shell = ["ctrl+c", "ctrl+d", "ctrl+r", "ctrl+l", "ctrl+a", "ctrl+e", "ctrl+k", "ctrl+u", "ctrl+w", "ctrl+b", "alt+b", "alt+f"];
     let (_n, _app, chords) = in_repo(json!({ "preset": "orrery", "bind": {} }), one_session());
     let taken = chords.lock().unwrap().last().cloned().expect("the shell hands the window its chords");
     for c in shell.iter().chain(&["ctrl+enter", "ctrl+shift+k", "ctrl+\\"]) {
@@ -299,8 +332,8 @@ fn settings_in_a_terminal_switch_writes_keys_terminal() {
     app.wait_for("text:[keys] leader").unwrap();
     // The first row with a chord: New session (ctrl+shift+n). Off = left to the program.
     app.press("text:In a terminal >> nth=0").unwrap();
-    // `[keys] terminal` unset reads as ["close"]: the whole list is written, close's kept.
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["keys", "terminal"]) && d["value"] == "close,new-agent");
+    // `[keys] terminal` unset reads as ["close", "sidebar"]: the whole list is written, the default's kept.
+    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["keys", "terminal"]) && d["value"] == "close,sidebar,new-agent");
 }
 
 // ── Ctrl+W: closes the shown tab, a terminal keeps it unless `[keys] terminal` says otherwise ───────────────────
@@ -333,11 +366,11 @@ fn ctrl_w_closes_a_view_tab() {
     for (preset, open) in [("vscode", "ctrl+shift+g"), ("orrery", "leader:h"), ("intellij", "alt+9")] {
         let (node, mut app, chords) = in_repo(json!({ "preset": preset, "bind": {}, "terminal": null }), one_session());
         press(&mut app, open);
-        app.wait_for("label:Tab Git graph").unwrap();
+        app.wait_for("label:Tab Git graph · api").unwrap();
         // No terminal has the keys: the window catches ctrl+w.
         chords_when(&mut app, &chords, |c| c.iter().any(|x| x == "ctrl+w"));
         press(&mut app, "ctrl+w");
-        app.wait_for_gone("label:Tab Git graph", GONE).unwrap();
+        app.wait_for_gone("label:Tab Git graph · api", GONE).unwrap();
         app.wait_for("label:Tab api").unwrap();
         node.never(&mut app, "request:terminal.close", |_| true);
     }
@@ -399,11 +432,12 @@ fn with_keys_terminal_empty_ctrl_w_closes_the_terminals_tab() {
 }
 
 #[test]
-fn settings_close_switch_on_writes_an_empty_keys_terminal() {
+fn settings_close_switch_on_leaves_only_the_sidebar_in_keys_terminal() {
     let (node, mut app, _) = in_repo(json!({ "preset": "vscode", "bind": { "settings": "alt+s" }, "terminal": null }), one_session());
     press(&mut app, "alt+s");
     app.wait_for("text:[keys] leader").unwrap();
-    // The second row with a chord: close (ctrl+w), off by default. On: the window takes it from a terminal too.
+    // The second row with a chord: close (ctrl+w), off by default. On: the window takes it from a terminal too, and
+    // the default's other entry (the sidebar's ctrl+b, UX A2) is kept.
     app.press("text:In a terminal >> nth=1").unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["keys", "terminal"]) && d["value"] == "");
+    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["keys", "terminal"]) && d["value"] == "sidebar");
 }

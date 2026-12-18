@@ -3,8 +3,8 @@
 // / Stop, its menu, its close), the stopped placeholder, and its view panel on the right, one view at a time. The
 // layout (`main.tsx`) gives each pane its box and draws a running session's terminal in it.
 import { signal, Text, View } from "nsh";
-import { AgentIcon, Icon, IconButton, Muted, ds, palette, type IconName, tip } from "@getorrery/app/ui";
-import { call, on, post } from "app/orrery.js";
+import { AgentIcon, Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
+import { call, explain, on, post } from "app/orrery.js";
 import { LOCAL, active, alive, popup as popupKey, say, statusWord, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
 import { Actions } from "./ext-pane.js";
@@ -29,7 +29,7 @@ on("view.shared", takeCount);
 call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeCount), () => undefined);
 
 /** A view's icon on its button: the board's for Files, Changes and Review; a panel for any other. */
-const ICON: Record<string, IconName> = { files: "folder-open", changes: "commit", "changes-rs": "commit", review: "chat" };
+const ICON: Record<string, IconName> = { files: "folder-open", changes: "commit", review: "chat" };
 export const iconOf = (v: ViewInfo): IconName => ICON[v.ext] ?? "panel";
 
 /** The session's directory, `~` for the home folder. */
@@ -68,13 +68,14 @@ function ViewButton(p: { view: ViewInfo; on: boolean; count?: number; onPress: (
       accessibilityLabel={p.view.title}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: palette.chip }}
-      style={{ height: 24, minWidth: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6, borderRadius: 5, borderWidth: 1, borderColor: p.on ? ds.hair : "transparent", backgroundColor: p.on ? palette.chip : "transparent", cursor: "pointer", flexShrink: 0 }}
+      focusVisibleStyle={focusRing()}
+      style={{ height: 24, minWidth: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: p.on ? ds.hair : "transparent", backgroundColor: p.on ? palette.chip : "transparent", cursor: "pointer", flexShrink: 0 }}
     >
       <Icon name={iconOf(p.view)} size={13} tone={p.on ? "ac" : "d"} />
-      <Text style={{ numberOfLines: 1, fontSize: 12, color: p.on ? palette.ink : palette.d }}>{p.view.title}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: p.on ? palette.ink : palette.d }}>{p.view.title}</Text>
       {p.count ? (
-        <View style={{ minWidth: 16, height: 16, paddingHorizontal: 5, borderRadius: 8, backgroundColor: ds.hover, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{`${p.count}`}</Text>
+        <View style={{ minWidth: 16, height: 16, paddingHorizontal: 5, borderRadius: radius.md, backgroundColor: ds.hover, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d2 }}>{`${p.count}`}</Text>
         </View>
       ) : null}
     </View>
@@ -88,10 +89,10 @@ function AgentChip(p: { t: () => Tab; run: () => string }) {
   const l = () => launchers().find((x) => x.id === p.run());
   const words = () => [l()?.title ?? p.run(), p.t().model, statusWord(p.t().status())].filter(Boolean).join(" · ");
   return (
-    <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 7, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
-      <Dot status={p.t().status()} size={6} />
+    <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 7, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
+      <Dot status={p.t().status()} />
       <AgentIcon brand={p.run()} label={l()?.title ?? p.run()} dim={!alive(p.t().status())} glyph={l()?.glyph ?? "·"} color={l()?.color ?? undefined} size={14} />
-      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d2 }}>{words()}</Text>
+      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{words()}</Text>
     </View>
   );
 }
@@ -105,11 +106,11 @@ function SwitchButton(p: { pane: () => Pane; open: () => boolean; onPress: (e?: 
       accessibilityLabel={`Pane ${p.pane().session}`}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: ds.elevHover, borderColor: ds.hair }}
-      focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
-      style={{ height: 24, maxWidth: 240, marginLeft: -4, paddingLeft: 4, paddingRight: 6, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 5, borderWidth: 1, borderColor: p.open() ? ds.hair : "transparent", backgroundColor: p.open() ? ds.elevHover : "transparent", cursor: "pointer", flexShrink: 1, minWidth: 0 }}
+      focusVisibleStyle={focusRing()}
+      style={{ height: 24, maxWidth: 240, marginLeft: -4, paddingLeft: 4, paddingRight: 6, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: p.open() ? ds.hair : "transparent", backgroundColor: p.open() ? ds.elevHover : "transparent", cursor: "pointer", flexShrink: 1, minWidth: 0 }}
     >
       <Mark s={s} />
-      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: stateOf(p.pane().session) === "stopped" ? palette.d2 : palette.ink }}>{p.pane().session}</Text>
+      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, fontWeight: "600", color: stateOf(p.pane().session) === "stopped" ? palette.d2 : palette.ink }}>{p.pane().session}</Text>
       <Icon name="chevron-down" size={11} tone="d" />
     </View>
   );
@@ -153,7 +154,7 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
       focusPane(pane.id);
       // shortcut: waits 50 ms for the focus to reach the host; a stopped session has no terminal to focus, so the host refuses with its fix.
       setTimeout(() => {
-        const tell = (r: { ok: boolean; refused?: { why: string; fix: string }; error?: string }) => r.ok || say(`✗ ${r.refused ? `${r.refused.why}: ${r.refused.fix}` : r.error}`);
+        const tell = (r: { ok: boolean; refused?: { why: string; fix: string }; error?: string }) => r.ok || say(`✗ ${explain(r)}`);
         if (!shellActs.ask) return say("✗ It did not run: show the sidebar once (the bar's Sidebar button), then try again");
         const now = shellActs.ask("", "reveal", [dirOf(sessionTab(pane.session))], tell);
         if (now) tell(now);
@@ -192,15 +193,15 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0, overflow: "hidden" }}>
         <SwitchButton pane={p.pane} open={() => switcherOn(p.pane().id)} onPress={p.openSw} />
         {runOf(t()) ? <AgentChip t={t} run={() => runOf(t())!} /> : null}
-        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{where()}</Text>
+        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
         {noteOf(t()) ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
             <Icon name="bell" size={12} tone="ac" />
-            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.ac }}>{noteOf(t())}</Text>
+            <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.ac }}>{noteOf(t())}</Text>
           </View>
         ) : null}
         {/* Another client decided the terminal's size: its grid is drawn as it is, until the person types here. */}
-        {sizedElsewhere()[t().id] ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>sized by another client</Text> : null}
+        {sizedElsewhere()[t().id] ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>sized by another client</Text> : null}
       </View>
       {buttonsOf(t()).map((v) => (
         // A count is what the view counts for the focused pane's session: the others show none.
@@ -211,12 +212,12 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       <Actions on={() => "pane:terminal"} facts={() => ({ running: st() !== "stopped", agent: !!runOf(t()), repo: !!repoOf(t()) })} pane={() => p.pane().id} />
       <Rule />
       {/* Only while a view is placed below: the pane has nothing else to show. */}
-      {belowViews().length ? <IconButton icon="panel" size={24} title={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} label={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} active={belowOpen()} onPress={() => belowOpen.update((v) => !v)} /> : null}
-      {st() === "stopped" ? <IconButton icon="play" size={24} kind="primary" title="Start session" label="Start session" onPress={() => void start(name())} /> : null}
-      {st() === "stopped" && canContinue(name()) ? <IconButton icon="history" size={24} title="Continue the last conversation" label="Continue the last conversation" onPress={() => void continueLast(name())} /> : null}
-      {st() !== "stopped" ? <IconButton icon="stop" size={24} kind="danger" title="Stop session" label="Stop session" onPress={() => void stop(name())} /> : null}
-      <IconButton icon="more" size={24} title="Pane actions" label="Pane actions" onPress={(e?: any) => paneMenu(p.pane(), () => p.openSw(), e)} />
-      <IconButton icon="close" size={24} title="Close pane · the session keeps running" label="Close pane" onPress={() => closePane(p.pane().id)} />
+      {belowViews().length ? <IconButton icon="panel" size="sm" title={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} label={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} active={belowOpen()} onPress={() => belowOpen.update((v) => !v)} /> : null}
+      {st() === "stopped" ? <IconButton icon="play" size="sm" kind="primary" title="Start session" label="Start session" onPress={() => void start(name())} /> : null}
+      {st() === "stopped" && canContinue(name()) ? <IconButton icon="history" size="sm" title="Continue the last conversation" label="Continue the last conversation" onPress={() => void continueLast(name())} /> : null}
+      {st() !== "stopped" ? <IconButton icon="stop" size="sm" kind="danger" title="Stop session" label="Stop session" onPress={() => void stop(name())} /> : null}
+      <IconButton icon="more" size="sm" title="Pane actions" label="Pane actions" onPress={(e?: any) => paneMenu(p.pane(), () => p.openSw(), e)} />
+      <IconButton icon="close" size="sm" title="Close pane · the session keeps running" label="Close pane" onPress={() => closePane(p.pane().id)} />
     </View>
   );
 }
@@ -233,8 +234,8 @@ function Panel(p: { t: () => Tab }) {
         {/* `.ss-fhdr`: 28 high, its ✕ a 24-point press area. */}
         <View style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
           <Icon name={v() ? iconOf(v()!) : "panel"} size={13} tone="d" />
-          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontFamily: v()?.ext === "files" ? ds.mono : ds.ui, fontSize: 12, color: palette.d }}>{title()}</Text>
-          <IconButton icon="close" size={24} title="Close the panel" onPress={() => closePanel(p.t())} />
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontFamily: v()?.ext === "files" ? ds.mono : ds.ui, fontSize: fs.badge, color: palette.d }}>{title()}</Text>
+          <IconButton icon="close" size="sm" title="Close the panel" onPress={() => closePanel(p.t())} />
         </View>
         {here() ? <Note view={here} /> : (
           <View style={{ padding: 14 }}>
@@ -272,7 +273,7 @@ export function SessionPane(p: { pane: Pane | (() => Pane); tab: DeskTab | (() =
   return (
     // Every pane is a card (`.ss-pane`).
     <View
-      style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, borderRadius: 8, borderWidth: EDGE, borderColor: ring(), overflow: "hidden" }}
+      style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, borderRadius: radius.md, borderWidth: EDGE, borderColor: ring(), overflow: "hidden" }}
     >
       <PaneHead pane={pane} t={t} openSw={openSw} />
       {stateOf(pane().session) === "stopped" ? (

@@ -104,7 +104,7 @@
   --ui-sel-2: color-mix(in oklch, var(--accent), transparent 74%);
   --ui-line: color-mix(in oklch, var(--accent), transparent 55%);
   --ui-focus: var(--accent);
-  --ui-ring: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%);
+  --ui-ring: 0 0 0 2px var(--accent); /* solid: >= 3:1 on every ground, both themes (UX C1) */
   --ui-meter: var(--accent);
   --ui-link: var(--accent-ink);
 
@@ -135,7 +135,7 @@
   --tool-pi: var(--ink-3);
   --tool-orrery: var(--accent-ink);
 
-  --on-solid: #ffffff;
+  --on-solid: #0d0d0f; /* dark ink on a graphite fill: white on --sem-del read 3.2:1 (UX C10) */
 
   /* type */
   --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -290,6 +290,7 @@
 [data-theme="graphite"], [data-theme="orrery"] {
   --accent: #a855f7; --accent-fill: #b082f7; --accent-on: #0d0d0f; --accent-ink: #c39afc; --accent-rgb: 168, 85, 247;
   --sem-add: #57c98a; --sem-del: #e06c7a; --sem-attn: #d9a441; --sem-change: #5e9cf5; --sem-live: #3fb6c4;
+  --on-solid: #0d0d0f;
 }
 
 /* ── PAPER (light) ────────────────────────────────────────────────────── */
@@ -308,22 +309,23 @@
   --bg-grid: rgba(0, 0, 0, 0.022);
   --ink: #3b3b3b;
   --ink-2: #515151;
-  --ink-3: #6e6e6e;
+  --ink-3: #5d5d5d; /* one step darker: >= 4.5:1 on --bg (UX C11) */
   --ink-4: #8c8c8c;
   --accent: #8d4dcc;
   --accent-fill: #752cb3;
   --accent-on: #ffffff;
   --accent-ink: #8d4dcc;
   --accent-rgb: 141, 77, 204;
-  --sem-add: #1e7d3e;
-  --sem-del: #bf4240;
-  --sem-attn: #996100;
-  --sem-change: #1c6dc8;
-  --sem-live: #00788b;
+  --sem-add: #1a6b35;
+  --sem-del: #a63938;
+  --sem-attn: #855400;
+  --sem-change: #185eac;
+  --sem-live: #006879;
   --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 82%);
   --code-add-ink: #146b33;
   --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 82%);
   --code-del-ink: #a83234;
+  --on-solid: #ffffff;
   --well: #e9e9e9;
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%);
   --shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.28);
@@ -349,7 +351,7 @@
   --ui-sel-2: color-mix(in oklch, var(--accent), transparent 74%);
   --ui-line: color-mix(in oklch, var(--accent), transparent 55%);
   --ui-focus: var(--accent);
-  --ui-ring: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%);
+  --ui-ring: 0 0 0 2px var(--accent);
   --ui-meter: var(--accent); --ui-link: var(--accent-ink);
   --attn-line: color-mix(in oklch, var(--sem-attn), transparent 55%);
   --attn-fill: color-mix(in oklch, var(--sem-attn), transparent 88%);

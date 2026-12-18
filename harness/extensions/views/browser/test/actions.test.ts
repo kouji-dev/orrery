@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { setShared, shared } from "@getorrery/app";
-import { createDouble, type Double } from "@getorrery/app/testing";
-import { actions, keys, registerActions, type Cmd, type PageState } from "../views/actions";
+import { createDouble, refuse, type Double } from "@getorrery/app/testing";
+import { actions, keys, registerActions, submitAddress, type Cmd, type PageState } from "../views/actions";
 
 const pane = (id: string, tab: string, kind: string, extra: Record<string, unknown> = {}) => ({ id, tab, kind, title: kind, items: [], focused: false, ...extra });
 const DESK = {
@@ -167,5 +167,17 @@ describe("the descriptor is checked before the handler", () => {
     start();
     expect(((await run("go", {})) as any).refused.why).toContain("url");
     expect(((await run("current", { pge: "w1" })) as any).refused.why).toContain("pge");
+  });
+});
+
+describe("the Open a web page dialog", () => {
+  it("closes itself once the page opened, and stays open when none did", async () => {
+    start();
+    expect(await submitAddress("localhost:3000")).toBe(true);
+    expect(app.calls.filter((c) => c.fn === "closeSelf").length).toBe(1);
+    app.answers["openPane browser:page"] = refuse("no focused pane", "focus a session first");
+    expect(await submitAddress("localhost:3000")).toBe(false);
+    expect(app.calls.filter((c) => c.fn === "closeSelf").length).toBe(1);
+    expect(app.notices.at(-1)).toContain("no focused pane");
   });
 });

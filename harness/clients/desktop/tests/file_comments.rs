@@ -52,7 +52,7 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": SESSION, "name": "api", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let tab = json!({ "terminal": SESSION, "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
     let calls = Arc::clone(&disk);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();

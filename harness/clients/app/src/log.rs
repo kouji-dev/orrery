@@ -3,7 +3,7 @@
 //!
 //! Nothing is written until [`init`] gives a path: `orrery --ade`, the tests and Headless write nothing. Logged:
 //! failures and state changes with their reasons; never terminal text, keys, file contents, prompts or tokens
-//! (a `token=`, `Bearer` or `sk-` value that slips into a message is masked).
+//! (a secret that slips into a message is masked and the home folder written `~`: see [`mask`]).
 //!
 //! Limits: rotated at start only (over [`MAX`] it becomes `desktop.log.1`, one kept), so a long session can grow
 //! past it; each line opens the file (events are rare); a failing write is dropped, never shown.
@@ -17,7 +17,8 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Past this size at start, the file is set aside as `desktop.log.1`.
@@ -63,7 +64,7 @@ impl Writer {
     }
 
     fn append(&self, text: &str) {
-        let _held = self.lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _held = self.lock.lock();
         let start: String = if self.path.is_file() {
             String::new()
         } else {
@@ -151,8 +152,8 @@ pub const WAITING_MAX: u64 = 256 << 10;
 static KEEP: AtomicBool = AtomicBool::new(false);
 static WAITING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn waiting() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
-    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+fn waiting() -> parking_lot::MutexGuard<'static, Option<PathBuf>> {
+    WAITING.lock()
 }
 
 /// The error report's waiting file (decision 0182): from now on every `ERROR` line (a panic is one, a library's
@@ -325,7 +326,7 @@ impl ::log::Log for Bridge {
 /// extensions is read many times.
 fn first_time(what: &str) -> bool {
     static SAID: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    SAID.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(what.to_owned())
+    SAID.get_or_init(Default::default).lock().insert(what.to_owned())
 }
 
 /// `2026-12-06T10:04:05Z WARN  host <message>`, on one line, secrets masked.
@@ -344,42 +345,102 @@ fn line(at: SystemTime, level: &str, area: &str, msg: &str) -> String {
     out
 }
 
-/// A value after `token=` / `token:` (JSON's `"token":"…"` too), `Bearer ` or starting `sk-`, as `***`.
-fn mask(msg: &str) -> String {
+/// Keys whose value (after `=` or `:`, JSON's `"key":"…"` too) is masked; `bearer` takes a space.
+const PAIRS: [&str; 8] = ["token", "password", "passwd", "secret", "api_key", "apikey", "key", "bearer"];
+/// Token prefixes whose rest is masked, at a word's start (any case).
+const PREFIXES: [&str; 11] = ["sk-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxa-", "xoxp-", "xoxr-", "xoxs-"];
+
+/// A message as the log and the error report keep it: secrets as `***` and the home folder as `~`. Masked: the value
+/// of [`PAIRS`], the rest of [`PREFIXES`], a URL's `user:pass@`, `AKIA`/`ASIA` keys, JWTs (`eyJ…`, two dots).
+///
+/// shortcut: a shape-based list (no entropy check), so a secret of an unlisted shape still goes through; add its
+/// shape here when one turns up.
+pub fn mask(msg: &str) -> String {
+    static HOME: OnceLock<Option<String>> = OnceLock::new();
+    mask_with(msg, HOME.get_or_init(|| crate::sessions::home().map(|h| h.to_string_lossy().into_owned())).as_deref())
+}
+
+fn mask_with(msg: &str, home: Option<&str>) -> String {
+    let msg = home.map_or_else(|| msg.to_owned(), |h| unhome(msg, h));
     let lower = msg.to_ascii_lowercase();
-    let b = msg.as_bytes();
-    let stop = |c: u8| matches!(c, b' ' | b'&' | b'?' | b'"' | b'\'' | b',' | b'}' | b')' | b'`');
+    let (b, lb) = (msg.as_bytes(), lower.as_bytes());
+    let stop = |c: u8| matches!(c, b' ' | b'\t' | b'&' | b'?' | b'"' | b'\'' | b',' | b';' | b'}' | b')' | b'`');
+    let word_end = |from: usize| (from..b.len()).find(|&k| stop(b[k])).unwrap_or(b.len());
+    // The span to mask at `i`: kept up to `.0`, masked up to `.1`.
+    let secret_at = |i: usize| -> Option<(usize, usize)> {
+        if b[i..].starts_with(b"://") {
+            let k = (i + 3..b.len()).find(|&k| matches!(b[k], b'/' | b'@') || stop(b[k]))?;
+            return (b[k] == b'@' && k > i + 3).then_some((i + 3, k));
+        }
+        for key in PAIRS {
+            if !lb[i..].starts_with(key.as_bytes()) {
+                continue;
+            }
+            let after = i + key.len();
+            let j = (after..b.len()).find(|&k| !matches!(b[k], b'=' | b':' | b'"' | b'\'' | b' ')).unwrap_or(b.len());
+            let needs: &[u8] = if key == "bearer" { b" " } else { b"=:" };
+            let end = word_end(j);
+            if b[after..j].iter().any(|c| needs.contains(c)) && end > j {
+                return Some((j, end));
+            }
+        }
+        if i > 0 && b[i - 1].is_ascii_alphanumeric() {
+            return None;
+        }
+        if let Some(p) = PREFIXES.iter().find(|p| lb[i..].starts_with(p.as_bytes())) {
+            let end = word_end(i + p.len());
+            return (end > i + p.len()).then_some((i + p.len(), end));
+        }
+        let upper = |k: usize| b.get(k).is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        if (b[i..].starts_with(b"AKIA") || b[i..].starts_with(b"ASIA"))
+            && (i + 4..i + 20).all(upper)
+            && !b.get(i + 20).is_some_and(u8::is_ascii_alphanumeric)
+        {
+            return Some((i + 4, i + 20));
+        }
+        if b[i..].starts_with(b"eyJ") {
+            let end = word_end(i);
+            return (msg[i..end].matches('.').count() >= 2).then_some((i + 3, end));
+        }
+        None
+    };
     let mut out = String::with_capacity(msg.len());
     let mut i = 0;
     while i < b.len() {
-        let at_word = i == 0 || stop(b[i - 1]);
-        for (key, needs) in [("token", Some(*b"=:")), ("bearer", Some(*b"  ")), ("sk-", None)] {
-            if !lower[i..].starts_with(key) || (needs.is_none() && !at_word) {
-                continue;
-            }
-            let mut j = i + key.len();
-            while j < b.len() && matches!(b[j], b'=' | b':' | b'"' | b'\'' | b' ') {
-                j += 1;
-            }
-            if needs.is_some_and(|n| !b[i + key.len()..j].iter().any(|c| n.contains(c))) {
-                continue;
-            }
-            let mut end = j;
-            while end < b.len() && !stop(b[end]) {
-                end += 1;
-            }
-            if end > j {
-                out.push_str(&msg[i..j]);
-                out.push_str("***");
-                i = end;
-            }
-            break;
+        if let Some((keep, end)) = secret_at(i) {
+            out.push_str(&msg[i..keep]);
+            out.push_str("***");
+            i = end;
+            continue;
         }
         if let Some(c) = msg[i..].chars().next() {
             out.push(c);
             i += c.len_utf8();
         }
     }
+    out
+}
+
+/// `msg` with the folder `home` as `~`: either slash and any case on Windows, a longer name (`home2`) left alone.
+fn unhome(msg: &str, home: &str) -> String {
+    let fold = |s: &str| if cfg!(windows) { s.to_ascii_lowercase().replace('\\', "/") } else { s.to_owned() };
+    let needle = fold(home.trim_end_matches(['/', '\\']));
+    if needle.len() < 2 {
+        return msg.to_owned();
+    }
+    // Folding changes ASCII bytes only, so a match in `hay` is the same span of `msg`.
+    let hay = fold(msg);
+    let (mut out, mut last) = (String::with_capacity(msg.len()), 0);
+    for (at, _) in hay.match_indices(&needle) {
+        let end = at + needle.len();
+        if at < last || msg.as_bytes().get(end).is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+            continue;
+        }
+        out.push_str(&msg[last..at]);
+        out.push('~');
+        last = end;
+    }
+    out.push_str(&msg[last..]);
     out
 }
 
@@ -525,5 +586,43 @@ mod tests {
         // Ordinary words that merely contain a key stay whole.
         let plain = "tokens left; task-2 done; risk-free";
         assert!(line(UNIX_EPOCH, "INFO", "host", plain).contains(plain));
+    }
+
+    #[test]
+    fn credentials_of_every_known_shape_and_the_home_folder_are_masked() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
+        for (msg, secret) in [
+            ("clone https://bob:hunter2@github.com/o/r failed", "bob:hunter2"),
+            ("db password=hunter2 refused", "hunter2"),
+            ("passwd: hunter2", "hunter2"),
+            ("{\"secret\":\"hunter2\"}", "hunter2"),
+            ("api_key=hunter2&x=1", "hunter2"),
+            ("apikey: hunter2", "hunter2"),
+            ("key=hunter2", "hunter2"),
+            ("push with ghp_abcDEF123 refused", "abcDEF123"),
+            ("gho_abcDEF123", "abcDEF123"),
+            ("ghs_abcDEF123", "abcDEF123"),
+            ("github_pat_11ABC_def", "11ABC_def"),
+            ("glpat-abcDEF123", "abcDEF123"),
+            ("aws AKIAABCDEFGHIJKLMNOP denied", "ABCDEFGHIJKLMNOP"),
+            ("ASIAABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"),
+            ("slack xoxb-123-456-abc", "123-456-abc"),
+            ("xoxp-123-abc", "123-abc"),
+            (&format!("jwt {jwt} expired"), "c2lnbmF0dXJl"),
+        ] {
+            let got = mask_with(msg, None);
+            assert!(!got.contains(secret) && got.contains("***"), "{msg} -> {got}");
+        }
+        assert_eq!(mask_with("https://bob:pw@h.io/x", None), "https://***@h.io/x");
+        // Not credentials: a URL without user info, an AKIA word of the wrong length, a dotted word.
+        for keep in ["see https://github.com/o/r", "AKIASHORT", "eyJust.one dot", "monkeys left"] {
+            assert_eq!(mask_with(keep, None), keep);
+        }
+        let home = if cfg!(windows) { r"C:\Users\me" } else { "/home/me" };
+        assert_eq!(mask_with(&format!("cannot read {home}/.ssh/id"), Some(home)), "cannot read ~/.ssh/id");
+        assert_eq!(mask_with(&format!("{home}2/x"), Some(home)), format!("{home}2/x"), "another folder that starts the same");
+        if cfg!(windows) {
+            assert_eq!(mask_with(r"open c:/users/ME\x and C:\Users\me", Some(home)), r"open ~\x and ~");
+        }
     }
 }

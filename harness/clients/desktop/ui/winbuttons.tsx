@@ -23,6 +23,9 @@ declare module "nsh/desktop" {
   export function currentWindow(): WindowRef | null;
 }
 
+/** The smallest the window can be made, in points: the top bar and its caption buttons still fit. */
+export const MIN_WINDOW = { width: 640, height: 400 };
+
 const os = String((nsh as any).platform?.os ?? "");
 const mac = os === "macos";
 
@@ -65,7 +68,8 @@ export function WinButtons(p: { run: (command: string) => void }) {
   const w = mainWindow();
   if (!w) return null;
   // Every close the person asks for (these buttons, Alt+F4, the taskbar's) is the app's; the system's (log off) quits.
-  w.set(mac ? { titleBar: { style: "hidden", height: TOP }, closeOnPress: false } : { frame: "none", closeOnPress: false });
+  // `minSize`: below it the layout was larger than the window and the close button was cut off.
+  w.set({ ...(mac ? { titleBar: { style: "hidden", height: TOP } } : { frame: "none" }), closeOnPress: false, minSize: MIN_WINDOW });
   const run = (c: string) => p.run(c);
   closers.push(run);
   cleanup(() => closers.splice(closers.indexOf(run), 1));

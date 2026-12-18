@@ -1,13 +1,16 @@
 // A session's terminal (decision 0167, plan 61): its state, start, continue, stop and delete. It knows nothing of
 // tabs (`tabs.ts`): a session and its terminal are matched by name. The pure rules are `spawn.ts`'s.
 import * as nsh from "nsh";
+import { signal, untracked } from "nsh";
 import { ask, call, explain, params } from "app/orrery.js";
 import { LOCAL, alive, say, tabs, type Tab } from "app/state.js";
 import { closeTab, openAgent, type Launcher } from "app/panels.js";
-import { launchers, loadLaunchers, question } from "./bits.js";
-import { defaultShell, home, load, loaded, removeSession, sessions, shells, type Session } from "./sessions.js";
+import { launchers, loadLaunchers, question, type Question } from "./bits.js";
+import { queueOf } from "./asking.js";
+import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
+import { defaultShell, home, load, loaded, moveSession, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { terminalSize } from "./shell.js";
-import { continueArgs, resumeArgs, runOf, systemShells, type Run } from "./spawn.js";
+import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, type Run } from "./spawn.js";
 
 export type { Run };
 
@@ -17,6 +20,12 @@ const sessionOf = (name: string) => sessions().find((s) => s.name === name);
 const liveTab = (name: string): Tab | undefined => tabs().find((t) => t.kind !== "view" && t.name === name && (t.kind === "orrery" || alive(t.status())));
 /** The launcher a session runs, with the `continue` the host answers. */
 const launcherOf = (s: Session) => (s.run ? (launchers().find((l) => l.id === s.run) as (Launcher & { continue?: string[] }) | undefined) : undefined);
+
+/** A list where not every launcher was probed (`found` null), over what was known: another's `found` stays as it was. */
+export function keepFound(fresh: Launcher[] | null): Launcher[] {
+  const was = new Map(launchers().map((l) => [l.id, l.found]));
+  return (fresh ?? []).map((l) => (l.found == null && was.has(l.id) ? { ...l, found: was.get(l.id)! } : l));
+}
 
 /** Reactive: read inside a computed or a component, it follows the terminal. */
 export function stateOf(session: string): Run {
@@ -39,8 +48,9 @@ export function startSession(s: Session, extra: { picked?: string[]; model?: str
   for (const t of tabs().filter(ended)) if (t.terminal) void ask(t.machine, { t: "terminal.close", terminal: t.terminal }).catch(() => undefined);
   tabs.update((l) => l.filter((t) => !ended(t)));
   if (s.run)
-    return call<Launcher[]>("launchers").then((found) => {
-      launchers.set(found ?? []);
+    // Its own launcher alone is probed (the host keeps a found one for a minute): the others keep what was known.
+    return call<Launcher[]>("launchers", { id: s.run }).then((found) => {
+      launchers.set(keepFound(found));
       const l = found.find((x) => x.id === s.run && (x.found || machine !== LOCAL));
       if (!l) throw new Error(`${s.run} is not installed on this computer: install its extension (Add-ons) or its CLI, then start ${s.name} again`);
       return openAgent({ launcher: l, command: l.command, args: l.args, folder, machine, name: s.name, size, picked: extra.picked, model: extra.model });
@@ -93,8 +103,9 @@ export function canContinue(session: string): boolean {
 export async function continueLast(session: string): Promise<void> {
   const s = await find(session);
   if (!s || liveTab(session)) return;
-  const found = await call<Launcher[]>("launchers").catch(() => launchers());
-  launchers.set(found ?? []);
+  // Its arguments only: nothing is probed here, `startSession` probes its launcher.
+  const found = await call<Launcher[]>("launchers", { probe: false }).catch(() => launchers());
+  launchers.set(keepFound(found));
   const l = launcherOf(s);
   const args = l ? continueArgs(l.continue, l.resume, s.session) : [];
   if (!args.length) return say(`✗ ${s.run ? (l?.title ?? s.run) : "A shell"} cannot continue a conversation: start ${session} instead.`);
@@ -112,29 +123,86 @@ function close(name: string): Promise<void> {
   return Promise.resolve();
 }
 
-/** Stops its terminal and keeps the session; asks first while its agent works (`asked`: a caller asked already). */
+/** Every confirm question goes through here: one asked while another shows waits its turn (`asking.ts`). */
+export const confirm = queueOf<Question>(() => untracked(question), (q) => question.set(q));
+
+/** Stops its terminal and keeps the session; asks first while its agent works or waits for you (`asked`: a caller asked already). */
 export function stop(session: string, asked = false): Promise<void> {
   if (!liveTab(session)) return Promise.resolve();
-  if (asked || stateOf(session) !== "working") return close(session);
+  const run = stateOf(session);
+  if (asked || !asksBeforeStop(run)) return close(session);
   return new Promise((done) =>
-    question.set({
+    confirm({
       title: `Stop ${session}?`,
-      text: "Its agent is working: stopping ends what it is doing. The session stays in the sidebar, to start again.",
+      text: `${run === "needs-you" ? "Its agent is waiting for you: stopping ends what it was doing" : "Its agent is working: stopping ends what it is doing"}. The session stays in its folder, to start again.`,
       yes: "Stop",
       act: () => void close(session).then(done),
+      no: done,
     }),
   );
 }
 
-/** Asks, then stops its terminal and deletes the session. */
+/** The footer's Undo (UX A17): at window level, so it shows with the sidebar hidden; it goes after `UNDO_MS`. */
+export const undoOffer = signal<{ text: string; act: () => void } | null>(null);
+let undoN = 0;
+/** Offers `undo` in the footer for `UNDO_MS`, over any earlier Undo; pressed, it goes at once. */
+export function offerUndo(text: string, undo: () => void) {
+  const mine = ++undoN;
+  undoOffer.set({ text, act: () => (undoOffer.set(null), undo()) });
+  setTimeout(() => mine === undoN && undoOffer.set(null), UNDO_MS);
+}
+
+type Ran = { code: number; out: string; err: string };
+/**
+ * Removes a session's worktree, then its branch, in the repository's top folder (audit A18). Never forced: git's own
+ * refusal (changes in it, a branch not merged) rejects with its words, and the caller keeps the session.
+ */
+async function dropWorktree(dir: string, branch: string | undefined, machine: string): Promise<void> {
+  const git = (folder: string, args: string[]) => call<Ran>("git", { folder, machine, args });
+  const c = await git(dir, COMMON_DIR);
+  const top = c.code === 0 ? repoTopOf(c.out) : null;
+  if (!top) throw new Error(`${dir} is no worktree of a repository any more (${(c.err || c.out).trim()}): the session is kept. Delete it again without the tick.`);
+  for (const args of dropWorktreeArgs(dir, branch)) {
+    const r = await git(top, args);
+    if (r.code !== 0) throw new Error(`git ${args.slice(0, 2).join(" ")} refused, so the session is kept: ${(r.err || r.out).trim()}`);
+  }
+}
+
+/**
+ * Deletes the session (UX A16, one rule): a stopped one at once, with Undo; a running one asks first, since its
+ * terminal ends and no Undo brings it back. A session New session made a worktree for always asks: the question holds
+ * the tick "also remove its worktree" (off; audit A18).
+ */
 export function remove(session: string): Promise<void> {
+  const s = sessionOf(session);
+  if (s && !s.worktree && deleteAsks(!!liveTab(session)) === "undo") {
+    const before = nextInFolder(sessions(), session);
+    // No live terminal here; an ended one of that name still goes (see `close`).
+    void close(session);
+    return removeSession(session).then(
+      () =>
+        offerUndo(`Deleted session ${session}`, () =>
+          void saveSession(s)
+            .then(() => moveSession(session, s.folder ?? null, before))
+            .then(
+              () => say(`✓ ${session} is back in its folder`),
+              (e) => say(`✗ ${session} could not come back: ${explain(e)}. Make it again with New session.`),
+            ),
+        ),
+      (e) => say(`✗ ${explain(e)}`),
+    );
+  }
   return new Promise((done) =>
-    question.set({
+    confirm({
       title: `Delete session ${session}?`,
-      text: liveTab(session) ? "It stops, and it is removed from the sidebar." : "It is removed from the sidebar.",
+      text: liveTab(session) ? "It stops, and it is removed from its folder. Stopping cannot be undone." : "It is removed from its folder.",
       yes: "Delete",
-      act: () => {
+      no: done,
+      ...(s?.worktree && s.dir ? { tick: `Also remove its worktree${s.branch ? ` and branch ${s.branch}` : ""}` } : {}),
+      act: (alsoWorktree) => {
+        // The terminal ends first: Windows keeps a folder a process runs in.
         void close(session)
+          .then(() => (alsoWorktree && s?.dir ? dropWorktree(s.dir, s.branch, s.machine ?? LOCAL) : undefined))
           .then(() => removeSession(session))
           .then(
             () => done(),

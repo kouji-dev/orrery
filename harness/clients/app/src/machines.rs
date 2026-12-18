@@ -12,10 +12,11 @@
 //! `<harness> node --stdio --machine <id>` (decision 0161): one route per
 //! machine; an SSH entry the relay also lists is kept, unused.
 
+use parking_lot::Mutex;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     process::Stdio,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -28,7 +29,8 @@ use crate::{
     node::{Listener, Node},
 };
 
-/// What the local machine is called on screen and in a tab's `machine`.
+/// The local machine's id: a tab's `machine`, the Machines list, the views' desk; the one place it is written in
+/// Rust. The shell shows it through `machineLabel` (`ui/machine.ts`, which holds the same value).
 pub const LOCAL: &str = "this computer";
 
 /// Seconds between attempts after a connection is lost; then it is offline
@@ -371,7 +373,6 @@ static REFRESH: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(tokio::sync::Mu
 fn is_relayed(name: &str) -> bool {
     MACHINES
         .lock()
-        .expect("machines")
         .get(name)
         .is_some_and(|m| matches!(m.route, Route::Relay { .. }))
 }
@@ -380,7 +381,6 @@ fn is_relayed(name: &str) -> bool {
 pub fn node(name: &str) -> Option<Node> {
     MACHINES
         .lock()
-        .expect("machines")
         .get(name)
         .and_then(|m| m.node.clone())
 }
@@ -405,12 +405,12 @@ fn describe(name: &str, m: &Machine) -> Value {
 
 /// This computer, then every machine, as the Machines screen lists them.
 pub fn list(core: &Core) -> Value {
-    let local = if core.node.lock().expect("node").is_some() {
+    let local = if core.node.lock().is_some() {
         "connected"
     } else {
         "offline"
     };
-    let machines = MACHINES.lock().expect("machines");
+    let machines = MACHINES.lock();
     let mut names: Vec<&String> = machines.keys().collect();
     names.sort();
     let mut out = vec![json!({
@@ -419,7 +419,7 @@ pub fn list(core: &Core) -> Value {
     })];
     out.extend(names.into_iter().map(|n| describe(n, &machines[n])));
     // Last, so a lookup by name finds the relayed twin first.
-    out.extend(UNUSED.lock().expect("unused").iter().map(|(name, address)| {
+    out.extend(UNUSED.lock().iter().map(|(name, address)| {
         json!({
             "name": name, "ssh": address, "how": "ssh", "detail": address, "unused": true,
             "local": false, "state": "offline",
@@ -431,7 +431,7 @@ pub fn list(core: &Core) -> Value {
 /// Changes `name`'s entry and tells the shell; false once the entry is gone
 /// (removed, or removed and added again: `wake` tells the keepers apart).
 fn update(core: &Core, name: &str, wake: &Arc<Notify>, change: impl FnOnce(&mut Machine)) -> bool {
-    let mut machines = MACHINES.lock().expect("machines");
+    let mut machines = MACHINES.lock();
     let Some(m) = machines
         .get_mut(name)
         .filter(|m| Arc::ptr_eq(&m.wake, wake))
@@ -547,7 +547,6 @@ fn enter(core: &Core, name: &str, route: Route, dial: bool) {
     let _ = core.shell.send("machine.state", describe(name, &entry));
     let old = MACHINES
         .lock()
-        .expect("machines")
         .insert(name.to_owned(), entry);
     if let Some(old) = old {
         // Its keeper finds the entry replaced and stops; dropping the node ends its connection.
@@ -598,16 +597,15 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
     let names: HashSet<&str> = listed.iter().filter_map(|m| m["name"].as_str()).collect();
     let gone: Vec<String> = MACHINES
         .lock()
-        .expect("machines")
         .iter()
         .filter(|(n, m)| matches!(m.route, Route::Relay { .. }) && !names.contains(n.as_str()))
         .map(|(n, _)| n.clone())
         .collect();
     for name in gone {
-        if let Some(m) = MACHINES.lock().expect("machines").remove(&name) {
+        if let Some(m) = MACHINES.lock().remove(&name) {
             m.wake.notify_one();
         }
-        if let Some(address) = UNUSED.lock().expect("unused").remove(&name) {
+        if let Some(address) = UNUSED.lock().remove(&name) {
             start(core, ssh, &name, &address);
         }
     }
@@ -616,7 +614,7 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
             continue;
         };
         let online = m["presence"] == "online";
-        let (twin, skip) = match MACHINES.lock().expect("machines").get(name) {
+        let (twin, skip) = match MACHINES.lock().get(name) {
             Some(Machine {
                 route: Route::Ssh(_, address),
                 ..
@@ -631,7 +629,6 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
         if let Some(address) = twin {
             UNUSED
                 .lock()
-                .expect("unused")
                 .insert(name.to_owned(), address);
         }
         let route = Route::Relay {
@@ -642,7 +639,7 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
     }
     for (name, address) in configured {
         if is_relayed(&name) {
-            UNUSED.lock().expect("unused").insert(name, address);
+            UNUSED.lock().insert(name, address);
         } else {
             start(core, ssh, &name, &address);
         }
@@ -654,7 +651,7 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
 fn files(core: &Core) -> Vec<std::path::PathBuf> {
     orrery_config::ade::user_path()
         .into_iter()
-        .chain([orrery_config::ade::workspace_path(&core.workspace)])
+        .chain(orrery_config::ade::workspace_layer(&core.workspace))
         .collect()
 }
 
@@ -700,7 +697,7 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
         if let Err(why) = validate(&name, &address) {
             return call.reject(why);
         }
-        if MACHINES.lock().expect("machines").contains_key(&name) {
+        if MACHINES.lock().contains_key(&name) {
             return call.reject(format!(
                 "There is a machine named {name} already: pick another name, or remove it first."
             ));
@@ -789,8 +786,8 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
                 }
             }
             if unused {
-                UNUSED.lock().expect("unused").remove(&name);
-            } else if let Some(m) = MACHINES.lock().expect("machines").remove(&name) {
+                UNUSED.lock().remove(&name);
+            } else if let Some(m) = MACHINES.lock().remove(&name) {
                 // Dropping the node ends its ssh; the keeper finds the entry gone.
                 m.wake.notify_one();
             }
@@ -800,7 +797,7 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
 
     ch.handle("orrery.machineConnect", |call| {
         let name = call.data()["name"].as_str().unwrap_or_default().to_owned();
-        match MACHINES.lock().expect("machines").get(&name) {
+        match MACHINES.lock().get(&name) {
             Some(m) => {
                 m.wake.notify_one();
                 call.resolve(Value::Null);
@@ -828,8 +825,14 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
             Some("terminal.detach") => return c.detach(&key, Some(node), Box::new(move |r| call.reply(r))),
             _ => {}
         }
+        let told = (request["t"] == "sessions.folders").then(|| std::sync::Arc::clone(&c.shared));
         c.rt.spawn(async move {
-            match node.request(request).await {
+            let answer = node.request(request).await;
+            let answer = match told {
+                Some(shared) => crate::host::folders_told(&shared, answer),
+                None => answer,
+            };
+            match answer {
                 Ok(value) => call.resolve(value),
                 Err(reply) => call.reject(reply.to_string()),
             }
@@ -927,7 +930,14 @@ mod tests {
         assert!(validate("devbox", "-oProxyCommand=calc").is_err());
         assert!(validate("devbox", "me@a b").is_err());
         assert!(validate("", "me@a").is_err());
-        assert!(validate("this computer", "me@a").is_err());
+        assert!(validate(LOCAL, "me@a").is_err());
         assert!(validate("a/b", "me@a").is_err());
+    }
+
+    /// Audit A16: the id is persisted (tabs, `[[sessions]] machine` written by hand, the desk views read) and sent
+    /// on the wire; a change to it migrates them. `ui/machine.test.ts` holds the shell's `LOCAL` to this one.
+    #[test]
+    fn the_local_id_is_pinned() {
+        assert_eq!(LOCAL, "this computer");
     }
 }

@@ -1,7 +1,9 @@
 // The Files tree, beside the agent's tab: its folder, read a folder at a time as it is expanded. Return (or a
 // double press) on a file opens it in the tab's Files pane, to edit; r reads every open folder again. A watch on the
 // folder reads the folder of whatever changed, so files the agent writes appear by themselves. Each row ends with
-// its git status (M, A, ?, D, R, U), and a folder holding a change with ●; git is read again on every change and r.
+// its git status (M, A, ?, D, R, U), and a folder holding a change with ●; git is read again on r, and after a change
+// at most once a second while changes keep coming (the last one always read); a change inside a folder shown as
+// ignored reads none.
 // Other views open a file the same way with `run("open-file", [path, root, line])` (root defaults to the focused
 // agent's folder); the command is served while this tree is shown. On the desktop each name takes its git colour
 // (a folder the strongest of what it holds, with a count); one press on a changed file opens Changes on it
@@ -16,6 +18,7 @@
 // - A new folder, a rename, a delete, a copy and a reveal are the app's commands: an Orrery without them says so.
 // - Reveal opens this computer's file manager: refused for an agent on another machine.
 // - A delete is not undone: a folder goes with all it holds (no recycle bin).
+// - While changes keep coming (a build), a mark can trail its change by up to a second.
 // - A name holds no / or \: one level at a time.
 //
 // The desktop also has, above the tree:
@@ -42,7 +45,9 @@ import {
   ds,
   effect,
   Empty,
+  Loading,
   Field,
+  focusRing,
   Icon,
   IconButton,
   keymap,
@@ -53,6 +58,7 @@ import {
   Muted,
   Notice,
   palette,
+  radius,
   SearchField,
   Section,
   signal,
@@ -71,6 +77,7 @@ const FileIcon: (p: { name: string; size?: number }) => any = (kit as any).FileI
 import {
   badName,
   baseName,
+  deleteQuestion,
   copyText,
   createFile,
   createFolder,
@@ -88,7 +95,7 @@ import {
   openInPane,
   parentOf,
   relative,
-  removePath,
+  deletePath,
   renamePath,
   revealPath,
   serialByKey,
@@ -111,6 +118,7 @@ import {
 import { serveActions } from "./actions";
 import { pressDo, pressGate } from "./press";
 import { filterPaths, listAll, listedPaths, matchTree, segments, type FileList } from "./filter";
+import { inIgnoredFolder, paced } from "./treewatch";
 
 type Ask = { kind: "file" | "folder" | "rename"; dir: string; path?: string };
 /** git marks the file (changed, added, untracked…): the mark its row shows. */
@@ -142,6 +150,8 @@ export default function Files() {
   const typedWhy = signal("");
   /** The path a delete asks about. */
   const deleting = signal<string | null>(null);
+  /** Why the trash failed for the path being deleted: the question then asks to delete it for good. */
+  const trashFailed = signal<Problem | null>(null);
   /** The row menu, where it was asked (the desktop's right click). */
   const menu = signal<{ x: number; y: number } | null>(null);
   /** Why the last change failed. */
@@ -177,17 +187,27 @@ export default function Files() {
     let unwatch: Unwatch | undefined;
     let gone = false;
     repo = true;
+    // git status at most once a second while changes keep coming (a build), the last change always read.
+    const statusAgain = paced(() => void readStatus(cwd));
+    /** A change since the last flush may move a mark: one outside every folder shown as ignored. */
+    let marks = false;
     // One read a window, not one an event: the tree runs while it is not shown, and follows any session's folder.
     const changed = gather(300, (dirs) => {
       for (const d of dirs) if (d) void read(d);
-      if (repo) void readStatus(cwd);
+      if (repo && marks) statusAgain.poke();
+      marks = false;
       // The filter's list is read again when it is next looked at.
       if (untracked(everything)) everything.set(null);
     });
     void watch(cwd, (path) => {
       // The watched folder itself: the node lost changes (a build outran the watch), so every open folder is read.
-      if (samePath(path.replace(/\/+$/, ""), cwd.replace(/[\\/]+$/, ""))) for (const k of untracked(listings).keys()) changed.add(k);
-      else changed.add(listedFolder(path, untracked(listings)) ?? "");
+      if (samePath(path.replace(/\/+$/, ""), cwd.replace(/[\\/]+$/, ""))) {
+        marks = true;
+        for (const k of untracked(listings).keys()) changed.add(k);
+      } else {
+        marks ||= !inIgnoredFolder(path, cwd, untracked(status));
+        changed.add(listedFolder(path, untracked(listings)) ?? "");
+      }
     }).then((r) => {
       if (!r.ok) return; // r still reads; a refusal shows on the read itself
       if (gone) r.value();
@@ -196,6 +216,7 @@ export default function Files() {
     cleanup(() => {
       gone = true;
       changed.stop();
+      statusAgain.stop();
       unwatch?.();
     });
   });
@@ -291,14 +312,22 @@ export default function Files() {
     menu.set(null);
     const s = picked();
     if (!s) return notify("Select a file or folder to delete.");
+    trashFailed.set(null);
     deleting.set(s);
   };
   const remove = async () => {
     const p = untracked(deleting);
     const cwd = untracked(root);
+    const forGood = untracked(trashFailed);
     deleting.set(null);
+    trashFailed.set(null);
     if (!p || !cwd) return;
-    const r = await removePath(cwd, p);
+    const r = await deletePath(cwd, p, !!forGood);
+    // The trash failed and nothing was deleted: the same question asks again, to delete for good.
+    if (!r.ok && "retry" in r) {
+      trashFailed.set(r);
+      return deleting.set(p);
+    }
     if (!r.ok) return failure.set(r);
     selected.set(null);
     void read(parentOf(p));
@@ -534,7 +563,7 @@ export default function Files() {
         alignItems: "center",
         gap: 7,
         paddingHorizontal: 9,
-        borderRadius: 6,
+        borderRadius: radius.sm,
         borderWidth: 1,
         borderColor: ds.hair2,
         backgroundColor: ds.elev,
@@ -596,17 +625,16 @@ export default function Files() {
 
   function confirmDelete() {
     const p = deleting()!;
-    const folder = isDir(p, listings());
+    const q = deleteQuestion(baseName(p), isDir(p, listings()), trashFailed() ?? undefined);
     return (
       <Modal
-        title={`Delete ${baseName(p)}?`}
-        width={desktop ? 400 : 40}
+        title={q.title}
+        size="sm"
+        width={40}
         onClose={() => deleting.set(null)}
-        footer={[<Button text="Cancel" onPress={() => deleting.set(null)} />, <Button text="Delete" kind="danger" onPress={() => void remove()} />]}
+        footer={[<Button text="Cancel" kind="ghost" onPress={() => deleting.set(null)} />, <Button text={q.go} kind="danger" onPress={() => void remove()} />]}
       >
-        <Text style={desktop ? { color: palette.d2 } : undefined}>
-          {folder ? "The folder and everything in it are deleted. This cannot be undone." : "The file is deleted. This cannot be undone."}
-        </Text>
+        <Text style={desktop ? { color: palette.d2 } : undefined}>{q.text}</Text>
         {desktop ? null : <Muted>enter delete · esc cancel</Muted>}
       </Modal>
     );
@@ -733,33 +761,26 @@ export default function Files() {
   /** The desktop's tree (the board's file tree): rows in points, a folder or file icon, the git mark at the end. */
   function deskBody() {
     const cwd = root();
-    const quiet = (text: string, action?: any) => (
-      <View style={{ padding: 16, gap: 10, alignItems: "flex-start" }}>
-        <Text style={{ color: palette.d }}>{text}</Text>
-        {action ?? null}
+    // The kit's states, centred in the pane.
+    const quiet = (icon: string | undefined, text: string, body?: string, action?: any, tone?: "error") => (
+      <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+        <Empty icon={icon} text={text} body={body} action={action} tone={tone} />
       </View>
     );
-    if (!cwd) return quiet("Open a session to see its folder.");
-    if (offline())
-      return (
-        <View style={{ padding: 10, gap: 8, alignItems: "flex-start" }}>
-          <Notice kind="at" text={`${machine()} is not connected.`} />
-          <Text style={{ color: palette.d2 }}>Connect it in Machines, then try again.</Text>
-          <Button text="Try again" onPress={refresh} />
-        </View>
-      );
+    const again = <Button text="Try again" size="sm" onPress={refresh} />;
+    if (!cwd) return quiet("folder", "Open a session to see its folder.");
+    if (offline()) return quiet(undefined, `${machine()} is not connected.`, "Connect it in Machines, then try again.", again, "error");
     // The folder's state as a word: what it holds redraws the Tree's items alone, never this body (a drag's row stays).
     const state = topState();
-    if (!state) return quiet("Reading the folder…");
-    if (state.startsWith("✗")) {
-      const [why, fix] = state.slice(1).split("\0");
+    if (!state)
       return (
-        <View style={{ padding: 10, gap: 8, alignItems: "flex-start" }}>
-          <Notice kind="er" text={why} />
-          <Text style={{ color: palette.d2 }}>{fix}</Text>
-          <Button text="Try again" onPress={refresh} />
+        <View style={{ padding: 12 }}>
+          <Loading text="Reading the folder…" rows={6} />
         </View>
       );
+    if (state.startsWith("✗")) {
+      const [why, fix] = state.slice(1).split("\0");
+      return quiet(undefined, why, fix, again, "error");
     }
     const f = filtered();
     // shortcut: the row is drawn here until the kit's Tree row takes a per-entry git state (plan 61 T4); then
@@ -772,7 +793,7 @@ export default function Files() {
       if (kind.startsWith("skel"))
         return (
           <View style={{ height: 22, justifyContent: "center", paddingLeft: left + 18 }}>
-            <View style={{ height: 6, borderRadius: 3, width: [0, 96, 74, 112][Number(kind.slice(4))], backgroundColor: palette.chip }} />
+            <View style={{ height: 6, borderRadius: radius.pill, width: [0, 96, 74, 112][Number(kind.slice(4))], backgroundColor: palette.chip }} />
           </View>
         );
       if (kind === "✗")
@@ -780,12 +801,12 @@ export default function Files() {
           <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: left, paddingRight: 8 }}>
             <Icon name="alert" size={13} color={palette.at} />
             <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{`Could not read ${baseName(dir)}/: ${e.label.replace(/^✗ /, "")}`}</Text>
-            <Button text="Retry" size="sm" onPress={() => void read(dir)} />
+            <Button text="Try again" size="sm" onPress={() => void read(dir)} />
           </View>
         );
       return (
         <View style={{ height: 22, justifyContent: "center", paddingLeft: left }}>
-          <Text style={{ numberOfLines: 1, fontSize: 12, fontStyle: "italic", color: palette.dd }}>{kind === "empty" ? "Empty folder" : "Loading…"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 12, fontStyle: "italic", color: palette.d }}>{kind === "empty" ? "Empty folder" : "Loading…"}</Text>
         </View>
       );
     };
@@ -825,6 +846,7 @@ export default function Files() {
               selected.set(e.id);
               menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0 });
             }}
+            focusVisibleStyle={focusRing()}
             hoverStyle={{ backgroundColor: on() || target() ? palette.sel : palette.chip }}
             style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: pad(e.depth), paddingRight: 10, borderRadius: 4, borderWidth: 1, borderColor: target() ? palette.pri : "transparent", backgroundColor: on() || target() ? palette.sel : "transparent", cursor: "pointer" }}
           >

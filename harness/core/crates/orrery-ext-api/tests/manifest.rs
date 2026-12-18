@@ -965,7 +965,7 @@ fn settings_name_each_key_and_its_values() {
         assert!(e.contains(why) && e.contains("list = [\"tree\", \"flat\"]"), "{bad}: {e}");
     }
     // The shipped Changes declares its list.
-    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/changes/orrery.toml");
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/views/changes/orrery.toml");
     let m = ExtensionManifest::from_path(&shipped).unwrap();
     assert_eq!(m.settings["list"], ["tree", "flat"]);
 }

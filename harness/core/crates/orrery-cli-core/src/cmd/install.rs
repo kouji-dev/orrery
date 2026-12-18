@@ -86,6 +86,8 @@ pub fn install(
         crate::cmd::acp_install::install(cli, id, to, yes, force, index);
     }
     let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
+    // The id the caller asked for, as `--json` progress names it.
+    let asked = source.provisional_id();
     // A bare name that is turned off comes back on by the key `remove` writes,
     // not by a fetch: an installed or shipped extension is one, not a download.
     if source.is_registry()
@@ -164,8 +166,11 @@ pub fn install(
     // for and each mod's reach card. Elsewhere the defaults answer, and deny.
     let asking = !yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // Each step on its own stderr line as it starts, cargo style; the app's Add-ons reads them as progress.
-    // A folder says Verifying twice (before and after staging): said once.
+    // A folder says Verifying twice (before and after staging): said once. With `--json` each step is a JSON
+    // line instead (audit A11), so a caller reads progress without matching words or counting steps itself.
     let last = std::cell::Cell::new(None);
+    let done = std::cell::Cell::new(0u32);
+    let of = step_total(&source);
     let on_step = |step: orrery_registry::InstallStep| {
         if last.replace(Some(step)) == Some(step) {
             return;
@@ -175,8 +180,13 @@ pub fn install(
             orrery_registry::InstallStep::Verifying => "verifying",
             orrery_registry::InstallStep::Installing => "installing",
         };
-        // shortcut: no size or hash on the line, `Http::get` returns the whole body; add when it streams.
-        eprintln!("orrery: {verb} {source}…");
+        done.set(done.get() + 1);
+        if cli.json {
+            eprintln!("{}", progress_line(done.get(), of, verb, &asked));
+        } else {
+            // shortcut: no size or hash on the line, `Http::get` returns the whole body; add when it streams.
+            eprintln!("orrery: {verb} {source}…");
+        }
     };
     let installed = installing(
         cli,
@@ -1632,9 +1642,34 @@ pub fn plus_days(days: u64) -> String {
     rfc3339(secs.saturating_add(days.saturating_mul(86_400)))
 }
 
+/// How many steps an install of `source` says: a folder on this machine downloads nothing
+/// (verifying, installing); every other source downloads first.
+fn step_total(source: &Source) -> u32 {
+    if matches!(source, Source::Path { .. }) { 2 } else { 3 }
+}
+
+/// One `--json` progress line on stderr: `{"step":n,"of":total,"verb":"…","id":"…"}`.
+fn progress_line(step: u32, of: u32, verb: &str, id: &str) -> String {
+    serde_json::json!({ "step": step, "of": of, "verb": verb, "id": id }).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{is_builtin, rfc3339};
+
+    /// Audit A11: `orrery install --json` gives each step as a JSON line with its count, so the app
+    /// reads progress without matching words or knowing how many steps there are.
+    #[test]
+    fn install_progress_is_a_json_line_with_its_own_total() {
+        use std::str::FromStr as _;
+        let folder = orrery_registry::Source::from_str("./my-ext").unwrap();
+        let named = orrery_registry::Source::from_str("jira").unwrap();
+        assert_eq!(super::step_total(&folder), 2);
+        assert_eq!(super::step_total(&named), 3);
+        let line: serde_json::Value =
+            serde_json::from_str(&super::progress_line(2, 3, "verifying", "jira")).unwrap();
+        assert_eq!(line, serde_json::json!({ "step": 2, "of": 3, "verb": "verifying", "id": "jira" }));
+    }
 
     #[test]
     fn a_hidden_one_of_ours_installs_by_its_name() {

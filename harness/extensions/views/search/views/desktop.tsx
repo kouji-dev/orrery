@@ -4,9 +4,9 @@
 // r runs the search again, esc stops one that runs. With replace open each line and each file has its Replace;
 // Replace all asks first, with the count. Same search as the terminal's (`./search`).
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
-import { Button, Chip, cleanup, computed, ds, effect, Field, Icon, IconButton, keymap, Modal, Notice, palette, Scroll, signal, Text, untracked, View } from "@getorrery/app/ui";
-import { byFile, countHits, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, search, segments, type Found, type Match, type Options } from "./search";
+import { followed, notify, sessionLabel } from "@getorrery/app";
+import { Button, Chip, cleanup, computed, cutMiddle, ds, effect, Empty, Field, focusRing, Icon, IconButton, keymap, Loading, Modal, Muted, Notice, palette, Scroll, signal, Text, tip, untracked, View, ViewBar } from "@getorrery/app/ui";
+import { byFile, countHits, FILE_ROW, LINE_ROW, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, rowTop, search, segments, type Found, type Match, type Options } from "./search";
 
 const name = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
 const dir = (p: string) => p.slice(0, Math.max(0, p.length - name(p).length - 1));
@@ -22,8 +22,7 @@ export default function DesktopSearch() {
   /** Replace all is asked about. */
   const confirming = signal(false);
   const busy = signal(false);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const cwd = computed(() => followed()?.cwd);
   const matches = () => {
     const f = found();
     return f && typeof f === "object" && f.ok ? f.matches : [];
@@ -100,6 +99,16 @@ export default function DesktopSearch() {
   );
   cleanup(keymap.bind("escape", stop, { when: "always" }));
 
+  // The selected line kept in view as the keys move it: the rows' heights are fixed, so its place is known.
+  let sv: any;
+  const view = { y: 0, size: 0 };
+  effect(() => {
+    const top = rowTop(matches(), selected());
+    if (!sv || !view.size || top < 0) return;
+    if (top < view.y) sv.scrollTo({ y: Math.max(0, top - FILE_ROW), animated: false });
+    else if (top + LINE_ROW > view.y + view.size) sv.scrollTo({ y: top + LINE_ROW - view.size, animated: false });
+  });
+
   const field = (value: () => string, onChange: (v: string) => void, placeholder: string, onSubmit = go) => (
     <Field
       value={value()}
@@ -114,8 +123,9 @@ export default function DesktopSearch() {
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.panel, fontFamily: ds.ui, fontSize: 13 }}>
       <View style={{ flexDirection: "column", gap: 6, padding: 10, borderBottomWidth: 1, borderColor: ds.hair }}>
+        {cwd() ? <Muted numberOfLines={1} style={{ fontSize: 12, paddingLeft: 30 }}>{`In ${sessionLabel()}`}</Muted> : null}
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-          <IconButton icon={replacing() ? "chevron-down" : "chevron-right"} size={24} title="Replace" active={replacing()} onPress={() => replacing.update((v) => !v)} />
+          <IconButton icon={replacing() ? "chevron-down" : "chevron-right"} size="sm" title="Replace" active={replacing()} onPress={() => replacing.update((v) => !v)} />
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 140 }}>
             <Field
               value={query()}
@@ -146,11 +156,18 @@ export default function DesktopSearch() {
       </View>
       {status()}
       {why() ? <View style={{ padding: 8 }}><Notice kind="er" text={why()} /></View> : null}
-      <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>{body()}</Scroll>
+      <Scroll
+        style={{ flexGrow: 1, flexBasis: 0 }}
+        ref={(r: any) => void r?.measure?.().then(() => (sv = r), () => {})}
+        onLayout={(e: { bounds?: { size?: { height: number } } }) => (view.size = e?.bounds?.size?.height ?? view.size)}
+        onScroll={(e: { offset?: { y: number } }) => (view.y = e?.offset?.y ?? view.y)}
+      >
+        {body()}
+      </Scroll>
       {confirming() ? (
         <Modal
           title="Replace all"
-          width={440}
+          size="sm"
           onClose={() => confirming.set(false)}
           footer={[<Button text="Cancel" onPress={() => confirming.set(false)} />, <Button text="Replace all" kind="danger" onPress={() => void replaceEvery()} />]}
         >
@@ -166,48 +183,32 @@ export default function DesktopSearch() {
     const f = found();
     if (f === "searching")
       return (
-        <View style={{ flexDirection: "row", alignItems: "center", height: 32, paddingHorizontal: 12, gap: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
+        <ViewBar>
           <Text style={{ flexGrow: 1, fontSize: 12, color: palette.d }}>Searching…</Text>
           <Button text="Stop" icon="stop" size="sm" onPress={stop} />
-        </View>
+        </ViewBar>
       );
     if (!f || typeof f !== "object" || !f.ok || f.matches.length === 0) return null;
     const files = byFile(f.matches).length;
     const hits = countHits(f.matches, query(), opts());
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", height: 28, paddingHorizontal: 12, gap: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
+      <ViewBar>
         <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 12, color: palette.d }}>
           {`${hits || f.matches.length}${f.capped ? `+ (the first ${MAX} lines)` : ""} ${hits === 1 ? "match" : "matches"} in ${files} ${files === 1 ? "file" : "files"}`}
         </Text>
-        <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{f.tool}</Text>
-      </View>
-    );
-  }
-
-  function quiet(text: string, action?: any) {
-    return (
-      <View style={{ padding: 24, gap: 12, alignItems: "flex-start" }}>
-        <Text style={{ color: palette.d }}>{text}</Text>
-        {action ?? null}
-      </View>
+        <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{f.tool}</Text>
+      </ViewBar>
     );
   }
 
   function body() {
-    if (!cwd()) return quiet("Open a session to search its folder.");
+    if (!cwd()) return <Empty icon="search" text="No session open" body="Open a session to search its folder." />;
     const f = found();
-    if (!f) return quiet("Type a text and press enter. Click a line to open it.");
-    if (f === "searching") return null;
-    if (f === "stopped") return quiet("Stopped. Press enter to search again.");
-    if (!f.ok)
-      return (
-        <View style={{ padding: 12, gap: 10, alignItems: "flex-start" }}>
-          <Notice kind="er" text={f.why} />
-          <Text style={{ color: palette.d2 }}>{f.fix}</Text>
-          <Button text="Search again" onPress={() => void go()} />
-        </View>
-      );
-    if (f.matches.length === 0) return quiet(`No match for “${query()}” (${f.tool}).`);
+    if (!f) return <Empty icon="search" text="Search in files" body="Type a text and press enter. Click a line to open it." />;
+    if (f === "searching") return <View style={{ padding: 12 }}><Loading rows={4} /></View>;
+    if (f === "stopped") return <Empty icon="stop" text="Stopped" body="Press enter to search again." />;
+    if (!f.ok) return <Empty tone="error" text={f.why} body={f.fix} action={<Button text="Try again" icon="refresh" onPress={() => void go()} />} />;
+    if (f.matches.length === 0) return <Empty icon="search" text={`No match for “${query()}”`} body={`Searched with ${f.tool}.`} />;
     const index = new Map(f.matches.map((m, i) => [m, i]));
     const o = opts();
     const q = query();
@@ -215,12 +216,12 @@ export default function DesktopSearch() {
       <View style={{ flexDirection: "column", paddingBottom: 8 }}>
         {byFile(f.matches).map((g) => (
           <View style={{ flexDirection: "column" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", height: 28, gap: 6, paddingHorizontal: 12, backgroundColor: ds.panel }}>
+            <View style={{ flexDirection: "row", alignItems: "center", height: FILE_ROW, gap: 6, paddingHorizontal: 12, backgroundColor: ds.panel }}>
               <Icon name="file" size={14} />
               <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: "70%", color: palette.ink }}>{name(g.path)}</Text>
-              <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 12, color: palette.dd }}>{dir(g.path)}</Text>
-              {replacing() ? <IconButton icon="check" size={22} title="Replace in this file" onPress={() => void replaceSome(g.path, g.matches.map((m) => m.line))} /> : null}
-              <Text style={{ fontSize: 12, color: palette.dd }}>{String(g.matches.length)}</Text>
+              <Text tooltip={tip(cutMiddle(dir(g.path), 48) === dir(g.path) ? undefined : g.path)} style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 12, color: palette.d }}>{cutMiddle(dir(g.path), 48)}</Text>
+              {replacing() ? <IconButton icon="check" size="sm" title="Replace in this file" onPress={() => void replaceSome(g.path, g.matches.map((m) => m.line))} /> : null}
+              <Text style={{ fontSize: 12, color: palette.d }}>{String(g.matches.length)}</Text>
             </View>
             {g.matches.map((m) => {
               const i = index.get(m) ?? 0;
@@ -230,11 +231,12 @@ export default function DesktopSearch() {
                     selected.set(i);
                     void open(m);
                   }}
+                  focusVisibleStyle={focusRing()}
                   hoverStyle={{ backgroundColor: palette.chip }}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    height: 26,
+                    height: LINE_ROW,
                     gap: 10,
                     paddingLeft: 12,
                     paddingRight: 12,
@@ -244,7 +246,7 @@ export default function DesktopSearch() {
                     cursor: "pointer",
                   }}
                 >
-                  <Text style={{ width: 36, flexShrink: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{String(m.line)}</Text>
+                  <Text style={{ width: 36, flexShrink: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(m.line)}</Text>
                   <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
                     {segments(m.text, q, o).map((s) =>
                       s.hit ? (
@@ -261,7 +263,7 @@ export default function DesktopSearch() {
                       ),
                     )}
                   </Text>
-                  {replacing() ? <IconButton icon="check" size={22} title="Replace on this line" onPress={() => void replaceSome(m.path, [m.line])} /> : null}
+                  {replacing() ? <IconButton icon="check" size="sm" title="Replace on this line" onPress={() => void replaceSome(m.path, [m.line])} /> : null}
                 </View>
               );
             })}

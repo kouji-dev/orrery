@@ -3,20 +3,23 @@
 // lane), each commit's refs as badges, its subject, author and age. A press (or ↑/↓) selects a commit: under the list
 // its details (message, author, date, hash, parents), its changed files with +/−, and the pressed file's diff.
 // ctrl+press on a second commit (or "Compare with selected" in its menu) shows the range between the two; esc clears.
-// A right click opens the commit's menu: copy, branch, checkout, cherry-pick, revert, reset. Same reads as the
-// terminal's (`./graph`).
+// A right click (or shift+F10 on the selected commit) opens the commit's menu: copy, branch, checkout, cherry-pick,
+// revert, reset; the arrows walk it, enter picks. The diff's Unified / Side by side is remembered
+// (`[extensions.git-graph] diff`). Same reads as the terminal's (`./graph`).
 
-import { agents, focused, notify, run, type Agent } from "@getorrery/app";
+import { desk, followed, GIT_REFS, live, notify, run, sessionLabel } from "@getorrery/app";
 import {
   Badge,
   Button,
   cleanup,
   computed,
   DiffView,
+  cutMiddle,
   ds,
   effect,
   Empty,
   Field,
+  focusRing,
   Icon,
   IconButton,
   keymap,
@@ -25,6 +28,7 @@ import {
   MenuRow,
   MenuRule,
   Modal,
+  Muted,
   Notice,
   palette,
   Scroll,
@@ -37,10 +41,13 @@ import {
   TreeRow,
   type GitState,
   untracked,
+  tip,
   View,
+  ViewBar,
 } from "@getorrery/app/ui";
 import {
   branchProblem,
+  commitMenu,
   commitsAfter,
   dirtyCount,
   filterRows,
@@ -48,6 +55,7 @@ import {
   loadFiles,
   loadGraph,
   loadSides,
+  nextItem,
   PAGE,
   parseRefs,
   resetSteps,
@@ -64,6 +72,7 @@ import {
   type Span,
   type Write,
 } from "./graph";
+import { diffLayout } from "./layout";
 
 const LANES = [palette.ac, palette.lv, palette.ok, palette.at, palette.ch, palette.er];
 const REF_TINT: Record<RefKind, Tint> = { head: "ac", local: "ok", remote: "lv", tag: "at" };
@@ -97,13 +106,14 @@ export default function DesktopGitGraph() {
   const files = signal<Files | "loading" | undefined>(undefined);
   const file = signal<CommitFile | undefined>(undefined);
   const sides = signal<Sides | "loading" | undefined>(undefined);
-  const split = signal(false);
-  const menu = signal<{ hash: string; x: number; y: number } | null>(null);
+  const layout = diffLayout();
+  const split = () => layout.form() === "split";
+  /** The commit menu where it opened; `at` is the item the arrows are on (-1: none yet, a right click). */
+  const menu = signal<{ hash: string; x: number; y: number; at: number } | null>(null);
   const dialog = signal<Dialog | null>(null);
   const problem = signal<{ why: string; fix: string } | null>(null);
   const busy = signal(false);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const cwd = computed(() => followed()?.cwd);
   const idOf = (r: Row) => r.commit!.full ?? r.commit!.hash;
   const commits = () => {
     const g = graph();
@@ -135,10 +145,10 @@ export default function DesktopGitGraph() {
   };
   const key = (s?: Span) => (!s ? "" : "hash" in s ? s.hash : `${s.base}..${s.tip}`);
 
-  const load = async () => {
-    const c = cwd();
-    if (c) graph.set(await loadGraph(c, untracked(limit)));
-  };
+  // `git log` for the folder followed, again when a branch or HEAD moves; an answer for a folder left meanwhile is dropped.
+  const follow = live(cwd, (dir) => loadGraph(dir, untracked(limit)), (g) => graph.set(g), GIT_REFS);
+  const load = follow.now;
+  cleanup(follow.stop);
   const more = () => {
     limit.set(limit() + PAGE);
     void load();
@@ -198,14 +208,26 @@ export default function DesktopGitGraph() {
     cwd();
     clear();
     limit.set(PAGE);
-    void load();
   });
+  // Read and watched only while shown: hidden, nothing runs, and the view reads once when it is shown again.
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   cleanup(
     keymap.bind(
       {
         r: () => void load(),
-        up: () => step(-1),
-        down: () => step(1),
+        // The arrows walk the open menu's items, else the commits; nothing while a dialog is up.
+        up: () => arrow(-1),
+        down: () => arrow(1),
+        enter: () => {
+          const m = menu();
+          const it = m && commitMenu(m.hash, selected(), busy())[m.at];
+          if (m && it && it !== "rule" && !it.disabled) choose(it.id, m.hash);
+        },
+        // shortcut: opens under the head, not at the row (the Scroll's offset is not read); a list's menu key.
+        "shift+f10": () => {
+          const h = selected();
+          if (h && !menu() && !dialog()) menu.set({ hash: h, x: 40, y: 44, at: nextItem(commitMenu(h, h, busy()), -1, 1) });
+        },
         escape: () => {
           if (dialog()) return;
           if (menu()) return menu.set(null);
@@ -219,6 +241,12 @@ export default function DesktopGitGraph() {
       { when: "notEditing" },
     ),
   );
+
+  const arrow = (by: 1 | -1) => {
+    const m = menu();
+    if (m) return menu.set({ ...m, at: nextItem(commitMenu(m.hash, selected(), busy()), m.at, by) });
+    if (!dialog()) step(by);
+  };
 
   // ── The commit menu's commands ──
   const copy = async (text: string, what: string) => {
@@ -283,12 +311,12 @@ export default function DesktopGitGraph() {
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
             <Notice kind="er" text={`${problem()!.why} ${problem()!.fix}`} />
           </View>
-          <IconButton icon="close" size={24} title="Dismiss" onPress={() => problem.set(null)} />
+          <IconButton icon="close" size="sm" title="Dismiss" onPress={() => problem.set(null)} />
         </View>
       ) : null}
       <Scroll style={{ flexGrow: 2, flexBasis: 0 }}>{body()}</Scroll>
       {selected() ? detailPane() : null}
-      {menu() ? commitMenu() : null}
+      {menu() ? commitMenuBox() : null}
       {dialog() ? dialogBox() : null}
     </View>
   );
@@ -298,21 +326,22 @@ export default function DesktopGitGraph() {
     const g = graph();
     const cur = current();
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", height: 40, gap: 6, paddingLeft: 12, paddingRight: 6, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, flexShrink: 0 }}>
+      <ViewBar style={{ backgroundColor: palette.bar }}>
         <Icon name="branch" size={14} color={palette.d} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.d2 }}>{cur?.name ?? (g?.ok ? "detached HEAD" : "Git graph")}</Text>
         {cur ? (
-          <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>
+          <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>
             {cur.upstream ? `${cur.upstream}${cur.track ? ` · ${cur.track}` : ""}` : "no upstream"}
           </Text>
         ) : null}
+        <Muted numberOfLines={1} style={{ flexShrink: 1000, minWidth: 0, fontSize: 12 }}>{sessionLabel()}</Muted>
         <View style={{ flexGrow: 1 }} />
         <View style={{ width: 220, flexShrink: 1, minWidth: 80 }}>
           <SearchField placeholder="Filter: message, author, hash" accessibilityLabel="Filter commits" value={query()} onChange={({ value }: { value: string }) => query.set(value)} />
         </View>
-        {g?.ok ? <Text style={{ fontSize: 12, color: palette.dd }}>{`${g.branches.length} ${g.branches.length === 1 ? "branch" : "branches"}`}</Text> : null}
-        <IconButton icon="refresh" size={24} title="Read again (r)" onPress={() => void load()} />
-      </View>
+        {g?.ok ? <Text style={{ fontSize: 12, color: palette.d }}>{`${g.branches.length} ${g.branches.length === 1 ? "branch" : "branches"}`}</Text> : null}
+        <IconButton icon="refresh" size="sm" title="Read again (r)" onPress={() => void load()} />
+      </ViewBar>
     );
   }
 
@@ -320,7 +349,7 @@ export default function DesktopGitGraph() {
     if (!cwd()) return <Empty icon="graph" text="No session open" body="Open a session in a git repository to see its history." />;
     const g = graph();
     if (!g) return <View style={{ padding: 12 }}><Loading text="Reading the history…" rows={4} /></View>;
-    if (!g.ok) return <Empty icon="warning" text={g.why} body={g.fix} action={<Button text="Read again" icon="refresh" onPress={() => void load()} />} />;
+    if (!g.ok) return <Empty tone="error" text={g.why} body={g.fix} action={<Button text="Try again" icon="refresh" onPress={() => void load()} />} />;
     if (!g.rows.length) return <Empty icon="commit" text="No commits yet" body="Make a first commit, then press r." />;
     const rows = shown();
     const n = commits().length;
@@ -332,7 +361,7 @@ export default function DesktopGitGraph() {
         </Each>
         {n >= limit() ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
-            <Text style={{ fontSize: 12, color: palette.dd }}>{`The last ${n} commits.`}</Text>
+            <Text style={{ fontSize: 12, color: palette.d }}>{`The last ${n} commits.`}</Text>
             <Button size="sm" kind="ghost" text="Load more" onPress={more} />
           </View>
         ) : null}
@@ -353,7 +382,8 @@ export default function DesktopGitGraph() {
       <View
         accessibilityLabel={`${c.hash} ${c.subject}`}
         onPress={(ev: any) => (ev?.modifiers?.control || ev?.modifiers?.platform ? compareWith(id) : pick(id))}
-        onContextMenu={(ev: any) => menu.set({ hash: id, x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0 })}
+        focusVisibleStyle={focusRing()}
+        onContextMenu={(ev: any) => menu.set({ hash: id, x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0, at: -1 })}
         hoverStyle={{ backgroundColor: sel ? palette.sel : palette.chip }}
         style={{
           flexDirection: "row",
@@ -370,13 +400,13 @@ export default function DesktopGitGraph() {
         }}
       >
         {lanes(r.graph)}
-        <Text style={{ flexShrink: 0, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{c.hash}</Text>
+        <Text style={{ flexShrink: 0, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{c.hash}</Text>
         {parseRefs(c.refs, local()).map((ref) => (
           <Badge text={ref.kind === "tag" ? `# ${ref.name}` : ref.name} tint={REF_TINT[ref.kind]} panel />
         ))}
         <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 40, color: sel ? palette.ink : palette.d2 }}>{c.subject.replace(/ /g, " ")}</Text>
         <Text style={{ numberOfLines: 1, flexShrink: 1000, maxWidth: 120, fontSize: 12, color: palette.d }}>{c.author}</Text>
-        <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 12, color: palette.dd }}>{c.age.replace(/ ago$/, "")}</Text>
+        <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 12, color: palette.d }}>{c.age.replace(/ ago$/, "")}</Text>
       </View>
     );
   }
@@ -392,9 +422,9 @@ export default function DesktopGitGraph() {
         <View style={{ flexDirection: "row", alignItems: "center", height: 30, gap: 8, paddingLeft: 12, paddingRight: 6, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, flexShrink: 0 }}>
           <Icon name={s && "hash" in s ? "commit" : "diff"} size={14} color={palette.ac} />
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: palette.ink }}>{title}</Text>
-          {f && f !== "loading" && f.ok ? <Text style={{ fontSize: 12, color: palette.dd }}>{`${f.files.length} ${f.files.length === 1 ? "file" : "files"}`}</Text> : null}
+          {f && f !== "loading" && f.ok ? <Text style={{ fontSize: 12, color: palette.d }}>{`${f.files.length} ${f.files.length === 1 ? "file" : "files"}`}</Text> : null}
           {compare() ? <Button size="sm" kind="ghost" text="Clear comparison" onPress={() => (compare.set(undefined), void open())} /> : null}
-          <IconButton icon="close" size={24} title="Close (escape)" onPress={clear} />
+          <IconButton icon="close" size="sm" title="Close (escape)" onPress={clear} />
         </View>
         <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
           <Scroll style={{ width: 300, flexShrink: 0, borderRightWidth: 1, borderColor: ds.hair }}>
@@ -410,10 +440,10 @@ export default function DesktopGitGraph() {
   function meta() {
     const d = detail();
     if (!d || d === "loading") return <View style={{ padding: 12 }}><Loading text="Reading the commit…" rows={2} /></View>;
-    if (!d.ok) return <Text style={{ padding: 12, color: palette.er }}>{`${d.why} ${d.fix}`}</Text>;
+    if (!d.ok) return <Empty tone="error" text={d.why} body={d.fix} action={<Button text="Try again" icon="refresh" onPress={() => void open()} />} />;
     const x = d.detail;
     const [subject, ...body] = x.message.split("\n");
-    const label = (t: string) => <Text style={{ width: 56, flexShrink: 0, fontSize: 12, color: palette.dd }}>{t}</Text>;
+    const label = (t: string) => <Text style={{ width: 56, flexShrink: 0, fontSize: 12, color: palette.d }}>{t}</Text>;
     return (
       <View style={{ flexDirection: "column", gap: 4, padding: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
         <Text style={{ fontSize: 13, fontWeight: "600", color: palette.ink }}>{subject}</Text>
@@ -429,18 +459,18 @@ export default function DesktopGitGraph() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {label("Hash")}
           <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{x.hash}</Text>
-          <IconButton icon="copy" size={24} title="Copy hash" onPress={() => void copy(x.hash, short(x.hash))} />
+          <IconButton icon="copy" size="sm" title="Copy hash" onPress={() => void copy(x.hash, short(x.hash))} />
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           {label(x.parents.length > 1 ? "Parents" : "Parent")}
           {x.parents.length ? (
             x.parents.map((p) => (
-              <Text accessibilityLabel={`Parent ${short(p)}`} onPress={() => pick(p)} hoverStyle={{ textDecorationLine: "underline" }} style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ac, cursor: "pointer" }}>
+              <Text accessibilityLabel={`Parent ${short(p)}`} onPress={() => pick(p)} focusVisibleStyle={focusRing()} hoverStyle={{ textDecorationLine: "underline" }} style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ac, cursor: "pointer" }}>
                 {short(p)}
               </Text>
             ))
           ) : (
-            <Text style={{ fontSize: 12, color: palette.dd }}>none (the first commit)</Text>
+            <Text style={{ fontSize: 12, color: palette.d }}>none (the first commit)</Text>
           )}
         </View>
       </View>
@@ -451,7 +481,7 @@ export default function DesktopGitGraph() {
     if (!s || "hash" in s) return null;
     const end = (word: string, h: string) => (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Text style={{ width: 40, flexShrink: 0, fontSize: 12, color: palette.dd }}>{word}</Text>
+        <Text style={{ width: 40, flexShrink: 0, fontSize: 12, color: palette.d }}>{word}</Text>
         <Text style={{ flexShrink: 0, fontFamily: ds.mono, fontSize: 11, color: palette.ac }}>{short(h)}</Text>
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d2 }}>{rowOf(h)?.commit?.subject ?? ""}</Text>
       </View>
@@ -460,7 +490,7 @@ export default function DesktopGitGraph() {
       <View style={{ flexDirection: "column", gap: 4, padding: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
         {end("From", s.base)}
         {end("To", s.tip)}
-        <Text style={{ fontSize: 12, color: palette.dd }}>esc clears the comparison.</Text>
+        <Text style={{ fontSize: 12, color: palette.d }}>esc clears the comparison.</Text>
       </View>
     );
   }
@@ -468,14 +498,8 @@ export default function DesktopGitGraph() {
   function fileList() {
     const f = files();
     if (f === "loading" || !f) return <View style={{ padding: 12 }}><Loading text="Reading its files…" rows={2} /></View>;
-    if (!f.ok)
-      return (
-        <View style={{ padding: 12, gap: 4 }}>
-          <Text style={{ color: palette.er }}>{f.why}</Text>
-          <Text style={{ color: palette.d }}>{f.fix}</Text>
-        </View>
-      );
-    if (!f.files.length) return <Text style={{ padding: 12, color: palette.d }}>No file changed.</Text>;
+    if (!f.ok) return <Empty tone="error" text={f.why} body={f.fix} action={<Button text="Try again" icon="refresh" onPress={() => void open()} />} />;
+    if (!f.files.length) return <Empty icon="file" text="No file changed" />;
     return (
       <View style={{ flexDirection: "column", paddingVertical: 4 }}>
         {f.files.map((x) => {
@@ -495,6 +519,14 @@ export default function DesktopGitGraph() {
     );
   }
 
+  /** A file's path (a rename's both), and as shown: cut in the middle, the whole as its tooltip (UX C21). */
+  function fullPath(f: { from?: string; path: string }) {
+    return f.from ? `${f.from} → ${f.path}` : f.path;
+  }
+  function shownPath(f: { from?: string; path: string }) {
+    return f.from ? `${cutMiddle(f.from, 40)} → ${cutMiddle(f.path, 40)}` : cutMiddle(f.path, 60);
+  }
+
   /** The pressed file's change, drawn by nsh's DiffView (as Changes draws it): Unified or Side by side. */
   function diff() {
     const f = file();
@@ -504,7 +536,7 @@ export default function DesktopGitGraph() {
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
         <View style={{ flexDirection: "row", alignItems: "center", height: 32, gap: 8, paddingLeft: 12, paddingRight: 8, flexShrink: 0, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
           <Icon name="file" size={14} />
-          <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{f.from ? `${f.from} → ${f.path}` : f.path}</Text>
+          <Text tooltip={tip(shownPath(f) === fullPath(f) ? undefined : fullPath(f))} style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{shownPath(f)}</Text>
           <Seg
             label="Diff layout"
             options={[
@@ -512,13 +544,13 @@ export default function DesktopGitGraph() {
               { value: "split", icon: "split", label: "Side by side" },
             ]}
             value={split() ? "split" : "unified"}
-            onChange={(v) => split.set(v === "split")}
+            onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
           />
         </View>
         {!s || s === "loading" ? (
           <View style={{ padding: 12 }}><Loading text="Reading the change…" rows={4} /></View>
         ) : !s.ok ? (
-          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}><Empty icon="alert" text={s.why} body={s.fix} /></View>
+          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}><Empty tone="error" text={s.why} body={s.fix} /></View>
         ) : (
           <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
             <DiffView
@@ -537,29 +569,23 @@ export default function DesktopGitGraph() {
     );
   }
 
-  /** A commit's menu, where the right click was; a press anywhere else closes it. */
-  function commitMenu() {
+  /** A commit's menu, where the right click was (under the head, by key); a press anywhere else closes it. */
+  function commitMenuBox() {
     const m = menu()!;
-    const h = m.hash;
-    const pressed = selected();
-    const item = (id: string, text: string, icon: string, extra: { disabled?: boolean; danger?: boolean } = {}) => (
-      <MenuRow text={text} icon={icon} {...extra} onPress={() => choose(id, h)} />
-    );
     // shortcut: placed where the click was, not flipped at the view's edges; a click near the bottom draws it cut.
     return (
       <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} onPress={() => menu.set(null)}>
         <MenuList width={230} style={{ position: "absolute", left: Math.max(0, m.x - 4), top: m.y }}>
-          {item("copy-hash", "Copy hash", "copy")}
-          {item("copy-message", "Copy message", "copy")}
-          <MenuRule />
-          {item("compare", pressed && pressed !== h ? `Compare with ${short(pressed)}` : "Compare with selected", "diff", { disabled: !pressed || pressed === h })}
-          <MenuRule />
-          {item("branch", "Create branch here…", "branch", { disabled: busy() })}
-          {item("checkout", "Checkout (detached HEAD)…", "commit", { disabled: busy() })}
-          {item("cherry-pick", "Cherry-pick…", "merge", { disabled: busy() })}
-          {item("revert", "Revert…", "discard", { disabled: busy() })}
-          <MenuRule />
-          {item("reset", "Reset to here…", "history", { disabled: busy(), danger: true })}
+          {commitMenu(m.hash, selected(), busy()).map((it, i) =>
+            it === "rule" ? (
+              <MenuRule />
+            ) : (
+              // The item the arrows are on: the hover's fill (the kit's MenuRow has no focus of its own), as in Changes.
+              <View style={{ borderRadius: 4, backgroundColor: i === m.at ? ds.hover : "transparent" }}>
+                <MenuRow text={it.text} icon={it.icon} disabled={it.disabled} danger={it.danger} onPress={() => choose(it.id, m.hash)} />
+              </View>
+            ),
+          )}
         </MenuList>
       </View>
     );
@@ -580,12 +606,12 @@ export default function DesktopGitGraph() {
       return (
         <Modal
           title={`Create branch at ${s}`}
-          width={420}
+          size="sm"
           onClose={close}
           footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" icon="branch" text="Create branch" onPress={create} />]}
         >
           <Field label="Branch name" accessibilityLabel="Branch name" value={d.name} placeholder="feature/name" onChange={({ value }: { value: string }) => dialog.set({ ...d, name: value, problem: undefined })} onSubmit={create} />
-          {d.problem ? <Text style={{ fontSize: 12, color: palette.er }}>{d.problem}</Text> : <Text style={{ fontSize: 12, color: palette.dd }}>It is made at this commit; the checked-out branch stays.</Text>}
+          {d.problem ? <Text style={{ fontSize: 12, color: palette.er }}>{d.problem}</Text> : <Text style={{ fontSize: 12, color: palette.d }}>It is made at this commit; the checked-out branch stays.</Text>}
         </Modal>
       );
     }
@@ -595,7 +621,7 @@ export default function DesktopGitGraph() {
         void write(d.w, d.hash, d.w.kind === "checkout" ? `HEAD is detached at ${s}. Create a branch here to keep new commits.` : `${d.go} done: ${s}.`);
       };
       return (
-        <Modal title={d.title} width={440} onClose={close} footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" text={d.go} onPress={go} />]}>
+        <Modal title={d.title} size="sm" onClose={close} footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" text={d.go} onPress={go} />]}>
           <Text style={{ color: palette.d2 }}>{d.text}</Text>
         </Modal>
       );
@@ -610,7 +636,7 @@ export default function DesktopGitGraph() {
     return (
       <Modal
         title={d.step > 1 ? "Delete uncommitted changes?" : `Reset ${d.branch} to ${s}`}
-        width={460}
+        size="sm"
         onClose={close}
         footer={[
           <Button kind="ghost" text="Cancel" onPress={close} />,

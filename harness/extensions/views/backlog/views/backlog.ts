@@ -1,7 +1,7 @@
 // What the Backlog view knows, apart from drawing: the tickets of a workspace, kept in `.orrery/backlog.json`
 // there (the folder made when missing), each todo, doing or done; add, edit, move and delete one; start an agent on
-// one (the ticket's text sent to the view's session through `agent.send`, the person asked first; or New agent
-// opened in the folder, the text on the clipboard to paste once it runs).
+// one (the ticket's text sent to the view's session through `agent.send`, the person asked first; or New session
+// opened in the folder with the ticket as its first prompt, on an older app the text on the clipboard instead).
 
 import { readTextFile, run, writeTextFile, type Agent } from "@getorrery/app";
 
@@ -184,6 +184,9 @@ export function step(s: State, by: -1 | 1): State | undefined {
 /** The ticket as an agent's first prompt: its title, then its notes. */
 export const promptOf = (t: Pick<Ticket, "title" | "notes">) => (t.notes ? `${t.title}\n\n${t.notes}` : t.title);
 
+/** The button that types the ticket into the view's session: it names that session, as it is an existing one. */
+export const sendLabel = (agent: Pick<Agent, "name"> | undefined) => (agent ? `Send to ${agent.name}` : "Send to the session");
+
 const COPY = "or press Start in a new session (o), or Copy prompt (c) and paste it yourself";
 
 /**
@@ -192,9 +195,9 @@ const COPY = "or press Start in a new session (o), or Copy prompt (c) and paste 
  * send nothing.
  */
 export async function startAgent(folder: string, t: Ticket, agent: Agent | undefined): Promise<Done<{ to: string }>> {
-  if (!agent) return { ok: false, why: "No session to send the ticket to.", fix: `Open a session in ${folder}, then press Start again, ${COPY}.` };
-  if (agent.state === "exited") return { ok: false, why: `${agent.name} has stopped.`, fix: `Restart it, then press Start again, ${COPY}.` };
-  if (agent.run === null) return { ok: false, why: `${agent.name} is a plain shell: the ticket would run as a command.`, fix: `Start an agent there, then press Start again, ${COPY}.` };
+  if (!agent) return { ok: false, why: "No session to send the ticket to.", fix: `Open a session in ${folder}, then press Send again, ${COPY}.` };
+  if (agent.state === "exited") return { ok: false, why: `${agent.name} has stopped.`, fix: `Restart it, then press Send again, ${COPY}.` };
+  if (agent.run === null) return { ok: false, why: `${agent.name} is a plain shell: the ticket would run as a command.`, fix: `Start an agent there, then press Send again, ${COPY}.` };
   const r = await run("agent.send", [agent.id, promptOf(t)]);
   if (!r.ok) {
     if ("refused" in r) return { ok: false, ...r.refused };
@@ -208,12 +211,16 @@ export async function startAgent(folder: string, t: Ticket, agent: Agent | undef
 }
 
 /**
- * Start an agent on a ticket in a new session: the ticket's text to the clipboard, New agent opened in the folder
- * (starting it, and pasting the text, stay the person's), and the ticket moved to doing.
+ * Start an agent on a ticket in a new session: New session opened in the folder with the ticket as its first prompt
+ * (`seeded`; starting it, and the send question, stay the person's), and the ticket moved to doing. An app that
+ * does not take a prompt there (`shell.can agent.new.prompt` not true) gets the folder alone, the text on the
+ * clipboard (`copied`) to paste by hand: the prompt is never glued to its folder.
  */
-export async function startNew(folder: string, t: Ticket): Promise<Done<{ copied: boolean }>> {
-  const c = await run("clipboard", [promptOf(t)]);
-  const a = await run("agent.new", [folder]);
+export async function startNew(folder: string, t: Ticket): Promise<Done<{ copied: boolean; seeded: boolean }>> {
+  const can = await run("shell.can", ["agent.new.prompt"]);
+  const seeded = can.ok && can.value === true;
+  const c = seeded ? { ok: false } : await run("clipboard", [promptOf(t)]);
+  const a = await run("agent.new", seeded ? [folder, promptOf(t)] : [folder]);
   if (!a.ok) {
     if ("refused" in a) return { ok: false, ...a.refused };
     return { ok: false, why: `New agent did not open: ${a.error}`, fix: `Open New agent (ctrl+space t) in ${folder}, then paste the ticket.` };
@@ -222,7 +229,7 @@ export async function startNew(folder: string, t: Ticket): Promise<Done<{ copied
     const m = await moveTicket(folder, t.id, "doing");
     if (!m.ok) return m;
   }
-  return { ok: true, copied: c.ok };
+  return { ok: true, copied: c.ok, seeded };
 }
 
 /** The ticket's text on the clipboard; false when the copy failed. */

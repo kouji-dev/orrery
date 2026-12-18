@@ -4,8 +4,9 @@
 //! are held (`Shared::hold_views`) until the node is there. What comes after (the sessions, the tabs, the views
 //! listed) is the shell's own part (`ui/boot.ts`).
 
+use parking_lot::Mutex;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -84,20 +85,20 @@ pub struct Boot {
 impl Boot {
     /// The latest state (`orrery.boot`); the first step when none was told yet.
     pub fn now(&self) -> Value {
-        let now = self.state.lock().expect("boot").now.clone();
+        let now = self.state.lock().now.clone();
         if now.is_null() { state(0, &Phase::Loading("service".into())) } else { now }
     }
 
     /// Reaches the node again (`orrery.bootRetry`), only after a failure: a start under way, or done, is left alone.
     pub fn retry(&self) {
-        if self.state.lock().expect("boot").now["phase"] == "failed" {
+        if self.state.lock().now["phase"] == "failed" {
             self.begin(false);
         }
     }
 
     /// Stops the older node and starts the app's own (`orrery.bootRestart`), only when that was the question.
     pub fn restart(&self) {
-        if self.state.lock().expect("boot").now["phase"] == "old" {
+        if self.state.lock().now["phase"] == "old" {
             self.begin(true);
         }
     }
@@ -105,11 +106,11 @@ impl Boot {
     /// Replaces an older node that holds sessions (`orrery.bootReplace`), only when the start said so: the node in
     /// use is let go without the shell hearing `node.lost`, then the start runs again with `replace`.
     pub fn replace(&self) {
-        let now = self.state.lock().expect("boot").now.clone();
+        let now = self.state.lock().now.clone();
         if now["phase"] != "ready" || now["older"] != true {
             return;
         }
-        if let Some(node) = self.core.node.lock().expect("node").take() {
+        if let Some(node) = self.core.node.lock().take() {
             node.hush();
         }
         self.begin(true);
@@ -122,7 +123,7 @@ impl Boot {
         let me = self.clone();
         self.core.rt.spawn(async move {
             let tell = |phase: Phase| {
-                let mut s = me.state.lock().expect("boot");
+                let mut s = me.state.lock();
                 s.seq += 1;
                 s.now = state(s.seq, &phase);
                 let _ = me.core.shell.send("boot", s.now.clone());
@@ -138,7 +139,7 @@ impl Boot {
             match reached {
                 Ok(n) => {
                     let older = n.older;
-                    *me.core.node.lock().expect("node") = Some(n);
+                    *me.core.node.lock() = Some(n);
                     let_views_go(&me.core);
                     tell(Phase::Ready { older });
                 }
@@ -158,11 +159,12 @@ impl Boot {
 /// view loads again: what a view read and watches was the node before's, and a call made while there was none
 /// failed, so Changes stayed on its failure until its extension was loaded again by hand. A view's own state is lost.
 fn let_views_go(core: &Core) {
-    let mut s = core.shared.lock().expect("shared");
+    let mut s = core.shared.lock();
     if !std::mem::replace(&mut s.hold_views, false) {
         // The node before took its watches with it: a view loaded again watches again, on this one.
-        s.watches.forget_gone();
-        let keys: Vec<String> = s.channels.keys().cloned().collect();
+        let mut registry = core.registry.lock();
+        registry.watches.forget_gone();
+        let keys: Vec<String> = registry.channels.keys().cloned().collect();
         s.reload.extend(keys);
     }
 }
@@ -170,7 +172,7 @@ fn let_views_go(core: &Core) {
 /// Serves `orrery.boot` and `orrery.bootRetry` and starts reaching the node (`--node`, `--token` as given) on the
 /// app's runtime: the window opens meanwhile. The views wait for it.
 pub fn serve(core: &Core, node: Option<String>, token: Option<String>) -> Boot {
-    core.shared.lock().expect("shared").hold_views = true;
+    core.shared.lock().hold_views = true;
     let boot = Boot { core: core.clone(), node, token, state: Arc::default(), running: Arc::new(AtomicBool::new(false)) };
     let b = boot.clone();
     core.shell.handle("orrery.boot", move |call| call.resolve(b.now()));
@@ -288,14 +290,14 @@ mod tests {
     fn a_node_reached_again_loads_every_view_again() {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
-        let reload = |core: &Core| core.shared.lock().unwrap().reload.clone();
+        let reload = |core: &Core| core.shared.lock().reload.clone();
         {
-            let mut s = core.shared.lock().unwrap();
+            let mut s = core.shared.lock();
             s.hold_views = true;
-            s.channels.insert("changes:panel".into(), nsh_engine::HostChannel::new());
+            core.registry.lock().channels.insert("changes:panel".into(), nsh_engine::HostChannel::new());
         }
         let_views_go(&core);
-        assert!(!core.shared.lock().unwrap().hold_views);
+        assert!(!core.shared.lock().hold_views);
         assert!(reload(&core).is_empty(), "held views load by themselves");
         let_views_go(&core);
         assert_eq!(reload(&core), ["changes:panel"]);
@@ -324,11 +326,11 @@ mod tests {
         let first = failed_after(0);
         assert!(first["what"].as_str().unwrap().contains("127.0.0.1:1"), "{first}");
         assert!(first["fix"].as_str().unwrap().contains("`orrery node up`"), "{first}");
-        assert!(core.shared.lock().unwrap().hold_views);
+        assert!(core.shared.lock().hold_views);
         // Each step before it was told in order: service, then connecting (no start: `--node` was given).
         assert_eq!(first["seq"], 3);
         boot.retry();
         failed_after(3);
-        assert!(core.shared.lock().unwrap().hold_views);
+        assert!(core.shared.lock().hold_views);
     }
 }

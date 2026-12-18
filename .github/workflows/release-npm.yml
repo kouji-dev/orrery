@@ -48,7 +48,7 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       ONLY: ${{ inputs.only }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # `only` publishes a fix from the dispatched branch; otherwise the tag's code.
           ref: ${{ inputs.only && github.sha || inputs.tag || github.ref }}
@@ -66,19 +66,19 @@ jobs:
             echo "::error::$TAG but @getorrery/chat is $got: bump with pnpm release:harness"; exit 1
           fi
           { echo "version=$v"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: wasm32-unknown-unknown # @getorrery/bind is orrery-bind compiled to WebAssembly
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: .
           key: release-npm
@@ -112,14 +112,14 @@ jobs:
       VERSION: ${{ needs.npm.outputs.version }}
       GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: kouji-dev/orrery-ade
           token: ${{ secrets.ORRERY_GH_TOKEN }}
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - name: Bump @getorrery/* and open the pull request

@@ -6,7 +6,7 @@ runtime = "none"
 
 [extension]
 id = "pull-requests"
-version = "0.1.0"
+version = "0.1.1"
 
 [listing]
 title       = "Pull requests"
@@ -14,6 +14,10 @@ description = "The pull requests of the agent's repository in a tab: create one 
 
 [requires]
 spawn = ["gh", "git"]
+# The git folder watched, so the list reads again when a branch moves (`GIT_REFS`).
+read  = ["workspace"]
+# A check's page: in a web page beside the session (the Browser extension), else in your browser.
+ui    = ["links", "run:browser.open-page"]
 
 [surface.prs]
 shows = "repository"

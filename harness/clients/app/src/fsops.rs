@@ -1,6 +1,6 @@
-//! A view's `run("fs.mkdir" | "fs.rename" | "fs.remove" | "reveal", args)`, from the shell as
-//! `orrery.fs { ext, name, args }`. The first three go to the node of the machine the focused agent
-//! runs on, as `view.mkdir` / `view.rename` / `view.remove`, which checks the extension's
+//! A view's `run("fs.mkdir" | "fs.rename" | "fs.remove" | "fs.trash" | "reveal", args)`, from the shell as
+//! `orrery.fs { ext, name, args }`. The first four go to the node of the machine the focused agent
+//! runs on (`fs.trash` this computer's only), as `view.mkdir` / `view.rename` / `view.remove` / `view.trash`, which checks the extension's
 //! `[requires] write` and keeps the paths inside the agent's folder. `reveal` opens this computer's
 //! file manager at a path inside the agent's folder, and is refused for an agent on another machine; `open` is
 //! the same with the app this computer gives the file's kind.
@@ -54,7 +54,7 @@ pub fn serve(core: &Core) {
         let d = call.data();
         let folder = d["folder"].as_str().unwrap_or_default().to_owned();
         let machine = d["machine"].as_str().unwrap_or(crate::machines::LOCAL).to_owned();
-        let tabs = c.shared.lock().expect("shared").tabs.clone();
+        let tabs = c.shared.lock().tabs.clone();
         let (core, reply): (Core, Reply) = (c.clone(), Box::new(move |r| call.reply(r)));
         if let Err(why) = files_allowed(&folder, &machine, &core.workspace, &tabs) {
             return reply(Err(why));
@@ -84,7 +84,11 @@ pub fn serve(core: &Core) {
 /// # Errors
 ///
 /// The arguments are not one of the five shapes, each named in the message.
-pub fn git_allowed(args: &[String]) -> Result<bool, String> {
+///
+/// Deleting a session (audit A18) adds two, for a worktree Orrery made only (`made`, [`made_worktrees`]):
+/// `worktree remove <dir>` and `branch -d <branch>`. Never `--force` or `-D`: git keeps a worktree with changes and a
+/// branch not merged, and says so in `err`.
+pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let plain = |s: &str| !s.is_empty() && !s.starts_with('-');
     match a.as_slice() {
@@ -94,15 +98,56 @@ pub fn git_allowed(args: &[String]) -> Result<bool, String> {
         | ["diff", "--shortstat", "HEAD"] => Ok(true),
         ["worktree", "add", dir, branch] if plain(dir) && plain(branch) => Ok(false),
         ["worktree", "add", "-b", branch, dir] if plain(dir) && plain(branch) => Ok(false),
+        ["worktree", "remove", dir] if plain(dir) => {
+            if made.iter().any(|(d, _)| orrery_transport::view::same_folder(Path::new(d), Path::new(dir))) {
+                Ok(false)
+            } else {
+                Err(refused(
+                    format!("`{dir}` is no worktree Orrery made for a saved session"),
+                    "remove it in a terminal with git worktree remove, if you mean to",
+                ))
+            }
+        }
+        ["branch", "-d", branch] if plain(branch) => {
+            if made.iter().any(|(_, b)| b == branch) {
+                Ok(false)
+            } else {
+                Err(refused(
+                    format!("`{branch}` is no branch of a worktree Orrery made for a saved session"),
+                    "delete it in a terminal with git branch -d, if you mean to",
+                ))
+            }
+        }
         _ => Err(error(
-            "the shell asks git only for `branch --list` (with `--remotes` or not), `rev-parse`, `diff --shortstat HEAD` and `worktree add <folder> <branch>`: anything else is run in a terminal",
+            "the shell asks git only for `branch --list` (with `--remotes` or not), `rev-parse`, `diff --shortstat HEAD`, `worktree add <folder> <branch>`, and for a worktree Orrery made `worktree remove <folder>` and `branch -d <branch>`: anything else is run in a terminal",
         )),
     }
 }
 
+/// The `(dir, branch)` of every `[[sessions]]` the person's own file marks `worktree = true` (never a repository's
+/// layer: a repository cannot ask for its folders to be removed), leaving out a folder another session also uses.
+fn made_worktrees() -> Vec<(String, String)> {
+    let Some(c) = orrery_config::ade::user_path().and_then(|f| orrery_config::ade::AdeConfig::read(&f).ok()) else {
+        return Vec::new();
+    };
+    made_of(&c.sessions)
+}
+
+fn made_of(sessions: &[orrery_config::ade::Session]) -> Vec<(String, String)> {
+    let same = |a: &str, b: &str| orrery_transport::view::same_folder(Path::new(a), Path::new(b));
+    sessions
+        .iter()
+        .filter(|s| s.worktree)
+        .filter_map(|s| Some((s.dir.clone()?, s.branch.clone()?)))
+        .filter(|(d, _)| sessions.iter().filter(|o| o.dir.as_deref().is_some_and(|x| same(x, d))).count() == 1)
+        .collect()
+}
+
 /// Runs one allowed git command in `folder` on this computer: `{ code, out, err }`, whatever git's exit code.
 fn git(folder: &str, args: &[String]) -> Result<Value, String> {
-    let read_only = git_allowed(args)?;
+    // The file is read only for the two commands that need it.
+    let made = if matches!(args.first().map(String::as_str), Some("worktree" | "branch")) { made_worktrees() } else { Vec::new() };
+    let read_only = git_allowed(args, &made)?;
     if !Path::new(folder).is_dir() {
         return Err(refused(
             format!("`{folder}` is not a folder on this computer"),
@@ -157,7 +202,7 @@ fn refused(why: impl Into<String>, fix: impl Into<String>) -> String {
 }
 
 fn run(core: &Core, ext: &str, name: &str, args: &[String], reply: Reply) {
-    let focus = core.shared.lock().expect("shared").focus.clone();
+    let focus = core.shared.lock().focus.clone();
     let cwd = focus["cwd"].as_str().filter(|c| !c.is_empty()).map(str::to_owned);
     let machine = focus["machine"].as_str().unwrap_or(crate::machines::LOCAL).to_owned();
     let Some(cwd) = cwd else {
@@ -173,6 +218,9 @@ fn run(core: &Core, ext: &str, name: &str, args: &[String], reply: Reply) {
         Ok(r) => r,
         Err(why) => return reply(Err(error(why))),
     };
+    if let Err(why) = trash_here(name, &machine) {
+        return reply(Err(why));
+    }
     // The node checks the call against one of the extension's views: any of them, the grant is the extension's.
     let Some(surface) = crate::extensions::with_views(&core.workspace)
         .into_iter()
@@ -184,7 +232,7 @@ fn run(core: &Core, ext: &str, name: &str, args: &[String], reply: Reply) {
     request["ext"] = json!(ext);
     request["surface"] = json!(surface);
     let node = if machine == crate::machines::LOCAL {
-        core.node.lock().expect("node").clone()
+        core.node.lock().clone()
     } else {
         crate::machines::node(&machine)
     };
@@ -204,11 +252,23 @@ fn request(name: &str, args: &[String], cwd: &str) -> Result<Value, String> {
     match name {
         "fs.mkdir" if given(1) => Ok(json!({ "t": "view.mkdir", "path": args[0], "cwd": cwd })),
         "fs.remove" if given(1) => Ok(json!({ "t": "view.remove", "path": args[0], "cwd": cwd })),
+        "fs.trash" if given(1) => Ok(json!({ "t": "view.trash", "path": args[0], "cwd": cwd })),
         "fs.rename" if given(2) => Ok(json!({ "t": "view.rename", "from": args[0], "to": args[1], "cwd": cwd })),
-        "fs.mkdir" | "fs.remove" => Err(format!("{name} takes one path: run(\"{name}\", [path])")),
+        "fs.mkdir" | "fs.remove" | "fs.trash" => Err(format!("{name} takes one path: run(\"{name}\", [path])")),
         "fs.rename" => Err("fs.rename takes the path and its new path: run(\"fs.rename\", [from, to])".to_owned()),
-        other => Err(format!("`{other}` is not an fs command: fs.mkdir, fs.rename, fs.remove or reveal")),
+        other => Err(format!("`{other}` is not an fs command: fs.mkdir, fs.rename, fs.remove, fs.trash or reveal")),
     }
+}
+
+/// `fs.trash` on this computer only: another machine's trash is out of the person's sight, so nothing goes there.
+fn trash_here(name: &str, machine: &str) -> Result<(), String> {
+    if name != "fs.trash" || machine == crate::machines::LOCAL {
+        return Ok(());
+    }
+    Err(refused(
+        format!("the agent runs on {machine}, and a file there cannot go to this computer's trash"),
+        "delete it permanently instead: run(\"fs.remove\", [path])",
+    ))
 }
 
 /// `reveal <path>`: this computer's file manager, at `path`, inside the agent's folder `cwd`.
@@ -223,6 +283,13 @@ fn reveal(args: &[String], cwd: &str, machine: &str, select: bool) -> Result<(),
         ));
     }
     let path = reveal_target(Path::new(cwd), Path::new(path))?;
+    // `open` from a view never runs a program: only a person's own click opens one (`open_with_os` direct).
+    if !select && runs_when_opened(&path) {
+        return Err(refused(
+            format!("`{}` is a program or a shortcut, and opening it would run it", path.display()),
+            "Reveal it instead: run(\"reveal\", [path]) shows it in the file manager",
+        ));
+    }
     open_with_os(&path, select)
         .map_err(|e| error(format!("could not open it: {e}; open {} by hand", path.display())))
 }
@@ -238,6 +305,28 @@ fn reveal_target(cwd: &Path, path: &Path) -> Result<std::path::PathBuf, String> 
         return Err(refused(format!("`{}` is outside the agent's folder", path.display()), fix));
     }
     Ok(full)
+}
+
+/// Whether the system runs `path` when it is opened: a program, a script, an installer or a shortcut to one.
+/// Windows: `PATHEXT` and the kinds Explorer runs besides; macOS: `.app`, `.command` and the like, or the
+/// executable bit; elsewhere the executable bit (and `.desktop`, which `xdg-open` launches).
+// shortcut: a kind by name or mode, not by content (a `.txt` an app was told to run is opened); add kinds here as found.
+fn runs_when_opened(path: &Path) -> bool {
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy().to_ascii_lowercase()));
+    #[cfg(windows)]
+    {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC".into());
+        let more = [".lnk", ".url", ".hta", ".scr", ".msi", ".msp", ".ps1", ".pif", ".cpl", ".reg", ".jar", ".appref-ms"];
+        ext.is_some_and(|e| more.contains(&e.as_str()) || pathext.split(';').any(|p| p.eq_ignore_ascii_case(&e)))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let kinds: &[&str] =
+            if cfg!(target_os = "macos") { &[".app", ".command", ".tool", ".terminal", ".pkg", ".mpkg", ".workflow"] } else { &[".desktop"] };
+        ext.is_some_and(|e| kinds.contains(&e.as_str()))
+            || std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
 }
 
 /// `path` shown in the file manager (`select`), or opened with the app the system gives its kind (the log file).
@@ -284,16 +373,15 @@ mod tests {
 
     #[test]
     fn the_shell_asks_git_for_five_things_and_no_other() {
-        assert_eq!(git_allowed(&s(&["branch", "--list", "--format=%(refname:short)"])), Ok(true));
-        assert_eq!(git_allowed(&s(&["branch", "--list", "--remotes", "--format=%(refname:short)"])), Ok(true));
-        assert_eq!(git_allowed(&s(&["diff", "--shortstat", "HEAD"])), Ok(true));
-        assert_eq!(git_allowed(&s(&["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"])), Ok(true));
-        assert_eq!(git_allowed(&s(&["worktree", "add", "C:/w/fix", "fix"])), Ok(false));
-        assert_eq!(git_allowed(&s(&["worktree", "add", "-b", "fix", "C:/w/fix"])), Ok(false));
+        assert_eq!(git_allowed(&s(&["branch", "--list", "--format=%(refname:short)"]), &[]), Ok(true));
+        assert_eq!(git_allowed(&s(&["branch", "--list", "--remotes", "--format=%(refname:short)"]), &[]), Ok(true));
+        assert_eq!(git_allowed(&s(&["diff", "--shortstat", "HEAD"]), &[]), Ok(true));
+        assert_eq!(git_allowed(&s(&["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]), &[]), Ok(true));
+        assert_eq!(git_allowed(&s(&["worktree", "add", "C:/w/fix", "fix"]), &[]), Ok(false));
+        assert_eq!(git_allowed(&s(&["worktree", "add", "-b", "fix", "C:/w/fix"]), &[]), Ok(false));
         // Nothing that deletes, rewrites or reaches out; no option smuggled in as a folder or a branch.
         for bad in [
             &["push"][..],
-            &["worktree", "remove", "x"],
             &["worktree", "add", "--force", "x"],
             &["worktree", "add", "-b", "-f", "x"],
             &["branch", "-D", "main"],
@@ -304,9 +392,33 @@ mod tests {
             &["diff", "HEAD"],
             &[],
         ] {
-            assert!(git_allowed(&s(bad)).unwrap_err().contains("worktree add"), "{bad:?}");
+            assert!(git_allowed(&s(bad), &[]).unwrap_err().contains("worktree add"), "{bad:?}");
         }
         assert!(git("Z:/no/such/folder", &s(&["branch", "--list", "--format=%(refname:short)"])).unwrap_err().contains("not a folder"));
+    }
+
+    /// Audit A18: a session's worktree and branch are removed only when the person's file marks them Orrery's, never
+    /// forced, and never a folder another session uses.
+    #[test]
+    fn only_a_worktree_orrery_made_is_removed_and_its_branch_deleted_unforced() {
+        use orrery_config::ade::Session;
+        let session = |name: &str, dir: &str, branch: Option<&str>, worktree: bool| Session {
+            name: name.into(),
+            dir: Some(dir.into()),
+            branch: branch.map(Into::into),
+            worktree,
+            ..Session::default()
+        };
+        let made = made_of(&[session("a", "C:/w/fix", Some("fix"), true), session("b", "C:/w/other", Some("other"), false)]);
+        assert_eq!(made, [("C:/w/fix".to_owned(), "fix".to_owned())]);
+        assert_eq!(git_allowed(&s(&["worktree", "remove", "C:\\w\\fix\\"]), &made), Ok(false), "the same folder, either slash");
+        assert_eq!(git_allowed(&s(&["branch", "-d", "fix"]), &made), Ok(false));
+        for bad in [&["worktree", "remove", "C:/w/other"][..], &["branch", "-d", "other"], &["worktree", "remove", "C:/w/fix", "--force"], &["worktree", "remove", "--force", "C:/w/fix"], &["branch", "-D", "fix"]] {
+            assert!(git_allowed(&s(bad), &made).is_err(), "{bad:?}");
+        }
+        assert!(git_allowed(&s(&["worktree", "remove", "C:/w/other"]), &made).unwrap_err().contains("git worktree remove"));
+        // Another session in the same folder: nothing is removed from under it.
+        assert!(made_of(&[session("a", "C:/w/fix", Some("fix"), true), session("c", "C:/w/fix", None, false)]).is_empty());
     }
 
     #[test]
@@ -318,9 +430,19 @@ mod tests {
         assert!(request("fs.mkdir", &[], "C:/w").unwrap_err().contains("takes one path"));
         assert!(request("fs.remove", &s(&["a", "b"]), "C:/w").unwrap_err().contains("takes one path"));
         assert!(request("fs.remove", &s(&[" "]), "C:/w").unwrap_err().contains("takes one path"));
+        assert_eq!(request("fs.trash", &s(&["C:/w/a"]), "C:/w").unwrap()["t"], "view.trash");
+        assert!(request("fs.trash", &[], "C:/w").unwrap_err().contains("takes one path"));
         assert!(request("fs.rename", &s(&["a"]), "C:/w").unwrap_err().contains("new path"));
         assert!(request("fs.copy", &s(&["a"]), "C:/w").unwrap_err().contains("not an fs command"));
         assert!(reveal(&[], "C:/w", crate::machines::LOCAL, true).unwrap_err().contains("takes one path"));
+    }
+
+    /// Audit B18: the trash is this computer's; an agent on another machine is told to delete for good instead.
+    #[test]
+    fn the_trash_is_this_computers_only() {
+        assert!(trash_here("fs.trash", crate::machines::LOCAL).is_ok());
+        assert!(trash_here("fs.remove", "box").is_ok());
+        assert!(trash_here("fs.trash", "box").unwrap_err().contains("fs.remove"));
     }
 
     #[test]
@@ -454,5 +576,34 @@ mod tests {
         assert!(reveal_target(&root, Path::new("../other")).unwrap_err().contains("outside"));
         assert!(reveal_target(&root, &tmp.path().join("other")).unwrap_err().contains("outside"));
         assert!(reveal_target(&root, Path::new("gone")).unwrap_err().contains("cannot be reached"));
+    }
+
+    /// S3: a view's `open` of a program or a shortcut is refused with "Reveal it instead"; a document is not.
+    #[test]
+    fn a_view_cannot_open_a_program_only_reveal_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cwd = tmp.path().to_string_lossy().into_owned();
+        let doc = tmp.path().join("notes.md");
+        std::fs::write(&doc, "a").unwrap();
+        assert!(!runs_when_opened(&doc));
+        #[cfg(windows)]
+        let programs = ["setup.exe", "run.BAT", "x.cmd", "link.lnk", "site.url", "app.hta", "s.scr", "i.msi", "p.ps1"];
+        #[cfg(unix)]
+        let programs = {
+            use std::os::unix::fs::PermissionsExt as _;
+            let tool = tmp.path().join("tool");
+            std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+            [if cfg!(target_os = "macos") { "x.command" } else { "x.desktop" }, "tool"]
+        };
+        for p in programs {
+            let path = tmp.path().join(p);
+            if !path.exists() {
+                std::fs::write(&path, "").unwrap();
+            }
+            assert!(runs_when_opened(&path), "{p}");
+            let err = reveal(&s(&[p]), &cwd, crate::machines::LOCAL, false).unwrap_err();
+            assert!(err.contains("Reveal it instead"), "{p}: {err}");
+        }
     }
 }

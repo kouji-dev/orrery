@@ -6,7 +6,7 @@ runtime = "none"
 
 [extension]
 id = "backlog"
-version = "0.1.0"
+version = "0.1.1"
 
 [listing]
 title       = "Backlog"
@@ -20,3 +20,56 @@ write = ["$WORKSPACE/.orrery", "$WORKSPACE/.orrery/backlog.json"]
 entry = "views/panel.tsx"
 place = "tab"
 title = "Backlog"
+
+# Described actions (audit B24): what an agent runs with `orrery command run backlog.<id>`. Written from
+# views/actions.ts (`toToml`; test/actions.test.ts keeps the two equal).
+[action.list]
+title       = "Backlog: list tickets"
+description = "Lists the tickets with their id, title, notes, state and tags, all of them or those in one state. Acts on the backlog of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.list.input]
+state = { type = "string", description = "todo, doing or done; all when absent.", optional = true }
+
+[action.list.returns]
+tickets = { type = "array", description = "Objects { id, title, notes, state, tags }, in the file's order." }
+
+[action.add]
+title       = "Backlog: add a ticket"
+description = "Adds a ticket to do, with a title and optional notes and tags, and returns its id. Acts on the backlog of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.add.input]
+title = "string"
+notes = { type = "string", optional = true }
+tags = { type = "array", description = "Tags (strings): lowercase, at most 8, each at most 24 characters.", optional = true }
+
+[action.add.returns]
+id = "string"
+
+[action.edit]
+title       = "Backlog: edit a ticket"
+description = "Changes a ticket's title, notes or tags; a field left out stays as it is. Acts on the backlog of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.edit.input]
+id = { type = "string", description = "A ticket's id, as `list` gives it." }
+title = { type = "string", optional = true }
+notes = { type = "string", optional = true }
+tags = { type = "array", description = "Tags (strings): lowercase, at most 8, each at most 24 characters.", optional = true }
+
+[action.edit.returns]
+id = "string"
+
+[action.move]
+title       = "Backlog: move a ticket"
+description = "Moves a ticket to another state: todo, doing or done. Acts on the backlog of the session that runs it, else the focused session's."
+exposed     = true
+
+[action.move.input]
+id = { type = "string", description = "A ticket's id, as `list` gives it." }
+state = { type = "string", description = "todo, doing or done." }
+
+[action.move.returns]
+id = "string"
+state = "string"

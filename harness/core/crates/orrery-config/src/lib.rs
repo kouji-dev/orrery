@@ -195,6 +195,12 @@ pub struct ResolvedConfig {
 }
 
 impl ResolvedConfig {
+    /// Whether the workspace's own layer loads: the folder is a project and the person trusts it. The one
+    /// question every reader of `<workspace>/.orrery` asks first (its config, its extensions).
+    #[must_use]
+    pub fn loads_workspace_layer(&self) -> bool {
+        self.trust.is_trusted() && self.trust_why.source != TrustSource::NoProject
+    }
     /// Build the kernel's inputs from the profile in force.
     ///
     /// # Errors

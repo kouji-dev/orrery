@@ -2,9 +2,10 @@
 // install drawn here, never by the extension. The list, its groups and the install are the app's (`app/extensions.js`);
 // the batches, their consent and progress are `addons-run.tsx`, the details `addons-details.tsx`.
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Check, Close, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Scroll, Tab, Tabs, ds, palette, tip } from "@getorrery/app/ui";
+import { Badge, Button, Check, Close, Field, Icon, Loading, Modal, Muted, Notice, OnOff, Pick, Scroll, Tab, Tabs, ds, focusRing, palette, tip, fs, radius } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
-import { SmallIcon, question, takeKeys } from "../bits.js";
+import { SmallIcon, takeKeys } from "../bits.js";
+import { confirm } from "../lifecycle.js";
 import { AGENT, WORKSPACE, grouped, kindsOf, loadExtensions, onlyFiller, rolesOf, sortRows, switchable, tagsOf, updateLabel, type ExtFilter, type ListMeta, type Role, type ExtSort, type Row as Ext } from "app/extensions.js";
 import { screen } from "app/state.js";
 import { Consent, Progress, Remove, jobOf, progress, progressShown, run, stepLabel, type Act } from "./addons-run.js";
@@ -16,9 +17,9 @@ export { InstallSteps, installing, progress, stepLabel } from "./addons-run.js";
  * The boards' settings-like dialog (Settings, Add-ons, Machines) over a dimmed window: a nav column, then a head with
  * a close, a body and a foot bar. The board's size, shrinking with a small window; the body scrolls inside.
  */
-export function Frame(p: { icon: string; title: string; sub: string; nav?: any; navWidth?: number; navFoot?: string; navFootTip?: string; width?: number; height?: number; head: string; headSub?: string; right?: any; foot?: any; footTint?: boolean; onClose?: () => void; children?: any }) {
+export function Frame(p: { icon: string; title: string; sub: string; nav?: any; navWidth?: number; navFoot?: string; navFootTip?: string; height?: number; head: string; headSub?: string; right?: any; foot?: any; footTint?: boolean; onClose?: () => void; children?: any }) {
   return (
-    <Modal bare title={p.title} width={p.width ?? 900} height={p.height ?? 640} onClose={p.onClose ?? (() => screen.set(null))}>
+    <Modal bare title={p.title} size="lg" height={p.height ?? 640} onClose={p.onClose ?? (() => screen.set(null))}>
     <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row", backgroundColor: ds.panel }}>
       <View style={{ width: p.navWidth ?? 204, flexShrink: 0, flexDirection: "column", gap: 0, paddingVertical: 13, paddingHorizontal: 11, backgroundColor: palette.bar, borderRightWidth: 1, borderColor: ds.hair }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingTop: 5, paddingHorizontal: 8, paddingBottom: 12 }}>
@@ -27,7 +28,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
           </View>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
             <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{p.title}</Text>
-            <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.dd }}>{p.sub}</Text>
+            <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.d }}>{p.sub}</Text>
           </View>
         </View>
         <View style={{ gap: 2 }}>{p.nav ?? null}</View>
@@ -36,7 +37,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
         {p.navFoot ? (
           <View tooltip={tip(p.navFootTip)} style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingTop: 10, paddingHorizontal: 9, paddingBottom: 4, borderTopWidth: 1, borderColor: ds.hair }}>
             <Icon name="server" size={13} tone="dd" />
-            <Text style={{ numberOfLines: 2, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.dd }}>{p.navFoot}</Text>
+            <Text style={{ numberOfLines: 2, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>{p.navFoot}</Text>
           </View>
         ) : null}
       </View>
@@ -44,7 +45,7 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 18, paddingVertical: 14, flexShrink: 0 }}>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
             <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: palette.ink }}>{p.head}</Text>
-            {p.headSub ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.dd }}>{p.headSub}</Text> : null}
+            {p.headSub ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{p.headSub}</Text> : null}
           </View>
           {p.right ?? null}
           <Close onPress={() => screen.set(null)} />
@@ -62,10 +63,10 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
 /** One entry of a Frame's nav column. */
 export function NavItem(p: { icon: string; text: string; on?: boolean; onPress?: () => void }) {
   return (
-    <View
+    <View focusVisibleStyle={focusRing()}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: ds.hover }}
-      style={{ minHeight: 32, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 6, backgroundColor: p.on ? palette.chip : undefined, cursor: "pointer" }}
+      style={{ minHeight: 32, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: radius.sm, backgroundColor: p.on ? palette.chip : undefined, cursor: "pointer" }}
     >
       <Icon name={p.icon} size={14} tone={p.on ? "ac" : "d"} />
       <Text style={{ numberOfLines: 1, fontSize: 13, color: p.on ? palette.ink : palette.d2, fontWeight: p.on ? "500" : "400" }}>{p.text}</Text>
@@ -153,7 +154,7 @@ export function Addons() {
   const setLoaded = (r: Ext, on: boolean) => {
     const role = on ? undefined : onlyFiller(all(), r);
     if (!role) return setLoadedNow(r, on);
-    question.set({
+    confirm({
       title: `Turn off ${r.title}?`,
       text: `It is the only ${role.title} installed and loaded: Orrery's agent has none until you turn it on again or install another.`,
       yes: "Turn off",
@@ -255,14 +256,14 @@ export function Addons() {
     if (sel().length)
       return [
           <Text style={{ fontWeight: "500", color: palette.ink }}>{`${sel().length} selected`}</Text>,
-          <Muted style={{ flexGrow: 1, fontSize: 12.5 }}>Esc clears</Muted>,
+          <Muted style={{ flexGrow: 1, fontSize: fs.meta }}>Esc clears</Muted>,
           n(canRemove) ? <Button text={`Remove ${n(canRemove)}`} icon="trash" onPress={() => askRemove(picked())} /> : null,
           n(canUpdate) ? <Button text={`Update ${n(canUpdate)}`} icon="arrow-up" onPress={() => offerUpdate(picked())} /> : null,
           n(canInstall) ? <Button text={`Install ${n(canInstall)}`} icon="download" kind="primary" onPress={() => offerInstall(picked())} /> : null,
         ];
     return [
       <View style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0, backgroundColor: listLine().dot }} />,
-      <Muted style={{ flexGrow: 1, fontSize: 12.5 }}>{listLine().text}</Muted>,
+      <Muted style={{ flexGrow: 1, fontSize: fs.meta }}>{listLine().text}</Muted>,
       <Button text="Refresh" icon="refresh" kind="ghost" onPress={load} />,
       filter() === "updates" && updatable().length ? (
         <Button text={`Update all ${updatable().length}`} icon="arrow-up" kind="primary" onPress={() => offerUpdate(updatable())} />
@@ -280,7 +281,6 @@ export function Addons() {
         nav={<NavItem icon="extensions" text="Extensions" on />}
         navFoot="via the harness · this machine"
         navFootTip="The ADE asks the harness; it never installs an extension itself"
-        width={760}
         height={600}
         head={shown() ? `${shown()!.title} ${shown()!.version}` : HEADS[filter()][0]}
         headSub={shown() ? shown()!.description : headSub()}
@@ -342,7 +342,7 @@ export function Addons() {
             ) : null}
             {actionFailed() ? <Notice kind="er" text={actionFailed()!} /> : null}
             {rows() === null ? (
-              <Muted style={{ padding: 12 }}>⠋ Loading the list…</Muted>
+              <View style={{ padding: 12 }}><Loading text="Loading the list…" /></View>
             ) : visible().length === 0 ? (
               <View style={{ padding: 24, alignItems: "center", gap: 6 }}>
                 <Text style={{ color: palette.d2 }}>{query().trim() ? `No extension matches “${query().trim()}”.` : kind() || tag() ? "No extension of this kind or tag here." : filter() === "updates" ? "Everything is up to date." : "No extension here yet."}</Text>
@@ -376,10 +376,10 @@ export function Addons() {
                 </Each>
               </Scroll>
             )}
-            {filter() === "updates" && visible().length ? <Muted style={{ flexShrink: 0, fontSize: 12.5 }}>Built-ins are not here: they update with Orrery.</Muted> : null}
-            {onlyBuiltins() ? <Muted style={{ flexShrink: 0, fontSize: 12.5 }}>{"Only what comes with Orrery. Filter All, or orrery install <source>."}</Muted> : null}
+            {filter() === "updates" && visible().length ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>Built-ins are not here: they update with Orrery.</Muted> : null}
+            {onlyBuiltins() ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>{"Only what comes with Orrery. Filter All, or orrery install <source>."}</Muted> : null}
             {switched() ? (
-              <Muted style={{ flexShrink: 0, fontSize: 12.5 }}>
+              <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>
                 Saved in your config.toml. Orrery agents drop a turned-off extension's tools within seconds and load one turned on when they start; other agents and this app's views are not changed.
               </Muted>
             ) : null}
@@ -399,16 +399,16 @@ function RoleCard(p: { role: Role; onPress?: () => void }) {
   const miss = !r.by;
   const sub = miss ? `orrery install <${r.kind}>` : r.fills.length > 1 ? `${r.fills.length} installed` : "";
   return (
-    <View
+    <View focusVisibleStyle={focusRing()}
       onPress={p.onPress}
       tooltip={tip(miss ? `Nothing fills ${r.title}: show the extensions that would` : undefined)}
       style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2, paddingVertical: 6, paddingHorizontal: 10, borderWidth: 1, borderRadius: 8, borderColor: miss ? palette.at + "6b" : ds.hair, backgroundColor: miss ? palette.at + "1f" : undefined, cursor: miss ? "pointer" : "default" }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-        <Text style={{ fontSize: 11.5, color: miss ? palette.at : palette.ok }}>{miss ? "✗" : "●"}</Text>
-        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 11.5, color: palette.d }}>{r.title}</Text>
+        <Text style={{ fontSize: fs.badge, color: miss ? palette.at : palette.ok }}>{miss ? "✗" : "●"}</Text>
+        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>{r.title}</Text>
       </View>
-      <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: miss ? palette.at : palette.ink }}>{r.by ?? "missing"}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: fs.meta, fontWeight: "500", color: miss ? palette.at : palette.ink }}>{r.by ?? "missing"}</Text>
       {sub ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{sub}</Text> : null}
     </View>
   );
@@ -440,7 +440,7 @@ function ExtRow(p: {
   // Turned off in config: dimmed, and said in words, never by colour alone.
   const off = r.installed && r.loaded === false;
   return (
-    <View
+    <View focusVisibleStyle={focusRing()}
       accessibilityLabel={`Extension ${r.title}`}
       accessibilityState={{ selected: p.ticked }}
       onPress={p.open}

@@ -41,11 +41,12 @@
 //!   rules still run.
 //! - State for a remote machine's folder is kept on this computer.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -95,7 +96,7 @@ struct Mod {
 
 impl Mod {
     fn stop(&self) {
-        for t in self.tasks.lock().expect("tasks").drain(..) {
+        for t in self.tasks.lock().drain(..) {
             t.abort();
         }
     }
@@ -105,8 +106,10 @@ impl Mod {
 #[derive(Default)]
 pub struct Runner {
     mods: Mutex<Vec<Arc<Mod>>>,
-    /// `view.watch` id → the feed it wakes.
-    watches: Mutex<HashMap<String, Weak<Notify>>>,
+    /// The watches the file feeds hold, each with its node, by feed (`<key>/<feed>`), as the views' are kept.
+    watches: Mutex<crate::watches::Watches<Node>>,
+    /// Each file feed's wake, by feed.
+    feeds: Mutex<HashMap<String, Weak<Notify>>>,
     /// Where state is kept: `ORRERY_HOME` (`~/.orrery`) unless set.
     state_dir: Mutex<Option<PathBuf>>,
 }
@@ -126,14 +129,27 @@ impl Here {
     }
 }
 
+/// The watch a file feed holds: where it was made (a [`Here::tag`]), its id, and the node that holds it.
+struct Held<N> {
+    tag: String,
+    id: String,
+    node: N,
+}
+
+/// Whether a file feed must watch (and read) again at `tag`: it holds none, it moved, or the node that holds it
+/// went away (replaced after an update, decision 0180, or its link lost), so no change would ever come.
+fn rewatch<N: crate::watches::Holder>(held: Option<&Held<N>>, tag: &str) -> bool {
+    held.is_none_or(|h| h.tag != tag || h.node.gone())
+}
+
 fn here(core: &Core) -> Here {
-    let tab = core.shared.lock().expect("shared").focus.clone();
+    let tab = core.shared.lock().focus.clone();
     let machine = tab["machine"]
         .as_str()
         .unwrap_or(crate::machines::LOCAL)
         .to_owned();
     let node = if machine == crate::machines::LOCAL {
-        core.node.lock().expect("node").clone()
+        core.node.lock().clone()
     } else {
         crate::machines::node(&machine)
     };
@@ -149,14 +165,11 @@ fn here(core: &Core) -> Here {
 }
 
 /// A refusal or a failure as one line: the why and the fix, or the error.
-fn explain(reply: &Value) -> String {
-    match reply.get("refused") {
-        Some(r) => format!(
-            "{}. {}",
-            r["why"].as_str().unwrap_or("refused"),
-            r["fix"].as_str().unwrap_or_default()
-        ),
-        None => reply["error"].as_str().unwrap_or("it failed").to_owned(),
+fn explain(e: &crate::node::CallError) -> String {
+    use crate::node::CallError;
+    match e {
+        CallError::Refused { refused, .. } => format!("{}. {}", refused.why, refused.fix),
+        CallError::Unsupported(e) | CallError::Away(e) | CallError::Fault { error: e, .. } => e.clone(),
     }
 }
 
@@ -175,14 +188,13 @@ fn block_place(place: Option<orrery_proto::Placement>) -> Option<&'static str> {
 impl Runner {
     /// Keep state under `dir` instead of the Orrery home (the tests' sandbox).
     pub fn set_state_dir(&self, dir: PathBuf) {
-        *self.state_dir.lock().expect("state dir") = Some(dir);
+        *self.state_dir.lock() = Some(dir);
     }
 
     fn state_path(&self, cwd: &str, m: &Mod) -> Option<PathBuf> {
         let dir = self
             .state_dir
             .lock()
-            .expect("state dir")
             .clone()
             .or_else(orrery_config::layer::user_dir)?;
         Some(orrery_mods::state_file(&dir, Path::new(cwd), &m.ext, &m.id))
@@ -204,7 +216,7 @@ impl Runner {
         let config = crate::layout::AdeConfig::load(&core.workspace).ok();
         let limits = orrery_config::Limits::default();
         let at = here(core);
-        let mut old = std::mem::take(&mut *self.mods.lock().expect("mods"));
+        let mut old = std::mem::take(&mut *self.mods.lock());
         let mut next = Vec::new();
         for ext in list {
             for (id, decl) in &ext.manifest.surfaces {
@@ -231,7 +243,7 @@ impl Runner {
                 };
                 if let Some(pos) = old.iter().position(|m| m.key == key && m.print == print) {
                     let m = old.remove(pos);
-                    *m.layout.lock().expect("layout") = layout;
+                    *m.layout.lock() = layout;
                     next.push(m);
                     continue;
                 }
@@ -278,7 +290,7 @@ impl Runner {
                     .state_path(&at.cwd, &m)
                     .and_then(|p| orrery_mods::saved_state(&p))
                 {
-                    m.model.lock().expect("model")["state"] = saved;
+                    m.model.lock()["state"] = saved;
                 }
                 self.start(core, &m);
                 next.push(m);
@@ -287,13 +299,13 @@ impl Runner {
         for gone in old {
             gone.stop();
         }
-        *self.mods.lock().expect("mods") = next;
+        *self.mods.lock() = next;
         self.push(core)
     }
 
     /// Start `m`'s feeds.
     fn start(self: &Arc<Self>, core: &Core, m: &Arc<Mod>) {
-        let mut tasks = m.tasks.lock().expect("tasks");
+        let mut tasks = m.tasks.lock();
         for (fid, feed) in &m.file.feeds {
             let (me, core, mm, fid, feed) = (
                 Arc::clone(self),
@@ -313,7 +325,7 @@ impl Runner {
 
     /// The list as the shell draws it: each open surface, bound to its model.
     pub fn list(&self) -> Value {
-        let mods = self.mods.lock().expect("mods").clone();
+        let mods = self.mods.lock().clone();
         Value::Array(mods.iter().filter_map(|m| entry(m)).collect())
     }
 
@@ -327,22 +339,27 @@ impl Runner {
     fn find(&self, key: &str) -> Option<Arc<Mod>> {
         self.mods
             .lock()
-            .expect("mods")
             .iter()
             .find(|m| m.key == key)
             .cloned()
     }
 
-    /// A `view.changed` frame: true when it was one of ours.
+    /// A `view.changed` frame: true when it was one of ours. A watch of a node that went away is not: the new node
+    /// numbers its watches from 1 again, and that id may be a view's.
     pub fn changed(&self, watch: &str) -> bool {
-        let found = self.watches.lock().expect("watches").get(watch).cloned();
-        match found.and_then(|w| w.upgrade()) {
-            Some(n) => {
-                n.notify_one();
-                true
-            }
-            None => false,
+        let held = self.watches.lock().views(watch);
+        let feeds = self.feeds.lock();
+        let mut ours = false;
+        for wake in held.iter().filter_map(|f| feeds.get(f)?.upgrade()) {
+            wake.notify_one();
+            ours = true;
         }
+        ours
+    }
+
+    /// The node's link is lost: the watches it held go.
+    pub fn forget_gone(&self) {
+        self.watches.lock().forget_gone();
     }
 
     /// An agent CLI's state (decision 0151): `working` is `turn.start`,
@@ -354,9 +371,9 @@ impl Runner {
             _ => return,
         };
         let at = here(core);
-        let mods = self.mods.lock().expect("mods").clone();
+        let mods = self.mods.lock().clone();
         for m in &mods {
-            m.model.lock().expect("model")["host"] = host_value(&at);
+            m.model.lock()["host"] = host_value(&at);
             self.fire(core, m, event, &json!({}));
         }
         self.push(core);
@@ -377,7 +394,7 @@ impl Runner {
             .create()
             .map(orrery_proto::a2ui::CreateSurface::structure)
             .ok_or("this surface draws nothing to press")?;
-        let model = m.model.lock().expect("model").clone();
+        let model = m.model.lock().clone();
         let pressed =
             orrery_bind::action(&structure, &model, handle, value, &BindCtx::new(now_ms()))
                 .map_err(|e| e.to_string())?;
@@ -395,17 +412,16 @@ impl Runner {
             if let Some(cool) = rule.cooldown
                 && m.fired
                     .lock()
-                    .expect("fired")
                     .get(&i)
                     .is_some_and(|t| t.elapsed() < Duration::from_secs(cool))
             {
                 continue;
             }
-            let scope = orrery_mods::scope(&m.model.lock().expect("model"), payload.clone());
+            let scope = orrery_mods::scope(&m.model.lock(), payload.clone());
             let Some(actions) = orrery_mods::rule_actions(rule, &scope) else {
                 continue;
             };
-            m.fired.lock().expect("fired").insert(i, Instant::now());
+            m.fired.lock().insert(i, Instant::now());
             for (name, context) in actions {
                 if let Err(why) = self.host_event(core, m, &name, &context, false) {
                     notify(
@@ -439,7 +455,7 @@ impl Runner {
                 // Kept under the model's lock: two events' writes land in the order of their changes, so
                 // the file is the last state (written after the lock, an earlier one could land last).
                 let path = self.state_path(&here(core).cwd, m);
-                let mut model = m.model.lock().expect("model");
+                let mut model = m.model.lock();
                 orrery_mods::state_event(&mut model, name, context)?;
                 if let Some(path) = path
                     && let Err(e) = orrery_mods::keep_state(&path, &model["state"])
@@ -474,7 +490,6 @@ impl Runner {
                 let t = self
                     .mods
                     .lock()
-                    .expect("mods")
                     .iter()
                     .find(|x| {
                         x.ext == m.ext
@@ -511,7 +526,7 @@ impl Runner {
         let limits = orrery_config::Limits::default();
         let at = format!("/feeds/{fid}");
         let (before, value) = {
-            let mut model = m.model.lock().expect("model");
+            let mut model = m.model.lock();
             let before = model.pointer(&at).cloned().unwrap_or(Value::Null);
             let value = orrery_mods::feed_value(
                 got.and_then(|v| orrery_mods::shape(feed, v, limits.feed_rows)),
@@ -557,9 +572,9 @@ fn entry(m: &Mod) -> Option<Value> {
     if m.closed.load(Ordering::Relaxed) {
         return None;
     }
-    let (place, order, hidden) = m.layout.lock().expect("layout").clone();
+    let (place, order, hidden) = m.layout.lock().clone();
     let place = place?;
-    let model = m.model.lock().expect("model").clone();
+    let model = m.model.lock().clone();
     let mut problems: Vec<String> = model["feeds"]
         .as_object()
         .into_iter()
@@ -606,18 +621,30 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
     let pattern = pattern.replace('\\', "/");
     let glob = name.contains('*');
     let changed = Arc::new(Notify::new());
-    // (where, watch id): the watch the node holds for this feed.
-    let mut watched: Option<(String, String)> = None;
+    let me = format!("{}/{fid}", m.key);
+    runner.feeds.lock().insert(me.clone(), Arc::downgrade(&changed));
+    // The watch the node holds for this feed.
+    let mut watched: Option<Held<Node>> = None;
     let mut read_for: Option<String> = None;
     let mut last: HashMap<String, String> = HashMap::new();
     let limits = orrery_config::Limits::default();
     loop {
         let at = here(&core);
-        let fresh = read_for.as_deref() != Some(&at.tag()) || watched.is_none();
+        let tag = at.tag();
+        let again = rewatch(watched.as_ref(), &tag);
+        let fresh = read_for.as_deref() != Some(&tag) || again;
         if !m.closed.load(Ordering::Relaxed) && fresh {
-            if watched.as_ref().map(|w| &w.0) != Some(&at.tag()) {
-                if let Some((_, old)) = watched.take() {
-                    let _ = ask(&m, &at, json!({ "t": "view.unwatch", "watch": old })).await;
+            if again {
+                // Stopped in the node that holds it, whatever is focused now; a node that went took it with it.
+                // shortcut: a feed stopped by a sync (its file changed) leaves its watch held until its node goes;
+                // release it in `Mod::stop` if surfaces are ever edited often in one run.
+                let held = watched.take().and_then(|old| {
+                    let node = runner.watches.lock().release(&old.id, &me)?;
+                    Some((old.id, node))
+                });
+                if let Some((id, node)) = held {
+                    let unwatch = json!({ "t": "view.unwatch", "watch": id, "ext": m.ext, "surface": m.id });
+                    let _ = node.request(unwatch).await;
                 }
                 // A glob's folder with its `/`, so `notes/**` in [requires] read covers it; else the file.
                 let target = if glob {
@@ -633,13 +660,10 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
                 )
                 .await
                     && let Some(id) = v["watch"].as_str()
+                    && let Some(node) = at.node.clone()
                 {
-                    runner
-                        .watches
-                        .lock()
-                        .expect("watches")
-                        .insert(id.to_owned(), Arc::downgrade(&changed));
-                    watched = Some((at.tag(), id.to_owned()));
+                    runner.watches.lock().hold(id, &me, node.clone());
+                    watched = Some(Held { tag: tag.clone(), id: id.to_owned(), node });
                 }
             }
             let got = read_files(&m, &at, &pattern, &dir, glob, limits.feed_bytes)
@@ -660,7 +684,7 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
                     last = texts;
                     v
                 });
-            read_for = Some(at.tag());
+            read_for = Some(tag);
             runner.settle(&core, &m, &fid, &feed, got);
         }
         tokio::select! {
@@ -757,7 +781,7 @@ async fn fetch(
     h: &orrery_proto::mods::HttpFeed,
     cap: u64,
 ) -> Result<Value, String> {
-    let settings = m.model.lock().expect("model")["settings"].clone();
+    let settings = m.model.lock()["settings"].clone();
     let url = orrery_mods::place_settings(&h.url, &m.ext, Some(&settings))?;
     let host = orrery_proto::mods::url_host(&url)
         .unwrap_or_default()
@@ -843,4 +867,31 @@ pub fn preview(dir: &Path, path: &str) -> Result<Value, String> {
         out["node"] = serde_json::to_value(node).unwrap_or(Value::Null);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Held, rewatch};
+    use std::{cell::Cell, rc::Rc};
+
+    #[derive(Clone)]
+    struct Fake(Rc<Cell<bool>>);
+    impl crate::watches::Holder for Fake {
+        fn gone(&self) -> bool {
+            self.0.get()
+        }
+    }
+
+    /// Audit 2026-12-17 A4: the feed kept a watch whose node was replaced (same machine, same folder), so no change
+    /// ever came again. Its node gone, it watches and reads again.
+    #[test]
+    fn a_file_feed_watches_again_once_its_node_is_gone() {
+        let node = Fake(Rc::new(Cell::new(false)));
+        let held = Held { tag: "local\0C:/p".to_owned(), id: "w-1".to_owned(), node: node.clone() };
+        assert!(rewatch::<Fake>(None, "local\0C:/p"), "none held");
+        assert!(!rewatch(Some(&held), "local\0C:/p"), "held where it is: kept");
+        assert!(rewatch(Some(&held), "box\0/home/me"), "the focus moved");
+        node.0.set(true);
+        assert!(rewatch(Some(&held), "local\0C:/p"), "the node went: watched again on the new one");
+    }
 }

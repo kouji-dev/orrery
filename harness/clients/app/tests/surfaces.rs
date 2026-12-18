@@ -232,7 +232,7 @@ fn feeds_read_through_the_node_follow_their_file_and_server_and_rules_keep_state
     core.surfaces.set_state_dir(state.path().to_path_buf());
     let manifests = vec![ci.manifest.clone(), bare.manifest.clone()];
     let n = rt.block_on(node(&core, manifests, ws.path()));
-    *core.node.lock().unwrap() = Some(n);
+    *core.node.lock() = Some(n);
     core.surfaces.sync_from(&core, &[ci, bare]);
 
     // A file feed shows the file, and the next write.

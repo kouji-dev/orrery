@@ -87,6 +87,22 @@ describe("desk.pane() own pane", () => {
     expect(desk.self.shown()).toBe(false);
   });
 
+  it("tells every view, a pane's or not, whether it is shown, as the host says (audit P2)", () => {
+    // A host that says nothing (an older app) leaves the view shown: one that waits to be shown would never load.
+    expect(desk.self.shown()).toBe(true);
+    app.setShown(true);
+    expect(desk.self.shown()).toBe(true);
+    app.setShown(false);
+    expect(desk.self.shown()).toBe(false);
+    // A pane is shown only while the host and the shell both say so: a minimized window hides a pane in front.
+    app.setSelf({ ...pane("p1", "t1", "editor"), shown: true });
+    expect(desk.self.shown()).toBe(false);
+    app.setShown(true);
+    expect(desk.self.shown()).toBe(true);
+    app.setSelf({ ...pane("p1", "t1", "editor"), shown: false });
+    expect(desk.self.shown()).toBe(false);
+  });
+
   it("refuses every self call outside a pane, with the fix, and makes no ask", async () => {
     const r = await desk.self.setTitle("x");
     expect(r).toEqual({
@@ -94,7 +110,6 @@ describe("desk.pane() own pane", () => {
       refused: { why: "this view is not a pane", fix: "declare it under [pane.<id>] in its orrery.toml" },
     });
     expect(app.calls.some((c) => c.fn === "tabsAsk")).toBe(false);
-    expect(desk.self.shown()).toBe(false);
   });
 });
 

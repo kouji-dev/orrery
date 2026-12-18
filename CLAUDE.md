@@ -54,6 +54,15 @@ The old ADE in `kouji-dev/orrery-ade` is frozen ([platform 0040](docs/decisions/
   separate IDE add-ons: a language server is an extension. Every screen that lists extensions says which group.
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
 - **Fail loudly, with the fix.** Every error says what to do next.
+- **Built for speed and safety, by pattern.** Every part, however low-level, is shaped for performance and
+  security first:
+  - nothing slow on the UI thread; nothing read from disk twice when it can be cached and invalidated; nothing that
+    polls when an event exists; nothing that runs while hidden; no map, queue or log that grows without a bound;
+  - every input that crosses a boundary (a view, an extension, a repo's files, the network, another local user) is
+    checked in core, by type and not by matching text, and fails closed;
+  - when a pattern fits (a cache with its invalidation, a typed error, a registry that forgets what closed, a trust
+    check), it is written once as an abstraction and used everywhere the case occurs: no second copy, no one-off;
+  - a new one is named in the impact check, and a place that does not follow an existing one is a bug.
 
 ## Before building
 

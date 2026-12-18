@@ -4,7 +4,7 @@
 import { cleanup, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { ask, call, explain } from "./orrery.js";
-import { C, CH, CW, LOCAL, active, badge, clip, cols, machines, say, screen, shape, statusBg, statusColor, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
+import { C, CH, CW, LOCAL, active, badge, clip, cols, machineLabel, machines, say, screen, shape, statusBg, statusColor, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
 import { Buttons, Gap, Panel, addTab } from "./panels.js";
 import { Badge, Button, clamp } from "./sdk/ui.js";
 
@@ -73,7 +73,7 @@ export function open(m: MachineInfo) {
     active.set(first);
     return screen.set(null);
   }
-  if (m.state !== "connected") return say(`✗ ${m.name} is not connected: Reconnect it first.`);
+  if (m.state !== "connected") return say(`✗ ${machineLabel(m.name)} is not connected: Reconnect it first.`);
   where.set(m.name);
   screen.set("new-agent");
 }
@@ -162,7 +162,7 @@ export function Machines() {
                   {on() ? " ▌ " : "   "}
                 </Text>
                 <Text onPress={() => pick.set(i())} style={{ ...clamp(1), fontWeight: "700" }}>
-                  {clip(m().name, 17).padEnd(18)}
+                  {clip(machineLabel(m().name), 17).padEnd(18)}
                 </Text>
                 <Text style={{ ...clamp(1), color: C.d }}>
                   {route(m(), Math.max(5, Math.min(30, cols() - 50))).padEnd(Math.max(5, Math.min(30, cols() - 50)) + 1)}
@@ -340,9 +340,10 @@ export function machineDots(width: number): { on: boolean; name: string }[] {
   let used = 0;
   for (const m of machines()) {
     if (m.unused) continue;
-    used += [...m.name].length + 4;
+    const name = machineLabel(m.name);
+    used += [...name].length + 4;
     if (used > width) break;
-    out.push({ on: m.local || m.state === "connected", name: m.name });
+    out.push({ on: m.local || m.state === "connected", name });
   }
-  return out.length ? out : [{ on: true, name: LOCAL }];
+  return out.length ? out : [{ on: true, name: machineLabel(LOCAL) }];
 }

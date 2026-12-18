@@ -89,6 +89,26 @@ export declare const CH: number;
 export declare const desktop: boolean;
 /** A text kept to `n` lines on the desktop: spread it into the Text's `style` (nsh reads `numberOfLines` from the style, never as a prop). */
 export declare function clamp(n?: number): { numberOfLines?: number };
+/** A key or a chord as every key hint shows it (`Ctrl+Shift+P`; `⌃⇧P` on macOS's desktop). */
+export declare function keyText(chord: string): string;
+/** `text` cut in its middle to at most `max` characters (`C:\Users\…\src\main.rs`); show the whole as a tooltip when cut. Counts characters, not points. */
+export declare function cutMiddle(text: string, max: number): string;
+/** A `tooltip` prop's value in the kit's look (`.o-tip`), or `undefined` for no text: `tooltip={tip(full)}`. */
+export declare function tip(text?: string | null): El | undefined;
+/** The keyboard focus ring (`--ui-ring`): a hand-built pressable takes `focusVisibleStyle={focusRing()}`. */
+export declare function focusRing(): { boxShadow: string };
+/** The board's type scale (`--fs-*`): every desktop font size is one of these. */
+export declare const fs: { readonly micro: 10.5; readonly tag: 11; readonly badge: 12; readonly meta: 13; readonly body: 14; readonly sm: 16; readonly md: 18; readonly lg: 20; readonly xl: 28 };
+/** The board's radii (`--r-*`): xs a key chip's, pill any round end. */
+export declare const radius: { readonly xs: 4; readonly sm: 5; readonly md: 8; readonly lg: 12; readonly xl: 15; readonly pill: 999 };
+/** A view's toolbar height, in points: `ViewBar` draws it. */
+export declare const TOOLBAR_H: number;
+/** A view's toolbar: the row under its tabs, `TOOLBAR_H` high, a rule under it; children left to right. A terminal draws one row. */
+export declare function ViewBar(p: { children?: unknown; style?: object }): El;
+/** A top-bar tab's props on the desktop (its ground, its hover): spread into its `View`. */
+export declare function deskTab(on: boolean): { style: { backgroundColor: string }; hoverStyle?: { backgroundColor: string } };
+/** The selected top-bar tab's 2-point accent line: put it inside the tab's `View`. */
+export declare function deskTabLine(): El;
 /** The desktop form's fonts and surfaces (design/ds/orrery: graphite, or paper in the light theme). Read them as you draw, never into a constant: the theme can change while Orrery runs. */
 export declare const ds: {
   readonly ui: string; readonly mono: string; readonly brand: string; readonly bg: string; readonly panel: string; readonly well: string;
@@ -140,8 +160,10 @@ export declare function Muted(p: { children?: unknown; style?: object; numberOfL
 export declare function Dim(p: { children?: unknown; style?: object; numberOfLines?: number }): El;
 /** `[Label]` without colour. The label is `text`, or the text child; `icon` (a name in `ICONS`) leads it; `size` is the desktop's height (sm 22, md 28, lg 34 points). */
 export declare function Button(p: { text?: string; children?: unknown; kind?: ButtonKind; icon?: IconName; size?: ButtonSize; disabled?: boolean; onPress?: Press }): El;
-/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop). */
-export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: number; kind?: "primary" | "danger"; onPress?: Press }): El;
+/** An icon button's three sizes: sm 24, md 28 (default), lg 34 points. */
+export type IconButtonSize = "sm" | "md" | "lg";
+/** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop); a numeric `size` snaps to the nearest of the three. */
+export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: Press }): El;
 export declare function Close(p: { onPress?: Press; dim?: boolean }): El;
 export declare function Kbd(p: { k?: string; children?: unknown }): El;
 export declare function Badge(p: { text: string; tint?: Tint; panel?: boolean; fg?: string; bg?: string }): El;
@@ -219,7 +241,10 @@ export declare function Icon(p: { name: IconName; size?: number; tone?: Token; c
 /** A file's icon by its name (`a.test.ts`, `Cargo.toml`), in its own colours; the plain file for an unknown one. The desktop only. */
 export declare function FileIcon(p: { name: string; size?: number }): El;
 /** A modal over the screen (nsh keeps `Dialog` for its own): a title, its content, a row of buttons (`footer`); `esc` and a press outside call `onClose`. */
-export declare function Modal(p: { title: string; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: unknown; children?: unknown }): El;
+export type ModalSize = "sm" | "md" | "lg";
+/** Each modal size's width in points: sm 480, md 600 (default), lg 880. */
+export declare const MODAL_W: Record<ModalSize, number>;
+export declare function Modal(p: { title: string; size?: ModalSize; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: unknown; children?: unknown }): El;
 
 /** Children in a column, `gap` points apart (12 by default). */
 export declare function Stack(p: { children?: unknown; gap?: number; style?: object }): El;
@@ -295,8 +320,8 @@ export interface TableColumn {
 export declare function TableView(p: { columns: TableColumn[]; rows: Record<string, any>[]; sortable?: boolean; onPress?: (row: Record<string, any>, index: number) => void; empty?: string }): El;
 /** `rows` ordered by `sort` (numbers as numbers, the rest as text); a copy. */
 export declare function sortRows<R extends Record<string, any>>(rows: R[], sort: { key: string; desc?: boolean } | null | undefined): R[];
-/** An empty state: an icon, one line, an optional dim `body`, at most one `action` (a Button). */
-export declare function Empty(p: { text: string; icon?: IconName; body?: string; action?: unknown }): El;
+/** An empty state: an icon, one line, an optional dim `body`, at most one `action` (a Button); `tone="error"` draws a failure (red well, `x-circle`). */
+export declare function Empty(p: { text: string; icon?: IconName; body?: string; action?: unknown; tone?: "error" }): El;
 /**
  * A Markdown document (GitHub's). On the desktop in the old ADE's reading look (code cards with their language,
  * bordered tables); raw HTML shows as text, front matter as a yaml card. Links open outside the app.

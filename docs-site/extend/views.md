@@ -74,7 +74,7 @@ stopped (a view follows the session shown; nothing is started for it); `"$WORKSP
 
 `[surface.<id>]` takes `path` (a [mod](mods.md) file) or `entry` (a view), never both: a manifest with both, or
 neither, is refused with the fix. Two worked examples are in the repository:
-`harness/extensions/examples/changes` (a side view, git, a key that stages) and
+`harness/extensions/views/changes` (a side view, git, a key that stages) and
 `harness/extensions/examples/ci-board` (a tab, `gh`, what it shows when `gh` is missing).
 
 ### The surface keys
@@ -99,11 +99,11 @@ process: `runtime = "none"` is enough, and an extension with a process can have 
 | `tab` | A tab of its own in the title bar. | The ADE: the tab. |
 | `footer` | One row over the key bar, as wide as the screen. In the desktop app: the bottom strip's room right of its status items, 21 points high; end your words at the right. | Nobody: the view draws the whole row. |
 | `popup` | A box over the workspace, centred, at most 90 columns by 18 rows; in the desktop app a dialog of 720 by 480 points (less in a smaller window). Never open at start. | The ADE: a title row with `title` and `esc`; the workspace behind is dimmed. |
-| `sidebar.top` · `sidebar.bottom` | The desktop app: a section of the sidebar, over or under the folders and sessions: its title as a header that folds it, the view under. The terminal ADE has no sidebar and shows the view at `pane.left`. | The desktop app: the header and its fold. |
+| `sidebar.top` · `sidebar.bottom` | The desktop app: a section of the sidebar, over or under the folders: its title as a header that folds it, the view under. The terminal ADE has no sidebar and shows the view at `pane.left`. | The desktop app: the header and its fold. |
 
 - **Tabs in a pane.** The shown view's title is bold, the others muted. A press on a title shows that view, and so
   do `ctrl+space ]` (next) and `ctrl+space [` (previous). Two views with the same title show their extension's id
-  after it (`Changes changes-rs`). A view the pane does not show keeps running; it is not drawn and its keys are
+  after it (`Changes my-changes`). A view the pane does not show keeps running; it is not drawn and its keys are
   not bound.
 - **A footer** gets one row per view that asks, in the layout's order. The agent's body gives up those rows.
 - **A popup** opens with `openTab("<surface>")` (`open_tab` in Rust), from another view of the same extension:
@@ -171,12 +171,14 @@ pnpm add -D @getorrery/app
 | State | `agents()` | Every agent tab: `{ id, name, command, args, cwd, machine, state, exit? }`. | |
 | State | `tabs()` | Every tab: `{ id, title, kind: "agent" \| "view", agent?, view? }`. | |
 | State | `focused()` | The focused tab's agent, or `undefined`. On the desktop it also has the session's `run` (a launcher's id, or `null` for a shell) and `branch` (or `null`). | |
+| State | `followed()` | The agent a view of "the session's folder" follows: the focused one, else the one focused last, else the first. | |
+| State | `sessionLabel(agent?)` | `name · folder` of that agent (or the one given), "" with none: put it in the view's header (`<Muted numberOfLines={1}>`), so with two repositories open the person sees which one the view reads and acts on. | |
 | State | `machines()` | `{ name, local, connected, ssh? }` for this computer (`local`) and each `[machines.<name>]` of `config-ade.toml`; it follows connections as they come and go. | |
 | State | `projects()` | `{ name, path }` for each `[[projects]]` of `config-ade.toml`; read again after an import. | |
 | State | `savedAgents()` | `{ name, project?, launcher, folder, branch?, session, missing }` for each `[[agents]]`: `session` says it has one to resume (the id stays the ADE's), `missing` that its folder is not there now. Open one with `run("new-agent", ["saved:<name>"])`. | |
 | State | `theme()` | `{ name, dark, colour }`. `colour` is false without colour: draw states with words and shapes too. | |
 | State | `settings()` | This extension's `[extensions.<id>]` from `config.toml`. | |
-| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) `agent.new <folder>` (opens New agent there), `open-file <path> [folder]` (the Files extension opens it in its File tab; refused, with the fix, when Files is not installed or is closed) `new-agent saved:<name>` (opens New agent filled in with a saved agent; Start stays the person's), `agent.open saved:<name>` (opens a saved agent's tab at once and goes on with its session; add `new` for a new session in its folder; answers `{ resumed }`) and `saved.remove agent <name>` or `saved.remove project <name>` (takes it out of `config-ade.toml`; its folder and its session stay), and `saved.add project <folder>` (saves that folder as a project in your `config-ade.toml`, named after it; answers `{ name }`; a folder that does not exist on this computer is refused, and one saved already answers the name it has), `fs.mkdir <path>`, `fs.rename <from> <to>` and `fs.remove <path>` (make a folder, rename or move, delete a file or a folder with all it holds, on the focused agent's machine, inside its folder; need `write = ["workspace"]`; the folder itself, `.git`, a path outside it or through a link out of it, and a rename onto a name already there are refused), `clipboard <text>` (copies up to 1 MB of text on this computer) and `reveal <path>` (opens this computer's file manager at a path inside the focused agent's folder; refused for an agent on another machine) and `open <path>` (the same path rule; opens the file with the app this computer gives its kind). Also a command another extension's view added with `command(...)`, with its arguments ([Another extension's command](#another-extensions-command)). | `write` for `fs.*`; `ui = ["run:<name>"]` for another extension's command |
+| Commands | `run(name, args)` | Run an ADE command by name, as `ctrl+space :` does; also `agent.send <agent> <text>` (types into an agent's terminal, **after the person says yes** in a panel the ADE draws) `agent.new <folder> [prompt]` (opens New agent there, with the prompt filled in when given: the dialog stays open and Start stays the person's; one argument is the whole folder, spaces kept, so a view from before the prompt keeps working; from a second argument on, the rest is the prompt, joined with spaces; a blank folder or prompt is none), `shell.can <what>` (answers `true` or `false` with no side effect: whether this app takes what is named; `shell.can agent.new.prompt` is how a view checks before sending a prompt, and an app older than it refuses the name, which a view reads as `false`: send the folder alone, and the text another way, like `clipboard`), `open-file <path> [folder]` (the Files extension opens it in its File tab; refused, with the fix, when Files is not installed or is closed) `new-agent saved:<name>` (opens New agent filled in with a saved agent; Start stays the person's), `agent.open saved:<name>` (opens a saved agent's tab at once and goes on with its session; add `new` for a new session in its folder; answers `{ resumed }`) and `saved.remove agent <name>` or `saved.remove project <name>` (takes it out of `config-ade.toml`; its folder and its session stay), and `saved.add project <folder>` (saves that folder as a project in your `config-ade.toml`, named after it; answers `{ name }`; a folder that does not exist on this computer is refused, and one saved already answers the name it has), `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.trash <path>` and `fs.remove <path>` (make a folder, rename or move, move a file or a folder to this computer's Recycle Bin or Trash, delete a file or a folder with all it holds for good, on the focused agent's machine (`fs.trash` this computer's only: refused for an agent on another machine, with `fs.remove` as the fix; an Orrery older than it answers "not a command"), inside its folder; need `write = ["workspace"]`; the folder itself, `.git`, a path outside it or through a link out of it, and a rename onto a name already there are refused), `clipboard <text>` (copies up to 1 MB of text on this computer) and `reveal <path>` (opens this computer's file manager at a path inside the focused agent's folder; refused for an agent on another machine) and `open <path>` (the same path rule; opens the file with the app this computer gives its kind). Also a command another extension's view added with `command(...)`, with its arguments ([Another extension's command](#another-extensions-command)). | `write` for `fs.*`; `ui = ["run:<name>"]` for another extension's command |
 | Commands | `command(name, handler)` | Add a command to the command list; returns a function that removes it. | |
 | Commands | `openUrl(url)` | Open an `http`, `https` or `mailto` link in the person's browser or mail app ([Links](#links)). | `ui = ["links"]` |
 | Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab, or show it when it is open (one tab per surface). A string `title` in `props` names the tab (Files names its tab after the file); without it the tab has the surface's title. The view reads the props with `props()`. | |
@@ -186,10 +188,14 @@ pnpm add -D @getorrery/app
 | Machine | `writeTextFile(path, text)` | Write a file. | `write` |
 | Machine | `listDir(path)` | `[{ name, kind: "file" \| "dir" \| "link", size? }]`. | `read` |
 | Machine | `watch(path, onChange)` | Calls `onChange(path)` when something under `path` changes; answers a function that stops it. | `read` |
+| Machine | `live(folder, read, apply, opts?)` | A view kept up to date with its folder ([Live views](#live-views)): call `sync(folder(), desk.self.shown())` from an effect; `now()` reads at once; `stop()` when it goes. `GIT_REFS` as `opts` watches the repository's branches. | `read` for the watch; `spawn = ["git"]` for `GIT_REFS` |
 | Machine | `processes()` | What Orrery runs on this computer, read when asked: `{ app, views, agents, extensions, remote }` ([Orrery's processes](#orrerys-processes)). | `read = ["processes"]` |
 | Extension | `call(method, params)` | Call a method the extension's own process serves, declared in `[provides] calls = ["method", …]`; the node starts the process when it is not running. A method not listed is refused with the fix. | |
-| Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees. | |
+| Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees, while the app runs. | |
+| Extension | `stored(key)` · `setStored(key, value)` | A value every view of this extension sees, kept across restarts ([Kept values](#kept-values)). | |
 | Extension | `notify(text)` | A short notice in the key bar. | |
+| Extension | `closeSelf()` | Close this view's popup, as Esc does ([Close a popup](#close-a-popup)). | |
+| Extension | `worktreePath(top, branch)` | The folder New session makes a worktree of `branch` in, for the repository at `top` ([The worktree folder](#the-worktree-folder)). | |
 
 The state calls are reactive: read them inside a component or an `effect` and it redraws when they change.
 
@@ -207,6 +213,41 @@ type Result<T> =
 
 A refusal names the fix, as in "`changes` may not run `gh`: its [requires] spawn lists git only" and "add "gh" to
 [requires] spawn in its orrery.toml, then accept the consent again". Show both.
+
+### What you approved is what a view gets
+
+A view's calls are checked against two things at once: its `[requires]` as the `orrery.toml` says them now, and
+what the person approved at the consent. An entry in the file that nobody approved is refused, as if it were not
+there: "its [requires] spawn lists git only" counts only the approved entries, and the fix ends "then accept the
+consent again".
+
+- **The approval is recorded** as `[extensions.<id>] granted` in your own `config.toml` (`~/.orrery`, or
+  `ORRERY_HOME`): one `aspect(target)` per entry, `aspect(*)` for a whole aspect, such as
+  `granted = ["read(workspace)", "spawn(git)"]`. `orrery install`, `orrery ext dev`, the app's Add-ons and its
+  consent all write it; writing it by hand approves the same.
+- **To approve what an extension newly asks for:** `orrery install <id>` again (an installed copy), or
+  `orrery ext dev <folder>` again (a linked one). In the terminal app a linked view asks in its block before it
+  loads: **Allow and reload** records it.
+- **Nothing recorded approves nothing.** An extension installed before Orrery kept the record makes no call that
+  needs `[requires]` until it is installed again.
+- **Orrery's own views that ship inside the app** ask for no `[requires]`, so nothing is cut from them. One that
+  asks waits until it is installed, which records the approval.
+
+Limits:
+
+- **Only your own `config.toml` approves.** A folder's `.orrery/config.toml` approves nothing, because a view can
+  write it: an extension installed into a folder (`orrery install --to workspace`) is refused what it asks for
+  until it is also approved in yours. The managed and organisation layers are not read for this yet.
+- **`spawn` reaches past the check.** A view approved to run `orrery`, a shell or any program that writes files can
+  change the record through that program. Approve programs as you would a command you type.
+- **A whole aspect needs `aspect(*)`.** `spawn = true` approved as `spawn(git)` only is refused every program.
+- **The record is read again when it changes** (by its time and size). A rewrite within the same tick at the same
+  size is seen at the next change.
+- **The window app does not ask again by itself** when a linked view's `[requires]` grows: its calls are refused
+  with the fix until you run `orrery ext dev <folder>` again.
+- **Not yet cut:** `openUrl`, another extension's command (`ui = ["run:…"]`) and `processes()` are checked by the
+  app against the file alone. The machine calls (`exec`, reads, writes, watches, `fetch`, `call`) and a pane's
+  `web` are cut.
 
 ### Orrery's processes
 
@@ -263,6 +304,98 @@ Limits:
 - **It opens on this computer,** even when the focused agent runs on another machine.
 - **Added to an installed extension, the entry asks for the consent again** before the view may open anything.
 - **JSX views only for now.** A Rust view has no `open_url` yet.
+
+### Kept values
+
+`stored(key)` reads, and `setStored(key, value)` keeps, a JSON value for this extension that comes back after the app
+restarts: Review keeps its unsent comments this way. `stored` is reactive and every view of the extension sees a new
+value; `setStored` answers a `Result`, and `null` removes the key.
+
+```tsx
+import { notify, setStored, stored } from "@getorrery/app";
+
+const draft = () => stored<string>("draft") ?? "";
+const r = await setStored("draft", "half a thought");
+if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+```
+
+It needs no `[requires]`: an extension only ever reads and writes its own values. The app keeps them as runtime
+state, `state/views/<id>.json` under the Orrery home, never in `config.toml`.
+
+Limits:
+
+- **64 KB per extension, all keys together** (the file's JSON). A write past it is refused, nothing changed, with the
+  fix "store less". Keep a queue or a draft, not a cache of what can be read again.
+- **Each `setStored` writes the file.** Typing writes on every key: wait for a pause first (Review waits 400 ms), and
+  a quit inside that wait loses the last change.
+- **Never another extension's values.** Not for settings either: what a person chooses goes in `[settings]`
+  ([Settings](#settings)), where `config.toml` reproduces it.
+- **Read once per extension per run,** with the view's first state; a file edited while the app runs is not read
+  again. A file that does not parse reads as empty.
+- **On this computer,** whatever machine the focused agent runs on; removing the extension leaves its file.
+- **Needs an Orrery home** (`ORRERY_HOME`, else `~/.orrery`): without one `stored` reads nothing and `setStored` is
+  refused with the fix.
+- **New in this release:** a view that imports `stored`, `setStored`, `closeSelf` or `worktreePath` does not load in
+  an older app.
+
+### Close a popup
+
+`closeSelf()` closes this view's popup, as Esc does, and gives the keys back to what had them: call it once the
+popup's work is done (Browser's "Open a web page" closes once the page opened).
+
+Limits:
+
+- **Only the popup open now,** and only by its own view (`place = "popup"`): any other caller is refused, "this view
+  is not the popup open now". A popup under a screen or dialog the app drew over it counts as closed.
+- **Panes close with `desk.closePane`,** tabs by the person.
+
+### The worktree folder
+
+`worktreePath(top, branch)` answers the folder New session would make a worktree of `branch` in, for the repository
+whose top folder is `top`: `[new-session] worktrees` of `config-ade.toml` (`{repo}` is the repository's folder, a
+leading `~` the home folder) with the branch's name added, else `<repo>-worktrees/<branch>` beside the repository.
+Worktrees makes its new worktrees there, so the two agree.
+
+Limits:
+
+- **A path only:** nothing is made or checked; make it with `exec("git", ["worktree", "add", …])` (`spawn = ["git"]`).
+- **The branch's name is made safe for a folder:** each run of characters other than letters, digits, `.`, `_` and
+  `-` becomes one `-`.
+- **This computer's setting,** even for an agent on another machine.
+- **Both parts are needed:** an empty `top` or `branch` is refused.
+
+### Live views
+
+A view of the session's folder (a list of branches, worktrees, tickets) stays current without a refresh key, and does
+no work while it is not drawn:
+
+```tsx
+import { desk, followed, live, sessionLabel, GIT_REFS } from "@getorrery/app";
+import { cleanup, computed, effect, Muted } from "@getorrery/app/ui";
+
+const cwd = computed(() => followed()?.cwd);
+const feed = live(cwd, loadWorktrees, (list) => worktrees.set(list), GIT_REFS);
+effect(() => feed.sync(cwd(), desk.self.shown()));
+cleanup(feed.stop);
+// r: feed.now(); in the header: <Muted numberOfLines={1}>{sessionLabel()}</Muted>
+```
+
+Shown with a folder, `live` reads once and watches it; a burst of changes reads once, a second after the last
+(`SETTLE_MS`). Hidden, it unwatches and reads nothing; shown again, it reads once. A folder change reads the new one
+150 ms after the last switch, and an answer for a folder already left is dropped. `opts.watchOf(dir)` names what to
+watch (default the folder), `opts.wakes(path)` which changed paths read again. `GIT_REFS` watches the repository's git
+folder and reads again when a branch, HEAD, a tag or a worktree changes, never for an edited file.
+
+Limits:
+
+- **A watch needs `read` on its path.** Refused, the view gets no live updates and says nothing: `now()` still reads.
+  A worktree's git folder sits in its main checkout: with no session there, `GIT_REFS` is refused that way.
+- **What has no event is not watched.** A pull request's checks on GitHub change with no file changing: read them
+  again on a timer of your own, and only while something is pending and the view is shown.
+- **A view's own write wakes it too:** one more read, a second later.
+- **Paths are compared with forward slashes and, for the watched folder itself, without case.** A node that lost
+  changes (a build outran the watch) names the watched folder: that always reads again.
+- **`followed()` remembers the last focused agent per view,** not across a restart of the view.
 
 ### Another extension's command
 
@@ -577,7 +710,9 @@ A described command your view added answers a `run` of it from the double, as th
 
 The table's key is the call spelled out: `exec <cmd> <args>`, `read <path>`, `write <path>`, `list <path>`,
 `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine call with no entry
-answers an error naming the missing key; `write`, `watch`, `run`, `openTab` and `openUrl` answer ok when absent. `refuse(why, fix)` and
+answers an error naming the missing key; `write`, `watch`, `run`, `openTab` and `openUrl` answer ok when absent. `setStored <key>` and
+`closeSelf` answer ok when absent; `worktreePath <top> <branch>` answers an error. `createDouble({ stored: { key: value } })`
+stands in for what a previous run kept. `refuse(why, fix)` and
 `fail(error, code?)` make the other two answers.
 
 ## Panes
@@ -670,7 +805,7 @@ refused with the fix: declare the view under `[pane.<id>]`.
 | `desk.self.setTitle(title)` · `setIcon(icon)` · `setBadge(text)` | The header's title, its kit icon, its badge (`undefined` clears it). |
 | `desk.self.updateItem(id, { title?, icon?, dirty? })` | Changes one item. `dirty: true` puts the dot on it and makes closing it ask. |
 | `desk.self.save(text)` · `saved()` | One string the app keeps in `[[tabs]]` with the pane and hands back when it comes back (`saved()`, reactive). |
-| `desk.self.shown()` | False while the pane is not drawn (another tab is in front): stop the work, start it again when it is true. |
+| `desk.self.shown()` | False while the view is not drawn: another tab is in front, its place is off screen, or the window is minimized or hidden. Works in every view, a pane or not. Stop the work, start it again when it is true. `follower(read)` from `@getorrery/app` does that for a view that reads again when the folder changes: one read 150 ms after the last change, and a late answer for a folder already left is dropped. `live(...)` adds a watch of the folder to that ([Live views](#live-views)). |
 
 ### Header buttons
 
@@ -856,7 +991,8 @@ Each answers an `Outcome`: `Ok(value)`, `Refused { why, fix }` or `Error(text)`,
 answering an error, so `cargo test` tests the view's logic without the ADE.
 
 A Rust view has no timer of its own. `orrery_view::every(seconds)`, called in `init`, asks for a `tick` event
-every that many seconds (1 at least) for as long as the view runs, shown or hidden, until `cancel("tick")`:
+every that many seconds (1 at least) while the view is shown, until `cancel("tick")`. A hidden view gets none, and
+one as soon as it is shown again:
 
 ```rust
 fn init(&mut self, _props: Value) { orrery_view::every(2); }
@@ -996,6 +1132,37 @@ hand does the same.
 
 ## Limits
 
+- **A view that uses the kit's newer pieces needs the app they came with.** `ViewBar`, `fs`, `radius`, `Modal`'s
+  `size`, `Empty`'s `tone`, `focusRing`, `cutMiddle` and `tip` are not in older apps, so a view that uses them does
+  not load there. Views ship with the app, so the two stay in step.
+- **A path is checked where it really is.** `read`, `write`, `list`, `watch` and the file changes resolve every
+  link and `..` first: a link inside the agent's folder that points out of it is refused, with the real path in
+  the refusal, and so is a link to something that is not there. The check and the open are two steps: a link
+  swapped in between is not caught.
+- **No view writes Orrery's own folders:** `~/.orrery` (or `ORRERY_HOME`) and any `.orrery/extensions`, whatever
+  `write` grants. Settings and extensions change through `orrery` itself.
+- **A view gets only what you approved.** An `orrery.toml` that asks for more after the consent is refused the
+  rest until it is approved ([What you approved is what a view gets](#what-you-approved-is-what-a-view-gets)).
+- **`spawn = ["git"]` is not every git.** Options that make git run another program or work elsewhere are refused
+  for any view: `-c` (except `core.quotePath`, `merge.conflictStyle`, `core.editor=true`), `--config-env`,
+  `--exec-path`, `-C`, `--git-dir`, `--work-tree`, `--upload-pack`, `--receive-pack`, `--exec`, and `clone` with
+  `-c`, `-u` or `--template`. An `exec` with a `cwd` outside the agent's folders is refused.
+- **`run("open", [path])` opens documents, not programs.** A program, script or shortcut (`.exe`, `.bat`, `.lnk`,
+  `.app`, a file with the executable bit…) is refused with "Reveal it instead". The kind is judged by name and
+  mode, not by content.
+- **Watches:** 32 for one extension on one connection (one watch on a folder covers what is under it). Changes
+  inside `node_modules`, `target` and `.git/objects` are not reported. Changes come at most five times a second
+  per watch; after a burst of more than 1,000 paths only the watched folder is named, so read it again.
+  A pane that closes gives its watches back.
+- **A hidden view does no work only if it asks.** A JSX view reads `desk.self.shown()`; a Rust view's `every`
+  ticks stop while it is hidden and one comes when it is shown again (`orrery_view::shown()` says which). Effects
+  and timers a view starts itself keep running. `props()` carries a `__shown` key the host sets: do not write it.
+  On an app older than 0.30.20, `shown()` is always true in a view that is not a pane: the app does not say.
+- **`fetch` never reaches the node itself:** its own address on `localhost` is refused.
+- **An extension inside a folder (`<folder>/.orrery/extensions`) loads only when the folder is trusted**
+  (`orrery trust grant <folder>`), in the app and in the background service.
+- **An extension installed with the `orrery` command while the app runs** is seen by the app's own checks once
+  Extensions is opened (or after an install or removal in the app).
 - **JSX or Rust.** A view is `.jsx`, `.tsx`, or a `.wasm` built for the `orrery:view` world; other languages that
   build such a component are not scaffolded or tested. Any language stays open for an extension's process and its
   JSON surfaces.
@@ -1036,7 +1203,15 @@ hand does the same.
 - **`fs.*` and `reveal` act on the focused agent's folder**, read when the call arrives: focus moving to
   another agent between the press and the call changes where it goes (a path outside the new folder is refused).
   Paths are checked, then changed: a link made in between is not caught. `fs.remove` cannot be undone (no
-  Recycle Bin or Trash), and a folder with a file held open is left half-deleted, with the error.
+  Recycle Bin or Trash), and a folder with a file held open is left half-deleted, with the error. `fs.trash` is the
+  one to offer first: it fails, deleting nothing, for an agent on another machine, on a drive with no trash (a
+  network share), for a file too large for the Recycle Bin, and on a Linux with no trash folder it can write; ask
+  before falling back to `fs.remove`. A folder with a file held open may be partly moved to the trash.
+- **A read refused for want of a session's folder is tried again by itself**: when a session starts, stops or moves,
+  and when the app has told the node the folders of its saved sessions (at start, and when the list changes). So a
+  pane restored at start (Files) reads a stopped session's folder as soon as the node knows it, as Changes does. The
+  view loads again for it: what it held in memory is gone. A node older than this never learns stopped folders, and
+  the pane waits for a session there to run.
 - **`reveal`, `open` and `clipboard` are this computer's.** `reveal` and `open` are refused for an agent on another machine
   (`open` runs whatever app the system gives the file's kind: a script may run);
   `clipboard` reaches the system's clipboard in a window (`--window`, the desktop app); in the terminal ADE the

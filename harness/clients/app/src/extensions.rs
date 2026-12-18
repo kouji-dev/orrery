@@ -27,18 +27,31 @@ pub struct Broken {
 }
 
 /// Every installed extension: the person's first, then the workspace's (which
-/// wins for the same id).
+/// wins for the same id) once the workspace is trusted ([`workspace_trusted`]).
 pub fn scan(workspace: &Path) -> (Vec<Installed>, Vec<Broken>) {
-    let mut roots = Vec::new();
-    if let Some(user) = orrery_config::layer::user_dir() {
-        roots.push(user.join("extensions"));
+    read(&roots(orrery_config::layer::user_dir(), workspace, workspace_trusted(workspace)))
+}
+
+/// The extension folders to read: the person's, then the workspace's only when `trusted`.
+fn roots(user: Option<PathBuf>, workspace: &Path, trusted: bool) -> Vec<PathBuf> {
+    let local = trusted.then(|| workspace.join(orrery_config::layer::CONFIG_DIR).join("extensions"));
+    user.map(|u| u.join("extensions")).into_iter().chain(local).collect()
+}
+
+/// Whether `workspace`'s own `.orrery` (its config-ade.toml and extensions) loads: the harness CLI's trust decision
+/// (`orrery_config::ade::workspace_trusted`). An untrusted folder that has one is said once in the log, with the fix.
+pub fn workspace_trusted(workspace: &Path) -> bool {
+    let trusted = orrery_config::ade::workspace_trusted(workspace);
+    let local = workspace.join(orrery_config::layer::CONFIG_DIR);
+    if !trusted && (local.join(orrery_config::ade::FILE).is_file() || local.join("extensions").is_dir()) {
+        // The logger writes a line once a run (`log::first_time`).
+        log::warn!(
+            "{} is not trusted: its .orrery/config-ade.toml and .orrery/extensions are not loaded; run `orrery trust grant {}` to load them",
+            workspace.display(),
+            workspace.display()
+        );
     }
-    roots.push(
-        workspace
-            .join(orrery_config::layer::CONFIG_DIR)
-            .join("extensions"),
-    );
-    read(&roots)
+    trusted
 }
 
 /// Orrery's own extensions (decision 0148 §2: the launchers come with
@@ -292,6 +305,16 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
 /// [`launchers`]; with `probe` off nothing is run and every `found` is null: the list to draw at once, each one
 /// marked as being checked, while the probing call is out.
 pub fn launchers_as(installed: &[Installed], shipped: &[Installed], probe: bool) -> Vec<Value> {
+    list_launchers(installed, shipped, &|_: &str| probe)
+}
+
+/// [`launchers`] for a session start or continue: only launcher `id` is probed; every other one answers what an
+/// earlier probe found within [`DETECT_TTL`], else null (not checked).
+pub fn launchers_only(installed: &[Installed], shipped: &[Installed], id: &str) -> Vec<Value> {
+    list_launchers(installed, shipped, &|l: &str| l == id)
+}
+
+fn list_launchers(installed: &[Installed], shipped: &[Installed], probe: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let shipped = shipped
         .iter()
         // An installed one of the same id with no launcher (the harness's own `claude-code` provider, installed
@@ -311,8 +334,14 @@ pub fn launchers_as(installed: &[Installed], shipped: &[Installed], probe: bool)
         .map(|(ext, with_orrery, l)| {
             let dir = ext.dir.clone();
             let id = ext.id.clone();
+            let probe = probe(&l.id);
             std::thread::spawn(move || {
-                let found = probe.then(|| detect(&l, &dir));
+                let key = format!("{}|{}", dir.display(), l.id);
+                let found = if probe {
+                    Some(detected(&key, Instant::now(), || detect(&l, &dir)))
+                } else {
+                    remembered(&key, Instant::now())
+                };
                 json!({
                     "ext": id,
                     "id": l.id,
@@ -422,6 +451,41 @@ fn on_path(command: &str) -> String {
     command.to_owned()
 }
 
+/// How long a launcher found by `detect` is taken as found without running it again.
+pub const DETECT_TTL: Duration = Duration::from_secs(60);
+
+/// Launchers `detect` found, by `<dir>|<launcher id>`, and when.
+static DETECTED: parking_lot::Mutex<Option<std::collections::HashMap<String, Instant>>> = parking_lot::Mutex::new(None);
+
+fn found_at() -> parking_lot::MutexGuard<'static, Option<std::collections::HashMap<String, Instant>>> {
+    DETECTED.lock()
+}
+
+/// Found within [`DETECT_TTL`] of `now`: `Some(true)`; else `None` (never probed, or too long ago).
+fn remembered(key: &str, now: Instant) -> Option<bool> {
+    found_at().as_ref()?.get(key).is_some_and(|at| now.duration_since(*at) < DETECT_TTL).then_some(true)
+}
+
+/// `probe`'s answer for `key`, run only when it was not found within [`DETECT_TTL`]. Only a found one is kept: one
+/// installed since is seen at the next start, never after a wait.
+// shortcut: a CLI removed since stays found for up to DETECT_TTL (its start then fails with the CLI's own error);
+// call `forget_detected` from wherever an uninstall is noticed if that matters.
+fn detected(key: &str, now: Instant, probe: impl FnOnce() -> bool) -> bool {
+    if remembered(key, now) == Some(true) {
+        return true;
+    }
+    let found = probe();
+    if found {
+        found_at().get_or_insert_with(Default::default).insert(key.to_owned(), now);
+    }
+    found
+}
+
+/// Drops every remembered `detect` answer: after an install or a rescan, the next list probes again.
+pub fn forget_detected() {
+    *found_at() = None;
+}
+
 /// Runs `detect` for at most 2 s (decision 0148 Limits); empty is installed.
 fn detect(l: &LauncherDecl, dir: &Path) -> bool {
     let Some((first, rest)) = l.detect.split_first() else {
@@ -509,8 +573,34 @@ mod tests {
         let mine = [ext("claude-code", &launcher("claude", ""))];
         assert_eq!(ids(super::launchers(&mine, &shipped)), [("claude".to_owned(), false)], "an installed launcher still wins");
         // Not probed: the same list, nothing run, no answer yet on whether it is here.
-        let listed = super::launchers_as(&mine, &shipped, false);
+        let fresh = [ext("never-probed", &launcher("never-probed", ""))];
+        let listed = super::launchers_as(&fresh, &[], false);
         assert_eq!((listed.len(), &listed[0]["found"]), (1, &serde_json::Value::Null));
+    }
+
+    /// P1: a session start probes only its own launcher; a found one is not probed again within the TTL.
+    #[test]
+    fn a_start_probes_its_launcher_alone_and_a_found_one_is_remembered() {
+        let two = [ext("p1-pair", &format!("{}{}", launcher("p1-mine", ""), launcher("p1-other", "detect = [\"p1-no-such-program\"]")))];
+        let listed = super::launchers_only(&two, &[], "p1-mine");
+        let found = |id: &str| listed.iter().find(|l| l["id"] == id).unwrap()["found"].clone();
+        assert_eq!(found("p1-mine"), serde_json::Value::Bool(true));
+        assert_eq!(found("p1-other"), serde_json::Value::Null, "another launcher's detect is not run");
+        // Found once: within the TTL nothing runs again; past it, it does. A missing one is never remembered.
+        let now = std::time::Instant::now();
+        assert!(super::detected("p1-key", now, || true));
+        assert!(super::detected("p1-key", now + super::DETECT_TTL / 2, || panic!("probed again within the TTL")));
+        assert!(!super::detected("p1-key", now + super::DETECT_TTL, || false));
+        assert!(!super::detected("p1-gone", now, || false));
+        assert_eq!(super::remembered("p1-gone", now), None);
+    }
+
+    /// S1: an untrusted workspace's `.orrery/extensions` is not read (nor its launchers' `detect` run).
+    #[test]
+    fn an_untrusted_workspace_adds_no_extension_folder() {
+        let (user, ws) = (std::path::PathBuf::from("u"), std::path::Path::new("w"));
+        assert_eq!(super::roots(Some(user.clone()), ws, false), [user.join("extensions")]);
+        assert_eq!(super::roots(Some(user.clone()), ws, true), [user.join("extensions"), ws.join(".orrery").join("extensions")]);
     }
 
     #[test]

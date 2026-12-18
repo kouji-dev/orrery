@@ -5,7 +5,7 @@
 // The caption buttons are the shell's (`WinButtons`): passed in as `caption`, never drawn here.
 import * as nsh from "nsh";
 import { Canvas, cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button, colour, ds, palette } from "@getorrery/app/ui";
+import { Button, colour, ds, palette, radius } from "@getorrery/app/ui";
 import { boot, logProblem, openLog, quit, restart, retry } from "./boot.js";
 import { lineFor, oldWords, OUTDATED } from "./boot-lines.js";
 import { MARK_FRAME_MS, MARK_GRID, MARK_KEYS, MARK_PLAY, MARK_REST, markCells, markFrame } from "./boot-mark.js";
@@ -31,12 +31,12 @@ function Backdrop() {
         cx.translate(w * 0.5, h * 0.43);
         cx.scale(w * 0.46, h * 0.38);
         const g = cx.createRadialGradient(0, 0, 0, 0, 0, 1);
-        g.addColorStop(0, "#dee0e20d");
-        g.addColorStop(0.72, "#dee0e200");
+        g.addColorStop(0, `${palette.ink}0d`); // --ink at 5 %, so paper gets its own glow
+        g.addColorStop(0.72, `${palette.ink}00`);
         cx.fillStyle = g;
         cx.fillRect(-0.5 / 0.46, -0.43 / 0.38, 1 / 0.46, 1 / 0.38);
         cx.restore();
-        cx.fillStyle = "#ffffff05"; // --bg-grid: white at 2 %
+        cx.fillStyle = `${palette.ink}05`; // --bg-grid: the ink at 2 % (white on graphite)
         for (let x = 0; x < w; x += 34) cx.fillRect(x, 0, 1, h);
         for (let y = 0; y < h; y += 34) cx.fillRect(0, y, w, 1);
       }}
@@ -107,7 +107,7 @@ function Sweep() {
         top: 0,
         bottom: 0,
         width: SWEEP,
-        borderRadius: 2,
+        borderRadius: radius.pill,
         backgroundImage: "linear-gradient(90deg, #ff5d9e, #a855f7, #22d3ee)",
         transform: [{ translateX: x ?? 0 }],
       }}
@@ -118,8 +118,8 @@ function Sweep() {
 /** The bar: sweeping, or (no colour, reduced motion) a full still line in `--ink-3`. */
 function Bar() {
   return (
-    <View style={{ width: BAR, height: 2, marginTop: 13, borderRadius: 2, overflow: "hidden", backgroundColor: ds.hair }}>
-      {motion() && colour() ? <Sweep /> : <View style={{ flexGrow: 1, backgroundColor: colour() ? "#a855f7" : palette.d }} />}
+    <View style={{ width: BAR, height: 2, marginTop: 13, borderRadius: radius.pill, overflow: "hidden", backgroundColor: ds.hair }}>
+      {motion() && colour() ? <Sweep /> : <View style={{ flexGrow: 1, backgroundColor: colour() ? ds.ind : palette.d }} />}
     </View>
   );
 }
@@ -196,7 +196,7 @@ export function Boot(p: { caption?: any } = {}) {
         <View style={{ alignItems: "center", maxWidth: 440, paddingHorizontal: 24 }}>
           <View style={{ width: MARK, height: MARK }}>
             {colour() ? (
-              <View style={{ position: "absolute", left: (MARK - HALO) / 2, top: (MARK - HALO) / 2, width: HALO, height: HALO, borderRadius: HALO / 2, backgroundColor: "#a855f738", filter: "blur(26px)" }} />
+              <View style={{ position: "absolute", left: (MARK - HALO) / 2, top: (MARK - HALO) / 2, width: HALO, height: HALO, borderRadius: HALO / 2, backgroundColor: `${ds.ind}38`, filter: "blur(26px)" }} />
             ) : null}
             <Mark />
           </View>

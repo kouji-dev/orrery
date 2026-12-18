@@ -132,8 +132,13 @@ impl Key {
 
     /// Base64 of a `.sig` file over `data` (legacy Ed25519, which Tauri's check accepts).
     fn sign(&self, data: &[u8]) -> String {
+        self.sign_as(data, "setup.exe")
+    }
+
+    /// [`Key::sign`] with the file name Tauri's signer puts in the trusted comment.
+    fn sign_as(&self, data: &[u8], file: &str) -> String {
         let sig = self.pair.sign(data);
-        let trusted = "timestamp:1764756000\tfile:setup.exe";
+        let trusted = format!("timestamp:1764756000\tfile:{file}");
         let global = self.pair.sign(&[sig.as_ref(), trusted.as_bytes()].concat());
         let bin = [b"Ed".as_slice(), &self.id, sig.as_ref()].concat();
         B64.encode(format!(
@@ -160,6 +165,43 @@ fn a_changed_byte_another_key_or_garbage_is_refused() {
     assert!(verify(b"setup bytes", "not base64!", &key.public()).is_err());
     assert!(verify(b"setup bytes", "", &key.public()).is_err());
     assert!(verify(b"setup bytes", &sig, "bm90IGEga2V5").is_err());
+}
+
+fn offer_of(version: &str, signature: String) -> Offer {
+    Offer { version: version.to_owned(), notes: None, asset: Asset { url: "https://example.com/s.exe".to_owned(), signature } }
+}
+
+#[test]
+fn an_old_signed_setup_offered_as_a_newer_version_is_refused() {
+    let key = Key::new(1);
+    let old = key.sign_as(b"setup bytes", "Orrery_0.30.0_x64-setup.exe");
+    assert_eq!(signed_version("timestamp:1\tfile:Orrery_0.30.0_x64-setup.exe"), Some(semver::Version::new(0, 30, 0)));
+    assert_eq!(signed_version("timestamp:1\tfile:Orrery_0.30.20_aarch64.app.tar.gz"), Some(semver::Version::new(0, 30, 20)));
+    assert_eq!(signed_version("timestamp:1\tfile:Orrery.app.tar.gz"), None);
+    assert_eq!(signed_version("timestamp:1\tfile:Orrery.app.tar.gz"), None);
+    verify_offer(b"setup bytes", &offer_of("0.30.0", old.clone()), &key.public()).unwrap();
+    let why = verify_offer(b"setup bytes", &offer_of("9.0.0", old), &key.public()).unwrap_err();
+    assert!(why.contains("signed as version 0.30.0") && why.contains("getorrery.dev"), "{why}");
+    // A signed name with no version (the Mac archive) still goes on the signature alone.
+    let mac = key.sign_as(b"setup bytes", "Orrery.app.tar.gz");
+    verify_offer(b"setup bytes", &offer_of("9.0.0", mac), &key.public()).unwrap();
+}
+
+#[test]
+fn a_saved_setup_changed_after_its_download_is_refused_before_it_runs() {
+    let key = Key::new(1);
+    let offer = offer_of("0.31.0", key.sign_as(b"setup bytes", "Orrery_0.31.0_x64-setup.exe"));
+    let dir = std::env::temp_dir().join(format!("orrery-update-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Orrery_0.31.0_setup.exe");
+    std::fs::write(&file, b"setup bytes").unwrap();
+    verify_saved(&file, &offer, &key.public()).unwrap();
+    std::fs::write(&file, b"setup bytez").unwrap();
+    let why = verify_saved(&file, &offer, &key.public()).unwrap_err();
+    assert!(why.contains("not signed by Orrery"), "{why}");
+    std::fs::remove_file(&file).unwrap();
+    assert!(verify_saved(&file, &offer, &key.public()).unwrap_err().contains("download it anew"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

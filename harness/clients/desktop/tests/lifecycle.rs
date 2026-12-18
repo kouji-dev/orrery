@@ -194,6 +194,38 @@ fn stop_asks_first_while_the_agent_works() {
 }
 
 #[test]
+fn stop_asks_first_while_the_agent_waits_for_you() {
+    let node = Node::new();
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "nd", "Stop session");
+    app.wait_for("text:Stop nd?").unwrap();
+    app.wait_for("text:/^Its agent is waiting for you/").unwrap();
+    node.never(&mut app, "request:terminal.close", |_| true);
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Stop nd?", GONE).unwrap();
+    node.never(&mut app, "request:terminal.close", |_| true);
+}
+
+#[test]
+fn a_second_question_waits_for_the_first() {
+    let node = Node::new();
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "wk", "Stop session");
+    app.wait_for("text:Stop wk?").unwrap();
+    // The second, asked while the first shows (the dev command reaches past the dialog): it waits its turn.
+    app.send_host_event("dev.run", json!({ "line": "close-session nd" })).unwrap();
+    app.wait(GONE / 3).unwrap();
+    assert!(app.screen().id("text:Delete session nd?").is_err(), "the second replaced the first");
+    app.press("text:Cancel").unwrap();
+    app.wait_for("text:Delete session nd?").unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Delete session nd?", GONE).unwrap();
+    node.never(&mut app, "request:terminal.close", |_| true);
+}
+
+#[test]
 fn icons_only_draws_a_folders_strongest_state() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, true);
@@ -239,8 +271,8 @@ fn deleting_a_session_closes_its_ended_terminal_too() {
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab ag").unwrap();
     act(&mut app, "ag", "Delete session…");
-    app.wait_for("text:Delete session ag?").unwrap();
-    app.press("text:/^Delete$/").unwrap();
+    // Not running: deleted at once, with Undo (no question).
+    app.wait_for("text:Deleted session ag").unwrap();
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-09");
     store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "ag" }));
 }

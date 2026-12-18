@@ -70,7 +70,7 @@ spawn = ["aider"]
 **Real marks in the desktop app.** The desktop app (`orrery-desktop`) draws the agent's own logo instead of its
 `glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
 `opencode` (in the text's colour, dimmed when the session is not running or the CLI is not installed), and `orrery`
-(Orrery's Monogram). It does so in the sidebar's session rows, the pane's agent chip, the New session dialog's Run
+(Orrery's Monogram). It does so in the session tabs, the pane's agent chip, the New session dialog's Run
 cards and the Welcome screen. Any other id, a launcher you write included, keeps its `glyph` on
 its `color`'s tint. The terminal ADE always draws the `glyph`.
 | `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |

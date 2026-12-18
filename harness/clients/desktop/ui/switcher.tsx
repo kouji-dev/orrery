@@ -2,11 +2,12 @@
 // session by folder, with its state and where it is open; a pick shows it in this pane (swapping when it is shown
 // elsewhere), or, asked by Split right / Split down, in a new pane beside it. Up / Down, Enter, Esc; typing filters.
 import { cleanup, computed, signal, Text, View } from "nsh";
-import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, keymap, palette, type MenuAt } from "@getorrery/app/ui";
-import { screen, statusColor, type Status } from "app/state.js";
+import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, focusRing, keymap, palette, tip, type MenuAt } from "@getorrery/app/ui";
+import { screen } from "app/state.js";
+import { StateMark } from "app/catalog/state-mark.js";
+import { markWord } from "app/catalog/mark.js";
 import { draft, folderOf, folders, sessions, type Session } from "./sessions.js";
-import { escCloses, launchers, loadLaunchers, flyoutAt } from "./bits.js";
-import { stateOf, type Run } from "./lifecycle.js";
+import { escCloses, launchers, loadLaunchers, flyoutAt, markOf } from "./bits.js";
 import { deskTabs, splitAsk, splitPane, swapPane, tabName, whereOpen } from "./tabs.js";
 import { H, W } from "./shell.js";
 import { boxOf } from "./groups.js";
@@ -25,25 +26,24 @@ function shut() {
   splitAsk.set(null);
 }
 
-/** A state's dot on a session's mark: running, working, needs you; none when stopped (the name dims instead). */
-const DOT: Record<Run, Status | null> = { stopped: null, running: "running", working: "working", "needs-you": "needs-you" };
-
-/** A session's mark (`.ss-mark`): the launcher's icon for an agent, a terminal's for a shell, its state's dot at a corner. */
+/** A session's mark (`.ss-mark`): the launcher's icon for an agent, a terminal's for a shell, its state's mark at a
+ *  corner (the window's one, UX C7); none when stopped (the icon dims instead). */
 export function Mark(p: { s: () => Session; size?: number }) {
   loadLaunchers();
   const z = p.size ?? 14;
   const l = () => launchers().find((x) => x.id === p.s().run);
-  const dot = () => DOT[stateOf(p.s().name)];
+  const st = () => markOf(p.s().name);
+  const off = () => st() === "stopped" || st() === "exited";
   return (
     <View style={{ width: z, height: z, flexShrink: 0 }}>
       {p.s().run ? (
-        <AgentIcon brand={p.s().run} label={l()?.title ?? p.s().run} dim={!dot()} glyph={l()?.glyph ?? p.s().run!.slice(0, 1).toUpperCase()} color={l()?.color ?? undefined} size={z} />
+        <AgentIcon brand={p.s().run} label={l()?.title ?? p.s().run} dim={off()} glyph={l()?.glyph ?? p.s().run!.slice(0, 1).toUpperCase()} color={l()?.color ?? undefined} size={z} />
       ) : (
         <View style={{ width: z, height: z, borderRadius: 4, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
           <Icon name="terminal" size={z - 4} tone="d" />
         </View>
       )}
-      {dot() ? <View style={{ position: "absolute", right: -3, top: -3, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: ds.elev, backgroundColor: statusColor(dot()!) ?? palette.d }} /> : null}
+      <StateMark state={st} at={-3} halo={ds.elev} />
     </View>
   );
 }
@@ -51,8 +51,7 @@ export function Mark(p: { s: () => Session; size?: number }) {
 /** What a row says on its right (`.ss-swst`): here, or its state and the tab it is open in. */
 function stateText(name: string, here: string | undefined): string {
   if (name === here) return "here";
-  const st = stateOf(name);
-  const word = st === "needs-you" ? "needs you" : st === "stopped" ? "stopped" : "running";
+  const word = markWord(markOf(name));
   const w = whereOpen(name);
   const t = w && deskTabs().find((x) => x.id === w.tab);
   return t ? `${word} · open in ${tabName(t)}` : word;
@@ -145,7 +144,7 @@ function Switcher(p: { pane: () => string; session: () => string; at: () => Menu
                 q.set(value);
                 sel.set(0);
               }}
-              style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingHorizontal: 6, fontSize: 13, color: palette.ink, placeholderColor: palette.dd, backgroundColor: ds.bg, borderWidth: 1, borderColor: ds.ind, borderRadius: 4 }}
+              style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingHorizontal: 6, fontSize: 13, color: palette.ink, placeholderColor: palette.d, backgroundColor: ds.bg, borderWidth: 1, borderColor: ds.ind, borderRadius: 4 }}
             />
           </View>
           <View style={{ flexGrow: 1, flexShrink: 1, minHeight: 0, overflow: "hidden" }}>
@@ -174,18 +173,18 @@ function Switcher(p: { pane: () => string; session: () => string; at: () => Menu
 
 /** A session's row (`.ss-swrow`, 24 high): its mark, its name (dimmed when stopped), what it is doing and where. */
 function Row(p: { s: Session; here: boolean; on: () => boolean; state: () => string; onPress: () => void }) {
-  const stopped = () => stateOf(p.s.name) === "stopped";
+  const stopped = () => markOf(p.s.name) === "stopped" || markOf(p.s.name) === "exited";
   return (
-    <View
+    <View focusVisibleStyle={focusRing()}
       accessibilityLabel={`Session ${p.s.name}`}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: palette.bar }}
       style={{ height: 24, marginHorizontal: 4, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 5, borderWidth: 1, borderColor: p.here ? ds.hair : "transparent", backgroundColor: p.on() ? ds.elevHover : p.here ? palette.chip : undefined, cursor: "pointer", flexShrink: 0 }}
     >
       <Mark s={() => p.s} />
-      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, color: stopped() ? palette.d : palette.ink }}>{p.s.name}</Text>
+      <Text tooltip={tip(p.s.dir ? `${p.s.name} · ${p.s.dir}` : p.s.name)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, color: stopped() ? palette.d : palette.ink }}>{p.s.name}</Text>
       <View style={{ flexGrow: 1 }} />
-      <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: stateOf(p.s.name) === "needs-you" ? palette.at : palette.d }}>{p.state()}</Text>
+      <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: markOf(p.s.name) === "needs-you" ? palette.at : palette.d }}>{p.state()}</Text>
     </View>
   );
 }

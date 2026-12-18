@@ -260,7 +260,7 @@ fn branch_and_worktree_appear_only_for_a_repository() {
     app.wait_for("text:In a new worktree").unwrap();
     app.wait_for("text:checked out: main").unwrap();
     let head = node.wait_call(&mut app, "git", |d| d["args"][0] == "rev-parse" && d["folder"] == "C:/p/shop");
-    assert_eq!(head["machine"], "this computer");
+    assert_eq!(head["machine"], orrery_app::machines::LOCAL);
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn in_a_new_worktree_adds_it_then_saves_and_starts_the_session_there() {
     let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
     assert_eq!(add["args"], json!(["worktree", "add", "C:/p/shop-worktrees/fix-login", "fix/login"]));
     let saved = store.wait(&mut app, "sessionSave", |_| true);
-    assert_eq!(saved["session"], json!({ "name": "shop", "dir": "C:/p/shop-worktrees/fix-login", "branch": "fix/login" }));
+    assert_eq!(saved["session"], json!({ "name": "shop", "dir": "C:/p/shop-worktrees/fix-login", "branch": "fix/login", "worktree": true }));
     assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["cwd"], "C:/p/shop-worktrees/fix-login");
 }
 
@@ -405,7 +405,7 @@ fn cancel_sends_nothing() {
 }
 
 #[test]
-fn the_dialog_is_560_wide_with_run_cards_three_a_row_32_high() {
+fn the_dialog_is_600_wide_with_run_cards_three_a_row_32_high() {
     let node = Node::new();
     let (app, _) = dialog(&node, json!({}));
     let mid = |r: Rect| r.y + r.h / 2.0;
@@ -418,7 +418,7 @@ fn the_dialog_is_560_wide_with_run_cards_three_a_row_32_high() {
         .collect();
     let around = |t: Rect, h: f32| boxes.iter().copied().filter(|b| (b.h - h).abs() < 0.5 && b.x <= t.x && t.x < b.x + b.w && b.y <= t.y && t.y < b.y + b.h).last();
     let name = rect(&app, "text:NAME");
-    assert!(boxes.iter().any(|b| (b.w - 560.0).abs() < 0.5 && b.x < name.x && name.x < b.x + b.w), "no 560-point dialog around NAME");
+    assert!(boxes.iter().any(|b| (b.w - 600.0).abs() < 0.5 && b.x < name.x && name.x < b.x + b.w), "no 600-point dialog around NAME");
     // System shell, Claude Code, Codex on one line; Pi (not installed) starts the next, a card and a gap lower.
     let [shell, claude, codex] = ["text:System shell", "text:Claude Code", "text:Codex"].map(|s| rect(&app, s));
     let pi = rect(&app, "text:Pi");
@@ -453,7 +453,7 @@ fn new_session_defaults_preselect_run_propose_the_branch_and_place_the_worktree(
     let add = node.wait_call(&mut app, "git", |d| d["args"][0] == "worktree");
     assert_eq!(add["args"], json!(["worktree", "add", "-b", "agent/fix-login", "C:/p/shop-wt/agent-fix-login"]));
     let saved = store.wait(&mut app, "sessionSave", |_| true);
-    assert_eq!(saved["session"], json!({ "name": "Fix Login", "dir": "C:/p/shop-wt/agent-fix-login", "branch": "agent/fix-login", "run": "claude" }));
+    assert_eq!(saved["session"], json!({ "name": "Fix Login", "dir": "C:/p/shop-wt/agent-fix-login", "branch": "agent/fix-login", "run": "claude", "worktree": true }));
 }
 
 #[test]
@@ -471,4 +471,123 @@ fn a_default_run_names_a_shell_or_falls_back_to_the_default_one() {
     app.wait_for("text:Opens your shell in ~").unwrap();
     app.press("text:Create").unwrap();
     assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "shell" }));
+}
+
+/// A view's `run(name, args)`, as the host relays it.
+fn view_run(app: &mut nsh_testing::Headless, id: &str, name: &str, args: Value) {
+    let ask = json!({ "op": "run", "name": name, "args": args });
+    app.send_host_event("view.ask", json!({ "id": id, "key": "backlog:backlog", "ext": "backlog", "ask": ask })).unwrap();
+}
+
+/// Audit B10: `shell.can agent.new.prompt` answers true, with nothing opened; an unknown capability answers false.
+#[test]
+fn shell_can_says_agent_new_takes_a_prompt_and_opens_nothing() {
+    let node = Node::new();
+    let _store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    view_run(&mut app, "c1", "shell.can", json!(["agent.new.prompt"]));
+    let a = node.wait_call(&mut app, "answer", |d| d["id"] == "c1");
+    assert_eq!((a["ok"].clone(), a["value"].clone()), (json!(true), json!(true)), "{a}");
+    view_run(&mut app, "c2", "shell.can", json!(["teleport"]));
+    assert_eq!(node.wait_call(&mut app, "answer", |d| d["id"] == "c2")["value"], false);
+    assert!(app.wait_for_gone("text:Create", GONE).is_ok(), "New session opened");
+}
+
+/// Audit B10: `agent.new <folder> <prompt>` opens New session in that directory with the prompt as its first prompt;
+/// Create starts the agent, and the prompt is typed only after the person says yes.
+#[test]
+fn agent_new_with_a_prompt_seeds_the_first_prompt() {
+    let node = Node::new();
+    let store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    view_run(&mut app, "c1", "agent.new", json!(["C:/p/shop", "Fix login\n\nUsers get a 500."]));
+    app.wait_for("text:FIRST PROMPT").unwrap();
+    app.press("text:Claude Code").unwrap();
+    app.wait_for("text:Runs Claude Code in C:/p/shop").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["dir"], "C:/p/shop");
+    app.wait_for("text:Send to shop?").unwrap();
+    app.press("text:Send").unwrap();
+    let typed = node.wait_call(&mut app, "input", |_| true);
+    assert_eq!(typed["text"], "\u{1b}[200~Fix login\n\nUsers get a 500.\u{1b}[201~\r");
+}
+
+/// A seeded prompt with a shell picked is refused with what to do, not dropped.
+#[test]
+fn a_seeded_prompt_with_a_shell_is_refused_with_the_fix() {
+    let node = Node::new();
+    let store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    view_run(&mut app, "c1", "agent.new", json!(["C:/p/shop", "Fix login"]));
+    app.wait_for("text:FIRST PROMPT").unwrap();
+    app.press("text:Create").unwrap();
+    app.wait_for("text:A first prompt goes to an agent: pick one under Run, or clear the prompt.").unwrap();
+    assert_eq!(store.sent("sessionSave"), 0);
+}
+
+/// An older view's `agent.new <folder>` (one argument, spaces in it): the whole of it is the directory, no prompt.
+#[test]
+fn agent_new_with_the_folder_alone_keeps_spaces_and_seeds_nothing() {
+    let node = Node::new();
+    let _store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    view_run(&mut app, "c1", "agent.new", json!(["C:/My Projects/shop"]));
+    app.wait_for("text:Opens your shell in C:/My Projects/shop").unwrap();
+    app.press("text:Claude Code").unwrap();
+    app.wait_for("text:FIRST PROMPT").unwrap();
+    assert!(app.screen().id("text:Fix login").is_err());
+}
+
+fn two_machines(node: &Node) {
+    node.answer(
+        "machines",
+        json!([
+            { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+            { "name": "devbox", "ssh": "me@devbox", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
+        ]),
+    );
+}
+
+/// Audit A9: Machines › Open on a machine with no session opens New session with Machine set to it; the directory is
+/// asked for there, and the session is saved and started on that machine.
+#[test]
+fn machines_open_presets_the_machine_and_the_session_is_saved_there() {
+    let node = Node::new();
+    two_machines(&node);
+    let store = Store::new(&node, json!({}));
+    let mut app = start(&node);
+    app.wait_for("text:No session open").unwrap();
+    app.send_host_event("leader", json!({ "key": null })).unwrap();
+    app.send_host_event("leader", json!({ "key": "m" })).unwrap();
+    app.wait_for("text:Every computer Orrery runs agents on").unwrap();
+    app.press("text:Open").unwrap();
+    app.wait_for("text:MACHINE").unwrap();
+    app.press("text:Create").unwrap();
+    app.wait_for("text:/Type the directory on devbox the session starts in/").unwrap();
+    assert_eq!(store.sent("sessionSave"), 0);
+    type_dir(&mut app, "/home/me/api");
+    app.press("text:Create").unwrap();
+    let saved = store.wait(&mut app, "sessionSave", |_| true);
+    assert_eq!(saved["session"]["machine"], "devbox", "{saved}");
+    assert_eq!(saved["session"]["dir"], "/home/me/api");
+}
+
+/// With another machine connected, New session offers Machine (this computer first); with none, it is not drawn.
+#[test]
+fn machine_is_offered_only_while_another_machine_is_connected() {
+    let node = Node::new();
+    let (mut app, store) = dialog(&node, json!({}));
+    assert!(app.wait_for_gone("text:MACHINE", GONE).is_ok(), "Machine drawn with one computer");
+    app.press("text:Create").unwrap();
+    assert!(store.wait(&mut app, "sessionSave", |_| true)["session"].get("machine").is_none());
+
+    let node = Node::new();
+    two_machines(&node);
+    let (mut app, _) = dialog(&node, json!({}));
+    app.wait_for("text:MACHINE").unwrap();
+    app.wait_for("text:this computer").unwrap();
 }

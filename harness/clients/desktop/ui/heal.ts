@@ -2,13 +2,13 @@
 // replaced, and its sessions start again, continued when their launcher can. The host says the node is older (`boot`'s
 // `older`), keeps the note (`orrery.heal`) and replaces the node (`orrery.bootReplace`); this file decides when, and
 // says what happened. The pure rules and the words are `heal-lines.ts`'s.
-import { effect, signal, untracked } from "nsh";
+import { computed, effect, signal, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { LOCAL, active, desktopCommands, notice, say, tabs } from "app/state.js";
 import type { Launcher } from "app/panels.js";
 import { launchers } from "./bits.js";
 import { load, loaded, sessions, type Session } from "./sessions.js";
-import { canContinue, startSession, stateOf } from "./lifecycle.js";
+import { canContinue, keepFound, startSession, stateOf } from "./lifecycle.js";
 import { continueArgs } from "./spawn.js";
 import { boot, hostBoot, noBoot, nodeOlder } from "./boot.js";
 import { updateState } from "./update.js";
@@ -55,8 +55,9 @@ const settled = () =>
 /** Starts `s` again: on its last conversation when `cont` and its launcher can, else fresh. Answers whether it continued. */
 async function relaunch(s: Session, cont: boolean): Promise<boolean> {
   if (cont) {
-    const found = await call<Launcher[]>("launchers").catch(() => launchers());
-    launchers.set(found ?? []);
+    // Its arguments only: `startSession` probes its launcher, once.
+    const found = await call<Launcher[]>("launchers", { probe: false }).catch(() => launchers());
+    launchers.set(keepFound(found));
     const l = (found ?? []).find((x) => x.id === s.run) as (Launcher & { continue?: string[]; resume?: string[] }) | undefined;
     const args = l ? continueArgs(l.continue, l.resume, s.session) : [];
     if (args.length) return startSession(s, { picked: args }).then(() => true);
@@ -140,7 +141,11 @@ async function restart(now = false) {
   }
 }
 
-/** Restart now (Commands › Restart service): the wait for agents is skipped. */
+/** While this computer's service is older and no restart runs: how many agents the restart waits for (the top bar's
+ *  chip, with Restart now); `null` once it is replaced, or while a restart runs. */
+export const olderWaits = computed(() => (!noBoot() && nodeOlder() && !busy() ? plan(seen()).wait.length : null));
+
+/** Restart now (Commands › Restart service, the top bar's chip): the wait for agents is skipped. */
 export function restartNow(): void {
   void restart(true);
 }

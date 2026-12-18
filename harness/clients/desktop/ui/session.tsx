@@ -1,7 +1,7 @@
 // No session open (the way to start one) and what a start found running. A pane's own parts are `pane.tsx`'s: what
 // others import from here is re-exported from there.
 import { Text, View } from "nsh";
-import { Button, Icon, Kbd, ds, palette } from "@getorrery/app/ui";
+import { Button, Icon, Kbd, ds, palette, fs, radius } from "@getorrery/app/ui";
 import { params } from "app/orrery.js";
 import { say, screen, views } from "app/state.js";
 import { centre, paneRect, shownDesk, shownPanes } from "./shell.js";
@@ -69,10 +69,10 @@ export function Empty() {
   };
   return (
     <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 8, width: centre().w, paddingHorizontal: 24 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 40, height: 40, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
         <Icon name="terminal" size={18} tone="d2" />
       </View>
-      <Text style={{ fontSize: 15, fontWeight: "600", color: palette.ink }}>No session open</Text>
+      <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>No session open</Text>
       <Text style={{ color: palette.d, textAlign: "center", maxWidth: 360 }}>A session is a shell, in any directory. An agent is a program that runs in one.</Text>
       <View style={{ marginTop: 6 }}>
         <Button text="New session…" icon="plus" kind="primary" onPress={start} />

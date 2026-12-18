@@ -40,6 +40,21 @@ import { cyclePane, enterLayout, showView, syncHidden, toggleViews } from "./lay
 import { forProgram } from "./terminal.js";
 
 export type Answer = { ok: true; value?: unknown } | { ok: false; refused?: { why: string; fix: string }; error?: string };
+/** What `shell.can <what>` answers true for: `agent.new.prompt` is `agent.new <folder> <prompt>`. */
+export const CAN = ["agent.new.prompt"];
+/** `agent.new`'s first prompt (`agent.new <folder> <prompt>`): New session reads it once, then clears it. */
+export const newPrompt = signal<string | null>(null);
+/**
+ * `agent.new`'s args: one is the folder (a view from before the prompt; spaces in it kept), two or more are the
+ * folder and the prompt (the rest joined with spaces). Blank is none.
+ */
+export function newArgs(args: string[]): [string | null, string | null] {
+  const [folder = "", ...rest] = args;
+  return [folder.trim() || null, rest.join(" ").trim() || null];
+}
+/** The desktop asks before a quit that drops unsaved items; the leader's `q` comes here, as Commands' quit does there. */
+export const quitGuard: { ask?: (go: () => void) => void } = {};
+
 /** The shell's commands a view may `run` (decision 0143). */
 const COMMANDS = ["new-agent", "close", "extensions", "machines", "settings", "layout", "views", "commands", "keys", "quit", "terminal", "terminal-new", "terminal-split", "welcome", "whats-new", "rename", "pause", "run-all", "restart-service"];
 
@@ -401,9 +416,9 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       );
       return null;
     }
-    // `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.remove <path>` on the focused agent's machine, inside its
+    // `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.remove <path>`, `fs.trash <path>` on the focused agent's machine, inside its
     // folder, checked by its node against `[requires] write`; `reveal <path>` on this computer (host `orrery.fs`).
-    if (name === "fs.mkdir" || name === "fs.rename" || name === "fs.remove" || name === "reveal" || name === "open") {
+    if (name === "fs.mkdir" || name === "fs.rename" || name === "fs.remove" || name === "fs.trash" || name === "reveal" || name === "open") {
       call("fs", { ext, name, args }).then(
         () => later({ ok: true, value: null }),
         (e) => {
@@ -429,10 +444,14 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       return null;
     }
     if (name === "agent.new") {
-      newFolder.set(args.join(" ").trim() || null);
+      const [folder, prompt] = newArgs(args);
+      newFolder.set(folder);
+      newPrompt.set(prompt);
       runCommand("new-agent");
       return { ok: true, value: null };
     }
+    // What this shell takes, asked before a view relies on it: no side effect, and an older shell refuses the name.
+    if (name === "shell.can") return { ok: true, value: CAN.includes(args[0] ?? "") };
     if (COMMANDS.includes(name) || name.startsWith("ext:")) {
       runCommand(name);
       return { ok: true, value: null };
@@ -446,7 +465,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       post("viewCommand", { key: declared.key, name, args });
       return { ok: true, value: null };
     }
-    return { ok: false, error: `\`${name}\` is not a command, or its extension is not installed or its view not loaded: ${COMMANDS.join(", ")},new-agent saved:<name>, agent.open saved:<name> [new], saved.remove agent|project <name>, saved.add project <folder>, open-file <path>, processes, fs.mkdir <path>, fs.rename <from> <to>, fs.remove <path>, clipboard <text>, reveal <path>, agent.send <agent> <text> or agent.new <folder>` };
+    return { ok: false, error: `\`${name}\` is not a command, or its extension is not installed or its view not loaded: ${COMMANDS.join(", ")},new-agent saved:<name>, agent.open saved:<name> [new], saved.remove agent|project <name>, saved.add project <folder>, open-file <path>, processes, fs.mkdir <path>, fs.rename <from> <to>, fs.remove <path>, fs.trash <path>, clipboard <text>, reveal <path>, agent.send <agent> <text>, agent.new <folder> [prompt] or shell.can <what>` };
   };
 
   const runCommand = (what: string) => {
@@ -532,7 +551,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   on("leader", (l) => {
     if (l?.key == null) return leaderPending.set(true);
     leaderPending.set(false);
-    leaderKey(String(l.key), runCommand);
+    leaderKey(String(l.key), (what) => (what === "quit" && quitGuard.ask ? quitGuard.ask(() => runCommand(what)) : runCommand(what)));
   });
 
   // A view's own tab has the keys while it is shown (a file opened is typed into at once): nothing else in

@@ -1,6 +1,6 @@
-//! The top bar's Pause and Run all, against the fake node (`common`): one question first, every running agent
-//! session stopped (never a shell session or a plain terminal of the dock; the session kept), then started again
-//! (`lifecycle.ts`).
+//! Stop all agents and Run all, from Commands (`pause`, `run-all`), against the fake node (`common`): one question
+//! first, every running agent session stopped (never a shell session or a plain terminal of the dock; the session
+//! kept), then started again (`lifecycle.ts`). The top bar has no button for them; its Review queue chip says its name.
 
 mod common;
 
@@ -27,11 +27,29 @@ fn three(node: &Node) -> nsh_testing::Headless {
     app
 }
 
+/// Runs a command of the palette by its title.
+fn command(app: &mut nsh_testing::Headless, title: &str) {
+    app.press("text:Commands").unwrap();
+    app.wait_for("text:Type a command").unwrap();
+    app.type_text("text:Type a command", title).unwrap();
+    app.wait_for(&format!("text:{title}")).unwrap();
+    app.press_key("enter").unwrap();
+}
+
 #[test]
-fn pause_asks_first_and_cancel_sends_nothing() {
+fn the_top_bar_has_no_stop_all_button() {
+    let node = Node::new();
+    let app = three(&node);
+    for gone in ["label:Pause all", "label:Run all", "label:Stop all agents"] {
+        assert!(app.screen().id(gone).is_err(), "{gone} is still in the top bar");
+    }
+}
+
+#[test]
+fn stop_all_asks_first_and_cancel_sends_nothing() {
     let node = Node::new();
     let mut app = three(&node);
-    app.press(&bar_icon(&app, "Pause all")).unwrap();
+    command(&mut app, "Stop all agents");
     app.wait_for("text:Stop 2 agents?").unwrap();
     app.wait_for("text:/Their work so far stays in their folders/").unwrap();
     app.press("text:Cancel").unwrap();
@@ -43,21 +61,29 @@ fn pause_asks_first_and_cancel_sends_nothing() {
 fn yes_closes_every_running_agent_session_and_run_all_opens_them_again() {
     let node = Node::new();
     let mut app = three(&node);
-    app.press(&bar_icon(&app, "Pause all")).unwrap();
+    command(&mut app, "Stop all agents");
     app.wait_for("text:Stop 2 agents?").unwrap();
-    app.press("text:/^Pause all$/").unwrap();
+    app.press("text:/^Stop all$/").unwrap();
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-01");
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-02");
     // A shell session and the dock's terminal are no agents: they keep running.
     node.never(&mut app, "request:terminal.close", |d| d["terminal"] == "t-03" || d["terminal"] == "t-04");
-    // Paused is stopped, never deleted.
+    // Stopped, never deleted.
     node.never(&mut app, "sessionRemove", |_| true);
 
-    // The button is Run all now: each session starts again through its launcher, in its directory, by its name.
-    app.press(&bar_icon(&app, "Run all")).unwrap();
+    // Run all: each session starts again through its launcher, in its directory, by its name.
+    command(&mut app, "Run all paused agents");
     let alpha = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "alpha");
     assert_eq!(alpha["command"], "claude");
     assert_eq!(alpha["cwd"], "C:/p/alpha");
     node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "beta" && d["cwd"] == "C:/p/beta");
-    app.wait_for("label:Pause all").unwrap();
+}
+
+#[test]
+fn queued_review_comments_show_as_the_review_queue() {
+    let node = Node::new();
+    let mut app = three(&node);
+    app.send_host_event("view.shared", json!({ "ext": "review", "key": "queued", "value": 2 })).unwrap();
+    // "Feedback" is the footer's bug report: the top bar's chip is the Review queue.
+    app.wait_for("label:Review queue").unwrap();
 }

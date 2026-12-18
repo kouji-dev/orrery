@@ -110,7 +110,7 @@ function ReleaseBlock(p: { r: Release; first: boolean }) {
         <Text style={{ fontFamily: ds.brand, fontSize: 18, fontWeight: "600", color: palette.ink }}>{p.r.tag}</Text>
         {p.r.channel ? <Chip text={channelWord(p.r.channel)} tone="attn" /> : null}
         <View style={{ flexGrow: 1 }} />
-        {p.r.date ? <Text style={{ fontSize: 13, color: palette.dd }}>{p.r.date.slice(0, 10)}</Text> : null}
+        {p.r.date ? <Text style={{ fontSize: 13, color: palette.d }}>{p.r.date.slice(0, 10)}</Text> : null}
       </View>
       {p.r.summary ? <Text style={{ lineHeight: 22, color: palette.d2, paddingBottom: 6 }}>{p.r.summary}</Text> : null}
       {commits().map((c, i) => (
@@ -152,7 +152,7 @@ export function Changelog() {
   // After an update, a changelog out of reach falls back to the notes the updater had.
   const fallback = () => (crossed() && installed()?.notes?.trim() ? installed()!.notes! : null);
   return (
-    <Modal bare title="What's new in Orrery" width={600} onClose={close}>
+    <Modal bare title="What's new in Orrery" size="md" onClose={close}>
       {/* .o-dialog__head: 14 18, 9 between: the icon plate, the title over its sub, the close. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 14, paddingHorizontal: 18, flexShrink: 0 }}>
         <View style={{ width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: palette.sel, borderWidth: 1, borderColor: ds.onRing }}>
@@ -160,7 +160,7 @@ export function Changelog() {
         </View>
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
           <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600", color: palette.ink }}>What's new in Orrery</Text>
-          <Text style={{ fontSize: 13, color: palette.dd }}>{sub()}</Text>
+          <Text style={{ fontSize: 13, color: palette.d }}>{sub()}</Text>
         </View>
         <IconButton icon="close" size={24} title="Close" onPress={close} />
       </View>
@@ -171,7 +171,7 @@ export function Changelog() {
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <Text style={{ fontFamily: ds.brand, fontSize: 18, fontWeight: "500", color: palette.ac }}>{head()}</Text>
             {releases()[0]?.channel ? <Chip text={channelWord(releases()[0].channel!)} tone="attn" /> : null}
-            <Text style={{ fontSize: 12, color: palette.dd }}>{`from v${from().replace(/^v/, "")}${suffix()}`}</Text>
+            <Text style={{ fontSize: 12, color: palette.d }}>{`from v${from().replace(/^v/, "")}${suffix()}`}</Text>
           </View>
           {offered() && u().state === "failed" ? <Notice kind="er" text={u().error ?? "The update could not be installed. Try again."} /> : null}
           {failed() !== null ? (
@@ -179,7 +179,7 @@ export function Changelog() {
               <Notes notes={fallback()!} />
             ) : (
               <View style={{ gap: 10 }}>
-                <Text style={{ fontSize: 13, lineHeight: 21, color: palette.dd }}>
+                <Text style={{ fontSize: 13, lineHeight: 21, color: palette.d }}>
                   {`Couldn't load the changelog: ${failed()} Open the full changelog for the complete release history.`}
                 </Text>
                 <View style={{ flexDirection: "row" }}>
@@ -190,7 +190,7 @@ export function Changelog() {
           ) : !feed() ? (
             <Muted>Reading the changelog…</Muted>
           ) : !releases().length ? (
-            offered() && u().notes?.trim() ? <Notes notes={u().notes!} /> : <Text style={{ fontSize: 13, color: palette.dd }}>No releases to show yet.</Text>
+            offered() && u().notes?.trim() ? <Notes notes={u().notes!} /> : <Text style={{ fontSize: 13, color: palette.d }}>No releases to show yet.</Text>
           ) : (
             <View>
               {[...releases(), ...rest().slice(0, older())].map((r, i) => (

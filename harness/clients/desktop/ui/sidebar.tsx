@@ -2,7 +2,7 @@
 // `sidebar.top` or `sidebar.bottom` is a header that folds it, then its own surface at its set height; the folders stay
 // in the middle and fill the rest. The maths is `sidebardata.ts`'s; the host draws each view where `sidebarBlocks` says.
 import { computed, signal, untracked, Text, View } from "nsh";
-import { Icon, ds, palette } from "@getorrery/app/ui";
+import { Icon, ds, focusRing, palette } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { hiddenViews, say, screen, views } from "app/state.js";
 import { RAIL_HEAD, TOP, body, overlays, popupFrame, railFull, railFullW, type Block } from "./shell.js";
@@ -14,10 +14,12 @@ const KEEP = RAIL_HEAD + 4 + 3 * 28;
 /** `[layout] folded`: the sections shown as their header only; read once at start, written as one is folded. */
 const folded = signal<string[]>([]);
 let foldRead = false;
+/** `[layout] folded` as the file has it now; also run when the file changes while open (`config-sync.ts`). */
+export const syncFolded = () => call<{ layout?: { folded?: string[] } }>("about").then((a) => folded.set(a?.layout?.folded ?? []), () => undefined);
 function readFolded() {
   if (foldRead) return;
   foldRead = true;
-  call<{ layout?: { folded?: string[] } }>("about").then((a) => folded.set(a?.layout?.folded ?? []), () => undefined);
+  void syncFolded();
 }
 function fold(key: string) {
   const next = untracked(folded).includes(key) ? untracked(folded).filter((k) => k !== key) : [...untracked(folded), key];
@@ -61,6 +63,7 @@ function SectionBox(p: { s: () => Section }) {
           if (k === "Enter" || k === " ") toggle();
         }}
         hoverStyle={{ backgroundColor: palette.bar }}
+        focusVisibleStyle={focusRing()}
         style={{ height: SECTION_HEAD, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 8, paddingRight: 10, cursor: "pointer", flexShrink: 0 }}
       >
         <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="d" />

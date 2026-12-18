@@ -2,14 +2,15 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { installBridge } from "@getorrery/app";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { FOLLOW_DELAY, follower, installBridge } from "@getorrery/app";
 import { createDouble, execOk, refuse, type Double } from "@getorrery/app/testing";
 import {
   BRANCH_ARGS,
   branchProblem,
   branchText,
   changeArgs,
+  commitMenu,
   commitsAfter,
   dirtyCount,
   filterRows,
@@ -17,6 +18,7 @@ import {
   loadFiles,
   loadGraph,
   loadSides,
+  nextItem,
   LOG_ARGS,
   logArgs,
   parseBranches,
@@ -302,5 +304,61 @@ describe("on a real repository", () => {
     expect(git("log", "-1", "--format=%s")).toBe('Revert "Third"');
     expect(await runWrite(dir, { kind: "reset", mode: "hard" }, hashes[2])).toEqual({ ok: true });
     expect(git("rev-parse", "HEAD")).toBe(hashes[2]);
+  });
+});
+
+
+describe("following the folder (audit P2)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("runs git log once for a burst of folder changes, and drops an answer for a folder left", async () => {
+    vi.useFakeTimers();
+    let dir: string | undefined = "C:/a";
+    const pending: Array<() => void> = [];
+    const read = vi.fn((d: string) => new Promise<string>((r) => pending.push(() => r(d))));
+    const apply = vi.fn();
+    const f = follower(() => dir, read, apply);
+    for (const d of ["C:/b", "C:/c"]) {
+      f.changed();
+      dir = d;
+    }
+    f.changed();
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAY - 1);
+    expect(read).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read.mock.calls).toEqual([["C:/c"]]);
+    dir = "C:/d";
+    pending[0]();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply).not.toHaveBeenCalled();
+    void f.now();
+    pending[1]();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply).toHaveBeenCalledWith("C:/d", "C:/d");
+    // Gone: a change pending is never read.
+    f.changed();
+    f.stop();
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAY);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the commit menu by key (audit B11)", () => {
+  it("lists the commands, compare needing another commit selected, writes off while one runs", () => {
+    const items = commitMenu("abc1234", "abc1234", false);
+    const ids = items.map((it) => (it === "rule" ? "—" : it.id));
+    expect(ids).toEqual(["copy-hash", "copy-message", "—", "compare", "—", "branch", "checkout", "cherry-pick", "revert", "—", "reset"]);
+    expect(items.find((it) => it !== "rule" && it.id === "compare")).toMatchObject({ disabled: true });
+    expect(commitMenu("abc1234", "def5678", false).find((it) => it !== "rule" && it.id === "compare")).toMatchObject({ text: "Compare with def5678", disabled: false });
+    expect(commitMenu("abc1234", undefined, true).filter((it) => it !== "rule" && it.disabled).map((it) => it !== "rule" && it.id)).toEqual(["compare", "branch", "checkout", "cherry-pick", "revert", "reset"]);
+  });
+
+  it("walks the arrows past rules and disabled items, and stays at either end", () => {
+    const items = commitMenu("abc1234", "abc1234", false);
+    expect(nextItem(items, -1, 1)).toBe(0);
+    expect(nextItem(items, 1, 1)).toBe(5); // past the rule and the disabled compare
+    expect(nextItem(items, 5, -1)).toBe(1);
+    expect(nextItem(items, 10, 1)).toBe(10);
+    expect(nextItem(items, 0, -1)).toBe(0);
   });
 });

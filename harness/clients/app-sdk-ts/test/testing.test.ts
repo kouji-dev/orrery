@@ -18,6 +18,7 @@ import {
   writeTextFile,
 } from "../src/index";
 import { createDouble, execOk, fail, noProcesses, refuse, type Double } from "../src/testing";
+import * as sdk from "../src/index";
 
 let app: Double | undefined;
 afterEach(() => app?.uninstall());
@@ -199,5 +200,35 @@ describe("described commands (decision 0186)", () => {
     expect(await app.runCommand("review.clear", ["all"])).toBe(true);
     expect(got).toEqual(["all"]);
     expect(await run("review.clear", ["all"])).toEqual({ ok: true, value: null });
+  });
+});
+
+describe("kept values, closing a popup, the worktree folder (UX audit 2026-12-17 B19, B26, B9)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("stored reads what a previous run kept; setStored keeps, null removes, a refusal keeps nothing", async () => {
+    app = createDouble({ stored: { queue: [1] } }).install();
+    expect(sdk.stored("queue")).toEqual([1]);
+    expect(await sdk.setStored("queue", [1, 2])).toEqual({ ok: true, value: undefined });
+    expect(sdk.stored("queue")).toEqual([1, 2]);
+    app.answers["setStored big"] = refuse("over the 64 KB an extension keeps", "Store less");
+    expect(await sdk.setStored("big", "x")).toMatchObject({ ok: false, refused: { fix: "Store less" } });
+    expect(sdk.stored("big")).toBeUndefined();
+    await sdk.setStored("queue", null);
+    expect(sdk.stored("queue")).toBeUndefined();
+  });
+
+  it("closeSelf answers ok, or the refusal the table holds", async () => {
+    app = createDouble().install();
+    expect((await sdk.closeSelf()).ok).toBe(true);
+    app.answers.closeSelf = refuse("this view is not the popup open now", "call it from a popup");
+    expect(await sdk.closeSelf()).toMatchObject({ ok: false });
+  });
+
+  it("worktreePath answers from the table, else an error naming the key", async () => {
+    app = createDouble({ answers: { "worktreePath C:/p/shop fix/x": "C:/p/shop-worktrees/fix-x" } }).install();
+    expect(await sdk.worktreePath("C:/p/shop", "fix/x")).toEqual({ ok: true, value: "C:/p/shop-worktrees/fix-x" });
+    expect(await sdk.worktreePath("C:/p/shop", "y")).toMatchObject({ ok: false, error: expect.stringContaining("worktreePath C:/p/shop y") });
   });
 });

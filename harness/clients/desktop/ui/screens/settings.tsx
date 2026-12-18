@@ -2,13 +2,14 @@
 // Only what the host can write is editable (layout sizes, hidden views); the rest is shown with where to set it.
 import * as nsh from "nsh";
 import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, palette, setLook, tip } from "@getorrery/app/ui";
+import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, keyText, palette, setLook, tip, fs, radius } from "@getorrery/app/ui";
 import { call, explain, params } from "app/orrery.js";
 import { hideView, region, save as saveLayout, showView } from "app/layout.js";
 import { hiddenViews, machines, say, screen, sizes, views } from "app/state.js";
 import { chordFromEvent, COMMANDS, PRESET_LABEL, type Preset } from "../keys.js";
 import { chords, keyConfig, loadKeys } from "../keybind.js";
-import { launchers, loadLaunchers, question } from "../bits.js";
+import { launchers, loadLaunchers } from "../bits.js";
+import { confirm } from "../lifecycle.js";
 import { motionSetting } from "../shell.js";
 import { CUES, playCue } from "app/cue.js";
 import { openFeedback } from "../feedback-dialog.js";
@@ -35,7 +36,7 @@ interface AboutInfo {
   node: { running: boolean };
 }
 const about = signal<AboutInfo | null>(null);
-const loadAbout = () => call<AboutInfo>("about").then((a) => about.set(a ?? null), () => undefined);
+export const loadAbout = () => call<AboutInfo>("about").then((a) => about.set(a ?? null), () => undefined);
 /** Writes one key of your config-ade.toml (`orrery.setting`); the host refuses a key or a value that does not hold. */
 function write(key: string[], value: string, failed: (why: string | null) => void) {
   call<{ file: string }>("setting", { key, value }).then(
@@ -78,7 +79,7 @@ function SetRow(p: { label: string; config?: string; hint?: string; first?: bool
       {/* minWidth: a long value (a path) beside it must not squeeze the label into one letter a line. */}
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 180, gap: 2 }}>
         <Text style={{ color: palette.ink, fontWeight: "500" }}>{p.label}</Text>
-        {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.dd }}>{p.config}</Text> : null}
+        {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{p.config}</Text> : null}
         {p.hint ? <Text style={{ fontSize: 13, lineHeight: 19, color: palette.d }}>{p.hint}</Text> : null}
       </View>
       {p.children ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 1, flexShrink: 1, minWidth: 0 }}>{p.children}</View> : null}
@@ -157,7 +158,8 @@ function Keys() {
       <SetRow label="Preset" config="[keys] preset" hint="Chords from the editor you know, beside the leader. Orrery: the leader, and ctrl+b for the sidebar.">
         <Pick
           label="Keys preset"
-          options={(Object.keys(PRESET_LABEL) as Preset[]).map((value) => ({ value, label: PRESET_LABEL[value] }))}
+          // Mac's ⌘ chords only on macOS (or while it is the one set, so the row still says it).
+          options={(Object.keys(PRESET_LABEL) as Preset[]).filter((p) => p !== "mac" || os() === "macos" || keyConfig().preset === "mac").map((value) => ({ value, label: PRESET_LABEL[value] }))}
           value={keyConfig().preset}
           width={24}
           onChange={(v) => write(["keys", "preset"], v, (w) => (failed.set(w), w ? undefined : loadKeys()))}
@@ -168,7 +170,7 @@ function Keys() {
         <ChordRow what={what} title={title} failed={(w) => failed.set(w)} />
       ))}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>
-        A chord needs ctrl, alt or meta, or is an F-key. It runs anywhere but in a screen like this one, an agent's terminal included: that agent never gets the chord, unless you turn its In a terminal off. Close's is off until you change it, so a shell keeps ctrl+w. A workspace's config-ade.toml wins over what is written here.
+        A chord needs ctrl, alt or meta, or is an F-key. It runs anywhere but in a screen like this one, an agent's terminal included: that agent never gets the chord, unless you turn its In a terminal off. Close's and the sidebar's are off until you change them, so a shell keeps ctrl+w and an agent CLI or tmux ctrl+b. A workspace's config-ade.toml wins over what is written here.
       </Muted>
     </View>
   );
@@ -196,13 +198,13 @@ function ChordRow(p: { what: string; title: string; failed: (why: string | null)
             if (chord) write(["keys", "bind", p.what], chord, done);
           }}
           onBlur={() => listening.set(false)}
-          style={{ paddingHorizontal: 10, height: 26, justifyContent: "center", borderWidth: 1, borderRadius: 6, borderColor: palette.pri }}
+          style={{ paddingHorizontal: 10, height: 26, justifyContent: "center", borderWidth: 1, borderRadius: radius.sm, borderColor: palette.pri }}
         >
           <Text style={{ fontSize: 12, color: palette.d2 }}>Press a chord…</Text>
         </View>
       ) : (
         // The board's chord: dim mono 11.5, "none" alike.
-        <Text style={{ fontFamily: ds.mono, fontSize: 11.5, color: palette.dd }}>{chords()[p.what] || "none"}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{keyText(chords()[p.what] ?? "") || "none"}</Text>
       )}
       {/* `find` has none: it already runs only in a terminal. Off = `[keys] terminal` lists it; unset reads as
           `TERMINAL_DEFAULT`, and a change writes the whole list (`terminal = []` when it is empty). */}
@@ -267,7 +269,7 @@ function Terminals() {
   const remove = (name: string) => {
     const n = users(name);
     if (!n) return run(removeShell(name));
-    question.set({
+    confirm({
       title: `Remove ${name}?`,
       text: n === 1 ? "A session uses it: started again, it runs the default shell." : `${n} sessions use it: started again, they run the default shell.`,
       yes: "Remove",
@@ -736,7 +738,7 @@ function Skill() {
   skillsOp("status").then(undefined, (e) => failed.set(explain(e)));
   const found = () => skills()?.agents ?? [];
   const remove = (id: string, title: string) =>
-    question.set({ title: `Remove Orrery's skill from ${title}?`, text: "Only what Orrery wrote goes: its skill, and its block between its markers.", yes: "Remove", act: () => run("remove", [id], id, `Orrery's skill removed from ${title}`) });
+    confirm({ title: `Remove Orrery's skill from ${title}?`, text: "Only what Orrery wrote goes: its skill, and its block between its markers.", yes: "Remove", act: () => run("remove", [id], id, `Orrery's skill removed from ${title}`) });
   return (
     <View>
       <Group text="Orrery's skill" />
@@ -791,7 +793,7 @@ function About() {
         <OnOff on={trace()} label={trace() ? "On" : "Off"} onChange={(on) => write(["log", "trace"], String(on), (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <SetRow label="Send error reports" config="[feedback] errors" hint={about()?.feedback?.on === false ? "Every 30 minutes, the warnings and errors of Orrery's own log would go to the Orrery team. Nothing is sent now: [feedback] url or key is empty." : "Every 30 minutes, the warnings and errors of Orrery's own log go to the Orrery team, with this version and your system. They can name folders; never terminal text, keys or file contents."}>
+      <SetRow label="Send error reports" config="[feedback] errors" hint={about()?.feedback?.on === false ? "Every 30 minutes, the warnings and errors of Orrery's own log would go to the Orrery team. Nothing is sent now: [feedback] url or key is empty." : "Every 30 minutes, the warnings and errors of Orrery's own log go to the Orrery team, with this version and your system. Keys, tokens, passwords in links and your home folder are masked first; never terminal text or file contents."}>
         <OnOff on={about()?.feedback?.errors ?? true} label={(about()?.feedback?.errors ?? true) ? "Sending" : "Not sending"} onChange={(on) => write(["feedback", "errors"], String(on), (w) => failed.set(w))} />
       </SetRow>
       <SetRow label="Send feedback" config="[feedback] url" hint={'A message to the Orrery team, with this version and your system only. With url = "" your mail app opens instead.'}>

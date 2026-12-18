@@ -18,14 +18,19 @@
 //! - A process that ended between two refreshes is left out, and a
 //!   descendant whose parent ended is no longer found under it.
 //! - A name drops `.exe` only: `python3.11` stays as it is.
-//! - Each call refreshes every process on the machine: tens of milliseconds
-//!   on Windows, so ask every few seconds, not every frame.
+//! - [`Sampler::read_tree`] lists every process on the machine (one
+//!   snapshot, for the parents) but measures only the asked ones and their
+//!   descendants; [`Sampler::read`] measures every process (tens of
+//!   milliseconds on Windows). Either way, ask every few seconds, not every
+//!   frame.
+//! - A process that enters the tree reads `cpu` 0 on its first call, as a
+//!   new process always did.
 
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use serde_json::Value;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 /// The program prefix of an extension's process.
 pub const EXT_PREFIX: &str = "orrery-ext-";
@@ -178,22 +183,46 @@ impl std::fmt::Debug for Sampler {
     }
 }
 
+fn proc_of(p: &sysinfo::Process) -> Proc {
+    Proc {
+        pid: p.pid().as_u32(),
+        parent: p.parent().map(Pid::as_u32),
+        name: program_name(&p.name().to_string_lossy()).to_owned(),
+        cpu: p.cpu_usage(),
+        memory: p.memory(),
+    }
+}
+
 impl Sampler {
     /// Refresh every process and read them.
     pub fn read(&mut self) -> Vec<Proc> {
         let system = self.system.get_or_insert_with(System::new);
         system.refresh_processes(ProcessesToUpdate::All, true);
-        system
-            .processes()
-            .values()
-            .map(|p| Proc {
-                pid: p.pid().as_u32(),
-                parent: p.parent().map(sysinfo::Pid::as_u32),
-                name: program_name(&p.name().to_string_lossy()).to_owned(),
-                cpu: p.cpu_usage(),
-                memory: p.memory(),
-            })
-            .collect()
+        system.processes().values().map(proc_of).collect()
+    }
+
+    /// `roots` and every descendant of theirs, measured; every other process is listed for its parent only, never
+    /// measured (no CPU time, memory or program path read for it). What [`answer`] needs, for its `app`, node and
+    /// terminals.
+    pub fn read_tree(&mut self, roots: &[u32]) -> Vec<Proc> {
+        let system = self.system.get_or_insert_with(System::new);
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let all: Vec<Proc> = system.processes().values().map(proc_of).collect();
+        let mut tree: Vec<Pid> = roots
+            .iter()
+            .filter(|r| all.iter().any(|p| p.pid == **r))
+            .copied()
+            .chain(roots.iter().flat_map(|&r| descendants(&all, r)).map(|p| p.pid))
+            .map(Pid::from_u32)
+            .collect();
+        tree.sort_unstable();
+        tree.dedup();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&tree),
+            false,
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        );
+        tree.iter().filter_map(|pid| system.process(*pid)).map(proc_of).collect()
     }
 }
 
@@ -236,6 +265,31 @@ mod tests {
         let got: Vec<u32> = descendants(&procs, 10).iter().map(|p| p.pid).collect();
         assert_eq!(got, [11, 12, 13]);
         assert!(descendants(&procs, 99).is_empty());
+    }
+
+    /// Audit P12: a read measures the asked tree, not the machine.
+    #[test]
+    fn a_tree_read_measures_only_the_roots_and_their_descendants() {
+        let me = std::process::id();
+        let (prog, args): (&str, &[&str]) = if cfg!(windows) { ("ping", &["-n", "3", "127.0.0.1"]) } else { ("sleep", &["2"]) };
+        let mut child = std::process::Command::new(prog)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a child to read");
+        let mut s = Sampler::default();
+        let got = s.read_tree(&[me, u32::MAX]);
+        let _ = child.kill();
+        let _ = child.wait();
+        let pids: HashSet<u32> = got.iter().map(|p| p.pid).collect();
+        assert!(pids.contains(&me), "the root itself");
+        assert!(pids.contains(&child.id()), "a descendant");
+        assert!(!pids.contains(&u32::MAX), "a root that is not running is left out");
+        let under: HashSet<u32> = descendants(&got, me).iter().map(|p| p.pid).chain([me]).collect();
+        assert_eq!(pids, under, "nothing outside the tree");
+        let mut machine = System::new();
+        machine.refresh_processes(ProcessesToUpdate::All, true);
+        assert!(got.len() < machine.processes().len(), "not every process on the machine");
     }
 
     #[test]

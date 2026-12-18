@@ -181,10 +181,10 @@ fn block(wasm: &Path, params: Value, theme: Value) -> Block {
     let (ext, manifest) = extension(wasm);
     let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
     let n = rt.block_on(node(&core, manifest, ws.path()));
-    *core.node.lock().unwrap() = Some(n);
+    *core.node.lock() = Some(n);
     {
         let tab = json!({ "terminal": "t1", "name": "api", "command": "claude", "cwd": ws.path(), "machine": "local", "state": "running", "kind": "agent", "run": "claude", "branch": "feat-x" });
-        let mut s = core.shared.lock().unwrap();
+        let mut s = core.shared.lock();
         s.focus = tab.clone();
         s.tabs = json!([tab]);
         s.theme = theme;
@@ -284,7 +284,7 @@ fn a_token_follows_light_dark_and_no_colour() {
 
 /// The shell's theme says no colour.
 fn theme_off(b: &Block) -> bool {
-    b.core.shared.lock().unwrap().theme["colour"] == false
+    b.core.shared.lock().theme["colour"] == false
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     let (ext, manifest) = extension(&wasm);
     let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
     let n = rt.block_on(node(&core, manifest, ws.path()));
-    *core.node.lock().unwrap() = Some(n);
+    *core.node.lock() = Some(n);
 
     let channel = HostChannel::new();
     core.serve_view(&channel, "fx:panel", "fx", "panel");
@@ -407,7 +407,7 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     app.press("text:Run gh").unwrap();
     app.wait_for("text:/refused: .*gh.* \\/ .*\\[requires\\]/")
         .unwrap();
-    let refused = core.shared.lock().unwrap().refused.clone();
+    let refused = core.registry.lock().refused.clone();
     assert!(
         refused
             .iter()
@@ -440,15 +440,5 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     assert_eq!(status(&view), Status::Ready);
     app.wait_for("text:count 0").unwrap();
 
-    // The Changes example, when it has been built: its imports are all linked.
-    let changes = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../extensions/examples/changes-rs/views/panel.wasm");
-    if changes.is_file() {
-        let other = HostChannel::new();
-        core.serve_view(&other, "changes-rs:panel", "changes-rs", "panel");
-        let example = WasmView::new(&core, &other, "changes-rs:panel", "changes-rs", "panel");
-        example.load(&changes);
-        assert_eq!(status(&example), Status::Ready);
-    }
     drop(rt);
 }

@@ -26,10 +26,11 @@
 //! - Extension segments are grouped by the host from the frames it saw: a
 //!   tab attached after a segment started draws its messages loose.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use futures_util::FutureExt as _;
@@ -91,7 +92,6 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
         let key = call.data()["key"].as_str().unwrap_or_default();
         let found = t
             .lock()
-            .expect("tabs")
             .get(key)
             .map(|tab| (tab.requests.clone(), tab.session.clone()));
         let Some((requests, session)) = found else {
@@ -119,7 +119,7 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
     let t = Arc::clone(&tabs);
     ch.handle("orrery.session.close", move |call| {
         let key = call.data()["key"].as_str().unwrap_or_default();
-        if let Some(tab) = t.lock().expect("tabs").remove(key) {
+        if let Some(tab) = t.lock().remove(key) {
             tab.pump.abort();
         }
         call.resolve(Value::Null);
@@ -169,7 +169,7 @@ async fn open(
     let pump = rt
         .spawn(pump(frames, shell, key.to_owned(), conn.clone()))
         .abort_handle();
-    let old = tabs.lock().expect("tabs").insert(
+    let old = tabs.lock().insert(
         key.to_owned(),
         Tab {
             requests,

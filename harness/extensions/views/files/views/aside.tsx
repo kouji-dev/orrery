@@ -43,6 +43,7 @@ import {
   Muted,
   Notice,
   palette,
+  radius,
   Row,
   Scroll,
   Section,
@@ -129,7 +130,7 @@ const SIDEWAYS = {
   mode: "always",
   horizontal: {
     style: { position: "absolute", left: 0, right: 0, bottom: 0, height: 10, padding: 2 },
-    thumbStyle: { backgroundColor: palette.dd, borderRadius: 3 },
+    thumbStyle: { backgroundColor: palette.dd, borderRadius: radius.pill },
     accessibilityLabel: "Scroll sideways",
   },
 };
@@ -298,7 +299,7 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
             accessibilityLabel={`Commented · ${notes().map((m) => whereOf(m)).join(", ")}`}
             style={
               desktop
-                ? { position: "absolute", right: -24, top: 2, width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: ds.ind, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center" }
+                ? { position: "absolute", right: -24, top: 2, width: 18, height: 18, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.ind, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center" }
                 : { position: "absolute", right: 0, top: 0 }
             }
           >
@@ -421,8 +422,8 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
       <View testID="md-autoscroll" onPressDown={stop} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, cursor: "all-scroll" }}>
         {desktop ? (
           // Where it started, as browsers mark it.
-          <View style={{ position: "absolute", left: anchor()!.x - 10, top: anchor()!.y - 10, width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: palette.d2, backgroundColor: ds.panel, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-            <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: palette.d2 }} />
+          <View style={{ position: "absolute", left: anchor()!.x - 10, top: anchor()!.y - 10, width: 20, height: 20, borderRadius: radius.pill, borderWidth: 1, borderColor: palette.d2, backgroundColor: ds.panel, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+            <View style={{ width: 4, height: 4, borderRadius: radius.pill, backgroundColor: palette.d2 }} />
           </View>
         ) : null}
       </View>
@@ -449,13 +450,7 @@ function failure(g: Got<unknown> | undefined, what: string, retry: () => void) {
   if (!g) return <View style={{ padding: desktop ? 12 : 0 }}><Loading text={`Reading ${what}…`} /></View>;
   if (g.ok) return null;
   if (g.kind !== "error") return <Empty text={g.why} icon="git" body={g.fix} />;
-  return (
-    <View style={{ padding: desktop ? 12 : 0, gap: desktop ? 8 : 0, alignItems: "flex-start" }}>
-      <Notice kind="er" text={g.why} />
-      <Text style={desktop ? { color: palette.d2 } : undefined}>{g.fix}</Text>
-      <Button text="Try again" size="sm" onPress={retry} />
-    </View>
-  );
+  return <Empty tone="error" text={g.why} body={g.fix} action={<Button text="Try again" size="sm" onPress={retry} />} />;
 }
 
 /** Read with `load` now and each time the file is saved; a read that comes back after a newer one is dropped. */

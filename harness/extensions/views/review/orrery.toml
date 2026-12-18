@@ -5,7 +5,7 @@ runtime = "none"
 
 [extension]
 id = "review"
-version = "0.1.0"
+version = "0.1.2"
 
 [listing]
 title       = "Review"
@@ -13,9 +13,40 @@ description = "Read the agent's changes a hunk at a time, comment on each, and s
 
 [requires]
 spawn = ["git"]
+# The folder watched, so the diff reads again when a file changes (`live`).
+read  = ["workspace"]
+
+# The diff's Unified / Side by side switch, `[extensions.review] diff` in config.toml (the same key as Changes').
+[settings]
+diff = ["unified", "split"]
 
 [surface.review]
 shows = "repository"
 entry = "views/panel.tsx"
 place = "tab"
 title = "Review"
+
+# Described actions (audit B24): what an agent runs with `orrery command run review.<id>`. Written from
+# views/actions.ts (`toToml`; test/actions.test.ts keeps the two equal). Sending stays the person's act.
+[action.list]
+title       = "Review: list changes and comments"
+description = "Lists the files changed since the last commit, with their line counts, and the review comments queued for the session. Only reads. Acts on the session that runs it, else the focused session."
+exposed     = true
+
+[action.list.returns]
+files = { type = "array", description = "Objects { path, added, deleted, binary, isNew }; path is from the repository's top." }
+more = { type = "number", description = "New files past the first 20, not listed." }
+comments = { type = "array", description = "Objects { path, where, text }: what Send would give the session, in order." }
+
+[action.add]
+title       = "Review: add a comment"
+description = "Queues a review comment on a file, or on one of its lines, for the person to read and send; nothing is sent. Acts on the session that runs it, else the focused session."
+exposed     = true
+
+[action.add.input]
+path = { type = "string", description = "The file, from the repository's top, as review.list gives it." }
+text = { type = "string", description = "The comment." }
+line = { type = "number", description = "The line it is on, from 1; the whole file when absent.", optional = true }
+
+[action.add.returns]
+queued = { type = "number", description = "Comments now queued for the session." }

@@ -69,7 +69,7 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
 | Harness Mac | Codemagic, started by the script before the push, from a private branch: the install scripts expect all four targets |
 | ADE Mac | Codemagic, only when asked for |
-| Desktop app Mac | `pnpm release:desktop:mac start`: Codemagic `desktop-mac` (codemagic.yaml), then Bitrise (bitrise.yml), then CircleCI (.circleci/config.yml), the first that accepts; from the tag `vX.Y.Z`. Codemagic holds the updater key and uploads into the draft; Bitrise and CircleCI hold no secret: `pnpm release:desktop:mac fetch` downloads their build to the owner's PC, signs it there and uploads it. Added 2026-12-17, after Codemagic cut its free Mac minutes from 500 to 250 a month (2026-12-16) |
+| Desktop app Mac | `pnpm release:desktop:mac start`: Codemagic `desktop-mac` (codemagic.yaml), then Bitrise (bitrise.yml), then CircleCI (.circleci/config.yml), the first that accepts; from the tag `vX.Y.Z`. All three run one body, `scripts/release/mac-ci.sh <tag> <out-dir> [--sign]`; the update archive is `Orrery_X.Y.Z_aarch64.app.tar.gz`, its version signed with it. Codemagic holds the updater key and uploads into the draft; Bitrise and CircleCI hold no secret: `pnpm release:desktop:mac fetch` downloads their build to the owner's PC, signs it there and uploads it. Added 2026-12-17, after Codemagic cut its free Mac minutes from 500 to 250 a month (2026-12-16) |
 | Site deploy | GitHub, under a minute a deploy |
 
 ### The harness flow
@@ -191,8 +191,8 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 ### 4c · View extensions, each its own release
 - [x] `pnpm release:views build [--only id,…] | status | publish [--only id,…] [--yes]`
       (`scripts/release/local-views.mjs`). Every folder of `harness/extensions/views/` but the ones its `EXCLUDED`
-      names (`cost`: broken; `projects`, `performance`: built-ins of the harness release), plus
-      `harness/extensions/examples/changes`. Each one: its `orrery.toml`, `README.md` and `views/` zipped as
+      names (`cost`: broken; `projects`, `performance`: built-ins of the harness release); Changes lives there
+      too (`harness/extensions/views/changes`, moved out of the examples 2026-12-17). Each one: its `orrery.toml`, `README.md` and `views/` zipped as
       `<id>-<version>-none.zip` (with a `SHA256SUMS`) into `dist-views/<id>-v<version>/`; `publish` makes the release
       `<id>-v<version>` on `kouji-dev/orrery-releases` (never the latest) and one commit to its `extensions.json`
       (`builtin: false`, `kinds: ["ui"]`, source `github:kouji-dev/orrery-releases#<id>@<version>`), checked by the

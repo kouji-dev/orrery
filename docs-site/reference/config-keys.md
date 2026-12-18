@@ -226,6 +226,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
 | `extensions.<id>.granted` | What you said yes to at install, one `aspect(target)` each (`["net(api.github.com)", "creds(github)"]`, `aspect(*)` for a whole aspect): a load grants these and no more. Written by `orrery install`; read from the user, organisation and managed layers only. Unset, everything the manifest asks for. See [Grants](../extend/install.md#grants). |
 | `extensions.changes.list` | How the desktop's Changes dialog lists the changed files: `"tree"` (folders, the default) or `"flat"` (one row a file, its folder after it). Written by the dialog's Tree / Flat switch and by Settings · Changes · Changes list; written by hand, the dialog shows it the next time it opens. Any other value reads as `"tree"`. |
+| `extensions.changes.diff` · `extensions.review.diff` · `extensions.git-graph.diff` | How each view shows a file's diff: `"unified"` (one column, the default) or `"split"` (side by side). Written by the view's Unified / Side by side switch, and remembered per view: Changes, Review and Git graph each keep their own. Written by hand, the view reads it the next time it opens. Any other value reads as `"unified"`. When the write is refused, the pick still holds until the view closes, and a notice says why it was not saved. |
 | `extensions.files.autosave` | When the Files File tab saves by itself: `"off"` (the default: only `ctrl+s`), `"focus"` (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). Never a file that is not UTF-8, over 2 MB, an image, or changed on disk since it was read. Read when the File tab starts. Any other value reads as `"off"`. See [Files](../use/ade-extensions.md#what-each-one-shows). |
 | `extensions.<id>.<key>` (a view's own) | A key an extension's view writes itself, from its own screen (as Changes writes `list`): only a key its `orrery.toml` declares under `[settings]` (`list = ["tree", "flat"]`), with one of the values listed there, in your home's config.toml. Anything else is refused with the fix. |
 | `extensions.lsp.servers.<ext>` | The language server for files ending `.<ext>` (`[extensions.lsp.servers.go]`): `command` (required: the program, on `PATH` or a full path), `args` (a list), `language` (the server's language id, default `<ext>`). It comes before the built-in ones (`rs` rust-analyzer, `ts` `tsx` `js` `jsx` typescript-language-server, `py` pyright-langserver), so it also replaces one. A row with no `command` is skipped. Read at each call; a server already running keeps its program until the extension stops. See [Editor and language servers](../use/ade-extensions.md#editor-and-language-servers). |
@@ -346,18 +347,18 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | Key | Meaning |
 |---|---|
 | `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
-| `layout.sidebar-top` · `layout.sidebar-bottom` | The desktop app only: the views in the sidebar's sections, over and under the folders and sessions, in order, each `"<extension>:<surface>"`. A view whose manifest says `place = "sidebar.top"` or `"sidebar.bottom"` is there until you name it elsewhere. The Layout dialog cannot move a view into the sidebar: edit this. A hand edit takes a restart. The terminal ADE shows these views at `pane.left`. Default: empty. |
+| `layout.sidebar-top` · `layout.sidebar-bottom` | The desktop app only: the views in the sidebar's sections, over and under the folders, in order, each `"<extension>:<surface>"`. A view whose manifest says `place = "sidebar.top"` or `"sidebar.bottom"` is there until you name it elsewhere. The Layout dialog cannot move a view into the sidebar: edit this. A hand edit takes a restart. The terminal ADE shows these views at `pane.left`. Default: empty. |
 | `layout.folded` | The desktop app only: sidebar sections shown as their header only, each `"<extension>:<surface>"`. Default: empty. |
 | `layout.height."<extension>:<surface>"` | The desktop app only: a sidebar section's height over the view's own `height`: `"30%"` of the sidebar (1% to 100%) or `"240px"` (1px to 10000px). A wrong value fails with both forms. Default: the view's `height`, else `"25%"`. |
 | `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
-| `layout.rail` | The desktop app only: `"full"` (default) shows each session as a row; `"icons"` shows a 48-point rail of the sessions in no folder and the folders, a folder's sessions in a popover. The top bar's Sidebar button writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
+| `layout.rail` | The desktop app only: `"full"` (default) shows each folder as a row; `"icons"` shows a 48-point rail of the folders, each its initial and its strongest state (its name and count in the tooltip). The top bar's Sidebar button writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
 | `layout.mode` | The desktop app only: the mode it opens in. `"ide"` (default) puts the sessions as tabs in the top bar and docks the panes; `"agent"` shows one session, large. The top bar's Agent / IDE switch writes it. A wrong word fails with the two it takes. The terminal ADE ignores it. |
 | `layout.motion` | The desktop app only: its own motion (the sidebar's slide, the working mark's turn, the logo's fade). `"system"` (default) follows the computer's reduce-motion setting; `"on"` always moves; `"off"` never does. Settings › Appearance › Motion writes it. A wrong word fails with the three it takes. The terminal ADE ignores it. |
 | `layout.size.left` · `layout.size.right` | The block's width in columns. |
 | `layout.size.below` | The block's height in rows. |
 | `keys.leader` | The leader key, `"ctrl+space"` by default. Pressed twice, it goes to the agent. |
-| `keys.preset` | The desktop app only: direct chords beside the leader. `"orrery"` (default): the leader, `ctrl+b` for the sidebar and `ctrl+w` close; `"vscode"`: VS Code's (`ctrl+p` Go to, `ctrl+shift+p` Commands, `ctrl+w` close, `ctrl+b` sidebar, `alt+1`-`alt+9` tabs…); `"intellij"`: IntelliJ's (`ctrl+shift+a` Commands, `ctrl+w` close, `alt+1` sidebar). `ctrl+w` closes the focused pane, or the shown tab (a file's, a view's, or a session's with one pane), in every preset; a terminal keeps it (`keys.terminal`). Settings > Keys lists every chord. |
-| `keys.terminal` | The desktop app only: commands whose chord is left to the program while a session's terminal has the keys, `["back", "forward"]`; anywhere else the chord runs as usual. Unset: `["close"]`, so `ctrl+w` reaches the shell or the agent's CLI (delete a word) and closes a file's or a view's tab. A list you write replaces that default: `["back"]` gives `ctrl+w` back to the window in a terminal too, and `[]` takes every chord, `ctrl+w` closing the session's tab from its terminal. Any command of `keys.bind` but `find` (it already runs only in a terminal); an unknown one is refused with the list. Settings > Keys writes it (each row's In a terminal switch). |
+| `keys.preset` | The desktop app only: direct chords beside the leader. `"orrery"` (default): the leader, `ctrl+b` for the sidebar and `ctrl+w` close; `"vscode"`: VS Code's (`ctrl+p` Go to, `ctrl+shift+p` Commands, `ctrl+w` close, `ctrl+b` sidebar, `alt+1`-`alt+9` tabs…); `"intellij"`: IntelliJ's (`ctrl+shift+a` Commands, `ctrl+w` close, `alt+1` sidebar); `"mac"` (Settings offers it on macOS only): VS Code's with ⌘ where it has ctrl (`⌘P` Go to, `⇧⌘P` Commands, `⌘B` sidebar, `⌘1`-`⌘9` tabs, `⌘,` Settings), keeping `ctrl+w` close, the `ctrl+alt` pane and folder keys and the `alt` ones. Limit: a ⌘ chord works only while the window itself or a terminal has the keys, never while a view (Files, Changes, a file's tab) has them, because the window's key monitor leaves Command to the menu; the `ctrl`/`alt` chords work everywhere. Not yet tried on a Mac. `ctrl+w` closes the focused pane, or the shown tab (a file's, a view's, or a session's with one pane), in every preset; a terminal keeps it, and `ctrl+b` too (`keys.terminal`). Settings > Keys lists every chord. |
+| `keys.terminal` | The desktop app only: commands whose chord is left to the program while a session's terminal has the keys, `["back", "forward"]`; anywhere else the chord runs as usual. Unset: `["close", "sidebar"]`, so `ctrl+w` reaches the shell or the agent's CLI (delete a word) and `ctrl+b` reaches it too (Claude Code's background key, tmux's prefix); elsewhere `ctrl+w` closes a file's or a view's tab and `ctrl+b` folds the sidebar. A list you write replaces that default: `["back"]` gives `ctrl+w` and `ctrl+b` back to the window in a terminal too, and `[]` takes every chord, `ctrl+w` closing the session's tab from its terminal. Any command of `keys.bind` but `find` (it already runs only in a terminal); an unknown one is refused with the list. Settings > Keys writes it (each row's In a terminal switch). |
 | `keys.bind.<command>` | The desktop app only: a chord for one command, over the preset's: `goto = "ctrl+p"`. `""` takes the preset's chord away. Commands: `new-agent`, `close`, `goto`, `commands`, `keys`, `settings`, `extensions`, `machines`, `next-tab`, `previous-tab`, `next-folder`, `previous-folder`, `tab-1`-`tab-9`, `pane-left`, `pane-right`, `pane-up`, `pane-down` (the focused pane of a group; every preset has `ctrl+alt` and an arrow), `sidebar`, `mode` (Agent mode and IDE mode), `quit`, `commit` and `push` (open Changes; pressed while it shows, commit or push), `graph` (the Git graph tab), `performance` (the processes), `split` (split the focused pane, or unsplit it), `find` (the find row over the shown session's terminal; a `ctrl` and one letter, VS Code's and IntelliJ's `ctrl+f`, works only while a terminal has the keys), `next-waiting` (show the next session that needs you), `back` and `forward` (what was shown before and after; every preset has `alt+shift+left` and `alt+shift+right`). Deprecated: `terminal`, `terminal-new` and `terminal-split` (the bottom Terminal is gone) are still accepted so an older file loads; their chord only says to start a shell with New session. They go in a later release. A chord is modifiers then one key: `ctrl+shift+p`, `alt+1`, `f2`. |
 | `look.theme` | The desktop app only: `"dark"` (default), `"light"`, or `"system"` (follows your computer while Orrery runs). Settings > Appearance applies it at once. The terminal ADE ignores it. |
 | `welcome.seen` · `welcome.version` | The desktop app only, written by it: `seen = true` once the first screen was shown or skipped; `version` is the last version whose notes What's new showed. Delete either to see that screen again. |
@@ -383,8 +384,10 @@ The [ADE](../use/ade.md)'s own file, beside `config.toml`: `~/.orrery/config-ade
 | `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: it goes to a `home` folder, added first when missing); the directory it starts in (unset: your home folder); the branch, shown. |
 | `[[tabs]]` `panes` · `split` · `name` · `shown` · `folder` | The desktop app only, written by it as tabs change: a top bar tab, in order. `panes`: 1 to 3 entries, each a `[[sessions]]` name, a web page (saved as `"browser:page <address>"`, the Browser extension's pane; a bare `http://`, `https://` or `file:///` address from an older version is still read), or an extension's pane (`"<ext>:<pane>"`, like `"files:editor"`, or `"<ext>:<pane> <state>"`: the text after the first space is the pane's own saved state, kept as written); `split`: `"row"` or `"column"` (with two or three panes); `name`: a group's name (unset: "first +N"); `shown = true`: the tab in front, one per folder. `folder`: the `[[folders]]` name the tab belongs to. |
 | `[[tabs]]` `file` · `from` | Deprecated, read only: a file's tab from an older version (the file's path, and the session it was opened from; no `panes`). The desktop reads it as a Files pane (`"files:editor"`) holding that file, and writes it as one: it never writes `file` again. Use `[tabs.items]` for a file. |
+| `[[tabs]]` `view` | The desktop app only: a view's tab (a view placed `tab`, like Review, Git graph or Search), by the view's key, `"<ext>:<view>"` (`view = "review:panel"`). Alone in its tab: no `panes`, no `file`. With `folder` and `shown` like any tab. A view whose extension is no longer installed is left out at start, said in a line; installed again, open it again. |
 | `[tabs.items]` · `[tabs.item]` | The desktop app only: what an extension pane of the tab holds, by its kind (a quoted key). `[tabs.items] "files:editor" = ["src/a.ts", "src/b.ts"]` is the pane's items (its sub-tabs, in order, by id); `[tabs.item] "files:editor" = "src/b.ts"` is the one shown, which must be one of them. Each key is a kind in the tab's `panes`. Writing them by hand opens the same panes and files. |
 | `[[sessions]]` `run` · `shell` · `session` · `machine` | Optional: a launcher's id, an agent's CLI runs in it (unset: a shell); a `[[shells]]` name in the same file (unset: `terminal.shell`); the CLI's session id, resumed through its launcher; a `[machines.<name>]` (unset: this computer). |
+| `[[sessions]]` `worktree` | The desktop app only: `true` when Orrery made `dir` as a git worktree on `branch` for this session (New session writes it). Then deleting the session may run `git worktree remove <dir>` and `git branch -d <branch>`, never forced: git keeps a worktree with changes and a branch not merged, and says why. Needs `dir` and `branch`. Read from your file only: a repository's `.orrery/config-ade.toml` cannot mark a folder for removal. Kept through a rename; dropped when `dir` or `branch` changes. Not for a folder another session also uses. |
 | `new-session.run` | The desktop app only: what New session's **Run** starts picked on, a launcher's id or a `[[shells]]` name. Not empty. Default: unset, the default shell; one not installed or not in `[[shells]]` falls back to it. Settings › New session writes it. |
 | `new-session.branch` | The desktop app only: proposed for a new branch; `{name}` is the session's typed name, slugged. Must be a branch name once `{name}` is put in. Default: unset, nothing proposed. |
 | `new-session.worktrees` | The desktop app only: where **In a new worktree** makes it, as `<this>/<branch>`; `{repo}` is the repository's folder, a leading `~` your home folder. A whole path: a relative one is refused. Default: unset, `{repo}-worktrees`. |
@@ -401,7 +404,7 @@ right = 39
 
 [keys]
 leader = "ctrl+space"
-preset = "vscode"
+preset = "vscode"             # or "orrery" (default), "intellij", "mac"
 
 [keys.bind]
 goto = "ctrl+e"
@@ -487,6 +490,15 @@ effort = "high"
   `notifications` keys, `log.trace` and the five `new-session` keys to your file, never the
   workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
   wins over what Settings wrote.
+- **Editing the file while the desktop app is open:** a saved edit is taken within about a second, with no restart
+  and no view loaded again. Taken live: `keys.preset`, `keys.bind`, `keys.terminal`, `layout.mode`, `layout.motion`,
+  `layout.rail`, `layout.folded`, `look.theme` (`dark` or `light`) and what Settings shows.
+  - Needs a restart still: `keys.leader`, `look.theme = "system"`, where views are placed (`layout.left`, `right`,
+    `below`, `hidden`, the sidebar sections), `[[sessions]]`, `[[folders]]`, `[[tabs]]` and `[machines]`.
+  - A file that does not read changes nothing: the footer says the file, the line and why, and the setup before
+    stays until you fix it and save again.
+  - A workspace file made after the app started, in a `.orrery` folder that did not exist yet, is seen at the next
+    start. The terminal ADE does not watch the file.
 - `[updates]`: a build that was not installed (a dev build) never updates itself, whatever the mode.
 - `[notifications]`: read when an agent changes state, so a change needs no restart. `"yes"` for `needs-you` or a
   `when` that is not one of the three fails at load, saying what it takes. On Windows a toast needs the Start-menu
@@ -498,7 +510,11 @@ effort = "high"
   See [Trace events](../use/desktop.md#trace-events).
 - `[feedback] errors`: on unless `false`. The desktop app posts its errors and its own warnings to the `[feedback]`
   service after 30 minutes, or sooner once 16 KB wait. On by default, with the shipped key. Nothing is sent with `key = ""` or `url = ""`. A report
-  that fails waits for the next one. See [the desktop app](../use/desktop.md#error-reports).
+  that fails waits for the next one. The Welcome screen's **Send error reports** tick and Settings › About write it.
+  Masked in each line, in the log too: a URL's `user:pass@`, the value after `token`, `password`, `secret`, `api_key`
+  or `key`, bearer tokens, `sk-`, `ghp_`, `gho_`, `ghs_`, `github_pat_`, `glpat-`, `xox?-`, `AKIA`/`ASIA` keys, JWTs, and
+  the home folder (as `~`). Limit: a secret in a shape not on that list is not masked.
+  See [the desktop app](../use/desktop.md#error-reports).
 - `[feedback] url` and `key`: the post goes to that address as it is, with the version and the system; a service
   other than Web3Forms must take the same JSON (`access_key`, `subject`, `from_name`, `replyto`) and answer `success`.
   The key is readable by anyone with the file. Settings writes neither.
@@ -513,15 +529,15 @@ effort = "high"
   a chord that is the leader, and `ctrl+q`, `alt+f4`, `f11` (the window's), `ctrl+c`, `ctrl+d`, `ctrl+v` (the
   agent's).
 - A bound chord runs everywhere but in a screen or a menu (they keep their own keys), an agent's terminal included:
-  that agent never gets the chord. `ctrl+p` or `ctrl+b` in a preset hides them from a shell or a CLI that uses
-  them; take one away with `""`.
+  that agent never gets the chord. `ctrl+p` in a preset hides it from a shell or a CLI that uses it; take one
+  away with `""`, or leave it to the terminal with `keys.terminal` (`ctrl+w` and `ctrl+b` are by default).
 - While an extension's view has the keys:
   - **the desktop app** catches every bound chord before the view hears it and runs the command (`ctrl+w` closes
     a file's or a view's tab). A view beside a session leaves the keys with its terminal: a chord of
     `keys.terminal` then goes to that view, which drops it. The leader works everywhere;
   - **the terminal ADE** has no chords: every key but the leader goes to the view.
-- `ctrl+w` and `keys.terminal`: unset is not empty. Unset keeps `ctrl+w` in a terminal; `terminal = []` takes it there
-  too. Settings writes the whole list on every switch, so after one change the default no longer applies: turn
+- `ctrl+w`, `ctrl+b` and `keys.terminal`: unset is not empty. Unset keeps `ctrl+w` and `ctrl+b` in a terminal;
+  `terminal = []` takes them there too. Settings writes the whole list on every switch, so after one change the default no longer applies: turn
   Close's In a terminal off again to get it back, or delete the key.
 - With `ctrl+w` left to a terminal, a session's tab closes from it only by the leader's `w`, the tab's ✕ or its
   menu.
@@ -555,6 +571,9 @@ effort = "high"
   A pane naming a session that is gone is not an error: its pane is dropped at start (said in a warning), and a tab left
   with none. A session named like a pane kind (`files:editor`) is a session, not a pane. An extension's pane that is not
   installed keeps its place and says so, with the fix; an entry whose pane is dropped goes with it. Panes' sizes in a group are not saved: they last the run. A workspace's list replaces yours.
+  A `view` with `panes` or `file`, or a `view` that is not `"<ext>:<view>"`, fails at load with the fix. A view tab
+  whose extension is gone is dropped at start with a line; one view is restored once, however often it is listed.
+  An app older than this refuses a file with `view` (or `[[sessions]] worktree`) as an unknown key.
 - A new `dir` or `run` applies when the session's terminal starts again. `dir` is the directory as written: the
   shell's own `cd` afterwards does not change it.
 

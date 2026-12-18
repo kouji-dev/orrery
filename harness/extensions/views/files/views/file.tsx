@@ -82,6 +82,7 @@ import {
   Editor,
   Empty,
   Field,
+  focusRing,
   Image,
   keymap,
   MenuList,
@@ -96,6 +97,7 @@ import {
   tone,
   untracked,
   View,
+  ViewBar,
 } from "@getorrery/app/ui";
 import {
   baseName,
@@ -852,7 +854,8 @@ export default function File() {
     return (
       <Modal
         title={`Restore ${name()}?`}
-        width={desktop ? 440 : 56}
+        size="sm"
+        width={56}
         onClose={() => answerRestore(false)}
         footer={[<Button text="Cancel" kind="ghost" onPress={() => answerRestore(false)} />, <Button text="Restore" kind="primary" onPress={() => answerRestore(true)} />]}
       >
@@ -878,7 +881,7 @@ export default function File() {
       move((s) => openIn(s, p));
     };
     return (
-      <Modal title="Recent files" width={desktop ? 480 : 60} onClose={() => recentShown.set(false)}>
+      <Modal title="Recent files" size="sm" width={60} onClose={() => recentShown.set(false)}>
         {list.length ? (
           <MenuList width={desktop ? 440 : 56} style={desktop ? { boxShadow: "none", borderWidth: 0, backgroundColor: "transparent", padding: 0 } : undefined}>
             {list.map((p) => (
@@ -898,13 +901,13 @@ export default function File() {
   function row(label: string, width: number, field: any, says: any, keys: string) {
     if (desktop)
       return (
-        <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 36, gap: 8, paddingHorizontal: 10, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
+        <ViewBar style={{ gap: 8, paddingHorizontal: 10, backgroundColor: ds.panel }}>
           <Text style={{ fontSize: 12, color: palette.d }}>{label}</Text>
           <View style={{ width: width * 9 }}>{field}</View>
           {says}
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontSize: 11, fontFamily: ds.mono, color: palette.dd }}>{keys}</Text>
-        </View>
+          <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontSize: 11, fontFamily: ds.mono, color: palette.d }}>{keys}</Text>
+        </ViewBar>
       );
     return (
       // No fill of its own: nsh draws a filled box that holds a field as a control, in the terminal's blue.
@@ -922,7 +925,7 @@ export default function File() {
   function findRow() {
     const said = () => foundText(query(), found());
     const option = (label: string, o: Option) => (
-      <Text onPress={() => flip(o)} style={{ color: tone(options()[o] ? "ac" : "d"), fontWeight: options()[o] ? "700" : "400" }}>
+      <Text onPress={() => flip(o)} focusVisibleStyle={focusRing()} style={{ color: tone(options()[o] ? "ac" : "d"), fontWeight: options()[o] ? "700" : "400" }}>
         {!colour() && options()[o] ? `[${label}]` : ` ${label} `}
       </Text>
     );
@@ -1138,7 +1141,7 @@ export default function File() {
         <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 28, gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
           {crumbLine(t)}
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{px() ? `${px()!.width} × ${px()!.height} px · ${sizeText(bytes)}` : sizeText(bytes)}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{px() ? `${px()!.width} × ${px()!.height} px · ${sizeText(bytes)}` : sizeText(bytes)}</Text>
         </View>
         {broken() ? (
           <View style={{ flexGrow: 1, justifyContent: "center" }}>
@@ -1212,13 +1215,7 @@ export default function File() {
         </View>
       );
     if (!d.ok && !deleted)
-      return (
-        <View style={{ padding: desktop ? 12 : 0, gap: desktop ? 8 : 0, alignItems: "flex-start" }}>
-          <Notice kind="er" text={`${n}: ${d.why}`} />
-          <Text style={desktop ? { color: palette.d2 } : undefined}>{d.fix}</Text>
-          <Button text="Close" onPress={() => closeFiles([file])} />
-        </View>
-      );
+      return <Empty tone="error" text={`${n}: ${d.why}`} body={d.fix} action={<Button text="Close" size="sm" onPress={() => closeFiles([file])} />} />;
     const m: Mode = deleted ? "changes" : mode();
     const header = (
       <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: desktop ? 28 : CH, gap: desktop ? 8 : 0, paddingHorizontal: desktop ? 12 : 0, ...(desktop ? { borderBottomWidth: 1, borderColor: ds.hair } : {}) }}>
@@ -1235,7 +1232,7 @@ export default function File() {
         {m === "file" && modified() ? <Text style={{ color: tone("at") }}>{desktop ? "modified" : "· modified"}</Text> : null}
         {m === "changes" ? counts() : null}
         {desktop ? <View style={{ flexGrow: 1 }} /> : null}
-        {desktop && m === "file" ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{caretText(caret())}</Text> : null}
+        {desktop && m === "file" ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{caretText(caret())}</Text> : null}
         {/* The terminal has these on keys (the hint line): its header has no room. */}
         {desktop && m === "file" && isMarkdown(file) ? (
           <Toggle options={Object.values(MD_LABEL)} value={MD_LABEL[md()]} onChange={(v) => md.set((Object.keys(MD_LABEL) as MdMode[]).find((k) => MD_LABEL[k] === v) ?? "source")} />

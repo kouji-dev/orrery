@@ -86,7 +86,7 @@ fn allow_answers_that_question_once_and_opens_nothing() {
     app.wait(GONE).unwrap();
     let calls = sent.lock().unwrap().clone();
     assert_eq!(calls.len(), 1, "one answer, sent once: {calls:?}");
-    assert_eq!(calls[0], json!({ "terminal": "t-02", "machine": "this computer", "launcher": "claude", "ask": 3, "answer": "allow" }));
+    assert_eq!(calls[0], json!({ "terminal": "t-02", "machine": orrery_app::machines::LOCAL, "launcher": "claude", "ask": 3, "answer": "allow" }));
     // The list stays open and the session in front stays: a button is not the row.
     app.wait_for("text:NEEDS YOU").unwrap();
     app.wait_for("label:Pane claude · alpha").unwrap();
@@ -152,6 +152,28 @@ fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
     app.wait_for("label:Pane claude · beta").unwrap();
     assert!(sent.lock().unwrap().is_empty());
+}
+
+/// A waiting session with no tab open: a press on its row opens it, as Next session that needs you does; the centre
+/// does not stay on the session that was in front.
+#[test]
+fn a_row_of_a_session_with_no_tab_opens_it() {
+    let node = Node::new();
+    sessions(&node, &["claude · alpha", "claude · beta"]);
+    // Kept by the node from before this start (`started` before the window's clock): neither opens a tab by itself.
+    let kept = |mut t: Value| (t["started"] = json!(-1), t).1;
+    node.terminals(json!([kept(agent("t-01", "claude · alpha", "C:/p/alpha", "running")), kept(asking("t-02", "claude · beta", "C:/p/beta", 3))]));
+    // Only alpha has a tab.
+    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["claude · alpha"], "shown": true }], "dropped": [] })));
+    launchers(&node, false);
+    let mut app = start(&node);
+    app.wait_for("label:Pane claude · alpha").unwrap();
+    assert!(app.screen().id("label:Pane claude · beta").is_err(), "beta had a pane from the start");
+    app.press(&bar_icon(&app, BELL)).unwrap();
+    app.wait_for("text:NEEDS YOU").unwrap();
+    app.press(&format!("text:{ASKED}")).unwrap();
+    app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
+    app.wait_for("label:Pane claude · beta").unwrap();
 }
 
 /// Esc closes the list also when the terminal behind it kept the keys (board `#overlays`): the program hears none of it.

@@ -9,16 +9,14 @@
 // Limits: JSX views only (a Rust view is refused); a published zip is never replaced: a changed view needs a new
 // `[extension] version`; it never bumps, commits, tags or pushes this repository; the zip is stored, not deflated
 // (the same bytes on every machine, so a second machine skips what the first published); `gh` must be logged in.
-import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32 } from 'node:zlib';
+import { REPO, confirm, run, tryOut } from './gh.mjs';
 
-const REPO = 'kouji-dev/orrery-releases';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = join(root, 'dist-views');
 const USAGE = 'say one of: build [--only id,…], status, publish [--only id,…] [--yes]';
@@ -27,8 +25,6 @@ const USAGE = 'say one of: build [--only id,…], status, publish [--only id,…
 export const EXCLUDED = {
   performance: 'ships inside the harness release as a built-in',
 };
-/** View extensions outside harness/extensions/views/ (the product's Changes view; not examples/changes-rs, a sample). */
-export const EXTRA = ['harness/extensions/examples/changes'];
 
 /** Command line → options. Throws on anything it does not know, with the usage. */
 export function parseArgs(argv) {
@@ -46,9 +42,9 @@ export function parseArgs(argv) {
   return o;
 }
 
-/** The view folders to release, relative to the repository: views/* minus EXCLUDED, plus EXTRA. */
+/** The view folders to release, relative to the repository: views/* minus EXCLUDED. */
 export function pickFolders(viewNames) {
-  return [...viewNames.filter((n) => !(n in EXCLUDED)).map((n) => `harness/extensions/views/${n}`), ...EXTRA].sort();
+  return viewNames.filter((n) => !(n in EXCLUDED)).map((n) => `harness/extensions/views/${n}`).sort();
 }
 
 // shortcut: reads the TOML a view manifest uses (tables, "strings", [arrays], booleans, numbers); a literal 'string',
@@ -331,19 +327,6 @@ export function checkList(doc) {
 
 const say = (text) => console.log(`\n=== ${text}`);
 
-function tryOut(cmd, args) {
-  try {
-    return execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
-  } catch {
-    return null;
-  }
-}
-
-function run(cmd, args) {
-  const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit' });
-  if (r.error || r.status !== 0) throw new Error(`${cmd} ${args.slice(0, 4).join(' ')} failed (${r.error?.message ?? `exit ${r.status}`})`);
-}
-
 /** Every view to release, read; `only` narrows them and names an unknown id. */
 function views(only) {
   const names = readdirSync(join(root, 'harness', 'extensions', 'views')).filter((n) => existsSync(join(root, 'harness', 'extensions', 'views', n, 'orrery.toml')));
@@ -409,13 +392,6 @@ function status() {
   }
 }
 
-async function confirm(question, expected) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise((ok) => rl.question(question, ok));
-  rl.close();
-  if (answer.trim() !== expected) throw new Error('not confirmed: nothing was published');
-}
-
 async function publish(o) {
   if (!tryOut('gh', ['auth', 'status'])) throw new Error('gh is not logged in: gh auth login');
   const list = build(o);
@@ -444,6 +420,7 @@ async function publish(o) {
       run('gh', ['release', 'create', tagOf(v), ...files, '--repo', REPO, '--title', `${v.title} ${v.version}`, '--notes', v.description, '--latest=false']);
     } else if (v.plan.action === 'upload') {
       say(`upload into ${tagOf(v)}`);
+      // No --clobber: a zip the release holds without its SHA256SUMS line is still published, and never replaced.
       run('gh', ['release', 'upload', tagOf(v), ...files, '--repo', REPO]);
     }
   }

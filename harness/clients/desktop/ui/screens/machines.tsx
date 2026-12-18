@@ -1,9 +1,9 @@
 // Machines and Add a machine: every computer Orrery runs agents on, over SSH or through the relay, never both.
 // The list, its polling, Open, Reconnect, Remove and the add flow are the app's (`app/machines.js`).
 import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Muted, Notice, Scroll, ds, palette } from "@getorrery/app/ui";
+import { Badge, Button, Field, Muted, Notice, Scroll, ds, palette, radius } from "@getorrery/app/ui";
 import { agentsOn, clock, machineForm, open, pollMachines, reconnect, removeMachine, route } from "app/machines.js";
-import { badge, machines, screen, shape, statusColor, statusWord, tabs, type MachineInfo } from "app/state.js";
+import { badge, machineLabel, machines, screen, shape, statusColor, statusWord, tabs, type MachineInfo } from "app/state.js";
 import { Frame, NavItem } from "./addons.js";
 
 function Nav(p: { adding: boolean }) {
@@ -52,7 +52,7 @@ export function Machines() {
             <View style={{ flexDirection: "column", gap: 4, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: ds.hair }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                  <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{m().name}</Text>
+                  <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{machineLabel(m().name)}</Text>
                   <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{route(m(), 60)}</Text>
                 </View>
                 {m().unused ? <Badge text="unused" tint="d" /> : <StateBadge m={m()} />}
@@ -116,7 +116,7 @@ export function AddMachine() {
         {st().s === "missing" ? (
           <View style={{ gap: 4 }}>
             <Text style={{ color: palette.ink }}>{`Install it on ${name() || "that machine"}? It runs there:`}</Text>
-            <View style={{ padding: 8, borderRadius: 6, backgroundColor: ds.well, borderWidth: 1, borderColor: ds.hair }}>
+            <View style={{ padding: 8, borderRadius: radius.sm, backgroundColor: ds.well, borderWidth: 1, borderColor: ds.hair }}>
               <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{String(st().install)}</Text>
             </View>
           </View>

@@ -18,7 +18,7 @@ fn file_view(path: &str, text: &str) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
     let shared = json!({ "open": { "path": path, "root": ROOT, "at": 1 } });
     channel.handle("orrery.app", move |call| match call.data()["op"].as_str().unwrap_or_default() {
         "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": shared })),

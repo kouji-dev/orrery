@@ -119,7 +119,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
 }
 
 /// A rectangle in pixels: x, y, width, height.
-type Rect = (i32, i32, i32, i32);
+pub(crate) type Rect = (i32, i32, i32, i32);
 
 /// Whether a point (the main window's client pixels) lies outside `r`.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -216,6 +216,43 @@ pub fn leader_step(pending: &mut bool, is_leader: bool, name: &str) -> Option<Op
     }
     *pending = is_leader;
     is_leader.then_some(None)
+}
+
+/// How long the loop waits for a message when none comes (audit 2026-12-17 P10): a tick every 50 ms while the window
+/// is seen, every 500 ms while it is minimized or hidden in the tray. A message wakes it at once either way.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn idle_wait_ms(seen: bool) -> u32 {
+    if seen { 50 } else { 500 }
+}
+
+/// A value looked at again once `every` has passed, its last answer until then (the Start-menu shortcut's stat).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Every<T> {
+    value: T,
+    at: std::time::Instant,
+    every: std::time::Duration,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl<T> Every<T> {
+    pub fn new(value: T, now: std::time::Instant, every: std::time::Duration) -> Self {
+        Self { value, at: now, every }
+    }
+
+    /// The value, `look()` again when `every` has passed since the last look.
+    pub fn get(&mut self, now: std::time::Instant, look: impl FnOnce() -> T) -> &T {
+        if now.duration_since(self.at) >= self.every {
+            self.value = look();
+            self.at = now;
+        }
+        &self.value
+    }
+
+    /// Looked at now, whatever the time (the person just changed it).
+    pub fn set(&mut self, value: T, now: std::time::Instant) {
+        self.value = value;
+        self.at = now;
+    }
 }
 
 /// The window, as `look` says: the cell-drawn one, or the desktop client's.
@@ -345,11 +382,15 @@ mod mac {
                 }
             }
         }
+        fn seen(&self) -> bool {
+            self.window.isVisible() && !self.window.isMiniaturized()
+        }
     }
 
     impl pass::Surface for Child {
-        fn load(&self, view: Bundle) {
+        fn load(&mut self, view: Bundle) -> Result<(), String> {
             self.app.load(App::Js(view));
+            Ok(())
         }
         fn place(&mut self, at: Option<Rect>) {
             if let Some((x, y, w, h)) = at {
@@ -440,7 +481,7 @@ mod mac {
             // The key itself, whatever shift does to it: how a chord is written.
             if let Some(name) = one(e.charactersByApplyingModifiers(NSEventModifierFlags::empty())) {
                 let chord = super::chord_name(&name, ctrl, alt, shift);
-                if core.shared.lock().expect("shared").chords.contains(&chord) {
+                if core.shared.lock().chords.contains(&chord) {
                     let _ = core.shell.send("chord", serde_json::json!({ "chord": chord }));
                     return std::ptr::null_mut();
                 }
@@ -558,10 +599,11 @@ pub fn run_as(_core: &Core, _config: &AdeConfig, _look: Look) -> std::process::E
 
 #[cfg(windows)]
 mod win {
+    use parking_lot::Mutex;
     use std::{
         path::PathBuf,
         rc::Rc,
-        sync::{Arc, Mutex},
+        sync::Arc,
     };
 
     use nsh_engine::HostChannel;
@@ -588,7 +630,7 @@ mod win {
                     },
                     Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
-                        DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild, IsIconic, MSG, MoveWindow,
+                        DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild, IsIconic, IsWindowVisible, MSG, MoveWindow,
                         MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage,
                         QS_ALLINPUT, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
                         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
@@ -678,11 +720,16 @@ mod win {
                 let _ = SetFocus(Some(view.map_or(self.main, Child::hwnd)));
             }
         }
+        fn seen(&self) -> bool {
+            // SAFETY: reads our own window's state.
+            unsafe { IsWindowVisible(self.main).as_bool() && !IsIconic(self.main).as_bool() }
+        }
     }
 
     impl super::pass::Surface for Child {
-        fn load(&self, view: Bundle) {
+        fn load(&mut self, view: Bundle) -> Result<(), String> {
             self.0.load(App::Js(view));
+            Ok(())
         }
         fn place(&mut self, at: Option<super::Rect>) {
             // SAFETY: plain calls on our own window.
@@ -907,7 +954,7 @@ mod win {
         let sink = Arc::clone(&picks);
         tray_channel.handle("orrery.tray", move |call| {
             if let Some(id) = call.data()["id"].as_str() {
-                sink.lock().expect("picks").push(id.to_owned());
+                sink.lock().push(id.to_owned());
             }
         });
         let exe = std::env::current_exe().ok();
@@ -923,7 +970,12 @@ mod win {
         let mut installer: Option<std::process::Child> = None;
         let shortcut = shortcut_path();
         let missing = || shortcut.as_deref().is_some_and(|p| !p.exists());
-        let mut menu = tray::menu(&Value::Null, missing(), update, look.desktop);
+        // A stat of the Start-menu folder once a minute, not every pass.
+        let gone = missing();
+        let mut shortcut_missing = super::Every::new(gone, std::time::Instant::now(), std::time::Duration::from_secs(60));
+        let mut menu = tray::menu(&Value::Null, gone, update, look.desktop);
+        // What the tray menu was last made from: made again only when one of them moves.
+        let mut menu_of: (Value, bool, Update) = (Value::Null, gone, update);
         tray_channel.set_params(menu.as_object().cloned().unwrap_or_default());
         let tray_view = AppView::new(
             Some(main),
@@ -991,7 +1043,7 @@ mod win {
                         // SAFETY: reads this thread's key state.
                         let shift = GetKeyState(i32::from(VK_SHIFT.0)) < 0;
                         let chord = super::chord_name(&name, ctrl, alt, shift);
-                        if core.shared.lock().expect("shared").chords.contains(&chord) {
+                        if core.shared.lock().chords.contains(&chord) {
                             let _ = core.shell.send("chord", json!({ "chord": chord }));
                             continue;
                         }
@@ -1027,9 +1079,13 @@ mod win {
             if !pass.tick(&mut sys, core, config, look) {
                 break;
             }
-            let tabs = core.shared.lock().expect("shared").tabs.clone();
+            // The tabs, cloned only when they moved since the menu was made.
+            let tabs = {
+                let s = core.shared.lock();
+                (s.tabs != menu_of.0).then(|| s.tabs.clone())
+            };
             // The tray: what was chosen, then what it shows.
-            let chosen = std::mem::take(&mut *picks.lock().expect("picks"));
+            let chosen = std::mem::take(&mut *picks.lock());
             for id in chosen {
                 match id.as_str() {
                     "open" => bring_forward(main),
@@ -1043,6 +1099,8 @@ mod win {
                                 path.display()
                             ));
                         }
+                        // Made (or not): the tray says so now, not in a minute.
+                        shortcut_missing.set(missing(), std::time::Instant::now());
                     }
                     "update" => {
                         if let Some(dir) = &install_dir {
@@ -1085,15 +1143,24 @@ mod win {
                 };
                 installer = None;
             }
-            let next = tray::menu(&tabs, missing(), update, look.desktop);
-            if next != menu {
-                let _ = tray_channel.send("tray", next.clone());
-                menu = next;
+            let gone = *shortcut_missing.get(std::time::Instant::now(), missing);
+            if tabs.is_some() || gone != menu_of.1 || update != menu_of.2 {
+                if let Some(t) = tabs {
+                    menu_of.0 = t;
+                }
+                menu_of.1 = gone;
+                menu_of.2 = update;
+                let next = tray::menu(&menu_of.0, gone, update, look.desktop);
+                if next != menu {
+                    let _ = tray_channel.send("tray", next.clone());
+                    menu = next;
+                }
             }
 
-            // SAFETY: waits for a message, or 50 ms for the next tick.
+            // SAFETY: reads the main window's state; then waits for a message, or the next tick.
             unsafe {
-                let _ = MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
+                let seen = IsWindowVisible(main).as_bool() && !IsIconic(main).as_bool();
+                let _ = MsgWaitForMultipleObjects(None, false, super::idle_wait_ms(seen), QS_ALLINPUT);
             }
         }
         pass.close();
@@ -1120,6 +1187,25 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_window_waits_longer_and_the_shortcut_is_looked_at_once_a_minute() {
+        assert_eq!((idle_wait_ms(true), idle_wait_ms(false)), (50, 500));
+        let (t0, minute) = (std::time::Instant::now(), std::time::Duration::from_secs(60));
+        let looks = std::cell::Cell::new(0);
+        let look = || {
+            looks.set(looks.get() + 1);
+            true
+        };
+        let mut gone = Every::new(false, t0, minute);
+        assert!(!*gone.get(t0 + std::time::Duration::from_secs(59), look), "the last answer, no look");
+        assert_eq!(looks.get(), 0);
+        assert!(*gone.get(t0 + minute, look), "a minute on: looked at again");
+        assert!(*gone.get(t0 + minute + std::time::Duration::from_secs(1), look));
+        assert_eq!(looks.get(), 1);
+        gone.set(false, t0 + minute);
+        assert!(!*gone.get(t0 + minute, look), "set now: kept");
+    }
 
     #[test]
     fn a_block_in_cells_is_its_rectangle_in_pixels() {

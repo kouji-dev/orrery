@@ -3,37 +3,35 @@
 // as the cell drawing (screen.tsx, node.tsx): only the look differs. A kind with no desktop drawing here is drawn
 // by the cell catalog in the mono font, so nothing is ever missing.
 import { cleanup, computed, effect, keymap, signal, untracked, type Signal } from "nsh";
-import { AgentIcon, Badge, Button, Check, ds, Empty, Icon, Input, Kbd, Loading, Notice, OnOff, palette, Row, Scroll, StatusMark, Tab, TableView, Tabs, Text, View, type Mark, type Tint } from "../sdk/ui.js";
+import { AgentIcon, Badge, Button, Check, ds, Empty, focusRing, Icon, Input, Kbd, Loading, Notice, OnOff, palette, Row, Scroll, StatusMark, Tab, TableView, Tabs, Text, View, type Mark, type Tint, fs, radius } from "../sdk/ui.js";
 import { call, explain, on, params, post } from "../orrery.js";
 import { LOCAL, tabs, views } from "../state.js";
 import { CatalogNode as CellNode, fromSurface, type Act } from "./node.js";
 import { pending, type Send } from "./screen.js";
 import { text as plain, tone as toneOf, view } from "./look.js";
+import { StateMark } from "./state-mark.js";
 
 const col = { flexDirection: "column" as const };
 const rowS = { flexDirection: "row" as const, alignItems: "center" as const };
 /** The transcript's column (`.col`): 768 points at most, centred. */
 const COLUMN = { width: "100%", maxWidth: 768, alignSelf: "center" as const, minWidth: 0 };
-const MONO = { fontFamily: ds.mono, fontSize: 12.5 };
+const MONO = { fontFamily: ds.mono, fontSize: fs.meta };
 const ink = palette;
 
 // ── Small pieces the kit has no form of ────────────────────────────────────────────────────────────────────
 
-/** A status as the board's 6-point dot (`.row .d`): running live, failed red, the rest muted. */
-function Dot(p: { st?: string | null }) {
-  const c = p.st === "running" || p.st === "pending" ? ink.lv : p.st === "failed" ? ink.er : ink.d;
-  return <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c, flexShrink: 0 }} />;
-}
+/** A tool's status as the window's one state mark: running a ring, failed a square, the rest a dot. */
+const Dot = (p: { st?: string | null }) => <StateMark state={p.st === "running" ? "working" : p.st} />;
 
 /** A card (`.card`): a header line (`icon`, `title`, `right`) over its body; `ring` tints the border. */
 function Card(p: { icon?: string; iconColor?: string; title?: any; right?: any; ring?: string; children?: any }) {
   return (
-    <View style={{ ...col, borderWidth: 1, borderColor: p.ring ?? ds.hair2, borderRadius: 8, backgroundColor: ds.panel, overflow: "hidden", marginVertical: 2 }}>
+    <View style={{ ...col, borderWidth: 1, borderColor: p.ring ?? ds.hair2, borderRadius: radius.md, backgroundColor: ds.panel, overflow: "hidden", marginVertical: 2 }}>
       {p.title != null ? (
         <View style={{ ...rowS, gap: 8, paddingVertical: 8, paddingHorizontal: 12 }}>
           {p.icon ? <Icon name={p.icon} size={14} color={p.iconColor ?? ink.d} /> : null}
-          <View style={{ ...rowS, gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>{typeof p.title === "string" ? <Text style={{ fontSize: 13, color: ink.ink, flexShrink: 1 }}>{p.title}</Text> : p.title}</View>
-          {p.right != null ? (typeof p.right === "string" ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd }}>{p.right}</Text> : p.right) : null}
+          <View style={{ ...rowS, gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>{typeof p.title === "string" ? <Text style={{ fontSize: fs.meta, color: ink.ink, flexShrink: 1 }}>{p.title}</Text> : p.title}</View>
+          {p.right != null ? (typeof p.right === "string" ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{p.right}</Text> : p.right) : null}
         </View>
       ) : null}
       <View style={{ ...col, gap: 8, paddingHorizontal: 12, paddingBottom: 10, paddingTop: p.title != null ? 0 : 10 }}>{p.children}</View>
@@ -48,11 +46,12 @@ function KeyButton(p: { text: string; k?: string; kind?: "primary" | "outline" |
   return (
     <View
       onPress={p.onPress}
-      hoverStyle={{ backgroundColor: kind === "primary" ? "#bd94fa" : ink.chip }}
-      style={{ ...rowS, height: 22, gap: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: kind === "outline" ? ds.hair : "transparent", backgroundColor: kind === "primary" ? ink.pri : "transparent", cursor: "pointer", flexShrink: 0 }}
+      focusVisibleStyle={focusRing()}
+      hoverStyle={{ backgroundColor: kind === "primary" ? ds.priHover : ink.chip }}
+      style={{ ...rowS, height: 22, gap: 4, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: kind === "outline" ? ds.hair : "transparent", backgroundColor: kind === "primary" ? ink.pri : "transparent", cursor: "pointer", flexShrink: 0 }}
     >
-      <Text style={{ fontSize: 12, fontWeight: kind === "primary" ? "600" : "400", color: fg }}>{p.text}</Text>
-      {p.k ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: kind === "primary" ? "#0d0d0f99" : ink.d }}>{p.k}</Text> : null}
+      <Text style={{ fontSize: fs.badge, fontWeight: kind === "primary" ? "600" : "400", color: fg }}>{p.text}</Text>
+      {p.k ? <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: kind === "primary" ? `${ink.onPri}99` : ink.d }}>{p.k}</Text> : null}
     </View>
   );
 }
@@ -62,9 +61,10 @@ function BarChip(p: { children?: any; tip?: string; onPress?: () => void }) {
   return (
     <View
       onPress={p.onPress}
+      focusVisibleStyle={focusRing()}
       tooltip={p.tip}
       hoverStyle={p.onPress ? { borderColor: ink.dd } : undefined}
-      style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, cursor: p.onPress ? "pointer" : "default", flexShrink: 1, minWidth: 0 }}
+      style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, cursor: p.onPress ? "pointer" : "default", flexShrink: 1, minWidth: 0 }}
     >
       {p.children}
     </View>
@@ -74,9 +74,9 @@ function BarChip(p: { children?: any; tip?: string; onPress?: () => void }) {
 /** A mono box of output (`.out` / `.cmdbox`): lines, an error or a pass in its colour. */
 function OutBox(p: { lines: string[]; indent?: boolean }) {
   return (
-    <View style={{ ...col, marginLeft: p.indent ? 13 : 0, marginVertical: 2, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: ink.bar }}>
+    <View style={{ ...col, marginLeft: p.indent ? 13 : 0, marginVertical: 2, paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ink.bar }}>
       {p.lines.map((l) => (
-        <Text style={{ fontFamily: ds.mono, fontSize: 12, lineHeight: 18, color: /^✗|error|failed/i.test(l) ? ink.er : /^✓|passed/.test(l) ? ink.ok : ink.d2 }}>{l === "" ? " " : l}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, lineHeight: 18, color: /^✗|error|failed/i.test(l) ? ink.er : /^✓|passed/.test(l) ? ink.ok : ink.d2 }}>{l === "" ? " " : l}</Text>
       ))}
     </View>
   );
@@ -92,13 +92,13 @@ function Inline(p: { line: string; style?: any }) {
   let m: RegExpExecArray | null;
   while ((m = re.exec(p.line))) {
     if (m.index > at) runs.push(<Text>{p.line.slice(at, m.index)}</Text>);
-    if (m[1] != null) runs.push(<Text style={{ fontFamily: ds.mono, fontSize: 12.5, backgroundColor: ink.chip, color: ink.ink }}>{` ${m[1]} `}</Text>);
+    if (m[1] != null) runs.push(<Text style={{ fontFamily: ds.mono, fontSize: fs.meta, backgroundColor: ink.chip, color: ink.ink }}>{` ${m[1]} `}</Text>);
     else if (m[2] != null) runs.push(<Text style={{ fontWeight: "600" }}>{m[2]}</Text>);
     else runs.push(<Text style={{ color: ink.ac }}>{m[3]}</Text>);
     at = m.index + m[0].length;
   }
   if (at < p.line.length) runs.push(<Text>{p.line.slice(at)}</Text>);
-  return <Text style={{ fontSize: 14, lineHeight: 22, color: ink.ink, ...(p.style ?? {}) }}>{runs}</Text>;
+  return <Text style={{ fontSize: fs.body, lineHeight: 22, color: ink.ink, ...(p.style ?? {}) }}>{runs}</Text>;
 }
 
 /** Markdown as the board's answer: paragraphs, headings, bullets, fenced code in a well. */
@@ -132,7 +132,7 @@ function Markdown(p: { value: string; complete?: boolean }) {
     else if (b || n)
       out.push(
         <View style={{ flexDirection: "row", gap: 8, paddingLeft: 4 + ((b ?? n)![1].length * 6) }}>
-          <Text style={{ fontSize: 14, lineHeight: 22, color: ink.d, width: n ? 18 : 8 }}>{n ? `${n[2]}.` : "•"}</Text>
+          <Text style={{ fontSize: fs.body, lineHeight: 22, color: ink.d, width: n ? 18 : 8 }}>{n ? `${n[2]}.` : "•"}</Text>
           <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
             <Inline line={b ? b[2] : n![3]} />
           </View>
@@ -143,7 +143,7 @@ function Markdown(p: { value: string; complete?: boolean }) {
   }
   // A half-open fence while streaming is drawn open: the text is not trusted yet.
   if (fence) flush();
-  if (p.complete === false) out.push(<Text style={{ fontSize: 14, color: ink.ac }}>▍</Text>);
+  if (p.complete === false) out.push(<Text style={{ fontSize: fs.body, color: ink.ac }}>▍</Text>);
   return <View style={{ ...col, gap: 2, minWidth: 0 }}>{out}</View>;
 }
 
@@ -153,13 +153,13 @@ function CodeBox(p: { code: string; language?: string; start?: number; numbers?:
   const nw = String(first + rows.length - 1).length;
   const hl = p.highlight ?? [];
   return (
-    <View style={{ ...col, marginVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well, overflow: "hidden" }}>
-      {p.language ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: ink.dd, paddingHorizontal: 10, paddingTop: 6 }}>{p.language}</Text> : null}
+    <View style={{ ...col, marginVertical: 4, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well, overflow: "hidden" }}>
+      {p.language ? <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: ink.d, paddingHorizontal: 10, paddingTop: 6 }}>{p.language}</Text> : null}
       <View style={{ ...col, paddingVertical: 6 }}>
         {rows.map((r, i) => (
           <View style={{ flexDirection: "row", paddingHorizontal: 10, backgroundColor: hl.includes(first + i) ? ink.bgAc : undefined }}>
-            {p.numbers ? <Text style={{ ...MONO, fontSize: 12, lineHeight: 18, color: ink.dd, width: nw * 8 + 10 }}>{String(first + i)}</Text> : null}
-            <Text style={{ ...MONO, fontSize: 12, lineHeight: 18, color: ink.ink, flexShrink: 1 }}>{r === "" ? " " : r}</Text>
+            {p.numbers ? <Text style={{ ...MONO, fontSize: fs.badge, lineHeight: 18, color: ink.d, width: nw * 8 + 10 }}>{String(first + i)}</Text> : null}
+            <Text style={{ ...MONO, fontSize: fs.badge, lineHeight: 18, color: ink.ink, flexShrink: 1 }}>{r === "" ? " " : r}</Text>
           </View>
         ))}
       </View>
@@ -206,13 +206,14 @@ function ToolRow(p: { n: any; at: string; act?: Act }) {
     <View style={col}>
       <View
         onPress={() => has && open.set(!open())}
+        focusVisibleStyle={focusRing()}
         hoverStyle={{ backgroundColor: ink.bar }}
-        style={{ ...rowS, gap: 7, minWidth: 0, paddingVertical: 2, paddingHorizontal: 4, marginHorizontal: -4, borderRadius: 5, cursor: has ? "pointer" : "default" }}
+        style={{ ...rowS, gap: 7, minWidth: 0, paddingVertical: 2, paddingHorizontal: 4, marginHorizontal: -4, borderRadius: radius.sm, cursor: has ? "pointer" : "default" }}
       >
         <Dot st={n.status} />
-        <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 13, color: ink.d2, flexShrink: 0 }}>{n.title}</Text>
+        <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.meta, color: ink.d2, flexShrink: 0 }}>{n.title}</Text>
         {args ? <Text style={{ numberOfLines: 1, minWidth: 0, ...MONO, color: ink.d, flexShrink: 1 }}>{argsLine(String(args.value ?? ""))}</Text> : null}
-        <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: failed ? ink.er : ink.dd, flexShrink: 0 }}>
+        <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: failed ? ink.er : ink.d, flexShrink: 0 }}>
           {[count ? `${count} line${count === 1 ? "" : "s"}` : "", failed ? "failed" : n.status === "running" ? "running" : ""].filter(Boolean).join(" · ")}
         </Text>
         {has ? <Icon name={open() ? "chevron-up" : "chevron-down"} size={12} color={ink.dd} /> : null}
@@ -233,19 +234,19 @@ function Diff(p: { n: any }) {
   const add = hunks.reduce((s, h) => s + (h.lines ?? []).filter((l: any) => l.kind === "add").length, 0);
   const del = hunks.reduce((s, h) => s + (h.lines ?? []).filter((l: any) => l.kind === "remove").length, 0);
   return (
-    <View style={{ ...col, borderRadius: 6, borderWidth: 1, borderColor: ds.hair, overflow: "hidden" }}>
+    <View style={{ ...col, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, overflow: "hidden" }}>
       <View style={{ ...rowS, gap: 8, height: 28, paddingHorizontal: 10, backgroundColor: ink.bar, borderBottomWidth: 1, borderColor: ds.hair }}>
         <Icon name="file" size={13} color={ink.d} />
         <Text style={{ numberOfLines: 1, minWidth: 0, ...MONO, color: ink.ink, flexShrink: 1 }}>{p.n.path}</Text>
-        <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ok }}>{`+${add}`}</Text>
-        <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.er }}>{`−${del}`}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ok }}>{`+${add}`}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.er }}>{`−${del}`}</Text>
       </View>
       <View style={{ ...col, backgroundColor: ds.well, paddingVertical: 4 }}>
         {hunks.map((h) => [
-          <Text style={{ fontFamily: ds.mono, fontSize: 11.5, lineHeight: 18, color: ink.dd, paddingHorizontal: 10 }}>{`@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`}</Text>,
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, lineHeight: 18, color: ink.d, paddingHorizontal: 10 }}>{`@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`}</Text>,
           ...(h.lines ?? []).map((l: any) => {
             const [m, fg, bg] = l.kind === "add" ? ["+", ink.ok, ink.bgOk] : l.kind === "remove" ? ["-", ink.er, ink.bgEr] : [" ", ink.d2, undefined];
-            return <Text style={{ fontFamily: ds.mono, fontSize: 12, lineHeight: 18, color: fg, backgroundColor: bg, paddingHorizontal: 10 }}>{`${m} ${l.text}`}</Text>;
+            return <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, lineHeight: 18, color: fg, backgroundColor: bg, paddingHorizontal: 10 }}>{`${m} ${l.text}`}</Text>;
           }),
         ])}
       </View>
@@ -262,7 +263,7 @@ function Command(p: { n: any }) {
       <View style={{ ...rowS, gap: 7 }}>
         <Dot st={st} />
         <Text style={{ numberOfLines: 1, minWidth: 0, ...MONO, color: ink.ink, flexShrink: 1 }}>{`$ ${n.line}`}</Text>
-        {n.exit != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: n.exit === 0 ? ink.dd : ink.er }}>{`exit ${n.exit}`}</Text> : null}
+        {n.exit != null ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: n.exit === 0 ? ink.d : ink.er }}>{`exit ${n.exit}`}</Text> : null}
       </View>
       {out === "" ? null : <OutBox lines={out.split("\n")} indent />}
     </View>
@@ -271,7 +272,7 @@ function Command(p: { n: any }) {
 
 function Tasks(p: { n: any }) {
   const items: any[] = p.n.items ?? [];
-  if (items.length === 0) return <Muted text={p.n.loading ? "Loading" : (p.n.empty ?? "Nothing yet")} />;
+  if (items.length === 0) return p.n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={(p.n.empty ?? "Nothing yet")} />;
   const done = items.filter((i) => i.status === "done").length;
   const mark = (s: string): [string, string] =>
     s === "done" ? ["check-circle", ink.ok] : s === "running" ? ["dot", ink.lv] : s === "failed" ? ["x-circle", ink.er] : s === "cancelled" ? ["stop", ink.d] : ["circle", ink.dd];
@@ -281,7 +282,7 @@ function Tasks(p: { n: any }) {
         {items.map((it) => (
           <View style={{ ...rowS, gap: 8 }}>
             <Icon name={mark(it.status)[0]} size={14} color={mark(it.status)[1]} />
-            <Text style={{ fontSize: 13, color: it.status === "done" ? ink.d : ink.ink, flexShrink: 1 }}>{it.label}</Text>
+            <Text style={{ fontSize: fs.meta, color: it.status === "done" ? ink.d : ink.ink, flexShrink: 1 }}>{it.label}</Text>
           </View>
         ))}
       </View>
@@ -290,7 +291,7 @@ function Tasks(p: { n: any }) {
 }
 
 function Muted(p: { text: string }) {
-  return <Text style={{ fontSize: 13, color: ink.d }}>{p.text}</Text>;
+  return <Text style={{ fontSize: fs.meta, color: ink.d }}>{p.text}</Text>;
 }
 
 /** A question the run asks: its choices as the board's options; with none, a line to type the answer. */
@@ -299,19 +300,20 @@ function Question(p: { n: any; act?: Act }) {
   const typed = signal("");
   const answer = () => typed().trim() !== "" && p.act?.("answer", typed().trim());
   return (
-    <Card icon="help" iconColor={ink.ac} ring="#c39afc73" title="Orrery asks" right={n.deadline_ms ? `${Math.round(n.deadline_ms / 1000)} s` : undefined}>
+    <Card icon="help" iconColor={ink.ac} ring={`${ink.ac}73`} title="Orrery asks" right={n.deadline_ms ? `${Math.round(n.deadline_ms / 1000)} s` : undefined}>
       <Inline line={String(n.prompt ?? "")} />
       {(n.choices ?? []).length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {(n.choices ?? []).map((c: any, i: number) => (
             <View
               onPress={() => p.act?.("answer", c.value)}
+              focusVisibleStyle={focusRing()}
               hoverStyle={{ borderColor: ds.ind, backgroundColor: ink.bgAc }}
-              style={{ ...rowS, height: 28, gap: 6, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer" }}
+              style={{ ...rowS, height: 28, gap: 6, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer" }}
             >
-              <Text style={{ fontFamily: ds.mono, fontSize: 11, color: ink.dd }}>{String(i + 1)}</Text>
-              <Text style={{ fontSize: 13, color: ink.d2 }}>{c.label}</Text>
-              {n.default === c.value ? <Text style={{ fontSize: 11, color: ink.dd }}>default</Text> : null}
+              <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: ink.d }}>{String(i + 1)}</Text>
+              <Text style={{ fontSize: fs.meta, color: ink.d2 }}>{c.label}</Text>
+              {n.default === c.value ? <Text style={{ fontSize: fs.tag, color: ink.d }}>default</Text> : null}
             </View>
           ))}
         </View>
@@ -321,7 +323,7 @@ function Question(p: { n: any; act?: Act }) {
           onChange={({ value }: any) => typed.set(value)}
           onSubmit={answer}
           placeholder="Type the answer"
-          style={{ height: 30, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, color: ink.ink, fontSize: 13, placeholderColor: ink.dd }}
+          style={{ height: 30, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, color: ink.ink, fontSize: fs.meta, placeholderColor: ink.d }}
         />
       )}
       {(n.choices ?? []).length === 0 ? (
@@ -345,13 +347,13 @@ function Form(p: { n: any; act?: Act }) {
     p.act?.("submit", vals());
   };
   return (
-    <Card icon="help" iconColor={ink.ac} ring="#c39afc73" title="Orrery asks">
+    <Card icon="help" iconColor={ink.ac} ring={`${ink.ac}73`} title="Orrery asks">
       {fields.map((f) => {
         const k = f.kind?.t;
         const set = (v: string) => vals.set({ ...vals(), [f.name]: v });
         return (
           <View style={{ ...col, gap: 4 }}>
-            <Text style={{ fontSize: 12, color: ink.d }}>{`${f.label}${f.required ? " *" : ""}`}</Text>
+            <Text style={{ fontSize: fs.badge, color: ink.d }}>{`${f.label}${f.required ? " *" : ""}`}</Text>
             {k === "bool" ? (
               <OnOff on={vals()[f.name] === "true"} onChange={(o) => set(String(o))} />
             ) : k === "choice" ? (
@@ -365,13 +367,13 @@ function Form(p: { n: any; act?: Act }) {
                 value={vals()[f.name] ?? ""}
                 masked={k === "secret"}
                 onChange={({ value }: any) => set(value)}
-                style={{ height: 30, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, color: ink.ink, fontSize: 13 }}
+                style={{ height: 30, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, color: ink.ink, fontSize: fs.meta }}
               />
             )}
           </View>
         );
       })}
-      {said() ? <Text style={{ fontSize: 12, color: ink.er }}>{said()}</Text> : null}
+      {said() ? <Text style={{ fontSize: fs.badge, color: ink.er }}>{said()}</Text> : null}
       <View style={{ ...rowS, gap: 6 }}>
         <KeyButton text={p.n.submit ?? "Submit"} onPress={submit} />
       </View>
@@ -409,10 +411,10 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
       const open = view(`open:${at}`, n.open === true);
       return (
         <View style={col}>
-          <View onPress={() => open.set(!open())} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer" }}>
+          <View focusVisibleStyle={focusRing()} onPress={() => open.set(!open())} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer" }}>
             <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} color={ink.d} />
-            <Text style={{ fontSize: 13, color: ink.ink }}>{n.title}</Text>
-            {(n.children ?? []).length === 0 ? <Text style={{ fontSize: 12, color: ink.dd }}>empty</Text> : null}
+            <Text style={{ fontSize: fs.meta, color: ink.ink }}>{n.title}</Text>
+            {(n.children ?? []).length === 0 ? <Text style={{ fontSize: fs.badge, color: ink.d }}>empty</Text> : null}
           </View>
           {open() ? <View style={{ ...col, gap: 6, paddingLeft: 18 }}>{kids(n, at, p.act)}</View> : null}
         </View>
@@ -421,13 +423,13 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "divider":
       return (
         <View style={{ ...rowS, gap: 8, marginVertical: 4 }}>
-          {n.label ? <Text style={{ fontSize: 12, color: ink.dd }}>{n.label}</Text> : null}
+          {n.label ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{n.label}</Text> : null}
           <View style={{ flexGrow: 1, height: 1, backgroundColor: ds.hair }} />
         </View>
       );
     case "text": {
       const c: Record<string, string | undefined> = { muted: ink.d, error: ink.er, success: ink.ok, warning: ink.at, emphasis: ink.ac, code: ink.ink };
-      const base = { fontSize: 14, lineHeight: 22, color: c[n.style] ?? ink.ink, fontWeight: n.style === "emphasis" ? "600" : "400", ...(n.style === "code" ? MONO : {}) };
+      const base = { fontSize: fs.body, lineHeight: 22, color: c[n.style] ?? ink.ink, fontWeight: n.style === "emphasis" ? "600" : "400", ...(n.style === "code" ? MONO : {}) };
       const spans: any[] = n.spans ?? [];
       if (spans.length === 0) return <Text style={base}>{n.value}</Text>;
       return (
@@ -445,7 +447,7 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "heading":
       return <Text style={{ fontSize: (n.level ?? 1) === 1 ? 18 : (n.level ?? 1) === 2 ? 15 : 14, fontWeight: "600", color: ink.ink, marginTop: 4 }}>{n.text}</Text>;
     case "link":
-      return <Text tooltip={n.href} style={{ fontSize: 14, color: ink.ac }}>{n.label}</Text>;
+      return <Text tooltip={n.href} style={{ fontSize: fs.body, color: ink.ac }}>{n.label}</Text>;
     case "badge": {
       const [g, c] = toneOf(n.tone);
       return (
@@ -462,13 +464,13 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
       );
     case "kv": {
       const items: any[] = n.items ?? [];
-      if (items.length === 0) return <Muted text={n.loading ? "Loading" : (n.empty ?? "Nothing yet")} />;
+      if (items.length === 0) return n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={(n.empty ?? "Nothing yet")} />;
       return (
         <View style={{ ...col, gap: 2 }}>
           {items.map((i) => (
             <View style={{ flexDirection: "row", gap: 12 }}>
-              <Text style={{ numberOfLines: 1, minWidth: 0, width: 140, fontSize: 13, color: ink.d }}>{plain(i.label)}</Text>
-              <Text style={{ fontSize: 13, color: ink.ink, flexShrink: 1 }}>{plain(i.value)}</Text>
+              <Text style={{ numberOfLines: 1, minWidth: 0, width: 140, fontSize: fs.meta, color: ink.d }}>{plain(i.label)}</Text>
+              <Text style={{ fontSize: fs.meta, color: ink.ink, flexShrink: 1 }}>{plain(i.value)}</Text>
             </View>
           ))}
         </View>
@@ -481,7 +483,7 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "table": {
       const cols: string[] = (n.columns ?? []).map((c: any) => (typeof c === "string" ? c : c.title));
       const rows: any[][] = (n.rows ?? []).map((r: any) => (Array.isArray(r) ? r : (r.cells ?? [])));
-      if (rows.length === 0 && (n.loading || n.empty)) return <Muted text={n.loading ? "Loading" : n.empty} />;
+      if (rows.length === 0 && (n.loading || n.empty)) return n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={n.empty} />;
       const tint = (c: any) => {
         const st = typeof c === "object" && c ? c.style : null;
         return st === "error" ? ink.er : st === "success" ? ink.ok : st === "warning" ? ink.at : st === "muted" ? ink.d : ink.d2;
@@ -489,13 +491,13 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
       return (
         <TableView
           columns={cols.map((t, i) => ({ key: String(i), title: t }))}
-          rows={rows.map((r) => Object.fromEntries(cols.map((_, i) => [String(i), <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 13, color: tint(r[i]) }}>{plain(r[i])}</Text>])))}
+          rows={rows.map((r) => Object.fromEntries(cols.map((_, i) => [String(i), <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.meta, color: tint(r[i]) }}>{plain(r[i])}</Text>])))}
         />
       );
     }
     case "list": {
       const items: any[] = n.items ?? [];
-      if (items.length === 0) return <Muted text={n.loading ? "Loading" : (n.empty ?? "Nothing yet")} />;
+      if (items.length === 0) return n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={(n.empty ?? "Nothing yet")} />;
       const cur = view(`list:${at}`, n.selected ?? null);
       return (
         <View style={col}>
@@ -518,20 +520,20 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     }
     case "stream": {
       const lines: any[] = n.lines ?? [];
-      if (lines.length === 0) return <Muted text={n.loading ? "Loading" : (n.empty ?? "Nothing yet")} />;
+      if (lines.length === 0) return n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={(n.empty ?? "Nothing yet")} />;
       return <OutBox lines={lines.map((l) => (l.level === "error" ? `✗ ${l.text}` : l.text))} />;
     }
     case "stat": {
       const c = n.tone ? (palette as any)[toneOf(n.tone)[1]] : ink.d;
       return (
         <View style={{ ...col, gap: 2 }}>
-          <Text style={{ fontSize: 12, color: ink.d }}>{n.label}</Text>
+          <Text style={{ fontSize: fs.badge, color: ink.d }}>{n.label}</Text>
           {n.value === "" ? (
-            <Muted text={n.loading ? "Loading" : (n.empty ?? "Nothing yet")} />
+            n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={n.empty ?? "Nothing yet"} />
           ) : (
             <View style={{ ...rowS, gap: 6 }}>
-              <Text style={{ fontSize: 20, fontWeight: "600", color: ink.ink }}>{n.value}</Text>
-              {n.change ? <Text style={{ fontSize: 13, color: c }}>{n.change}</Text> : null}
+              <Text style={{ fontSize: fs.lg, fontWeight: "600", color: ink.ink }}>{n.value}</Text>
+              {n.change ? <Text style={{ fontSize: fs.meta, color: c }}>{n.change}</Text> : null}
             </View>
           )}
         </View>
@@ -550,9 +552,9 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "textfield":
       return (
         <View style={{ ...col, gap: 4 }}>
-          {n.label ? <Text style={{ fontSize: 12, color: ink.d }}>{n.label}</Text> : null}
-          <View style={{ ...rowS, height: 30, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar }}>
-            <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 13, color: n.value ? ink.ink : ink.dd }}>
+          {n.label ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{n.label}</Text> : null}
+          <View style={{ ...rowS, height: 30, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar }}>
+            <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.meta, color: n.value ? ink.ink : ink.d }}>
               {n.value ? (n.secret || n.variant === "obscured" ? "•".repeat(String(n.value).length) : n.value) : (n.placeholder ?? "")}
             </Text>
           </View>
@@ -564,7 +566,7 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
       const picks: string[] = n.value ?? [];
       return (
         <View style={{ ...col, gap: 2 }}>
-          {n.label ? <Text style={{ fontSize: 12, color: ink.d }}>{n.label}</Text> : null}
+          {n.label ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{n.label}</Text> : null}
           {(n.options ?? []).map((o: any) => <Check checked={picks.includes(o.value)} label={o.label} />)}
         </View>
       );
@@ -578,17 +580,17 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
         return (
           <View style={{ ...rowS, gap: 8 }}>
             <Dot st="running" />
-            <Text style={{ fontSize: 13, color: ink.d2 }}>{n.label}</Text>
+            <Text style={{ fontSize: fs.meta, color: ink.d2 }}>{n.label}</Text>
           </View>
         );
       const k = n.total === 0 ? 0 : Math.min(1, (n.done ?? 0) / n.total);
       return (
         <View style={{ ...rowS, gap: 10 }}>
-          <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 13, color: ink.d2, flexShrink: 1 }}>{n.label}</Text>
-          <View style={{ width: 160, height: 6, borderRadius: 3, backgroundColor: ink.chip, overflow: "hidden" }}>
+          <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.meta, color: ink.d2, flexShrink: 1 }}>{n.label}</Text>
+          <View style={{ width: 160, height: 6, borderRadius: radius.pill, backgroundColor: ink.chip, overflow: "hidden" }}>
             <View style={{ width: 160 * k, height: 6, backgroundColor: ink.pri }} />
           </View>
-          <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.d }}>{`${n.done ?? 0}/${n.total}`}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{`${n.done ?? 0}/${n.total}`}</Text>
         </View>
       );
     }
@@ -597,20 +599,20 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
       return (
         <View style={{ ...rowS, gap: 8 }}>
           <Icon name="box" size={14} color={ink.d} />
-          <Text style={{ fontSize: 13, color: ink.d2 }}>{`${n.title ? `${n.title} · ` : ""}${n.alt ?? ""}`}</Text>
+          <Text style={{ fontSize: fs.meta, color: ink.d2 }}>{`${n.title ? `${n.title} · ` : ""}${n.alt ?? ""}`}</Text>
         </View>
       );
     case "files": {
       const files: any[] = n.files ?? [];
-      if (files.length === 0) return <Muted text={n.loading ? "Loading" : (n.empty ?? "No changes yet")} />;
+      if (files.length === 0) return n.loading ? <Loading text="Loading" rows={1} /> : <Muted text={(n.empty ?? "No changes yet")} />;
       return (
         <View style={col}>
           {files.map((f) => (
-            <View onPress={() => n.action && p.act?.(n.action, f.path)} hoverStyle={{ backgroundColor: ink.bar }} style={{ ...rowS, gap: 8, height: 24, paddingHorizontal: 4, borderRadius: 4, cursor: n.action ? "pointer" : "default" }}>
+            <View focusVisibleStyle={focusRing()} onPress={() => n.action && p.act?.(n.action, f.path)} hoverStyle={{ backgroundColor: ink.bar }} style={{ ...rowS, gap: 8, height: 24, paddingHorizontal: 4, borderRadius: radius.xs, cursor: n.action ? "pointer" : "default" }}>
               <StatusMark mark={markOf(f.status ?? f.kind)} />
               <Text style={{ numberOfLines: 1, minWidth: 0, ...MONO, color: ink.ink, flexShrink: 1 }}>{f.path}</Text>
-              {f.add != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ok }}>{`+${f.add}`}</Text> : null}
-              {f.del != null ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.er }}>{`−${f.del}`}</Text> : null}
+              {f.add != null ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ok }}>{`+${f.add}`}</Text> : null}
+              {f.del != null ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.er }}>{`−${f.del}`}</Text> : null}
             </View>
           ))}
         </View>
@@ -623,7 +625,7 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "custom":
       return (
         <View style={{ ...col, gap: 4 }}>
-          <Text style={{ fontSize: 12, color: ink.dd }}>{`◇ ${n.kind}`}</Text>
+          <Text style={{ fontSize: fs.badge, color: ink.d }}>{`◇ ${n.kind}`}</Text>
           {n.fallback ? <DeskNode node={n.fallback} at={`${at}/fallback`} act={p.act} /> : <Props props={n.props} />}
         </View>
       );
@@ -632,7 +634,7 @@ export function DeskNode(p: { node: any; at?: string; act?: Act }) {
     case "raster":
       // Drawn in cells: their bars and indents line up only in a monospace font.
       return (
-        <View style={{ fontFamily: ds.mono, fontSize: 12.5, lineHeight: 18, color: ink.d2 }}>
+        <View style={{ fontFamily: ds.mono, fontSize: fs.meta, lineHeight: 18, color: ink.d2 }}>
           <CellNode node={n} at={at} act={p.act} />
         </View>
       );
@@ -653,8 +655,8 @@ function Props(p: { props: any }) {
     <View style={{ ...col, gap: 2 }}>
       {entries.map(([k, v]) => (
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Text style={{ fontSize: 13, color: ink.d }}>{k}</Text>
-          <Text style={{ fontSize: 13, color: ink.ink, flexShrink: 1 }}>{typeof v === "string" ? v : JSON.stringify(v)}</Text>
+          <Text style={{ fontSize: fs.meta, color: ink.d }}>{k}</Text>
+          <Text style={{ fontSize: fs.meta, color: ink.ink, flexShrink: 1 }}>{typeof v === "string" ? v : JSON.stringify(v)}</Text>
         </View>
       ))}
     </View>
@@ -683,11 +685,11 @@ function Who(p: { you?: boolean }) {
   return (
     <View style={{ ...rowS, gap: 7, height: 18 }}>
       {p.you ? (
-        <View style={{ height: 16, paddingHorizontal: 5, borderRadius: 4, backgroundColor: ink.bgAc, justifyContent: "center" }}>
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: ink.ac }}>you</Text>
+        <View style={{ height: 16, paddingHorizontal: 5, borderRadius: radius.xs, backgroundColor: ink.bgAc, justifyContent: "center" }}>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: ink.ac }}>you</Text>
         </View>
       ) : (
-        [<AgentIcon glyph="agent" color={ink.ac} size={14} />, <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd }}>orrery</Text>]
+        [<AgentIcon glyph="agent" color={ink.ac} size={14} />, <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>orrery</Text>]
       )}
     </View>
   );
@@ -696,7 +698,7 @@ function Who(p: { you?: boolean }) {
 /** A message (`.msg .box`): the person's on --panel-2, the answer on --panel. */
 function Bubble(p: { you?: boolean; failed?: boolean; children?: any }) {
   return (
-    <View style={{ paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderColor: p.failed ? `${ink.er}80` : ds.hair2, borderRadius: 8, backgroundColor: p.you ? ink.bar : ds.panel, minWidth: 0 }}>
+    <View style={{ paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderColor: p.failed ? `${ink.er}80` : ds.hair2, borderRadius: radius.md, backgroundColor: p.you ? ink.bar : ds.panel, minWidth: 0 }}>
       {p.children}
     </View>
   );
@@ -712,7 +714,7 @@ function Block(p: { d: Desk; s: any; first: boolean }) {
   }
   const act: Act = (_action, value) => p.d.send({ t: "intent", surface: s.id, value });
   const node = <DeskNode node={fromSurface(s)} at={s.id} act={act} />;
-  const note = s.note ? <Text style={{ fontSize: 12, color: ink.d, marginLeft: 13 }}>{s.note.text}</Text> : null;
+  const note = s.note ? <Text style={{ fontSize: fs.badge, color: ink.d, marginLeft: 13 }}>{s.note.text}</Text> : null;
   if (k.t === "markdown" || k.t === "text") {
     return (
       <View style={{ ...col, gap: 4, marginTop: 4 }}>
@@ -738,7 +740,7 @@ function Settled(p: { pr: any }) {
   return (
     <View style={{ ...rowS, gap: 7 }}>
       <Icon name={ok ? "check" : "x"} size={12} color={ok ? ink.ok : ink.d} />
-      <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ok ? ink.ok : ink.d, flexShrink: 1 }}>{`${ok ? "allowed" : "denied"}${a === "allow-always" || a === "deny-always" ? " always" : ""}${why} · ${p.pr.reason}`}</Text>
+      <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ok ? ink.ok : ink.d, flexShrink: 1 }}>{`${ok ? "allowed" : "denied"}${a === "allow-always" || a === "deny-always" ? " always" : ""}${why} · ${p.pr.reason}`}</Text>
     </View>
   );
 }
@@ -763,14 +765,14 @@ function Turn(p: { d: Desk; t: any }) {
     const open = view(`dthought:${t.id}`, false);
     out.push(
       <View style={col}>
-        <View onPress={() => open.set(!open())} hoverStyle={{ opacity: 1 }} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer", alignSelf: "flex-start" }}>
-          <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ac }}>✻</Text>
-          <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.d }}>{r.complete ? `Thought${ms != null ? ` for ${Math.max(1, Math.round(ms / 1000))}s` : ""}` : "Thinking…"}</Text>
+        <View focusVisibleStyle={focusRing()} onPress={() => open.set(!open())} hoverStyle={{ opacity: 1 }} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer", alignSelf: "flex-start" }}>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ac }}>✻</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{r.complete ? `Thought${ms != null ? ` for ${Math.max(1, Math.round(ms / 1000))}s` : ""}` : "Thinking…"}</Text>
           <Icon name={open() ? "chevron-down" : "chevron-right"} size={11} color={ink.d} />
         </View>
         {open() && r.text ? (
           <View style={{ marginLeft: 6, marginVertical: 2, paddingLeft: 12, borderLeftWidth: 1, borderColor: ds.hair2 }}>
-            <Text style={{ fontSize: 13, lineHeight: 20, color: ink.d, fontStyle: "italic" }}>{r.text}</Text>
+            <Text style={{ fontSize: fs.meta, lineHeight: 20, color: ink.d, fontStyle: "italic" }}>{r.text}</Text>
           </View>
         ) : null}
       </View>,
@@ -787,7 +789,7 @@ function Turn(p: { d: Desk; t: any }) {
   if (t.error) out.push(<Notice kind="er">{`${t.error.message}${t.error.code ? ` (${t.error.code})` : ""}`}</Notice>);
   if (meta && t.settled && (meta.ms != null || meta.tokens != null)) {
     const bits = [meta.ms != null ? `${(meta.ms / 1000).toFixed(1)}s` : "", meta.tools ? `${meta.tools} tools` : "", meta.tokens != null ? `${meta.tokens} tok` : ""].filter(Boolean);
-    out.push(<Text style={{ fontFamily: ds.mono, fontSize: 11.5, color: ink.dd }}>{bits.join(" · ")}</Text>);
+    out.push(<Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{bits.join(" · ")}</Text>);
   }
   return <View style={{ ...col, gap: 6, paddingBottom: 10 }}>{out}</View>;
 }
@@ -805,29 +807,29 @@ function Changes(p: { d: Desk; ch: any }) {
     <Card
       icon="commit"
       title={[
-        <Text style={{ fontSize: 13, color: ink.ink }}>{`edited ${files.length} ${files.length === 1 ? "file" : "files"}`}</Text>,
-        <Text style={{ fontFamily: ds.mono, fontSize: 13, color: ink.ok }}>{`+${add}`}</Text>,
-        <Text style={{ fontFamily: ds.mono, fontSize: 13, color: ink.er }}>{`−${del}`}</Text>,
+        <Text style={{ fontSize: fs.meta, color: ink.ink }}>{`edited ${files.length} ${files.length === 1 ? "file" : "files"}`}</Text>,
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.meta, color: ink.ok }}>{`+${add}`}</Text>,
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.meta, color: ink.er }}>{`−${del}`}</Text>,
       ]}
       right={
         open ? (
-          <View onPress={() => open(changesView())} hoverStyle={{ backgroundColor: ink.chip }} style={{ paddingVertical: 2, paddingHorizontal: 4, borderRadius: 4, cursor: "pointer", flexShrink: 0 }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.d }}>open changes →</Text>
+          <View focusVisibleStyle={focusRing()} onPress={() => open(changesView())} hoverStyle={{ backgroundColor: ink.chip }} style={{ paddingVertical: 2, paddingHorizontal: 4, borderRadius: radius.xs, cursor: "pointer", flexShrink: 0 }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>open changes →</Text>
           </View>
         ) : undefined
       }
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         {shown.map((f) => (
-          <View tooltip={f.path} style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ink }}>{String(f.path).split("/").pop()}</Text>
-            <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ok }}>{`+${f.add ?? 0}`}</Text>
-            {f.del ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.er }}>{`−${f.del}`}</Text> : null}
+          <View tooltip={f.path} style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ink }}>{String(f.path).split("/").pop()}</Text>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ok }}>{`+${f.add ?? 0}`}</Text>
+            {f.del ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.er }}>{`−${f.del}`}</Text> : null}
           </View>
         ))}
         {files.length > 4 && !all() ? (
-          <View onPress={() => all.set(true)} hoverStyle={{ borderColor: ink.dd }} style={{ ...rowS, height: 24, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, cursor: "pointer" }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.ink }}>{`show all ${files.length}`}</Text>
+          <View focusVisibleStyle={focusRing()} onPress={() => all.set(true)} hoverStyle={{ borderColor: ink.dd }} style={{ ...rowS, height: 24, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ink.bar, cursor: "pointer" }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.ink }}>{`show all ${files.length}`}</Text>
           </View>
         ) : null}
       </View>
@@ -845,14 +847,14 @@ function Banner(p: { n: any; empty: boolean }) {
           <AgentIcon brand="orrery" label="Orrery" glyph="agent" color={ink.ac} size={28} />
           <View style={{ ...col, gap: 2, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
             <View style={{ ...rowS, gap: 8 }}>
-              <Text style={{ fontSize: 15, fontWeight: "600", color: ink.ink }}>{String(n.name ?? "Orrery")}</Text>
-              {n.version ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd }}>{n.version}</Text> : null}
+              <Text style={{ fontSize: fs.body, fontWeight: "600", color: ink.ink }}>{String(n.name ?? "Orrery")}</Text>
+              {n.version ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{n.version}</Text> : null}
             </View>
-            <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: ink.d }}>{[n.workspace, n.branch ? `⎇ ${n.branch}` : ""].filter(Boolean).join("  ·  ")}</Text>
+            <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{[n.workspace, n.branch ? `⎇ ${n.branch}` : ""].filter(Boolean).join("  ·  ")}</Text>
           </View>
           <Badge text={n.trusted ? "✓ trusted workspace" : "! untrusted workspace"} tint={n.trusted ? "ok" : "at"} />
         </View>
-        <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: n.model ? ink.d2 : ink.at }}>{`${n.model ? `✦ ${n.model}` : "✦ no model · /model to pick one"}${n.provider ? ` · ${n.provider}` : ""}`}</Text>
+        <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: n.model ? ink.d2 : ink.at }}>{`${n.model ? `✦ ${n.model}` : "✦ no model · /model to pick one"}${n.provider ? ` · ${n.provider}` : ""}`}</Text>
       </Card>
       {n.error ? <Notice kind="er">{n.error}</Notice> : null}
       {p.empty ? <Empty icon="chat" text="Nothing said yet" body="Type a message below: @ a file, / a command." /> : null}
@@ -865,15 +867,15 @@ function Status(p: { n: any }) {
   const n = p.n;
   const busy = n.state === "working" || n.state === "running";
   if (n.state === "idle" && !n.detail) return null;
-  const c = n.state === "error" ? ink.er : n.state === "waiting" ? ink.at : busy ? ink.lv : ink.d;
+  const st = n.state === "error" ? "failed" : n.state === "waiting" ? "needs-you" : busy ? "working" : "idle";
   return (
     <View style={{ ...rowS, gap: 8, paddingVertical: 4 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c }} />
-      <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: ink.d, flexShrink: 1 }}>{`${n.title ?? ""}${n.detail ? ` · ${n.detail}` : ""}`}</Text>
+      <StateMark state={st} />
+      <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: ink.d, flexShrink: 1 }}>{`${n.title ?? ""}${n.detail ? ` · ${n.detail}` : ""}`}</Text>
       {busy ? (
         <View style={{ ...rowS, gap: 4 }}>
           <Kbd k="Esc" />
-          <Text style={{ fontSize: 12, color: ink.dd }}>to stop</Text>
+          <Text style={{ fontSize: fs.badge, color: ink.d }}>to stop</Text>
         </View>
       ) : null}
     </View>
@@ -895,13 +897,13 @@ function Footer(p: { d: Desk; n: any }) {
       {(n.children ?? []).map((id: string) => <DocNode d={p.d} id={id} />)}
       {views.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {views.map((v) => <Text style={{ fontFamily: ds.mono, fontSize: 12, color: v === n.view ? ink.ac : ink.d }}>{`${v}${mark(v)}`}</Text>)}
+          {views.map((v) => <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: v === n.view ? ink.ac : ink.d }}>{`${v}${mark(v)}`}</Text>)}
         </View>
       ) : null}
       {left.length || (n.ext_status ?? []).length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-          {left.length ? <Text style={{ fontSize: 12, color: ink.d }}>{left.join(" · ")}</Text> : null}
-          {(n.ext_status ?? []).map((e: any) => <Text style={{ fontSize: 12, color: ink.d }}>{`${e.ext} · ${e.text}`}</Text>)}
+          {left.length ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{left.join(" · ")}</Text> : null}
+          {(n.ext_status ?? []).map((e: any) => <Text style={{ fontSize: fs.badge, color: ink.d }}>{`${e.ext} · ${e.text}`}</Text>)}
         </View>
       ) : null}
     </View>
@@ -919,18 +921,19 @@ function Welcome(p: { d: Desk; props: any }) {
         ? (w.suggestions ?? []).map((s: string, i: number) => (
             <View
               onPress={() => p.d.draft.set(s)}
+              focusVisibleStyle={focusRing()}
               hoverStyle={{ borderColor: ink.dd }}
-              style={{ ...rowS, gap: 10, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: w.selected === i ? ds.ind : ds.hair2, backgroundColor: ds.panel, cursor: "pointer" }}
+              style={{ ...rowS, gap: 10, paddingVertical: 9, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: w.selected === i ? ds.ind : ds.hair2, backgroundColor: ds.panel, cursor: "pointer" }}
             >
-              <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd }}>{String(i + 1)}</Text>
-              <Text style={{ fontSize: 13.5, color: ink.d2, flexShrink: 1, minWidth: 0 }}>{s}</Text>
+              <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{String(i + 1)}</Text>
+              <Text style={{ fontSize: fs.meta, color: ink.d2, flexShrink: 1, minWidth: 0 }}>{s}</Text>
             </View>
           ))
         : null}
-      {(w.tips ?? []).map((t: string) => <Text style={{ fontSize: 12, color: ink.d }}>{`· ${t}`}</Text>)}
+      {(w.tips ?? []).map((t: string) => <Text style={{ fontSize: fs.badge, color: ink.d }}>{`· ${t}`}</Text>)}
       {w.warn ? <Notice kind="at">{w.warn}</Notice> : null}
       {(w.hint ?? []).length ? (
-        <Text style={{ fontSize: 12, color: ink.d }}>
+        <Text style={{ fontSize: fs.badge, color: ink.d }}>
           {(w.hint as [string, string][]).map(([t, c]) => <Text style={{ color: /ac|b/.test(c ?? "") ? ink.ink : ink.d, ...(/code|mono/.test(c ?? "") ? MONO : {}) }}>{t}</Text>)}
         </Text>
       ) : null}
@@ -957,7 +960,7 @@ function Element(p: { d: Desk; n: any }) {
   walk(props, "");
   return (
     <Card title={String(el)}>
-      {words.map((w) => <Text style={{ fontSize: 13, color: ink.d2 }}>{w}</Text>)}
+      {words.map((w) => <Text style={{ fontSize: fs.meta, color: ink.d2 }}>{w}</Text>)}
     </Card>
   );
 }
@@ -969,7 +972,7 @@ function DocNode(p: { d: Desk; id: string }) {
   const state = placed.state && placed.state !== "live" ? ` · ${placed.state}` : "";
   return (
     <View style={{ ...col, gap: 4 }}>
-      <Text style={{ fontSize: 12, color: ink.d }}>{`${placed.title ?? placed.owner ?? p.id}${state}`}</Text>
+      <Text style={{ fontSize: fs.badge, color: ink.d }}>{`${placed.title ?? placed.owner ?? p.id}${state}`}</Text>
       {placed.state === "loading" ? <Loading rows={1} /> : <Node d={p.d} id={p.id} />}
     </View>
   );
@@ -994,7 +997,7 @@ function Node(p: { d: Desk; id: string }) {
       return <View style={{ ...col, gap: 6 }}>{children([...(n.band ?? []), ...(n.children ?? [])])}</View>;
     case "overlay":
       return (n.children ?? []).length === 0 ? null : (
-        <View style={{ ...col, gap: 6, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: "0 8px 24px -10px #000000a6" }}>{children(n.children)}</View>
+        <View style={{ ...col, gap: 6, padding: 8, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>{children(n.children)}</View>
       );
     case "input":
       return null; // The composer: mounted once by the tab, never rebuilt.
@@ -1020,9 +1023,9 @@ function Node(p: { d: Desk; id: string }) {
       const open = view(`open:${p.id}`, n.open === true);
       return (
         <View style={col}>
-          <View onPress={() => open.set(!open())} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer" }}>
+          <View focusVisibleStyle={focusRing()} onPress={() => open.set(!open())} style={{ ...rowS, gap: 6, paddingVertical: 2, cursor: "pointer" }}>
             <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} color={ink.d} />
-            <Text style={{ fontSize: 13, color: ink.ink }}>{n.title}</Text>
+            <Text style={{ fontSize: fs.meta, color: ink.ink }}>{n.title}</Text>
           </View>
           {open() ? <View style={{ ...col, gap: 6, paddingLeft: 18 }}>{children(n.children)}</View> : null}
         </View>
@@ -1052,11 +1055,12 @@ function Consent(p: { d: Desk }) {
   return (
     <Card icon="zap" iconColor={ink.at} ring={`${ink.at}80`} title={pr.reason} right={pr.deadline_ms ? `${Math.round(pr.deadline_ms / 1000)} s` : undefined}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <KeyButton text="Allow once" k="Y" onPress={answer("allow-once")} />
-        <KeyButton text="Always" k="A" kind="outline" onPress={answer("allow-always")} />
+        {/* The window's confirm order (UX C17): the safe answers first, the act last; the terminal keeps the TUI's. */}
         <KeyButton text="Deny" k="N" kind="ghost" onPress={answer("deny")} />
         <KeyButton text="Never" k="D" kind="ghost" onPress={answer("deny-always")} />
-        {open.length > 1 ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd, marginLeft: 6 }}>{`+${open.length - 1} queued`}</Text> : null}
+        <KeyButton text="Always" k="A" kind="outline" onPress={answer("allow-always")} />
+        <KeyButton text="Allow once" k="Y" onPress={answer("allow-once")} />
+        {open.length > 1 ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d, marginLeft: 6 }}>{`+${open.length - 1} queued`}</Text> : null}
       </View>
     </Card>
   );
@@ -1139,13 +1143,13 @@ function FilePicker(p: { files: () => Files; query: () => string; hits: () => st
   // Everything it shows is read here, where it is drawn: read by the composer and handed over as values, each
   // typed letter drew the composer's parts again, the message field with them, and the field lost the keys.
   const f = p.files;
-  const line = (text: string, color = ink.d) => <Text style={{ fontSize: 12.5, color, paddingVertical: 4, paddingHorizontal: 8 }}>{text}</Text>;
+  const line = (text: string, color = ink.d) => <Text style={{ fontSize: fs.meta, color, paddingVertical: 4, paddingHorizontal: 8 }}>{text}</Text>;
   return (
-    <View style={{ ...col, gap: 2, padding: 4, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: "0 8px 24px -10px #000000a6" }}>
+    <View style={{ ...col, gap: 2, padding: 4, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
       <View style={{ ...rowS, gap: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
         <Icon name="attach" size={12} color={ink.d} />
-        <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 12, color: ink.d }}>{p.query() ? `Files matching “${p.query()}”` : "Files in the agent's folder"}</Text>
-        <Text style={{ fontFamily: ds.mono, fontSize: 11, color: ink.dd }}>↑↓ · ↵ insert · Esc close</Text>
+        <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: fs.badge, color: ink.d }}>{p.query() ? `Files matching “${p.query()}”` : "Files in the agent's folder"}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: ink.d }}>↑↓ · ↵ insert · Esc close</Text>
       </View>
       {f().state === "loading" || f().state === "idle"
         ? line("Listing the files…")
@@ -1156,12 +1160,12 @@ function FilePicker(p: { files: () => Files; query: () => string; hits: () => st
             : p.hits().length === 0
               ? line(`No file matches “${p.query()}”. Type less of the path, or Esc to keep the text.`)
               : p.hits().map((h, i) => (
-                  <View focusable={false} onPress={() => p.choose(h)} hoverStyle={{ backgroundColor: ink.chip }} style={{ ...rowS, gap: 8, height: 26, paddingHorizontal: 8, borderRadius: 5, backgroundColor: i === p.pick() ? ink.bgAc : undefined, cursor: "pointer" }}>
+                  <View focusable={false} onPress={() => p.choose(h)} hoverStyle={{ backgroundColor: ink.chip }} style={{ ...rowS, gap: 8, height: 26, paddingHorizontal: 8, borderRadius: radius.sm, backgroundColor: i === p.pick() ? ink.bgAc : undefined, cursor: "pointer" }}>
                     <Icon name="file" size={13} color={i === p.pick() ? ink.ac : ink.d} />
                     <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, ...MONO, color: ink.ink }}>{h}</Text>
                   </View>
                 ))}
-      {f().state === "ready" && f().capped ? line("Only part of the folder is listed: type more of the path.", ink.dd) : null}
+      {f().state === "ready" && f().capped ? line("Only part of the folder is listed: type more of the path.") : null}
     </View>
   );
 }
@@ -1203,34 +1207,34 @@ function ReviewCard(p: { d: Desk; q: any }) {
     drop();
   };
   return (
-    <View style={{ ...col, gap: 7, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: `${ink.pri}73`, backgroundColor: ds.panel }}>
+    <View style={{ ...col, gap: 7, paddingVertical: 9, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: `${ink.pri}73`, backgroundColor: ds.panel }}>
       <View style={{ ...rowS, gap: 8 }}>
         <Icon name="feedback" size={15} color={ink.ac} />
-        <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 13, color: ink.ink }}>{`Review · ${plural(comments.length, "comment")} in ${plural(byFile.size, "file")}`}</Text>
-        <Text style={{ fontSize: 12, color: ink.dd }}>sent as one turn</Text>
+        <Text style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: fs.meta, color: ink.ink }}>{`Review · ${plural(comments.length, "comment")} in ${plural(byFile.size, "file")}`}</Text>
+        <Text style={{ fontSize: fs.badge, color: ink.d }}>sent as one turn</Text>
       </View>
       <View style={{ ...col, gap: 4 }}>
         {[...byFile].map(([path, list]) => (
           <View style={{ ...col, gap: 4 }}>
             <View style={{ ...rowS, gap: 6 }}>
               <Icon name="file" size={11} color={ink.dd} />
-              <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontFamily: ds.mono, fontSize: 12, color: ink.d2 }}>{path}</Text>
+              <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontFamily: ds.mono, fontSize: fs.badge, color: ink.d2 }}>{path}</Text>
             </View>
             {list.map((c) => (
               <View style={{ ...rowS, gap: 7, paddingLeft: 16 }}>
-                <Text style={{ fontFamily: ds.mono, fontSize: 12, color: ink.dd, flexShrink: 0 }}>{lineLabel(c.where)}</Text>
-                <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ink.bar }}>
-                  <Text style={{ fontSize: 12.5, color: ink.ink }}>{c.text}</Text>
+                <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d, flexShrink: 0 }}>{lineLabel(c.where)}</Text>
+                <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, paddingVertical: 4, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ink.bar }}>
+                  <Text style={{ fontSize: fs.meta, color: ink.ink }}>{c.text}</Text>
                 </View>
               </View>
             ))}
           </View>
         ))}
       </View>
-      {q.note ? <Text style={{ fontSize: 12.5, color: ink.d2 }}>{q.note}</Text> : null}
+      {q.note ? <Text style={{ fontSize: fs.meta, color: ink.d2 }}>{q.note}</Text> : null}
       <View style={{ ...rowS, gap: 8, flexWrap: "wrap" }}>
-        <Button text={`Send review to ${q.name ?? "the agent"}`} icon="enter" kind="primary" size="sm" onPress={sendIt} />
         <Button text="Discard" size="sm" onPress={drop} />
+        <Button text={`Send review to ${q.name ?? "the agent"}`} icon="enter" kind="primary" size="sm" onPress={sendIt} />
       </View>
     </View>
   );
@@ -1338,9 +1342,9 @@ function Composer(p: { d: Desk; draft: Signal<string>; queued: Signal<string[]> 
   };
   return (
     <View style={{ ...col, ...COLUMN, gap: 6 }}>
-      {n()?.label ? <Text style={{ fontSize: 12, color: ink.ac }}>{n().label}</Text> : null}
+      {n()?.label ? <Text style={{ fontSize: fs.badge, color: ink.ac }}>{n().label}</Text> : null}
       {open() ? <FilePicker files={files} query={() => at()?.query ?? ""} hits={hits} pick={() => Math.min(pick(), Math.max(0, hits().length - 1))} choose={choose} /> : null}
-      <View style={{ ...col, borderWidth: 1, borderColor: live() ? ink.lv : ds.hair2, borderRadius: 10, backgroundColor: ds.panel, opacity: disabled() ? 0.7 : 1 }}>
+      <View style={{ ...col, borderWidth: 1, borderColor: live() ? ink.lv : ds.hair2, borderRadius: radius.pill, backgroundColor: ds.panel, opacity: disabled() ? 0.7 : 1 }}>
         <Input
           ref={(r: any) => (field = r)}
           value={p.draft()}
@@ -1352,7 +1356,7 @@ function Composer(p: { d: Desk; draft: Signal<string>; queued: Signal<string[]> 
           autoFocus
           placeholder={disabled() ? (n()?.placeholder ?? "") : live() ? "Turn running · ↵ queues · ⇧↵ newline" : (n()?.placeholder ?? "Type a message, or / for commands")}
           focusStyle={{ borderColor: "transparent" }}
-          style={{ minHeight: 42, maxHeight: 220, paddingTop: 10, paddingBottom: 4, paddingHorizontal: 12, borderWidth: 0, backgroundColor: "transparent", color: ink.ink, fontFamily: ds.mono, fontSize: 13, lineHeight: 19, placeholderColor: ink.dd }}
+          style={{ minHeight: 42, maxHeight: 220, paddingTop: 10, paddingBottom: 4, paddingHorizontal: 12, borderWidth: 0, backgroundColor: "transparent", color: ink.ink, fontFamily: ds.mono, fontSize: fs.meta, lineHeight: 19, placeholderColor: ink.d }}
         />
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 8 }}>
           <View
@@ -1361,22 +1365,22 @@ function Composer(p: { d: Desk; draft: Signal<string>; queued: Signal<string[]> 
             tooltip="Attach a file · @"
             accessibilityLabel="Attach a file"
             hoverStyle={{ backgroundColor: ink.chip }}
-            style={{ ...rowS, width: 24, height: 22, justifyContent: "center", borderRadius: 5, cursor: disabled() ? "default" : "pointer", flexShrink: 0 }}
+            style={{ ...rowS, width: 24, height: 22, justifyContent: "center", borderRadius: radius.sm, cursor: disabled() ? "default" : "pointer", flexShrink: 0 }}
           >
             <Icon name="attach" size={14} color={ink.d} />
           </View>
           <BarChip tip="Orrery's own agent">
             <AgentIcon glyph="agent" color={ink.ac} size={14} />
-            <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 12.5, color: ink.d2 }}>Orrery</Text>
+            <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.meta, color: ink.d2 }}>Orrery</Text>
           </BarChip>
           <BarChip tip="Model · pick another" onPress={() => d.send({ t: "command", name: "model" })}>
             <Icon name="spark" size={12} color={model() ? ink.d2 : ink.at} />
-            <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12.5, color: model() ? ink.d2 : ink.at, flexShrink: 1 }}>{model() ?? "no model"}</Text>
+            <Text style={{ numberOfLines: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.meta, color: model() ? ink.d2 : ink.at, flexShrink: 1 }}>{model() ?? "no model"}</Text>
             <Icon name="chevron-down" size={11} color={ink.d} />
           </BarChip>
           {tokens() != null ? (
-            <View style={{ ...rowS, height: 22, paddingHorizontal: 6, borderRadius: 5, borderWidth: 1, borderColor: ds.hair }}>
-              <Text style={{ fontFamily: ds.mono, fontSize: 11.5, color: ink.dd }}>{`${tokens()} tok`}</Text>
+            <View style={{ ...rowS, height: 22, paddingHorizontal: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair }}>
+              <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: ink.d }}>{`${tokens()} tok`}</Text>
             </View>
           ) : null}
           <View style={{ flexGrow: 1 }} />
@@ -1388,8 +1392,8 @@ function Composer(p: { d: Desk; draft: Signal<string>; queued: Signal<string[]> 
           </View>
         </View>
       </View>
-      {n()?.hint ? <Text style={{ fontSize: 12, color: ink.d }}>{n().hint}</Text> : null}
-      {(n()?.keys ?? []).length > 0 ? <Text style={{ fontSize: 12, color: ink.d }}>{n().keys.map((k: any) => `${k.key} ${k.label ?? k.command}`).join(" · ")}</Text> : null}
+      {n()?.hint ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{n().hint}</Text> : null}
+      {(n()?.keys ?? []).length > 0 ? <Text style={{ fontSize: fs.badge, color: ink.d }}>{n().keys.map((k: any) => `${k.key} ${k.label ?? k.command}`).join(" · ")}</Text> : null}
     </View>
   );
 }
@@ -1427,7 +1431,7 @@ export function DeskTab(p: { id: string; open?: (viewKey: string) => void; state
   const doc = () => !!p.state()?.ui?.root;
   const failedView = () => (
     <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 }}>
-      <Empty icon="alert" text="Orrery is not attached" body={`${p.failed()} · Close this tab and open Orrery again; if it fails again, check that the node is running.`} />
+      <Empty tone="error" icon="alert" text="Orrery is not attached" body={`${p.failed()} · Close this tab and open Orrery again; if it fails again, check that the node is running.`} />
     </View>
   );
   // Made once, outside the layout below: placed among parts that are drawn again with the tab's state, the
@@ -1435,7 +1439,7 @@ export function DeskTab(p: { id: string; open?: (viewKey: string) => void; state
   const composer = <Composer d={d} draft={p.draft} queued={queued} />;
   const composerBox = <View style={{ ...col, display: !doc() || parts().input ? "flex" : "none" }}>{composer}</View>;
   return (
-    <View style={{ ...col, flexGrow: 1, minHeight: 0, fontFamily: ds.ui, fontSize: 14, color: ink.ink, backgroundColor: ds.bg }}>
+    <View style={{ ...col, flexGrow: 1, minHeight: 0, fontFamily: ds.ui, fontSize: fs.body, color: ink.ink, backgroundColor: ds.bg }}>
       {p.failed() ? (
         failedView()
       ) : !p.state() ? (
@@ -1464,9 +1468,9 @@ export function DeskTab(p: { id: string; open?: (viewKey: string) => void; state
           {queued().length > 0 ? (
             <View style={{ ...COLUMN, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {queued().map((q) => (
-                <View tooltip="Runs after this turn" style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderStyle: "dashed", borderColor: ds.hair2, maxWidth: "100%" }}>
+                <View tooltip="Runs after this turn" style={{ ...rowS, height: 24, gap: 6, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderStyle: "dashed", borderColor: ds.hair2, maxWidth: "100%" }}>
                   <Icon name="clock" size={12} color={ink.d} />
-                  <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: 12, color: ink.d, flexShrink: 1 }}>{q}</Text>
+                  <Text style={{ numberOfLines: 1, minWidth: 0, fontSize: fs.badge, color: ink.d, flexShrink: 1 }}>{q}</Text>
                 </View>
               ))}
             </View>

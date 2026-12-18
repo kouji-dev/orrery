@@ -1,8 +1,9 @@
 // The catalog's look, as orrery-cells draws it (harness/clients/cells): the
 // same glyphs, the same tones; a glyph always carries the meaning, so the
 // look survives no colour.
-import { signal, type Signal } from "nsh";
+import { effect, signal, type Signal } from "nsh";
 import { params } from "../orrery.js";
+import { desktop, look, palette, type Token } from "../sdk/ui.js";
 
 export const mono = params.mono === true;
 
@@ -15,13 +16,23 @@ const C = {
   at: "#d29922",
   lv: "#58a6ff",
 };
-/** A cell class's colour; none without colour. */
+/** The same classes on the desktop: the theme's tokens, so the Orrery tab has one palette with the window (UX C5). */
+const KIT: Record<keyof typeof C, Token> = { d: "d", dd: "dd", ac: "ac", ok: "ok", er: "er", at: "at", lv: "lv" };
+/** A cell class's colour; none without colour. The terminal keeps orrery-cells' (its snapshots); the desktop the theme's. */
 export function color(c: keyof typeof C | undefined): string | undefined {
-  return mono || c === undefined ? undefined : C[c];
+  return mono || c === undefined ? undefined : desktop ? palette[KIT[c]] : C[c];
 }
-export const muted = color("d");
-export const frame = color("dd");
-export const accent = color("ac");
+// Live bindings: on the desktop a theme switch (`look`) sets them again, and the redraw it causes reads the new ones.
+export let muted = color("d");
+export let frame = color("dd");
+export let accent = color("ac");
+if (desktop)
+  effect(() => {
+    look();
+    muted = color("d");
+    frame = color("dd");
+    accent = color("ac");
+  });
 
 /** A tone's glyph, colour class and word (cells `tone`). */
 export function tone(t: string | null | undefined): [string, keyof typeof C, string] {

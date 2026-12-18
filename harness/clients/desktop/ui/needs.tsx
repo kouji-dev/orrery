@@ -2,17 +2,18 @@
 // longest wait last, under the top bar's bell. A press goes to that agent: the answer is given in its own tab. A
 // permission its launcher can answer gets Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`).
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button, Icon, Scroll, ds, palette, tip } from "@getorrery/app/ui";
+import { Button, Icon, IconButton, Scroll, ds, focusRing, palette, tip, radius } from "@getorrery/app/ui";
 import { call, explain, refusal } from "app/orrery.js";
-import { active, base, current, say, tabs, type Ask, type Tab } from "app/state.js";
+import { base, current, say, tabs, type Ask, type Tab } from "app/state.js";
 import { nextAfter } from "./nav.js";
 import { openSession } from "./tabs.js";
+import { stop } from "./lifecycle.js";
 import { TOP, W, overlay, queueOpen } from "./shell.js";
 import { Dot, copyPath, escCloses, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { type Entry } from "./menus.js";
 import { sessions } from "./sessions.js";
 
-/** A row's "more": go to the agent, copy its folder, stop it (Stop asks first when it works). */
+/** A row's "more": go to the agent, copy its folder, stop it (Stop asks first: it works or waits for you). */
 const MORE: Entry[] = [
   { id: "goto", label: "Go to", icon: "arrow-right" },
   { id: "copy", label: "Copy folder path", icon: "copy" },
@@ -28,9 +29,9 @@ function moreOf(tab: Tab, e?: any) {
       if (id === "copy") return copyPath(shellActs.ask, tab.cwd);
       if (i < 0) return;
       queueOpen.set(false);
-      if (id === "goto") return active.set(i);
-      active.set(i);
-      shellActs.close?.(i);
+      if (id === "goto") return openSession(tab.name);
+      // The session's own Stop (closing its pane alone left the agent running), which asks first.
+      void stop(tab.name);
     },
     e,
     { w: 24, h: 24 },
@@ -129,14 +130,12 @@ export function NeedsQueue() {
         <View style={{ height: 43, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair }}>
           <Icon name="bell" size={15} tone="ac" />
           <Text style={{ fontSize: 12, letterSpacing: 1.44, color: palette.d }}>NEEDS YOU</Text>
-          <View style={{ minWidth: 20, height: 18, paddingHorizontal: 6, borderRadius: 9, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ minWidth: 20, height: 18, paddingHorizontal: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, alignItems: "center", justifyContent: "center" }}>
             <Text style={{ fontSize: 12, fontWeight: "500", color: palette.d2 }}>{String(waiting().length)}</Text>
           </View>
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.dd }}>answer in the conversation</Text>
-          <View tooltip={tip("Close")} onPress={() => queueOpen.set(false)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-            <Icon name="close" size={13} tone="d" />
-          </View>
+          <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>answer in the conversation</Text>
+          <IconButton icon="close" title="Close" label="Close" size="sm" onPress={() => queueOpen.set(false)} />
         </View>
         {waiting().length === 0 ? (
           <Text style={{ paddingHorizontal: 14, paddingVertical: 16, color: palette.d }}>No agent is waiting for you.</Text>
@@ -168,14 +167,15 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
   const allow = <Button text="Allow" kind="primary" size="sm" disabled={busy()} onPress={press("allow")} />;
   const deny = <Button text="Deny" size="sm" disabled={busy()} onPress={press("deny")} />;
   return (
-    <View
-      onPress={() => (active.set(p.index), queueOpen.set(false))}
+    <View focusVisibleStyle={focusRing()}
+      // As next-waiting does: a session with no pane open gets one (setting `active` alone left the centre on another).
+      onPress={() => (openSession(tab.name), queueOpen.set(false))}
       hoverStyle={{ backgroundColor: ds.elevHover }}
       style={{ height: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 5, cursor: "pointer" }}
     >
       <Dot status={tab.status()} size={8} />
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 1 }}>
-        <Text style={{ numberOfLines: 1, color: palette.d2 }}>
+        <Text tooltip={tip(tab.name)} style={{ numberOfLines: 1, color: palette.d2 }}>
           <Text style={{ color: palette.ink, fontWeight: "500" }}>{tab.name}</Text>
           {asked() ? " needs your permission" : tab.status() === "needs-you" ? " needs you" : " is done"}
         </Text>
@@ -183,11 +183,12 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
           {tab.status() === "needs-you" && tab.ask?.()?.text ? tab.ask!()!.text! : `${noteOf(tab)} · ${base(tab.cwd)}`}
         </Text>
       </View>
-      {asked() ? allow : null}
+      {/* The safe answer first, the action last, as every confirm (UX C17). */}
       {asked() ? deny : null}
-      <Text style={{ fontSize: 13, color: palette.dd }}>{ago(since()[tab.id] ?? p.now(), p.now())}</Text>
-      <View tooltip={tip("More")} accessibilityLabel={`More for ${tab.name}`} onPress={(e: any) => moreOf(tab, e)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-        <Icon name="more" size={15} tone="dd" />
+      {asked() ? allow : null}
+      <Text style={{ fontSize: 13, color: palette.d }}>{ago(since()[tab.id] ?? p.now(), p.now())}</Text>
+      <View focusVisibleStyle={focusRing()} tooltip={tip("More")} accessibilityLabel={`More for ${tab.name}`} onPress={(e: any) => moreOf(tab, e)} hoverStyle={{ backgroundColor: palette.chip }} style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+        <Icon name="more" size={15} tone="d" />
       </View>
     </View>
   );

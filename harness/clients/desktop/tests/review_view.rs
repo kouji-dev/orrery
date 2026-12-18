@@ -36,7 +36,7 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "branch": "main" });
+    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "branch": "main" });
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
         match d["op"].as_str().unwrap_or_default() {
@@ -160,7 +160,7 @@ fn a_failed_patch_read_says_why_and_the_fix_and_read_again_shows_the_diff() {
     app.wait_for("text:fatal: bad object 2222222").unwrap();
     // git's own failure: the fix is failure()'s generic one in review.ts.
     app.wait_for("text:Fix what git says, then press r.").unwrap();
-    app.press("text:Read again").unwrap();
+    app.press("text:Try again").unwrap();
     wait_containing(&mut app, "changed_a");
     assert!(!app.shows("fatal: bad object 2222222"), "the notice is gone");
     assert_eq!(patch_reads(&repo).len(), 2);

@@ -3,6 +3,71 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { selfCheck } from "./goto.ts";
+import { first, fuzzy, inFolder, isHead, move, parse, remember, search, segments, sessionItem, type Hit, type Item } from "./goto.ts";
 
-test("Go to: prefixes, fuzzy score, groups, moves", () => selfCheck());
+const eq = (a: unknown, b: unknown, what: string) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+};
+const items: Item[] = [
+  { kind: "session", id: "s1", title: "api server", also: ["payments", "~/code/shop"] },
+  { kind: "command", id: "c1", title: "New agent" },
+  { kind: "command", id: "c2", title: "Extensions" },
+  { kind: "file", id: "f1", title: "src/shop.ts" },
+  { kind: "folder", id: "p1", title: "shop" },
+];
+
+test("Go to: prefixes", () => {
+  eq(parse(" >  new"), { only: ["command"], text: "new" }, "prefix >");
+  eq(parse("@cl").only, ["session"], "prefix @");
+  eq(parse("#shop").only, ["folder"], "prefix #");
+  eq(parse("abc").only, null, "plain");
+});
+
+test("Go to: fuzzy score and segments", () => {
+  eq(fuzzy("xyz", "abc"), null, "no subsequence");
+  eq(fuzzy("ABC", "a-b-c")!.hits, [0, 2, 4], "case ignored");
+  // Word starts win over the first letters found.
+  eq(fuzzy("na", "panel new agent")!.hits, [6, 10], "word starts");
+  // The file's own name beats a folder that matches.
+  const a = fuzzy("main", "src/main/lib.rs")!.score;
+  const b = fuzzy("main", "src/lib/main.rs")!.score;
+  if (!(b > a)) throw new Error(`path end: ${b} <= ${a}`);
+  // Letters together beat letters apart.
+  if (!(fuzzy("ab", "xab")!.score > fuzzy("ab", "xaxb")!.score)) throw new Error("consecutive");
+  eq(segments("abc", [1]), [{ text: "a", on: false }, { text: "b", on: true }, { text: "c", on: false }], "segments");
+});
+
+test("Go to: groups in order, prefixes narrow, empty query", () => {
+  eq(search(items, "shop").filter(isHead).map((r) => r.head), ["Sessions", "Files", "Folders"], "groups in order; a session by its directory");
+  eq(search(items, "payments").filter((r) => !isHead(r)).map((r) => (r as Hit).item.id), ["s1"], "a session by its folder");
+  eq(search(items, ">ext").filter((r) => !isHead(r)).length, 1, "> commands only");
+  eq(search(items, "#").filter((r) => !isHead(r)).length, 1, "# lists every folder");
+  eq(search(items, "", ["c2"]).filter((r) => !isHead(r)).map((r) => (r as Hit).item.id), ["s1", "c2", "c1"], "empty: sessions, recent commands first");
+});
+
+test("Go to: moves skip heads and stop at the end", () => {
+  const rows = search(items, "");
+  eq(move(rows, first(rows), 1), 3, "move skips heads");
+  eq(move(rows, 3, 1), 4, "move down");
+  eq(move(rows, 4, 1), 4, "move stops at the end");
+});
+
+test("Go to: recent list and paths in a folder", () => {
+  eq(remember(["a", "b"], "b"), ["b", "a"], "remember");
+  eq(inFolder("C:\\p\\", "src/a.ts"), "C:\\p\\src\\a.ts", "in a Windows folder");
+  eq(inFolder("/p", "src/a.ts"), "/p/src/a.ts", "in a folder");
+});
+
+test("Go to: 20 000 paths rank without trouble", () => {
+  // A guard on the cheap reject, not a benchmark.
+  const many: Item[] = Array.from({ length: 20000 }, (_, i) => ({ kind: "file" as const, id: `f${i}`, title: `src/dir${i % 97}/file${i}.ts` }));
+  eq((search(many, "file19999")[1] as Hit).item.id, "f19999", "best of 20 000");
+});
+
+test("Go to: a session's row carries its state, and its word matches", () => {
+  const it = sessionItem({ name: "api", folder: "shop" }, "~/code/shop", "needs-you");
+  eq([it.state, it.sub], ["needs-you", "shop · ~/code/shop"], "state and note");
+  const hit = search([it], "needs you").filter((r) => !isHead(r)) as Hit[];
+  eq(hit.map((h) => h.item.id), ["session:api"], "found by its state's word");
+  eq(sessionItem({ name: "sh" }, "~", "stopped").sub, "~", "no folder: the directory alone");
+});

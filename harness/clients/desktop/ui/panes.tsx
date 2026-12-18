@@ -2,7 +2,7 @@
 // inside (its block, `shell.ts`). A view that is not running says why in its place. A session's own panel is
 // `session.tsx`'s.
 import { cleanup, Text, untracked, View } from "nsh";
-import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette } from "@getorrery/app/ui";
+import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette, fs, radius } from "@getorrery/app/ui";
 import { call, post } from "app/orrery.js";
 import { current, hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
 import { showInPane, write } from "app/layout.js";
@@ -87,7 +87,7 @@ export function paneMenu(r: Region, key: string | undefined, row: string[], e?: 
 
 /** The `more` button at the end of a pane's tab row. */
 export const PaneMore = (p: { region: Region; shown: () => string | undefined; row: () => string[] }) => (
-  <IconButton icon="more" size={24} title="Move, reorder, hide or show views" onPress={(e?: any) => paneMenu(p.region, p.shown(), p.row(), e)} />
+  <IconButton icon="more" size="sm" title="Move, reorder, hide or show views" onPress={(e?: any) => paneMenu(p.region, p.shown(), p.row(), e)} />
 );
 
 /**
@@ -172,7 +172,7 @@ function PaneTabs(p: { region: "right" | "below"; list: () => ViewInfo[]; shown:
       </View>
       <View style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 2 }}>
         <PaneMore region={p.region} shown={() => p.shown()?.key} row={() => p.list().map((v) => v.key)} />
-        <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
+        <IconButton icon="close" size="sm" title="Close" onPress={p.onClose} />
       </View>
     </View>
   );
@@ -213,23 +213,23 @@ export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => str
     // The edges' handles are beside the scrim, not in it: a press on one must not close the dialog.
     <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H() }}>
     <View style={{ position: "absolute", left: 0, top: 0, width: W(), height: H(), backgroundColor: ds.scrim }} onPress={p.onClose}>
-      <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, boxShadow: ds.shadow, overflow: "hidden" }}>
+      <View onPress={() => undefined} focusable={false} style={{ position: "absolute", left: f().x, top: f().y, width: f().w, height: f().h, backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.xl, boxShadow: ds.shadow, overflow: "hidden" }}>
         {/* `.ss-dhdr`: 40 high, 14 in on the left, 8 on the right; its icon chip, the title 14, the directory in 12 mono,
             the branch as a pill, Esc, a 24-point ✕. */}
         <View style={{ height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
-          <View style={{ width: 24, height: 24, borderRadius: 6, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <View style={{ width: 24, height: 24, borderRadius: radius.sm, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <Icon name={isChanges(f().view) ? "commit" : "panel"} size={13} color={palette.ink} />
           </View>
-          <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 14, fontWeight: "600", color: palette.ink }}>{p.title(f().view)}</Text>
-          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{dirNow(f().view) ?? p.where(f().view)}</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: fs.body, fontWeight: "600", color: palette.ink }}>{p.title(f().view)}</Text>
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, textAlign: "right", fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{dirNow(f().view) ?? p.where(f().view)}</Text>
           {branchNow(f().view) ? (
-            <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: 999, borderWidth: 1, borderColor: ds.hair, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
+            <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.hair, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
               <Icon name="branch" size={12} tone="d" />
-              <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{branchNow(f().view)}</Text>
+              <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d2 }}>{branchNow(f().view)}</Text>
             </View>
           ) : null}
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>Esc</Text>
-          <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
+          <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d }}>Esc</Text>
+          <IconButton icon="close" size="sm" title="Close" onPress={p.onClose} />
         </View>
       </View>
     </View>

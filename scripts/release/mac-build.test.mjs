@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ORDER, PROVIDERS, macFiles, missing, parseArgs, refusal, startFirst } from './mac-build.mjs';
 
@@ -100,10 +102,15 @@ test('fetch: its arguments, and Codemagic has nothing to fetch', () => {
 });
 
 test('fetch: the two files of the version, or what the build kept instead', () => {
-  const kept = [{ name: 'Orrery.app.tar.gz' }, { name: 'Orrery_1.2.3_aarch64.dmg' }, { name: 'log.txt' }];
-  assert.deepEqual(macFiles(kept, '1.2.3').map((a) => a.name), ['Orrery_1.2.3_aarch64.dmg', 'Orrery.app.tar.gz']);
-  assert.throws(() => macFiles(kept, '1.2.4'), /kept Orrery\.app\.tar\.gz, Orrery_1\.2\.3_aarch64\.dmg, log\.txt, not Orrery_1\.2\.4_aarch64\.dmg/);
+  const kept = [{ name: 'Orrery_1.2.3_aarch64.app.tar.gz' }, { name: 'Orrery_1.2.3_aarch64.dmg' }, { name: 'log.txt' }];
+  assert.deepEqual(macFiles(kept, '1.2.3').map((a) => a.name), ['Orrery_1.2.3_aarch64.dmg', 'Orrery_1.2.3_aarch64.app.tar.gz']);
+  assert.throws(() => macFiles(kept, '1.2.4'), /kept Orrery_1\.2\.3_aarch64\.app\.tar\.gz, Orrery_1\.2\.3_aarch64\.dmg, log\.txt, not Orrery_1\.2\.4_aarch64\.dmg/);
   assert.throws(() => macFiles([], '1.2.4'), /kept nothing/);
+});
+
+test('fetch: an archive without its version (a build from before the rename) is refused', () => {
+  const kept = [{ name: 'Orrery.app.tar.gz' }, { name: 'Orrery_1.2.3_aarch64.dmg' }];
+  assert.throws(() => macFiles(kept, '1.2.3'), /not Orrery_1\.2\.3_aarch64\.dmg and Orrery_1\.2\.3_aarch64\.app\.tar\.gz/);
 });
 
 test('fetch: Bitrise asks each file for its address; CircleCI walks pipeline, workflow, job', async () => {
@@ -114,7 +121,54 @@ test('fetch: Bitrise asks each file for its address; CircleCI walks pipeline, wo
     if (url.endsWith('/pipeline/p1/workflow')) return { items: [{ id: 'w1' }] };
     if (url.endsWith('/workflow/w1/job')) return { items: [{ job_number: 7 }, {}] };
     assert.ok(url.endsWith('/project/circleci/org/proj/7/artifacts'), url);
-    return { items: [{ path: 'artifacts/Orrery.app.tar.gz', url: 'https://x/y' }] };
+    return { items: [{ path: 'artifacts/Orrery_1.2.3_aarch64.app.tar.gz', url: 'https://x/y' }] };
   });
-  assert.deepEqual(cc, [{ name: 'Orrery.app.tar.gz', url: 'https://x/y', headers: { 'Circle-Token': 'cc' } }]);
+  assert.deepEqual(cc, [{ name: 'Orrery_1.2.3_aarch64.app.tar.gz', url: 'https://x/y', headers: { 'Circle-Token': 'cc' } }]);
+});
+
+const repoFile = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+/** Each hosted Mac's config: codemagic.yaml from its `desktop-mac` workflow on (harness-mac builds the harness). */
+const MAC_CONFIGS = {
+  bitrise: () => repoFile('bitrise.yml'),
+  circleci: () => repoFile('.circleci/config.yml'),
+  codemagic: () => repoFile('codemagic.yaml').split('\n  desktop-mac:\n')[1],
+};
+
+test('mac-ci: every hosted Mac runs scripts/release/mac-ci.sh once, and none repeats its body', () => {
+  for (const [name, read] of Object.entries(MAC_CONFIGS)) {
+    const yml = read();
+    assert.ok(yml, `${name}: no desktop-mac config`);
+    assert.equal(yml.split('bash scripts/release/mac-ci.sh ').length - 1, 1, `${name} calls mac-ci.sh once`);
+    for (const body of ['rustup', 'desktop-package.mjs', 'xcodebuild', 'corepack', 'SOURCE_DATE_EPOCH', 'RUSTFLAGS', 'cp dist-desktop']) {
+      assert.ok(!yml.includes(body), `${name} repeats mac-ci.sh's "${body}"`);
+    }
+  }
+  assert.match(MAC_CONFIGS.codemagic(), /mac-ci\.sh "\$\{CM_TAG:-\}" dist-mac --sign/);
+  assert.ok(!MAC_CONFIGS.bitrise().includes('--sign') && !MAC_CONFIGS.circleci().includes('--sign'), 'only Codemagic holds the key');
+});
+
+test('mac-ci: CircleCI runs only on the script\'s tag parameter, on a tag, and keeps only the .dmg and the archive', () => {
+  const cc = MAC_CONFIGS.circleci();
+  assert.match(cc, /\n {4}when: << pipeline\.parameters\.tag >>\n/);
+  assert.match(cc, /filters:\n {12}tags:\n {14}only: \/\.\*\/\n/);
+  assert.match(cc, /mac-ci\.sh "\$tag" artifacts\n/);
+  assert.match(cc, /store_artifacts:\n {10}path: artifacts\n/);
+  const sh = repoFile('scripts/release/mac-ci.sh');
+  const copies = sh.split('\n').filter((l) => /\bcp\b/.test(l));
+  assert.deepEqual(copies, [
+    'cp dist-desktop/*.dmg dist-desktop/*.app.tar.gz "$out/"',
+    'if [ -n "$sign" ]; then cp dist-desktop/*.app.tar.gz.sig "$out/"; fi',
+  ]);
+});
+
+test('mac-ci: the script is valid bash, strict, and refuses a missing argument', (t) => {
+  const sh = repoFile('scripts/release/mac-ci.sh');
+  assert.ok(sh.includes('\nset -euo pipefail\n'));
+  // Through stdin, LF: whatever line ends this checkout has, and whichever bash (Git's, WSL's, a Mac's) is first.
+  const syntax = spawnSync('bash', ['-n'], { input: sh, encoding: 'utf8' });
+  if (syntax.error) return t.skip('no bash here');
+  assert.equal(syntax.status, 0, syntax.stderr);
+  const bare = spawnSync('bash', ['-s'], { input: sh, encoding: 'utf8' });
+  assert.equal(bare.status, 2);
+  assert.match(bare.stdout, /usage: bash scripts\/release\/mac-ci\.sh <tag> <out-dir>/);
 });

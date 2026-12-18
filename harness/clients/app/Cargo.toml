@@ -14,7 +14,9 @@ name = "orrery-app"
 path = "src/main.rs"
 
 [dependencies]
+notify = { workspace = true }
 nsh-core = { workspace = true }
+parking_lot = { workspace = true }
 nsh-base = { workspace = true }
 nsh-engine = { workspace = true }
 # Views are compiled at run time with the JSX compiler alone (no rolldown).
@@ -36,6 +38,8 @@ orrery-mods = { path = "../../core/crates/orrery-mods" }
 orrery-proto = { workspace = true }
 # `processes()`'s consent, checked as the node checks a view's other calls (decision 0160 §9).
 orrery-policy = { workspace = true }
+# The reserved `run` names a Rust view sends: one list for both sides.
+orrery-view = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true, features = ["sink"] }

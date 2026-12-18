@@ -129,7 +129,7 @@ fn changes() -> Value {
 }
 
 fn this_computer() -> Value {
-    json!([{ "name": "this computer", "ssh": null, "local": true, "state": "connected" }])
+    json!([{ "name": orrery_app::machines::LOCAL, "ssh": null, "local": true, "state": "connected" }])
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn layout_mode_without_a_view_says_where_to_get_one() {
 
 fn three_machines() -> Value {
     json!([
-        { "name": "this computer", "ssh": null, "local": true, "state": "connected" },
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "local": true, "state": "connected" },
         { "name": DEVBOX, "ssh": "me@devbox.example", "local": false, "state": "connected" },
         { "name": "gpu-box", "ssh": "me@gpu-box.example", "local": false, "state": "offline", "since": 0, "error": "ssh: connect to host gpu-box.example port 22: timed out" },
     ])
@@ -381,7 +381,7 @@ fn a_lost_machine_keeps_its_tab_and_offers_retry() {
 /// devbox through the relay, and its SSH entry left unused (decision 0161 rule 3).
 fn relayed_devbox() -> Value {
     json!([
-        { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
         { "name": DEVBOX, "ssh": null, "how": "relay", "detail": "relay.example.dev", "unused": false, "local": false, "state": "connected" },
         { "name": DEVBOX, "ssh": "me@devbox.example", "how": "ssh", "detail": "me@devbox.example", "unused": true, "local": false, "state": "offline" },
     ])

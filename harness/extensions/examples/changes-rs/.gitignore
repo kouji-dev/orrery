@@ -1,5 +1,0 @@
-# Built by `orrery ext dev` (or `cargo build --target wasm32-wasip2 --release`): never checked in.
-target/
-views/*.wasm
-# The example builds on demand, for another target. Its lockfile is a build artifact here, not a contract.
-Cargo.lock

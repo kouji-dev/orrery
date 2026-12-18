@@ -599,7 +599,7 @@ fn a_bell_in_the_output_marks_the_session_as_needing_you() {
     let mut app = printed(&node, "$ ");
     app.wait_for("text:1 running").unwrap();
     app.send_host_event("terminal.output", json!({ "terminal": "t-01", "seq": 2, "text": "\x07" })).unwrap();
-    app.wait_for("text:1 need attention").unwrap();
+    app.wait_for("text:1 needs you").unwrap();
 }
 
 // ── Drops: every kind of path, typed as the session's program reads it ──────────────────────────────────────────────
@@ -634,7 +634,7 @@ fn a_drop_on_a_terminal_reading_the_mouse_still_types_the_paths() {
 fn a_drop_on_a_session_on_another_machine_is_refused_with_what_to_do() {
     let node = Node::new();
     node.answer("machines", json!([
-        { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
         { "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
     ]));
     node.on("machineRequest", |d| {

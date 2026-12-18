@@ -47,6 +47,8 @@ SetCompressor /SOLID lzma
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
 !define OLDKEY "Software\kouji\${PRODUCT}"
 !define UPGRADECODE "{CB7D1311-3BE0-4D98-A8BA-AE4FB08907FC}"
+; Written into every folder this installer filled: only such a folder's `extensions` is ever deleted.
+!define MARKER "orrery.installed"
 
 Name "${PRODUCT}"
 OutFile "${OUTFILE}"
@@ -78,6 +80,7 @@ BrandingText "${PRODUCT} ${VERSION}"
 Var NoShortcuts
 Var HadDesktop
 Var FilesOnly
+Var Ours
 
 Function .onInit
   ${GetParameters} $R0
@@ -128,6 +131,17 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Is $INSTDIR a folder Orrery was installed in: its marker, the app, or the old ADE's app? Into $Ours (1 or empty).
+; Any other folder the person picked keeps what it held: its `extensions` is written into, never deleted.
+!macro OURS
+  StrCpy $Ours ""
+  ${If} ${FileExists} "$INSTDIR\${MARKER}"
+  ${OrIf} ${FileExists} "$INSTDIR\${EXE}"
+  ${OrIf} ${FileExists} "$INSTDIR\orrery-ade.exe"
+    StrCpy $Ours 1
+  ${EndIf}
+!macroend
+
 ; A shortcut named Orrery in these places is the old ADE's or ours: it opens this app now.
 !macro RETARGET LNK
   ${If} ${FileExists} "${LNK}"
@@ -143,6 +157,8 @@ Section "Install"
     Call RemoveOldMsi
   ${EndIf}
 
+  ; Before anything is moved or copied: the app's own exe is gone once it is set aside.
+  !insertmacro OURS
   SetOutPath "$INSTDIR"
   Delete "$INSTDIR\*.old"
   !insertmacro ASIDE "${EXE}"
@@ -150,8 +166,11 @@ Section "Install"
   !insertmacro ASIDE "orrery.exe"
   File "/oname=${EXE}" "${STAGE}\orrery-desktop.exe"
   File "/oname=orrery.exe" "${STAGE}\orrery.exe"
-  ; Orrery's own extensions beside orrery.exe (launchers, Performance): replaced whole, so none is left over.
-  RMDir /r "$INSTDIR\extensions"
+  ; Orrery's own extensions beside orrery.exe (launchers, Performance): replaced whole, so none is left over, in a
+  ; folder Orrery was installed in only.
+  ${If} $Ours == 1
+    RMDir /r "$INSTDIR\extensions"
+  ${EndIf}
   SetOutPath "$INSTDIR\extensions"
   File /r "${STAGE}\extensions\*.*"
   SetOutPath "$INSTDIR"
@@ -161,6 +180,9 @@ Section "Install"
   ; The old ADE's app binary (0.25.0 and later).
   !insertmacro ASIDE "orrery-ade.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  FileOpen $0 "$INSTDIR\${MARKER}" w
+  FileWrite $0 "${VERSION}"
+  FileClose $0
 
   ${If} $FilesOnly != 1
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${PRODUCT}"
@@ -228,13 +250,17 @@ Function un.onInit
 FunctionEnd
 
 Section "Uninstall"
+  !insertmacro OURS
   Delete "$INSTDIR\${EXE}"
   ; The agents' node may still run: moved aside, it goes with the folder's next clean-up.
   !insertmacro ASIDE "orrery.exe"
   Delete "$INSTDIR\*.old"
   Delete "$INSTDIR\orrery.ico"
   Delete "$INSTDIR\THIRD-PARTY-FONTS.md"
-  RMDir /r "$INSTDIR\extensions"
+  ${If} $Ours == 1
+    RMDir /r "$INSTDIR\extensions"
+  ${EndIf}
+  Delete "$INSTDIR\${MARKER}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   ; Only this install's: the Apps entry names its folder. Another copy's shortcuts and entry stay.

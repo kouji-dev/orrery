@@ -3,10 +3,11 @@
 // Settings › Skill's rows, and keeps what the host last said.
 //
 // The first start asks only when `skills.install` is unset and an agent is found. Install writes at once; Not now, Esc
-// and × install nothing and write `skills.install = "off"`, so the next start does not ask. The kit has no radio:
+// and × install nothing and write `skills.install = "off"`, so the next start does not ask. When Welcome shows, it asks
+// the same question in its own screen (`answerSkill`) and this dialog does not follow it. The kit has no radio:
 // each option is a Check, its mark filled when picked (still read without colour).
 import { cleanup, signal, Text, View } from "nsh";
-import { Button, Check, Modal, Muted, ds, palette } from "@getorrery/app/ui";
+import { Button, Check, Modal, Muted, ds, palette, fs } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
 import { escCloses } from "./bits.js";
@@ -63,6 +64,24 @@ function checkFirstStart() {
   );
 }
 
+/** Whether the first start's question is still open: Welcome asks it in its own screen (UX A29). */
+export const skillDue = () => due();
+/**
+ * Welcome's answer to the same question, the same keys written: `off` is Not now (`skills.install = "off"`); else the
+ * skill is installed for `ids` (none: every agent found). The dialog is not shown after it.
+ */
+export function answerSkill(ids: "off" | string[] | undefined): void {
+  due.set(false);
+  if (ids === "off") return void skillsOp("off").then(undefined, (e) => say(`✗ Not saved (${explain(e)}): Orrery asks again at the next start.`));
+  void skillsOp("install", ids).then(
+    (s) => {
+      const done = (s?.agents ?? []).filter((a) => a.state === "installed").map((a) => a.title);
+      if (!s?.failed.length && done.length) say(`✓ Orrery's skill installed for ${done.join(", ")}`);
+    },
+    (e) => say(`✗ Not installed: ${explain(e)}. Settings › Skill installs it at any time.`),
+  );
+}
+
 /** Mounted once by the shell: the first-start dialog, while no screen is open. */
 export function SkillsFirstStart() {
   checkFirstStart();
@@ -107,7 +126,7 @@ function FirstStart() {
   return (
     <Modal
       title="Install Orrery's skill"
-      width={480}
+      size="sm"
       onClose={notNow}
       footer={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -149,7 +168,7 @@ export function SkillStatus(p: { state: SkillState }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 128 }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: tint() ?? palette.dd, backgroundColor: tint() ?? "transparent" }} />
-      <Text style={{ fontSize: 12.5, color: palette.d2 }}>{WORD[p.state]}</Text>
+      <Text style={{ fontSize: fs.meta, color: palette.d2 }}>{WORD[p.state]}</Text>
     </View>
   );
 }

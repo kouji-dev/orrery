@@ -1,7 +1,7 @@
 // Add-ons' details (board: Add-ons §06): what the list and the installed copy know of one extension, both install
 // commands when the list names npm, and what it may do. Enter or a press on a row opens it; ← All goes back.
 import { Text, View } from "nsh";
-import { Badge, Muted, ds, palette } from "@getorrery/app/ui";
+import { Badge, Muted, ds, palette, fs, radius } from "@getorrery/app/ui";
 import { AGENT, WORKSPACE, type Row as Ext } from "app/extensions.js";
 import { GroupLine, Grants } from "./addons-run.js";
 
@@ -18,7 +18,7 @@ function Fact(p: { k: string; v: string }) {
 /** A command a person can type, with what it is. */
 function Command(p: { k: string; v: string }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 6, backgroundColor: palette.bar }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 5, paddingHorizontal: 10, borderRadius: radius.sm, backgroundColor: palette.bar }}>
       <Text style={{ width: 56, flexShrink: 0, fontSize: 12, color: palette.d }}>{p.k}</Text>
       <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{p.v}</Text>
     </View>
@@ -36,7 +36,7 @@ export function Details(p: { r: Ext }) {
   return (
     <View accessibilityLabel={`Details of ${r.title}`} style={{ gap: 8, flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <Text style={{ fontSize: 12.5, color: r.update ? palette.ac : r.installed ? palette.ok : palette.d }}>{state}</Text>
+        <Text style={{ fontSize: fs.meta, color: r.update ? palette.ac : r.installed ? palette.ok : palette.d }}>{state}</Text>
         {r.kinds.map((k) => (
           <Badge text={k} />
         ))}
@@ -59,7 +59,7 @@ export function Details(p: { r: Ext }) {
       <Heading text="Install" />
       <Command k="release" v={`orrery install ${r.id}`} />
       {r.npm ? <Command k="npm" v={`orrery install npm:${r.npm}`} /> : null}
-      {r.builtin ? <Muted style={{ fontSize: 12.5 }}>{`Removed, it comes back with orrery install ${r.id}.`}</Muted> : null}
+      {r.builtin ? <Muted style={{ fontSize: fs.meta }}>{`Removed, it comes back with orrery install ${r.id}.`}</Muted> : null}
       <Heading text="It may" />
       <Grants r={r} />
     </View>

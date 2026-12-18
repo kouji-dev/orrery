@@ -15,4 +15,8 @@ pub mod kept;
 pub mod node;
 pub mod node_limits;
 pub mod node_sessions;
+// Split out of node_sessions, re-exported there (audit A17).
+mod containers;
+mod repo;
+mod session_config;
 pub mod serve;

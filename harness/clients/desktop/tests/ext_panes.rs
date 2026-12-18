@@ -47,6 +47,7 @@ impl Workspace {
         for id in ["notes", "other"] {
             copy(&Path::new(FIXTURES).join(id), &root.join(".orrery/extensions").join(id));
         }
+        orrery_config::ade::trust_in_process(&root);
         Self(root)
     }
     fn extensions(&self) -> PathBuf {
@@ -91,7 +92,7 @@ fn rig(names: &[&str], tabs: Value) -> Rig {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let ws = Workspace::new();
     let core = Core::new(rt.handle().clone(), ws.0.clone());
-    core.shared.lock().unwrap().desktop = true;
+    core.shared.lock().desktop = true;
 
     let node = Node::new();
     let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "dir": "C:/p/pay", "folder": "home" })).collect();
@@ -115,7 +116,7 @@ fn rig(names: &[&str], tabs: Value) -> Rig {
         // As `host.rs` reads it.
         node.channel.handle("orrery.panes", move |call| {
             panes.lock().unwrap().push(call.data().clone());
-            core.shared.lock().unwrap().panes = call.data()["panes"].clone();
+            core.shared.lock().screen_mut().panes = call.data()["panes"].clone();
         });
     }
     bridge(&node, &core);
@@ -132,8 +133,8 @@ fn rig(names: &[&str], tabs: Value) -> Rig {
 fn bridge(node: &Node, core: &Core) {
     let c = core.clone();
     node.on("answer", move |d| {
-        let waiting = d["id"].as_str().and_then(|id| c.shared.lock().unwrap().asks.remove(id));
-        if let Some(view) = waiting {
+        let waiting = d["id"].as_str().and_then(|id| c.registry.lock().asks.remove(id));
+        if let Some((_, view)) = waiting {
             if d["ok"] == true {
                 view(Ok(d.get("value").cloned().unwrap_or(Value::Null)));
             } else {
@@ -149,7 +150,7 @@ fn bridge(node: &Node, core: &Core) {
     let c = core.clone();
     node.on("viewProps", move |d| {
         if let Some(key) = d["key"].as_str() {
-            let mut s = c.shared.lock().unwrap();
+            let mut s = c.registry.lock();
             if let Some(ch) = s.channels.get(key) {
                 let _ = ch.send("tab.props", d["props"].clone());
             }
@@ -159,7 +160,7 @@ fn bridge(node: &Node, core: &Core) {
     });
     let c = core.clone();
     node.on("viewCommand", move |d| {
-        let s = c.shared.lock().unwrap();
+        let s = c.registry.lock();
         if let Some(ch) = d["key"].as_str().and_then(|k| s.channels.get(k)) {
             let _ = ch.send("command", d.clone());
         }
@@ -167,12 +168,12 @@ fn bridge(node: &Node, core: &Core) {
     });
     let c = core.clone();
     node.on("focus", move |d| {
-        let mut s = c.shared.lock().unwrap();
+        let mut s = c.shared.lock();
         s.focus = d["tab"].clone();
         s.tabs = d["tabs"].clone();
         s.desk = d["desk"].clone();
         let state = json!({ "focused": null, "tabs": [], "desk": s.desk });
-        for ch in s.channels.values() {
+        for ch in c.registry.lock().channels.values() {
             let _ = ch.send("app.state", state.clone());
         }
         Ok(Value::Null)
@@ -204,7 +205,7 @@ fn relay(core: &Core, node: &Node, seen: &Arc<Mutex<Vec<Value>>>) -> Headless {
 fn view(rig: &Rig, key: &str, ext: &str, surface: &str, entry: &str) -> Headless {
     let channel = HostChannel::new();
     rig.core.serve_view(&channel, key, ext, surface);
-    rig.core.shared.lock().unwrap().channels.insert(key.to_owned(), channel.clone());
+    rig.core.registry.lock().channels.insert(key.to_owned(), channel.clone());
     let bundle = orrery_app::bundles::view(&rig.ws.extensions().join(ext), entry).expect("the view compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;
@@ -323,10 +324,10 @@ fn the_shell_names_each_open_pane_to_the_host_as_the_host_reads_it() {
     // `host.rs` reads `orrery.panes` as `{ panes: [...] }`; anything else makes no copy at all.
     let last = until(&mut r.app, "a `panes` post", || panes.lock().unwrap().last().cloned());
     until(&mut r.app, "the host to read the open pane", || (panes.lock().unwrap().last().map(|p| p["panes"].clone()) == Some(want.clone())).then_some(()));
-    assert_eq!(r.core.shared.lock().unwrap().panes, want, "the host read no pane from {last}");
+    assert_eq!(r.core.shared.lock().screen.panes, want, "the host read no pane from {last}");
     // Closed: the host is told it is gone.
     r.app.press("label:Close pane >> nth=1").unwrap();
-    until(&mut r.app, "the host to drop the pane", || (r.core.shared.lock().unwrap().panes == json!([])).then_some(()));
+    until(&mut r.app, "the host to drop the pane", || (r.core.shared.lock().screen.panes == json!([])).then_some(()));
 }
 
 #[test]
@@ -400,6 +401,27 @@ fn an_unsaved_item_asks_before_it_closes_and_cancel_keeps_it() {
     r.app.wait_for_gone("text:Notes", GONE).unwrap();
 }
 
+/// Audit B3: the leader's `q` asks about unsaved items first, as Commands' Quit does; Cancel quits nothing.
+#[test]
+fn the_leaders_q_asks_before_a_quit_drops_an_unsaved_item() {
+    let mut r = one_session();
+    let mut panel = panel(&mut r);
+    let pane = pane_of(&open(&mut r, &mut panel, "alpha.md"));
+    let mut copy = board(&r, &pane);
+    copy.wait_for("text:Note alpha.md").unwrap();
+    copy.press("text:Mark unsaved").unwrap();
+    copy.wait_for("text:unsaved: ok").unwrap();
+    r.app.wait_for("label:/^alpha\\.md, unsaved$/").unwrap();
+    r.app.send_host_event("leader", json!({ "key": null })).unwrap();
+    r.app.send_host_event("leader", json!({ "key": "q" })).unwrap();
+    r.app.wait_for("text:Close alpha.md?").unwrap();
+    r.app.press("text:Cancel").unwrap();
+    r.app.wait_for_gone("text:Close alpha.md?", GONE).unwrap();
+    let node = r.node.clone();
+    node.never(&mut r.app, "quit", |_| true);
+    r.app.wait_for("label:/^alpha\\.md, unsaved$/").unwrap();
+}
+
 #[test]
 fn a_full_tab_puts_the_new_pane_in_a_tab_of_its_own() {
     let mut r = rig(&["a", "b", "c"], json!([{ "split": "row", "panes": ["a", "b", "c"], "shown": true }]));
@@ -462,6 +484,34 @@ fn a_pane_whose_extension_is_not_installed_says_so_in_the_pane() {
     // No copy runs for it: no block, and the host makes none (`pass.rs` skips a kind nobody declares).
     let node = r.node.clone();
     node.never(&mut r.app, "blocks", |b| b["blocks"].as_array().into_iter().flatten().any(|x| x["key"].as_str().is_some_and(|k| k.starts_with("gone:"))));
+}
+
+/// Audit 2026-12-17 A2: the desktop's window read the views but not the manifests' described actions, so `orrery
+/// command list` named none until a view had loaded and declared it (decision 0186 §6).
+#[test]
+fn a_manifests_action_is_known_to_the_desktop_before_any_view_loads() {
+    use orrery_app::window::{
+        Look,
+        pass::{Closed, Pass},
+    };
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let ws = Workspace::new();
+    let dir = ws.extensions().join("memo");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("orrery.toml"),
+        "[extension]\napi = \"orrery-ext/2\"\nid = \"memo\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[action.jot]\ntitle = \"Jot\"\ndescription = \"Jots a memo down.\"\nexposed = true\n",
+    )
+    .unwrap();
+    let core = Core::new(rt.handle().clone(), ws.0.clone());
+    let config = orrery_app::layout::AdeConfig { leader: String::new(), file: Default::default() };
+    let mut look = Look::cells();
+    look.desktop = true;
+    let mut sys = Closed;
+    let mut pass = Pass::new(&mut sys, &core, &config, &look);
+    assert!(pass.tick(&mut sys, &core, &config, &look));
+    let jot = core.actions().into_iter().find(|a| a.action.id == "memo.jot").expect("listed before any view loads");
+    assert!(jot.action.exposed && !jot.loaded, "{jot:?}");
 }
 
 #[test]

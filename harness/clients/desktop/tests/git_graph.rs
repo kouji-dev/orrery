@@ -56,7 +56,7 @@ fn graph_view(dir: &Path) -> Headless {
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
     let cwd = dir.to_string_lossy().into_owned();
-    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": cwd, "machine": "this computer", "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": cwd, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
         match d["op"].as_str().unwrap_or_default() {

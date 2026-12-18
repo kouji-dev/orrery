@@ -73,7 +73,7 @@ Set-Location $ws
 # 3. What to try, linked as an author links an extension (decision 0147).
 Write-Host "`nLinking the extensions (the Rust view builds to WebAssembly the first time: a minute or two)..." -ForegroundColor Cyan
 $ext = Join-Path $repo 'harness/extensions'
-foreach ($p in @('launchers/orrery', 'examples/changes', 'examples/changes-rs', 'views/files', 'views/performance')) {
+foreach ($p in @('launchers/orrery', 'views/changes', 'views/files', 'views/performance')) {
     & $o ext dev (Join-Path $ext $p) --yes
     if ($LASTEXITCODE) { Write-Warning "linking $p failed (above); the rest still opens" }
 }
@@ -84,7 +84,7 @@ Ready. Dev home: $home_   Workspace: $ws
   ctrl+space ?   the keys            ctrl+space t   new agent (Orrery, or "Other command..." -> claude / codex)
   ctrl+space e   extensions          ctrl+space m   machines            ctrl+space l   layout
   ctrl+space q   quit (agents keep running: pnpm ade:try -Clean stops them)
-Rust rebuild on save: edit $ext/examples/changes-rs/src/lib.rs while the ADE runs.
+Rust rebuild on save: edit $ext/views/performance/views/line/src/lib.rs while the ADE runs.
 
 "@ -ForegroundColor Green
 if ($Window) { & $o --ade --window } else { & $o --ade }

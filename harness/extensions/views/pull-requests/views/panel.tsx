@@ -2,12 +2,13 @@
 // opened with its checks one by one (and their links), its reviewers and its description. ↑/↓ moves, enter opens,
 // escape goes back, r reads again, f filters (all, mine, asking my review). c drafts a new one from the agent's
 // branch (title and body from its commits, a base, draft or not; a branch not on GitHub is pushed first, after a
-// yes). In one opened, o opens it on GitHub, k checks it out (asked first; refused over changes not committed).
-// Merge is GitHub's.
+// yes). In one opened, o opens it on GitHub, k checks it out: w in a new worktree (New agent opens there), y here
+// (asked again while an agent runs in the folder; refused over changes not committed). Merge is GitHub's. The list
+// reads again when a branch moves (`live`, as the desktop's); r reads at once.
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
+import { desk, followed, GIT_REFS, live, notify } from "@getorrery/app";
 import { Button, Check, cleanup, computed, desktop, effect, Field, keymap, Pick, signal, Scroll, Text, View } from "@getorrery/app/ui";
-import { checkoutPr, checksText, FILTER_LABEL, FILTERS, GLYPH, loadDetail, loadList, openOnGitHub, type Detail, type Filter, type List, type Pr, type Problem } from "./prs";
+import { agentsIn, checkoutPr, checkoutPrInWorktree, checksText, FILTER_LABEL, FILTERS, GLYPH, loadDetail, loadList, openOnGitHub, type Detail, type Filter, type List, type Pr, type Problem } from "./prs";
 import { composer } from "./compose";
 import DesktopPullRequests from "./desktop";
 
@@ -37,10 +38,10 @@ export default function PullRequests() {
   const detail = signal<Detail | "loading" | undefined>(undefined);
   const selected = signal(0);
   const filter = signal<Filter>("all");
-  const checkingOut = signal(false);
+  /** Check out's question: which way ("ask"), or "here" asked again over a running agent. */
+  const checkingOut = signal<false | "ask" | "here">(false);
   const failed = signal<Problem | undefined>(undefined);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
+  const cwd = computed(() => followed()?.cwd);
   const form = composer(cwd, () => void load());
   const prs = () => {
     const l = list();
@@ -51,12 +52,22 @@ export default function PullRequests() {
     return d && d !== "loading" && d.ok ? d.pr : undefined;
   };
 
-  const load = async () => {
-    const c = cwd();
-    if (!c) return;
-    list.set(await loadList(c, filter()));
-    selected.set(Math.min(selected(), Math.max(0, prs().length - 1)));
-  };
+  // `gh pr list` for the folder and the filter asked, again when a branch moves; an answer for another filter is dropped.
+  const follow = live(
+    cwd,
+    async (dir) => {
+      const f = filter();
+      return { f, l: await loadList(dir, f) };
+    },
+    ({ f, l }) => {
+      if (f !== filter()) return;
+      list.set(l);
+      selected.set(Math.min(selected(), Math.max(0, prs().length - 1)));
+    },
+    GIT_REFS,
+  );
+  const load = follow.now;
+  cleanup(follow.stop);
   const open = async () => {
     const c = cwd();
     const pr = prs()[selected()];
@@ -80,12 +91,26 @@ export default function PullRequests() {
     failed.set(r.ok ? undefined : r);
     if (r.ok) notify(`#${pr.number} checked out`);
   };
+  const here = () => {
+    const c = cwd();
+    if (checkingOut() === "ask" && c && agentsIn(c).length) checkingOut.set("here");
+    else void checkout();
+  };
+  const inWorktree = async () => {
+    const c = cwd();
+    const pr = current();
+    checkingOut.set(false);
+    if (!c || !pr) return;
+    const r = await checkoutPrInWorktree(c, pr.number, pr.branch);
+    failed.set(r.ok ? undefined : r);
+    if (r.ok) notify(`#${pr.number} checked out in ${r.path}`);
+  };
 
   effect(() => {
     cwd();
     detail.set(undefined);
-    void load();
   });
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   cleanup(
     keymap.bind(
       {
@@ -101,9 +126,10 @@ export default function PullRequests() {
         },
         c: () => void (form.open() ? undefined : form.start()),
         o: () => void web(),
-        k: () => (current() ? checkingOut.set(true) : undefined),
-        // y / n answer the question asked: check out, or push.
-        y: () => void (checkingOut() ? checkout() : form.asking() ? form.push().then(() => (form.info()?.upstream ? form.create() : undefined)) : undefined),
+        k: () => (current() ? checkingOut.set("ask") : undefined),
+        w: () => void (checkingOut() === "ask" ? inWorktree() : undefined),
+        // y / n answer the question asked: check out here, or push.
+        y: () => void (checkingOut() ? here() : form.asking() ? form.push().then(() => (form.info()?.upstream ? form.create() : undefined)) : undefined),
         n: () => (checkingOut() ? checkingOut.set(false) : form.asking.set(false)),
       },
       { when: "notEditing" },
@@ -151,7 +177,7 @@ export default function PullRequests() {
                 <Text>{`Push ${i.branch} to origin first? `}</Text>
                 <Button kind="primary" text="Push" onPress={() => void form.push().then(() => (form.info()?.upstream ? form.create() : undefined))} />
                 <Text> </Text>
-                <Button text="Not now" onPress={() => form.asking.set(false)} />
+                <Button text="Cancel" onPress={() => form.asking.set(false)} />
               </View>
             ) : (
               <View style={{ flexDirection: "row" }}>
@@ -162,7 +188,7 @@ export default function PullRequests() {
             )}
           </View>
         )}
-        <Text>{form.asking() ? "y push · n not now" : "escape cancel"}</Text>
+        <Text>{form.asking() ? "y push · n or esc cancel" : "escape cancel"}</Text>
       </View>
     );
   }
@@ -189,7 +215,13 @@ export default function PullRequests() {
           <Text> </Text>
           <Text>{pr.body.trim() || "No description."}</Text>
           {failed() ? <Text>{`✗ ${failed()!.why} ${failed()!.fix}`}</Text> : null}
-          <Text>{checkingOut() ? `Check out #${pr.number} here? y check out · n keep` : "o open on GitHub · k check out · escape back · r refresh"}</Text>
+          <Text>
+            {checkingOut() === "here"
+              ? `${agentsIn(cwd() ?? "").map((a) => a.name).join(", ")} works in this folder: its files change. y check out here anyway · n or esc cancel`
+              : checkingOut()
+                ? `Check out #${pr.number}: w in a new worktree · y here · n or esc cancel`
+                : "o open on GitHub · k check out · escape back · r refresh"}
+          </Text>
         </View>
       );
     }

@@ -48,6 +48,7 @@ import { AddMachine, Machines, trackMachines } from "./machines.js";
 import { LayoutBar, LayoutKeys, Outline } from "./layout.js";
 import { AgentTerminal, modesRev } from "./terminal.js";
 import { wire } from "./wiring.js";
+import { onChange } from "./changed.js";
 
 /** What a footer's row says while its view is not running (it has no frame to say it): why, and the fix. */
 function footerNote(v: ViewInfo): string {
@@ -63,7 +64,7 @@ function App() {
   const { closing, runCommand, closePopup } = wire(size);
 
   // The blocks' insides, for the host to draw the views into.
-  let posted = "";
+  const sendBlocks = onChange((payload: unknown) => post("blocks", payload));
   effect(() => {
     const area = (b: Block) => {
       const a = viewArea(b);
@@ -86,11 +87,7 @@ function App() {
       footers: foot.map((b) => b.key),
       body: { y: bodyTop, h: bodyHeight() },
     };
-    const json = JSON.stringify(payload);
-    if (json !== posted) {
-      posted = json;
-      post("blocks", payload);
-    }
+    sendBlocks(payload);
   });
   // Under 100 columns a side view is an inner tab: back to the terminal when it goes.
   effect(() => {

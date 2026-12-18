@@ -6,38 +6,50 @@
 // Every machine call is `orrery.view` on the view's own host channel; the host
 // fills in `ext` and `surface`, so a view cannot speak for another.
 import { host, signal } from "nsh";
+// The SDK's own types (audit 2026-12-17 A8), not copies: type-only, so the compiler drops the import and the VM
+// never loads that file. A path, not `@getorrery/app`: in the VM that name is this module.
+import type {
+  Action,
+  Caller,
+  DeskFolder,
+  DeskPane,
+  DeskSession,
+  DeskState,
+  DeskTab,
+  Machine,
+  MenuItem,
+  PaneItem,
+  Processes,
+  Project,
+  Result,
+  SavedAgent,
+  SelfPane,
+  TabsAsk,
+} from "../../../app-sdk-ts/src/index";
+export type { Processes };
 
-type Result<T> =
-  | { ok: true; value: T }
-  | { ok: false; refused: { why: string; fix: string } }
-  | { ok: false; error: string; code?: string };
+/** As `LOCAL_MACHINE` in app-sdk-ts/src/index.ts. */
+export const LOCAL_MACHINE = "local";
+// The shell's id for it (`ui/machine.ts` `LOCAL`): a view's VM loads this module alone, so it cannot import that one;
+// `machine.test.ts` holds the two equal.
+const SHELL_LOCAL = "this computer";
 
 /** A tab as the shell posts it. */
 type ShellTab = { terminal: string; name: string; command?: string; cwd: string; machine: string; state: string; kind?: string; view?: string; run?: string | null; branch?: string | null };
-type Project = { name: string; path: string };
-/** `icon`: its CLI's, from its launcher (one character, and its brand's colour); none when the launcher is not installed. */
-type SavedAgent = { name: string; project?: string; launcher: string; folder: string; branch?: string; session: boolean; missing: boolean; icon?: { glyph: string; color?: string } };
-type Machine = { name: string; local: boolean; connected: boolean; ssh?: string };
-// The desk (decision 0184): mirrors `desk` in app-sdk-ts/src/index.ts.
-type DeskFolder = { id: string; name: string; dir: string; machine: string; tabs: string[] };
-type DeskTab = { id: string; folder?: string; title: string; layout: "one" | "row" | "column"; panes: string[]; active: boolean };
-type PaneItem = { id: string; title: string; icon?: string; dirty?: boolean; props?: Record<string, unknown> };
-type DeskPane = { id: string; tab: string; kind: string; title: string; icon?: string; badge?: string; session?: string; items: PaneItem[]; item?: string; focused: boolean };
-type DeskSession = { id: string; name: string; dir: string; machine: string; folder?: string; running: boolean; agent?: string };
-type SelfPane = DeskPane & { state?: string; shown: boolean };
-type DeskState = { folders: DeskFolder[]; tabs: DeskTab[]; panes: DeskPane[]; sessions: DeskSession[]; folder?: string | null; tab?: string | null };
-type TabsAsk = "openPane" | "openItem" | "closePane" | "focusPane" | "movePane" | "closeItem" | "showItem" | "setPane" | "updateItem";
 
 type State = { focused: ShellTab | null; tabs: ShellTab[]; theme?: { colour: boolean }; projects?: Project[]; savedAgents?: SavedAgent[]; machines?: Machine[]; desk?: DeskState };
 
 const state = signal<State>({ focused: null, tabs: [] });
 const own = signal<Record<string, unknown>>({});
 const store = signal<Record<string, unknown>>({});
+// `stored(key)`: kept by the host across restarts (`setStored`).
+const kept = signal<Record<string, unknown>>({});
 host.call("orrery.app", { op: "state" }).then((s: any) => {
   state.set(s as State);
   // The extension's settings and stored values come in this first answer only, not in `app.state`.
   own.set(s?.settings ?? {});
   store.update((m) => ({ ...s?.shared, ...m }));
+  kept.update((m) => ({ ...s?.stored, ...m }));
 }, () => {});
 host.on("app.state", (s) => state.set(s as State));
 
@@ -47,6 +59,7 @@ host.call("orrery.app", { op: "props" }).then((p) => p && given.set(p as Record<
 host.on("tab.props", (p: any) => given.set(p ?? {}));
 
 host.on("shared", (s: any) => store.update((m) => ({ ...m, [s.key]: s.value })));
+host.on("stored", (s: any) => kept.update((m) => ({ ...m, [s.key]: s.value })));
 
 /** A rejection from the host, read back into a `Result`. */
 function failed(e: unknown): Result<never> {
@@ -78,7 +91,7 @@ function agent(t: ShellTab) {
     command: t.command ?? "",
     args: [] as string[],
     cwd: t.cwd,
-    machine: t.machine === "this computer" ? "local" : t.machine,
+    machine: t.machine === SHELL_LOCAL ? LOCAL_MACHINE : t.machine,
     state: s as "running" | "exited" | "needs-you",
     run: t.run ?? null,
     branch: t.branch ?? null,
@@ -98,7 +111,7 @@ export const focused = () => {
   const f = state().focused;
   return f && f.kind !== "view" ? agent(f) : undefined;
 };
-export const machines = (): Machine[] => state().machines ?? [{ name: "local", local: true, connected: true }];
+export const machines = (): Machine[] => state().machines ?? [{ name: LOCAL_MACHINE, local: true, connected: true }];
 /** `[[projects]]` and `[[agents]]` of `config-ade.toml` (decision 0159 §7), read again after an import. */
 export const projects = (): Project[] => state().projects ?? [];
 export const savedAgents = (): SavedAgent[] => state().savedAgents ?? [];
@@ -111,15 +124,6 @@ export const settings = (): Readonly<Record<string, unknown>> => own();
 export function run(name: string, args: string[] | Record<string, unknown> = []): Promise<Result<unknown>> {
   return app("run", Array.isArray(args) ? { name, args } : { name, input: args });
 }
-/** A process Orrery runs (decision 0160 §8): `cpu` a percentage of one core since the last call, `memory` bytes. */
-type Proc = { name: string; pid: number; cpu: number; memory: number };
-export type Processes = {
-  app: { pid: number; cpu: number; memory: number; frame: number };
-  views: { key: string; ext: string; title: string; frame: number }[];
-  agents: (Proc & { terminal: string; children: Proc[] })[];
-  extensions: Proc[];
-  remote: { name: string; machine: string }[];
-};
 /** What Orrery runs on this computer, read now; refused without `[requires] read = ["processes"]`. */
 export function processes(): Promise<Result<Processes>> {
   return run("processes") as Promise<Result<Processes>>;
@@ -130,9 +134,6 @@ export function openUrl(url: string): Promise<Result<void>> {
 }
 /** The props the tab that shows this view was opened with (`openTab`). */
 export const props = (): Readonly<Record<string, unknown>> => given();
-/** A described command (decision 0186): mirrors `Action` in app-sdk-ts/src/index.ts. */
-type Action = { id: string; title: string; description: string; input?: Record<string, unknown>; returns?: Record<string, unknown>; exposed?: boolean };
-type Caller = { kind: string; ext?: string; session?: string; node?: string };
 const handlers = new Map<string, (...a: any[]) => unknown>();
 // A call with an id is a described command's (the host checked its input): the handler gets the input and the
 // caller, and what it returns goes back to the caller (`answer`). Without one: the args, nothing returned.
@@ -155,8 +156,6 @@ export function command(what: string | Action, handler: (...a: any[]) => unknown
   app("command", typeof what === "string" ? { name } : { name, action: what });
   return () => handlers.delete(name);
 }
-/** An item added to a published menu: mirrors `MenuItem` in app-sdk-ts/src/index.ts. */
-type MenuItem = { ext: string; extTitle: string; title: string; icon: string; action: string; input: string[]; when?: string | null; stopped: boolean };
 /**
  * Publishes this view's menu `name` as `<extension>.<name>` with its subject's fields (decision 0190 §5): the host
  * answers the items extensions add to it (`items`, reactive) and runs one for a `menu` caller (`run`). Mirrors
@@ -204,7 +203,8 @@ export async function watch(path: string, onChange: (path: string) => void): Pro
   // Listen before asking: frames sent before the answer would otherwise be dropped.
   let id: string | undefined;
   const stop = host.on("view.changed", (f: any) => {
-    if (id !== undefined && f?.watch === id) onChange(f.path);
+    // A node that batches names every changed path (`paths`); an older one names one (`path`).
+    if (id !== undefined && f?.watch === id) for (const p of Array.isArray(f.paths) && f.paths.length ? f.paths : [f.path]) onChange(p);
   });
   const r = await view<{ watch: string }>({ t: "view.watch", path });
   if (!r.ok) {
@@ -233,8 +233,24 @@ export function setShared(key: string, value: unknown): void {
   store.update((m) => ({ ...m, [key]: value }));
   app("setShared", { key, value });
 }
+/** Kept across restarts; as `stored` in app-sdk-ts/src/index.ts. */
+export function stored<T = unknown>(key: string): T | undefined {
+  return (kept()[key] ?? undefined) as T | undefined;
+}
+/** Refused, nothing kept, past 64 KB per extension; `null` removes. */
+export function setStored(key: string, value: unknown): Promise<Result<void>> {
+  return app<void>("setStored", { key, value });
+}
 export function notify(text: string): void {
   app("notify", { text });
+}
+/** Closes this view's popup; refused unless it is the popup open now. */
+export function closeSelf(): Promise<Result<void>> {
+  return app<void>("closeSelf");
+}
+/** The folder New session makes a worktree of `branch` in (`[new-session] worktrees`). */
+export function worktreePath(top: string, branch: string): Promise<Result<string>> {
+  return app<string>("worktreePath", { top, branch });
 }
 
 // The desk (decision 0184): read from `state` (reactive), changed through the one `tabs` op. Same names and
@@ -332,7 +348,111 @@ export const desk = {
     /** Changes one of the pane's items: its title, icon, or `dirty` (unsaved changes). A change, not a read. */
     updateItem: (item: string, patch: { title?: string; icon?: string; dirty?: boolean }): Promise<Result<void>> =>
       ownCall((pane) => tabsAsk("updateItem", { pane, item, ...patch })),
-    /** False while the pane is not drawn: stop the work. Reactive. */
-    shown: (): boolean => ownPane()?.shown ?? false,
+    /** False while this view (a pane's or a surface's) is not drawn, or the window is minimized: stop the work. Reactive. */
+    shown: (): boolean => isShown(props(), ownPane()),
   },
+};
+
+/** The host's `__shown` (every view gets it) and a pane's own `shown`; as `isShown` in app-sdk-ts/src/index.ts. */
+function isShown(p: Readonly<Record<string, unknown>>, pane: SelfPane | undefined): boolean {
+  return p.__shown === undefined ? (pane?.shown ?? true) : p.__shown === true && (pane?.shown ?? true);
+}
+
+/** How long `follower`'s `changed()` waits: a burst of folder switches reads once. */
+export const FOLLOW_DELAY = 150;
+
+/**
+ * Reads for the folder a view follows: `changed()` reads once, `ms` after the last call; `now()` at once; an answer
+ * for a folder left meanwhile is dropped; `stop()` when the view goes. Call `changed()` only while `desk.self.shown()`.
+ * As `follower` in app-sdk-ts/src/index.ts.
+ */
+export function follower<T>(folder: () => string | undefined, read: (dir: string) => Promise<T>, apply: (value: T, dir: string) => void, ms = FOLLOW_DELAY) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const now = async () => {
+    stop();
+    const dir = folder();
+    if (!dir) return;
+    const value = await read(dir);
+    if (folder() === dir) apply(value, dir);
+  };
+  return {
+    changed: () => {
+      stop();
+      timer = setTimeout(() => void now(), ms);
+    },
+    now,
+    stop,
+  };
+}
+
+type Followed = ReturnType<typeof agent>;
+let lastFollowed: Followed | undefined;
+/** The agent a view follows: the focused one, else the one focused last, else the first. As `followed` in app-sdk-ts/src/index.ts. */
+export const followed = (): Followed | undefined => (lastFollowed = focused() ?? lastFollowed ?? agents()[0]);
+/** `name · folder` of the session a view shows, or "". As `sessionLabel` in app-sdk-ts/src/index.ts. */
+export function sessionLabel(a: Followed | undefined = followed()): string {
+  return a ? `${a.name} · ${a.cwd}` : "";
+}
+
+/** How long `live` gathers a watch's changes before one read. */
+export const SETTLE_MS = 1000;
+type LiveOptions = { watchOf?: (dir: string) => Promise<string | undefined>; wakes?: (path: string) => boolean; settle?: number; ms?: number };
+
+/**
+ * A `follower` kept live: `sync(folder, shown)` from an effect reads and watches while shown, unwatches while hidden,
+ * and reads again `SETTLE_MS` after a burst of changes. As `live` in app-sdk-ts/src/index.ts.
+ */
+export function live<T>(folder: () => string | undefined, read: (dir: string) => Promise<T>, apply: (value: T, dir: string) => void, opts: LiveOptions = {}) {
+  const f = follower(folder, read, apply, opts.ms);
+  let on: string | undefined;
+  let gen = 0;
+  let unwatch: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = () => {
+    gen++;
+    on = undefined;
+    unwatch?.();
+    unwatch = undefined;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    f.stop();
+  };
+  const sync = (dir: string | undefined, shown: boolean) => {
+    if (!shown || !dir) return off();
+    if (dir === on) return;
+    off();
+    on = dir;
+    const g = gen;
+    f.changed();
+    void (async () => {
+      const at = opts.watchOf ? await opts.watchOf(dir) : dir;
+      if (!at || g !== gen) return;
+      const root = at.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      const r = await watch(at, (p) => {
+        const path = p.replace(/\\/g, "/");
+        if (g !== gen || (opts.wakes && path.replace(/\/+$/, "").toLowerCase() !== root && !opts.wakes(path))) return;
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          void f.now();
+        }, opts.settle ?? SETTLE_MS);
+      });
+      if (!r.ok) return;
+      if (g !== gen) r.value();
+      else unwatch = r.value;
+    })();
+  };
+  return { sync, now: f.now, stop: off };
+}
+
+/** `live`'s options for a view of a repository's refs. As `GIT_REFS` in app-sdk-ts/src/index.ts. */
+export const GIT_REFS: LiveOptions = {
+  watchOf: async (dir) => {
+    const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: dir });
+    return r.ok && r.value.code === 0 ? r.value.stdout.trim() || undefined : undefined;
+  },
+  wakes: (p) => /\/(HEAD|packed-refs|refs\/.+|worktrees(\/[^/]+(\/HEAD)?)?)$/.test(p),
 };

@@ -1,7 +1,19 @@
 // What the Worktrees view knows, apart from drawing: list the repository's worktrees, make one for a new branch
-// beside the main one, and hand a worktree to New agent (the shell command `agent.new <folder>`).
+// in the folder New session makes them in, and hand a worktree to New agent (the shell command `agent.new <folder>`).
 
-import { exec, run, type ExecResult, type Result } from "@getorrery/app";
+import { desk, exec, run, worktreePath, type Agent, type ExecResult, type Result } from "@getorrery/app";
+
+/**
+ * Put an agent working in a worktree in front: its session's terminal pane, and its tab. A session with no pane open
+ * (or the terminal app, which has no panes) is said with what to do.
+ */
+export async function focusAgent(a: Pick<Agent, "name">): Promise<{ ok: true } | ({ ok: false } & Problem)> {
+  const pane = desk.findPanes({ kind: "terminal", session: a.name })[0];
+  if (!pane) return { ok: false, why: `${a.name} has no pane open.`, fix: "Open its session from the sidebar." };
+  const r = await desk.focusPane(pane.id);
+  if (r.ok) return { ok: true };
+  return { ok: false, ...("refused" in r ? r.refused : { why: `${a.name} was not put in front: ${r.error}`, fix: "Open its session from the sidebar." }) };
+}
 
 // Read-only reads take no lock: a view's refresh never blocks the agent's own git.
 export const LIST_ARGS = ["--no-optional-locks", "worktree", "list", "--porcelain"];
@@ -59,13 +71,6 @@ export function branchProblem(name: string): string | undefined {
   return undefined;
 }
 
-/** The new worktree's folder: beside the main one, named after it and the branch (`shop-fix-x`). */
-export function newPath(main: string, branch: string): string {
-  const i = Math.max(main.lastIndexOf("/"), main.lastIndexOf("\\"));
-  const sep = main[i] ?? "/";
-  return `${main.slice(0, i)}${sep}${main.slice(i + 1)}-${branch.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
-}
-
 function failure(r: Result<ExecResult>): Problem {
   if (!r.ok) {
     if ("refused" in r) return r.refused;
@@ -96,11 +101,16 @@ export async function newAgentIn(folder: string): Promise<{ ok: true } | ({ ok: 
   return { ok: false, why: `New agent did not open: ${r.error}`, fix: `Open New agent (ctrl+space t) and type ${folder}.` };
 }
 
-/** `git worktree add -b <branch> -- <folder> [<base>]` beside the main worktree, then New agent in it. */
+/**
+ * `git worktree add -b <branch> -- <folder> [<base>]`, then New agent in it. The folder is New session's
+ * (`worktreePath`: `[new-session] worktrees`, else `<repo>-worktrees/<branch>` beside the main worktree).
+ */
 export async function createWorktree(cwd: string, main: string, branch: string, base?: string): Promise<{ ok: true; path: string } | ({ ok: false } & Problem)> {
   const bad = branchProblem(branch);
   if (bad) return { ok: false, why: bad, fix: "Type another name, then press enter." };
-  const path = newPath(main, branch);
+  const where = await worktreePath(main, branch);
+  if (!where.ok) return { ok: false, ...("refused" in where ? where.refused : { why: `No folder for the worktree: ${where.error}`, fix: "Update Orrery, then try again." }) };
+  const path = where.value;
   const r = await exec("git", ["worktree", "add", "-b", branch, "--", path, ...(base ? [base] : [])], { cwd });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   const a = await newAgentIn(path);
@@ -137,6 +147,23 @@ export function parseStatus(out: string): WtStatus {
 export async function loadStatus(path: string): Promise<WtStatus | undefined> {
   const r = await exec("git", STATUS_ARGS, { cwd: path });
   return r.ok && r.value.code === 0 ? parseStatus(r.value.stdout) : undefined;
+}
+
+/** At most this many `git status` at once: a repository with many worktrees does not start them all together. */
+export const STATUS_AT_ONCE = 4;
+
+/** `fn` over `items`, at most `n` running at once; the answers in the items' order. */
+export async function mapLimit<T, R>(items: T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return out;
 }
 
 /** The same folder, whatever its slashes, its case or a trailing slash (Windows paths ignore case). */

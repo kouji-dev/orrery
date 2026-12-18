@@ -1,7 +1,8 @@
 // The Git graph tab: the agent's repository's local branches (the checked-out one marked *), then the last 200
-// commits of every branch with git's own graph lines. r reads again.
+// commits of every branch with git's own graph lines. It reads again when a branch or HEAD moves (`live`, as the
+// desktop's); r reads at once.
 
-import { agents, focused, type Agent } from "@getorrery/app";
+import { desk, followed, GIT_REFS, live } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, keymap, signal, Scroll, Text, View } from "@getorrery/app/ui";
 import { branchText, loadGraph, rowText, type Graph } from "./graph";
 import DesktopGitGraph from "./desktop";
@@ -9,17 +10,11 @@ import DesktopGitGraph from "./desktop";
 export default function GitGraph() {
   if (desktop) return <DesktopGitGraph />;
   const graph = signal<Graph | undefined>(undefined);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
-  const load = async () => {
-    const c = cwd();
-    if (c) graph.set(await loadGraph(c));
-  };
-
-  effect(() => {
-    cwd();
-    void load();
-  });
+  const cwd = computed(() => followed()?.cwd);
+  const follow = live(cwd, (dir) => loadGraph(dir), (g) => graph.set(g), GIT_REFS);
+  const load = follow.now;
+  cleanup(follow.stop);
+  effect(() => follow.sync(cwd(), desk.self.shown()));
   cleanup(keymap.bind("r", () => void load(), { when: "notEditing" }));
 
   return <Scroll style={{ flexGrow: 1 }}>{body()}</Scroll>;

@@ -1,23 +1,24 @@
 // The top bar (board: `design/ade/ade.dc.html`, the window's first row): the brand over the rail, the mode's
 // counts (Agent mode) or the open tabs (IDE mode), previous and next session, Commands, the mode, the screens.
 import { cleanup, computed, effect, signal, untracked, Text, View } from "nsh";
-import { Icon, Kbd, Logo, MenuHost, ds, lookName, palette, setLook, type IconName, tip } from "@getorrery/app/ui";
+import { Icon, IconButton, Kbd, Logo, MenuHost, deskTab, deskTabLine, ds, focusRing, fs, keyText, lookName, palette, radius, setLook, type IconName, tip } from "@getorrery/app/ui";
+import { StateMark } from "app/catalog/state-mark.js";
 import { call, explain, on, params } from "app/orrery.js";
-import { machines, say, statusColor, type Status } from "app/state.js";
+import { machines, say } from "app/state.js";
 import { TOP, W, mode, narrow, queueOpen, railIcons, railOpen, railOpenness, railShownW, railW, setMode, tween } from "./shell.js";
 import { chords } from "./keybind.js";
 import { waiting as queue } from "./needs.js";
 import { UpdateChip } from "./update.js";
 import { openChangelog } from "./screens/changelog.js";
 import { WinButtons, barInset } from "./winbuttons.js";
-import { pause, paused, runAll } from "./pause.js";
-import { popup, shellActs, tabOf, watchMenus } from "./bits.js";
+import { markOf, popup, shellActs, tabOf, watchMenus } from "./bits.js";
 import { folderOf, sessions } from "./sessions.js";
 import { closeFolder, cycleTab, folderTabs, openFolders, showFolder, shownFolder } from "./tabs.js";
 import { folderMenuOf } from "./rail.js";
-import { stateOf, type Run } from "./lifecycle.js";
 import { strongest } from "./spawn.js";
 import { overflowMenu } from "./menus.js";
+import { olderWaits, restartNow } from "./heal.js";
+import { olderChip } from "./heal-lines.js";
 
 /** A square icon button of the bar (`.o-btn--ghost.o-btn--icon`). */
 function BarIcon(p: { name: IconName; tip: string; label?: string; onPress?: () => void; disabled?: boolean; tone?: "ac" | "d" | "er" | "at"; w?: number; h?: number }) {
@@ -28,6 +29,7 @@ function BarIcon(p: { name: IconName; tip: string; label?: string; onPress?: () 
       accessibilityLabel={p.label ?? p.tip}
       onPress={() => (p.disabled ? undefined : p.onPress?.())}
       hoverStyle={p.disabled ? undefined : { backgroundColor: palette.chip }}
+      focusVisibleStyle={focusRing()}
       style={{ width: p.w ?? 28, height: p.h ?? 28, borderRadius: p.w ? 0 : 5, alignItems: "center", justifyContent: "center", opacity: p.disabled ? 0.4 : 1, cursor: p.disabled ? "default" : "pointer", flexShrink: 0 }}
     >
       <Icon name={p.name} size={15} tone={p.tone ?? "d"} />
@@ -54,7 +56,7 @@ function LogoToggle(p: { tip: string }) {
       onMouseLeave={() => to(0)}
       onFocus={() => to(1)}
       onBlur={() => to(0)}
-      focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
+      focusVisibleStyle={focusRing()}
       style={{ width: 24, height: 24, borderRadius: 5, alignItems: "center", justifyContent: "center", backgroundColor: k() > 0.5 ? palette.chip : undefined, cursor: "pointer", flexShrink: 0 }}
     >
       <View style={{ position: "absolute", left: 0, top: 0, opacity: 1 - k() }}>
@@ -80,6 +82,7 @@ function ModeSeg() {
       accessibilityLabel={`${text} mode`}
       onPress={() => setMode(m)}
       hoverStyle={{ backgroundColor: palette.chip }}
+      focusVisibleStyle={focusRing()}
       style={{ height: 24, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, borderRadius: 5, backgroundColor: mode() === m ? palette.chip : "transparent", cursor: "pointer" }}
     >
       <Icon name={icon} size={12} tone={mode() === m ? "ac" : "d"} />
@@ -106,8 +109,8 @@ const besideStrip = signal(787);
 const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_MIN);
 const compact = () => tight() || squeeze();
 
-/** A folder's state (`.ss-ftab`'s dot): its sessions' strongest; stopped shows none. */
-const folderRun = (name: string): Run => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => stateOf(s.name)));
+/** A folder's mark (`.ss-ftab`'s dot): its sessions' strongest, done and exited included (UX A7); stopped shows none. */
+const folderRun = (name: string) => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => markOf(s.name)));
 
 /** The open folders, in the bar (decision 0179, the board's `proposal-folder-tabs`): a press brings one in front, ✕ closes its tab only. */
 function FolderStrip() {
@@ -161,27 +164,17 @@ function FolderStrip() {
               onPress={() => showFolder(f())}
               onContextMenu={(e: any) => folderMenuOf(f(), e)}
               accessibilityLabel={`Folder ${f()}`}
-              hoverStyle={on() ? undefined : { backgroundColor: ds.tabHover }}
-              style={{ height: TOP - 1, minWidth: tabMin(), flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: on() ? palette.bar : "transparent", cursor: "pointer" }}
+              hoverStyle={deskTab(on()).hoverStyle}
+              focusVisibleStyle={focusRing()}
+              style={{ ...deskTab(on()).style, height: TOP - 1, minWidth: tabMin(), flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
             >
-              {on() ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} /> : null}
+              {on() ? deskTabLine() : null}
               <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />
-              <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>
+              <Text tooltip={tip(f())} style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>
               <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{String(count())}</Text>
-              {/* The strongest state of its sessions: none while all are stopped. */}
-              <View
-                accessibilityLabel={run() === "needs-you" ? "needs you" : run()}
-                style={{ width: 7, height: 7, borderRadius: 4, flexShrink: 0, backgroundColor: run() === "stopped" ? "transparent" : (statusColor(run() as Status) ?? palette.d) }}
-              />
-              <View
-                tooltip={tip("Close · the folder and its sessions stay")}
-                accessibilityLabel={`Close folder ${f()}`}
-                onPress={() => closeFolder(f())}
-                hoverStyle={{ backgroundColor: palette.chip, opacity: 1 }}
-                style={{ width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", opacity: on() ? 1 : 0.45, flexShrink: 0, cursor: "pointer" }}
-              >
-                <Icon name="close" size={11} tone="dd" />
-              </View>
+              {/* The strongest state of its sessions, the window's one mark (UX C7): none while all are stopped. */}
+              <StateMark state={run} />
+              <IconButton icon="close" size="sm" dim={!on()} title="Close · the folder and its sessions stay" label={`Close folder ${f()}`} onPress={() => closeFolder(f())} />
             </View>
           );
         }}
@@ -194,6 +187,7 @@ function FolderStrip() {
           accessibilityLabel={`Every folder: ${list().length - inView().length} not shown`}
           onPress={more}
           hoverStyle={{ backgroundColor: palette.chip }}
+          focusVisibleStyle={focusRing()}
           style={{ width: MORE_W - 4, height: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderRadius: 4, flexShrink: 0, cursor: "pointer" }}
         >
           <Icon name="chevron-down" size={12} tone="d" />
@@ -224,8 +218,6 @@ call<{ ext: string; key: string; value: unknown }[]>("viewShared").then(
 
 /** Started with `--dev`: the host says so (`params.dev`). */
 const dev = (params as { dev?: unknown }).dev === true;
-/** Yes/no only: the bar's button is remounted when it flips, not on every agent paused. */
-const anyPaused = computed(() => paused().length > 0);
 
 export function TopBar(p: { run: (command: string) => void; close: (i: number) => void; open: (key: string) => void }) {
   // The board's: the sessions, and those with an agent in them that wait for the person (a session's tab is its name's).
@@ -251,7 +243,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           <Logo wordmark={16} />
           {params.version ? (
             // `--dev` (the host's `dev` param): the board's DEV after the version, on the chip tinted attention.
-            <View tooltip={tip(`What's new in v${params.version}`)} accessibilityLabel="What's new" onPress={() => openChangelog("all")} hoverStyle={{ borderColor: palette.d }} style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, cursor: "pointer", flexShrink: 0 }}>
+            <View tooltip={tip(`What's new in v${params.version}`)} accessibilityLabel="What's new" onPress={() => openChangelog("all")} hoverStyle={{ borderColor: palette.d }} focusVisibleStyle={focusRing()}style={{ height: 17, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: radius.pill, borderWidth: 1, borderColor: dev ? palette.at + "6b" : ds.hair2, backgroundColor: dev ? palette.at + "1f" : undefined, cursor: "pointer", flexShrink: 0 }}>
               <Text style={{ fontFamily: ds.mono, fontSize: 12, fontWeight: "500", color: palette.d2 }}>{`v${params.version}`}</Text>
               {dev ? <View style={{ width: 1, height: 9, backgroundColor: palette.at + "80" }} /> : null}
               {dev ? <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: palette.at }}>DEV</Text> : null}
@@ -270,9 +262,9 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
             <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.ac }}>Agent mode</Text>
           </View>
           {/* Out of room, the line ends in an ellipsis (the board's `text-overflow`). */}
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 13, color: palette.d }}>
+          <Text tooltip={tip(`${plural(sessions().length, "session")} · ${waiting()} need you`)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 13, color: palette.d }}>
             {plural(sessions().length, "session")}
-            <Text style={{ color: palette.dd }}>{" · "}</Text>
+            <Text style={{ color: palette.d }}>{" · "}</Text>
             <Text style={{ color: waiting() ? palette.at : palette.d }}>{`${waiting()} need you`}</Text>
           </Text>
         </View>
@@ -286,6 +278,9 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
             <BarIcon name="chevron-left" tip="Previous session" w={27} h={24} disabled={folderTabs(shownFolder()).length < 2} onPress={() => step(-1)} />
             <View style={{ width: 1, height: 24, backgroundColor: ds.hair }} />
             <BarIcon name="chevron-right" tip="Next session" w={27} h={24} disabled={folderTabs(shownFolder()).length < 2} onPress={() => step(1)} />
+            <View style={{ width: 1, height: 24, backgroundColor: ds.hair }} />
+            {/* Go to (UX A26): a session, a folder, a view, a command or a file, by name; its chord in the tooltip. */}
+            <BarIcon name="enter" label="Go to" tip={`Go to a session, a folder or a file · ${chords().goto ? keyText(chords().goto) : `${params.leader} f`}`} w={27} h={24} onPress={() => p.run("goto")} />
           </Group>
         )}
         <View
@@ -293,6 +288,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           accessibilityLabel="Commands"
           onPress={() => p.run("commands")}
           hoverStyle={{ borderColor: ds.hair2 }}
+          focusVisibleStyle={focusRing()}
           style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 8, paddingRight: 6, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, cursor: "pointer", flexShrink: 0 }}
         >
           <Icon name="search" size={13} tone="d" />
@@ -304,14 +300,32 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
 
       <View style={{ height: TOP - 1, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, borderLeftWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <UpdateChip open={openChangelog} />
+        {/* The service is an older build (decision 0180): said while it holds, not once; a press restarts it now. */}
+        {olderWaits() !== null ? (
+          <View
+            tooltip={tip(`${olderChip(olderWaits() ?? 0)}: Orrery's background service is older than the app. Restart now replaces it; running sessions start again, continued where their agent can.`)}
+            accessibilityLabel="Restart now"
+            onPress={restartNow}
+            hoverStyle={{ borderColor: ds.hair2 }}
+            focusVisibleStyle={focusRing()}
+            style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 9, borderRadius: 5, borderWidth: 1, borderColor: palette.at + "73", backgroundColor: palette.bar, cursor: "pointer", flexShrink: 0 }}
+          >
+            <Icon name="alert" size={13} tone="at" />
+            {/* Out of room (`tight`), the words are the tooltip's only: Restart now stays. */}
+            {tight() ? null : <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.ink }}>{olderChip(olderWaits() ?? 0)}</Text>}
+            <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500", color: palette.ac }}>Restart now</Text>
+          </View>
+        ) : null}
         <ModeSeg />
-        {/* Review's queue (the board's Feedback): shown while comments wait to be sent; a press opens Review. */}
+        {/* Review's queue (the board's Feedback, renamed: the footer's Send feedback is the bug report): shown while
+            comments wait to be sent; a press opens Review. */}
         {queued() ? (
           <View
-            tooltip={tip(`Feedback: ${plural(queued(), "comment")} queued for your agents`)}
-            accessibilityLabel="Feedback"
+            tooltip={tip(`Review queue: ${plural(queued(), "comment")} queued for your agents`)}
+            accessibilityLabel="Review queue"
             onPress={() => p.open("review:review")}
             hoverStyle={{ borderColor: ds.hair2 }}
+            focusVisibleStyle={focusRing()}
             style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, cursor: "pointer", flexShrink: 0 }}
           >
             <Icon name="feedback" size={14} tone="ac" />
@@ -323,14 +337,8 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           <BarIcon name="bell" label="Needs you" tip={queue().length ? `${plural(queue().length, "agent")} waiting for you` : "No agent is waiting for you"} tone={waiting() ? "at" : "d"} onPress={() => queueOpen.update((v) => !v)} />
           {queue().length ? <View style={{ position: "absolute", right: 4, top: 4, width: 7, height: 7, borderRadius: 4, backgroundColor: waiting() ? palette.at : palette.ok }} /> : null}
         </View>
+        {/* Stopping every agent is in Commands (`pause`, `run-all`): one press here stopped them all. */}
         <Group h={30}>
-          {/* Pause every running agent; while this window keeps what it paused, Run all opens them again. */}
-          {anyPaused() ? (
-            <BarIcon name="play" label="Run all" tip={`Run all agents: open the ${paused().length} paused again`} tone="ac" w={33} onPress={() => void runAll()} />
-          ) : (
-            <BarIcon name="pause" label="Pause all" tip="Pause all agents" w={33} onPress={pause} />
-          )}
-          <View style={{ width: 1, height: 28, backgroundColor: ds.hair }} />
           <BarIcon name={lookName() === "light" ? "moon" : "sun"} label="Theme" tip={lookName() === "light" ? "Dark theme" : "Light theme"} w={33} onPress={toggleTheme} />
           <View style={{ width: 1, height: 28, backgroundColor: ds.hair }} />
           <BarIcon name="machines" label="Machines" tip={away() ? `Machines: ${away()} not connected` : "Machines"} tone={away() ? "er" : "d"} w={33} onPress={() => p.run("machines")} />

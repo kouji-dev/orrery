@@ -93,7 +93,8 @@ export function CommentDialog() {
   return (
     <Modal
       title={`Comment on ${baseName(a.path)} · ${where}`}
-      width={desktop ? 440 : 60}
+      size="sm"
+      width={60}
       onClose={close}
       footer={[<Button text="Cancel" kind="ghost" onPress={close} />, <Button text="Add" kind="primary" disabled={!note().trim()} onPress={() => void add()} />]}
     >
@@ -106,7 +107,7 @@ export function CommentDialog() {
         accessibilityLabel={`Comment on ${where}`}
         autoFocus
       />
-      {desktop ? <Text style={{ fontSize: 11, color: palette.dd }}>queued in Review for the session</Text> : <Muted>enter add · esc cancel</Muted>}
+      {desktop ? <Text style={{ fontSize: 11, color: palette.d }}>queued in Review for the session</Text> : <Muted>enter add · esc cancel</Muted>}
     </Modal>
   );
 }

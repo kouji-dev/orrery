@@ -234,7 +234,7 @@ fn the_bars_count_what_runs_and_what_waits() {
     let mut app = start(&node);
     // The status bar: running (not counting the one that waits), waiting, the folders and sessions, the machines.
     app.wait_for("text:1 running").unwrap();
-    app.wait_for("text:1 need attention").unwrap();
+    app.wait_for("text:1 needs you").unwrap();
     app.wait_for("text:1 folder · 3 sessions").unwrap();
     app.wait_for("text:1/1 machine").unwrap();
     // The top bar (Agent mode): the sessions, and the agent that waits. Three tabs squeeze the bar: the mode

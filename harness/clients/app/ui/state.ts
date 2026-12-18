@@ -1,6 +1,7 @@
 // The shell's state: tabs, the screen over them, the views, the layout in
 // cells. One store, read by every part of the shell.
 import { computed, signal, windowSize, type Signal } from "nsh";
+import { LOCAL, machineLabel } from "./machine.js";
 import { params, post } from "./orrery.js";
 import { CH, CW, palette } from "./sdk/ui.js";
 
@@ -110,8 +111,8 @@ export interface MachineInfo {
   error?: string | null;
 }
 
-/** The local machine, as tabs and the key bar name it. */
-export const LOCAL = "this computer";
+/** The local machine's id, and a machine's name on screen (`machine.ts`). */
+export { LOCAL, machineLabel };
 
 export interface ViewInfo {
   key: string;

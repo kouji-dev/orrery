@@ -8,6 +8,7 @@
 
 import {
   installBridge,
+  LOCAL_MACHINE,
   type Action,
   type ActionField,
   type Agent,
@@ -78,9 +79,12 @@ export interface DoubleOptions {
    * `focusPane <pane>`, `movePane <pane>`, `closeItem <pane> <item>`, `showItem <pane> <item>`, `setPane <pane>` and
    * `updateItem <pane> <item>` answer ok when absent. `menu <name>`: the items `publishMenu(name)` lists (none when
    * absent); running one runs its described action when the double holds it, else answers `run <action>`.
+   * `setStored <key>` and `closeSelf` answer ok when absent; `worktreePath <top> <branch>` answers an error.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
+  /** What `stored(key)` reads at the start, as a previous run left it. */
+  stored?: Record<string, unknown>;
 }
 
 export interface Double {
@@ -114,6 +118,8 @@ export interface Double {
   setProcesses(answer: Processes | Answer): void;
   /** Stand in for `props().__pane`: the pane this view is, or `undefined` for a view that is not a pane. */
   setSelf(pane: SelfPane | undefined): void;
+  /** Stand in for the host saying whether this view is shown (`props().__shown`, what `desk.self.shown()` reads). */
+  setShown(shown: boolean): void;
 }
 
 /** An empty `processes()` answer: the app alone, nothing else running. */
@@ -121,7 +127,7 @@ export function noProcesses(): Processes {
   return { app: { pid: 0, cpu: 0, memory: 0, frame: 0 }, views: [], agents: [], extensions: [], remote: [] };
 }
 
-const LOCAL: Machine = { name: "local", local: true, connected: true };
+const LOCAL: Machine = { name: LOCAL_MACHINE, local: true, connected: true };
 
 export function createDouble(options: DoubleOptions = {}): Double {
   const answers: Record<string, Answer> = { ...options.answers };
@@ -141,6 +147,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
   const notices: string[] = [];
   const writes: { path: string; text: string }[] = [];
   const sharedValues = new Map<string, unknown>();
+  const storedValues = new Map<string, unknown>(Object.entries(options.stored ?? {}));
   const commands = new Map<string, (args: string[]) => void | Promise<void>>();
   const actions = new Map<string, { action: Action; handler: (input: any, caller: Caller) => unknown }>();
 
@@ -276,9 +283,24 @@ export function createDouble(options: DoubleOptions = {}): Double {
       record("setShared", key, value);
       sharedValues.set(key, value);
     },
+    stored: (key) => storedValues.get(key),
+    async setStored(key, value) {
+      record("setStored", key, value);
+      const r = answer<void>(`setStored ${key}`, () => undefined);
+      if (r.ok) value === null ? storedValues.delete(key) : storedValues.set(key, value);
+      return r;
+    },
     notify(text) {
       record("notify", text);
       notices.push(text);
+    },
+    async closeSelf() {
+      record("closeSelf");
+      return answer<void>("closeSelf", () => undefined);
+    },
+    async worktreePath(top, branch) {
+      record("worktreePath", top, branch);
+      return answer<string>(`worktreePath ${top} ${branch}`);
     },
   };
 
@@ -319,6 +341,9 @@ export function createDouble(options: DoubleOptions = {}): Double {
     },
     setSelf(pane) {
       state.props = { ...state.props, __pane: pane };
+    },
+    setShown(shown) {
+      state.props = { ...state.props, __shown: shown };
     },
   };
   return double;

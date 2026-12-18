@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { SLOW_MS, autoUpdatable, lineFor } from "./boot-lines.ts";
+import { SLOW_MS, autoUpdatable, lineFor, minShowMs } from "./boot-lines.ts";
 
 const at = (step: string, more: object = {}) => ({ phase: "loading", step, since: 1000, ...more }) as any;
 
@@ -27,6 +27,13 @@ test("Boot line: slow after 5 s on one step, with the seconds", () => {
   assert.equal(lineFor(at("restoring", { done: 41, total: 69 }), 7000).text, "Waiting for session 42 of 69 to come back (6 s)…");
   // A clock behind `since` never reads as slow or negative.
   assert.deepEqual(lineFor(at("views"), 0), { text: "Loading the views…", slow: false });
+});
+
+test("Boot screen: the 3.2 s minimum on a cold start only", () => {
+  assert.equal(minShowMs([]), 0, "a host with no boot");
+  assert.equal(minShowMs(["service", "connecting"]), 0, "warm: the service was running");
+  assert.equal(minShowMs(["service", "starting", "connecting"]), 3200, "cold: the service was started");
+  assert.equal(minShowMs(["replacing"]), 3200, "an older service replaced");
 });
 
 test("Boot line: failed says what happened; ready says nothing", () => {

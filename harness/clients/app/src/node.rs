@@ -7,11 +7,12 @@
 //! Another machine's node speaks the same wire over `ssh <host> orrery node
 //! --stdio` ([`Node::lines`], `machines.rs`): one JSON object per line.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -25,9 +26,102 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
-/// What a request got back when it was not carried out: the reply as the
-/// node wrote it (`error`, `refused: { why, fix }`, `code`).
-pub type Refusal = Value;
+/// Why a node or view call was not carried out, by kind (audit 2026-12-17 A5): read once where the node's reply is
+/// read ([`Node::request`]), branched on by its variant, and written as JSON only at the channel's edge (its
+/// `Display`, [`CallError::wire`]), the shape views and the shell have always read:
+/// `{ refused: { why, fix, outside? } }`, `{ error, unsupported: true }`, `{ error, code? }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// The policy said no (decisions 0143, 0177): an answer, not a fault. `outside`: refused only because no running
+    /// session's folder holds the path, so the shell tries the view again once a session starts there.
+    Refused { refused: orrery_proto::view::Refused, outside: bool },
+    /// This node does not have the request (decision 0180 §3): not sent, or refused by name once.
+    Unsupported(String),
+    /// No node, or its link is lost: every call until it is back fails the same way.
+    Away(String),
+    /// Anything else the node or the app said, with the node's stable `code` when it sent one.
+    Fault { error: String, code: Option<String> },
+}
+
+impl CallError {
+    /// A refusal made in the app, with why and the fix.
+    pub fn refused(why: impl Into<String>, fix: impl Into<String>) -> Self {
+        Self::Refused { refused: orrery_proto::view::Refused::new(why, fix), outside: false }
+    }
+
+    /// An error with no code.
+    pub fn fault(error: impl Into<String>) -> Self {
+        Self::Fault { error: error.into(), code: None }
+    }
+
+    /// The node's `ok: false` reply to `t`, by kind: `refused`, then `code`. Only a node that sends no code is read by
+    /// its words, and only to find a request it does not know.
+    #[must_use]
+    pub fn read(reply: &Value, t: &str) -> Self {
+        if let Some(r) = reply.get("refused").filter(|r| r.is_object()) {
+            let text = |k: &str| r[k].as_str().unwrap_or_default().to_owned();
+            return Self::Refused {
+                refused: orrery_proto::view::Refused::new(text("why"), text("fix")),
+                outside: r["outside"] == true,
+            };
+        }
+        let error = reply["error"].as_str().unwrap_or("it failed").to_owned();
+        let code = reply["code"].as_str().map(str::to_owned);
+        if reply["unsupported"] == true || code.as_deref() == Some(orrery_transport::reply::UNSUPPORTED) {
+            return Self::Unsupported(error);
+        }
+        // shortcut: a node from before `code` says it lacks a request only in serde's words
+        // ("unknown variant `t`, expected one of …"); drop this once no such node is about (decision 0180 §4).
+        if code.is_none() && !t.is_empty() && error.contains(&format!("unknown variant `{t}`")) {
+            return Self::Unsupported(error);
+        }
+        Self::Fault { error, code }
+    }
+
+    /// The JSON views and the shell read (the type's docs).
+    #[must_use]
+    pub fn wire(&self) -> Value {
+        match self {
+            Self::Refused { refused, outside } => {
+                let mut r = json!({ "why": refused.why, "fix": refused.fix });
+                if *outside {
+                    r["outside"] = Value::Bool(true);
+                }
+                json!({ "refused": r })
+            }
+            Self::Unsupported(error) => json!({ "error": error, "unsupported": true }),
+            Self::Away(error) => json!({ "error": error }),
+            Self::Fault { error, code: None } => json!({ "error": error }),
+            Self::Fault { error, code: Some(code) } => json!({ "error": error, "code": code }),
+        }
+    }
+
+    /// The wire's JSON read back, where an answer still travels as a string (the host's `Reply`). Words that are no
+    /// JSON are the app's own error. An `Away` comes back as a `Fault`: the wire does not say it.
+    #[must_use]
+    pub fn from_wire(text: &str) -> Self {
+        match serde_json::from_str::<Value>(text) {
+            Ok(v) if v.get("refused").is_some_and(Value::is_object) || v["error"].is_string() => Self::read(&v, ""),
+            _ => Self::fault(text),
+        }
+    }
+
+    /// One line for a notice: `why: fix`, or the error.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match self {
+            Self::Refused { refused, .. } => format!("{}: {}", refused.why, refused.fix),
+            Self::Unsupported(e) | Self::Away(e) | Self::Fault { error: e, .. } => e.clone(),
+        }
+    }
+}
+
+/// The wire's JSON: what goes into a channel's rejection.
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.wire().fmt(f)
+    }
+}
 
 type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>;
 /// Everything that is not a reply, as it arrived.
@@ -64,8 +158,8 @@ impl Known {
 }
 
 /// The answer to a request the node does not have (decision 0180 §3): not sent, not a fault.
-fn unsupported(t: &str) -> Value {
-    json!({ "ok": false, "error": format!("this node does not answer `{t}`: update Orrery there"), "unsupported": true })
+fn unsupported(t: &str) -> CallError {
+    CallError::Unsupported(format!("this node does not answer `{t}`: update Orrery there"))
 }
 
 impl Node {
@@ -229,7 +323,7 @@ impl Node {
                         .as_str()
                         .or_else(|| value["id"].as_str())
                         .unwrap_or_default();
-                    if let Some(waiter) = replies.lock().expect("pending").remove(id) {
+                    if let Some(waiter) = replies.lock().remove(id) {
                         let _ = waiter.send(value);
                     }
                 } else {
@@ -238,7 +332,7 @@ impl Node {
             }
             // Everybody still waiting hears that the node went.
             over.store(true, Ordering::SeqCst);
-            replies.lock().expect("pending").clear();
+            replies.lock().clear();
             listen(json!({ "t": "node.lost" }));
         });
         Self {
@@ -261,7 +355,7 @@ impl Node {
     /// older one: its build and its list stay unknown (decision 0180 §1).
     pub async fn learn(&self) {
         if let Ok(info) = self.request(json!({ "t": "node.info" })).await {
-            let mut known = self.known.lock().expect("known");
+            let mut known = self.known.lock();
             known.build = info["build"].as_str().map(str::to_owned);
             known.requests = info["requests"]
                 .as_array()
@@ -272,13 +366,13 @@ impl Node {
     /// The build the node said it is (`node.info`); `None` for an older node.
     #[must_use]
     pub fn build(&self) -> Option<String> {
-        self.known.lock().expect("known").build.clone()
+        self.known.lock().build.clone()
     }
 
     /// Whether the node is known not to answer `t`: missing from its `node.info`, or refused by name before.
     #[must_use]
     pub fn lacks(&self, t: &str) -> bool {
-        self.known.lock().expect("known").lacks(t)
+        self.known.lock().lacks(t)
     }
 
     /// Send `request` and wait for nothing: what is typed. The node answers one connection's requests in the
@@ -297,8 +391,8 @@ impl Node {
     ///
     /// # Errors
     ///
-    /// The reply (`ok: false`), or a made-up one when the node went.
-    pub async fn request(&self, mut request: Value) -> Result<Value, Refusal> {
+    /// The reply (`ok: false`) by kind ([`CallError::read`]), or [`CallError::Away`] when the node went.
+    pub async fn request(&self, mut request: Value) -> Result<Value, CallError> {
         let t = request["t"].as_str().unwrap_or_default().to_owned();
         if self.lacks(&t) {
             return Err(unsupported(&t));
@@ -307,37 +401,36 @@ impl Node {
         if let Some(o) = request.as_object_mut() {
             o.insert("id".into(), Value::String(id.clone()));
         } else {
-            return Err(json!({ "error": "a request is a JSON object with `t`" }));
+            return Err(CallError::fault("a request is a JSON object with `t`"));
         }
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().expect("pending").insert(id.clone(), tx);
+        self.pending.lock().insert(id.clone(), tx);
         if self.out.send(request.to_string()).is_err() {
-            self.pending.lock().expect("pending").remove(&id);
+            self.pending.lock().remove(&id);
             return Err(lost());
         }
         let reply = match tokio::time::timeout(Duration::from_secs(30), rx).await {
             Ok(Ok(reply)) => reply,
             Ok(Err(_)) => return Err(lost()),
             Err(_) => {
-                self.pending.lock().expect("pending").remove(&id);
-                return Err(
-                    json!({ "error": "the node did not answer within 30 s: `orrery node status` says whether it runs" }),
-                );
+                self.pending.lock().remove(&id);
+                return Err(CallError::fault(
+                    "the node did not answer within 30 s: `orrery node status` says whether it runs",
+                ));
             }
         };
         if reply["ok"] == true {
             return Ok(reply.get("value").cloned().unwrap_or(Value::Null));
         }
+        let e = CallError::read(&reply, &t);
         // A node with no `node.info` says what it lacks only by refusing it: remembered, never sent again.
-        if !t.is_empty() && reply["error"].as_str().is_some_and(|e| e.contains(&format!("unknown variant `{t}`"))) {
-            if self.known.lock().expect("known").refused.insert(t.clone()) {
-                crate::log::info("node", &format!("the node does not answer `{t}`: not sent again on this connection"));
-            }
-            let mut reply = reply;
-            reply["unsupported"] = Value::Bool(true);
-            return Err(reply);
+        if matches!(e, CallError::Unsupported(_))
+            && !t.is_empty()
+            && self.known.lock().refused.insert(t.clone())
+        {
+            crate::log::info("node", &format!("the node does not answer `{t}`: not sent again on this connection"));
         }
-        Err(reply)
+        Err(e)
     }
 }
 
@@ -349,8 +442,8 @@ impl Node {
     }
 }
 
-fn lost() -> Value {
-    json!({ "error": "not connected: the node went away; start it again with `orrery node up`" })
+fn lost() -> CallError {
+    CallError::Away("not connected: the node went away; start it again with `orrery node up`".to_owned())
 }
 
 /// Why [`reach`] handed no node back.
@@ -388,8 +481,32 @@ pub const NO_START: &str = "orrery could not start its background service: ";
 /// The first check of a start, before any node: whether the `orrery` the app runs ([`harness_bin`]) is one this app
 /// can use. It must run, and know `ade import` (there since the desktop app: an older one refuses the name). By what
 /// it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
-/// One that does not answer in 15 s is let through (a slow disk), and said in the log.
+/// One that does not answer in 15 s is let through (a slow disk), and said in the log, with its `--version`.
 async fn harness_fits() -> bool {
+    tokio::join!(said_version(), fits_harness()).1
+}
+
+/// Whether a start asks [`harness_fits`]: never for a `--node` given (it runs elsewhere, with its own `orrery`), else
+/// only when the node was not reached (`kept` none) or is not this app's to keep (`Some(false)`).
+fn ask_harness(given: bool, kept: Option<bool>) -> bool {
+    !given && kept != Some(true)
+}
+
+/// Which `orrery` answers, in the log: said when the start has a doubt about it.
+async fn said_version() {
+    let bin = harness_bin();
+    let mut c = tokio::process::Command::new(&bin);
+    c.arg("--version").stdin(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(0x0800_0000);
+    match tokio::time::timeout(Duration::from_secs(15), c.output()).await {
+        Ok(Ok(out)) => crate::log::info("node", &format!("`{} --version`: {}", bin.display(), String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("nothing"))),
+        Ok(Err(e)) => crate::log::warn("node", &format!("`{}` does not run ({e})", bin.display())),
+        Err(_) => crate::log::warn("node", &format!("`{} --version` did not answer within 15 s", bin.display())),
+    }
+}
+
+async fn fits_harness() -> bool {
     let bin = harness_bin();
     let mut c = tokio::process::Command::new(&bin);
     c.args(["ade", "import", "--help"]).stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -456,27 +573,49 @@ async fn running_terminals(node: &Node) -> Option<u64> {
 /// By what it answers, not its version: the harness released as 0.5.0 and the one inside the app say the same number.
 async fn fits(node: &Node) -> bool {
     match node.request(json!({ "t": "terminal.list" })).await {
-        Err(reply) => reply["unsupported"] != true && !reply["error"].as_str().is_some_and(|e| e.contains("unknown variant")),
+        Err(e) => !matches!(e, CallError::Unsupported(_)),
         Ok(_) => true,
     }
 }
 
 /// `<orrery> node <what>`, its output read, for 15 s at most; no console window over the app.
-async fn node_command(what: &str) -> Option<std::process::Output> {
+async fn node_command(what: &[&str]) -> Option<std::process::Output> {
     let mut c = tokio::process::Command::new(harness_bin());
-    c.args(["node", what]).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    c.arg("node").args(what).stdin(std::process::Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000);
     tokio::time::timeout(Duration::from_secs(15), c.output()).await.ok()?.ok()
 }
 
-/// The sessions `orrery node status` lists that someone would lose: every one under its `sessions N` line but those
-/// idle with no client (a node keeps one such session from its start). `None`: no such line.
-fn sessions_line(status: &str) -> Option<u64> {
-    let mut lines = status.lines().skip_while(|l| !l.trim_start().starts_with("sessions "));
-    let total: u64 = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
-    let unused = lines.take_while(|l| l.starts_with(' ')).filter(|l| l.contains(" idle ") && l.contains(" 0 clients")).count() as u64;
-    Some(total.saturating_sub(unused))
+/// What the app reads of `orrery node status --json` (`Status` in orrery-node's `cmd/node.rs`); the rest is ignored.
+#[derive(serde::Deserialize)]
+struct NodeStatus {
+    #[serde(default)]
+    running: bool,
+    #[serde(default)]
+    sessions: Vec<StatusSession>,
+    /// Set when the node did not answer: its sessions are not known.
+    #[serde(default)]
+    unreachable: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct StatusSession {
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    clients: usize,
+}
+
+/// The sessions `orrery node status --json` lists that someone would lose: every one but those idle with no client
+/// (a node keeps one such session from its start). `None`: not JSON, no node running, or it did not answer.
+fn sessions_at_risk(status: &[u8]) -> Option<u64> {
+    let s: NodeStatus = serde_json::from_slice(status).ok()?;
+    if !s.running || s.unreachable.is_some() {
+        return None;
+    }
+    let idle = |x: &StatusSession| (x.state.is_empty() || x.state == "idle") && x.clients == 0;
+    Some(s.sessions.iter().filter(|x| !idle(x)).count() as u64)
 }
 
 /// This machine's node, reached as the app starts: `--node` as given, else the one `node.json` records, started
@@ -497,22 +636,32 @@ pub async fn reach(
     replace: bool,
     step: impl Fn(&str),
 ) -> Result<Node, Unreached> {
-    // In order: the `orrery` the app runs, then the node recorded here, then starting one. A node given by
-    // `--node` runs elsewhere, with its own `orrery`: this one starts nothing, so it is not asked.
-    if given.is_none() && !harness_fits().await {
-        return Err(Unreached::Outdated);
-    }
-    let (mut node, url) = reach_any(given, token, Arc::clone(&listen), &step).await?;
+    // The node recorded here, else one started, is reached first; the `orrery` the app runs is asked whether it fits
+    // only when that fails or the node is not this app's to keep (audit 2026-12-17 P13): a start that connects to its
+    // own node spawns no probe.
+    let (mut node, url) = match reach_any(given, token, Arc::clone(&listen), &step).await {
+        Ok(reached) => reached,
+        Err(why) => {
+            if ask_harness(given.is_some(), None) && !harness_fits().await {
+                return Err(Unreached::Outdated);
+            }
+            return Err(why.into());
+        }
+    };
     node.learn().await;
     let fit = fits(&node).await;
     // A node of another build than this app's (an earlier version of the app started it, or a terminal): it runs
     // other code and has the environment of that start (its PATH), so it is replaced; with sessions running in it,
     // only with `replace`, else it stays and says so (`older`).
     let left_over = fit && given.is_none() && !ours(&node, &user_node_dir());
-    let running = if left_over { running_terminals(&node).await } else { None };
     if fit && !left_over {
         return Ok(node);
     }
+    // Before keeping or replacing a node that is not ours: the `orrery` that would start the new one must fit.
+    if ask_harness(given.is_some(), Some(false)) && !harness_fits().await {
+        return Err(Unreached::Outdated);
+    }
+    let running = if left_over { running_terminals(&node).await } else { None };
     if left_over && running != Some(0) && !replace {
         crate::log::warn("node", &format!(
             "the node at {url} is another build than this app's (it says {}); {} session(s) run in it, so it stays until it is replaced (or stop it: `orrery node down`)",
@@ -535,8 +684,8 @@ pub async fn reach(
         crate::log::info("node", &format!("the node at {url} is another build than this app's: replacing it ({} session(s) in it)", running.map_or_else(|| "unknown".to_owned(), |n| n.to_string())));
         running
     } else {
-        let status = node_command("status").await;
-        let sessions = status.as_ref().and_then(|o| sessions_line(&String::from_utf8_lossy(&o.stdout)));
+        let status = node_command(&["status", "--json"]).await;
+        let sessions = status.as_ref().and_then(|o| sessions_at_risk(&o.stdout));
         crate::log::warn("node", &format!("the node at {url} is from an older Orrery (no terminal service); sessions in it: {sessions:?}"));
         sessions
     };
@@ -544,7 +693,7 @@ pub async fn reach(
         return Err(Unreached::Old { sessions });
     }
     step("replacing");
-    match node_command("down").await {
+    match node_command(&["down"]).await {
         Some(out) if out.status.success() => crate::log::info("node", "the older node was stopped (`orrery node down`)"),
         out => {
             let said = out.map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned()).unwrap_or_default();
@@ -570,19 +719,6 @@ async fn reach_any(given: Option<&str>, token: Option<&str>, listen: Listener, s
             let dir = orrery_config::layer::user_dir()
                 .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
                 .join("node");
-            // Which `orrery` answers, said once per start and off the start's own path (it is a process to run).
-            tokio::spawn(async {
-                let bin = harness_bin();
-                let mut c = tokio::process::Command::new(&bin);
-                c.arg("--version").stdin(std::process::Stdio::null()).kill_on_drop(true);
-                #[cfg(windows)]
-                c.creation_flags(0x0800_0000);
-                match tokio::time::timeout(Duration::from_secs(15), c.output()).await {
-                    Ok(Ok(out)) => crate::log::info("node", &format!("`{} --version`: {}", bin.display(), String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("nothing"))),
-                    Ok(Err(e)) => crate::log::warn("node", &format!("`{}` does not run ({e})", bin.display())),
-                    Err(_) => crate::log::warn("node", &format!("`{} --version` did not answer within 15 s", bin.display())),
-                }
-            });
             match recorded(&dir) {
                 Some(url) => {
                     let record = std::fs::read_to_string(dir.join("node.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
@@ -800,14 +936,14 @@ mod tests {
     /// every request it received comes back when the app side hangs up.
     async fn fake_node(
         answer: fn(&str) -> Option<serde_json::Value>,
-    ) -> (super::Node, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    ) -> (super::Node, std::sync::Arc<parking_lot::Mutex<Vec<String>>>) {
         use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
         let (app_side, node_side) = tokio::io::duplex(4096);
         let (app_r, app_w) = tokio::io::split(app_side);
         let (node_r, mut node_w) = tokio::io::split(node_side);
         // Written before each reply is sent, and read after the last awaited request: a split in-memory stream
         // never hangs up while the app's reader lives, so nothing waits for that.
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
         let fake = std::sync::Arc::clone(&seen);
         tokio::spawn(async move {
             let mut lines = BufReader::new(node_r).lines();
@@ -816,7 +952,7 @@ mod tests {
             while let Ok(Some(line)) = lines.next_line().await {
                 let ask: serde_json::Value = serde_json::from_str(&line).unwrap();
                 let t = ask["t"].as_str().unwrap().to_owned();
-                seen.lock().unwrap().push(t.clone());
+                seen.lock().push(t.clone());
                 if let Some(mut reply) = answer(&t) {
                     reply["t"] = "reply".into();
                     reply["reqId"] = ask["id"].clone();
@@ -839,11 +975,11 @@ mod tests {
         node.learn().await;
         assert_eq!(node.build().as_deref(), Some("b1"));
         let no = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
-        assert_eq!(no["unsupported"], true);
-        assert_eq!(no["error"], "this node does not answer `sessions.folders`: update Orrery there");
+        assert_eq!(no, super::CallError::Unsupported("this node does not answer `sessions.folders`: update Orrery there".into()));
+        assert_eq!(no.wire()["unsupported"], true, "the wire still says it");
         node.post(&serde_json::json!({ "t": "sessions.folders" }));
         node.request(serde_json::json!({ "t": "terminal.list" })).await.unwrap();
-        assert_eq!(*fake.lock().unwrap(), ["node.info", "terminal.list"]);
+        assert_eq!(*fake.lock(), ["node.info", "terminal.list"]);
     }
 
     /// A node with no `node.info` (an older one): a request it refuses by name is remembered and not sent again.
@@ -857,24 +993,63 @@ mod tests {
         node.learn().await;
         assert_eq!(node.build(), None, "an older node says no build");
         let first = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
-        assert_eq!(first["unsupported"], true);
+        assert!(matches!(first, super::CallError::Unsupported(_)), "{first}");
         let again = node.request(serde_json::json!({ "t": "sessions.folders" })).await.unwrap_err();
-        assert_eq!(again["unsupported"], true);
+        assert!(matches!(again, super::CallError::Unsupported(_)), "{again}");
         assert!(node.lacks("sessions.folders") && !node.lacks("terminal.list"));
         node.request(serde_json::json!({ "t": "terminal.list" })).await.unwrap();
-        assert_eq!(*fake.lock().unwrap(), ["node.info", "sessions.folders", "terminal.list"]);
+        assert_eq!(*fake.lock(), ["node.info", "sessions.folders", "terminal.list"]);
+    }
+
+    /// Audit 2026-12-17 A5: a reply's kind comes from its fields, never its words: rewording the message does not
+    /// change it. Only a node that sends no `code` is read by serde's words, to find a request it does not know.
+    #[test]
+    fn a_call_error_is_read_by_its_kind_not_its_words() {
+        use super::CallError;
+        use serde_json::json;
+        let read = |v: serde_json::Value| CallError::read(&v, "view.read");
+        let refused = read(json!({ "ok": false, "error": "not connected: unknown variant `view.read`", "refused": { "why": "w", "fix": "f" } }));
+        assert_eq!(refused, CallError::refused("w", "f"));
+        let outside = read(json!({ "refused": { "why": "w", "fix": "f", "outside": true } }));
+        assert_eq!(outside.wire(), json!({ "refused": { "why": "w", "fix": "f", "outside": true } }), "kept on the wire");
+        for words in ["this node does not answer `view.read`", "anything at all"] {
+            let coded = read(json!({ "error": words, "code": orrery_transport::reply::UNSUPPORTED }));
+            assert!(matches!(coded, CallError::Unsupported(_)), "{words}");
+            assert!(matches!(read(json!({ "error": words, "unsupported": true })), CallError::Unsupported(_)), "{words}");
+        }
+        // A coded reply is its code, whatever its words say.
+        let coded = read(json!({ "error": "unknown variant `view.read`", "code": "too_large" }));
+        assert_eq!(coded, CallError::Fault { error: "unknown variant `view.read`".into(), code: Some("too_large".into()) });
+        assert_eq!(coded.wire(), json!({ "error": "unknown variant `view.read`", "code": "too_large" }));
+        // The shortcut's fallback: an uncoded older node, by serde's words for this request only.
+        assert!(matches!(read(json!({ "error": "unknown variant `view.read`, expected one of `x`" })), CallError::Unsupported(_)));
+        assert!(matches!(read(json!({ "error": "unknown variant `view.list`" })), CallError::Fault { .. }));
+        // Away is made, not read: its words are free, and the wire is as before.
+        assert_eq!(super::lost().wire(), json!({ "error": "not connected: the node went away; start it again with `orrery node up`" }));
+        // The host's string answers read back to the same kind.
+        assert_eq!(CallError::from_wire(&CallError::refused("w", "f").to_string()), CallError::refused("w", "f"));
+        assert_eq!(CallError::from_wire("it broke"), CallError::fault("it broke"));
+        assert_eq!(CallError::refused("w", "f").said(), "w: f");
     }
 
     #[test]
-    fn the_sessions_line_of_node_status_is_read() {
-        let status = "node     LdZa · pid 5 · v0.3.3\npipe     pipe:x\nsessions 1\n  01a2  idle  0 clients  /Users/x\n";
-        assert_eq!(super::sessions_line(status), Some(0), "idle with no client: nothing to lose");
-        assert_eq!(super::sessions_line("sessions 2
-  a  running  1 clients  /x
-  b  idle  0 clients  /y
-"), Some(1));
-        assert_eq!(super::sessions_line("sessions 0\n"), Some(0));
-        assert_eq!(super::sessions_line("orrery: no node is running"), None);
+    fn node_status_json_says_the_sessions_at_risk() {
+        let at = |v: serde_json::Value| super::sessions_at_risk(v.to_string().as_bytes());
+        let s = |id: &str, state: &str, clients: u32| serde_json::json!({ "id": id, "state": state, "clients": clients, "started_ms": 1 });
+        assert_eq!(at(serde_json::json!({ "running": true, "pid": 5, "sessions": [s("01a2", "idle", 0)] })), Some(0), "idle with no client: nothing to lose");
+        assert_eq!(at(serde_json::json!({ "running": true, "sessions": [s("a", "running", 1), s("b", "", 0), s("c", "idle", 2)] })), Some(2));
+        assert_eq!(at(serde_json::json!({ "running": true, "sessions": [] })), Some(0), "none: nothing to lose");
+        assert_eq!(at(serde_json::json!({ "running": true, "sessions": [], "unreachable": "it did not answer" })), None);
+        assert_eq!(at(serde_json::json!({ "running": false, "sessions": [] })), None);
+        assert_eq!(super::sessions_at_risk(b"orrery: no node is running"), None, "not JSON");
+    }
+
+    #[test]
+    fn the_harness_is_asked_only_when_the_node_is_not_reached_or_not_kept() {
+        assert!(!super::ask_harness(false, Some(true)), "reached, fits, ours: no probe at start");
+        assert!(super::ask_harness(false, Some(false)), "another build or an older node: asked before replacing it");
+        assert!(super::ask_harness(false, None), "not reached: asked, to say why");
+        assert!(!super::ask_harness(true, None), "`--node` runs elsewhere: never asked");
     }
 
     #[test]
@@ -893,7 +1068,8 @@ mod tests {
     /// the hello first, a reply by `reqId`, a frame, then it hangs up.
     #[tokio::test]
     async fn the_wire_over_lines_says_hello_first_and_hears_replies_by_req_id() {
-        use std::sync::{Arc, Mutex};
+        use parking_lot::Mutex;
+        use std::sync::Arc;
         use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
         let (app_side, node_side) = tokio::io::duplex(4096);
@@ -930,7 +1106,6 @@ mod tests {
             app_w,
             Arc::new(move |f| {
                 log.lock()
-                    .unwrap()
                     .push(f["t"].as_str().unwrap_or("").to_owned())
             }),
         )
@@ -943,12 +1118,12 @@ mod tests {
         assert_eq!(value, serde_json::json!({ "terminals": [] }));
         fake.await.unwrap();
         for _ in 0..50 {
-            if heard.lock().unwrap().iter().any(|t| t == "node.lost") {
+            if heard.lock().iter().any(|t| t == "node.lost") {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert_eq!(*heard.lock().unwrap(), ["terminal.exit", "node.lost"]);
+        assert_eq!(*heard.lock(), ["terminal.exit", "node.lost"]);
         assert!(node.gone(), "a node whose messages stopped is gone");
     }
 }

@@ -30,14 +30,26 @@ const TAB_CALLS: &[&str] = &["tabs", "tabsSave"];
 
 /// The shell's `orrery.sessions` and its calls.
 pub fn serve(core: &Core) {
+    // Off the UI thread, on one worker (audit 2026-12-17 P4): calls run and answer in the order they came, so two
+    // `tabsSave`s never land out of order. Every write is one locked read-modify-write (`ade::edit`), so a migration
+    // thread writing at the same time loses nothing; only the order between the two is not fixed.
+    let (tx, rx) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    std::thread::Builder::new()
+        .name("orrery-sessions".to_owned())
+        .spawn(move || rx.into_iter().for_each(|job| job()))
+        .expect("the sessions thread starts");
+    // The worker only stops with the process: a send that fails has nobody left to answer.
     for name in TAB_CALLS {
-        let workspace = core.workspace.clone();
+        let (workspace, tx) = (core.workspace.clone(), tx.clone());
         core.shell.handle(format!("orrery.{name}"), move |call| {
-            let r = match ade::user_path() {
-                Some(file) => tabs(&file, &workspace, name, call.data()),
-                None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
-            };
-            call.reply(r);
+            let workspace = workspace.clone();
+            let _ = tx.send(Box::new(move || {
+                let r = match ade::user_path() {
+                    Some(file) => tabs(&file, &workspace, name, call.data()),
+                    None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+                };
+                call.reply(r);
+            }));
         });
     }
     // Coming from the old ADE or cmux (the board's `migration`, decision 0176): the harness reads their files; the
@@ -56,20 +68,19 @@ pub fn serve(core: &Core) {
                     let source = source_of(call.data())?;
                     if call.data()["skip"] == true {
                         ade::set_migration_of(&file, source, ade::OldAde::Skipped).map_err(|e| format!("{}: {}", e.file, e.message))?;
-                        core.shared.lock().expect("shared").migration = None;
-                        return list(&file, &core.workspace);
+                        core.shared.lock().migration = None;
+                        return list_file(&file, &core.workspace);
                     }
                     let found = crate::saved::import(&["--source", source, "--check"])?;
+                    let exts = core.installed();
                     let launchers: HashSet<String> =
-                        crate::extensions::launcher_icons(&crate::extensions::scan(&core.workspace).0, &crate::extensions::shipped())
-                            .into_keys()
-                            .collect();
+                        crate::extensions::launcher_icons(&exts.scanned, &exts.shipped).into_keys().collect();
                     if name == "migrationPreview" {
                         preview(&file, &found, &launchers)
                     } else {
                         let r = migrate(&file, &core.workspace, &found, &launchers, call.data());
                         // `[migration]` changed: the next check asks the harness again.
-                        core.shared.lock().expect("shared").migration = None;
+                        core.shared.lock().migration = None;
                         r
                     }
                 };
@@ -78,49 +89,113 @@ pub fn serve(core: &Core) {
             });
         });
     }
-    for name in CALLS {
-        let workspace = core.workspace.clone();
-        core.shell.handle(format!("orrery.{name}"), move |call| {
-            let r = match ade::user_path() {
-                Some(file) => answer(&file, &workspace, name, call.data()),
-                None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
-            };
+    // Audit A8: the shell's own call, never a view's (a view's channel has no `orrery.*` handler).
+    core.shell.handle("orrery.trust", move |call| {
+        std::thread::spawn(move || {
+            let r = trust(call.data());
             call.reply(r);
+        });
+    });
+    for name in CALLS {
+        let (workspace, tx) = (core.workspace.clone(), tx.clone());
+        core.shell.handle(format!("orrery.{name}"), move |call| {
+            let workspace = workspace.clone();
+            let _ = tx.send(Box::new(move || {
+                let r = match ade::user_path() {
+                    Some(file) => answer(&file, &workspace, name, call.data()),
+                    None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+                };
+                call.reply(r);
+            }));
         });
     }
 }
 
-/// Carries out `op` on the person's file `file`, then answers the list as both layers have it.
+/// `orrery.trust { op, folder }` (audit A8), the shell's only:
+/// - `state` -> `{ trusted, hasSetup, folder }`: whether the folder's own layers load ([`ade::workspace_trusted`]), and
+///   whether it has a `.orrery` setup the trust gate skips while it is not;
+/// - `grant` -> the same after recording trust as `orrery trust grant` does (the user directory's trust store, keyed by
+///   the project root `ConfigPaths` finds), plus `restart`: true when there is a setup, which sessions and the service
+///   started before read without it. Nothing starts or loads by itself.
 ///
 /// # Errors
 ///
-/// What stops it, with what to do; nothing is written then.
-pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
-    // Before the import too: the file refuses a session naming a folder that is not there, so it is mended first.
-    normalize_file(file)?;
-    import_once(file)?;
-    normalize_file(file)?;
-    if op != "sessions" {
-        let s = |k: &str| data[k].as_str().map(str::to_owned);
-        ade::edit(file, |doc| {
-            change(doc, op, data, &s)?;
-            mark(doc);
-            normalize(doc)?;
-            Ok(())
-        })
-        .map_err(|e| format!("{}: {}", e.file, e.message))?;
-    }
-    list(file, workspace)
+/// No folder, a folder that holds the user directory (no project to trust), no home, or a store that cannot be
+/// written: each with what to do.
+pub fn trust(data: &Value) -> Result<Value, String> {
+    let folder = data["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).ok_or("`orrery.trust` needs `folder`: the session's folder")?;
+    trust_at(&orrery_config::ConfigPaths::for_workspace(folder), data["op"].as_str().unwrap_or_default())
 }
 
-/// [`normalize`] on the file, written only when a session was loose (the migration of files from before decision 0179).
-fn normalize_file(file: &Path) -> Result<(), String> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Ok(());
+/// [`trust`] over `paths` (a sandbox's in a test).
+fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, String> {
+    let root = paths.workspace_root.clone();
+    let state = || {
+        let trusted = ade::trusted_at(paths);
+        let setup = root.join(orrery_config::CONFIG_DIR).is_dir();
+        json!({ "folder": root.display().to_string(), "trusted": trusted, "hasSetup": setup && !trusted })
     };
-    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}: fix the file, then try again", file.display()))?;
-    if normalize(&mut doc)? {
-        ade::edit(file, |doc| normalize(doc).map(drop)).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    match op {
+        "state" => Ok(state()),
+        "grant" => {
+            if !paths.is_project() {
+                return Err(format!("{} holds your user directory: it has no project setup to trust", root.display()));
+            }
+            let dir = paths.user_dir.clone().ok_or("no user directory to keep the answer in: set ORRERY_HOME, or HOME / USERPROFILE")?;
+            let had_setup = root.join(orrery_config::CONFIG_DIR).is_dir();
+            orrery_config::TrustStore::open(&dir, &root)
+                .and_then(|mut s| s.record(&root, true))
+                .map_err(|e| format!("{e}: run `orrery trust grant {}` in a terminal", root.display()))?;
+            let mut v = state();
+            v["restart"] = json!(had_setup);
+            Ok(v)
+        }
+        other => Err(format!("`{other}` is not a trust call: use state or grant")),
+    }
+}
+
+/// Carries out `op` on the person's file `file`, then answers the list as both layers have it. The file is read once
+/// and written at most once: `sessions` with nothing to mend writes nothing.
+///
+/// # Errors
+///
+/// What stops it, with what to do; nothing is written then (not even the mending).
+pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: could not be read: {e}", file.display())),
+    };
+    if op == "sessions" {
+        let mut doc: DocumentMut =
+            text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}: fix the file, then try again", file.display()))?;
+        steps(&mut doc, op, data)?;
+        if doc.to_string() == text {
+            return list(&text, file, workspace);
+        }
+    }
+    // Under the file's lock, on what the file holds then: another writer in between loses nothing.
+    let mut out = String::new();
+    ade::edit(file, |doc| {
+        steps(doc, op, data)?;
+        out = doc.to_string();
+        Ok(())
+    })
+    .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    list(&out, file, workspace)
+}
+
+/// Mend, import once, mend again (the file refuses a session naming a folder that is not there, so it is mended
+/// before the import too), then `op`'s change: one pass over the document.
+fn steps(doc: &mut DocumentMut, op: &str, data: &Value) -> Result<(), String> {
+    normalize(doc)?;
+    import_once(doc)?;
+    normalize(doc)?;
+    if op != "sessions" {
+        let s = |k: &str| data[k].as_str().map(str::to_owned);
+        change(doc, op, data, &s)?;
+        mark(doc);
+        normalize(doc)?;
     }
     Ok(())
 }
@@ -210,12 +285,14 @@ fn add_home(doc: &mut DocumentMut) -> Result<(), String> {
 ///
 /// A list the file refuses (more than three panes, two shown...), with what to do; nothing is written then.
 pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    // What was written, read back from memory rather than from the file again.
+    let mut written: Option<String> = None;
     if op == "tabsSave" {
         let list = data["tabs"].as_array().ok_or("`tabsSave` needs `tabs`: the whole list, [] for none")?;
         let mut rows = ArrayOfTables::new();
         for t in list {
             let mut row = Table::new();
-            for k in ["name", "split", "file", "from", "folder"] {
+            for k in ["name", "split", "file", "from", "folder", "view"] {
                 if let Some(v) = t[k].as_str().filter(|v| !v.trim().is_empty()) {
                     row.insert(k, toml_edit::value(v));
                 }
@@ -265,14 +342,18 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
                     }
                 }
             }
+            written = Some(doc.to_string());
             Ok(())
         })
         .map_err(|e| format!("{}: {}", e.file, e.message))?;
     } else if op != "tabs" {
         return Err(format!("`{op}` is not a tabs call: use one of {}", TAB_CALLS.join(", ")));
     }
-    let c = ade::AdeConfig::layered(&[file.to_path_buf(), ade::workspace_path(workspace)])
-        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let c = match written {
+        Some(text) => layers(&text, file, workspace)?,
+        None => ade::AdeConfig::layered(&[Some(file.to_path_buf()), ade::workspace_layer(workspace)].into_iter().flatten().collect::<Vec<_>>())
+            .map_err(|e| format!("{}: {}", e.file, e.message))?,
+    };
     let (open, dropped) = c.open_tabs();
     Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
 }
@@ -294,6 +375,18 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
             }
             if let Some(f) = row["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
                 no_such_folder(doc, f)?;
+            }
+            // `worktree` (audit A18): as sent, else kept from the row saved before while its dir and branch stay the same.
+            let old = s("was").unwrap_or_else(|| name.clone());
+            let same = |k: &str, r: &Table| r.get(k).and_then(Item::as_str) == t.get(k).and_then(Item::as_str);
+            let kept = rows(doc, "sessions")?.iter().any(|r| {
+                r.get("name").and_then(Item::as_str) == Some(old.as_str())
+                    && r.get("worktree").and_then(Item::as_bool) == Some(true)
+                    && same("dir", r)
+                    && same("branch", r)
+            });
+            if row["worktree"].as_bool().unwrap_or(kept) {
+                t.insert("worktree", toml_edit::value(true));
             }
             save(doc, "sessions", "session", s("was").as_deref(), &name, t)?;
         }
@@ -530,41 +623,38 @@ fn gone(what: &str, name: &str) -> String {
 }
 
 /// The terminal ADE's projects and saved agents, as folders and sessions, once.
-fn import_once(file: &Path) -> Result<(), String> {
-    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+fn import_once(doc: &mut DocumentMut) -> Result<(), String> {
+    let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
     if c.welcome.sessions == Some(true) || !c.folders.is_empty() || !c.sessions.is_empty() {
         return Ok(());
     }
     if c.projects.is_empty() && c.agents.is_empty() {
         return Ok(());
     }
-    ade::edit(file, |doc| {
-        for p in &c.projects {
-            let mut t = Table::new();
-            t.insert("name", toml_edit::value(p.name.as_str()));
-            rows(doc, "folders")?.push(t);
+    for p in &c.projects {
+        let mut t = Table::new();
+        t.insert("name", toml_edit::value(p.name.as_str()));
+        rows(doc, "folders")?.push(t);
+    }
+    for a in &c.agents {
+        let mut t = Table::new();
+        t.insert("name", toml_edit::value(a.name.as_str()));
+        // An agent's project need not be a saved one: then it is in no folder.
+        if let Some(p) = a.project.as_deref().filter(|p| c.projects.iter().any(|x| x.name == *p)) {
+            t.insert("folder", toml_edit::value(p));
         }
-        for a in &c.agents {
-            let mut t = Table::new();
-            t.insert("name", toml_edit::value(a.name.as_str()));
-            // An agent's project need not be a saved one: then it is in no folder.
-            if let Some(p) = a.project.as_deref().filter(|p| c.projects.iter().any(|x| x.name == *p)) {
-                t.insert("folder", toml_edit::value(p));
-            }
-            t.insert("dir", toml_edit::value(a.folder.as_str()));
-            if let Some(b) = &a.branch {
-                t.insert("branch", toml_edit::value(b.as_str()));
-            }
-            t.insert("run", toml_edit::value(a.launcher.as_str()));
-            if let Some(s) = &a.session {
-                t.insert("session", toml_edit::value(s.as_str()));
-            }
-            rows(doc, "sessions")?.push(t);
+        t.insert("dir", toml_edit::value(a.folder.as_str()));
+        if let Some(b) = &a.branch {
+            t.insert("branch", toml_edit::value(b.as_str()));
         }
-        mark(doc);
-        Ok(())
-    })
-    .map_err(|e| format!("{}: {}", e.file, e.message))
+        t.insert("run", toml_edit::value(a.launcher.as_str()));
+        if let Some(s) = &a.session {
+            t.insert("session", toml_edit::value(s.as_str()));
+        }
+        rows(doc, "sessions")?.push(t);
+    }
+    mark(doc);
+    Ok(())
 }
 
 /// The `source` a migration call names: `old-ade` (the default) or `cmux`.
@@ -824,7 +914,6 @@ fn preview(file: &Path, found: &Value, launchers: &HashSet<String>) -> Result<Va
 /// (`[[tabs]]`, a group of 2 or 3); `[migration] <source> = "imported"`. Nothing starts. Answers the list, with
 /// `imported: { folders, sessions, tabs }`. `{ source, skip: true }` records `"skipped"` instead (see [`serve`]).
 fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<String>, data: &Value) -> Result<Value, String> {
-    import_once(file)?;
     let strings = |k: &str| -> Vec<String> { data[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
     let (pick, keep) = (strings("pick"), strings("folders"));
     let source = if found["source"] == "cmux" { "cmux" } else { "old-ade" };
@@ -834,7 +923,9 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
         return Err(p.to_owned());
     }
     let mut n = (0, 0, 0);
+    let mut out = String::new();
     ade::edit(file, |doc| {
+        import_once(doc)?;
         let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
         let p = plan(&c, found, launchers)?;
         for f in p["folders"].as_array().into_iter().flatten() {
@@ -883,21 +974,36 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
             .as_table_mut()
             .ok_or("`migration` is not a table: fix the file, then try again")?
             .insert(source, toml_edit::value(ade::OldAde::Imported.as_str()));
+        out = doc.to_string();
         Ok(())
     })
     .map_err(|e| format!("{}: {}", e.file, e.message))?;
-    let mut v = list(file, workspace)?;
+    let mut v = list(&out, file, workspace)?;
     v["imported"] = json!({ "folders": n.0, "sessions": n.1, "tabs": n.2 });
     Ok(v)
 }
 
-/// The whole list, as both layers have it.
-fn list(file: &Path, workspace: &Path) -> Result<Value, String> {
-    let c = ade::AdeConfig::layered(&[file.to_path_buf(), ade::workspace_path(workspace)])
-        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+/// The person's file as `text` holds it, with the workspace's over it.
+fn layers(text: &str, file: &Path, workspace: &Path) -> Result<ade::AdeConfig, String> {
+    let bad = |e: ade::AdeError| format!("{}: {}", e.file, e.message);
+    let user = ade::AdeConfig::parse(text, file.display().to_string()).map_err(bad)?;
+    Ok(match ade::workspace_layer(workspace) {
+        Some(w) => ade::AdeConfig::default().over(user).over(ade::AdeConfig::read(&w).map_err(bad)?),
+        None => ade::AdeConfig::default().over(user),
+    })
+}
+
+/// [`list`] of what the file holds now.
+fn list_file(file: &Path, workspace: &Path) -> Result<Value, String> {
+    list(&std::fs::read_to_string(file).unwrap_or_default(), file, workspace)
+}
+
+/// The whole list, as both layers have it, the person's file being `text`.
+fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
+    let c = layers(text, file, workspace)?;
     let shells: Vec<Value> = c.shells.iter().map(|s| json!({ "name": s.name, "command": s.command, "args": s.args })).collect();
     let found: Vec<Value> = found()
-        .into_iter()
+        .iter()
         .filter(|(name, command, _)| !c.shells.iter().any(|s| s.name == *name || same_program(&s.command, command)))
         .map(|(name, command, args)| json!({ "name": name, "command": command, "args": args }))
         .collect();
@@ -921,6 +1027,55 @@ fn list(file: &Path, workspace: &Path) -> Result<Value, String> {
     }))
 }
 
+/// The folder New session makes a worktree of `branch` in, for the repository at `top`: [`worktree_dir`] with the
+/// person's `[new-session] worktrees` (the workspace's layer over theirs).
+pub fn worktree_path(workspace: &Path, top: &str, branch: &str) -> Result<Value, String> {
+    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let c = layers(&std::fs::read_to_string(&file).unwrap_or_default(), &file, workspace)?;
+    let home = home().map(|h| h.display().to_string()).unwrap_or_default();
+    Ok(json!(worktree_dir(top, branch, c.new_session.worktrees.as_deref(), &home)))
+}
+
+/// `<repo>/../<repo>-worktrees/<branch>`, beside the repository, never inside it; or `<where>/<branch>` (`{repo}`: the
+/// repository's folder, a leading `~`: `home`). As `worktreeDir` in the desktop's `ui/spawn.ts`: a change lands in both.
+pub fn worktree_dir(top: &str, branch: &str, at: Option<&str>, home: &str) -> String {
+    const SEPS: [char; 2] = ['/', '\\'];
+    let sep_of = |p: &str| if p.contains('\\') && !p.contains('/') { "\\" } else { "/" };
+    let slug = {
+        // Each run of other characters is one `-`.
+        let (mut s, mut run) = (String::new(), false);
+        for c in branch.trim().chars() {
+            let keep = c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+            if keep {
+                s.push(c);
+            } else if !run {
+                s.push('-');
+            }
+            run = !keep;
+        }
+        let s = s.trim_matches(['-', '.']).to_owned();
+        if s.is_empty() { "branch".to_owned() } else { s }
+    };
+    let t = top.trim_end_matches(SEPS);
+    if let Some(w) = at.map(str::trim).filter(|w| !w.is_empty()) {
+        let w = w.replace("{repo}", t);
+        let w = match w.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(SEPS) => format!("{}{rest}", home.trim_end_matches(SEPS)),
+            _ => w,
+        };
+        let w = w.trim_end_matches(SEPS);
+        return format!("{w}{}{slug}", sep_of(w));
+    }
+    let sep = sep_of(t);
+    let (parent, name) = match t.rfind(SEPS) {
+        Some(i) if i > 0 => (&t[..i], &t[i + 1..]),
+        Some(_) => (t, &t[1..]),
+        None => (t, t),
+    };
+    let name = if name.is_empty() { "repo" } else { name };
+    format!("{parent}{sep}{name}-worktrees{sep}{slug}")
+}
+
 /// The person's home folder: a session's directory when it sets none.
 pub fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -941,8 +1096,14 @@ fn which(program: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Shells on this computer, as `(name, command, args)`: on PATH or at their usual place.
-fn found() -> Vec<(String, String, Vec<String>)> {
+/// Shells on this computer, as `(name, command, args)`: on PATH or at their usual place. Looked for once per process.
+// shortcut: a shell installed while the app runs shows after a restart; look again on a PATH change if people ask.
+fn found() -> &'static [(String, String, Vec<String>)] {
+    static FOUND: std::sync::OnceLock<Vec<(String, String, Vec<String>)>> = std::sync::OnceLock::new();
+    FOUND.get_or_init(look_for_shells)
+}
+
+fn look_for_shells() -> Vec<(String, String, Vec<String>)> {
     let at = |p: PathBuf| p.is_file().then(|| p.display().to_string());
     let mut out: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut add = |name: &str, command: Option<String>, args: &[&str]| {
@@ -988,6 +1149,21 @@ fn found() -> Vec<(String, String, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit 2026-12-17 B9: the cases of the desktop's `spawn.test.ts`, so the two copies agree.
+    #[test]
+    fn a_worktrees_folder_is_new_sessions() {
+        let d = |top: &str, b: &str, at: Option<&str>, home: &str| worktree_dir(top, b, at, home);
+        assert_eq!(d("C:/p/shop", "fix/login", None, ""), "C:/p/shop-worktrees/fix-login", "forward slashes");
+        assert_eq!(d("C:\\p\\shop\\", "x", None, ""), "C:\\p\\shop-worktrees\\x", "backslashes");
+        assert_eq!(d("/home/me/api", "main", None, ""), "/home/me/api-worktrees/main", "posix");
+        assert_eq!(d("C:/p/shop", "fix/a", Some("{repo}-wt"), ""), "C:/p/shop-wt/fix-a", "{{repo}}");
+        assert_eq!(d("C:/p/shop", "x", Some("~/wt/"), "C:\\Users\\me\\"), "C:\\Users\\me/wt/x", "~ is the home folder");
+        assert_eq!(d("C:\\p\\shop", "x", Some("D:\\wt"), ""), "D:\\wt\\x", "a drive, backslashes");
+        assert_eq!(d("C:/p/shop", "x", Some(" "), ""), "C:/p/shop-worktrees/x", "blank: the default");
+        assert_eq!(d("C:/p/shop", "a-/b é", None, ""), "C:/p/shop-worktrees/a--b", "a run of others is one -, the ends trimmed");
+        assert_eq!(d("C:/p/shop", "//", None, ""), "C:/p/shop-worktrees/branch", "nothing left: branch");
+    }
 
     fn call(file: &Path, ws: &Path, op: &str, data: Value) -> Result<Value, String> {
         answer(file, ws, op, &data)
@@ -1043,6 +1219,39 @@ mod tests {
         // Without items, none is written.
         tabs(&file, &ws, "tabsSave", &json!({ "tabs": [{ "panes": ["shop"] }] })).unwrap();
         assert!(!std::fs::read_to_string(&file).unwrap().contains("items"));
+    }
+
+    /// Audit A8: a folder's trust read and granted as `orrery trust grant` records it, in a sandboxed home.
+    #[test]
+    fn trust_is_read_and_granted_for_a_folder_with_a_setup() {
+        let (home, plain, setup) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::create_dir(setup.path().join(orrery_config::CONFIG_DIR)).unwrap();
+        let at = |p: &Path| orrery_config::ConfigPaths::sandboxed(p, home.path());
+        assert_eq!(trust_at(&at(plain.path()), "state").unwrap()["hasSetup"], false, "nothing to load: nothing to say");
+        let before = trust_at(&at(setup.path()), "state").unwrap();
+        assert_eq!((&before["trusted"], &before["hasSetup"]), (&json!(false), &json!(true)));
+        let granted = trust_at(&at(setup.path()), "grant").unwrap();
+        assert_eq!((&granted["trusted"], &granted["hasSetup"], &granted["restart"]), (&json!(true), &json!(false), &json!(true)));
+        assert_eq!(trust_at(&at(setup.path()), "state").unwrap()["trusted"], true, "recorded, read again");
+        assert!(trust_at(&at(setup.path()), "revoke").unwrap_err().contains("state or grant"));
+        assert!(trust(&json!({ "op": "state" })).unwrap_err().contains("needs `folder`"));
+    }
+
+    /// Audit A20: a view's tab is saved as its key and read back; audit A18: the worktree mark survives a rename and
+    /// goes when its folder changes.
+    #[test]
+    fn a_view_tab_and_a_worktree_mark_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
+        let list = json!([{ "view": "review:panel", "shown": true }]);
+        assert_eq!(tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap()["tabs"], list);
+        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"], list);
+        let wt = json!({ "name": "a", "dir": "C:/w/a", "branch": "a", "worktree": true });
+        call(&file, &ws, "sessionSave", json!({ "session": wt })).unwrap();
+        call(&file, &ws, "sessionSave", json!({ "was": "a", "session": { "name": "b", "dir": "C:/w/a", "branch": "a" } })).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("worktree = true"), "kept through a rename");
+        call(&file, &ws, "sessionSave", json!({ "was": "b", "session": { "name": "b", "dir": "C:/w/elsewhere", "branch": "a" } })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("worktree"), "another folder is no worktree Orrery made");
     }
 
     #[test]
@@ -1215,6 +1424,18 @@ worktrees = \"~/wt\"
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "a"]);
         assert_eq!(v["sessions"][3]["folder"], "home");
+    }
+
+    #[test]
+    fn a_refused_call_writes_nothing_not_even_the_mending_and_shells_are_looked_for_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let text = "# mine\n[[sessions]]\nname = \"x\"\n";
+        std::fs::write(&file, text).unwrap();
+        // One pass, one write: the mending (x to home) and the change land together or not at all.
+        assert!(call(&file, &ws, "sessionRemove", json!({ "name": "nope" })).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "nothing written");
+        assert!(std::ptr::eq(found(), found()), "the PATH is walked once per process");
     }
 
     #[test]
@@ -1513,6 +1734,7 @@ worktrees = \"~/wt\"
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
         std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        ade::trust_in_process(&ws);
         std::fs::write(ade::workspace_path(&ws), "[[sessions]]\nname = \"w\"\n").unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "sessions"), ["w"]);

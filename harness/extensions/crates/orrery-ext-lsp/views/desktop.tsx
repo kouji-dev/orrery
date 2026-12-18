@@ -5,7 +5,7 @@
 // filter or a search field, a click going to the place.
 
 import type { Agent } from "@getorrery/app";
-import { Button, Chip, Close, computed, ds, Empty, Field, Icon, Notice, palette, Row, Scroll, Text, tone, View } from "@getorrery/app/ui";
+import { Button, Chip, Close, computed, ds, Empty, Field, focusRing, Icon, Notice, palette, radius, Row, Scroll, Text, tone, View, ViewBar } from "@getorrery/app/ui";
 import { baseName, hoverLines, type Caret, type Diagnostic, type Problem } from "./editor";
 import type { Intel } from "./intel";
 
@@ -98,11 +98,11 @@ export default function EditorDesktop(p: {
   function header(name: string) {
     const at = p.caret();
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 34, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
+      <ViewBar style={{ backgroundColor: ds.panel }}>
         <Icon name="file" size={14} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.ink }}>{name}</Text>
-        <Text style={{ fontSize: 12, color: p.dirty() ? tone("at") : palette.dd }}>{p.dirty() ? "modified" : "saved"}</Text>
-        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>
+        <Text style={{ fontSize: 12, color: p.dirty() ? tone("at") : palette.d }}>{p.dirty() ? "modified" : "saved"}</Text>
+        <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontFamily: ds.mono, fontSize: 11, color: palette.d }}>
           {`${at ? `Ln ${at.line + 1}, Col ${at.column + 1}` : ""}${ls.statusLine() ? `  ·  ${ls.statusLine()}` : ""}`}
         </Text>
         <Button text="Hover" icon="info" size="sm" kind="ghost" onPress={() => void ls.showHover()} />
@@ -111,7 +111,7 @@ export default function EditorDesktop(p: {
         <Chip text="Outline" on={ls.side() === "outline"} onPress={ls.toggleOutline} />
         <Chip text="Symbols" on={ls.side() === "search"} onPress={() => (ls.side() === "search" ? ls.side.set(null) : ls.openSearch())} />
         <Button text="Save" icon="download" size="sm" disabled={!p.dirty()} onPress={p.save} />
-      </View>
+      </ViewBar>
     );
   }
 
@@ -126,7 +126,7 @@ export default function EditorDesktop(p: {
           width: 440,
           maxHeight: 280,
           flexDirection: "column",
-          borderRadius: 8,
+          borderRadius: radius.md,
           borderWidth: 1,
           borderColor: ds.hair,
           backgroundColor: ds.panel,
@@ -173,7 +173,7 @@ export default function EditorDesktop(p: {
               {ls.entries().map((e, i) => (
                 <View style={{ flexDirection: "column" }}>
                   {e.group ? (
-                    <Text style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 2, fontSize: 11, fontWeight: "600", color: palette.dd }}>{e.group.toUpperCase()}</Text>
+                    <Text style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 2, fontSize: 11, fontWeight: "600", color: palette.d }}>{e.group.toUpperCase()}</Text>
                   ) : null}
                   <Row text={e.text} note={e.note} selected={i === ls.selected()} onPress={() => ls.pick(i)} />
                 </View>
@@ -198,11 +198,12 @@ export default function EditorDesktop(p: {
             {items.map((d) => (
               <View
                 onPress={() => ls.goto(d.range.start)}
+                focusVisibleStyle={focusRing()}
                 hoverStyle={{ backgroundColor: palette.chip }}
                 style={{ flexDirection: "row", alignItems: "center", height: 24, gap: 8, paddingHorizontal: 12, cursor: "pointer" }}
               >
                 <Text style={{ width: 56, flexShrink: 0, fontSize: 11, fontWeight: "600", color: tint[d.severity] }}>{d.severity}</Text>
-                <Text style={{ width: 40, flexShrink: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{String(d.line)}</Text>
+                <Text style={{ width: 40, flexShrink: 0, textAlign: "right", fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(d.line)}</Text>
                 <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d2 }}>{d.message}</Text>
               </View>
             ))}

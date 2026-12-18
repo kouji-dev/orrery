@@ -452,7 +452,9 @@ impl TerminalTable {
                 })
             })
             .collect();
-        let procs = self.sampler.lock().expect("sampler").read();
+        // Only the app's, the node's and the terminals' trees are measured, not every process on the machine.
+        let roots: Vec<u32> = app.into_iter().chain([std::process::id()]).chain(terminals.iter().map(|t| t.pid)).collect();
+        let procs = self.sampler.lock().expect("sampler").read_tree(&roots);
         crate::processes::answer(&procs, app, std::process::id(), &terminals)
     }
 

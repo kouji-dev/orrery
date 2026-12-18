@@ -5,16 +5,21 @@
 //! `file:///…` the bar shows, `root` the root's `file:///…/`.
 //!
 //! Read-only (GET and HEAD). Nothing outside the root is served: a `..` or a link out is a 403 page saying to open
-//! the folder that holds both. An absolute `/x.css` from a served page resolves inside its root (by its `Referer`).
-//! A token is never logged.
+//! the folder that holds both. Nothing hidden either: a file or folder whose name starts with `.` (`.git`, `.env`,
+//! `.ssh`) is a 403, after links are followed. A folder is listed only when the folder itself was opened: a file opened
+//! alone gets its own token, whose folders are never listed. Every answer says `Content-Security-Policy: connect-src
+//! 'self'; form-action 'self'`, so a page cannot `fetch` or post what it reads to another site. An absolute `/x.css`
+//! from a served page resolves inside its root (by its `Referer`). A token is never logged.
 //!
 //! Limits: a file is read whole into memory and sent at once, with no `Range` (a long video plays but may not seek);
-//! the listing is the folder's entries only (no `index.html` instead, no sizes); a token lives until the app closes.
+//! the listing is the folder's entries only (no `index.html` instead, no sizes, no hidden ones); a token lives until
+//! the app closes.
 
+use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use axum::{
@@ -27,10 +32,28 @@ use axum::{
 use orrery_app::host::Core;
 use serde_json::{Value, json};
 
+/// One opened root: its folder, and whether its folders are listed (only when the folder itself was opened).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Root {
+    pub path: PathBuf,
+    pub listed: bool,
+}
+
+/// The served roots by token.
+pub type Roots = Mutex<HashMap<String, Root>>;
+
+/// What every answer carries: a page reads its folder but cannot send it anywhere by `fetch`, XHR, a socket, a beacon
+/// or a form.
+///
+/// shortcut: a page can still leak what it read in a link it navigates to or an image address, and read any
+/// non-hidden file under its folder (a page opened from the home folder reads Documents); upgrade to a sandboxed
+/// origin per page (`img-src`/`navigate-to` limits) if pages from untrusted sources become common.
+pub const CSP: &str = "connect-src 'self'; form-action 'self'";
+
 /// The served roots by token, and the listener's port once it is up.
 #[derive(Clone, Default)]
 pub struct Local {
-    roots: Arc<Mutex<HashMap<String, PathBuf>>>,
+    roots: Arc<Roots>,
     port: Arc<Mutex<Option<u16>>>,
 }
 
@@ -60,12 +83,13 @@ impl Local {
         let root = if dir { target.clone() } else { target.parent().map(Path::to_path_buf).unwrap_or_else(|| target.clone()) };
         let port = self.start(rt)?;
         let token = {
-            let mut roots = self.roots.lock().expect("roots");
-            match roots.iter().find(|(_, r)| **r == root) {
+            let mut roots = self.roots.lock();
+            let want = Root { path: root.clone(), listed: dir };
+            match roots.iter().find(|(_, r)| **r == want) {
                 Some((t, _)) => t.clone(),
                 None => {
                     let t = token()?;
-                    roots.insert(t.clone(), root.clone());
+                    roots.insert(t.clone(), want);
                     t
                 }
             }
@@ -82,7 +106,7 @@ impl Local {
 
     /// The listener's port, started now when it is not yet.
     fn start(&self, rt: &tokio::runtime::Handle) -> Result<u16, String> {
-        let mut port = self.port.lock().expect("port");
+        let mut port = self.port.lock();
         if let Some(p) = *port {
             return Ok(p);
         }
@@ -229,7 +253,7 @@ fn kind(p: &Path) -> &'static str {
 }
 
 /// The answer to `method path` (path still percent-encoded), with the page that asked (`referer`) when one did.
-pub fn respond(roots: &Mutex<HashMap<String, PathBuf>>, method: &Method, path: &str, referer: Option<&str>) -> Reply {
+pub fn respond(roots: &Roots, method: &Method, path: &str, referer: Option<&str>) -> Reply {
     if method != Method::GET && method != Method::HEAD {
         let mut r = page(405, "Only reading", "<p>A page from the disk is read only here.</p>");
         r.headers.push(("allow", "GET, HEAD".to_owned()));
@@ -237,22 +261,27 @@ pub fn respond(roots: &Mutex<HashMap<String, PathBuf>>, method: &Method, path: &
     }
     let rest = path.trim_start_matches('/');
     let (token, under) = rest.split_once('/').map_or((rest, None), |(t, u)| (t, Some(u)));
-    let root = roots.lock().expect("roots").get(token).cloned();
+    let root = roots.lock().get(token).cloned();
     let (Some(root), Some(under)) = (root.clone(), under) else {
         if root.is_some() {
             return redirect(301, format!("/{rest}/"));
         }
         // `/x.css` from a served page: inside that page's root.
         let from = referer.and_then(|r| r.split_once("://")).and_then(|(_, r)| r.split_once('/')).and_then(|(_, p)| p.split_once('/')).map(|(t, _)| t);
-        if let Some(t) = from.filter(|t| roots.lock().expect("roots").contains_key(*t)) {
+        if let Some(t) = from.filter(|t| roots.lock().contains_key(*t)) {
             return redirect(307, format!("/{t}/{rest}"));
         }
         return page(404, "Nothing is open at this address", "<p>Open the file or folder again in the web pane.</p>");
     };
+    let Root { path: root, listed } = root;
     let segs: Vec<String> = under.split('/').filter(|s| !s.is_empty()).map(decode).collect();
     let refused = || page(403, "Outside the folder opened here", "<p>This page is outside the folder opened here. Open the folder that holds both in the web pane.</p>");
     if segs.iter().any(|s| s == ".." || s.contains(['/', '\\'])) {
         return refused();
+    }
+    let hidden = || page(403, "Hidden files are not served", "<p>A file or folder whose name starts with a dot (.git, .env, .ssh) is not served to a page. Open that file itself in the web pane to see it.</p>");
+    if segs.iter().any(|s| s.starts_with('.')) {
+        return hidden();
     }
     let wanted = segs.iter().fold(root.clone(), |p, s| p.join(s));
     if wanted.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -262,10 +291,17 @@ pub fn respond(roots: &Mutex<HashMap<String, PathBuf>>, method: &Method, path: &
         Ok(r) => r,
         Err(_) => return page(404, "Not found", &format!("<p>{} does not exist.</p>", escape(&plain(&wanted).display().to_string()))),
     };
-    if !real.starts_with(&root) {
+    let Ok(inside) = real.strip_prefix(&root) else {
         return refused();
+    };
+    // A link inside the folder to a hidden one in it.
+    if inside.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        return hidden();
     }
     if real.is_dir() {
+        if !listed {
+            return page(403, "Folders are not listed here", "<p>This page was opened alone, so its folders are not listed. Open the folder itself in the web pane to browse it.</p>");
+        }
         if !under.is_empty() && !under.ends_with('/') {
             return redirect(301, format!("{path}/"));
         }
@@ -284,6 +320,7 @@ fn listing(dir: &Path) -> Reply {
         .flatten()
         .flatten()
         .map(|e| (!e.path().is_dir(), e.file_name().to_string_lossy().into_owned()))
+        .filter(|(_, name)| !name.starts_with('.'))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())).then_with(|| a.1.cmp(&b.1)));
     let items: String = entries
@@ -297,7 +334,7 @@ fn listing(dir: &Path) -> Reply {
     page(200, &address(dir, true), &body)
 }
 
-async fn handle(State(roots): State<Arc<Mutex<HashMap<String, PathBuf>>>>, method: Method, headers: HeaderMap, uri: Uri) -> Response {
+async fn handle(State(roots): State<Arc<Roots>>, method: Method, headers: HeaderMap, uri: Uri) -> Response {
     let referer = headers.get(header::REFERER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let path = uri.path().to_owned();
     let reply = tokio::task::spawn_blocking(move || respond(&roots, &method, &path, referer.as_deref()))
@@ -307,7 +344,7 @@ async fn handle(State(roots): State<Arc<Mutex<HashMap<String, PathBuf>>>>, metho
     for (k, v) in reply.headers {
         r = r.header(k, v);
     }
-    r.header(header::CACHE_CONTROL, "no-store").body(Body::from(reply.body)).expect("a response")
+    r.header(header::CACHE_CONTROL, "no-store").header(header::CONTENT_SECURITY_POLICY, CSP).body(Body::from(reply.body)).expect("a response")
 }
 
 #[cfg(test)]
@@ -352,6 +389,7 @@ mod tests {
         let low = got.to_ascii_lowercase();
         assert!(got.starts_with("HTTP/1.1 200"), "{got}");
         assert!(low.contains("content-type: text/html") && low.contains("cache-control: no-store"), "{got}");
+        assert!(low.contains("content-security-policy: connect-src 'self'; form-action 'self'"), "a page cannot upload what it reads: {got}");
         assert!(got.ends_with("<h1>hi</h1>"), "{got}");
     }
 
@@ -372,7 +410,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(token_of(a["url"].as_str().unwrap()), token_of(b["url"].as_str().unwrap()), "a file: address of the same folder");
-        assert_eq!(token_of(a["url"].as_str().unwrap()), token_of(c["url"].as_str().unwrap()), "the folder itself");
+        assert_ne!(token_of(a["url"].as_str().unwrap()), token_of(c["url"].as_str().unwrap()), "the folder itself is listed: a token of its own");
         assert_eq!(c["dir"], true);
         assert!(c["url"].as_str().unwrap().ends_with('/'));
         assert_eq!(a["root"], c["address"]);
@@ -383,9 +421,45 @@ mod tests {
         assert!(resolve(&dir.join("gone.html").to_string_lossy()).unwrap_err().contains("does not exist"));
     }
 
-    fn served(root: &Path) -> (Mutex<HashMap<String, PathBuf>>, String) {
-        let roots = Mutex::new(HashMap::from([("t0".to_owned(), root.to_path_buf())]));
+    fn served(root: &Path) -> (Roots, String) {
+        served_as(root, true)
+    }
+
+    fn served_as(root: &Path, listed: bool) -> (Roots, String) {
+        let roots = Mutex::new(HashMap::from([("t0".to_owned(), Root { path: root.to_path_buf(), listed })]));
         (roots, "t0".to_owned())
+    }
+
+    #[test]
+    fn a_file_opened_alone_lists_nothing_and_nothing_hidden_is_served() {
+        let dir = site();
+        let site = dir.join("site");
+        std::fs::create_dir_all(site.join(".git")).unwrap();
+        std::fs::write(site.join(".git/config"), "url = secret").unwrap();
+        std::fs::write(site.join(".env"), "KEY=secret").unwrap();
+        let (roots, t) = served_as(&site, false);
+        for p in [format!("/{t}/"), format!("/{t}/A/")] {
+            let r = respond(&roots, &Method::GET, &p, None);
+            assert_eq!(r.status, 403, "{p}");
+            assert!(String::from_utf8(r.body).unwrap().contains("Open the folder itself"), "{p}");
+        }
+        assert_eq!(respond(&roots, &Method::GET, &format!("/{t}/a.css"), None).status, 200, "its folder's files still load");
+        let (listed, t) = served(&site);
+        for roots in [&roots, &listed] {
+            for p in [format!("/{t}/.env"), format!("/{t}/.git/config"), format!("/{t}/%2egit/config")] {
+                let r = respond(roots, &Method::GET, &p, None);
+                assert_eq!(r.status, 403, "{p}");
+                assert!(String::from_utf8(r.body).unwrap().contains("starts with a dot"), "{p}");
+            }
+        }
+        let html = String::from_utf8(respond(&listed, &Method::GET, &format!("/{t}/"), None).body).unwrap();
+        assert!(!html.contains(".git") && !html.contains(".env") && html.contains("index.html"), "{html}");
+        // A link inside the folder to a hidden one: refused once followed.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(site.join(".git"), site.join("cfg")).unwrap();
+            assert_eq!(respond(&listed, &Method::GET, &format!("/{t}/cfg/config"), None).status, 403);
+        }
     }
 
     #[test]

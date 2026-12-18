@@ -1,10 +1,12 @@
 // The Backlog tab on the desktop: the workspace's tickets under To do, Doing and Done tabs, a tag filter row above
-// them. Pressing a ticket (or enter) opens its page in place: title, state, tags, notes as Markdown, dates, Start a
-// session on it (the ticket sent to the session), Start in a new session, Copy prompt and Delete (asked first); Back or escape returns to the board. Add ticket and e open a dialog.
+// them. Pressing a ticket (or enter) opens its page in place: title, state, tags, notes as Markdown, dates, Send to
+// <session> (the ticket typed into the view's session), Start in a new session, Copy prompt and Delete (asked first);
+// Back or escape returns to the board. Add ticket and e open a dialog. The board reads the file again when it changes.
 // Same logic and keys as the terminal's (`./state`, `./backlog`).
 
-import { Button, Chip, cleanup, computed, ds, Empty, Field, Icon, IconButton, keymap, Loading, Markdown, Modal, Notice, palette, Scroll, signal, Tab, Tabs, Text, Toggle, View } from "@getorrery/app/ui";
-import { fileOf, ICON, STATES, step, takeTags, type State, type Ticket } from "./backlog";
+import { sessionLabel } from "@getorrery/app";
+import { Button, Chip, cleanup, computed, ds, Empty, Field, focusRing, Icon, IconButton, keymap, Loading, Markdown, Modal, Muted, Notice, palette, Scroll, signal, Tab, Tabs, Text, Toggle, View, ViewBar } from "@getorrery/app/ui";
+import { fileOf, ICON, sendLabel, STATES, step, takeTags, type State, type Ticket } from "./backlog";
 import { useBacklog } from "./state";
 
 const titleOf = (s: State) => STATES.find((x) => x.state === s)!.title;
@@ -108,24 +110,26 @@ export default function DesktopBacklog() {
 
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", minWidth: 0, backgroundColor: ds.panel, fontFamily: ds.ui, fontSize: 13 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", height: 36, gap: 6, paddingLeft: 12, paddingRight: 6, borderBottomWidth: 1, borderColor: ds.hair }}>
+      <ViewBar>
         <Icon name={ICON} size={14} color={palette.d} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>Backlog</Text>
-        {b.loaded()?.ok ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{String(b.tickets().length)}</Text> : null}
+        {b.loaded()?.ok ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(b.tickets().length)}</Text> : null}
+        <Muted numberOfLines={1} style={{ flexShrink: 1000, minWidth: 0, fontSize: 12 }}>{sessionLabel(b.agent())}</Muted>
         <View style={{ flexGrow: 1 }} />
         <Button size="sm" icon="plus" text="Add ticket" disabled={!b.loaded()?.ok} onPress={() => open()} />
-        <IconButton icon="refresh" size={24} title="Read again (r)" onPress={() => void b.load()} />
-      </View>
+        <IconButton icon="refresh" size="sm" title="Read again (r)" onPress={() => void b.load()} />
+      </ViewBar>
       {b.problem() ? (
         <View style={{ padding: 8 }}>
           <Notice kind="er" text={`${b.problem()!.why} ${b.problem()!.fix}`.trim()} />
         </View>
       ) : null}
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>{onPage() ? ticketPage() : board()}</View>
+      {asking() && opened() ? deleteModal(opened()!) : null}
       {form() ? (
         <Modal
           title={form()!.editing ? "Edit the ticket" : "Add a ticket"}
-          width={460}
+          size="sm"
           onClose={() => form.set(undefined)}
           footer={
             <View style={{ flexDirection: "row", gap: 8 }}>
@@ -149,6 +153,24 @@ export default function DesktopBacklog() {
       ) : null}
     </View>
   );
+
+  /** Delete's question, as every confirm: Cancel first, the red button last. */
+  function deleteModal(t: Ticket) {
+    const close = () => asking.set(undefined);
+    return (
+      <Modal
+        title="Delete the ticket"
+        size="sm"
+        onClose={close}
+        footer={[
+          <Button kind="ghost" text="Cancel" onPress={close} />,
+          <Button kind="danger" text="Delete" disabled={b.busy()} onPress={() => (close(), void b.remove(t).then((ok) => ok && back()))} />,
+        ]}
+      >
+        <Text style={{ fontSize: 14, color: palette.d2 }}>{`"${t.title}" is deleted. It cannot be undone.`}</Text>
+      </Modal>
+    );
+  }
 
   /** Removable tag chips (`tag ×`), or nothing. */
   function tagChips(tags: string[], remove: (g: string) => void) {
@@ -196,7 +218,7 @@ export default function DesktopBacklog() {
     if (!b.folder()) return <Empty icon={ICON} text="No session open" body="Open a session in a folder to see its backlog." />;
     const l = b.loaded();
     if (!l) return <View style={{ padding: 12 }}><Loading text="Reading the backlog…" rows={3} /></View>;
-    if (!l.ok) return <Empty icon="warning" text={l.why} body={l.fix} action={<Button text="Read again" icon="refresh" onPress={() => void b.load()} />} />;
+    if (!l.ok) return <Empty tone="error" text={l.why} body={l.fix} action={<Button text="Try again" icon="refresh" onPress={() => void b.load()} />} />;
     if (!l.tickets.length)
       return <Empty icon={ICON} text="No tickets yet" body={`Add one; they are kept in ${fileOf(b.folder()!)}.`} action={<Button kind="primary" icon="plus" text="Add ticket" onPress={() => open()} />} />;
     if (!list().length)
@@ -219,6 +241,7 @@ export default function DesktopBacklog() {
     return (
       <View
         onPress={() => openPage(t)}
+        focusVisibleStyle={focusRing()}
         hoverStyle={{ backgroundColor: sel ? palette.sel : palette.chip }}
         style={{
           flexDirection: "column",
@@ -236,7 +259,7 @@ export default function DesktopBacklog() {
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 14, fontWeight: "500", color: sel ? palette.ink : palette.d2 }}>{t.title}</Text>
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{date(t.updated)}</Text>
+          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{date(t.updated)}</Text>
         </View>
         {t.notes ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{t.notes.split("\n")[0]}</Text> : null}
         {t.tags.length ? (
@@ -259,19 +282,10 @@ export default function DesktopBacklog() {
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: ds.hair }}>
           <Button kind="ghost" size="sm" icon="arrow-left" text="Back" onPress={back} />
           <View style={{ flexGrow: 1 }} />
-          <View>{t().state !== "done" ? <Button kind="primary" size="sm" icon="play" text="Start a session on it" disabled={b.busy()} onPress={() => void b.start(t())} /> : null}</View>
+          <View>{t().state !== "done" ? <Button kind="primary" size="sm" icon="play" text={sendLabel(b.agent())} disabled={b.busy()} onPress={() => void b.start(t())} /> : null}</View>
           <View>{t().state !== "done" ? <Button kind="ghost" size="sm" icon="plus" text="Start in a new session" disabled={b.busy()} onPress={() => void b.startNewSession(t())} /> : null}</View>
           <Button kind="ghost" size="sm" icon="copy" text="Copy prompt" onPress={() => void b.copy(t())} />
           <Button kind="ghost" size="sm" icon="trash" text="Delete" onPress={() => asking.set(t().id)} />
-        </View>
-        <View>
-          {asking() === t().id ? (
-            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: palette.sel, borderBottomWidth: 1, borderColor: ds.hair }}>
-              <Text style={{ flexShrink: 1, minWidth: 0, fontSize: 13, color: palette.ink }}>{`Delete "${t().title}"? It cannot be undone.`}</Text>
-              <Button kind="danger" size="sm" text="Delete" disabled={b.busy()} onPress={() => (asking.set(undefined), void b.remove(t()).then((ok) => ok && back()))} />
-              <Button size="sm" text="Keep" onPress={() => asking.set(undefined)} />
-            </View>
-          ) : null}
         </View>
         <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
           <View style={{ flexDirection: "column", gap: 14, padding: 16, maxWidth: 760 }}>
@@ -289,7 +303,7 @@ export default function DesktopBacklog() {
             </View>
             <View style={{ flexDirection: "column", gap: 4 }}>
               <Text style={label}>TAGS</Text>
-              <View>{t().tags.length ? tagChips(t().tags, (g) => void b.update(t(), { tags: t().tags.filter((x) => x !== g) })) : <Text style={{ fontSize: 12, color: palette.dd }}>No tags</Text>}</View>
+              <View>{t().tags.length ? tagChips(t().tags, (g) => void b.update(t(), { tags: t().tags.filter((x) => x !== g) })) : <Text style={{ fontSize: 12, color: palette.d }}>No tags</Text>}</View>
               <Field
                 value={tagTyped()}
                 onChange={({ value }: { value: string }) => typeTags(t().tags, value, false, (ts) => void b.update(t(), { tags: ts }))}
@@ -305,14 +319,14 @@ export default function DesktopBacklog() {
               </View>
               <View style={{ flexDirection: "column" }}>{editingNotes() ? notesEditor() : notesShown()}</View>
             </View>
-            <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{`Created ${date(t().created) || "unknown"} · updated ${date(t().updated) || "unknown"}`}</Text>
+            <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{`Created ${date(t().created) || "unknown"} · updated ${date(t().updated) || "unknown"}`}</Text>
           </View>
         </Scroll>
       </View>
     );
 
     function notesShown() {
-      return t().notes ? <Markdown markdown={t().notes} selectable /> : <Text style={{ fontSize: 13, color: palette.dd }}>No notes. Press Edit to write what done looks like.</Text>;
+      return t().notes ? <Markdown markdown={t().notes} selectable /> : <Text style={{ fontSize: 13, color: palette.d }}>No notes. Press Edit to write what done looks like.</Text>;
     }
 
     function notesEditor() {

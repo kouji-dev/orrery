@@ -5,6 +5,8 @@ import {
   copyText,
   createFile,
   createFolder,
+  deletePath,
+  deleteQuestion,
   inside,
   loadDir,
   namesIn,
@@ -105,5 +107,56 @@ describe("changing the tree, with the double", () => {
     app = createDouble({ answers: { "list /p": entries } }).install();
     const l = await loadDir("/p");
     expect(l.ok && l.entries.length).toBe(10_000);
+  });
+});
+
+describe("Delete's question (audit B18)", () => {
+  it("asks to move to the trash first", () => {
+    expect(deleteQuestion("a.ts", false)).toEqual({
+      title: "Move a.ts to the trash?",
+      text: "The file goes to the Recycle Bin or Trash, where it can be restored.",
+      go: "Move to trash",
+    });
+    expect(deleteQuestion("src", true).text).toMatch(/^The folder and everything in it go to the Recycle Bin/);
+  });
+
+  it("once the trash failed, says why and that the delete is permanent", () => {
+    const q = deleteQuestion("src", true, { why: "No trash on box.", fix: "" });
+    expect(q).toEqual({
+      title: "Delete src permanently?",
+      text: "No trash on box. The folder and everything in it are deleted for good instead. This cannot be undone.",
+      go: "Delete permanently",
+    });
+  });
+});
+
+describe("Delete's act (audit B18)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+
+  it("moves to the trash, and deletes for good only when asked to", async () => {
+    app = createDouble().install();
+    expect(await deletePath("/p", "/p/a.ts", false)).toEqual({ ok: true });
+    expect(await deletePath("/p", "/p/b.ts", true)).toEqual({ ok: true });
+    expect(app.calls.map((c) => c.args)).toEqual([
+      ["fs.trash", ["/p/a.ts"]],
+      ["fs.remove", ["/p/b.ts"]],
+    ]);
+  });
+
+  it("a trash refused (another machine) or missing (an older Orrery) deletes nothing and asks again", async () => {
+    app = createDouble({ answers: { "run fs.trash": refuse("the agent runs on box", "delete it permanently instead") } }).install();
+    expect(await deletePath("/p", "/p/a.ts", false)).toEqual({ ok: false, retry: true, why: "the agent runs on box", fix: "delete it permanently instead" });
+    app.answers["run fs.trash"] = fail("`fs.trash` is not a command: …");
+    expect(await deletePath("/p", "/p/a.ts", false)).toMatchObject({ ok: false, retry: true, why: "This Orrery cannot move to the trash yet." });
+    expect(app.calls.map((c) => c.args[0])).toEqual(["fs.trash", "fs.trash"]);
+  });
+
+  it("refuses a path outside the agent's folder before any call, with no second question", async () => {
+    app = createDouble().install();
+    const r = await deletePath("/p", "/q/a", false);
+    expect(r).toMatchObject({ ok: false, why: expect.stringContaining("outside") });
+    expect("retry" in r).toBe(false);
+    expect(app.calls).toEqual([]);
   });
 });

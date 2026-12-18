@@ -27,6 +27,8 @@ import {
   queuedCount,
   readQueue,
   saveQueue,
+  keepQueue,
+  restoreQueue,
   sendQueue,
   serveDiscard,
   serveComment,
@@ -34,6 +36,14 @@ import {
   commentProblem,
   PER_MESSAGE,
   QUEUE,
+  discardQuestion,
+  loadCommented,
+  nextItem,
+  openInFiles,
+  WORKTREE_WATCH,
+  loadNewPatch,
+  NEW_MAX,
+  newFileArgs,
   QUEUED,
   type Comment,
   type Queue,
@@ -296,10 +306,11 @@ describe("the list and the patches with the double", () => {
   const aPatch = PATCH.split("diff --git a/old.ts")[0];
   const renamePatch = `diff --git a/old.ts${PATCH.split("diff --git a/old.ts")[1].split("diff --git a/del.ts")[0]}`;
 
-  it("lists the files with numstat only, and the untracked ones", async () => {
+  it("lists the files with numstat only, then the untracked ones as new files", async () => {
     app = createDouble({ answers: { [LIST]: execOk(NUMSTAT), [UNTRACKED]: execOk("notes.md\n") } }).install();
     const l = await loadList("/p/shop");
-    expect(l.ok && [l.files.map((f) => f.path), l.untracked]).toEqual([["src/a.ts", "new.ts", "del.ts", "sp ace.txt", "i.png"], ["notes.md"]]);
+    expect(l.ok && [l.files.map((f) => f.path), l.untracked]).toEqual([["src/a.ts", "new.ts", "del.ts", "sp ace.txt", "i.png", "notes.md"], []]);
+    expect(l.ok && l.files[5]).toEqual({ path: "notes.md", added: 0, deleted: 0, binary: false, isNew: true });
     expect(app.calls.map((c) => (c.args[1] as string[]).includes("--numstat") || (c.args[1] as string[])[0] === "ls-files")).toEqual([true, true]);
   });
 
@@ -354,6 +365,61 @@ describe("the list and the patches with the double", () => {
   });
 });
 
+describe("new files, against empty", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const LIST = `exec git ${LIST_ARGS.join(" ")}`;
+  const DIFF = `exec git ${DIFF_ARGS.join(" ")}`;
+  const UNTRACKED = `exec git ${UNTRACKED_ARGS.join(" ")}`;
+  const fresh = (p: string) => `exec git ${newFileArgs(p).join(" ")}`;
+  // `git diff --no-index -- /dev/null notes.md`, which exits 1 when the two differ.
+  const NOTES = ["diff --git a/notes.md b/notes.md", "new file mode 100644", "index 0000000..3b18e51", "--- /dev/null", "+++ b/notes.md", "@@ -0,0 +1,2 @@", "+first", "+second", ""].join("\n");
+
+  it("reads a new file's patch, exit 1 being git's 'they differ', and a comment quotes its line", async () => {
+    app = createDouble({ answers: { [fresh("notes.md")]: execOk(NOTES, 1) } }).install();
+    const r = await loadNewPatch("/p", "notes.md");
+    expect(r.ok && r.files.map((f) => [f.path, f.hunks.length, f.from])).toEqual([["notes.md", 1, undefined]]);
+    const f = r.ok ? r.files[0] : undefined;
+    expect(setLineComment([], f!, "new", 1, "why?")).toEqual([{ path: "notes.md", header: "L:new:1", where: "line 2", text: "why?", quote: "second" }]);
+  });
+
+  it("says why a new file could not be read", async () => {
+    app = createDouble({ answers: { [fresh("x")]: execOk("", 128, "fatal: could not read x") } }).install();
+    expect(await loadNewPatch("/p", "x")).toMatchObject({ ok: false, why: "fatal: could not read x" });
+  });
+
+  it("the cache reads a listed new file against empty", async () => {
+    app = createDouble({ answers: { [LIST]: execOk(""), [UNTRACKED]: execOk("notes.md\n"), [fresh("notes.md")]: execOk(NOTES, 1) } }).install();
+    const l = await loadList("/p");
+    const cache = patchCache(() => {});
+    cache.drop("/p");
+    await cache.want(l.ok ? l.files[0] : (undefined as never));
+    const s = cache.get("notes.md");
+    expect(s?.state === "ok" && s.file.hunks[0].lines).toEqual(["+first", "+second"]);
+  });
+
+  it("lists the first NEW_MAX new files and names the rest", async () => {
+    const many = Array.from({ length: NEW_MAX + 2 }, (_, i) => `n${i}.txt`);
+    app = createDouble({ answers: { [LIST]: execOk(""), [UNTRACKED]: execOk(many.join("\n")) } }).install();
+    const l = await loadList("/p");
+    expect(l.ok && [l.files.length, l.untracked]).toEqual([NEW_MAX, many.slice(NEW_MAX)]);
+  });
+
+  it("the terminal's diff holds the new files' hunks; one that cannot be read is named", async () => {
+    app = createDouble({ answers: { [DIFF]: execOk(""), [UNTRACKED]: execOk("notes.md\nbad.bin\n"), [fresh("notes.md")]: execOk(NOTES, 1) } }).install();
+    const d = await loadDiff("/p");
+    expect(d.ok && [flatten(d.files).length, d.untracked]).toEqual([1, ["bad.bin"]]);
+  });
+
+  it("checks a queue's comments on a new file against it, not against nothing", async () => {
+    const ask = `exec git ${[...UNTRACKED_ARGS, "--", "notes.md"].join(" ")}`;
+    app = createDouble({ answers: { [`exec git ${patchArgs(["notes.md"]).join(" ")}`]: execOk(""), [ask]: execOk("notes.md\n"), [fresh("notes.md")]: execOk(NOTES, 1) } }).install();
+    const fs = await loadCommented("/p", ["notes.md"]);
+    const c: Comment = { path: "notes.md", header: "L:new:1", where: "line 2", text: "why?", quote: "second" };
+    expect(fs && moved(c, fs)).toBe(false);
+  });
+});
+
 describe("the feedback queue", () => {
   let app: Double | undefined;
   afterEach(() => app?.uninstall());
@@ -386,6 +452,22 @@ describe("the feedback queue", () => {
     expect(readQueue().t1.comments).toHaveLength(2);
     expect(app.calls.filter((c) => c.fn === "setShared").map((c) => c.args[0])).toEqual([QUEUE, QUEUED]);
     expect(app.calls.at(-1)!.args).toEqual([QUEUED, 2]);
+  });
+
+  it("keeps the queue on disk, and publishes it again after a restart", async () => {
+    const q = putAgent({}, t1, many(2), "note");
+    app = createDouble().install();
+    expect(await keepQueue(q)).toBe(true);
+    expect(app.calls.at(-1)).toEqual({ fn: "setStored", args: [QUEUE, q] });
+    app.uninstall();
+    app = createDouble({ stored: { [QUEUE]: q } }).install();
+    expect(readQueue()).toEqual(q);
+    expect(restoreQueue()).toBe(true);
+    expect(app.calls.at(-1)!.args).toEqual([QUEUED, 2]);
+    expect(restoreQueue()).toBe(false);
+    app.answers[`setStored ${QUEUE}`] = refuse("`review` would store 65 KB, over the 64 KB an extension keeps", "Store less");
+    expect(await keepQueue(q)).toBe(false);
+    expect(app.notices.at(-1)).toContain("over the 64 KB");
   });
 
   it("sends each agent one message, at most 50 comments, the rest stay queued", async () => {
@@ -483,5 +565,46 @@ describe("a comment from another view (review.comment)", () => {
     expect(readQueue().t1.comments).toHaveLength(1);
     expect(app.notices).toHaveLength(2);
     stop();
+  });
+});
+
+describe("Discard asks first (the desktop)", () => {
+  it("says how many comments go, for which agent, and the note when there is one", () => {
+    const c = { path: "a.ts", header: "@@", where: "", quote: "", text: "fix" } as unknown as Comment;
+    const q = { agent: "s1", name: "api", cwd: "/p", machine: "local", comments: [c, c], note: "" };
+    expect(discardQuestion(q)).toEqual({ title: "Discard 2 comments?", text: "The review comments queued for api are deleted. This cannot be undone." });
+    expect(discardQuestion({ ...q, comments: [c], note: "overall" })).toEqual({
+      title: "Discard 1 comment?",
+      text: "The review comments queued for api, and the overall note, are deleted. This cannot be undone.",
+    });
+  });
+});
+
+describe("the row menu, the watch and Open file (audit B2, B11)", () => {
+  it("the arrows skip rules and disabled items, and stay at the ends", () => {
+    const items = [false, null, true, false];
+    expect(nextItem(items, -1, 1)).toBe(0);
+    expect(nextItem(items, 0, 1)).toBe(3);
+    expect(nextItem(items, 3, 1)).toBe(3);
+    expect(nextItem(items, 3, -1)).toBe(0);
+  });
+
+  it("a change wakes a read unless it is git's own data or a dependency or build folder", () => {
+    const wakes = WORKTREE_WATCH.wakes!;
+    expect(wakes("C:/p/src/a.ts")).toBe(true);
+    expect(wakes("C:/p/.git/index")).toBe(true);
+    expect(wakes("C:/p/.git/refs/heads/main")).toBe(true);
+    expect(wakes("C:/p/.git/objects/ab/cdef")).toBe(false);
+    expect(wakes("C:/p/node_modules/x/index.js")).toBe(false);
+    expect(wakes("C:/p/target/debug/a.o")).toBe(false);
+  });
+
+  it("Open file opens the file from the repository's top in Files, and says a refusal", async () => {
+    const app = createDouble({ answers: { "exec git rev-parse --show-toplevel": execOk("C:/p\n") } }).install();
+    expect(await openInFiles("C:/p/sub", "src/a.ts")).toBeUndefined();
+    expect(app.calls.find((c) => c.fn === "run")!.args).toEqual(["open-file", ["C:/p/src/a.ts", "C:/p/sub"]]);
+    app.answers["run open-file"] = fail("Files is closed: open it, then try again.");
+    expect(await openInFiles("C:/p/sub", "src/a.ts")).toContain("Files is closed");
+    app.uninstall();
   });
 });

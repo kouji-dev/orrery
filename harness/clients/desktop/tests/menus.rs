@@ -121,7 +121,7 @@ fn rename_and_edit_session_open_the_field_and_the_dialog() {
     app.wait_for("text:Edit session").unwrap();
 }
 
-/// Delete asks first, then stops a running session's terminal and removes the session; a stopped one asks too and
+/// Delete asks first, then stops a running session's terminal and removes the session; a stopped one goes at once with Undo and
 /// closes nothing.
 #[test]
 fn delete_asks_first_stops_and_removes_the_session() {
@@ -135,12 +135,12 @@ fn delete_asks_first_stops_and_removes_the_session() {
     app.press("text:/^Delete$/").unwrap();
     node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-01");
     assert_eq!(store.wait(&mut app, "sessionRemove", |_| true), json!({ "name": "api" }));
-    // Stopped: it asks too, and closes nothing.
+    // Stopped: deleted at once with Undo, no question, and closes nothing.
     show(&mut app, "infra", "tf");
     app.right_click("label:Tab tf").unwrap();
     app.press(&item("Delete session…")).unwrap();
-    app.wait_for("text:Delete session tf?").unwrap();
-    app.press("text:/^Delete$/").unwrap();
+    app.wait_for("text:Deleted session tf").unwrap();
+    app.wait_for("text:Undo").unwrap();
     store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "tf" }));
 }
 

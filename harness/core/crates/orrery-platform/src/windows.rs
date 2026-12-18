@@ -283,7 +283,7 @@ impl Desktop for Windows {
 }
 
 #[cfg(windows)]
-pub use here::{Hold, StdinReplies, Tree};
+pub use here::{Hold, StdinReplies, Tree, owner_only_pipe, pipe_server_is_mine};
 
 #[cfg(windows)]
 mod here {
@@ -295,7 +295,13 @@ mod here {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+        CloseHandle, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::Security::{
+        ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, DACL_SECURITY_INFORMATION,
+        GetLengthSid, GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor,
+        SE_DACL_PROTECTED, SECURITY_DESCRIPTOR, SetFileSecurityW, SetSecurityDescriptorControl,
+        SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
     };
     use windows_sys::Win32::System::Console::{
         ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
@@ -312,7 +318,7 @@ mod here {
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
         PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, WaitForSingleObject,
     };
 
@@ -514,13 +520,163 @@ mod here {
         }
     }
 
+    // `LocalAlloc` lives behind windows-sys' `Win32_System_Memory`, which this crate does not turn on:
+    // the ACL must come from the local heap, as `LocalFree` (and interprocess's descriptor) frees it.
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn LocalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
+    }
+    const LPTR: u32 = 0x0040;
+    /// `FILE_ALL_ACCESS` (`Win32_Storage_FileSystem`, not turned on here); a pipe is a file object too.
+    const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+    /// `SECURITY_DESCRIPTOR_REVISION` (`Win32_System_SystemServices`, not turned on here).
+    const SD_REVISION: u32 = 1;
+
+    /// An ACL with one entry, full access for this process's user, on the local heap: the caller
+    /// frees it with `LocalFree`, or hands it to a descriptor that does.
+    pub(super) fn owner_only_acl() -> io::Result<*mut ACL> {
+        // SAFETY: every out-parameter is a live local; the token is closed once; the TOKEN_USER is
+        // read from a buffer of the size the system asked for, aligned for it (u64 words).
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut len = 0u32;
+            GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len);
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len);
+            CloseHandle(token);
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let sid = (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+            let size = std::mem::size_of::<ACL>() + std::mem::size_of::<ACCESS_ALLOWED_ACE>()
+                - std::mem::size_of::<u32>()
+                + GetLengthSid(sid) as usize;
+            let acl = LocalAlloc(LPTR, size).cast::<ACL>();
+            if acl.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let size = u32::try_from(size).unwrap_or(u32::MAX);
+            if InitializeAcl(acl, size, ACL_REVISION) == 0
+                || AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, sid) == 0
+            {
+                let e = io::Error::last_os_error();
+                LocalFree(acl.cast());
+                return Err(e);
+            }
+            Ok(acl)
+        }
+    }
+
+    /// The user SID of `process`'s token, copied out as bytes.
+    fn user_sid(process: HANDLE) -> io::Result<Vec<u8>> {
+        // SAFETY: as in `owner_only_acl`; the SID is read within the buffer the system filled, for
+        // the length it reports.
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut len = 0u32;
+            GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len);
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len);
+            CloseHandle(token);
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let sid = (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+            Ok(std::slice::from_raw_parts(sid.cast::<u8>(), GetLengthSid(sid) as usize).to_vec())
+        }
+    }
+
+    const SQUATTED: &str = "another account's program answers on Orrery's pipe: sign that account out or restart, then `orrery node up`";
+
+    /// `Ok` when the server's user is this process's user (audit S12): a squatter that took the pipe
+    /// name first is refused, never talked to.
+    pub(super) fn same_user(server: &[u8], me: &[u8]) -> io::Result<()> {
+        if server == me {
+            Ok(())
+        } else {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, SQUATTED))
+        }
+    }
+
+    /// Whether process `pid` (a pipe's server) runs as this user. Fails closed: a process that
+    /// cannot be opened or read is refused.
+    ///
+    /// # Errors
+    ///
+    /// Another user's process, or one whose user cannot be read.
+    pub fn pipe_server_is_mine(pid: u32) -> io::Result<()> {
+        // SAFETY: the pseudo-handle needs no closing.
+        let me = user_sid(unsafe { GetCurrentProcess() })?;
+        // SAFETY: a query-only handle, closed once below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            let e = io::Error::last_os_error();
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{SQUATTED} ({e})")));
+        }
+        let server = user_sid(process);
+        // SAFETY: opened above, closed once.
+        unsafe { CloseHandle(process) };
+        let server = server
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, format!("{SQUATTED} ({e})")))?;
+        same_user(&server, &me)
+    }
+
+    /// A descriptor for the node's pipe (audit S12): only this user may open it, nothing inherited.
+    /// For `ListenerOptionsExt::security_descriptor` wherever a pipe is listened on.
+    ///
+    /// # Errors
+    ///
+    /// The user's token cannot be read.
+    pub fn owner_only_pipe() -> io::Result<interprocess::os::windows::security_descriptor::SecurityDescriptor> {
+        use interprocess::os::windows::security_descriptor::{AsSecurityDescriptorMutExt as _, SecurityDescriptor};
+        let mut sd = SecurityDescriptor::new()?;
+        let acl = owner_only_acl()?;
+        // SAFETY: a well-formed ACL from the local heap, owned by nobody else: `sd` frees it.
+        unsafe { sd.set_dacl(acl.cast(), false) }.inspect_err(|_| {
+            // SAFETY: not taken by `sd` when setting failed.
+            unsafe { LocalFree(acl.cast()) };
+        })?;
+        sd.set_control(SE_DACL_PROTECTED, SE_DACL_PROTECTED)?;
+        Ok(sd)
+    }
+
     impl Files for Windows {
         const DIRS_STAY_HELD: bool = true;
-        fn restrict(_path: &Path) -> io::Result<()> {
-            Ok(())
+        /// Owner-only: one entry for this user, inheritance from the folder cut (audit S18).
+        fn restrict(path: &Path) -> io::Result<()> {
+            use std::os::windows::ffi::OsStrExt as _;
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            let acl = owner_only_acl()?;
+            // SAFETY: `sd` is a live local initialised before use; `acl` outlives the call and is
+            // freed once; `wide` is NUL-terminated.
+            unsafe {
+                let mut sd: SECURITY_DESCRIPTOR = std::mem::zeroed();
+                let psd = std::ptr::from_mut(&mut sd).cast();
+                let ok = InitializeSecurityDescriptor(psd, SD_REVISION) != 0
+                    && SetSecurityDescriptorDacl(psd, 1, acl, 0) != 0
+                    && SetSecurityDescriptorControl(psd, SE_DACL_PROTECTED, SE_DACL_PROTECTED) != 0
+                    && SetFileSecurityW(wide.as_ptr(), DACL_SECURITY_INFORMATION, psd) != 0;
+                let e = io::Error::last_os_error();
+                LocalFree(acl.cast());
+                if ok { Ok(()) } else { Err(e) }
+            }
         }
+        /// As on Unix: a new file (it fails when one is there), owner-only before a byte is written.
         fn create_private(path: &Path, text: &str) -> io::Result<()> {
-            std::fs::write(path, text)
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            if let Err(e) = Self::restrict(path) {
+                drop(file);
+                let _ = std::fs::remove_file(path);
+                return Err(e);
+            }
+            file.write_all(text.as_bytes())
         }
         fn set_executable(_path: &Path) -> io::Result<()> {
             Ok(())
@@ -764,6 +920,34 @@ mod tests {
         assert_eq!(Windows::for_git(r"\\?\C:\a\b".into()), "C:/a/b");
     }
 
+    /// Audit S12: a pipe this process serves passes the dial check; a server whose user SID differs
+    /// (a fabricated one here) is refused with the fix.
+    #[cfg(windows)]
+    #[test]
+    fn a_pipe_is_trusted_only_when_served_by_this_user() {
+        use interprocess::local_socket::{
+            GenericNamespaced, ListenerOptions, Stream, ToNsName as _, traits::Stream as _,
+        };
+        let name = format!("orrery-s12-{}", std::process::id());
+        let _listener = ListenerOptions::new()
+            .name(name.as_str().to_ns_name::<GenericNamespaced>().unwrap())
+            .create_sync()
+            .unwrap();
+        let client = Stream::connect(name.as_str().to_ns_name::<GenericNamespaced>().unwrap()).unwrap();
+        crate::served_by_this_user(&client).expect("our own pipe passes");
+
+        // S-1-5-21-1-2-3-1001 against S-1-5-21-1-2-3-1002: same shape, another account.
+        let sid = |rid: u8| {
+            let mut s = vec![1u8, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 0];
+            s[24] = rid;
+            s
+        };
+        assert!(here::same_user(&sid(0xE9), &sid(0xE9)).is_ok());
+        let refused = here::same_user(&sid(0xEA), &sid(0xE9)).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(refused.to_string().contains("orrery node up"));
+    }
+
     /// `orrery install --link` without Developer Mode: a junction is read
     /// through like the folder, and a path `cmd` would expand is refused.
     #[cfg(windows)]
@@ -788,6 +972,59 @@ mod tests {
         let refused = here::junction(&target, &root.join("100%")).unwrap_err();
         assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Audit S18: a private file holds one entry (this user), inheritance cut; it is never overwritten.
+    #[cfg(windows)]
+    #[test]
+    fn a_private_file_is_owner_only() {
+        use crate::Files as _;
+        use windows_sys::Win32::Security::{
+            ACL, DACL_SECURITY_INFORMATION, GetFileSecurityW, GetSecurityDescriptorControl,
+            GetSecurityDescriptorDacl, SE_DACL_PROTECTED,
+        };
+        let root = std::env::temp_dir().join(format!("orrery-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("node.key");
+        Windows::create_private(&file, "secret").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "secret");
+        assert!(Windows::create_private(&file, "again").is_err(), "an existing file is kept");
+        let wide: Vec<u16> = {
+            use std::os::windows::ffi::OsStrExt as _;
+            file.as_os_str().encode_wide().chain([0]).collect()
+        };
+        let mut buf = vec![0u64; 512];
+        let (mut need, mut control, mut rev) = (0u32, 0u16, 0u32);
+        let (mut present, mut defaulted, mut dacl) = (0, 0, std::ptr::null_mut::<ACL>());
+        // SAFETY: live out-parameters; the buffer is 4 KiB, aligned, and its length is passed.
+        let aces = unsafe {
+            assert_ne!(
+                GetFileSecurityW(wide.as_ptr(), DACL_SECURITY_INFORMATION, buf.as_mut_ptr().cast(), 4096, &mut need),
+                0
+            );
+            let sd = buf.as_mut_ptr().cast();
+            assert_ne!(GetSecurityDescriptorControl(sd, &mut control, &mut rev), 0);
+            assert_ne!(GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted), 0);
+            assert!(present != 0 && !dacl.is_null(), "a DACL is set");
+            (*dacl).AceCount
+        };
+        assert_eq!(aces, 1, "this user only");
+        assert_ne!(control & SE_DACL_PROTECTED, 0, "nothing inherited from the folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Audit S12: the pipe's descriptor carries a protected DACL of one entry.
+    #[cfg(windows)]
+    #[test]
+    fn the_pipe_descriptor_is_owner_only() {
+        use interprocess::os::windows::security_descriptor::AsSecurityDescriptorExt as _;
+        let sd = owner_only_pipe().unwrap();
+        let (dacl, _) = sd.dacl().unwrap().expect("a DACL");
+        // SAFETY: the DACL `sd` owns, alive while `sd` is.
+        assert_eq!(unsafe { (*dacl.cast::<windows_sys::Win32::Security::ACL>()).AceCount }, 1);
+        let (control, _) = sd.control_and_revision().unwrap();
+        assert_ne!(control & windows_sys::Win32::Security::SE_DACL_PROTECTED, 0);
     }
 
     #[test]

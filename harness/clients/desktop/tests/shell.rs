@@ -87,7 +87,7 @@ fn the_shell_draws_what_the_node_holds() {
     // The tab and the session's header name the agent the node holds; the status bar counts it.
     app.wait_for("text:/claude · shop/").unwrap();
     app.wait_for("text:/· 1 session$/").unwrap();
-    app.wait_for("text:1 need attention").unwrap();
+    app.wait_for("text:1 needs you").unwrap();
     // The sidebar lists folders only (0179): `home` with its one session; the session's tab is in the strip.
     app.wait_for("id:rail >> text:home").unwrap();
     app.wait_for("label:Tab claude · shop").unwrap();

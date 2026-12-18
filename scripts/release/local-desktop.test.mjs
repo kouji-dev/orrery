@@ -17,14 +17,14 @@ test('a build uploads its installers and signatures, never what was staged', () 
   assert.deepEqual(uploads(['stage', 'app', 'Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig']), [
     'Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig',
   ]);
-  assert.deepEqual(uploads(['Orrery.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg', 'Orrery.app.tar.gz', 'dmg', 'notes.txt']), [
-    'Orrery.app.tar.gz', 'Orrery.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg',
+  assert.deepEqual(uploads(['Orrery_0.30.0_aarch64.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg', 'Orrery_0.30.0_aarch64.app.tar.gz', 'dmg', 'notes.txt']), [
+    'Orrery_0.30.0_aarch64.app.tar.gz', 'Orrery_0.30.0_aarch64.app.tar.gz.sig', 'Orrery_0.30.0_aarch64.dmg',
   ]);
 });
 
 test('a platform is there only with its signature', () => {
   const win = ['Orrery_0.30.0_x64-setup.exe', 'Orrery_0.30.0_x64-setup.exe.sig'];
-  const mac = ['Orrery_0.30.0_aarch64.dmg', 'Orrery.app.tar.gz', 'Orrery.app.tar.gz.sig'];
+  const mac = ['Orrery_0.30.0_aarch64.dmg', 'Orrery_0.30.0_aarch64.app.tar.gz', 'Orrery_0.30.0_aarch64.app.tar.gz.sig'];
   assert.deepEqual(held([]), { windows: false, mac: false, latest: false });
   assert.deepEqual(held([win[0]]), { windows: false, mac: false, latest: false });
   assert.deepEqual(held([...win, 'latest.json']), { windows: true, mac: false, latest: true });

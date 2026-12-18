@@ -3,11 +3,13 @@
 
 pub mod attach;
 pub mod bundles;
+pub mod cache;
 pub mod compile;
 pub mod enabled;
 pub mod extensions;
 pub mod fsops;
 pub mod host;
+pub mod config_watch;
 pub mod layout;
 pub mod log;
 pub mod machines;
@@ -17,6 +19,7 @@ pub mod notify;
 pub mod saved;
 pub mod session;
 pub mod sessions;
+pub mod stored;
 pub mod surfaces;
 pub mod tui;
 pub mod views;
@@ -139,7 +142,7 @@ pub fn start(args: &Start) -> Result<Started, String> {
             |_| {},
         ));
         match connected {
-            Ok(node) => *core.node.lock().expect("node") = Some(node),
+            Ok(node) => *core.node.lock() = Some(node),
             Err(why) => {
                 let why = why.to_string();
                 log::warn("node", &format!("not connected: {why}"));

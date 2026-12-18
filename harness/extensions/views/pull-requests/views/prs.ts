@@ -1,7 +1,7 @@
 // What the Pull requests view knows, apart from drawing: read `gh pr list` and `gh pr view` as JSON, sum up each
 // pull request's checks in a word and a glyph, and say what to do when gh is missing, signed out or refused.
 
-import { exec, type ExecResult, type Result } from "@getorrery/app";
+import { agents, exec, openUrl, run, type Agent, type ExecResult, type Result } from "@getorrery/app";
 
 const CHECKS = "statusCheckRollup";
 export const LIST_ARGS = ["pr", "list", "--json", `number,title,headRefName,author,isDraft,reviewDecision,reviewRequests,${CHECKS}`, "-L", "30"];
@@ -156,6 +156,23 @@ export async function loadDetail(cwd: string, n: number): Promise<Detail> {
   return parseDetail(r.value.stdout);
 }
 
+/** How often checks still running are read again, while the view is shown: GitHub sends no event this side can hear. */
+export const CHECK_POLL_MS = 30_000;
+
+/** Some check of these pull requests (or of the one opened) is still running. */
+export const pending = (prs: Pick<Pr, "checks">[]): boolean => prs.some((p) => p.checks.some((c) => c.state === "pending"));
+
+/**
+ * A check's page: in a web page beside the session (the Browser extension's `browser.open-page`), else in the
+ * person's browser, else its address on the clipboard. Answers where it went.
+ */
+export async function openCheck(url: string): Promise<"page" | "browser" | "copied" | Problem> {
+  if ((await run("browser.open-page", { url })).ok) return "page";
+  if ((await openUrl(url)).ok) return "browser";
+  if ((await run("clipboard", [url])).ok) return "copied";
+  return { why: `The check's page did not open: ${url}`, fix: "Install the Browser extension, or copy the address into your browser." };
+}
+
 // ── Acting on GitHub: open, check out, create ──────────────────────────────
 
 export type Done = { ok: true } | ({ ok: false } & Problem);
@@ -183,6 +200,42 @@ export async function checkoutPr(cwd: string, n: number): Promise<Done> {
   if (st.value.stdout.trim()) return { ok: false, why: "This folder has changes that are not committed.", fix: "Commit them, or stash them (git stash), then check out again." };
   const r = await exec("gh", ["pr", "checkout", String(n)], { cwd });
   return r.ok && r.value.code === 0 ? { ok: true } : { ok: false, ...failure(r) };
+}
+
+/** The agents open in `cwd` and not stopped: who sees its files change when a branch is checked out there. */
+export function agentsIn(cwd: string, list: readonly Agent[] = agents()): Agent[] {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return list.filter((a) => a.state !== "exited" && norm(a.cwd) === norm(cwd));
+}
+
+/** A pull request's worktree folder: beside the main one, named after it and the branch (`shop-fix-login`), as the Worktrees view names its own. */
+export function worktreePath(main: string, branch: string): string {
+  const i = Math.max(main.lastIndexOf("/"), main.lastIndexOf("\\"));
+  const sep = main[i] ?? "/";
+  return `${main.slice(0, i)}${sep}${main.slice(i + 1)}-${branch.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
+}
+
+export type InWorktree = { ok: true; path: string; agent: boolean } | ({ ok: false } & Problem);
+
+/**
+ * Check out pull request `n` in a new worktree beside the main one, so no agent's folder changes under it: `git worktree
+ * add --detach`, then `gh pr checkout <n>` inside it (gh makes the branch, a fork's too), then New agent there
+ * (`agent.new <folder>`, as Worktrees does; starting it stays the person's). `agent` says whether New agent opened.
+ */
+export async function checkoutPrInWorktree(cwd: string, n: number, branch: string): Promise<InWorktree> {
+  const l = await git(cwd, ["worktree", "list", "--porcelain"]);
+  if (!l.ok || l.value.code !== 0) return { ok: false, ...gitProblem(l, "Fix what git says, then try again.") };
+  const main = /^worktree (.+)$/m.exec(l.value.stdout.replace(/\r/g, ""))?.[1];
+  if (!main) return { ok: false, why: "git listed no worktree for this folder.", fix: "Open a session in a clone of the repository, then try again." };
+  const path = worktreePath(main, branch || `pr-${n}`);
+  const add = await exec("git", ["worktree", "add", "--detach", "--", path], { cwd });
+  if (!add.ok || add.value.code !== 0) return { ok: false, ...gitProblem(add, "Remove or rename that folder (or check out here instead), then try again.") };
+  const co = await exec("gh", ["pr", "checkout", String(n)], { cwd: path });
+  if (!co.ok || co.value.code !== 0) {
+    const p = failure(co);
+    return { ok: false, why: `${path} was made, but gh did not check out #${n} there: ${p.why}`, fix: `${p.fix} Then run gh pr checkout ${n} in it, or remove it in Worktrees.` };
+  }
+  return { ok: true, path, agent: (await run("agent.new", [path])).ok };
 }
 
 export interface Commit {

@@ -247,6 +247,41 @@ fn the_caption_buttons_are_there_during_boot_and_a_close_quits_once() {
     assert_eq!(node.calls("quit").len(), 2);
 }
 
+/// An older service holding a working agent (decision 0180): the restart waits, and the top bar says so for as long
+/// as it holds, with Restart now, which restarts it at once.
+#[test]
+fn an_older_service_shows_a_lasting_chip_with_restart_now() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "ready", "older": true, "seq": 1 }));
+    let (folders, list) = homed(json!([{ "name": "claude · alpha", "run": "claude" }]));
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "working")]));
+    // The fake node has no `orrery.heal` (an unanswered call is not logged): the restart's note, kept here.
+    let heal: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let h = Arc::clone(&heal);
+    node.channel.handle("orrery.heal", move |call| {
+        h.lock().unwrap().push(call.data().clone());
+        call.resolve(Value::Null);
+    });
+    let mut app = start(&node);
+    app.wait_for("text:/Restoring/").unwrap();
+    snapshot(&node, "t-01");
+    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3)).unwrap();
+    app.wait_for("text:Service is older · waiting for 1 agent").unwrap();
+    // Still there well past the footer line's few seconds.
+    app.wait(Duration::from_secs(7)).unwrap();
+    assert!(app.shows("Service is older · waiting for 1 agent"), "the chip went while the service is still older");
+    assert!(heal.lock().unwrap().is_empty(), "it restarted without waiting");
+    app.press("label:Restart now").unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(3);
+    while !heal.lock().unwrap().iter().any(|d| d["op"] == "read") {
+        assert!(std::time::Instant::now() < end, "Restart now did not start the restart");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+
 /// One extension installed at 0.2.0 that the list has at 0.2.1, asking for nothing new.
 fn files_has_an_update(node: &Node) {
     node.answer("extensions", json!({ "installed": [{ "id": "files", "title": "Files", "description": "", "version": "0.2.0", "requires": [{ "aspect": "read", "scope": true }] }], "broken": [] }));

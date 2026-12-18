@@ -156,6 +156,19 @@ pub enum ViewRequest {
         /// The agent's folder: `path` must be inside it, never it.
         cwd: String,
     },
+    /// Move a file, a link or a folder inside `cwd` to the system's Recycle
+    /// Bin or Trash, checked as `view.remove` is. Answers `{}`.
+    #[serde(rename = "view.trash")]
+    Trash {
+        /// The extension's id.
+        ext: String,
+        /// The surface's id.
+        surface: String,
+        /// What is moved: absolute, or relative to `cwd`.
+        path: String,
+        /// The agent's folder: `path` must be inside it, never it.
+        cwd: String,
+    },
     /// A folder's entries. Answers `{ entries: [{ name, dir }] }`.
     #[serde(rename = "view.list")]
     List {
@@ -236,6 +249,7 @@ impl ViewRequest {
             | Self::Mkdir { ext, surface, .. }
             | Self::Rename { ext, surface, .. }
             | Self::Remove { ext, surface, .. }
+            | Self::Trash { ext, surface, .. }
             | Self::List { ext, surface, .. }
             | Self::Watch { ext, surface, .. }
             | Self::Call { ext, surface, .. }

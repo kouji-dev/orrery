@@ -24,8 +24,9 @@ use crate::host::Core;
 
 /// Three or more transitions within this become one notification.
 pub const WINDOW: Duration = Duration::from_secs(2);
-/// How often the tabs are looked at.
-const TICK: Duration = Duration::from_millis(250);
+/// How often the tabs are looked at: well inside [`WINDOW`], which a notification waits anyway. A state held for less
+/// than this can be missed (as one under 250 ms could before).
+const TICK: Duration = Duration::from_secs(1);
 
 /// `[notifications]`, with its defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,7 +233,7 @@ pub fn serve(core: &Core) {
     let c = core.clone();
     core.shell.handle("orrery.notifyPress", move |call| {
         let id = call.data()["id"].as_str().unwrap_or_default();
-        let tabs = c.shared.lock().expect("shared").tabs.clone();
+        let tabs = c.shared.lock().tabs.clone();
         if let Some(terminal) = pressed_terminal(id, &tabs) {
             // The shell shows that terminal's tab; the desktop, its session in its folder.
             let _ = c.shell.send("terminal.show", json!({ "terminal": terminal }));
@@ -251,11 +252,12 @@ pub fn serve(core: &Core) {
         let mut tick = tokio::time::interval(TICK);
         loop {
             tick.tick().await;
-            let (tabs, asks, in_view) = {
-                let s = c.shared.lock().expect("shared");
-                (s.tabs.clone(), s.ask_texts.clone(), s.focus["terminal"].as_str().map(str::to_owned))
+            // Copied only when the tabs moved: an idle pass is one comparison under the lock.
+            let moved = {
+                let s = c.shared.lock();
+                (s.tabs != last).then(|| (s.tabs.clone(), s.ask_texts.clone(), s.focus["terminal"].as_str().map(str::to_owned)))
             };
-            if tabs != last {
+            if let Some((tabs, asks, in_view)) = moved {
                 let fired = watch.transitions(&tabs, &asks);
                 last = tabs;
                 if !fired.is_empty() {

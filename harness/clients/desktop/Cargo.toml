@@ -19,6 +19,7 @@ path = "src/main.rs"
 # The node, the sessions, the views and `@getorrery/app/ui`: the app's, never a copy (plan 58).
 orrery-app = { path = "../app" }
 nsh-base = { workspace = true }
+parking_lot = { workspace = true }
 nsh-engine = { workspace = true }
 # `font_data` and `TextEngine`: the built-in fonts are registered with the platform's text engine (`src/fonts.rs`).
 nsh-core = { workspace = true }

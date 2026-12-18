@@ -275,8 +275,7 @@ pub trait Files {
     /// Whether a running process holds its working directory, so that removing
     /// it fails until the process lets go.
     const DIRS_STAY_HELD: bool = false;
-    /// Owner-only, where the system has modes. On Windows the user profile's ACL
-    /// is the mode.
+    /// Owner-only: the mode where the system has modes, a one-entry access list on Windows.
     ///
     /// # Errors
     ///
@@ -559,4 +558,48 @@ mod tests {
         assert!(picked.starts_with("/tmp"));
         assert!(socket_dir(&[long], "orrery-ext-1-abcdef", "e.sock", 104).is_none());
     }
+}
+
+/// `Ok` when the other end of a dialled local socket is this user's process (audit S12): every client
+/// calls it right after connecting, before a byte is sent. On Windows a pipe's name can be taken first by
+/// another account, so the server's token user is compared with ours; a Unix socket's folder rights
+/// already decide who can listen there.
+///
+/// # Errors
+///
+/// Another account's program serves the name, or its user cannot be read (fails closed); the message
+/// says the fix.
+pub fn served_by_this_user(
+    stream: &impl interprocess::local_socket::traits::StreamCommon,
+) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let pid = stream.peer_creds()?.pid().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the pipe's server process is unknown")
+        })?;
+        windows::pipe_server_is_mine(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = stream;
+        Ok(())
+    }
+}
+
+/// `options` for a listener only this user may connect to: on Windows the pipe gets an owner-only access list
+/// (the default lets every local account read it); a Unix socket's rights are its folder's, set where it is made.
+///
+/// # Errors
+///
+/// The user's identity cannot be read (Windows).
+pub fn owner_only_listener(
+    options: interprocess::local_socket::ListenerOptions<'_>,
+) -> std::io::Result<interprocess::local_socket::ListenerOptions<'_>> {
+    #[cfg(windows)]
+    {
+        use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
+        Ok(options.security_descriptor(windows::owner_only_pipe()?))
+    }
+    #[cfg(not(windows))]
+    Ok(options)
 }

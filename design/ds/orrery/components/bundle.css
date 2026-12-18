@@ -94,7 +94,7 @@
   --ui-sel-2: color-mix(in oklch, var(--accent), transparent 74%);
   --ui-line: color-mix(in oklch, var(--accent), transparent 55%);
   --ui-focus: var(--accent);
-  --ui-ring: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%);
+  --ui-ring: 0 0 0 2px var(--accent); /* solid: >= 3:1 on every ground, both themes (UX C1) */
   --ui-meter: var(--accent);
   --ui-link: var(--accent-ink);
 
@@ -119,6 +119,8 @@
 
   --tool-pi: var(--ink-3);
   --tool-orrery: var(--accent-ink);
+
+  /* dark ink on a graphite fill: white on --sem-del read 3.2:1 (UX C10) */
 
   /* type */
   --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -155,6 +157,14 @@
   --sidebar-w: round(calc(252px * var(--density)), 1px);
   --right-w:   round(calc(312px * var(--density)), 1px);
   --rail-w: 54px;
+  /* desktop (sessions model): one compact density, fixed px, not scaled by data-density */
+  --desk-top-h: 32px;
+  --desk-status-h: 22px;
+  --desk-rail-head-h: 28px;
+  --desk-rail-row-h: 24px;
+  --desk-rail-compact-w: 48px;
+  --desk-pane-head-h: 28px;
+  --desk-term-lh: 17px;
   --page-x: var(--sp-10);       /* Cloud: page gutters */
   --phone-head-h: 56px;
   --phone-w: 390px;
@@ -230,6 +240,10 @@
 /* ── GRAPHITE (dark, default) ─────────────────────────────────────────── */
 :root, :host, [data-theme="graphite"], [data-theme="orrery"] {
 
+  /* checkbox border: 3.1:1 on --elev, 4.0:1 on --panel */
+  /* checkbox fill: a muted accent */
+  /* check mark on the fill: 6.0:1 */
+
   --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 78%);
 
   --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 78%);
@@ -247,6 +261,12 @@
 
 /* ── PAPER (light) ────────────────────────────────────────────────────── */
 [data-theme="paper"], [data-theme="orrery-light"] {
+
+  /* checkbox border: 3.4:1 on --bg, 3.7:1 on --panel */
+  /* checkbox fill: a muted accent */
+  /* check mark on the fill: 6.1:1 */
+
+  /* one step darker: >= 4.5:1 on --bg (UX C11) */
 
   --accent-rgb: 141, 77, 204;
 
@@ -275,7 +295,7 @@
   --ui-sel-2: color-mix(in oklch, var(--accent), transparent 74%);
   --ui-line: color-mix(in oklch, var(--accent), transparent 55%);
   --ui-focus: var(--accent);
-  --ui-ring: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%);
+  --ui-ring: 0 0 0 2px var(--accent);
   --ui-meter: var(--accent); --ui-link: var(--accent-ink);
   --attn-line: color-mix(in oklch, var(--sem-attn), transparent 55%);
   --attn-fill: color-mix(in oklch, var(--sem-attn), transparent 88%);

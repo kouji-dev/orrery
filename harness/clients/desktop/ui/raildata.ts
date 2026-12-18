@@ -60,19 +60,26 @@ export function dropFolder(spots: Spot[], y: number, dragged: string): string | 
   return rest[rest.indexOf(rows[i]) + (y >= rows[i].y + rows[i].h / 2 ? 1 : 0)]?.name ?? null;
 }
 
-/** Throws on the first wrong answer: `raildata.test.ts` runs it under node. */
-export function selfCheck(): void {
-  const eq = (a: unknown, b: unknown, what: string) => {
-    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+/**
+ * One timer for every working mark (the rail's, the strip's): `step` runs every `ms` while one of them (`who`) shows
+ * work and `live` holds (motion on, the window seen), and the timer stops otherwise: none runs while the window is
+ * minimized or hidden. Returns the function each caller tells its state to.
+ */
+export function ticker(step: () => void, ms = 100): (who: string, working: boolean, live: boolean) => void {
+  const on = new Set<string>();
+  let timer: number | undefined;
+  const tick = () => {
+    step();
+    timer = setTimeout(tick, ms);
   };
-  eq([short(undefined, "C:/Users/me"), short("C:\\Users\\me", "C:/Users/me"), short("c:/users/me/code/pay", "C:\\Users\\me\\"), short("D:/x/", "C:/Users/me"), short("C:/Users/mex", "C:/Users/me")], ["~", "~", "~/code/pay", "D:/x", "C:/Users/mex"], "short");
-  eq([matches("", "a"), matches("API", "fix", "api-svc"), matches("zz", "a", undefined)], [true, true, false], "matches");
-  eq([step(["a", "b", "c"], "a", 1), step(["a", "b", "c"], "c", 1), step(["a", "b"], "a", -1), step(["a", "b"], null, 1), step(["a", "b"], "x", -1), step([], "a", 1)], ["b", "c", "a", "a", "b", null], "step");
-
-  const F = [{ name: "pay" }, { name: "infra" }, { name: "empty" }];
-  const S: Row[] = [{ name: "api", folder: "pay" }, { name: "lost", folder: "gone" }, { name: "tf", folder: "infra" }];
-  eq([keep(F, S, ""), keep(F, S, "tf"), keep(F, S, "lost"), keep(F, S, "emp"), keep(F, S, "zz")], [["pay", "infra", "empty"], ["infra"], ["pay"], ["empty"], []], "keep: a session's name, a gone folder's session in the first");
-
-  const spots: Spot[] = [{ name: "pay", y: 0, h: 20 }, { name: "infra", y: 20, h: 20 }, { name: "empty", y: 40, h: 20 }];
-  eq([dropFolder(spots, 45, "pay"), dropFolder(spots, 55, "pay"), dropFolder(spots, 5, "empty"), dropFolder(spots, 5, "pay"), dropFolder(spots, 500, "pay"), dropFolder(spots, 25, "empty")], ["empty", null, "pay", undefined, undefined, "infra"], "dropFolder");
+  return (who, working, live) => {
+    if (working) on.add(who);
+    else on.delete(who);
+    const run = live && on.size > 0;
+    if (run && timer === undefined) timer = setTimeout(tick, ms);
+    if (!run && timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
 }

@@ -19,13 +19,16 @@ import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
 import { desk, notify, openUrl, setShared, shared } from "@getorrery/app";
 import { keys as mail, type Ans, type Cmd, type PageState } from "./actions";
-import { Button, Empty, Icon, IconButton, Input, ds, palette } from "@getorrery/app/ui";
+import { Button, cutMiddle, Empty, focusRing, fs, Icon, IconButton, Input, ds, palette, tip } from "@getorrery/app/ui";
 import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, toUrl, webName, type Seen } from "./address";
 
 /** `orrery.serveLocal`: the app's, reached by this pane because its extension lists `file` under `[requires] web`. */
 const host = (nsh as any).host as { call(name: string, data: unknown): Promise<any> };
 const payload = (e: any) => e?.nativeEvent ?? e ?? {};
 const HIST_MAX = 12;
+/** A history row's address, in characters: about what the 460-wide list shows beside a title. */
+// shortcut: counts characters, not points (as `cutMiddle` does); a long title still cuts the address at its end.
+const URL_CUT = 56;
 const hostOf = (u: string) => u.replace(/^https?:\/\//i, "").split("/")[0];
 /** A rejected host call in a person's words: the host's own text, or the `error` / `refused` of a JSON reply. */
 function explain(e: unknown): string {
@@ -203,7 +206,7 @@ export default function Page() {
             onBlur={() => draft.set(null)}
             hoverStyle={{ borderColor: ds.hair2 }}
             focusStyle={{ borderColor: ds.ind }}
-            style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingLeft: 26, paddingRight: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.dd }}
+            style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 22, paddingLeft: 26, paddingRight: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.d }}
           />
           <View style={{ position: "absolute", left: 8, top: 5 }}>
             <Icon name={mark()} size={12} color={failed() ? palette.at : palette.d} />
@@ -232,11 +235,11 @@ export default function Page() {
         {failed() ? (
           <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.bg, alignItems: "center", justifyContent: "center" }}>
             {isLocal(url()) ? (
-              <Empty icon="file" text="Cannot open this file" body={`${failed().replace(/\.+$/, "")}.`} action={<Button text="Try again" onPress={reload} />} />
+              <Empty tone="error" text="Cannot open this file" body={`${failed().replace(/\.+$/, "")}.`} action={<Button text="Try again" onPress={reload} />} />
             ) : url() ? (
-              <Empty icon="globe" text={`Cannot reach ${hostOf(url())}`} body={`${failed().replace(/\.+$/, "")}. Start its server in the session, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />
+              <Empty tone="error" text={`Cannot reach ${hostOf(url())}`} body={`${failed().replace(/\.+$/, "")}. Start its server in the session, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />
             ) : (
-              <Empty icon="globe" text="Cannot open this address" body={`${failed().replace(/\.+$/, "")}. Type another address above.`} />
+              <Empty tone="error" text="Cannot open this address" body={`${failed().replace(/\.+$/, "")}. Type another address above.`} />
             )}
           </View>
         ) : null}
@@ -244,29 +247,32 @@ export default function Page() {
         {rows().length ? (
           <View style={{ position: "absolute", left: 8, right: 8, top: 4, flexDirection: "row", justifyContent: histOn() ? "flex-end" : "flex-start", paddingLeft: histOn() ? 0 : 78 }}>
             <View accessibilityLabel={histOn() ? "History of this pane" : "From history"} style={{ width: 460, flexShrink: 1, minWidth: 0, flexDirection: "column", padding: 4, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
-              <Text style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 5, color: palette.dd, fontSize: 10.5, letterSpacing: 1.2 }}>{histOn() ? "HISTORY · THIS PANE" : "FROM HISTORY"}</Text>
+              <Text style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 5, color: palette.d, fontSize: fs.micro, letterSpacing: 1.2 }}>{histOn() ? "HISTORY · THIS PANE" : "FROM HISTORY"}</Text>
               {rows().map((h, i) => (
                 <View
                   onPress={() => go(h.url)}
                   accessibilityLabel={`Go to ${h.url}`}
+                  focusVisibleStyle={focusRing()}
                   hoverStyle={{ backgroundColor: ds.elevHover }}
                   style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 5, cursor: "pointer", backgroundColor: (histOn() ? h.url === url() : i === 0) ? ds.elevHover : "transparent" }}
                 >
                   <Icon name={isLocal(h.url) ? "file" : /^https:/i.test(h.url) ? "lock" : "globe"} size={12} tone="d" />
-                  {h.title ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.ink, fontSize: 12.5 }}>{h.title}</Text> : null}
-                  <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, color: palette.dd, fontFamily: ds.mono, fontSize: 11.5 }}>{h.url}</Text>
-                  {histOn() ? <Text style={{ flexShrink: 0, color: palette.dd, fontSize: 11.5 }}>{ago(Date.now() - h.at)}</Text> : null}
+                  {h.title ? <Text tooltip={tip(h.title)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, color: palette.ink, fontSize: fs.meta }}>{h.title}</Text> : null}
+                  {/* An address cut in the middle keeps its host and its last part; the whole one is the tooltip (UX C21). */}
+                  <Text tooltip={tip(cutMiddle(h.url, URL_CUT) === h.url ? undefined : h.url)} style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, color: palette.d, fontFamily: ds.mono, fontSize: fs.badge }}>{cutMiddle(h.url, URL_CUT)}</Text>
+                  {histOn() ? <Text style={{ flexShrink: 0, color: palette.d, fontSize: fs.badge }}>{ago(Date.now() - h.at)}</Text> : null}
                 </View>
               ))}
               {histOn() ? (
                 <View
                   onPress={() => (hist.update((h) => h.filter((x) => x.url === untracked(url))), histOn.set(false))}
                   accessibilityLabel="Clear this pane's history"
+                  focusVisibleStyle={focusRing()}
                   hoverStyle={{ backgroundColor: ds.elevHover }}
                   style={{ height: 28, marginTop: 4, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderTopWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
                 >
                   <Icon name="trash" size={12} tone="d" />
-                  <Text style={{ color: palette.ink, fontSize: 12.5 }}>Clear this pane’s history</Text>
+                  <Text style={{ color: palette.ink, fontSize: fs.meta }}>Clear this pane’s history</Text>
                 </View>
               ) : null}
             </View>

@@ -42,6 +42,10 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 | Files | `files.open`, `files.reveal-in-tree`, `files.list-open`, `files.close`, `files.save`, `files.new-file`, `files.new-folder`, `files.rename`, `files.delete`, `files.copy-path`, `files.reveal-in-file-manager`, `files.show-changes`, `files.show-preview`, `files.show-blame`, `files.show-history` |
 | Changes | `changes.status`, `changes.diff`, `changes.stage`, `changes.unstage`, `changes.stage-all`, `changes.discard`, `changes.commit`, `changes.push`, `changes.pull`, `changes.fetch`, `changes.branches`, `changes.switch-branch`, `changes.create-branch`, `changes.stashes`, `changes.stash-save`, `changes.stash-apply`, `changes.stash-drop`, `changes.pull-request`, `changes.show` |
 | Browser | `browser.open-page`, `browser.go`, `browser.back`, `browser.forward`, `browser.reload`, `browser.pages`, `browser.current`, `browser.close`, `browser.open-in-browser`, `browser.history` |
+| Backlog | `backlog.list` (`state`: `todo`, `doing` or `done`; all when absent), `backlog.add` (`title`, optional `notes` and `tags`; answers its `id`), `backlog.edit` (`id`, then any of `title`, `notes`, `tags`; a field left out stays), `backlog.move` (`id`, `state`) |
+| Search | `search.find` (`query`, optional `caseSensitive`, `wholeWord`, `regex`, `include` and `exclude` globs separated by commas; answers `{ tool, matches, capped }`, at most 500 lines), `search.open` (`path` as `search.find` gives it, optional `line`; opens it in Files) |
+| Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and the comments queued for the session), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
+| Worktrees | `worktrees.list` (answers `{ worktrees }`: each one's `path`, `branch`, `head`, `main`, `locked`, `prunable`, `bare`), `worktrees.open` (`path` as `worktrees.list` gives it; opens New agent with that folder filled in) |
 
 `orrery command show <id>` gives each one's input and result. They act on the session that asks (its folder, its
 repository, the pane beside it), and on the focused one when no session is named.
@@ -54,6 +58,20 @@ repository, the pane beside it), and on the focused one when no session is named
 - **Changes runs git on the focused session's machine:** a call from a session on another machine is refused,
   saying to focus one there.
 - **Files opens in the tab in front,** which may not be the asking session's tab.
+- **Backlog tags** are lowercase, at most 8 a ticket and 24 characters each; anything else is refused with the fix.
+  Moving a ticket to `doing` here starts no agent.
+- **`search.find` only reads,** with ripgrep when it is installed, else `git grep` (a folder that is no repository
+  is then refused, saying to install ripgrep); `capped: true` says to narrow the search. **`search.open` is refused** when Files is not
+  installed or is closed.
+- **`review.add` sends nothing:** the comment waits in Review's queue until the person presses Send (or OK in
+  Feedback). It is a comment on a file or a line number, never checked against the diff, so it is never marked
+  "moved". The older string command `review.comment` other views run is a different thing; there is no
+  `review.send` and no discard.
+- **`worktrees.open` starts no agent:** it opens New agent with the folder filled in, and only for a folder git lists
+  as a worktree of the repository (not a bare one, not one whose folder is gone). Making, deleting, locking and
+  pruning worktrees are not exposed: they stay the person's, in the view.
+- **Review and Worktrees run git on the focused session's machine:** a call from a session on another machine is
+  refused, saying to focus one there (`review.add` only writes the queue, so it is not).
 
 ## Which session and which node
 

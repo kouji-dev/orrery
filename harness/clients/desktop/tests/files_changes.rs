@@ -53,7 +53,7 @@ fn both_changes() -> (Node, Headless) {
 }
 
 /// Files hands a changed file to the shell (`setShared("changes", { path })`): it must open in the Changes view that
-/// shows a file's diff and honours `props.path` (`examples/changes`, `views/desktop.tsx`). The Rust twin reads no
+/// shows a file's diff and honours `props.path` (`views/changes`, `views/desktop.tsx`). The Rust twin reads no
 /// props and has no diff: opened there, the file the person double-clicked is never shown.
 #[test]
 fn a_changed_file_from_files_opens_in_the_changes_view_that_shows_it() {
@@ -100,7 +100,7 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
     let calls = Arc::clone(&disk);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();

@@ -49,9 +49,9 @@ fn keys_lists_the_presets_chords() {
     app.wait_for("text:keys").unwrap();
     app.press("text:keys").unwrap();
     app.wait_for("text:Go to a session, a file or a command").unwrap();
-    app.wait_for("text:ctrl+p").unwrap();
-    app.wait_for("text:ctrl+shift+p").unwrap();
-    app.wait_for("text:ctrl+shift+n").unwrap();
+    app.wait_for("text:Ctrl+P").unwrap();
+    app.wait_for("text:Ctrl+Shift+P").unwrap();
+    app.wait_for("text:Ctrl+Shift+N").unwrap();
 }
 
 fn settings(node: &Node) -> nsh_testing::Headless {

@@ -12,12 +12,17 @@ infrastructure every renderer links, not a renderer, and filing it here forced
 
 | Folder | Crate / package | What it owns |
 |---|---|---|
-| `sdk-ts/` | `@getorrery/client` | The same two things in TS, on stock `@ag-ui/client`. |
-| `cells/` | `orrery-cells` | The design as cells (decision 0007): every element, pure, over a view model; the Rust terminal clients paint its rows. |
-| `cells-ts/` | `@getorrery/cells` | The same in TS, for `@getorrery/chat`. Both are checked against `conformance/design/`. |
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, the `orrery-ratatui` process from the shipped folder (plan 39 P6). |
+| `app/` | `orrery-app` | The app, `orrery --ade` (decision 0140): agent CLIs in tabs and extensions' views beside them, on Native Shell. Held to ratatui's catalog. |
+| `app-sdk-ts/` | `@getorrery/app` | What a view is written with: its state, commands and machine calls, the pinned Native Shell components, a test double. |
+| `desktop/` | `orrery-desktop` | The desktop client (decision 0163): the app's agents, extensions and components in a window of its own. |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |
-| `ade/` | pointer | The Angular + kouji-ui renderer is built in the ADE, [`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade). |
+| `sdk-ts/` | `@getorrery/client` | `AguiSession` + `SurfaceStore` in TS, on stock `@ag-ui/client`. |
+| `cells/` | `orrery-cells` | The design as cells (decision 0007): every element, pure, over a view model; the Rust terminal clients paint its rows. |
+| `cells-ts/` | `@getorrery/cells` | The same in TS. Both are checked against `conformance/design/`. |
+| `anim/`, `anim-ts/` | `orrery-anim`, `@getorrery/anim` | Animated vectors in a terminal (decision 0043): image protocol, pixels or glyphs. |
+| `bind-ts/` | `@getorrery/bind` | The `orrery-bind` crate as WebAssembly (decision 0095): data into a component structure. |
+| `chat-angular/` | `@getorrery/chat` | The chat as Angular + kouji-ui components. Frozen: fixes only (decision 0141). Its only user of `cells-ts`, `anim-ts` and `bind-ts`. |
 | `conformance/` | fixtures | Event scripts + expected `SurfaceStore` state. Every client runs them. |
 | `ported/` | `orrery-ported` | Phase 4: the three ported example extensions, run through `orrery-host` and turned into frames. Dev-only; the renderers' test suites draw what it produces. |
 

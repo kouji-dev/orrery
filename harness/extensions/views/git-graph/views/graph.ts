@@ -298,3 +298,41 @@ export async function runWrite(cwd: string, w: Write, hash: string): Promise<{ o
   if (r.value.code !== 0) return { ok: false, ...writeFailure(w.kind, r.value.stderr, r.value.code) };
   return { ok: true };
 }
+
+// ── The commit menu, by mouse or by key (shift+F10, the arrows, enter) ──
+
+export type MenuId = "copy-hash" | "copy-message" | "compare" | "branch" | "checkout" | "cherry-pick" | "revert" | "reset";
+export interface MenuItem {
+  id: MenuId;
+  text: string;
+  icon: string;
+  disabled?: boolean;
+  danger?: boolean;
+}
+
+/** A commit's menu, rules as "rule": `pressed` is the selected commit (compare needs another), `busy` a write running. */
+export function commitMenu(hash: string, pressed: string | undefined, busy: boolean): (MenuItem | "rule")[] {
+  const s = (h: string) => h.slice(0, 7);
+  return [
+    { id: "copy-hash", text: "Copy hash", icon: "copy" },
+    { id: "copy-message", text: "Copy message", icon: "copy" },
+    "rule",
+    { id: "compare", text: pressed && pressed !== hash ? `Compare with ${s(pressed)}` : "Compare with selected", icon: "diff", disabled: !pressed || pressed === hash },
+    "rule",
+    { id: "branch", text: "Create branch here…", icon: "branch", disabled: busy },
+    { id: "checkout", text: "Checkout (detached HEAD)…", icon: "commit", disabled: busy },
+    { id: "cherry-pick", text: "Cherry-pick…", icon: "merge", disabled: busy },
+    { id: "revert", text: "Revert…", icon: "discard", disabled: busy },
+    "rule",
+    { id: "reset", text: "Reset to here…", icon: "history", disabled: busy, danger: true },
+  ];
+}
+
+/** Where the arrows land from item `at` going `by`: the next enabled item past rules; `at` when there is none (as Changes'). */
+export function nextItem(items: (MenuItem | "rule")[], at: number, by: 1 | -1): number {
+  for (let i = at + by; i >= 0 && i < items.length; i += by) {
+    const it = items[i];
+    if (it !== "rule" && !it.disabled) return i;
+  }
+  return at;
+}

@@ -46,6 +46,8 @@ orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
 # The extension cache's key, by what is installed (platform decision 0015 §3).
 blake3 = { workspace = true }
+# Wakes the extension loop on an install instead of walking the tree on a timer.
+notify = { workspace = true }
 orrery-agui = { version = "0.5.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }

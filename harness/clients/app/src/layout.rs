@@ -20,8 +20,11 @@ impl AdeConfig {
     ///
     /// A file that does not parse or holds an unknown key, named, with the fix.
     pub fn load(workspace: &Path) -> Result<Self, String> {
-        let file = ade::AdeConfig::load(Some(workspace))
-            .map_err(|e| format!("{}: {}", e.file, e.message))?;
+        Self::checked(ade::AdeConfig::load(Some(workspace)).map_err(|e| format!("{}: {}", e.file, e.message))?)
+    }
+
+    /// `file` once its values that the file's own keys cannot check are checked.
+    fn checked(file: ade::AdeConfig) -> Result<Self, String> {
         // The file checks the keys; a height's value is the manifest's own kind (decision 0191 §3).
         for (key, h) in &file.layout.height {
             h.parse::<ViewHeight>()
@@ -158,8 +161,8 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         ["keys", "leader"] => parse_leader(value).ok_or_else(|| {
             format!("`{value}` is not a key: write it like `ctrl+space` or `ctrl+b`")
         }).and_then(|_| text()),
-        ["keys", "preset"] if ["orrery", "vscode", "intellij"].contains(&value) => text(),
-        ["keys", "preset"] => Err(format!("`{value}` is not a key preset: orrery, vscode or intellij")),
+        ["keys", "preset"] if ["orrery", "vscode", "intellij", "mac"].contains(&value) => text(),
+        ["keys", "preset"] => Err(format!("`{value}` is not a key preset: orrery, vscode, intellij or mac")),
         // An empty chord takes the bind out: the preset's chord is back.
         ["keys", "bind", _] if value.is_empty() => Ok(toml_edit::Item::None),
         ["keys", "bind", command] if !ade::KEY_COMMANDS.contains(command) => Err(format!(
@@ -284,7 +287,7 @@ pub fn serve(core: &crate::host::Core) {
     // `orrery.about`: where things are, for the Settings screen.
     let c = core.clone();
     core.shell.handle("orrery.about", move |call| {
-        let node = c.node.lock().expect("node").is_some();
+        let node = c.node.lock().is_some();
         let file = ade::AdeConfig::load(Some(&c.workspace)).unwrap_or_default();
         call.resolve(serde_json::json!({
             "version": crate::version(),
@@ -332,7 +335,7 @@ pub fn serve(core: &crate::host::Core) {
     core.shell.handle("orrery.layout", move |call| {
         match save(&c.workspace, call.data()) {
             Ok(path) => {
-                c.shared.lock().expect("shared").rescan = true;
+                c.shared.lock().rescan = true;
                 call.resolve(serde_json::json!({ "file": path.display().to_string() }));
             }
             Err(why) => call.reject(why),
@@ -494,7 +497,8 @@ other = 1
         assert!(setting(&["feedback", "errors"], "off").unwrap_err().contains("true or false"));
         assert!(setting(&["log", "trace"], "on").unwrap_err().contains("true or false"));
         assert!(setting(&["keys", "preset"], "intellij").is_ok());
-        assert!(setting(&["keys", "preset"], "emacs").unwrap_err().contains("orrery, vscode or intellij"));
+        assert_eq!(setting(&["keys", "preset"], "mac").unwrap().as_str(), Some("mac"));
+        assert!(setting(&["keys", "preset"], "emacs").unwrap_err().contains("orrery, vscode, intellij or mac"));
         assert_eq!(setting(&["keys", "bind", "goto"], "Ctrl+P").unwrap().as_str(), Some("ctrl+p"));
         assert!(setting(&["keys", "bind", "goto"], "").unwrap().is_none(), "empty: the bind goes");
         assert!(setting(&["keys", "bind", "fly"], "ctrl+f").unwrap_err().contains("not a command"));
@@ -589,10 +593,8 @@ motion = \"fast\"
 
     #[test]
     fn a_wrong_layout_height_is_refused_at_load_with_its_key_and_the_fix() {
-        let ws = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(ws.path().join(".orrery")).unwrap();
-        std::fs::write(ade::workspace_path(ws.path()), "[layout.height]\n\"backlog:list\" = \"tall\"\n").unwrap();
-        let err = AdeConfig::load(ws.path()).unwrap_err();
+        let file = ade::AdeConfig::parse("[layout.height]\n\"backlog:list\" = \"tall\"\n", "config-ade.toml").unwrap();
+        let err = AdeConfig::checked(file).err().unwrap();
         assert!(err.contains("[layout.height] \"backlog:list\" = \"tall\"") && err.contains("240px"), "{err}");
     }
 

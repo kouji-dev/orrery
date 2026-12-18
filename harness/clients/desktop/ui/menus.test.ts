@@ -3,6 +3,77 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { selfCheck } from "./menus.ts";
+import { MENUS, agents, caretMenu, closeAsks, closeSet, folderMenu, move, overflowMenu, paneTabMenu, sessionMenu, sessionsWord, setAdded, tabAdded, tabMenu, type Added, type Entry, type Item } from "./menus.ts";
 
-test("menus: items, icons, what is off, close sets, moves", () => selfCheck());
+const eq = (a: unknown, b: unknown, what: string) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+};
+const items = (l: Entry[]) => l.filter((e): e is Item => e !== "sep");
+const off = (l: Entry[]) => items(l).filter((e) => e.disabled).map((e) => e.id);
+const ids = (l: Entry[]) => items(l).map((e) => e.id);
+const shell = () => sessionMenu({ folder: "pay", folders: ["pay", "infra"], stopped: true });
+
+test("menus: every item leads with an icon and a label, a submenu's too", () => {
+  const s = shell();
+  for (const l of [s, items(s)[4].sub!, folderMenu(), caretMenu(), tabMenu(0, 1), paneTabMenu()])
+    for (const e of items(l)) if (!e.icon || !e.label) throw new Error(`no icon or label: ${e.id}`);
+});
+
+test("menus: a session's items by its state; the folder it is in checked", () => {
+  const s = shell();
+  eq(items(items(s)[4].sub!).map((e) => [e.id, !!e.checked]), [["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
+  eq(ids(s), ["open", "beside", "rename", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
+  eq(ids(sessionMenu({ folders: [], stopped: true, canContinue: true })).slice(5), ["start", "continue", "delete"], "a stopped agent that can continue");
+  eq(ids(sessionMenu({ folders: [], stopped: false, canContinue: true })).slice(5), ["stop", "delete"], "a running one: Stop");
+  eq([items(s).at(-1)!.label, items(s).at(-1)!.danger, items(folderMenu()).at(-1)!.danger, items(s)[2].keys], ["Delete session…", true, true, "F2"], "the removing items in the error colour; Rename's key");
+});
+
+test("menus: the overflow lists every tab, its icon, the shown one checked", () => {
+  const over = items(overflowMenu([{ id: "a", name: "a", kind: "session" }, { id: "f", name: "x.ts", kind: "file" }, { id: "g", name: "Git graph", kind: "view" }], "f"));
+  eq(over.map((e) => [e.id, e.icon, !!e.checked]), [["a", "terminal", false], ["f", "file", true], ["g", "panel", false]], "the overflow: every tab, its icon, the shown checked");
+});
+
+test("menus: a tab's items that are off, and the tabs each close takes", () => {
+  eq(off(tabMenu(0, 1)), ["close-others", "close-right", "move-left", "move-right"], "one tab");
+  eq(off(tabMenu(1, 3)), [], "middle tab");
+  eq(off(tabMenu(2, 3)), ["close-right", "move-right"], "last tab");
+  eq(closeSet(4, 1, "others"), [3, 2, 0], "others, last first");
+  eq(closeSet(4, 1, "right"), [3, 2], "to the right");
+  eq(closeSet(4, 3, "right"), [], "nothing right of the last");
+});
+
+test("menus: moving a tab; the shown one follows", () => {
+  eq(move(["a", "b", "c"], 0, 0, 1), { list: ["b", "a", "c"], active: 1 }, "the shown tab follows its move");
+  eq(move(["a", "b", "c"], 1, 0, 1), { list: ["b", "a", "c"], active: 0 }, "the neighbour shown stays shown");
+  eq(move(["a", "b", "c"], 2, 0, 1)!.active, 2, "another tab shown: unmoved");
+  eq(move(["a", "b"], 0, 0, -1), null, "no move past the start");
+  eq(move(["a", "b"], 0, 1, 1), null, "no move past the end");
+});
+
+test("menus: plurals, and who asks before closing", () => {
+  eq([agents(1), agents(3), sessionsWord(1), sessionsWord(0)], ["1 agent", "3 agents", "1 session", "0 sessions"], "plural");
+  eq([closeAsks("agent", "working"), closeAsks("agent", "idle"), closeAsks("orrery", "working"), closeAsks("view", "running")], [true, false, false, false], "who asks first");
+});
+
+test("menus: named menus, the added group last under one rule, input from the subject", () => {
+  // Decision 0190.
+  eq(Object.keys(MENUS), ["app.session", "app.folder", "app.tab", "app.pane-tab", "app.overflow", "app.caret"], "the six app menus");
+  const pr = (o: Partial<Added>): Added => ({ menu: "app.folder", ext: "pr", extTitle: "Pull requests", title: "Open its pull requests", icon: "git", action: "pr.prs", input: ["folder"], ...o });
+  setAdded([pr({}), pr({ title: "About", icon: "", action: "pr.about", input: [] }), pr({ menu: "app.caret", action: "pr.about", input: [] }), pr({ menu: "app.tab", action: "pr.rs", when: "rs", input: [] })], []);
+  try {
+    const f = folderMenu("infra");
+    eq(ids(f).slice(-2), ["added:0", "added:1"], "the added items last");
+    eq(f[f.length - 3], "sep", "under one rule");
+    eq(items(f).slice(-2).map((e) => [e.label, e.icon, e.run!.input]), [["Open its pull requests", "git", { folder: "infra" }], ["About", "puzzle", {}]], "icon then text; a missing icon is a generic one; input from the subject");
+    eq(ids(folderMenu()), ["new-here", "rename", "dedupe", "delete"], "no folder given: the owner's items alone");
+    eq(ids(caretMenu()), ["shell", "folder", "added:0"], "the caret's");
+    eq(ids(paneTabMenu()), ["hide", "reload"], "nothing added: no rule");
+    eq(paneTabMenu().includes("sep"), false, "nothing added: no rule");
+    eq(ids(tabAdded({ tab: "t1", name: "x.rs", kind: "view" })), ["added:0"], "`when` holds for a .rs");
+    eq(tabAdded({ tab: "t1", name: "x.ts", kind: "view" }), [], "`when` holds not");
+    setAdded(null, ["pr"]);
+    eq([items(folderMenu("infra")).at(-1)!.keys, items(folderMenu("infra")).at(-1)!.dim, items(folderMenu("infra")).at(-1)!.run!.stopped], ["stopped", true, true], "a stopped extension's item says so");
+  } finally {
+    setAdded([], []);
+  }
+});

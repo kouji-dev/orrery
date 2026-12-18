@@ -272,7 +272,7 @@ impl Node {
             "views" | "surfaces" | "viewCommands" | "browse" | "processes" => json!([]),
             "saved" => json!({ "projects": [], "savedAgents": [] }),
             "machines" => json!([
-                { "name": "this computer", "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+                { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
             ]),
             "extensions" => json!({ "installed": [], "broken": [] }),
             "about" => about(),

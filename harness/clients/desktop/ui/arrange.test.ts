@@ -3,6 +3,85 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { selfCheck } from "./arrange.ts";
+import { buttonsFor, draft, dropAt, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, type Region, type SessionFacts } from "./arrange.ts";
 
-test("Layout: rows, moves, order, hidden, not installed, drop; a session's buttons by `shows`", () => selfCheck());
+const eq = (a: unknown, b: unknown, what: string) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+};
+const pv = [
+  { key: "files:tree", place: "pane.left", shows: "agent" },
+  { key: "changes:panel", place: "pane.right", shows: "repository" },
+  { key: "review:panel", place: "pane.right", shows: "agent" },
+  { key: "notes:panel", place: "pane.right" },
+  { key: "perf:bar", place: "footer" },
+];
+const views = [
+  { key: "a", title: "A", place: "pane.right" },
+  { key: "t", title: "T", place: "tab" },
+  { key: "b", title: "B", place: "pane.right" },
+  { key: "c", title: "C", place: "below" },
+];
+const rows = () => rowsOf(views, ["c"], { left: ["gone"], right: ["a"], hidden: ["gone"] });
+
+test("Layout: a session's buttons, right's order then left's, by `shows`", () => {
+  const keysOf = (s: SessionFacts, hidden: string[] = []) => buttonsFor(pv, hidden, s).map((v) => v.key);
+  eq(keysOf({ repo: false, agent: false }), ["notes:panel"], "a plain shell: only always");
+  eq(keysOf({ repo: true, agent: false }), ["changes:panel", "notes:panel"], "a repository");
+  eq(keysOf({ repo: true, agent: true }), ["changes:panel", "review:panel", "notes:panel", "files:tree"], "an agent in a repository");
+  eq(keysOf({ repo: true, agent: true }, ["review:panel"]), ["changes:panel", "notes:panel", "files:tree"], "hidden stays out");
+});
+
+test("Layout: a session's tab views", () => {
+  const tv = [...pv, { key: "git-graph:graph", place: "tab", shows: "repository" }, { key: "search:tab", place: "tab" }];
+  eq(tabViewsFor(tv, [], { repo: true, agent: false }).map((v) => v.key), ["git-graph:graph", "search:tab"], "a repository: its tab views");
+  eq(tabViewsFor(tv, ["search:tab"], { repo: false, agent: false }).map((v) => v.key), [], "a plain folder: no Git graph; hidden out");
+});
+
+test("Layout: the Changes view is the `changes` extension's alone", () => {
+  eq([isChanges({ ext: "changes" }), isChanges({ ext: "changes-rs" }), isChanges({ ext: "files" })], [true, false, false], "changes");
+});
+
+test("Layout: a directory with home as ~", () => {
+  eq(shortDir("C:\\Users\\me", "C:/Users/me"), "~", "home");
+  eq(shortDir("c:/users/me/code/x", "C:\\Users\\me\\"), "~/code/x", "under home, any case");
+  eq(shortDir("C:/Users/meow", "C:/Users/me"), "C:/Users/meow", "a sibling is not under home");
+  eq(shortDir("/srv/x", ""), "/srv/x", "no home known");
+});
+
+test("Layout: rows, moves, hidden, not installed, order", () => {
+  const r = rows();
+  eq(r.map((x) => `${x.key}:${spot(x)}:${x.installed}`), ["a:right:true", "b:right:true", "c:hidden:true", "gone:hidden:false"], "rows");
+  // Moved: last in its new pane; the file keeps the one not installed.
+  const moved = place(r, "a", "left");
+  eq(draft(moved, ["c", "foot"]), { right: ["b"], left: ["gone", "a"], below: ["c"], hidden: ["foot", "c", "gone"] }, "move");
+  eq(place(r, "gone", "right"), r, "not installed stays");
+  // Shown again where it was.
+  eq(draft(place(r, "c", "below")).hidden, ["gone"], "show");
+  eq(place(r, "c", "below").map((x) => x.key), ["a", "b", "c", "gone"], "show in place");
+  eq(shift(r, "b", -1).map((x) => x.key), ["b", "a", "c", "gone"], "left");
+  eq(shift(r, "a", -1), r, "first stays");
+  eq(shift(r, "a", 1, ["a"]), r, "only among the row's tabs");
+  eq(order(views, moved).map((v) => `${v.key}@${v.place}`), ["b@pane.right", "c@below", "a@pane.left", "t@tab"], "order");
+});
+
+test("Layout: the tab row under a drop", () => {
+  const rects = [
+    { region: "right" as Region, x: 900, y: 44, w: 300, h: 34 },
+    { region: "below" as Region, x: 220, y: 600, w: 680, h: 34 },
+  ];
+  eq(dropAt(rects, 950, 60), "right", "drop right");
+  eq(dropAt(rects, 950, 100), null, "drop nowhere");
+});
+
+test("Layout: a view's tab is saved and restored; an uninstalled one is dropped with a line (audit A20)", () => {
+  let n = 0;
+  const fresh = () => `t${++n}`;
+  const lay = { tabs: [{ id: "v", split: "row" as const, panes: [], view: { key: "review:panel", title: "Review" }, folder: "shop" }], shown: "v", focus: null };
+  const saved = toSaved(lay);
+  eq(saved, [{ view: "review:panel", folder: "shop", shown: true }], "saved as its key");
+  const dropped: string[] = [];
+  const back = fromSaved([...saved, { view: "gone:panel" }], [], fresh, undefined, [{ key: "review:panel", title: "Review" }], dropped);
+  eq(back.tabs.map((t) => [t.view, t.folder]), [[{ key: "review:panel", title: "Review" }, "shop"]], "restored with its title and folder");
+  eq(dropped.length === 1 && dropped[0].includes("gone:panel"), true, "the missing view said in a line");
+  eq(fromSaved([{ view: "x:y" }, { view: "x:y" }], [], fresh).tabs.map((t) => t.view?.title), ["x:y"], "views not known yet: kept once, titled by key");
+});

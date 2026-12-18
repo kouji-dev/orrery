@@ -3,7 +3,7 @@
 // What's new read the same state and run the same install (`installUpdate`, `installLabel`). Nothing is drawn while there is nothing to say: a build that was
 // not installed never updates itself, and `[updates] mode = "off"` never looks.
 import { cleanup, signal, Text, View, windowSize } from "nsh";
-import { Button, Icon, ds, palette } from "@getorrery/app/ui";
+import { Button, Icon, ds, palette, radius } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
 import { flyoutAt } from "./bits.js";
 import { H, STATUS, W } from "./shell.js";
@@ -154,8 +154,8 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
       </View>
       {installing() ? (
         // The bar: what is here of the download; whole and faint while the size is not known and while restarting.
-        <View style={{ height: 4, borderRadius: 2, backgroundColor: ds.hair, overflow: "hidden" }}>
-          <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.pri, width: `${u().state === "downloading" && u().percent != null ? u().percent : 100}%`, opacity: u().state === "downloading" && u().percent != null ? 1 : 0.4 }} />
+        <View style={{ height: 4, borderRadius: radius.pill, backgroundColor: ds.hair, overflow: "hidden" }}>
+          <View style={{ height: 4, borderRadius: radius.pill, backgroundColor: palette.pri, width: `${u().state === "downloading" && u().percent != null ? u().percent : 100}%`, opacity: u().state === "downloading" && u().percent != null ? 1 : 0.4 }} />
         </View>
       ) : inline() ? null : (
         actions()

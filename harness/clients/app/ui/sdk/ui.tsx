@@ -14,6 +14,8 @@
 import * as nshAll from "nsh";
 import { Canvas, cleanup, host, Image, keymap, Scroll, signal, Text, View } from "nsh";
 import { fileIconDrawing, fileIconId } from "./file-icons.js";
+import { keyText as keyTextOn } from "./text.js";
+export { cutMiddle } from "./text.js";
 import { ContextMenu as NshContextMenu, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
@@ -40,6 +42,10 @@ export const desktop = ((host as any).params ?? {}).desktop === true;
  * from the style (as a prop it is ignored and the text wraps). Desktop only: a terminal row is cut by its cells.
  */
 export const clamp = (n?: number) => (desktop && n ? { numberOfLines: n } : {});
+/** On macOS the desktop shows a chord in its signs (`⌃⇧P`), elsewhere and in a terminal by name (`Ctrl+Shift+P`). */
+const macKeys = desktop && String((nshAll as any).platform?.os ?? "") === "macos";
+/** A key or a chord as every key hint shows it (`text.ts`), in the platform's signs on the desktop. */
+export const keyText = (chord: string) => keyTextOn(chord, macKeys);
 /** The desktop form's tokens (design/ds/orrery, theme graphite) that the cell form has no use for. */
 export const ds = {
   // The desktop app registers the three at start (`harness/clients/desktop/src/fonts.rs`); the rest draw a glyph they lack.
@@ -66,12 +72,23 @@ export const ds = {
   elev: "#2c2d30", // --elev: menus, tooltips
   elevHover: "#37393d", // --elev-hover
   ind: "#a855f7", // --accent: the selected tab's line, a focused field's border
-  ring: "#a855f729", // --ui-ring: the accent at 16%
-  onSolid: "#ffffff", // --on-solid: text on a danger fill
+  ring: "#a855f7", // --ui-ring: a solid 2-point accent ring, >= 3:1 on every ground (`focusRing`)
+  onSolid: "#0d0d0f", // --on-solid: text on a danger fill, 6.1:1 on --sem-del
   checkLine: "#77787a", // --check-line: a checkbox's border, 4.0:1 on --panel
   checkFill: "#9d7fd8", // --check-fill: a checked box, a muted accent
   checkOn: "#0d0d0f", // --check-on: the mark on the fill, 6.0:1
 };
+/** The keyboard focus ring (`--ui-ring`): a solid 2-point accent ring. Every control that takes focus draws it. */
+export const focusRing = () => ({ boxShadow: `0 0 0 2px ${ds.ring}` });
+/**
+ * The board's type scale (`--fs-*` at scale 1, design/ds/orrery): every desktop font size is one of these (UX C13).
+ * micro 10.5, tag 11 (a key chip, a count), badge 12, meta 13 (secondary text), body 14, then the headings.
+ */
+export const fs = { micro: 10.5, tag: 11, badge: 12, meta: 13, body: 14, sm: 16, md: 18, lg: 20, xl: 28 } as const;
+/** The board's radii (`--r-*`): xs is a key chip's and a checkbox's 4, pill any round end (a badge, a chip, a dot). */
+export const radius = { xs: 4, sm: 5, md: 8, lg: 12, xl: 15, pill: 999 } as const;
+/** A view's toolbar, the row under its tabs (UX C19): one height for every view. `ViewBar` draws it. */
+export const TOOLBAR_H = 36;
 /** A row's box on the desktop: centred on its line, a fixed height. */
 const line = (height: number) => ({ height, flexDirection: "row" as const, alignItems: "center" as const, flexShrink: 0 });
 const tint = (hue: string, composed: string) => (inWindow ? composed : hue);
@@ -126,7 +143,7 @@ const LIGHT_DS: typeof ds = {
   bg: "#dedede",
   tabHover: "#e8e8e8",
   priHover: "#8236c4",
-  erHover: "#cc4d4a",
+  erHover: "#923231",
   onRing: "#8d4dcc73",
   scrim: "#1e1e1e57",
   shadow: "0 6px 18px -10px #00000047",
@@ -141,7 +158,8 @@ const LIGHT_DS: typeof ds = {
   elev: "#f7f7f7",
   elevHover: "#e9e9e9",
   ind: "#8d4dcc",
-  ring: "#8d4dcc29",
+  ring: "#8d4dcc",
+  onSolid: "#ffffff",
   checkLine: "#767676",
   checkFill: "#7d47b5",
   checkOn: "#ffffff",
@@ -152,16 +170,16 @@ const LIGHT: typeof palette = {
   chip: "#e4e4e4",
   ink: "#3b3b3b",
   d2: "#515151",
-  d: "#6e6e6e",
+  d: "#5d5d5d",
   dd: "#8c8c8c",
   ac: "#8d4dcc",
   pri: "#752cb3",
   onPri: "#ffffff",
-  lv: "#00788b",
-  ok: "#1e7d3e",
-  at: "#996100",
-  er: "#bf4240",
-  ch: "#1c6dc8",
+  lv: "#006879",
+  ok: "#1a6b35",
+  at: "#855400",
+  er: "#a63938",
+  ch: "#185eac",
   sel: "#e6deee",
   selP: "#e2d8ec",
   bgOk: "#d4e2d9",
@@ -202,7 +220,7 @@ export function setLook(theme?: string) {
 const font = ((host as any).params ?? {}).font as { family: string; size: number } | undefined;
 /** The shell's root style, and every view's (`rooted`), in a window; nothing in a terminal. */
 export const windowText = desktop
-  ? { color: palette.ink, backgroundColor: ds.bg, fontFamily: ds.ui, fontSize: 14 }
+  ? { color: palette.ink, backgroundColor: ds.bg, fontFamily: ds.ui, fontSize: fs.body }
   : inWindow
   ? { color: palette.ink, backgroundColor: palette.term, ...(font ? { fontFamily: font.family, fontSize: font.size } : {}), lineHeight: CH }
   : {};
@@ -289,14 +307,14 @@ export function Button(p: Kids & { text?: string; kind?: ButtonKind; icon?: Icon
         onPress={() => (p.disabled ? undefined : p.onPress?.())}
         onMouseEnter={h.enter}
         onMouseLeave={h.leave}
-        focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
+        focusVisibleStyle={focusRing()}
         style={{
           ...line(sz().h),
           justifyContent: "center",
           gap: sz().gap,
           paddingHorizontal: label() ? sz().px : 0,
           width: label() ? undefined : sz().h,
-          borderRadius: 5,
+          borderRadius: radius.sm,
           borderWidth: 1,
           borderColor: k() === "secondary" ? (h.on() && !p.disabled ? ds.hair2 : ds.hair) : "transparent",
           // Disabled: the whole button at 40% (`.o-btn:disabled`), a primary keeps its fill.
@@ -325,19 +343,28 @@ export function Button(p: Kids & { text?: string; kind?: ButtonKind; icon?: Icon
 export const tip = (text?: string | null) => (text ? tipBody(text) : undefined);
 /** The tooltip's box (`.o-tip`): small text on the raised surface. */
 const tipBody = (text: string) => (
-  <View style={{ maxWidth: 280, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
-    <Text style={{ fontFamily: ds.ui, fontSize: 12, color: palette.ink }}>{text}</Text>
+  <View style={{ maxWidth: 280, paddingVertical: 4, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
+    <Text style={{ fontFamily: ds.ui, fontSize: fs.badge, color: palette.ink }}>{text}</Text>
   </View>
 );
 
+export type IconButtonSize = "sm" | "md" | "lg";
+const ICON_BTN: Record<IconButtonSize, { box: number; icon: number }> = { sm: { box: 24, icon: 12 }, md: { box: 28, icon: 14 }, lg: { box: 34, icon: 16 } };
+/** An icon button's box and icon: a size in points (an older caller's) snaps to the nearest of the three. */
+export const iconButtonSize = (s?: IconButtonSize | number) =>
+  ICON_BTN[typeof s === "number" ? (s <= 25 ? "sm" : s <= 31 ? "md" : "lg") : (s ?? "md")] ?? ICON_BTN.md;
 /**
  * A one-icon button (`.o-btn--icon`): `icon` is a name in `ICONS` (drawn as a vector on the desktop) or any one
  * glyph (`⋯`). `title` is its tooltip on the desktop; `active` draws it pressed (a toggle that is on). `Close` is its ✕.
+ * `size` is one of three (UX C18): sm 24 (the smallest press target, C9), md 28 (`--ctl-h`, the default), lg 34.
+ * `testID` is what a test finds it by; `dim` fades it (an inactive tab's ✕) until the pointer or the keys reach it;
+ * `drop` draws a drop's 2-point line on its left.
  */
-export function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: number; kind?: "primary" | "danger"; onPress?: () => void }) {
+export function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: (e?: any) => void; testID?: string; dim?: boolean; drop?: boolean }) {
   if (desktop) {
     const h = hovering();
-    const box = () => p.size ?? 28;
+    const sz = () => iconButtonSize(p.size);
+    const box = () => sz().box;
     // `.o-btn--icon` filled: primary (Start) and danger (Stop), as `Button`'s fills.
     const fill = () => (p.kind === "primary" ? (h.on() ? ds.priHover : palette.pri) : p.kind === "danger" ? (h.on() ? ds.erHover : palette.er) : null);
     const ink = () => (p.kind === "primary" ? palette.onPri : p.kind === "danger" ? ds.onSolid : p.active ? palette.ac : h.on() ? palette.ink : (tone(p.tone ?? "d") ?? palette.d));
@@ -349,19 +376,22 @@ export function IconButton(p: { icon: string; tone?: Token; title?: string; labe
         tooltip={p.title ? tipBody(p.title) : undefined}
         // What a screen reader says (and a test finds): an icon has no words.
         accessibilityLabel={p.label}
-        focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
+        testID={p.testID}
+        focusVisibleStyle={p.dim ? { ...focusRing(), opacity: 1 } : focusRing()}
         style={{
           ...line(box()),
           width: box(),
           justifyContent: "center",
-          borderRadius: 5,
+          borderRadius: radius.sm,
           borderWidth: 1,
           borderColor: p.active ? ds.hair2 : "transparent",
+          ...(p.drop ? { borderLeftWidth: 2, borderLeftColor: ds.ind } : null),
           backgroundColor: fill() ?? (p.active || h.on() ? palette.chip : "transparent"),
+          opacity: p.dim && !h.on() ? 0.45 : 1,
           cursor: "pointer",
         }}
       >
-        <Icon name={p.icon} size={p.kind ? 13 : 14} color={ink()} />
+        <Icon name={p.icon} size={sz().icon} color={ink()} />
       </View>
     );
   }
@@ -681,15 +711,20 @@ let focusFirstField = false;
 /**
  * A modal over the screen (nsh keeps the name `Dialog` for its own): a title, its content, and a row of buttons (`footer`). `esc` and a press outside
  * call `onClose`. On the desktop it is centred over a dimmed window; in a terminal it is a bordered panel.
+ * `size` is its width on the desktop (UX C16, the board's `.o-dialog--*`): sm 480 (a question, a name), md 600 (the
+ * default: a form), lg 880 (a list or a page). `width` (points on the desktop, cells in a terminal) is kept for older
+ * callers; a desktop caller passes `size`.
  */
-export function Modal(p: Kids & { title: string; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: any }) {
+export const MODAL_W: Record<ModalSize, number> = { sm: 480, md: 600, lg: 880 };
+export type ModalSize = "sm" | "md" | "lg";
+export function Modal(p: Kids & { title: string; size?: ModalSize; width?: number; height?: number; bare?: boolean; onClose?: () => void; footer?: any }) {
   if (desktop) {
     // `when: "always"`: esc closes it while one of its fields is being edited, too.
     const close = () => p.onClose?.();
     cleanup(keymap.bind({ escape: close }, { when: "always" }));
     modals.push(close);
     cleanup(() => modals.splice(modals.lastIndexOf(close), 1));
-    const box = { width: p.width ?? 520, height: p.height, maxWidth: "100%", maxHeight: p.height ? "100%" : "90%", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 15, flexDirection: "column", overflow: "hidden", boxShadow: ds.shadow };
+    const box = { width: p.size ? MODAL_W[p.size] : (p.width ?? MODAL_W.md), height: p.height, maxWidth: "100%", maxHeight: p.height ? "100%" : "90%", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.xl, flexDirection: "column", overflow: "hidden", boxShadow: ds.shadow };
     // `bare`: the kit's backdrop and box only; the children draw the whole inside (a dialog with its own columns).
     if (p.bare)
       return (
@@ -705,8 +740,8 @@ export function Modal(p: Kids & { title: string; width?: number; height?: number
         <View onPress={() => {}} style={box}>
           {/* The compact dialog (`.ss-dhdr`/`.ss-dbody`/`.ss-dfoot`): header 40, body 14 with 12 between, footer 44. */}
           <View style={{ ...line(40), gap: 8, paddingLeft: 14, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
-            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontWeight: "600", fontSize: 14, color: palette.ink }}>{p.title}</Text>
-            <IconButton icon="close" size={24} title="Close" onPress={p.onClose} />
+            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontWeight: "600", fontSize: fs.body, color: palette.ink }}>{p.title}</Text>
+            <IconButton icon="close" size="sm" title="Close" onPress={p.onClose} />
           </View>
           {/* A long body scrolls inside the dialog; the title and the buttons stay. */}
           <Scroll style={{ flexShrink: 1, minHeight: 0 }}>
@@ -735,8 +770,8 @@ export function Modal(p: Kids & { title: string; width?: number; height?: number
 export function Kbd(p: Kids & { k?: string }) {
   if (desktop)
     return (
-      <View style={{ ...line(18), minWidth: 18, justifyContent: "center", paddingHorizontal: 5, borderRadius: 4, borderWidth: 1, borderBottomWidth: 2, borderColor: ds.hair2, backgroundColor: palette.bar }}>
-        <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "500", color: palette.d2 }}>{p.k ?? textOf(p)}</Text>
+      <View style={{ ...line(18), minWidth: 18, justifyContent: "center", paddingHorizontal: 5, borderRadius: radius.xs, borderWidth: 1, borderBottomWidth: 2, borderColor: ds.hair2, backgroundColor: palette.bar }}>
+        <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, fontWeight: "500", color: palette.d2 }}>{keyText(p.k ?? textOf(p))}</Text>
       </View>
     );
   return <Text style={{ backgroundColor: tone("chip"), color: tone("d2") }}>{` ${p.k ?? textOf(p)} `}</Text>;
@@ -761,8 +796,8 @@ export function Badge(p: { text: string; tint?: Tint; panel?: boolean; fg?: stri
   const bg = () => (t() ? tone(p.panel ? t()![2] : t()![1]) : p.bg);
   if (desktop)
     return (
-      <View style={{ ...line(18), minWidth: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: 9, backgroundColor: bg() }}>
-        <Text style={{ ...clamp(1), fontSize: 12, fontWeight: "500", color: fg() }}>{p.text}</Text>
+      <View style={{ ...line(18), minWidth: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: radius.pill, backgroundColor: bg() }}>
+        <Text style={{ ...clamp(1), fontSize: fs.badge, fontWeight: "500", color: fg() }}>{p.text}</Text>
       </View>
     );
   return <Text style={{ backgroundColor: bg(), color: fg() }}>{` ${p.text} `}</Text>;
@@ -775,10 +810,11 @@ export function Chip(p: { text: string; on?: boolean; onPress?: () => void }) {
       <View
         onPress={p.onPress}
         hoverStyle={{ borderColor: p.on ? ds.onRing : ds.hair2 }}
+        focusVisibleStyle={focusRing()}
         // .o-chip; selected: --ui-line border on --ui-sel, the ink.
-        style={{ ...line(22), paddingHorizontal: 8, borderRadius: 11, borderWidth: 1, borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: p.on ? palette.bgAc : palette.bar, cursor: p.onPress ? "pointer" : "default" }}
+        style={{ ...line(22), paddingHorizontal: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: p.on ? ds.onRing : ds.hair, backgroundColor: p.on ? palette.bgAc : palette.bar, cursor: p.onPress ? "pointer" : "default" }}
       >
-        <Text style={{ ...clamp(1), fontSize: 12, color: p.on ? palette.ink : palette.d2, fontWeight: p.on ? "500" : "400" }}>{p.text}</Text>
+        <Text style={{ ...clamp(1), fontSize: fs.badge, color: p.on ? palette.ink : palette.d2, fontWeight: p.on ? "500" : "400" }}>{p.text}</Text>
       </View>
     );
   return (
@@ -799,11 +835,12 @@ export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?
   if (desktop) {
     const h = hovering();
     return (
-      <View onPress={p.onPress} onMouseEnter={h.enter} onMouseLeave={h.leave} style={{ ...line(27), gap: 6, paddingHorizontal: 10, cursor: "pointer" }}>
+      <View onPress={p.onPress} onMouseEnter={h.enter} onMouseLeave={h.leave} focusVisibleStyle={focusRing()} style={{ ...line(27), gap: 6, paddingHorizontal: 10, cursor: "pointer" }}>
         {p.glyph ? <Icon name={p.glyph} size={14} color={tone(p.glyphTone ?? "d")} /> : null}
-        <Text style={{ ...clamp(1), fontSize: 14, color: p.on || h.on() ? palette.ink : palette.d, fontWeight: p.on ? "500" : "400" }}>{p.title}</Text>
+        <Text style={{ ...clamp(1), fontSize: fs.body, color: p.on || h.on() ? palette.ink : palette.d, fontWeight: p.on ? "500" : "400" }}>{p.title}</Text>
         {p.onClose ? (
-          <View onPress={p.onClose} hoverStyle={{ backgroundColor: palette.chip }} style={{ ...line(16), width: 16, justifyContent: "center", borderRadius: 4, opacity: p.on || h.on() ? 1 : 0.6 }}>
+          // A 24-point target (UX C9): a 16-point box was hard to hit.
+          <View onPress={p.onClose} accessibilityLabel="Close" hoverStyle={{ backgroundColor: palette.chip }} focusVisibleStyle={focusRing()} style={{ ...line(24), width: 24, marginRight: -6, justifyContent: "center", borderRadius: radius.xs, opacity: p.on || h.on() ? 1 : 0.6 }}>
             <Icon name="x" size={12} color={palette.d} />
           </View>
         ) : null}
@@ -823,19 +860,28 @@ export function Tab(p: { title: string; on?: boolean; glyph?: string; glyphTone?
   );
 }
 
+/**
+ * A desk tab's ground (the board's `.ss-tab`, UX C15): the shown one on `--bg`, another clear and `--panel-2` under
+ * the pointer; the shown one's 2-point accent line at its top is `deskTabLine`. The session strip and a pane's
+ * sub-tabs spread it: `<View hoverStyle={deskTab(on).hoverStyle} style={{ ...deskTab(on).style, … }}>`.
+ */
+export const deskTab = (on: boolean) => ({ style: { backgroundColor: on ? ds.bg : "transparent" }, hoverStyle: on ? undefined : { backgroundColor: palette.bar } });
+export const deskTabLine = () => <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: 2, backgroundColor: ds.ind }} />;
+
 /** A segmented choice (`Tree | Flat`): the chosen one in the accent, bold; `[Tree]` without colour. */
 export function Toggle(p: { options: string[]; value: string; onChange?: (value: string) => void }) {
   if (desktop)
     return (
-      <View style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 2, borderRadius: 8, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+      <View style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 2, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
         {(p.options ?? []).map((o) => (
           <View
             onPress={() => p.onChange?.(o)}
             hoverStyle={{ backgroundColor: palette.chip }}
+            focusVisibleStyle={focusRing()}
             // .o-seg__opt; the chosen one raised: --panel-3 in a --hair-2 ring.
-            style={{ ...line(22), justifyContent: "center", paddingHorizontal: 10, borderRadius: 5, borderWidth: 1, borderColor: o === p.value ? ds.hair2 : "transparent", backgroundColor: o === p.value ? palette.chip : "transparent", cursor: "pointer" }}
+            style={{ ...line(22), justifyContent: "center", paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: o === p.value ? ds.hair2 : "transparent", backgroundColor: o === p.value ? palette.chip : "transparent", cursor: "pointer" }}
           >
-            <Text style={{ fontSize: 12, color: o === p.value ? palette.ink : palette.d }}>{o}</Text>
+            <Text style={{ fontSize: fs.badge, color: o === p.value ? palette.ink : palette.d }}>{o}</Text>
           </View>
         ))}
       </View>
@@ -881,7 +927,7 @@ export function Seg(p: { options: SegOption[]; value: string; onChange?: (value:
     refs[j]?.focus?.();
   };
   return (
-    <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: 8, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
+    <View role="radiogroup" accessibilityLabel={p.label} style={{ flexDirection: "row", flexShrink: 0, padding: 2, gap: 1, borderRadius: radius.md, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
       {(p.options ?? []).map((o, i) => {
         const on = () => o.value === p.value;
         const word = p.text || !o.icon;
@@ -896,8 +942,8 @@ export function Seg(p: { options: SegOption[]; value: string; onChange?: (value:
             tooltip={word ? undefined : tipBody(o.label)}
             onPress={() => p.onChange?.(o.value)}
             hoverStyle={{ backgroundColor: palette.chip }}
-            focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }}
-            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: word ? 9 : 0, borderRadius: 5, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
+            focusVisibleStyle={focusRing()}
+            style={{ ...line(24), minWidth: 24, justifyContent: "center", gap: 6, paddingHorizontal: word ? 9 : 0, borderRadius: radius.sm, borderWidth: 1, borderColor: on() ? ds.hair2 : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
           >
             {o.icon ? <Icon name={o.icon} size={14} color={on() ? palette.ac : palette.d} /> : null}
             {word ? <Text style={{ fontSize: o.icon ? 13 : 12, color: on() ? palette.ink : palette.d }}>{o.label}</Text> : null}
@@ -950,6 +996,7 @@ export function Row(
       <View
         onPress={p.onPress}
         hoverStyle={{ backgroundColor: p.selected ? sel() : palette.chip }}
+        focusVisibleStyle={focusRing()}
         style={{
           ...line(p.dense ? 24 : 28),
           gap: 6,
@@ -969,9 +1016,9 @@ export function Row(
         <Text style={{ ...clamp(1), flexGrow: p.note ? 0 : 1, flexShrink: 1, fontWeight: p.bold || loud() ? "600" : "400", color: p.dim ? palette.dd : p.selected ? palette.ink : palette.d2 }}>
           {textOf(p)}
         </Text>
-        {p.note ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, fontSize: 13, color: palette.d }}>{p.note}</Text> : null}
+        {p.note ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, fontSize: fs.meta, color: palette.d }}>{p.note}</Text> : null}
         {spans() ? (
-          <Text style={{ ...clamp(1), fontFamily: ds.mono, fontSize: 12 }}>
+          <Text style={{ ...clamp(1), fontFamily: ds.mono, fontSize: fs.badge }}>
             {spans()!.map(([t, tn]) => (
               <Text style={{ color: tone(tn) }}>{t}</Text>
             ))}
@@ -1016,7 +1063,7 @@ export function Section(p: Kids & { title: string; right?: any }) {
     return (
       <View style={{ flexDirection: "column", flexShrink: 0 }}>
         <View style={{ ...line(30), gap: 6, paddingHorizontal: 10, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
-          <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontSize: 12, fontWeight: "600", color: palette.d }}>{p.title}</Text>
+          <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, fontSize: fs.badge, fontWeight: "600", color: palette.d }}>{p.title}</Text>
           {p.right ?? null}
         </View>
         {p.children ?? null}
@@ -1041,7 +1088,7 @@ export const MARK_TONE: Record<Exclude<Mark, "">, Token> = { M: desktop ? "ch" :
 /** ` M` in its colour (a space first: a lone glyph would sit a cell apart); nothing for no mark. */
 export function StatusMark(p: { mark: Mark }) {
   if (desktop)
-    return <Text style={{ width: 14, textAlign: "center", fontFamily: ds.mono, fontSize: 12, fontWeight: "600", color: p.mark ? tone(MARK_TONE[p.mark]) : undefined }}>{p.mark}</Text>;
+    return <Text style={{ width: 14, textAlign: "center", fontFamily: ds.mono, fontSize: fs.badge, fontWeight: "600", color: p.mark ? tone(MARK_TONE[p.mark]) : undefined }}>{p.mark}</Text>;
   return <Text style={{ color: p.mark ? tone(MARK_TONE[p.mark]) : undefined }}>{p.mark ? ` ${p.mark}` : ""}</Text>;
 }
 
@@ -1057,9 +1104,9 @@ export function Notice(p: Kids & { kind: NoticeKind; text?: string; panel?: bool
     const d = () => BANNER[p.kind] ?? BANNER.info;
     const c = () => palette[d()[1]];
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: `${c()}66`, backgroundColor: `${c()}1a` }}>
+      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, borderWidth: 1, borderColor: `${c()}66`, backgroundColor: `${c()}1a` }}>
         <Icon name={d()[0]} size={16} color={c()} />
-        <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: palette.ink }}>{textOf(p)}</Text>
+        <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: fs.meta, color: palette.ink }}>{textOf(p)}</Text>
       </View>
     );
   }
@@ -1081,14 +1128,14 @@ export function Field(p: { label?: string; [k: string]: any }) {
     // .o-field / .o-label / .o-input: an uppercase label, the field on --panel-2; focus turns its border the accent.
     return (
       <View style={{ flexDirection: "column", gap: 4 }}>
-        {label() ? <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{String(label()).toUpperCase()}</Text> : null}
+        {label() ? <Text style={{ fontSize: fs.badge, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{String(label()).toUpperCase()}</Text> : null}
         <Input
           autoFocus={first || undefined}
           {...p}
           label={undefined}
           hoverStyle={{ borderColor: ds.hair2 }}
-          focusStyle={{ borderColor: ds.ind, boxShadow: `0 0 0 3px ${ds.ring}` }}
-          style={{ height: 28, paddingHorizontal: 10, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 14, placeholderColor: palette.dd, ...(p.style ?? {}) }}
+          focusStyle={{ borderColor: ds.ind, ...focusRing() }}
+          style={{ height: 28, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: fs.body, placeholderColor: palette.d, ...(p.style ?? {}) }}
         />
       </View>
     );
@@ -1209,7 +1256,7 @@ export function TreeRow(p: {
           flexGrow: p.hint ? 0 : 1,
           flexShrink: 1,
           minWidth: 0,
-          fontSize: 13,
+          fontSize: fs.meta,
           fontWeight: p.folder ? "500" : "400",
           // plain: files --ink, folders --ink-2 (selected or not), as the dialog's `.ss-chg .ss-tree` rules.
           color: ink() ?? (p.plainName ? (p.folder ? palette.d2 : palette.ink) : p.selected ? palette.ink : palette.d2),
@@ -1218,18 +1265,18 @@ export function TreeRow(p: {
       >
         {p.label}
       </Text>
-      {p.hint ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: palette.d }}>{p.hint}</Text> : null}
-      {n(p.git?.add) ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ok }}>{`+${p.git!.add}`}</Text> : null}
-      {n(p.git?.del) ? <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.er }}>{`−${p.git!.del}`}</Text> : null}
+      {p.hint ? <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1000, minWidth: 0, fontSize: fs.badge, color: palette.d }}>{p.hint}</Text> : null}
+      {n(p.git?.add) ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.ok }}>{`+${p.git!.add}`}</Text> : null}
+      {n(p.git?.del) ? <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.er }}>{`−${p.git!.del}`}</Text> : null}
       {p.folder ? (
         p.git?.count ? (
           // `.ss-ftn`: a pill; deleted and new keep the ink, the rest their state's colour.
-          <View style={{ ...line(16), minWidth: 16, justifyContent: "center", paddingHorizontal: 5, borderRadius: 8, backgroundColor: palette.chip }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "500", color: st() === "deleted" || st() === "untracked" || !st() ? palette.d2 : vcs() }}>{`${p.git.count}`}</Text>
+          <View style={{ ...line(16), minWidth: 16, justifyContent: "center", paddingHorizontal: 5, borderRadius: radius.md, backgroundColor: palette.chip }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, fontWeight: "500", color: st() === "deleted" || st() === "untracked" || !st() ? palette.d2 : vcs() }}>{`${p.git.count}`}</Text>
           </View>
         ) : null
       ) : st() ? (
-        <Text style={{ width: 14, flexShrink: 0, textAlign: "center", fontFamily: ds.mono, fontSize: 12, fontWeight: "600", color: vcs() }}>{VCS_LETTER[st()!]}</Text>
+        <Text style={{ width: 14, flexShrink: 0, textAlign: "center", fontFamily: ds.mono, fontSize: fs.badge, fontWeight: "600", color: vcs() }}>{VCS_LETTER[st()!]}</Text>
       ) : null}
     </View>
   );
@@ -1302,7 +1349,7 @@ export function Spacer(p: { size?: number }) {
 // nsh/base keeps `Menu` and `MenuItem`: these are `MenuList`, `MenuRow`, `MenuRule`.
 
 /** The menu's raised surface (`.o-menu`): `--elev`, a hairline, radius 8, the shadow, 4 inside. */
-const menuSurface = () => ({ padding: 4, backgroundColor: ds.elev, borderWidth: 1, borderColor: ds.hair2, borderRadius: 8, boxShadow: ds.shadow });
+const menuSurface = () => ({ padding: 4, backgroundColor: ds.elev, borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.md, boxShadow: ds.shadow });
 /** An item under the pointer or the keys (`.o-menu__item:hover`, `[data-active]`). */
 const menuLit = () => ({ backgroundColor: ds.elevHover });
 
@@ -1324,8 +1371,8 @@ function ItemLine(p: { text: string; icon?: IconName | string; keys?: string; ch
     // A long label ends in an ellipsis; its tooltip says it whole.
     <View tooltip={p.text.length > 36 ? tipBody(p.text) : undefined} style={{ ...line(24), gap: 8, paddingHorizontal: 8, opacity: p.disabled ? 0.45 : 1 }}>
       {p.icon ? <Icon name={p.icon} size={14} color={ink()} /> : <View style={{ width: 14, flexShrink: 0 }} />}
-      <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 13, color: p.danger ? palette.er : palette.ink }}>{p.text}</Text>
-      {p.keys ? <Text style={{ flexShrink: 0, paddingLeft: 16, fontFamily: ds.mono, fontSize: 11, color: palette.dd }}>{p.keys}</Text> : null}
+      <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, color: p.danger ? palette.er : palette.ink }}>{p.text}</Text>
+      {p.keys ? <Text style={{ flexShrink: 0, paddingLeft: 16, fontFamily: ds.mono, fontSize: fs.tag, color: palette.d }}>{p.keys}</Text> : null}
       {p.checked ? <Icon name="check" size={14} color={palette.ac} /> : null}
       {p.sub ? <Icon name="chevron-right" size={12} color={palette.dd} /> : null}
     </View>
@@ -1345,7 +1392,7 @@ export function MenuRow(p: { text: string; icon?: IconName | string; keys?: stri
         onPress={press}
         onMouseEnter={h.enter}
         onMouseLeave={h.leave}
-        style={{ borderRadius: 5, flexShrink: 0, backgroundColor: h.on() && !p.disabled ? ds.elevHover : "transparent", cursor: p.disabled ? "default" : "pointer" }}
+        style={{ borderRadius: radius.sm, flexShrink: 0, backgroundColor: h.on() && !p.disabled ? ds.elevHover : "transparent", cursor: p.disabled ? "default" : "pointer" }}
       >
         <ItemLine text={p.text} icon={p.icon} keys={p.keys} checked={p.checked} danger={p.danger} disabled={p.disabled} lit={h.on} />
       </View>
@@ -1373,7 +1420,7 @@ export function MenuRule() {
 }
 /** A group's title in a menu (`.o-menu__label`): small capitals, dim. */
 export function MenuLabel(p: { text: string }) {
-  if (desktop) return <Text style={{ ...clamp(1), height: 22, paddingTop: 6, paddingHorizontal: 8, fontSize: 11, letterSpacing: 1.2, color: palette.dd, flexShrink: 0 }}>{p.text.toUpperCase()}</Text>;
+  if (desktop) return <Text style={{ ...clamp(1), height: 22, paddingTop: 6, paddingHorizontal: 8, fontSize: fs.tag, letterSpacing: 1.2, color: palette.d, flexShrink: 0 }}>{p.text.toUpperCase()}</Text>;
   return <Text style={{ ...clamp(1), color: tone("dd") }}>{` ${p.text}`}</Text>;
 }
 
@@ -1584,7 +1631,7 @@ function OpenMenu(p: { m: Opened }) {
       if (e === "sep") return <NshMenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, flexShrink: 0, backgroundColor: ds.hair }} />;
       if (!isItem(e)) return <MenuLabel text={e.section} />;
       const keyedHere = () => (level === 0 ? at() : subAt()) === k;
-      const look = () => ({ borderRadius: 5, flexShrink: 0, ...(keyedHere() ? menuLit() : {}) });
+      const look = () => ({ borderRadius: radius.sm, flexShrink: 0, ...(keyedHere() ? menuLit() : {}) });
       const line = <ItemLine text={e.label} icon={e.icon} keys={e.keys} checked={e.checked} danger={e.danger} disabled={e.disabled || e.dim} sub={!!e.sub} />;
       if (e.sub)
         return (
@@ -1695,14 +1742,14 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
           <View
             accessibilityLabel={p.label}
             hoverStyle={{ borderColor: ds.hair2 }}
-            focusVisibleStyle={{ borderColor: ds.ind, boxShadow: `0 0 0 3px ${ds.ring}` }}
+            focusVisibleStyle={{ borderColor: ds.ind, ...focusRing() }}
             style={{
               ...line(28),
               gap: 8,
               width: p.width ? p.width * CW : undefined,
               paddingLeft: 10,
               paddingRight: 8,
-              borderRadius: 5,
+              borderRadius: radius.sm,
               borderWidth: 1,
               borderColor: open() ? ds.ind : ds.hair,
               backgroundColor: palette.bar,
@@ -1710,7 +1757,7 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
               cursor: p.disabled ? "default" : "pointer",
             }}
           >
-            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: 14, color: current() ? palette.ink : palette.dd }}>{shown()}</Text>
+            <Text style={{ ...clamp(1), flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, fontSize: fs.body, color: current() ? palette.ink : palette.d }}>{shown()}</Text>
             <Icon name="chevron-down" size={14} color={palette.d} />
           </View>
         }
@@ -1723,25 +1770,25 @@ export function Pick(p: { options: PickOption[]; value: string; onChange?: (valu
               placeholder="Filter"
               accessibilityLabel="Filter the choices"
               onChange={({ value }: any) => query.set(value)}
-              style={{ height: 24, marginBottom: 4, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 13, placeholderColor: palette.dd }}
+              style={{ height: 24, marginBottom: 4, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: fs.meta, placeholderColor: palette.d }}
             />
           ) : null}
           {listed().map((o, i, all) => (
             <>
-            {optGroup(o) && optGroup(o) !== optGroup(all[i - 1]) ? <Text style={{ height: 22, paddingHorizontal: 8, paddingTop: 5, fontSize: 11, fontWeight: "600", letterSpacing: 0.6, color: palette.d }}>{optGroup(o)!.toUpperCase()}</Text> : null}
+            {optGroup(o) && optGroup(o) !== optGroup(all[i - 1]) ? <Text style={{ height: 22, paddingHorizontal: 8, paddingTop: 5, fontSize: fs.tag, fontWeight: "600", letterSpacing: 0.6, color: palette.d }}>{optGroup(o)!.toUpperCase()}</Text> : null}
             <NshMenuItem
               checked={optValue(o) === p.value}
               accessibilityLabel={optLabel(o)}
               onSelect={() => choose(optValue(o))}
               hoverStyle={menuLit()}
               focusStyle={menuLit()}
-              style={{ borderRadius: 5, flexShrink: 0 }}
+              style={{ borderRadius: radius.sm, flexShrink: 0 }}
             >
               <ItemLine text={optLabel(o)} icon={typeof o === "string" ? undefined : o.icon} checked={optValue(o) === p.value} />
             </NshMenuItem>
             </>
           ))}
-          {many() && !listed().length ? <Text style={{ height: 24, paddingHorizontal: 8, paddingTop: 4, fontSize: 13, color: palette.d }}>No match</Text> : null}
+          {many() && !listed().length ? <Text style={{ height: 24, paddingHorizontal: 8, paddingTop: 4, fontSize: fs.meta, color: palette.d }}>No match</Text> : null}
         </View>
       </NshMenu>
     );
@@ -1765,11 +1812,11 @@ export function OnOff(p: { on: boolean; label?: string; onChange?: (on: boolean)
   const flip = () => (p.disabled ? undefined : p.onChange?.(!p.on));
   if (desktop)
     return (
-      <View onPress={flip} focusVisibleStyle={{ boxShadow: `0 0 0 3px ${ds.ring}` }} style={{ ...line(22), gap: 8, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}>
-        <View style={{ width: 34, height: 19, flexShrink: 0, borderRadius: 10, borderWidth: 1, borderColor: p.on ? palette.pri : ds.hair2, backgroundColor: p.on ? palette.pri : palette.chip }}>
-          <View style={{ position: "absolute", top: 1, left: p.on ? 16 : 1, width: 15, height: 15, borderRadius: 8, backgroundColor: p.on ? palette.onPri : palette.d, boxShadow: ds.knob }} />
+      <View onPress={flip} focusVisibleStyle={focusRing()} style={{ ...line(22), gap: 8, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}>
+        <View style={{ width: 34, height: 19, flexShrink: 0, borderRadius: radius.pill, borderWidth: 1, borderColor: p.on ? palette.pri : ds.hair2, backgroundColor: p.on ? palette.pri : palette.chip }}>
+          <View style={{ position: "absolute", top: 1, left: p.on ? 16 : 1, width: 15, height: 15, borderRadius: radius.md, backgroundColor: p.on ? palette.onPri : palette.d, boxShadow: ds.knob }} />
         </View>
-        {p.label ? <Text style={{ fontSize: 13, color: palette.ink }}>{p.label}</Text> : null}
+        {p.label ? <Text style={{ fontSize: fs.meta, color: palette.ink }}>{p.label}</Text> : null}
       </View>
     );
   return (
@@ -1821,7 +1868,7 @@ export function Check(p: { checked?: boolean; mixed?: boolean; state?: CheckStat
         accessibilityLabel={p.label ?? p.name}
         accessibilityState={{ checked: st() === "on" ? true : st() === "some" ? "mixed" : false, disabled: !!p.disabled }}
         focusVisibleStyle={{ boxShadow: `0 0 0 2px ${ds.ind}` }}
-        style={{ ...line(24), minWidth: 24, justifyContent: p.label ? "flex-start" : "center", gap: 8, borderRadius: 4, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}
+        style={{ ...line(24), minWidth: 24, justifyContent: p.label ? "flex-start" : "center", gap: 8, borderRadius: radius.xs, opacity: p.disabled ? 0.45 : 1, cursor: p.disabled ? "default" : "pointer" }}
       >
         <View
           style={{
@@ -1830,7 +1877,7 @@ export function Check(p: { checked?: boolean; mixed?: boolean; state?: CheckStat
             flexShrink: 0,
             alignItems: "center",
             justifyContent: "center",
-            borderRadius: 4,
+            borderRadius: radius.xs,
             borderWidth: 1,
             borderColor: filled() ? ds.checkFill : h.on() && !p.disabled ? palette.d : ds.checkLine,
             backgroundColor: filled() ? ds.checkFill : ds.panel,
@@ -1838,7 +1885,7 @@ export function Check(p: { checked?: boolean; mixed?: boolean; state?: CheckStat
         >
           {filled() ? <Icon name={st() === "on" ? "check" : "minus"} size={11} color={ds.checkOn} /> : null}
         </View>
-        {p.label ? <Text style={{ fontSize: 14, color: palette.ink }}>{p.label}</Text> : null}
+        {p.label ? <Text style={{ fontSize: fs.body, color: palette.ink }}>{p.label}</Text> : null}
       </View>
     );
   }
@@ -1882,11 +1929,11 @@ export function TableView(p: { columns: TableColumn[]; rows: Record<string, any>
         <View style={{ flexDirection: "row", flexShrink: 0, borderBottomWidth: 1, borderColor: ds.hair2 }}>
           {(p.columns ?? []).map((c) => (
             <View onPress={() => press(c.key)} style={{ ...cellBox(c), paddingVertical: 6, paddingHorizontal: 12, alignItems: c.align === "right" ? "flex-end" : "flex-start", cursor: p.sortable ? "pointer" : "default" }}>
-              <Text style={{ ...clamp(1), fontSize: 13, fontWeight: "500", color: sort()?.key === c.key ? palette.ink : palette.d }}>{c.title + arrow(c.key)}</Text>
+              <Text style={{ ...clamp(1), fontSize: fs.meta, fontWeight: "500", color: sort()?.key === c.key ? palette.ink : palette.d }}>{c.title + arrow(c.key)}</Text>
             </View>
           ))}
         </View>
-        {rows().length === 0 && p.empty ? <Text style={{ paddingVertical: 8, paddingHorizontal: 12, fontSize: 13, color: palette.d }}>{p.empty}</Text> : null}
+        {rows().length === 0 && p.empty ? <Text style={{ paddingVertical: 8, paddingHorizontal: 12, fontSize: fs.meta, color: palette.d }}>{p.empty}</Text> : null}
         {rows().map((r, i) => (
           <View
             onPress={p.onPress ? () => p.onPress!(r, i) : undefined}
@@ -1896,7 +1943,7 @@ export function TableView(p: { columns: TableColumn[]; rows: Record<string, any>
             {(p.columns ?? []).map((c) => (
               <View style={{ ...cellBox(c), paddingVertical: 6, paddingHorizontal: 12, alignItems: c.align === "right" ? "flex-end" : "flex-start" }}>
                 {shown(r[c.key]) != null ? (
-                  <Text style={{ ...clamp(1), fontSize: 13, color: palette.d2, fontFamily: c.mono ? ds.mono : undefined }}>{shown(r[c.key])}</Text>
+                  <Text style={{ ...clamp(1), fontSize: fs.meta, color: palette.d2, fontFamily: c.mono ? ds.mono : undefined }}>{shown(r[c.key])}</Text>
                 ) : (
                   r[c.key]
                 )}
@@ -1939,22 +1986,25 @@ export function sortRows<R extends Record<string, any>>(rows: R[], sort: { key: 
 /**
  * An empty state (`.o-empty`): an icon in a well, one line, an optional dim `body`, at most one `action` (an
  * element: a Button). A terminal draws ` ○ line` dim and the action under it.
+ * `tone: "error"` is a failure, never a calm empty (UX C20): the well and its icon in `--sem-del` (`x-circle` unless
+ * `icon` says otherwise), ` ✗ line` in a terminal. The body says what to do; the action is Try again.
  */
-export function Empty(p: { text: string; icon?: IconName | string; body?: string; action?: any }) {
+export function Empty(p: { text: string; icon?: IconName | string; body?: string; action?: any; tone?: "error" }) {
+  const failed = () => p.tone === "error";
   if (desktop)
     return (
       <View style={{ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16, paddingHorizontal: 8 }}>
-        <View style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginBottom: 4, borderRadius: 12, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
-          <Icon name={p.icon ?? "box"} size={16} color={palette.d} />
+        <View style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", marginBottom: 4, borderRadius: radius.lg, borderWidth: 1, borderColor: failed() ? palette.er : ds.hair, backgroundColor: failed() ? palette.bgEr : palette.bar }}>
+          <Icon name={p.icon ?? (failed() ? "x-circle" : "box")} size={16} color={failed() ? palette.er : palette.d} />
         </View>
-        <Text style={{ fontSize: 14, fontWeight: "500", color: palette.ink, textAlign: "center" }}>{p.text}</Text>
-        {p.body ? <Text style={{ maxWidth: 360, fontSize: 13, color: palette.d, textAlign: "center" }}>{p.body}</Text> : null}
+        <Text style={{ fontSize: fs.body, fontWeight: "500", color: palette.ink, textAlign: "center" }}>{p.text}</Text>
+        {p.body ? <Text style={{ maxWidth: 360, fontSize: fs.meta, color: palette.d, textAlign: "center" }}>{p.body}</Text> : null}
         {p.action ? <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>{p.action}</View> : null}
       </View>
     );
   return (
     <View style={{ flexDirection: "column" }}>
-      <Text style={{ ...clamp(1), color: tone("d") }}>{` ○ ${p.text}`}</Text>
+      <Text style={{ ...clamp(1), color: tone(failed() ? "er" : "d") }}>{` ${failed() ? "✗" : "○"} ${p.text}`}</Text>
       {p.body ? <Text style={{ color: tone("dd") }}>{`   ${p.body}`}</Text> : null}
       {p.action ? <View style={{ ...row, paddingLeft: 3 * CW }}>{p.action}</View> : null}
     </View>
@@ -1964,12 +2014,12 @@ export function Empty(p: { text: string; icon?: IconName | string; body?: string
 /** The old ADE's reading look (`.rte-view` and `.md-box` at density 1) as nsh TextView's part styles. */
 function mdParts() {
   look();
-  const cell = { paddingVertical: 8, paddingHorizontal: 12, fontSize: 13, lineHeight: 19, color: palette.d2, borderLeftWidth: 1, borderColor: ds.hair };
+  const cell = { paddingVertical: 8, paddingHorizontal: 12, fontSize: fs.meta, lineHeight: 19, color: palette.d2, borderLeftWidth: 1, borderColor: ds.hair };
   const head = (fontSize: number, lineHeight: number, color = palette.ink) => ({ fontSize, lineHeight, fontWeight: "500", color, letterSpacing: -0.01 * fontSize });
   const small = (color: string) => ({ ...head(16, 22, color), textTransform: "uppercase", letterSpacing: 0.96 });
   return {
-    root: { fontFamily: ds.ui, fontSize: 14, lineHeight: 22, color: palette.d2 },
-    paragraph: { fontSize: 14, lineHeight: 22 },
+    root: { fontFamily: ds.ui, fontSize: fs.body, lineHeight: 22, color: palette.d2 },
+    paragraph: { fontSize: fs.body, lineHeight: 22 },
     heading1: head(28, 34),
     heading2: head(20, 26),
     heading3: head(18, 24),
@@ -1978,14 +2028,14 @@ function mdParts() {
     heading6: small(palette.d),
     strong: { color: palette.ink, fontWeight: "600" },
     link: { color: palette.ac },
-    code: { fontFamily: ds.mono, fontSize: 13, backgroundColor: palette.chip, color: palette.ac },
+    code: { fontFamily: ds.mono, fontSize: fs.meta, backgroundColor: palette.chip, color: palette.ac },
     blockquote: { borderLeftWidth: 2, borderColor: ds.onRing, paddingVertical: 4, paddingLeft: 12, color: palette.d },
     listMarker: { color: palette.d2 },
     taskMarker: { borderColor: ds.checkLine },
     taskMarkerChecked: { backgroundColor: ds.checkFill, borderColor: ds.checkFill, color: ds.checkOn },
-    codeBlock: { backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair, borderRadius: 8 },
-    codeBlockCode: { fontFamily: ds.mono, fontSize: 12, lineHeight: 19, color: palette.d2, paddingHorizontal: 12, paddingVertical: 10 },
-    table: { borderWidth: 1, borderLeftWidth: 0, borderColor: ds.hair, borderRadius: 8, backgroundColor: palette.bar, overflow: "hidden" },
+    codeBlock: { backgroundColor: palette.bar, borderWidth: 1, borderColor: ds.hair, borderRadius: radius.md },
+    codeBlockCode: { fontFamily: ds.mono, fontSize: fs.badge, lineHeight: 19, color: palette.d2, paddingHorizontal: 12, paddingVertical: 10 },
+    table: { borderWidth: 1, borderLeftWidth: 0, borderColor: ds.hair, borderRadius: radius.md, backgroundColor: palette.bar, overflow: "hidden" },
     tableRow: { borderTopWidth: 1, borderColor: ds.hair },
     tableHead: { borderTopWidth: 0, backgroundColor: palette.chip },
     tableCell: cell,
@@ -2001,9 +2051,9 @@ const fenceFor = (code: string) => "`".repeat(Math.max(3, ...(code.match(/`+/g) 
 function CodeCard(p: { language?: string; code: string; scrollbar?: boolean }) {
   const f = fenceFor(p.code);
   return (
-    <View style={{ flexDirection: "column", borderWidth: 1, borderColor: ds.hair, borderRadius: 8, backgroundColor: palette.bar, overflow: "hidden" }}>
+    <View style={{ flexDirection: "column", borderWidth: 1, borderColor: ds.hair, borderRadius: radius.md, backgroundColor: palette.bar, overflow: "hidden" }}>
       {p.language ? (
-        <Text style={{ ...clamp(1), paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, color: palette.d, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair }}>{p.language}</Text>
+        <Text style={{ ...clamp(1), paddingHorizontal: 10, paddingVertical: 6, fontSize: fs.badge, color: palette.d, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair }}>{p.language}</Text>
       ) : null}
       <TextView markdown={`${f}${p.language ?? ""}\n${p.code}\n${f}`} selectable codeBlockScrollbar={p.scrollbar ?? true} styles={{ ...mdParts(), codeBlock: { borderWidth: 0, backgroundColor: palette.bar } }} />
     </View>
@@ -2030,11 +2080,11 @@ function MdImage(p: { image: { src: string; alt?: string }; load: (src: string) 
             accessibilityLabel={alt}
             onLoad={(e: { size?: { width: number; height: number } }) => (e?.size?.width && e.size.height ? size.set(e.size) : src.set(null))}
             onError={() => src.set(null)}
-            style={size() ? { width: "100%", aspectRatio: size()!.width / size()!.height, objectFit: "contain", borderRadius: 8 } : { width: 1, height: 1, opacity: 0 }}
+            style={size() ? { width: "100%", aspectRatio: size()!.width / size()!.height, objectFit: "contain", borderRadius: radius.md } : { width: 1, height: 1, opacity: 0 }}
           />
         </View>
       ) : src() === null ? (
-        <Text style={{ fontSize: 14, lineHeight: 22, color: palette.d }}>{alt}</Text>
+        <Text style={{ fontSize: fs.body, lineHeight: 22, color: palette.d }}>{alt}</Text>
       ) : null}
     </View>
   );
@@ -2087,16 +2137,26 @@ export function Loading(p: { text?: string; rows?: number }) {
   if (desktop)
     return (
       <View style={{ flexDirection: "column", gap: 10, paddingVertical: 8 }}>
-        {p.text ? <Text style={{ fontSize: 13, color: palette.d }}>{p.text}</Text> : null}
+        {p.text ? <Text style={{ fontSize: fs.meta, color: palette.d }}>{p.text}</Text> : null}
         {Array.from({ length: Math.max(0, p.rows ?? 2) }, (_, i) => (
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <View style={{ width: [140, 90, 120][i % 3], height: 11, borderRadius: 5, backgroundColor: palette.bar }} />
-            <View style={{ width: [64, 120, 48][i % 3], height: 11, borderRadius: 5, backgroundColor: palette.bar }} />
+            <View style={{ width: [140, 90, 120][i % 3], height: 11, borderRadius: radius.sm, backgroundColor: palette.bar }} />
+            <View style={{ width: [64, 120, 48][i % 3], height: 11, borderRadius: radius.sm, backgroundColor: palette.bar }} />
           </View>
         ))}
       </View>
     );
   return <Text style={{ ...clamp(1), color: tone("d") }}>{` … ${p.text ?? "Loading"}`}</Text>;
+}
+
+/**
+ * A view's toolbar (UX C19): the row under its tabs, `TOOLBAR_H` high, its rule under it; the children left to right
+ * (a `<View style={{ flexGrow: 1 }} />` pushes the rest right). Desktop only: a terminal draws the children on one row.
+ */
+export function ViewBar(p: Kids & { style?: any }) {
+  if (desktop)
+    return <View style={{ ...line(TOOLBAR_H), gap: 6, paddingLeft: 12, paddingRight: 6, borderBottomWidth: 1, borderColor: ds.hair, ...(p.style ?? {}) }}>{p.children}</View>;
+  return <View style={{ ...row, ...(p.style ?? {}) }}>{p.children}</View>;
 }
 
 /** A search box (`.o-input-wrap` with its icon): nsh's Input after a search icon; every Input prop passes through. */
@@ -2108,8 +2168,8 @@ export function SearchField(p: { placeholder?: string; [k: string]: any }) {
           placeholder={p.placeholder ?? "Search"}
           {...p}
           hoverStyle={{ borderColor: ds.hair2 }}
-          focusStyle={{ borderColor: ds.ind, boxShadow: `0 0 0 3px ${ds.ring}` }}
-          style={{ flexGrow: 1, height: 28, paddingLeft: 32, paddingRight: 10, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: 14, placeholderColor: palette.dd, ...(p.style ?? {}) }}
+          focusStyle={{ borderColor: ds.ind, ...focusRing() }}
+          style={{ flexGrow: 1, height: 28, paddingLeft: 32, paddingRight: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, color: palette.ink, fontSize: fs.body, placeholderColor: palette.d, ...(p.style ?? {}) }}
         />
         <View style={{ position: "absolute", left: 10, top: 7 }}>
           <Icon name="search" size={14} color={palette.d} />
@@ -2204,7 +2264,7 @@ export function AgentIcon(p: { glyph: string; color?: string; size?: number; bra
         <Text style={{ fontSize: Math.round(s() * 0.62), color: c() }}>{p.glyph}</Text>
       );
     return (
-      <View accessibilityLabel={p.label} style={{ width: s(), height: s(), flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 4, borderWidth: 1, borderColor: `${c()}5c`, backgroundColor: `${c()}29` }}>
+      <View accessibilityLabel={p.label} style={{ width: s(), height: s(), flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.xs, borderWidth: 1, borderColor: `${c()}5c`, backgroundColor: `${c()}29` }}>
         {mark()}
       </View>
     );

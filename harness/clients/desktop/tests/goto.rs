@@ -1,6 +1,6 @@
 //! Go to, typed through, over the fake sessions store (`common/sessions.rs`): sessions (by name, folder or
 //! directory), folders, commands and the shown session's files (a fake `orrery.files`) ranked by what is typed, the
-//! prefixes, and enter on a session (it opens), a folder (New session in it) or a file (`open-file` to Files, which
+//! prefixes, and enter on a session (it opens), a folder (it comes to the front) or a file (`open-file` to Files, which
 //! opens it in the tab's Files pane).
 
 mod common;
@@ -30,7 +30,7 @@ fn opened() -> (Node, nsh_testing::Headless) {
     app.wait_for(GOTO).unwrap();
     // The shown session's directory, on its machine.
     let files = node.wait_call(&mut app, "files", |_| true);
-    assert_eq!(files, json!({ "folder": "C:/Users/me", "machine": "this computer" }));
+    assert_eq!(files, json!({ "folder": "C:/Users/me", "machine": orrery_app::machines::LOCAL }));
     (node, app)
 }
 
@@ -65,13 +65,16 @@ fn the_at_prefix_lists_sessions_only() {
 }
 
 #[test]
-fn enter_on_a_folder_opens_new_session_in_it() {
+fn enter_on_a_folder_shows_the_folder() {
     let (_node, mut app) = opened();
     app.type_text(GOTO, "#infra").unwrap();
     app.wait_for("text:Folders").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_gone(GOTO, GONE).unwrap();
-    app.wait_for("text:/^New session$/").unwrap();
+    // UX A26: the folder comes to the front (its tf has no tab: the empty state), no New session dialog.
+    app.wait_for("text:No session open in this folder").unwrap();
+    app.wait_for("text:/start a new one in infra\\.$/").unwrap();
+    app.wait_for_gone("text:/^New session$/", GONE).unwrap();
 }
 
 #[test]

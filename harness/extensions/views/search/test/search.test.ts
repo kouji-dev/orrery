@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
-import { byFile, countHits, gitGrepArgs, globs, inFolder, MAX, openMatch, parseMatches, replaceAll, replaceIn, replaceInFile, replaceQuestion, rgArgs, search, segments } from "../views/search";
+import { byFile, countHits, gitGrepArgs, globs, inFolder, MAX, openMatch, parseMatches, replaceAll, replaceIn, replaceInFile, replaceQuestion, rgArgs, rowTop, search, segments } from "../views/search";
 
 describe("parseMatches", () => {
   it("reads path, line and text, without rg's ./ and Windows' \\r", () => {
@@ -193,5 +193,18 @@ describe("replacing files, with the double", () => {
     const ms = ["a.ts", "b.ts", "c.ts"].map((path) => ({ path, line: 1, text: "foo" }));
     const r = await replaceAll("/p", ms, "foo", {}, "x");
     expect([r.count, r.files, r.failed.length]).toEqual([3, 2, 1]);
+  });
+});
+
+describe("rowTop: where a match's row is in the desktop list, to keep the selected one in view", () => {
+  it("counts each file's header above its lines, in the order the list draws them", () => {
+    const ms = [
+      { path: "a.ts", line: 1, text: "x" },
+      { path: "a.ts", line: 9, text: "x" },
+      { path: "b.ts", line: 2, text: "x" },
+    ];
+    expect([0, 1, 2].map((i) => rowTop(ms, i))).toEqual([28, 54, 108]);
+    expect(rowTop(ms, 3)).toBe(-1);
+    expect(rowTop([], 0)).toBe(-1);
   });
 });

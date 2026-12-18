@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FOLLOW_DELAY, follower } from "@getorrery/app";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
+  agentsIn,
   checkoutPr,
+  checkoutPrInWorktree,
+  worktreePath,
   checksText,
+  CHECK_POLL_MS,
+  openCheck,
+  pending,
   commitsAhead,
   createPr,
   DIRTY_ARGS,
@@ -180,5 +187,109 @@ describe("creating a pull request", () => {
     expect(await createPr("/p", { ...pr, ahead: 1, title: " " })).toMatchObject({ ok: false, why: "A pull request needs a title." });
     expect(await createPr("/p", { ...pr, ahead: 1, base: "" })).toMatchObject({ ok: false, why: "No base branch is picked." });
     expect(app.calls).toEqual([]);
+  });
+});
+
+
+describe("following the folder (audit P2)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("runs gh pr list once for a burst of folder changes, and drops an answer for a folder left", async () => {
+    vi.useFakeTimers();
+    let dir: string | undefined = "C:/a";
+    const pending: Array<() => void> = [];
+    const read = vi.fn((d: string) => new Promise<string>((r) => pending.push(() => r(d))));
+    const apply = vi.fn();
+    const f = follower(() => dir, read, apply);
+    for (const d of ["C:/b", "C:/c"]) {
+      f.changed();
+      dir = d;
+    }
+    f.changed();
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAY - 1);
+    expect(read).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read.mock.calls).toEqual([["C:/c"]]);
+    dir = "C:/d";
+    pending[0]();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply).not.toHaveBeenCalled();
+    void f.now();
+    pending[1]();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply).toHaveBeenCalledWith("C:/d", "C:/d");
+    // Gone: a change pending is never read.
+    f.changed();
+    f.stop();
+    await vi.advanceTimersByTimeAsync(FOLLOW_DELAY);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("checks (audit B22)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const URL = "https://github.com/o/r/actions/runs/1";
+
+  it("is pending while any check runs", () => {
+    expect(pending([{ checks: [{ name: "a", state: "pass" }] }])).toBe(false);
+    expect(pending([{ checks: [{ name: "a", state: "pass" }] }, { checks: [{ name: "b", state: "pending" }] }])).toBe(true);
+    expect(CHECK_POLL_MS).toBeGreaterThanOrEqual(10_000);
+  });
+
+  it("opens a check's page beside the session, else in the browser, else copies it", async () => {
+    app = createDouble().install();
+    expect(await openCheck(URL)).toBe("page");
+    expect(app.calls[0]).toEqual({ fn: "run", args: ["browser.open-page", { url: URL }] });
+
+    app.answers["run browser.open-page"] = fail("no such command");
+    expect(await openCheck(URL)).toBe("browser");
+
+    app.answers[`openUrl ${URL}`] = refuse("links are not declared", "add ui = [\"links\"]");
+    expect(await openCheck(URL)).toBe("copied");
+
+    app.answers["run clipboard"] = fail("no clipboard");
+    expect(await openCheck(URL)).toMatchObject({ why: expect.stringContaining(URL) });
+  });
+});
+
+describe("check out in a new worktree (audit B21)", () => {
+  let app: Double | undefined;
+  afterEach(() => app?.uninstall());
+  const LIST = "exec git --no-optional-locks worktree list --porcelain";
+  const ADD = "exec git worktree add --detach -- C:/w/shop-fix-login";
+  const agent = (id: string, cwd: string, state: "running" | "exited" = "running") => ({ id, name: id, command: "claude", args: [], cwd, machine: "local", state });
+
+  it("names the folder beside the main checkout after the branch", () => {
+    expect(worktreePath("C:/w/shop", "fix/login")).toBe("C:/w/shop-fix-login");
+    expect(worktreePath("C:\\w\\shop", "a b")).toBe("C:\\w\\shop-a-b");
+  });
+
+  it("says which running agents work in a folder, slashes and case aside", () => {
+    const list = [agent("a", "C:\\W\\shop\\"), agent("b", "C:/w/shop", "exited"), agent("c", "C:/w/other")];
+    expect(agentsIn("c:/w/shop", list).map((a) => a.id)).toEqual(["a"]);
+  });
+
+  it("adds a detached worktree, checks the pull request out inside it with gh, then opens New agent there", async () => {
+    app = createDouble({
+      answers: {
+        [LIST]: execOk("worktree C:/w/shop\nHEAD abc\nbranch refs/heads/main\n\nworktree C:/w/shop-x\nHEAD def\nbranch refs/heads/x\n"),
+        [ADD]: execOk(""),
+        "exec gh pr checkout 12": execOk(""),
+      },
+    }).install();
+    expect(await checkoutPrInWorktree("C:/w/shop-x", 12, "fix/login")).toEqual({ ok: true, path: "C:/w/shop-fix-login", agent: true });
+    expect(app.calls.find((c) => c.fn === "exec" && c.args[0] === "gh")!.args[2]).toEqual({ cwd: "C:/w/shop-fix-login" });
+    expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["agent.new", ["C:/w/shop-fix-login"]] });
+    // The session's own folder is never checked out.
+    expect(app.calls.some((c) => c.fn === "exec" && c.args[0] === "gh" && (c.args[2] as { cwd: string }).cwd === "C:/w/shop-x")).toBe(false);
+  });
+
+  it("says git's refusal of the folder, and a worktree made where gh failed, each with what to do", async () => {
+    app = createDouble({ answers: { [LIST]: execOk("worktree C:/w/shop\n"), [ADD]: execOk("", 128, "fatal: 'C:/w/shop-fix-login' already exists") } }).install();
+    expect(await checkoutPrInWorktree("C:/w/shop", 12, "fix/login")).toMatchObject({ ok: false, why: "'C:/w/shop-fix-login' already exists", fix: expect.stringContaining("check out here instead") });
+    app.answers[ADD] = execOk("");
+    app.answers["exec gh pr checkout 12"] = execOk("", 1, "not logged in");
+    expect(await checkoutPrInWorktree("C:/w/shop", 12, "fix/login")).toMatchObject({ ok: false, why: expect.stringContaining("C:/w/shop-fix-login was made"), fix: expect.stringContaining("remove it in Worktrees") });
   });
 });

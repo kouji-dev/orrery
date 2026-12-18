@@ -1,11 +1,12 @@
-// Pause and Run all (board: the top bar's pause button; the old ADE's pause-all): every running agent session stopped
-// after one question (its session stays, stopped), then started again, on its last conversation when it can.
+// Stop all agents and Run all (Commands' `pause` and `run-all`; the old ADE's pause-all): every running agent session
+// stopped after one question (its session stays, stopped), then started again, on its last conversation when it can.
 import { signal } from "nsh";
 import { LOCAL, desktopCommands, machines, say } from "app/state.js";
-import { question } from "./bits.js";
 import { explain } from "app/orrery.js";
+import { quitGuard } from "app/wiring.js";
+import { askBeforeQuit } from "./tabs.js";
 import { load, loaded, sessions } from "./sessions.js";
-import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
+import { canContinue, confirm, continueLast, start, stateOf, stop } from "./lifecycle.js";
 
 /** The sessions Pause stopped and Run all has not started again (this run only). */
 export const paused = signal<string[]>([]);
@@ -26,20 +27,22 @@ export function pause(): void {
   const { going, skipped } = pausable();
   const away = skipped ? ` ${agents(skipped)} on a machine that is not connected ${skipped === 1 ? "is" : "are"} left as ${skipped === 1 ? "it is" : "they are"}.` : "";
   if (!going.length) return say(skipped ? `✗ Nothing paused:${away} Connect the machine (Machines), then pause again.` : "Nothing to pause: no agent is running.");
-  question.set({
+  confirm({
     title: `Stop ${agents(going.length)}?`,
-    text: `Their work so far stays in their folders; Run all starts them again.${away}`,
-    yes: "Pause all",
+    text: `Their work so far stays in their folders; Run all paused agents (Commands) starts them again.${away}`,
+    yes: "Stop all",
     act: () => {
       paused.update((l) => [...l, ...going.filter((n) => !l.includes(n))]);
       going.forEach((n) => void stop(n, true));
-      say(`✓ Paused ${agents(going.length)}: Run all starts them again.${away}`);
+      say(`✓ Stopped ${agents(going.length)}: Run all paused agents (Commands) starts them again.${away}`);
     },
   });
 }
 
 // The `pause` and `run-all` commands (palette, a view's `run`) come here through the shell's hook.
 desktopCommands.pause = (what) => (what === "pause" ? pause() : runAll());
+// The leader's `q` asks about unsaved items first, as Commands' Quit and the window's close do (`main.tsx`).
+quitGuard.ask = (go) => askBeforeQuit(go);
 
 /** Run all: each paused session starts again, on its last conversation when its launcher can continue. */
 export function runAll() {
