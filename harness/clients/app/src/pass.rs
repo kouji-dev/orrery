@@ -56,7 +56,10 @@ pub trait Surface {
 
 /// The window's rules for its views: no consent asked again (the desktop has no screen for it yet), the look in the
 /// params as a view loads.
-pub(crate) const WINDOW: Rules = Rules { reask_grown_requires: false, reload_on_theme: true };
+pub(crate) const WINDOW: Rules = Rules {
+    reask_grown_requires: false,
+    reload_on_theme: true,
+};
 
 /// The client's `orrery.serveLocal` (the desktop's loopback file server, decision 0181), served to a pane copy whose
 /// extension lists `file` under `[requires] web`. A client that sets none gives no copy the call.
@@ -92,7 +95,12 @@ fn rescan<S: Sys>(
             } else {
                 config.place(key, decl.place.as_str())
             };
-            Placed { place, order, height: Some(config.height(key, decl.height).to_string()), hidden: None }
+            Placed {
+                place,
+                order,
+                height: Some(config.height(key, decl.height).to_string()),
+                hidden: None,
+            }
         },
         |key, ext, surface| {
             let channel = HostChannel::new();
@@ -184,7 +192,14 @@ impl<S: Sys> Pass<S> {
         }
         let laid_out = !Arc::ptr_eq(&screen, &self.screen);
         self.screen = Arc::clone(&screen);
-        let Screen { blocks, popup, footers, menus, view_focus, panes } = &*screen;
+        let Screen {
+            blocks,
+            popup,
+            footers,
+            menus,
+            view_focus,
+            panes,
+        } = &*screen;
         if menus.is_empty() {
             self.menu_asked = false;
         }
@@ -196,7 +211,15 @@ impl<S: Sys> Pass<S> {
             self.menu_asked = true;
         }
         if rescan_asked || (laid_out && *panes != self.panes) {
-            self.kinds = rescan(&mut self.views, sys, core, config, look, panes, rescan_asked);
+            self.kinds = rescan(
+                &mut self.views,
+                sys,
+                core,
+                config,
+                look,
+                panes,
+                rescan_asked,
+            );
             self.panes = panes.clone();
         }
         if self.kinds != self.kinds_announced {
@@ -240,7 +263,10 @@ impl<S: Sys> Pass<S> {
             if hold {
                 continue;
             }
-            if !view.loaded || reload.contains(&view.key) || (folders_told && refused_outside(&view.status)) {
+            if !view.loaded
+                || reload.contains(&view.key)
+                || (folders_told && refused_outside(&view.status))
+            {
                 view.load(core, WINDOW);
             }
             // A linked view reloads on save (shortcut: polled each pass of the loop, like
@@ -266,8 +292,20 @@ impl<S: Sys> Pass<S> {
         let list = crate::views::describe(&self.views);
         if list != self.announced {
             // A view that stopped, kept its last good build, or was refused: why, once per change.
-            for v in list.as_array().into_iter().flatten().filter(|v| matches!(v["state"].as_str(), Some("stopped" | "stale" | "refused")) && !self.announced.as_array().is_some_and(|a| a.contains(v))) {
-                crate::log::warn(&format!("view:{}", v["key"].as_str().unwrap_or_default()), &format!("{}: {}", v["state"].as_str().unwrap_or_default(), v["detail"].as_str().map_or_else(|| v["detail"].to_string(), str::to_owned)));
+            for v in list.as_array().into_iter().flatten().filter(|v| {
+                matches!(v["state"].as_str(), Some("stopped" | "stale" | "refused"))
+                    && !self.announced.as_array().is_some_and(|a| a.contains(v))
+            }) {
+                crate::log::warn(
+                    &format!("view:{}", v["key"].as_str().unwrap_or_default()),
+                    &format!(
+                        "{}: {}",
+                        v["state"].as_str().unwrap_or_default(),
+                        v["detail"]
+                            .as_str()
+                            .map_or_else(|| v["detail"].to_string(), str::to_owned)
+                    ),
+                );
             }
             core.shared.lock().views = list.clone();
             let _ = core.shell.send("views", list.clone());
@@ -281,8 +319,10 @@ impl<S: Sys> Pass<S> {
         if popup_key.is_none() {
             self.raised = None;
         }
-        let menu_px: Vec<super::Rect> =
-            menus.iter().map(|m| super::pixels(m, look.unit, dpi)).collect();
+        let menu_px: Vec<super::Rect> = menus
+            .iter()
+            .map(|m| super::pixels(m, look.unit, dpi))
+            .collect();
         let seen = sys.seen();
         for view in &mut self.views {
             let at = blocks
@@ -300,7 +340,14 @@ impl<S: Sys> Pass<S> {
                 view.shown = at;
             }
             // Shown while placed in a window that is seen (`desk.self.shown()`); told when that changes.
-            crate::views::tell_shown(core, &view.channel, &view.key, view.wasm.as_ref(), &mut view.told, at.is_some() && seen);
+            crate::views::tell_shown(
+                core,
+                &view.channel,
+                &view.key,
+                view.wasm.as_ref(),
+                &mut view.told,
+                at.is_some() && seen,
+            );
             // The shell draws the popup's frame in the main window: the views under it are cut away there,
             // and the popup's own view goes over every other one.
             let is_popup = Some(view.key.as_str()) == popup_key;
@@ -329,7 +376,12 @@ impl<S: Sys> Pass<S> {
         }
         // The shell decides which block has the keys (a click, an inner tab).
         if *view_focus != self.focus {
-            sys.focus(view_focus.as_ref().and_then(|k| self.views.iter().find(|v| &v.key == k)).map(|v| &v.app));
+            sys.focus(
+                view_focus
+                    .as_ref()
+                    .and_then(|k| self.views.iter().find(|v| &v.key == k))
+                    .map(|v| &v.app),
+            );
             self.focus = view_focus.clone();
         }
         true
@@ -419,8 +471,12 @@ mod tests {
     #[test]
     fn only_an_outside_refusal_is_tried_again_once_the_folders_are_told() {
         use crate::node::CallError;
-        assert!(refused_outside(&Status::Refused(json!({ "why": "w", "fix": "f", "outside": true }))));
-        assert!(!refused_outside(&Status::Refused(json!({ "why": "w", "fix": "f" }))));
+        assert!(refused_outside(&Status::Refused(
+            json!({ "why": "w", "fix": "f", "outside": true })
+        )));
+        assert!(!refused_outside(&Status::Refused(
+            json!({ "why": "w", "fix": "f" })
+        )));
         assert!(!refused_outside(&Status::Ready));
         let shared = parking_lot::Mutex::new(crate::host::Shared::default());
         assert!(crate::host::folders_told(&shared, Err(CallError::fault("no"))).is_err());
@@ -433,11 +489,16 @@ mod tests {
     /// its start goes on), and Quit ends the pass.
     #[test]
     fn a_window_with_no_surface_still_lists_the_views_and_quits() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let look = Look::cells();
         assert!(core.shared.lock().views.is_null());
         let mut sys = Closed;
@@ -496,79 +557,146 @@ mod tests {
     /// or the window is minimized.
     #[test]
     fn every_view_is_told_whether_it_is_shown_and_a_minimized_window_shows_none() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
-        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
+        let dir = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("fx");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
             "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"sidebar.top\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.join("panel.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let mut look = Look::cells();
         look.desktop = true;
         let window = std::rc::Rc::new(std::cell::Cell::new(true));
         let mut sys = Seen(window.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         let key = "fx:panel";
-        let shown = |core: &Core| core.registry.lock().props.get(key).map(|p| p[crate::views::SHOWN].clone());
+        let shown = |core: &Core| {
+            core.registry
+                .lock()
+                .props
+                .get(key)
+                .map(|p| p[crate::views::SHOWN].clone())
+        };
         assert!(pass.tick(&mut sys, &core, &config, &look));
         assert_eq!(shown(&core), Some(json!(false)), "no block yet: not shown");
-        core.shared.lock().screen_mut().blocks = vec![crate::host::Block { key: key.into(), x: 0, y: 0, w: 20, h: 10 }];
+        core.shared.lock().screen_mut().blocks = vec![crate::host::Block {
+            key: key.into(),
+            x: 0,
+            y: 0,
+            w: 20,
+            h: 10,
+        }];
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert_eq!(shown(&core), Some(json!(true)), "placed in a seen window: shown");
+        assert_eq!(
+            shown(&core),
+            Some(json!(true)),
+            "placed in a seen window: shown"
+        );
         window.set(false);
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert_eq!(shown(&core), Some(json!(false)), "the window minimized: not shown");
+        assert_eq!(
+            shown(&core),
+            Some(json!(false)),
+            "the window minimized: not shown"
+        );
         window.set(true);
         assert!(pass.tick(&mut sys, &core, &config, &look));
         assert_eq!(shown(&core), Some(json!(true)), "restored: shown again");
         core.shared.lock().screen_mut().blocks.clear();
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert_eq!(shown(&core), Some(json!(false)), "its block gone (another tab in front): not shown");
+        assert_eq!(
+            shown(&core),
+            Some(json!(false)),
+            "its block gone (another tab in front): not shown"
+        );
     }
 
     /// Audit 2026-12-17 P10: a pass with nothing laid out since the last copies nothing (it holds the very screen the
     /// shell's last post made), and a write to any part of the screen is a new one, seen at the next pass.
     #[test]
     fn a_pass_with_nothing_laid_out_copies_nothing_and_sees_each_write() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let mut look = Look::cells();
         look.desktop = true;
         let mut sys = Counting(std::rc::Rc::default());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert!(Arc::ptr_eq(&pass.screen, &core.shared.lock().screen), "the pass holds the shared screen, not a copy");
+        assert!(
+            Arc::ptr_eq(&pass.screen, &core.shared.lock().screen),
+            "the pass holds the shared screen, not a copy"
+        );
         let held = Arc::clone(&pass.screen);
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert!(Arc::ptr_eq(&pass.screen, &held), "nothing laid out: the same screen, nothing copied");
-        let block = || crate::host::Block { key: "fx:panel".into(), x: 0, y: 0, w: 20, h: 10 };
+        assert!(
+            Arc::ptr_eq(&pass.screen, &held),
+            "nothing laid out: the same screen, nothing copied"
+        );
+        let block = || crate::host::Block {
+            key: "fx:panel".into(),
+            x: 0,
+            y: 0,
+            w: 20,
+            h: 10,
+        };
         let writes: [(&str, Box<dyn Fn(&mut Screen)>); 6] = [
             ("blocks", Box::new(move |s| s.blocks = vec![block()])),
             ("popup", Box::new(move |s| s.popup = Some(block()))),
             ("footers", Box::new(|s| s.footers = vec!["fx:panel".into()])),
             ("menus", Box::new(move |s| s.menus = vec![block()])),
-            ("view_focus", Box::new(|s| s.view_focus = Some("fx:panel".into()))),
+            (
+                "view_focus",
+                Box::new(|s| s.view_focus = Some("fx:panel".into())),
+            ),
             ("panes", Box::new(|s| s.panes = json!([]))),
         ];
         for (name, write) in writes {
             let before = Arc::clone(&pass.screen);
             write(core.shared.lock().screen_mut());
-            assert!(!Arc::ptr_eq(&before, &core.shared.lock().screen), "{name}: written while a pass holds it, a new screen");
+            assert!(
+                !Arc::ptr_eq(&before, &core.shared.lock().screen),
+                "{name}: written while a pass holds it, a new screen"
+            );
             assert!(pass.tick(&mut sys, &core, &config, &look));
-            assert!(Arc::ptr_eq(&pass.screen, &core.shared.lock().screen), "{name}: seen at the next pass");
+            assert!(
+                Arc::ptr_eq(&pass.screen, &core.shared.lock().screen),
+                "{name}: seen at the next pass"
+            );
         }
         assert!(pass.frame.is_some(), "the popup's frame was read");
         assert!(pass.menus_open, "the open menu was read");
-        assert_eq!(pass.focus.as_deref(), Some("fx:panel"), "the focus was read");
+        assert_eq!(
+            pass.focus.as_deref(),
+            Some("fx:panel"),
+            "the focus was read"
+        );
         assert_eq!(pass.panes, json!([]), "the panes were read");
     }
 
@@ -587,19 +715,32 @@ mod tests {
     /// asks for, and a rescan that found nothing new loads nothing.
     #[test]
     fn a_view_installed_again_loads_again_without_a_restart() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
-        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
+        let dir = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("fx");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
             "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"pane.right\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.join("panel.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let look = Look::cells();
         let loads = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut sys = Counting(loads.clone());
@@ -613,7 +754,11 @@ mod tests {
         assert!(first >= 1, "the installed view loaded");
         assert_eq!(tick(true), first, "nothing new: nothing loads again");
         std::thread::sleep(std::time::Duration::from_millis(30));
-        std::fs::write(dir.join("panel.tsx"), "export default function V() { return undefined; }\n").unwrap();
+        std::fs::write(
+            dir.join("panel.tsx"),
+            "export default function V() { return undefined; }\n",
+        )
+        .unwrap();
         assert_eq!(tick(false), first, "not before the install says so");
         assert_eq!(tick(true), first + 1, "the new version loads in place");
     }
@@ -622,19 +767,32 @@ mod tests {
     /// install or a removal does; a pane opened takes the list as last read, and a closed copy's registrations go.
     #[test]
     fn opening_a_pane_reads_no_manifest_and_closing_it_forgets_its_copy() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
-        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("docs");
+        let dir = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("docs");
         std::fs::create_dir_all(dir.join("panes")).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
             "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("panes/editor.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.join("panes/editor.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let mut look = Look::cells();
         look.desktop = true;
         let mut sys = Counting(std::rc::Rc::default());
@@ -642,32 +800,52 @@ mod tests {
         // The manifest is gone from disk: a pane opened now still gets its copy, from the list as read.
         std::fs::remove_file(dir.join("orrery.toml")).unwrap();
         let key = "docs:editor@p1";
-        core.shared.lock().screen_mut().panes = json!([{ "key": key, "ext": "docs", "pane": "editor", "id": "p1" }]);
+        core.shared.lock().screen_mut().panes =
+            json!([{ "key": key, "ext": "docs", "pane": "editor", "id": "p1" }]);
         assert!(pass.tick(&mut sys, &core, &config, &look));
-        assert!(pass.views().iter().any(|v| v.key == key), "the copy is made without reading the folder");
+        assert!(
+            pass.views().iter().any(|v| v.key == key),
+            "the copy is made without reading the folder"
+        );
         // Closed: its props go with it.
-        core.registry.lock().props.insert(key.to_owned(), json!({ "__pane": {} }));
+        core.registry
+            .lock()
+            .props
+            .insert(key.to_owned(), json!({ "__pane": {} }));
         core.shared.lock().screen_mut().panes = json!([]);
         assert!(pass.tick(&mut sys, &core, &config, &look));
         assert!(!pass.views().iter().any(|v| v.key == key));
-        assert!(!core.registry.lock().props.contains_key(key), "a closed copy's props go");
+        assert!(
+            !core.registry.lock().props.contains_key(key),
+            "a closed copy's props go"
+        );
     }
 
     /// A view placed in the sidebar (decision 0191): the desktop gets its place and height, the person's `[layout]`
     /// moves and sizes it, and a client with no sidebar gets it at `pane.left`.
     #[test]
     fn a_sidebar_view_is_listed_with_its_place_and_height_and_falls_back_to_the_left_pane() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
-        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("backlog");
+        let dir = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("backlog");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
             "[extension]\napi = \"orrery-ext/2\"\nid = \"backlog\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.list]\nentry = \"list.tsx\"\nplace = \"sidebar.top\"\nheight = \"140px\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("list.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.join("list.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
         let listed = |config: &AdeConfig, desktop: bool| {
             let mut look = Look::cells();
@@ -676,11 +854,21 @@ mod tests {
             let mut pass = Pass::new(&mut sys, &core, config, &look);
             assert!(pass.tick(&mut sys, &core, config, &look));
             let views = core.shared.lock().views.clone();
-            let v = views.as_array().and_then(|l| l.iter().find(|v| v["key"] == "backlog:list")).cloned().expect("listed");
+            let v = views
+                .as_array()
+                .and_then(|l| l.iter().find(|v| v["key"] == "backlog:list"))
+                .cloned()
+                .expect("listed");
             pass.close();
-            (v["place"].as_str().unwrap_or_default().to_owned(), v["height"].as_str().unwrap_or_default().to_owned())
+            (
+                v["place"].as_str().unwrap_or_default().to_owned(),
+                v["height"].as_str().unwrap_or_default().to_owned(),
+            )
         };
-        let plain = AdeConfig { leader: String::new(), file: Default::default() };
+        let plain = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         assert_eq!(listed(&plain, true), ("sidebar.top".into(), "140px".into()));
         let moved = AdeConfig {
             leader: String::new(),
@@ -690,7 +878,14 @@ mod tests {
             )
             .unwrap(),
         };
-        assert_eq!(listed(&moved, true), ("sidebar.bottom".into(), "30%".into()));
-        assert_eq!(listed(&plain, false).0, "pane.left", "no sidebar: the left pane");
+        assert_eq!(
+            listed(&moved, true),
+            ("sidebar.bottom".into(), "30%".into())
+        );
+        assert_eq!(
+            listed(&plain, false).0,
+            "pane.left",
+            "no sidebar: the left pane"
+        );
     }
 }

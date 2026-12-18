@@ -22,12 +22,15 @@ fn main() {
         _ => {
             // A worktree's HEAD is in its own git dir, its branch in the common one: `--git-path` finds both.
             for path in ["HEAD", "packed-refs"] {
-                if let Some(file) = git(&["rev-parse", "--path-format=absolute", "--git-path", path]) {
+                if let Some(file) =
+                    git(&["rev-parse", "--path-format=absolute", "--git-path", path])
+                {
                     println!("cargo:rerun-if-changed={file}");
                 }
             }
             if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"])
-                && let Some(file) = git(&["rev-parse", "--path-format=absolute", "--git-path", &branch])
+                && let Some(file) =
+                    git(&["rev-parse", "--path-format=absolute", "--git-path", &branch])
             {
                 println!("cargo:rerun-if-changed={file}");
             }
@@ -36,7 +39,11 @@ fn main() {
                     // shortcut: `-dirty` is read when the build script runs (a commit or ORRERY_BUILD), not on every edit.
                     let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
                         .is_some_and(|s| !s.is_empty());
-                    if dirty { format!("{commit}-dirty") } else { commit }
+                    if dirty {
+                        format!("{commit}-dirty")
+                    } else {
+                        commit
+                    }
                 }
                 _ => "unknown".to_owned(),
             }

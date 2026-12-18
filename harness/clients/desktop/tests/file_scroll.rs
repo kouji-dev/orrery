@@ -32,8 +32,14 @@ fn files_dir() -> PathBuf {
 /// The File tab as the desktop window loads it, `a.ts` (300 rows) open, `b.ts` on disk; `file_comments.rs`'s helper.
 fn file_tab() -> Headless {
     let a: String = (1..=300).map(|i| format!("row {i:03}\n")).collect();
-    let md: String = (0..120).map(|i| format!("Paragraph {i:03}: some words to read.\n\n")).collect();
-    let files: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(vec![(A.into(), a), (B.into(), "only bravo\n".into()), (MD.into(), md)]));
+    let md: String = (0..120)
+        .map(|i| format!("Paragraph {i:03}: some words to read.\n\n"))
+        .collect();
+    let files: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(vec![
+        (A.into(), a),
+        (B.into(), "only bravo\n".into()),
+        (MD.into(), md),
+    ]));
     let channel = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("window".into(), json!(true));
@@ -52,7 +58,13 @@ fn file_tab() -> Headless {
         let r = call.data().clone();
         let path = r["path"].as_str().unwrap_or_default().to_owned();
         let answer = match r["t"].as_str().unwrap_or_default() {
-            "view.read" => files.lock().unwrap().iter().find(|(p, _)| *p == path).map(|(_, t)| json!({ "text": t })).ok_or(format!("could not read `{path}`")),
+            "view.read" => files
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, t)| json!({ "text": t }))
+                .ok_or(format!("could not read `{path}`")),
             "view.watch" => Ok(json!({ "watch": "w-1" })),
             // No git: nothing to compare with, the file opens on its text.
             "view.exec" => Ok(json!({ "code": 1, "stdout": "", "stderr": "", "truncated": false })),
@@ -63,7 +75,8 @@ fn file_tab() -> Headless {
             Err(e) => call.reply(Err(json!({ "error": e }).to_string())),
         }
     });
-    let bundle = orrery_app::bundles::view(&files_dir(), "views/file.tsx").expect("the Files view compiles");
+    let bundle =
+        orrery_app::bundles::view(&files_dir(), "views/file.tsx").expect("the Files view compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
@@ -81,7 +94,8 @@ fn open(app: &mut Headless, path: &str, at: u32, line: Option<u32>) {
         value["line"] = json!(l);
     }
     // A view hears its own shared values on `shared` (`view.shared` is what the shell hears).
-    app.send_host_event("shared", json!({ "key": "open", "value": value })).unwrap();
+    app.send_host_event("shared", json!({ "key": "open", "value": value }))
+        .unwrap();
 }
 
 /// The caret to line 150 (ctrl+g), then the text scrolled 100 points on from where that put it.
@@ -91,7 +105,11 @@ fn leave_on_150(app: &mut Headless) {
     app.submit("label:Go to a line").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     // The Editor scrolls itself (no scroll view of nsh's around it): a wheel turned over a row moves it.
-    app.wheel("text:row 150", nsh_core::geometry::point(Points(0.0), Points(100.0))).unwrap();
+    app.wheel(
+        "text:row 150",
+        nsh_core::geometry::point(Points(0.0), Points(100.0)),
+    )
+    .unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
 }
 
@@ -103,14 +121,22 @@ fn a_file_shown_again_opens_where_it_was_left() {
     assert!(app.shows("Ln 150, Col 1"));
     open(&mut app, B, 2, None);
     app.wait_for("text:only bravo").unwrap();
-    app.wait_for_gone("text:row 150", Duration::from_secs(2)).unwrap();
+    app.wait_for_gone("text:row 150", Duration::from_secs(2))
+        .unwrap();
     open(&mut app, A, 3, None);
     app.wait_for("text:row 150").unwrap();
     // The place is set again after the Editor's next layouts.
     app.wait(Duration::from_millis(400)).unwrap();
     let back = rect(&app, "text:row 150").y;
-    assert!((back - y).abs() < 1.0, "row 150 was at {y}, is at {back} after showing the file again");
-    assert!(app.shows("Ln 150, Col 1"), "the caret moved: {}", app.screen().texts().join(" | "));
+    assert!(
+        (back - y).abs() < 1.0,
+        "row 150 was at {y}, is at {back} after showing the file again"
+    );
+    assert!(
+        app.shows("Ln 150, Col 1"),
+        "the caret moved: {}",
+        app.screen().texts().join(" | ")
+    );
 }
 
 /// A Markdown file opens on its preview; wheeled down, another file shown, back: the same paragraph at the same height.
@@ -119,9 +145,14 @@ fn a_markdown_preview_shown_again_is_where_it_was_left() {
     const PARA: &str = "text:Paragraph 012: some words to read.";
     let mut app = file_tab();
     open(&mut app, MD, 2, None);
-    app.wait_for("text:Paragraph 001: some words to read.").unwrap();
+    app.wait_for("text:Paragraph 001: some words to read.")
+        .unwrap();
     app.wait(Duration::from_millis(400)).unwrap();
-    app.wheel("text:Paragraph 001: some words to read.", nsh_core::geometry::point(Points(0.0), Points(300.0))).unwrap();
+    app.wheel(
+        "text:Paragraph 001: some words to read.",
+        nsh_core::geometry::point(Points(0.0), Points(300.0)),
+    )
+    .unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
     let y = rect(&app, PARA).y;
     open(&mut app, B, 3, None);
@@ -132,7 +163,10 @@ fn a_markdown_preview_shown_again_is_where_it_was_left() {
     // The place is set again after the preview's next layouts.
     app.wait(Duration::from_millis(400)).unwrap();
     let back = rect(&app, PARA).y;
-    assert!((back - y).abs() < 1.0, "paragraph 12 was at {y}, is at {back} after showing the file again");
+    assert!(
+        (back - y).abs() < 1.0,
+        "paragraph 12 was at {y}, is at {back} after showing the file again"
+    );
 }
 
 #[test]
@@ -144,5 +178,9 @@ fn a_line_handed_over_wins_over_where_the_file_was_left() {
     open(&mut app, A, 3, Some(20));
     app.wait_for("text:row 020").unwrap();
     app.wait(Duration::from_millis(400)).unwrap();
-    assert!(app.shows("Ln 20, Col 1"), "the handed line lost: {}", app.screen().texts().join(" | "));
+    assert!(
+        app.shows("Ln 20, Col 1"),
+        "the handed line lost: {}",
+        app.screen().texts().join(" | ")
+    );
 }

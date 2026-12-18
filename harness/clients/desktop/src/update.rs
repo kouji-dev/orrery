@@ -61,7 +61,8 @@ pub const UNINSTALLER: &str = "uninstall.exe";
 pub const MAX_AUTO: u32 = 3;
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// What the app and the site show as "what changed": one entry per release, newest first.
-pub const CHANGELOG: &str = "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/changelog.json";
+pub const CHANGELOG: &str =
+    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/changelog.json";
 /// How long a read changelog is kept before it is read again.
 const CHANGELOG_KEPT: Duration = Duration::from_secs(10 * 60);
 /// The most a feed may hold.
@@ -78,8 +79,7 @@ const MOVE_TO_APPS: &str = "Move Orrery to the Applications folder to get update
 /// Run by `sh -c` once this app has quit: `$0` is the app, `$1` this process's pid. It waits for the pid to exit
 /// (30 s at most), then opens the app.
 #[cfg(any(target_os = "macos", test))]
-const RELAUNCH: &str =
-    "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; /usr/bin/open \"$0\"";
+const RELAUNCH: &str = "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; /usr/bin/open \"$0\"";
 
 /// Why a copy that cannot update says so when checked by hand: on a Mac run from a disk image or a translocated
 /// path, the person is told to move it; anything else keeps [`NOT_INSTALLED`].
@@ -159,9 +159,8 @@ pub fn offer(manifest: &str, current: &str, key: &str) -> Result<Found, String> 
     let m: Manifest = serde_json::from_str(manifest)
         .map_err(|e| format!("the update feed does not read ({e}): try again later"))?;
     let version = m.version.trim_start_matches('v').to_owned();
-    let remote = semver::Version::parse(&version).map_err(|e| {
-        format!("the update feed names version `{version}` ({e}): try again later")
-    })?;
+    let remote = semver::Version::parse(&version)
+        .map_err(|e| format!("the update feed names version `{version}` ({e}): try again later"))?;
     let here = semver::Version::parse(current)
         .map_err(|e| format!("this build's version `{current}` does not read ({e})"))?;
     if remote <= here {
@@ -194,7 +193,9 @@ pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<String, Stri
     let key = text(pubkey).and_then(|t| minisign_verify::PublicKey::decode(&t).ok());
     let sig = text(signature).and_then(|t| minisign_verify::Signature::decode(&t).ok());
     match (key, sig) {
-        (Some(key), Some(sig)) if key.verify(data, &sig, true).is_ok() => Ok(sig.trusted_comment().to_owned()),
+        (Some(key), Some(sig)) if key.verify(data, &sig, true).is_ok() => {
+            Ok(sig.trusted_comment().to_owned())
+        }
         _ => Err(NOT_SIGNED.to_owned()),
     }
 }
@@ -203,8 +204,11 @@ pub fn verify(data: &[u8], signature: &str, pubkey: &str) -> Result<String, Stri
 /// the Windows setup is `Orrery_<version>_x64-setup.exe`, the Mac archive `Orrery_<version>_aarch64.app.tar.gz` (from
 /// 0.30.20). `None` when the name holds none (the Mac's `Orrery.app.tar.gz` of 0.30.19 and before).
 pub fn signed_version(trusted: &str) -> Option<semver::Version> {
-    let name = trusted.split('\t').find_map(|f| f.trim().strip_prefix("file:"))?;
-    name.split('_').find_map(|part| semver::Version::parse(part.trim_start_matches('v')).ok())
+    let name = trusted
+        .split('\t')
+        .find_map(|f| f.trim().strip_prefix("file:"))?;
+    name.split('_')
+        .find_map(|part| semver::Version::parse(part.trim_start_matches('v')).ok())
 }
 
 /// `data` as the setup of `offer`: a good signature by `pubkey`, and, when the signed file name carries a version,
@@ -218,11 +222,13 @@ pub fn verify_offer(data: &[u8], offer: &Offer, pubkey: &str) -> Result<(), Stri
     // shortcut: a payload whose signed name holds no version (a Mac archive of 0.30.19 or before) is trusted on the
     // feed's version; refuse it once no such release can be offered any more.
     match signed_version(&trusted) {
-        Some(v) if semver::Version::parse(&offer.version).ok().as_ref() != Some(&v) => Err(format!(
-            "the download is signed as version {v}, not {}, so nothing was installed: try again later, or get \
+        Some(v) if semver::Version::parse(&offer.version).ok().as_ref() != Some(&v) => {
+            Err(format!(
+                "the download is signed as version {v}, not {}, so nothing was installed: try again later, or get \
              Orrery from getorrery.dev",
-            offer.version
-        )),
+                offer.version
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -234,8 +240,12 @@ pub fn verify_offer(data: &[u8], offer: &Offer, pubkey: &str) -> Result<(), Stri
 ///
 /// The file cannot be read, or [`verify_offer`] refuses it.
 pub fn verify_saved(file: &Path, offer: &Offer, pubkey: &str) -> Result<(), String> {
-    let body = std::fs::read(file)
-        .map_err(|e| format!("could not read the downloaded update {} ({e}): check again to download it anew", file.display()))?;
+    let body = std::fs::read(file).map_err(|e| {
+        format!(
+            "could not read the downloaded update {} ({e}): check again to download it anew",
+            file.display()
+        )
+    })?;
     verify_offer(&body, offer, pubkey)
 }
 
@@ -355,11 +365,20 @@ pub fn rfc3339(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem / 60 % 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem / 60 % 60,
+        rem % 60
+    )
 }
 
 fn now() -> String {
-    rfc3339(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+    rfc3339(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    )
 }
 
 /// `changelog.json` as the app shows it: `[{ tag, date, summary, commits: [{ type, scope?, msg }] }]`, in the
@@ -371,7 +390,10 @@ fn now() -> String {
 /// Text that is not JSON, or JSON with no list of releases.
 pub fn parse_changelog(text: &str) -> Result<Vec<Value>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("it does not read: {e}"))?;
-    let list = v.as_array().or_else(|| v["releases"].as_array()).ok_or("it holds no list of releases")?;
+    let list = v
+        .as_array()
+        .or_else(|| v["releases"].as_array())
+        .ok_or("it holds no list of releases")?;
     let str_of = |v: &Value, k: &str| v[k].as_str().map(str::trim).unwrap_or_default().to_owned();
     Ok(list
         .iter()
@@ -452,9 +474,9 @@ pub fn serve(core: &Core) {
         feed: feed(updates.channel.unwrap_or_default()),
         auto: mode == UpdateMode::Auto,
         key: platform_key(std::env::consts::OS, std::env::consts::ARCH),
-        not_installed: exe
-            .as_deref()
-            .map_or(NOT_INSTALLED, |e| not_installed_message(e, std::env::consts::OS)),
+        not_installed: exe.as_deref().map_or(NOT_INSTALLED, |e| {
+            not_installed_message(e, std::env::consts::OS)
+        }),
         target: exe.and_then(|e| install_target(&e, std::env::consts::OS, Path::is_file)),
         sessions: Arc::default(),
     };
@@ -512,7 +534,9 @@ impl Updater {
 
     /// `[updates] service` as the file says now; a file that does not read gives the default.
     fn service(&self) -> UpdateService {
-        AdeConfig::load(Some(&self.core.workspace)).map(|c| c.updates.service.unwrap_or_default()).unwrap_or_default()
+        AdeConfig::load(Some(&self.core.workspace))
+            .map(|c| c.updates.service.unwrap_or_default())
+            .unwrap_or_default()
     }
 
     /// The terminals whose program still runs in the local node: what an update continues. 0 when no node answers.
@@ -521,7 +545,11 @@ impl Updater {
             return 0;
         };
         let reply = self.core.rt.block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), node.request(json!({ "t": "terminal.list" }))).await
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                node.request(json!({ "t": "terminal.list" })),
+            )
+            .await
         });
         match reply {
             Ok(Ok(reply)) => running_in(&reply),
@@ -569,7 +597,11 @@ impl Updater {
         let found = find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key);
         {
             let mut failures = self.failures.lock();
-            *failures = if asked || found.is_ok() { 0 } else { *failures + 1 };
+            *failures = if asked || found.is_ok() {
+                0
+            } else {
+                *failures + 1
+            };
         }
         // A manual check that finds a version with no build for this system says so under the Updates row
         // (`checkError`): nothing failed, so the chip stays as it is.
@@ -647,9 +679,10 @@ impl Updater {
         );
         match apply(&file, target) {
             Ok(()) => self.quit(),
-            Err(why) => {
-                self.set(State::Failed(format!("version {} did not install: {why}", offer.version)))
-            }
+            Err(why) => self.set(State::Failed(format!(
+                "version {} did not install: {why}",
+                offer.version
+            ))),
         }
     }
 
@@ -718,7 +751,10 @@ pub fn fetch(
     std::fs::create_dir_all(into)
         .and_then(|()| std::fs::write(&file, &body))
         .map_err(|e| {
-            format!("could not save the update in {} ({e}): free some space, then try again", into.display())
+            format!(
+                "could not save the update in {} ({e}): free some space, then try again",
+                into.display()
+            )
         })?;
     Ok(file)
 }
@@ -742,7 +778,12 @@ impl Fail {
 }
 
 /// One GET of at most `cap` bytes, said as an update's failure.
-fn get(rt: &tokio::runtime::Handle, url: &str, cap: u64, progress: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>, String> {
+fn get(
+    rt: &tokio::runtime::Handle,
+    url: &str,
+    cap: u64,
+    progress: &dyn Fn(u64, Option<u64>),
+) -> Result<Vec<u8>, String> {
     fetch_bytes(rt, url, cap, progress).map_err(|f| match f {
         Fail::Offline(e) => {
             format!("could not reach the update server ({e}): check the connection, then check again")
@@ -812,9 +853,9 @@ fn installed_notes(running: &str) -> Option<Value> {
 
 /// How many terminals of a `terminal.list` reply still run (no `exit`): the same count the app's node reads.
 fn running_in(list: &Value) -> u64 {
-    list["terminals"]
-        .as_array()
-        .map_or(0, |t| t.iter().filter(|t| t["exit"].is_null()).count() as u64)
+    list["terminals"].as_array().map_or(0, |t| {
+        t.iter().filter(|t| t["exit"].is_null()).count() as u64
+    })
 }
 
 /// Where downloads and the automatic-install record go.
@@ -839,7 +880,12 @@ fn apply(setup: &Path, _dir: &Path) -> Result<(), String> {
     run(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB)
         .or_else(|_| run(DETACHED_PROCESS))
         .map(drop)
-        .map_err(|e| format!("the installer would not start ({e}): run {} by hand", setup.display()))
+        .map_err(|e| {
+            format!(
+                "the installer would not start ({e}): run {} by hand",
+                setup.display()
+            )
+        })
 }
 
 /// Swaps the `.app` for the one in the archive (the old one back on a failure), then opens it once this app has quit.
@@ -851,7 +897,10 @@ fn apply(archive: &Path, app: &Path) -> Result<(), String> {
     let backup = parent.join(format!(".Orrery.old-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     let denied = |e: std::io::Error| {
-        format!("{e}: this account cannot change {} (installed by another user?): get Orrery from getorrery.dev", parent.display())
+        format!(
+            "{e}: this account cannot change {} (installed by another user?): get Orrery from getorrery.dev",
+            parent.display()
+        )
     };
     std::fs::create_dir(&staging).map_err(denied)?;
     let result = (|| {
@@ -916,21 +965,37 @@ mod tests {
     #[test]
     fn a_copy_run_from_a_disk_image_or_a_translocated_path_on_a_mac_is_told_to_move() {
         let image = Path::new("/Volumes/Orrery/Orrery.app/Contents/MacOS/orrery-desktop");
-        let moved = Path::new("/private/var/folders/ab/AppTranslocation/0F2/d/Orrery.app/Contents/MacOS/orrery-desktop");
+        let moved = Path::new(
+            "/private/var/folders/ab/AppTranslocation/0F2/d/Orrery.app/Contents/MacOS/orrery-desktop",
+        );
         let installed = Path::new("/Applications/Orrery.app/Contents/MacOS/orrery-desktop");
         assert_eq!(not_installed_message(image, "macos"), MOVE_TO_APPS);
         assert_eq!(not_installed_message(moved, "macos"), MOVE_TO_APPS);
         assert_eq!(not_installed_message(installed, "macos"), NOT_INSTALLED);
         // Windows keeps its text, whatever the path.
-        assert_eq!(not_installed_message(Path::new("D:/Orrery/orrery-desktop.exe"), "windows"), NOT_INSTALLED);
+        assert_eq!(
+            not_installed_message(Path::new("D:/Orrery/orrery-desktop.exe"), "windows"),
+            NOT_INSTALLED
+        );
     }
 
     #[test]
     fn a_newer_feed_with_no_build_for_this_system_is_lagging_not_current() {
-        assert_eq!(offer(LATEST, "0.30.15", "darwin-aarch64").unwrap(), Found::Lagging("0.31.0".to_owned()));
-        assert!(matches!(offer(LATEST, "0.30.15", "windows-x86_64").unwrap(), Found::Offer(o) if o.version == "0.31.0"));
-        assert_eq!(offer(LATEST, "0.31.0", "darwin-aarch64").unwrap(), Found::Current);
-        assert_eq!(lagging_message("0.31.0"), "No build of 0.31.0 for this system yet.");
+        assert_eq!(
+            offer(LATEST, "0.30.15", "darwin-aarch64").unwrap(),
+            Found::Lagging("0.31.0".to_owned())
+        );
+        assert!(
+            matches!(offer(LATEST, "0.30.15", "windows-x86_64").unwrap(), Found::Offer(o) if o.version == "0.31.0")
+        );
+        assert_eq!(
+            offer(LATEST, "0.31.0", "darwin-aarch64").unwrap(),
+            Found::Current
+        );
+        assert_eq!(
+            lagging_message("0.31.0"),
+            "No build of 0.31.0 for this system yet."
+        );
     }
 
     #[test]

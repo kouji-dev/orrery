@@ -688,13 +688,24 @@ fn a_view_says_which_sessions_it_shows_on() {
     let m = ExtensionManifest::from_toml_str(VIEW, "changes/orrery.toml").unwrap();
     assert_eq!(m.views["panel"].shows, ViewShows::Always, "the default");
     for w in ViewShows::ALL {
-        let src = VIEW.replacen("title = \"Changes\"", &format!("title = \"Changes\"\nshows = \"{w}\""), 1);
+        let src = VIEW.replacen(
+            "title = \"Changes\"",
+            &format!("title = \"Changes\"\nshows = \"{w}\""),
+            1,
+        );
         let m = ExtensionManifest::from_toml_str(&src, "changes/orrery.toml").unwrap();
         assert_eq!(m.views["panel"].shows.as_str(), *w);
     }
-    let wrong = VIEW.replacen("title = \"Changes\"", "title = \"Changes\"\nshows = \"git\"", 1);
+    let wrong = VIEW.replacen(
+        "title = \"Changes\"",
+        "title = \"Changes\"\nshows = \"git\"",
+        1,
+    );
     let err = declared_err(&wrong);
-    assert!(err.contains("shows = \"git\"") && err.contains("always, repository, agent"), "{err}");
+    assert!(
+        err.contains("shows = \"git\"") && err.contains("always, repository, agent"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -908,8 +919,15 @@ fn a_launcher_says_how_it_resumes() {
 #[test]
 fn a_launcher_says_how_it_continues() {
     let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
-    assert!(m.launchers()[0].continue_args.is_empty(), "unset: no Continue");
-    let with = LAUNCHER.replacen("[requires]", "continue = [\"resume\", \"--last\"]\n\n[requires]", 1);
+    assert!(
+        m.launchers()[0].continue_args.is_empty(),
+        "unset: no Continue"
+    );
+    let with = LAUNCHER.replacen(
+        "[requires]",
+        "continue = [\"resume\", \"--last\"]\n\n[requires]",
+        1,
+    );
     let m = ExtensionManifest::from_toml_str(&with, "codex/orrery.toml").unwrap();
     assert_eq!(m.launchers()[0].continue_args, ["resume", "--last"]);
     let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -922,23 +940,45 @@ fn a_launcher_says_how_it_continues() {
 #[test]
 fn a_launcher_names_the_keys_that_answer_a_permission() {
     let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
-    assert!(m.launchers()[0].answers.is_none(), "unset: answered in the conversation");
+    assert!(
+        m.launchers()[0].answers.is_none(),
+        "unset: answered in the conversation"
+    );
     let with = |line: &str| LAUNCHER.replacen("[requires]", &format!("{line}\n\n[requires]"), 1);
     let m = ExtensionManifest::from_toml_str(
         &with(r#"answers = { permission = { allow = "1", deny = "\u001b" } }"#),
         "claude-code/orrery.toml",
     )
     .unwrap();
-    let keys = m.launchers()[0].answers.as_ref().unwrap().permission.as_ref().unwrap();
+    let keys = m.launchers()[0]
+        .answers
+        .as_ref()
+        .unwrap()
+        .permission
+        .as_ref()
+        .unwrap();
     assert_eq!((keys.allow.as_str(), keys.deny.as_str()), ("1", "\u{1b}"));
     for (line, says) in [
-        (r#"answers = { permission = { allow = "1" } }"#, "`answers.permission.deny` of 0 bytes"),
-        (r#"answers = { permission = { allow = "", deny = "n" } }"#, "`answers.permission.allow` of 0 bytes"),
-        (r#"answers = { permission = { allow = "12345678901234567", deny = "n" } }"#, "1 to 16 keys"),
+        (
+            r#"answers = { permission = { allow = "1" } }"#,
+            "`answers.permission.deny` of 0 bytes",
+        ),
+        (
+            r#"answers = { permission = { allow = "", deny = "n" } }"#,
+            "`answers.permission.allow` of 0 bytes",
+        ),
+        (
+            r#"answers = { permission = { allow = "12345678901234567", deny = "n" } }"#,
+            "1 to 16 keys",
+        ),
         ("answers = {}", "`answers` with nothing in it"),
-        (r#"answers = { question = { allow = "1", deny = "2" } }"#, "permission"),
+        (
+            r#"answers = { question = { allow = "1", deny = "2" } }"#,
+            "permission",
+        ),
     ] {
-        let err = ExtensionManifest::from_toml_str(&with(line), "claude-code/orrery.toml").unwrap_err();
+        let err =
+            ExtensionManifest::from_toml_str(&with(line), "claude-code/orrery.toml").unwrap_err();
         assert!(err.to_string().contains(says), "{line}: {err}");
     }
     // Claude Code's launcher answers its permission dialog.
@@ -948,7 +988,10 @@ fn a_launcher_names_the_keys_that_answer_a_permission() {
     let l = &m.launchers()[0];
     let keys = l.answers.as_ref().unwrap().permission.as_ref().unwrap();
     assert_eq!((keys.allow.as_str(), keys.deny.as_str()), ("1", "\u{1b}"));
-    assert!(l.args[1].contains("--ask permission --stdin"), "the permission hook says what it asks");
+    assert!(
+        l.args[1].contains("--ask permission --stdin"),
+        "the permission hook says what it asks"
+    );
 }
 
 /// `[settings]`: the keys an extension keeps in `[extensions.<id>]`, with their values.
@@ -959,13 +1002,26 @@ fn settings_name_each_key_and_its_values() {
     let with = format!("{LAUNCHER}\n[settings]\nlist = [\"tree\", \"flat\"]\n");
     let m = ExtensionManifest::from_toml_str(&with, "x/orrery.toml").unwrap();
     assert_eq!(m.settings["list"], ["tree", "flat"]);
-    assert!(m.warnings.is_empty(), "known, not ignored: {:?}", m.warnings);
-    for (bad, why) in [("list = \"tree\"", "is not a list"), ("list = []", "lists no value"), ("list = [\"\"]", "not a non-empty string"), ("list = [1]", "not a non-empty string")] {
+    assert!(
+        m.warnings.is_empty(),
+        "known, not ignored: {:?}",
+        m.warnings
+    );
+    for (bad, why) in [
+        ("list = \"tree\"", "is not a list"),
+        ("list = []", "lists no value"),
+        ("list = [\"\"]", "not a non-empty string"),
+        ("list = [1]", "not a non-empty string"),
+    ] {
         let e = declared_err(&format!("{LAUNCHER}\n[settings]\n{bad}\n"));
-        assert!(e.contains(why) && e.contains("list = [\"tree\", \"flat\"]"), "{bad}: {e}");
+        assert!(
+            e.contains(why) && e.contains("list = [\"tree\", \"flat\"]"),
+            "{bad}: {e}"
+        );
     }
     // The shipped Changes declares its list.
-    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/views/changes/orrery.toml");
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/views/changes/orrery.toml");
     let m = ExtensionManifest::from_path(&shipped).unwrap();
     assert_eq!(m.settings["list"], ["tree", "flat"]);
 }
@@ -974,9 +1030,16 @@ fn settings_name_each_key_and_its_values() {
 #[test]
 fn a_launcher_names_its_glyph_and_its_colour() {
     let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
-    assert!(m.launchers()[0].glyph.is_none() && m.launchers()[0].color.is_none(), "both may be left out");
+    assert!(
+        m.launchers()[0].glyph.is_none() && m.launchers()[0].color.is_none(),
+        "both may be left out"
+    );
     let with = |lines: &str| LAUNCHER.replacen("[requires]", &format!("{lines}\n\n[requires]"), 1);
-    let m = ExtensionManifest::from_toml_str(&with("glyph = \"✻\"\ncolor = \"#d97757\""), "claude-code/orrery.toml").unwrap();
+    let m = ExtensionManifest::from_toml_str(
+        &with("glyph = \"✻\"\ncolor = \"#d97757\""),
+        "claude-code/orrery.toml",
+    )
+    .unwrap();
     assert_eq!(m.launchers()[0].glyph.as_deref(), Some("✻"));
     assert_eq!(m.launchers()[0].color.as_deref(), Some("#d97757"));
     for (lines, says) in [
@@ -986,7 +1049,8 @@ fn a_launcher_names_its_glyph_and_its_colour() {
         ("color = \"orange\"", "write it as `#rrggbb`"),
         ("color = \"#d977\"", "write it as `#rrggbb`"),
     ] {
-        let err = ExtensionManifest::from_toml_str(&with(lines), "claude-code/orrery.toml").unwrap_err();
+        let err =
+            ExtensionManifest::from_toml_str(&with(lines), "claude-code/orrery.toml").unwrap_err();
         assert!(err.to_string().contains(says), "{lines}: {err}");
     }
     // Orrery's own launchers each name one.
@@ -1010,7 +1074,9 @@ fn a_launcher_names_its_glyph_and_its_colour() {
 fn a_launcher_lists_its_models_and_efforts() {
     let m = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
     let l = &m.launchers()[0];
-    assert!(l.models.is_empty() && l.model.is_empty() && l.efforts.is_empty() && l.effort.is_empty());
+    assert!(
+        l.models.is_empty() && l.model.is_empty() && l.efforts.is_empty() && l.effort.is_empty()
+    );
     let with = |lines: &str| LAUNCHER.replacen("[requires]", &format!("{lines}\n\n[requires]"), 1);
     let ok = "models = [\"opus\", \"sonnet\"]\nmodel = [\"--model\", \"{model}\"]\nefforts = [\"low\", \"high\"]\neffort = [\"--config\", \"reasoning={effort}\"]";
     let m = ExtensionManifest::from_toml_str(&with(ok), "claude-code/orrery.toml").unwrap();
@@ -1020,32 +1086,77 @@ fn a_launcher_lists_its_models_and_efforts() {
     assert_eq!(l.efforts, ["low", "high"]);
     assert_eq!(l.effort, ["--config", "reasoning={effort}"]);
     // Efforts alone are fine: a CLI whose models are not a fixed list.
-    ExtensionManifest::from_toml_str(&with("efforts = [\"low\"]\neffort = [\"--effort\", \"{effort}\"]"), "x/orrery.toml").unwrap();
+    ExtensionManifest::from_toml_str(
+        &with("efforts = [\"low\"]\neffort = [\"--effort\", \"{effort}\"]"),
+        "x/orrery.toml",
+    )
+    .unwrap();
     let many = format!(
         "models = [{}]\nmodel = [\"--model\", \"{{model}}\"]",
-        (0..41).map(|i| format!("\"m{i}\"")).collect::<Vec<_>>().join(", ")
+        (0..41)
+            .map(|i| format!("\"m{i}\""))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     for (lines, says) in [
         ("models = [\"opus\"]".to_owned(), "`models` without `model`"),
-        ("model = [\"--model\", \"{model}\"]".to_owned(), "`model` without `models`"),
-        ("efforts = [\"low\"]".to_owned(), "`efforts` without `effort`"),
-        ("effort = [\"--effort\", \"{effort}\"]".to_owned(), "`effort` without `efforts`"),
-        ("models = [\"opus\"]\nmodel = [\"--model\"]".to_owned(), "`model` without `{model}`"),
-        ("efforts = [\"low\"]\neffort = [\"--effort\", \"{model}\"]".to_owned(), "`effort` without `{effort}`"),
-        ("models = [\"\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "entry \"\""),
-        ("models = [\"big one\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "no spaces"),
-        ("models = [\"--yolo\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(), "no leading `-`"),
-        ("efforts = [\"low\", \"low\"]\neffort = [\"--effort\", \"{effort}\"]".to_owned(), "twice in `efforts`"),
+        (
+            "model = [\"--model\", \"{model}\"]".to_owned(),
+            "`model` without `models`",
+        ),
+        (
+            "efforts = [\"low\"]".to_owned(),
+            "`efforts` without `effort`",
+        ),
+        (
+            "effort = [\"--effort\", \"{effort}\"]".to_owned(),
+            "`effort` without `efforts`",
+        ),
+        (
+            "models = [\"opus\"]\nmodel = [\"--model\"]".to_owned(),
+            "`model` without `{model}`",
+        ),
+        (
+            "efforts = [\"low\"]\neffort = [\"--effort\", \"{model}\"]".to_owned(),
+            "`effort` without `{effort}`",
+        ),
+        (
+            "models = [\"\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(),
+            "entry \"\"",
+        ),
+        (
+            "models = [\"big one\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(),
+            "no spaces",
+        ),
+        (
+            "models = [\"--yolo\"]\nmodel = [\"--model\", \"{model}\"]".to_owned(),
+            "no leading `-`",
+        ),
+        (
+            "efforts = [\"low\", \"low\"]\neffort = [\"--effort\", \"{effort}\"]".to_owned(),
+            "twice in `efforts`",
+        ),
         (many, "keep it to 40"),
     ] {
-        let err = ExtensionManifest::from_toml_str(&with(&lines), "claude-code/orrery.toml").unwrap_err();
+        let err =
+            ExtensionManifest::from_toml_str(&with(&lines), "claude-code/orrery.toml").unwrap_err();
         assert!(err.to_string().contains(says), "{lines}: {err}");
     }
     // Orrery's own launchers load with theirs.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
-    let claude = ExtensionManifest::from_path(root.join("crates/orrery-ext-provider-claude-code/orrery.toml")).unwrap();
+    let claude = ExtensionManifest::from_path(
+        root.join("crates/orrery-ext-provider-claude-code/orrery.toml"),
+    )
+    .unwrap();
     assert_eq!(claude.launchers()[0].effort, ["--effort", "{effort}"]);
-    for rel in ["launchers/codex", "launchers/copilot", "launchers/cursor", "launchers/pi", "launchers/orrery", "crates/orrery-ext-provider-gemini"] {
+    for rel in [
+        "launchers/codex",
+        "launchers/copilot",
+        "launchers/cursor",
+        "launchers/pi",
+        "launchers/orrery",
+        "crates/orrery-ext-provider-gemini",
+    ] {
         ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
     }
 }

@@ -22,23 +22,42 @@ pub fn serve(core: &crate::host::Core) {
     core.shell.handle("orrery.extEnabled", move |call| {
         let id = call.data()["id"].as_str().unwrap_or_default().to_owned();
         let Some(on) = call.data()["enabled"].as_bool() else {
-            return call.reject(refused("`enabled` must be true or false", "Send it as a boolean"));
+            return call.reject(refused(
+                "`enabled` must be true or false",
+                "Send it as a boolean",
+            ));
         };
-        let known = crate::extensions::scan(&c.workspace).0.iter().any(|i| i.id == id)
+        let known = crate::extensions::scan(&c.workspace)
+            .0
+            .iter()
+            .any(|i| i.id == id)
             || crate::extensions::shipped().iter().any(|i| i.id == id)
             || orrery_config::layer::is_ours(&id);
         let result = orrery_config::layer::user_dir()
-            .ok_or_else(|| refused("No Orrery home was found", "Set ORRERY_HOME, or HOME / USERPROFILE"))
+            .ok_or_else(|| {
+                refused(
+                    "No Orrery home was found",
+                    "Set ORRERY_HOME, or HOME / USERPROFILE",
+                )
+            })
             .and_then(|home| set(&home, &c.workspace, &id, on, known));
         match result {
-            Ok(file) => call.resolve(json!({ "id": id, "enabled": on, "file": file.display().to_string() })),
+            Ok(file) => {
+                call.resolve(json!({ "id": id, "enabled": on, "file": file.display().to_string() }))
+            }
             Err(why) => call.reject(why),
         }
     });
 }
 
 /// Turns `id` on or off in `<home>/config.toml`; the file written. `known`: it is installed or comes with Orrery.
-pub fn set(home: &Path, workspace: &Path, id: &str, on: bool, known: bool) -> Result<PathBuf, String> {
+pub fn set(
+    home: &Path,
+    workspace: &Path,
+    id: &str,
+    on: bool,
+    known: bool,
+) -> Result<PathBuf, String> {
     if !on && STAYS_ON.contains(&id) {
         return Err(refused(
             format!("`{id}` is the terminal client and stays on"),
@@ -46,7 +65,10 @@ pub fn set(home: &Path, workspace: &Path, id: &str, on: bool, known: bool) -> Re
         ));
     }
     if !known {
-        return Err(refused(format!("No extension `{id}` is installed"), "Press Refresh, or install it first"));
+        return Err(refused(
+            format!("No extension `{id}` is installed"),
+            "Press Refresh, or install it first",
+        ));
     }
     let path = home.join(orrery_config::CONFIG_FILE);
     let shown = path.display().to_string();
@@ -97,10 +119,15 @@ pub fn set(home: &Path, workspace: &Path, id: &str, on: bool, known: bool) -> Re
     })
     .map_err(|e| refused(format!("{shown} could not be locked ({e})"), "Try again"))??;
     // A closer layer that turns it off wins over the home's file: said, so the switch does not seem to do nothing.
-    let local = workspace.join(orrery_config::layer::CONFIG_DIR).join(orrery_config::CONFIG_FILE);
+    let local = workspace
+        .join(orrery_config::layer::CONFIG_DIR)
+        .join(orrery_config::CONFIG_FILE);
     if on && off_in(&local, id) {
         return Err(refused(
-            format!("Turned on in {shown}, but {} still turns it off", local.display()),
+            format!(
+                "Turned on in {shown}, but {} still turns it off",
+                local.display()
+            ),
             format!("Remove `enabled = false` from [extensions.{id}] there"),
         ));
     }
@@ -135,19 +162,29 @@ mod tests {
     #[test]
     fn off_writes_the_key_and_on_takes_it_out_keeping_the_rest() {
         let (_tmp, home, ws) = dirs();
-        let start = "# mine\n[providers]\ndefault = \"x\"\n\n[extensions.git]\nmodel = \"m\" # kept\n";
+        let start =
+            "# mine\n[providers]\ndefault = \"x\"\n\n[extensions.git]\nmodel = \"m\" # kept\n";
         std::fs::write(home.join("config.toml"), start).unwrap();
 
         set(&home, &ws, "git", false, true).unwrap();
         let off = read(&home);
-        assert!(off.contains("# mine") && off.contains("model = \"m\" # kept"), "{off}");
+        assert!(
+            off.contains("# mine") && off.contains("model = \"m\" # kept"),
+            "{off}"
+        );
         let parsed: toml::Table = off.parse().unwrap();
-        assert_eq!(parsed["extensions"]["git"]["enabled"].as_bool(), Some(false));
+        assert_eq!(
+            parsed["extensions"]["git"]["enabled"].as_bool(),
+            Some(false)
+        );
 
         set(&home, &ws, "git", true, true).unwrap();
         let on = read(&home);
         assert!(!on.contains("enabled"), "{on}");
-        assert!(on.contains("[extensions.git]") && on.contains("# mine"), "the table keeps its other key: {on}");
+        assert!(
+            on.contains("[extensions.git]") && on.contains("# mine"),
+            "the table keeps its other key: {on}"
+        );
     }
 
     #[test]
@@ -155,7 +192,10 @@ mod tests {
         let (_tmp, home, ws) = dirs();
         set(&home, &ws, "ollama", false, true).unwrap();
         let off = read(&home);
-        assert!(off.contains("[extensions.ollama]") && !off.contains("[extensions]\n"), "{off}");
+        assert!(
+            off.contains("[extensions.ollama]") && !off.contains("[extensions]\n"),
+            "{off}"
+        );
         set(&home, &ws, "ollama", true, true).unwrap();
         assert_eq!(read(&home).trim(), "");
         // On again when it was never off: nothing to take out, nothing broken.
@@ -168,8 +208,14 @@ mod tests {
         let e = set(&home, &ws, "ratatui", false, true).unwrap_err();
         assert!(e.contains("stays on") && e.contains("fix"), "{e}");
         let e = set(&home, &ws, "nope", false, false).unwrap_err();
-        assert!(e.contains("No extension `nope`") && e.contains("Refresh"), "{e}");
-        assert!(!home.join("config.toml").exists(), "a refusal writes nothing");
+        assert!(
+            e.contains("No extension `nope`") && e.contains("Refresh"),
+            "{e}"
+        );
+        assert!(
+            !home.join("config.toml").exists(),
+            "a refusal writes nothing"
+        );
         // Turning the client on is harmless.
         set(&home, &ws, "ratatui", true, true).unwrap();
     }
@@ -178,9 +224,16 @@ mod tests {
     fn a_workspace_that_still_turns_it_off_is_said() {
         let (_tmp, home, ws) = dirs();
         std::fs::create_dir_all(ws.join(".orrery")).unwrap();
-        std::fs::write(ws.join(".orrery/config.toml"), "[extensions.git]\nenabled = false\n").unwrap();
+        std::fs::write(
+            ws.join(".orrery/config.toml"),
+            "[extensions.git]\nenabled = false\n",
+        )
+        .unwrap();
         let e = set(&home, &ws, "git", true, true).unwrap_err();
-        assert!(e.contains("still turns it off") && e.contains("Remove"), "{e}");
+        assert!(
+            e.contains("still turns it off") && e.contains("Remove"),
+            "{e}"
+        );
     }
 
     #[test]

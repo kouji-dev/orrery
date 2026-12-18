@@ -101,7 +101,13 @@ fn a_listed_extension_shows_in_its_group_installs_and_an_update_shows() {
         "views": [], "launchers": [], "requires": [],
     }]);
     let listed = json!([
-        row("git-graph", "Git Graph", &["workspace"], true, Some("1.1.0")),
+        row(
+            "git-graph",
+            "Git Graph",
+            &["workspace"],
+            true,
+            Some("1.1.0")
+        ),
         row("ollama", "Ollama", &["agent"], false, None),
     ]);
     let (mut app, log) = open(installed, listed);
@@ -131,7 +137,13 @@ fn a_listed_extension_shows_in_its_group_installs_and_an_update_shows() {
 
 #[test]
 fn the_consent_for_an_extension_in_both_groups_says_both_sentences() {
-    let listed = json!([row("claude-code", "Claude Code", &["workspace", "agent"], false, None)]);
+    let listed = json!([row(
+        "claude-code",
+        "Claude Code",
+        &["workspace", "agent"],
+        false,
+        None
+    )]);
     let (mut app, _) = open(json!([]), listed);
     app.wait_for("text:/Claude Code/").unwrap();
     // In both groups it is listed twice: one filter leaves one Install to press.
@@ -140,8 +152,10 @@ fn the_consent_for_an_extension_in_both_groups_says_both_sentences() {
     app.wait_for("text:/Install Claude Code/").unwrap();
     // Decision 0144 §2 word for word (0156 for the agent sentence), never lowercased.
     app.wait_for("text:/Works with every agent/").unwrap();
-    app.wait_for("text:/Only for Orrery's own agent. Does nothing for the other agents in your tabs./")
-        .unwrap();
+    app.wait_for(
+        "text:/Only for Orrery's own agent. Does nothing for the other agents in your tabs./",
+    )
+    .unwrap();
     assert!(absent(&mut app, "text:/works with every agent/"));
 }
 

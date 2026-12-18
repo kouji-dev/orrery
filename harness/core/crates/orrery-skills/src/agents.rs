@@ -507,15 +507,32 @@ mod tests {
 
     #[test]
     fn a_block_goes_in_and_comes_out_leaving_the_text_byte_identical() {
-        for text in ["", "# Mine\n\nKeep this.\n", "no last newline", "a\r\nb\r\n", "a\r\nb"] {
+        for text in [
+            "",
+            "# Mine\n\nKeep this.\n",
+            "no last newline",
+            "a\r\nb\r\n",
+            "a\r\nb",
+        ] {
             let with = with_block(text, F).unwrap();
             assert!(with.starts_with(text), "the text before is kept: {with:?}");
             assert!(with.contains(START) && with.contains(END));
             if text.contains("\r\n") {
-                assert!(!with.replace("\r\n", "").contains('\n'), "a CRLF file stays CRLF: {with:?}");
+                assert!(
+                    !with.replace("\r\n", "").contains('\n'),
+                    "a CRLF file stays CRLF: {with:?}"
+                );
             }
-            assert_eq!(with_block(&with, F).unwrap(), with, "a second install changes nothing");
-            assert_eq!(without_block(&with, F).unwrap(), text, "removed: byte identical");
+            assert_eq!(
+                with_block(&with, F).unwrap(),
+                with,
+                "a second install changes nothing"
+            );
+            assert_eq!(
+                without_block(&with, F).unwrap(),
+                text,
+                "removed: byte identical"
+            );
         }
     }
 
@@ -536,7 +553,10 @@ mod tests {
             format!("{START}\n{END}\n{START}\n{END}\n"),
         ] {
             let why = with_block(&text, F).unwrap_err();
-            assert!(why.contains(F) && why.contains("Delete the leftover marker"), "{why}");
+            assert!(
+                why.contains(F) && why.contains("Delete the leftover marker"),
+                "{why}"
+            );
             assert!(without_block(&text, F).is_err());
         }
     }
@@ -559,11 +579,17 @@ mod tests {
         assert_eq!(first.changed.len(), 2, "{first:?}");
         assert_eq!(status_of(claude, home.path()).state, State::Installed);
         let second = install(claude, home.path()).unwrap();
-        assert!(second.changed.is_empty() && second.kept.is_empty(), "{second:?}");
+        assert!(
+            second.changed.is_empty() && second.kept.is_empty(),
+            "{second:?}"
+        );
 
         uninstall(claude, home.path()).unwrap();
         assert_eq!(std::fs::read_to_string(&md).unwrap(), "# Mine\r\n");
-        assert!(!home.path().join(".claude/skills").exists(), "the skill and its folders are gone");
+        assert!(
+            !home.path().join(".claude/skills").exists(),
+            "the skill and its folders are gone"
+        );
         assert_eq!(status_of(claude, home.path()).state, State::NotInstalled);
     }
 
@@ -573,7 +599,9 @@ mod tests {
         let claude = agent("claude").unwrap();
         install(claude, home.path()).unwrap();
         uninstall(claude, home.path()).unwrap();
-        let left: Vec<_> = std::fs::read_dir(home.path().join(".claude")).unwrap().collect();
+        let left: Vec<_> = std::fs::read_dir(home.path().join(".claude"))
+            .unwrap()
+            .collect();
         assert!(left.is_empty(), "{left:?}");
     }
 
@@ -600,7 +628,10 @@ mod tests {
         let md = home.path().join(".claude/CLAUDE.md");
         std::fs::write(&md, format!("a\n{START}\n")).unwrap();
         assert!(install(claude, home.path()).is_err());
-        assert!(!claude.skill_file(home.path()).unwrap().exists(), "nothing written");
+        assert!(
+            !claude.skill_file(home.path()).unwrap().exists(),
+            "nothing written"
+        );
         let row = status_of(claude, home.path());
         assert_eq!(row.state, State::Damaged);
         assert!(row.problem.unwrap().contains("end marker is missing"));
@@ -612,20 +643,44 @@ mod tests {
         let places = |id: &str| {
             let a = agent(id).unwrap();
             let rel = |p: Option<PathBuf>| {
-                p.map(|p| p.strip_prefix(home).unwrap().to_string_lossy().replace('\\', "/"))
+                p.map(|p| {
+                    p.strip_prefix(home)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                })
             };
             (rel(a.skill_file(home)), rel(a.instructions_file(home)))
         };
         let both = |s: &str, i: &str| (Some(s.to_owned()), Some(i.to_owned()));
-        assert_eq!(places("claude"), both(".claude/skills/orrery/SKILL.md", ".claude/CLAUDE.md"));
-        assert_eq!(places("codex"), both(".agents/skills/orrery/SKILL.md", ".codex/AGENTS.md"));
+        assert_eq!(
+            places("claude"),
+            both(".claude/skills/orrery/SKILL.md", ".claude/CLAUDE.md")
+        );
+        assert_eq!(
+            places("codex"),
+            both(".agents/skills/orrery/SKILL.md", ".codex/AGENTS.md")
+        );
         assert_eq!(
             places("copilot"),
-            both(".copilot/skills/orrery/SKILL.md", ".copilot/copilot-instructions.md")
+            both(
+                ".copilot/skills/orrery/SKILL.md",
+                ".copilot/copilot-instructions.md"
+            )
         );
-        assert_eq!(places("pi"), both(".pi/agent/skills/orrery/SKILL.md", ".pi/agent/AGENTS.md"));
-        assert_eq!(places("gemini"), both(".gemini/skills/orrery/SKILL.md", ".gemini/GEMINI.md"));
-        assert_eq!(AGENTS.len(), 5, "a new agent gets its row here, from its documentation");
+        assert_eq!(
+            places("pi"),
+            both(".pi/agent/skills/orrery/SKILL.md", ".pi/agent/AGENTS.md")
+        );
+        assert_eq!(
+            places("gemini"),
+            both(".gemini/skills/orrery/SKILL.md", ".gemini/GEMINI.md")
+        );
+        assert_eq!(
+            AGENTS.len(),
+            5,
+            "a new agent gets its row here, from its documentation"
+        );
     }
 
     #[test]
@@ -633,12 +688,28 @@ mod tests {
         let home = home_with_claude();
         std::fs::create_dir_all(home.path().join(".codex")).unwrap();
         let config = home.path().join("config.toml");
-        assert!(install_missing(home.path(), &config).unwrap().is_empty(), "no key: nothing");
-        skills_install::write(&config, &SkillsInstall::Agents(vec!["codex".into(), "gemini".into()]))
-            .unwrap();
+        assert!(
+            install_missing(home.path(), &config).unwrap().is_empty(),
+            "no key: nothing"
+        );
+        skills_install::write(
+            &config,
+            &SkillsInstall::Agents(vec!["codex".into(), "gemini".into()]),
+        )
+        .unwrap();
         let done = install_missing(home.path(), &config).unwrap();
-        assert_eq!(done.iter().map(|o| o.id).collect::<Vec<_>>(), ["codex"], "gemini is not found");
-        assert!(install_missing(home.path(), &config).unwrap().is_empty(), "the second start: nothing");
-        assert_eq!(status_of(agent("claude").unwrap(), home.path()).state, State::NotInstalled);
+        assert_eq!(
+            done.iter().map(|o| o.id).collect::<Vec<_>>(),
+            ["codex"],
+            "gemini is not found"
+        );
+        assert!(
+            install_missing(home.path(), &config).unwrap().is_empty(),
+            "the second start: nothing"
+        );
+        assert_eq!(
+            status_of(agent("claude").unwrap(), home.path()).state,
+            State::NotInstalled
+        );
     }
 }

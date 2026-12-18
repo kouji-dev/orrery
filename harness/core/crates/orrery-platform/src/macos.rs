@@ -132,8 +132,16 @@ impl Desktop for MacOs {
         ioreg_uuid(&String::from_utf8_lossy(&out.stdout))
     }
     /// AppleScript's own dialog, brought in front. The title and the folder are the script's arguments.
-    fn pick_command(folders: bool, title: &str, start: Option<&std::path::Path>) -> Option<(String, Vec<String>)> {
-        let choose = if folders { "choose folder" } else { "choose file" };
+    fn pick_command(
+        folders: bool,
+        title: &str,
+        start: Option<&std::path::Path>,
+    ) -> Option<(String, Vec<String>)> {
+        let choose = if folders {
+            "choose folder"
+        } else {
+            "choose file"
+        };
         let script = format!(
             "on run argv\n\
              activate\n\
@@ -143,8 +151,13 @@ impl Desktop for MacOs {
              return POSIX path of ({choose} with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))\n\
              end run"
         );
-        let start = start.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Some(("osascript".to_owned(), vec!["-e".to_owned(), script, title.to_owned(), start]))
+        let start = start
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Some((
+            "osascript".to_owned(),
+            vec!["-e".to_owned(), script, title.to_owned(), start],
+        ))
     }
     const PICK_CANCELLED: &'static str = "-128";
 }

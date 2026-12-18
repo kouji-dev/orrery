@@ -1685,14 +1685,28 @@ fn ext_check_lists_every_problem_and_passes_a_clean_folder() {
     let out = orrery(&["ext".to_owned(), "check".to_owned(), arg.clone()]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{stdout}");
-    for want in ["grant `~/notes`", "grant `/etc`", "views/notes.tsx", "3 problem(s)"] {
+    for want in [
+        "grant `~/notes`",
+        "grant `/etc`",
+        "views/notes.tsx",
+        "3 problem(s)",
+    ] {
         assert!(stdout.contains(want), "{want}: {stdout}");
     }
 
     std::fs::write(dir.path().join("orrery.toml"), manifest).expect("writable");
     std::fs::create_dir_all(dir.path().join("views")).expect("views");
-    std::fs::write(dir.path().join("views/notes.tsx"), "export default () => null;").expect("view");
-    let out = orrery(&["--json".to_owned(), "ext".to_owned(), "check".to_owned(), arg]);
+    std::fs::write(
+        dir.path().join("views/notes.tsx"),
+        "export default () => null;",
+    )
+    .expect("view");
+    let out = orrery(&[
+        "--json".to_owned(),
+        "ext".to_owned(),
+        "check".to_owned(),
+        arg,
+    ]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{stdout}");
     let line: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one JSON line");

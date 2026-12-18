@@ -24,7 +24,9 @@ fn sessions(node: &Node, names: &[&str]) {
 /// `[[tabs]]` as the host answers it, and every `tabsSave` the shell sends.
 fn tabs(node: &Node, saved: Value) -> Arc<Mutex<Vec<Value>>> {
     let log: Arc<Mutex<Vec<Value>>> = Arc::default();
-    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": saved.clone(), "dropped": [] }))
+    });
     let me = log.clone();
     node.channel.handle("orrery.tabsSave", move |call| {
         let list = call.data()["tabs"].clone();
@@ -46,18 +48,29 @@ fn saved(app: &mut Headless, log: &Arc<Mutex<Vec<Value>>>, want: Value) {
 }
 
 fn running(names: &[&str]) -> Value {
-    Value::Array(names.iter().enumerate().map(|(i, n)| agent(&format!("t-0{}", i + 1), n, &format!("C:/p/{n}"), "running")).collect())
+    Value::Array(
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| agent(&format!("t-0{}", i + 1), n, &format!("C:/p/{n}"), "running"))
+            .collect(),
+    )
 }
 
 /// Every `label:<l>` drawn, as rects.
 fn all(app: &Headless, label: &str) -> Vec<Rect> {
-    (0..8).map(|i| format!("label:{label} >> nth={i}")).take_while(|s| app.screen().id(s).is_ok()).map(|s| rect(app, &s)).collect()
+    (0..8)
+        .map(|i| format!("label:{label} >> nth={i}"))
+        .take_while(|s| app.screen().id(s).is_ok())
+        .map(|s| rect(app, &s))
+        .collect()
 }
 
 /// Opens the session `name` from the strip's list of the folder's sessions that have no tab (`id:strip-more`).
 fn open_from_strip(app: &mut Headless, name: &str) {
     app.press("id:strip-more").unwrap();
-    app.press(&format!("id:menu >> label:{name} · stopped")).unwrap();
+    app.press(&format!("id:menu >> label:{name} · stopped"))
+        .unwrap();
 }
 
 /// A session opened from the strip's list gets its own tab (started when stopped), a second another tab; an open
@@ -82,13 +95,20 @@ fn a_session_opened_from_the_strips_list_gets_its_own_tab_and_a_second_another()
     app.wait_for("label:Tab alpha").unwrap();
     app.wait_for("label:Pane beta").unwrap();
     app.wait_for_gone("id:strip-more", GONE).unwrap();
-    saved(&mut app, &log, json!([{ "panes": ["alpha"] }, { "panes": ["beta"], "shown": true }]));
+    saved(
+        &mut app,
+        &log,
+        json!([{ "panes": ["alpha"] }, { "panes": ["beta"], "shown": true }]),
+    );
     app.wait(Duration::from_millis(500)).unwrap();
     app.press("label:Tab alpha").unwrap();
     app.wait_for("label:Pane alpha").unwrap();
     app.wait_for_gone("label:Pane beta", GONE).unwrap();
     assert_eq!(node.calls("request:terminal.open").len(), 2);
-    assert_eq!(all(&app, "Tab alpha").len() + all(&app, "Tab beta").len(), 2);
+    assert_eq!(
+        all(&app, "Tab alpha").len() + all(&app, "Tab beta").len(),
+        2
+    );
 }
 
 /// `orrery.sessions`: `home` and `work` open, `alpha` in `home` and `beta` in `work`.
@@ -105,16 +125,23 @@ fn two_folders(node: &Node) {
 /// The strip under the top bar holds the tabs of the folder in front only; closing the folder's last shown tab keeps
 /// that folder in front with its empty state, and never jumps to another folder.
 #[test]
-fn the_strip_holds_only_the_tabs_of_the_folder_in_front_and_closing_the_shown_tab_keeps_that_folder() {
+fn the_strip_holds_only_the_tabs_of_the_folder_in_front_and_closing_the_shown_tab_keeps_that_folder()
+ {
     let node = Node::new();
     two_folders(&node);
-    tabs(&node, json!([{ "panes": ["alpha"], "shown": true }, { "panes": ["beta"], "shown": true }]));
+    tabs(
+        &node,
+        json!([{ "panes": ["alpha"], "shown": true }, { "panes": ["beta"], "shown": true }]),
+    );
     node.terminals(running(&["alpha", "beta"]));
     let mut app = start_desktop(&node);
     app.wait_for("id:folder-tab:home").unwrap();
     app.wait_for("id:folder-tab:work").unwrap();
     app.wait_for("label:Tab alpha").unwrap();
-    assert!(app.screen().id("label:Tab beta").is_err(), "a tab of another folder is in the strip");
+    assert!(
+        app.screen().id("label:Tab beta").is_err(),
+        "a tab of another folder is in the strip"
+    );
     app.press("id:folder-tab:work").unwrap();
     app.wait_for("label:Tab beta").unwrap();
     app.wait_for_gone("label:Tab alpha", GONE).unwrap();
@@ -129,7 +156,10 @@ fn the_strip_holds_only_the_tabs_of_the_folder_in_front_and_closing_the_shown_ta
 fn group(names: &[&str], split: &str) -> Vec<Rect> {
     let node = Node::new();
     sessions(&node, names);
-    tabs(&node, json!([{ "split": split, "panes": names, "shown": true }]));
+    tabs(
+        &node,
+        json!([{ "split": split, "panes": names, "shown": true }]),
+    );
     node.terminals(running(names));
     let mut app = start_desktop(&node);
     for n in names {
@@ -137,15 +167,23 @@ fn group(names: &[&str], split: &str) -> Vec<Rect> {
     }
     app.wait(GONE / 3).unwrap();
     // One tab, named after its first session.
-    app.wait_for(&format!("label:Tab {} +{}", names[0], names.len() - 1)).unwrap();
-    names.iter().map(|n| rect(&app, &format!("label:Pane {n}"))).collect()
+    app.wait_for(&format!("label:Tab {} +{}", names[0], names.len() - 1))
+        .unwrap();
+    names
+        .iter()
+        .map(|n| rect(&app, &format!("label:Pane {n}")))
+        .collect()
 }
 
 #[test]
 fn a_group_of_two_and_of_three_lays_out_in_a_row() {
     for names in [&["alpha", "beta"][..], &["alpha", "beta", "gamma"][..]] {
         let r = group(names, "row");
-        assert!(r.windows(2).all(|w| w[0].x + w[0].w <= w[1].x && (w[0].y - w[1].y).abs() < 1.0), "not side by side: {r:?}");
+        assert!(
+            r.windows(2)
+                .all(|w| w[0].x + w[0].w <= w[1].x && (w[0].y - w[1].y).abs() < 1.0),
+            "not side by side: {r:?}"
+        );
     }
 }
 
@@ -153,7 +191,11 @@ fn a_group_of_two_and_of_three_lays_out_in_a_row() {
 fn a_group_of_two_and_of_three_lays_out_in_a_column() {
     for names in [&["alpha", "beta"][..], &["alpha", "beta", "gamma"][..]] {
         let r = group(names, "column");
-        assert!(r.windows(2).all(|w| w[0].y + w[0].h < w[1].y && (w[0].x - w[1].x).abs() < 1.0), "not one above the other: {r:?}");
+        assert!(
+            r.windows(2)
+                .all(|w| w[0].y + w[0].h < w[1].y && (w[0].x - w[1].x).abs() < 1.0),
+            "not one above the other: {r:?}"
+        );
     }
 }
 
@@ -161,7 +203,10 @@ fn a_group_of_two_and_of_three_lays_out_in_a_column() {
 fn closing_a_tab_never_stops_its_session() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta"]);
-    let log = tabs(&node, json!([{ "panes": ["alpha"] }, { "panes": ["beta"], "shown": true }]));
+    let log = tabs(
+        &node,
+        json!([{ "panes": ["alpha"] }, { "panes": ["beta"], "shown": true }]),
+    );
     node.terminals(running(&["alpha", "beta"]));
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab alpha").unwrap();
@@ -169,14 +214,21 @@ fn closing_a_tab_never_stops_its_session() {
     app.wait_for_gone("label:Tab alpha", GONE).unwrap();
     app.wait_for("label:Tab beta").unwrap();
     node.never(&mut app, "request:terminal.close", |_| true);
-    saved(&mut app, &log, json!([{ "panes": ["beta"], "shown": true }]));
+    saved(
+        &mut app,
+        &log,
+        json!([{ "panes": ["beta"], "shown": true }]),
+    );
 }
 
 #[test]
 fn close_closes_the_focused_pane_only() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta"]);
-    tabs(&node, json!([{ "split": "row", "panes": ["alpha", "beta"], "shown": true }]));
+    tabs(
+        &node,
+        json!([{ "split": "row", "panes": ["alpha", "beta"], "shown": true }]),
+    );
     node.terminals(running(&["alpha", "beta"]));
     let mut about = about();
     about["keys"] = json!({ "preset": "vscode", "bind": {} });
@@ -186,7 +238,8 @@ fn close_closes_the_focused_pane_only() {
     node.wait_call(&mut app, "about", |_| true);
     app.wait(Duration::from_millis(200)).unwrap();
     // The first pane has the keys at start.
-    app.send_host_event("chord", json!({ "chord": "ctrl+w" })).unwrap();
+    app.send_host_event("chord", json!({ "chord": "ctrl+w" }))
+        .unwrap();
     app.wait_for_gone("label:Pane alpha", GONE).unwrap();
     app.wait_for("label:Pane beta").unwrap();
     app.wait_for("label:Tab beta").unwrap();
@@ -197,14 +250,25 @@ fn close_closes_the_focused_pane_only() {
 fn a_tab_dragged_along_the_strip_moves_and_is_saved() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta", "gamma"]);
-    let log = tabs(&node, json!([{ "panes": ["alpha"], "shown": true }, { "panes": ["beta"] }, { "panes": ["gamma"] }]));
+    let log = tabs(
+        &node,
+        json!([{ "panes": ["alpha"], "shown": true }, { "panes": ["beta"] }, { "panes": ["gamma"] }]),
+    );
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab gamma").unwrap();
     app.wait(GONE / 3).unwrap();
     let (a, g) = (rect(&app, "label:Tab alpha"), rect(&app, "label:Tab gamma"));
     // Onto gamma's left half: alpha lands before it.
-    app.drag("label:Tab alpha", point(Points(g.x + 10.0 - (a.x + a.w / 2.0)), Points(0.0))).unwrap();
-    saved(&mut app, &log, json!([{ "panes": ["beta"] }, { "panes": ["alpha"], "shown": true }, { "panes": ["gamma"] }]));
+    app.drag(
+        "label:Tab alpha",
+        point(Points(g.x + 10.0 - (a.x + a.w / 2.0)), Points(0.0)),
+    )
+    .unwrap();
+    saved(
+        &mut app,
+        &log,
+        json!([{ "panes": ["beta"] }, { "panes": ["alpha"], "shown": true }, { "panes": ["gamma"] }]),
+    );
     assert!(rect(&app, "label:Tab beta").x < rect(&app, "label:Tab alpha").x);
 }
 
@@ -212,11 +276,17 @@ fn a_tab_dragged_along_the_strip_moves_and_is_saved() {
 fn a_saved_tab_whose_session_is_gone_is_dropped() {
     let node = Node::new();
     sessions(&node, &["alpha"]);
-    tabs(&node, json!([{ "panes": ["gone"] }, { "panes": ["alpha"], "shown": true }]));
+    tabs(
+        &node,
+        json!([{ "panes": ["gone"] }, { "panes": ["alpha"], "shown": true }]),
+    );
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab alpha").unwrap();
     app.wait(GONE / 3).unwrap();
-    assert!(app.screen().id("label:Tab gone").is_err(), "a tab of a deleted session is shown");
+    assert!(
+        app.screen().id("label:Tab gone").is_err(),
+        "a tab of a deleted session is shown"
+    );
 }
 
 #[test]
@@ -230,20 +300,32 @@ fn a_session_tab_and_its_folders_tab_show_the_state() {
     app.wait(GONE / 3).unwrap();
     // Decision 0179 §8: the session's mark is on its tab in the strip (under the 32-point bar), the folder's strongest on its bar tab.
     let marks = all(&app, "running");
-    assert!(marks.iter().any(|r| r.y >= 32.0 && r.y < 60.0), "no state on the session's tab: {marks:?}");
-    assert!(marks.iter().any(|r| r.y < 32.0), "no state on the folder's tab: {marks:?}");
+    assert!(
+        marks.iter().any(|r| r.y >= 32.0 && r.y < 60.0),
+        "no state on the session's tab: {marks:?}"
+    );
+    assert!(
+        marks.iter().any(|r| r.y < 32.0),
+        "no state on the folder's tab: {marks:?}"
+    );
 }
 
 #[test]
 fn the_splitter_between_two_panes_gives_one_the_others_room() {
     let node = Node::new();
     sessions(&node, &["alpha", "beta"]);
-    tabs(&node, json!([{ "split": "row", "panes": ["alpha", "beta"], "shown": true }]));
+    tabs(
+        &node,
+        json!([{ "split": "row", "panes": ["alpha", "beta"], "shown": true }]),
+    );
     node.terminals(running(&["alpha", "beta"]));
     let mut app = start_desktop(&node);
     app.wait_for("label:Pane beta").unwrap();
     app.wait(GONE / 3).unwrap();
-    let (a, b) = (rect(&app, "label:Pane alpha"), rect(&app, "label:Pane beta"));
+    let (a, b) = (
+        rect(&app, "label:Pane alpha"),
+        rect(&app, "label:Pane beta"),
+    );
     // The band is between the two cards, 4 wide, just left of the second's header.
     let grip = (1..16)
         .map(|d| at(&app, b.x - d as f32, 400.0))
@@ -251,9 +333,15 @@ fn the_splitter_between_two_panes_gives_one_the_others_room() {
         .expect("no splitter between the panes");
     app.drag(&grip, point(Points(-100.0), Points(0.0))).unwrap();
     app.wait(GONE / 3).unwrap();
-    let (a2, b2) = (rect(&app, "label:Pane alpha"), rect(&app, "label:Pane beta"));
+    let (a2, b2) = (
+        rect(&app, "label:Pane alpha"),
+        rect(&app, "label:Pane beta"),
+    );
     // The second pane starts 100 further left; the first stays where it was.
-    assert!((b2.x - (b.x - 100.0)).abs() <= 10.0 && a2.x == a.x, "{a:?} {b:?} -> {a2:?} {b2:?}");
+    assert!(
+        (b2.x - (b.x - 100.0)).abs() <= 10.0 && a2.x == a.x,
+        "{a:?} {b:?} -> {a2:?} {b2:?}"
+    );
 }
 
 /// A folder's tab takes the width its name needs (it was capped at 220 points and cut the name short while the bar had room).
@@ -269,8 +357,14 @@ fn a_folder_tab_takes_the_room_its_name_needs_before_the_ellipsis() {
     app.wait_for(&format!("id:folder-tab:{name}")).unwrap();
     let tab = rect(&app, &format!("id:folder-tab:{name}"));
     let strip = rect(&app, "id:folderstrip");
-    assert!(tab.w > 220.0, "the folder's tab stops at 220 points: {tab:?}");
-    assert!(tab.x >= strip.x && tab.x + tab.w <= strip.x + strip.w, "{tab:?} beyond the bar's strip {strip:?}");
+    assert!(
+        tab.w > 220.0,
+        "the folder's tab stops at 220 points: {tab:?}"
+    );
+    assert!(
+        tab.x >= strip.x && tab.x + tab.w <= strip.x + strip.w,
+        "{tab:?} beyond the bar's strip {strip:?}"
+    );
 }
 
 /// Closing the only open folder keeps it closed: the host answers the folder still closed (`folderOpen` with no
@@ -288,5 +382,8 @@ fn closing_the_last_open_folder_keeps_it_closed() {
     app.press("label:Close folder home").unwrap();
     app.wait_for_gone("id:folder-tab:home", GONE).unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
-    assert!(app.screen().id("id:folder-tab:home").is_err(), "the closed last folder came back");
+    assert!(
+        app.screen().id("id:folder-tab:home").is_err(),
+        "the closed last folder came back"
+    );
 }

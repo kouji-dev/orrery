@@ -504,7 +504,9 @@ fn a_listed_release_on_another_version_is_not_used() {
         "extensions.json",
     )
     .unwrap();
-    let resolved = list.resolve(&source("jira@0.3.0"), "extensions.json").unwrap();
+    let resolved = list
+        .resolve(&source("jira@0.3.0"), "extensions.json")
+        .unwrap();
     assert!(
         matches!(resolved, Source::GitHub { release: None, .. }),
         "{resolved:?}"
@@ -553,10 +555,7 @@ fn a_304_serves_the_cached_body() {
 #[test]
 fn a_rate_limit_says_when_it_resets() {
     let releases = format!("{API}/repos/acme/jira/releases?per_page=100");
-    for (status, body) in [
-        (403, b"<html>Forbidden</html>".to_vec()),
-        (429, Vec::new()),
-    ] {
+    for (status, body) in [(403, b"<html>Forbidden</html>".to_vec()), (429, Vec::new())] {
         let fake = Fake::default().answer(
             &releases,
             Answer {

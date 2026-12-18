@@ -30,7 +30,10 @@ pub fn read(workspace: &Path) -> Saved {
         return Saved::default();
     };
     // Each agent's CLI's icon, from its launcher's manifest (none for a launcher that is not installed).
-    let icons = crate::extensions::launcher_icons(&crate::extensions::scan(workspace).0, &crate::extensions::shipped());
+    let icons = crate::extensions::launcher_icons(
+        &crate::extensions::scan(workspace).0,
+        &crate::extensions::shipped(),
+    );
     Saved {
         projects: c
             .projects
@@ -70,7 +73,10 @@ pub fn read(workspace: &Path) -> Saved {
             .filter_map(|i| {
                 let hex = i["color"].as_str()?.strip_prefix('#')?;
                 let n = u32::from_str_radix(hex, 16).ok()?;
-                Some((i["glyph"].as_str()?.to_owned(), [(n >> 16) as u8, (n >> 8) as u8, n as u8]))
+                Some((
+                    i["glyph"].as_str()?.to_owned(),
+                    [(n >> 16) as u8, (n >> 8) as u8, n as u8],
+                ))
             })
             .collect(),
     }
@@ -85,13 +91,20 @@ pub fn resume(mut request: Value, sessions: &HashMap<String, String>) -> Value {
     };
     let saved = o.remove("saved");
     let template = o.remove("resume");
-    let session = saved.as_ref().and_then(Value::as_str).and_then(|n| sessions.get(n));
+    let session = saved
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(|n| sessions.get(n));
     if let (Some(id), Some(Value::Array(template))) = (session, template) {
         let extra = template
             .iter()
             .filter_map(Value::as_str)
             .map(|a| json!(a.replace("{session}", id)));
-        let mut args = o.get("args").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut args = o
+            .get("args")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         args.extend(extra);
         o.insert("args".into(), Value::Array(args));
     }
@@ -120,7 +133,9 @@ pub fn remove(workspace: &Path, kind: &str, name: &str) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err(format!("no saved {kind} `{name}` in config-ade.toml: it is gone already (the ADE reads the list again when it opens)"))
+    Err(format!(
+        "no saved {kind} `{name}` in config-ade.toml: it is gone already (the ADE reads the list again when it opens)"
+    ))
 }
 
 /// Saves the folder `folder` as a project in the person's config-ade.toml (`[[projects]]`), named after the
@@ -147,10 +162,19 @@ pub fn add_project(workspace: &Path, folder: &str) -> Result<String, String> {
     if let Some(p) = all.projects.iter().find(|p| same(&p.path)) {
         return Ok(p.name.clone());
     }
-    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
-    let project = ade::Project { name, path: folder.to_owned() };
-    let added = ade::import(&file, &[project], &[], None).map_err(|e| format!("{}: {}", e.file, e.message))?;
-    Ok(added.projects.first().map(|p| p.name.clone()).unwrap_or_default())
+    let file =
+        ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let project = ade::Project {
+        name,
+        path: folder.to_owned(),
+    };
+    let added = ade::import(&file, &[project], &[], None)
+        .map_err(|e| format!("{}: {}", e.file, e.message))?;
+    Ok(added
+        .projects
+        .first()
+        .map(|p| p.name.clone())
+        .unwrap_or_default())
 }
 
 /// `orrery ade import --check --json`, once: what the first run asks about.
@@ -168,8 +192,9 @@ pub(crate) fn import(extra: &[&str]) -> Result<Value, String> {
     let mut args = vec!["ade", "import", "--json"];
     args.extend_from_slice(extra);
     let out = crate::host::run_harness(&args)?;
-    serde_json::from_str(&out)
-        .map_err(|e| format!("`orrery ade import --json` printed something else ({e}): update Orrery"))
+    serde_json::from_str(&out).map_err(|e| {
+        format!("`orrery ade import --json` printed something else ({e}): update Orrery")
+    })
 }
 
 /// Reads `config-ade.toml` again and tells every view (`app.state`).
@@ -201,7 +226,9 @@ pub fn serve(core: &Core) {
                     refresh(&core);
                     r
                 }
-                other => Err(format!("`{other}` is not a migration op: check, import or skip")),
+                other => Err(format!(
+                    "`{other}` is not a migration op: check, import or skip"
+                )),
             };
             call.reply(r);
         });
@@ -227,7 +254,10 @@ pub fn serve(core: &Core) {
     // A view's Add (`orrery.savedAdd { folder }`): the file, then every view's state.
     let c = core.clone();
     core.shell.handle("orrery.savedAdd", move |call| {
-        let folder = call.data()["folder"].as_str().unwrap_or_default().to_owned();
+        let folder = call.data()["folder"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let r = add_project(&c.workspace, &folder);
         if r.is_ok() {
             refresh(&c);
@@ -250,7 +280,11 @@ mod tests {
         let ws = tempfile::tempdir().unwrap();
         let err = add_project(ws.path(), "Z:/no/such/folder/here").unwrap_err();
         assert!(err.contains("is not a folder"), "{err}");
-        assert!(add_project(ws.path(), "  ").unwrap_err().contains("full path"));
+        assert!(
+            add_project(ws.path(), "  ")
+                .unwrap_err()
+                .contains("full path")
+        );
     }
 
     #[test]
@@ -262,7 +296,10 @@ mod tests {
         );
         assert_eq!(r["args"], json!(["--x", "--resume", "0b6c"]));
         assert!(r.get("saved").is_none() && r.get("resume").is_none());
-        let fresh = resume(json!({ "t": "terminal.open", "saved": "other", "resume": ["--resume", "{session}"] }), &sessions);
+        let fresh = resume(
+            json!({ "t": "terminal.open", "saved": "other", "resume": ["--resume", "{session}"] }),
+            &sessions,
+        );
         assert!(fresh.get("args").is_none() && fresh.get("saved").is_none());
     }
 }

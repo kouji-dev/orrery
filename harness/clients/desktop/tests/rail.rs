@@ -27,10 +27,16 @@ fn the_rail_lists_the_same_folders_in_ide_mode() {
 #[test]
 fn sessions_that_cannot_be_read_say_so_with_the_fix() {
     let node = Node::new();
-    node.channel.handle("orrery.sessions", |call| call.reply(Err(refused("config-ade.toml does not parse", "Fix line 3, then reopen the window"))));
+    node.channel.handle("orrery.sessions", |call| {
+        call.reply(Err(refused(
+            "config-ade.toml does not parse",
+            "Fix line 3, then reopen the window",
+        )))
+    });
     let mut app = start_desktop(&node);
     app.wait_for("text:The folders could not be read").unwrap();
-    app.wait_for("text:/Fix line 3, then reopen the window/").unwrap();
+    app.wait_for("text:/Fix line 3, then reopen the window/")
+        .unwrap();
 }
 
 /// No folder at all: the sidebar says "No folders yet" and how to make one, the status bar counts zero, and the
@@ -71,8 +77,12 @@ fn the_theme_button_shows_light_and_writes_it() {
     let mut app = start(&node);
     app.wait_for("id:rail >> label:New session").unwrap();
     app.press(&bar_icon(&app, "Theme")).unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["look", "theme"]) && d["value"] == "light");
+    node.wait_call(&mut app, "setting", |d| {
+        d["key"] == json!(["look", "theme"]) && d["value"] == "light"
+    });
     // And back.
     app.press(&bar_icon(&app, "Theme")).unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["look", "theme"]) && d["value"] == "dark");
+    node.wait_call(&mut app, "setting", |d| {
+        d["key"] == json!(["look", "theme"]) && d["value"] == "dark"
+    });
 }

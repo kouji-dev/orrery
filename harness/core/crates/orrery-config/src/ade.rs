@@ -485,10 +485,18 @@ pub struct Layout {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<Vec<String>>,
     /// Sections at the top of the desktop's sidebar, over the folders (decision 0191); `left` where there is none.
-    #[serde(default, rename = "sidebar-top", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "sidebar-top",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sidebar_top: Option<Vec<String>>,
     /// Sections at the bottom of the desktop's sidebar, under the folders (decision 0191).
-    #[serde(default, rename = "sidebar-bottom", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "sidebar-bottom",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sidebar_bottom: Option<Vec<String>>,
     /// Sidebar sections the person folded: their header only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1155,7 +1163,11 @@ impl AdeConfig {
         let heights: Vec<String> = config.layout.height.keys().cloned().collect();
         let heights = Some(heights);
         for (region, views) in regions.into_iter().chain([("height", &heights)]) {
-            let region = if region == "height" { "[layout.height]".to_owned() } else { format!("[layout] {region}") };
+            let region = if region == "height" {
+                "[layout.height]".to_owned()
+            } else {
+                format!("[layout] {region}")
+            };
             for v in views.iter().flatten() {
                 let ok = v
                     .split_once(':')
@@ -1554,14 +1566,19 @@ pub fn workspace_layer(workspace: &Path) -> Option<PathBuf> {
 /// Fails closed: a base layer that cannot be read is untrusted.
 #[must_use]
 pub fn workspace_trusted(workspace: &Path) -> bool {
-    trusted_here().lock().is_ok_and(|t| t.iter().any(|w| w == workspace))
+    trusted_here()
+        .lock()
+        .is_ok_and(|t| t.iter().any(|w| w == workspace))
         || trusted_in(&crate::ConfigPaths::for_workspace(workspace))
 }
 
 /// [`workspace_trusted`] over `paths` given whole (a sandbox's, in a test), the answer stored in its `user_dir`.
 #[must_use]
 pub fn trusted_at(paths: &crate::ConfigPaths) -> bool {
-    trusted_here().lock().is_ok_and(|t| t.iter().any(|w| *w == paths.workspace_root)) || trusted_in(paths)
+    trusted_here()
+        .lock()
+        .is_ok_and(|t| t.iter().any(|w| *w == paths.workspace_root))
+        || trusted_in(paths)
 }
 
 /// Trusts `workspace` for the life of this process, with nothing written: for a program that made the folder
@@ -1976,7 +1993,10 @@ mod tests {
             .unwrap();
         assert!(!trusted_in(&paths), "a no stays a no");
         // The home folder is no project: its `.orrery` is the person's own.
-        assert!(trusted_in(&crate::ConfigPaths::sandboxed(home.path(), home.path().join(".orrery"))));
+        assert!(trusted_in(&crate::ConfigPaths::sandboxed(
+            home.path(),
+            home.path().join(".orrery")
+        )));
     }
 
     #[test]
@@ -2328,24 +2348,49 @@ level = 1
             "f",
         )
         .unwrap();
-        assert_eq!(c.layout.sidebar_top.as_deref(), Some(&["backlog:list".to_owned()][..]));
-        assert_eq!(c.layout.sidebar_bottom.as_deref(), Some(&["prs:list".to_owned()][..]));
-        assert_eq!(c.layout.folded.as_deref(), Some(&["prs:list".to_owned()][..]));
-        assert_eq!(c.layout.height.get("backlog:list").map(String::as_str), Some("30%"));
+        assert_eq!(
+            c.layout.sidebar_top.as_deref(),
+            Some(&["backlog:list".to_owned()][..])
+        );
+        assert_eq!(
+            c.layout.sidebar_bottom.as_deref(),
+            Some(&["prs:list".to_owned()][..])
+        );
+        assert_eq!(
+            c.layout.folded.as_deref(),
+            Some(&["prs:list".to_owned()][..])
+        );
+        assert_eq!(
+            c.layout.height.get("backlog:list").map(String::as_str),
+            Some("30%")
+        );
         for (text, key) in [
-            ("[layout]\nsidebar-top = [\"backlog\"]\n", "[layout] sidebar-top"),
+            (
+                "[layout]\nsidebar-top = [\"backlog\"]\n",
+                "[layout] sidebar-top",
+            ),
             ("[layout]\nfolded = [\"x\"]\n", "[layout] folded"),
             ("[layout.height]\nbacklog = \"30%\"\n", "[layout.height]"),
         ] {
             let err = AdeConfig::parse(text, "f").unwrap_err();
-            assert!(err.message.contains(key) && err.message.contains("<extension>:<surface>"), "{err}");
+            assert!(
+                err.message.contains(key) && err.message.contains("<extension>:<surface>"),
+                "{err}"
+            );
         }
         // Heights merge key by key; the lists, the closer file's whole.
-        let closer = AdeConfig::parse("[layout]\nsidebar-top = []\n[layout.height]\n\"prs:list\" = \"240px\"\n", "w").unwrap();
+        let closer = AdeConfig::parse(
+            "[layout]\nsidebar-top = []\n[layout.height]\n\"prs:list\" = \"240px\"\n",
+            "w",
+        )
+        .unwrap();
         let both = c.over(closer);
         assert_eq!(both.layout.sidebar_top.as_deref(), Some(&[][..]));
         assert_eq!(both.layout.height.len(), 2);
-        assert_eq!(both.layout.folded.as_deref(), Some(&["prs:list".to_owned()][..]));
+        assert_eq!(
+            both.layout.folded.as_deref(),
+            Some(&["prs:list".to_owned()][..])
+        );
     }
 
     #[test]
@@ -2452,7 +2497,13 @@ leader = \"ctrl+b\"
             (3, Some(KeyPreset::Vscode)),
             "binds merge by command"
         );
-        assert_eq!(AdeConfig::parse("[keys]\npreset = \"mac\"\n", "t").unwrap().keys.preset, Some(KeyPreset::Mac));
+        assert_eq!(
+            AdeConfig::parse("[keys]\npreset = \"mac\"\n", "t")
+                .unwrap()
+                .keys
+                .preset,
+            Some(KeyPreset::Mac)
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[keys]\npreset = \"emacs\"\n").contains("unknown variant"));
         assert!(err("[keys.bind]\nfly = \"ctrl+f\"\n").contains("not a command"));
@@ -2654,15 +2705,25 @@ terminal = [\"find\"]
     /// Audit A20: a view's tab is `[[tabs]] view`, alone, passed as written; audit A18: `worktree` needs `dir` and `branch`.
     #[test]
     fn a_view_tab_and_a_worktree_mark_are_checked() {
-        let c = AdeConfig::parse("[[tabs]]\nview = \"review:panel\"\nfolder = \"shop\"\n[[folders]]\nname = \"shop\"\n", "t").unwrap();
+        let c = AdeConfig::parse(
+            "[[tabs]]\nview = \"review:panel\"\nfolder = \"shop\"\n[[folders]]\nname = \"shop\"\n",
+            "t",
+        )
+        .unwrap();
         let (tabs, warnings) = c.open_tabs();
-        assert_eq!((tabs[0].view.as_deref(), warnings.len()), (Some("review:panel"), 0));
+        assert_eq!(
+            (tabs[0].view.as_deref(), warnings.len()),
+            (Some("review:panel"), 0)
+        );
         let err = |t: &str| AdeConfig::parse(t, "t").unwrap_err().message;
         assert!(err("[[tabs]]\nview = \"review:panel\"\npanes = [\"a\"]\n").contains("view alone"));
         assert!(err("[[tabs]]\nview = \"Review\"\n").contains("review:panel"));
         let ok = "[[sessions]]\nname = \"a\"\ndir = \"C:/w/a\"\nbranch = \"a\"\nworktree = true\n";
         assert!(AdeConfig::parse(ok, "t").unwrap().sessions[0].worktree);
-        assert!(err("[[sessions]]\nname = \"a\"\ndir = \"C:/w/a\"\nworktree = true\n").contains("without `dir` and `branch`"));
+        assert!(
+            err("[[sessions]]\nname = \"a\"\ndir = \"C:/w/a\"\nworktree = true\n")
+                .contains("without `dir` and `branch`")
+        );
     }
 
     #[test]

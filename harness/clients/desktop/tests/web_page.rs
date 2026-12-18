@@ -59,7 +59,8 @@ fn page(state: Option<&str>) -> (Headless, Calls) {
         }
     });
     let web = ["http", "https", "file"].map(str::to_owned);
-    let bundle = orrery_app::bundles::pane_view(&web_dir(), "views/page.tsx", &web).expect("the web page compiles");
+    let bundle = orrery_app::bundles::pane_view(&web_dir(), "views/page.tsx", &web)
+        .expect("the web page compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
@@ -74,21 +75,36 @@ fn wait_call(app: &mut Headless, calls: &Calls, pred: impl Fn(&Value) -> bool) -
         if let Some(v) = calls.lock().unwrap().iter().find(|v| pred(v)).cloned() {
             return v;
         }
-        assert!(Instant::now() < end, "no matching call; made: {:?}", calls.lock().unwrap());
+        assert!(
+            Instant::now() < end,
+            "no matching call; made: {:?}",
+            calls.lock().unwrap()
+        );
         app.wait(Duration::from_millis(50)).unwrap();
     }
 }
 
 /// A `tabs` `setPane` the page sent with `field` = `value`.
 fn set_pane(field: &'static str, value: &'static str) -> impl Fn(&Value) -> bool {
-    move |v| v["app"]["op"] == "tabs" && v["app"]["ask"] == "setPane" && v["app"]["args"]["pane"] == "w1" && v["app"]["args"][field] == value
+    move |v| {
+        v["app"]["op"] == "tabs"
+            && v["app"]["ask"] == "setPane"
+            && v["app"]["args"]["pane"] == "w1"
+            && v["app"]["args"][field] == value
+    }
 }
 
 #[test]
 fn a_new_page_asks_for_an_address_and_saves_the_one_typed_with_its_scheme() {
     let (mut app, calls) = page(None);
     app.wait_for("text:No page yet").unwrap();
-    for b in ["label:Back", "label:Forward", "label:Reload", "label:History", "label:Open in your browser"] {
+    for b in [
+        "label:Back",
+        "label:Forward",
+        "label:Reload",
+        "label:History",
+        "label:Open in your browser",
+    ] {
         app.wait_for(b).unwrap();
     }
     app.wait_for("label:Address").unwrap();
@@ -106,8 +122,16 @@ fn another_scheme_is_refused_with_the_reason() {
     app.wait_for("label:Address").unwrap();
     app.type_text("label:Address", "javascript://x").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:/Only web addresses .http or https. and files on this computer/").unwrap();
-    assert!(!calls.lock().unwrap().iter().any(|v| v["app"]["ask"] == "setPane" && v["app"]["args"]["state"].is_string()), "nothing saved");
+    app.wait_for("text:/Only web addresses .http or https. and files on this computer/")
+        .unwrap();
+    assert!(
+        !calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|v| v["app"]["ask"] == "setPane" && v["app"]["args"]["state"].is_string()),
+        "nothing saved"
+    );
 }
 
 #[test]
@@ -120,14 +144,16 @@ fn a_saved_address_loads_and_history_drops_over_the_page() {
     app.wait_for("label:History of this pane").unwrap();
     app.wait_for("label:Clear this pane's history").unwrap();
     app.press_key("escape").unwrap();
-    app.wait_for_gone("label:History of this pane", GONE).unwrap();
+    app.wait_for_gone("label:History of this pane", GONE)
+        .unwrap();
     // The pane's keys while it has the keyboard: Ctrl+H opens History too.
     app.wait_for("label:Address").unwrap();
     app.press_key("ctrl+h").unwrap();
     app.wait_for("label:History of this pane").unwrap();
     app.wait_for("label:History").unwrap();
     app.press("label:History").unwrap();
-    app.wait_for_gone("label:History of this pane", GONE).unwrap();
+    app.wait_for_gone("label:History of this pane", GONE)
+        .unwrap();
     // What is typed is matched against the pane's history; a press takes the row.
     app.wait_for("label:Address").unwrap();
     // The test window's field keeps no selection: the address is deleted by hand.
@@ -143,21 +169,36 @@ fn a_saved_address_loads_and_history_drops_over_the_page() {
 #[test]
 fn a_file_of_this_computer_is_served_and_shown_as_the_disks_address() {
     let (mut app, calls) = page(Some("C:/site/index.html"));
-    wait_call(&mut app, &calls, |v| v["serveLocal"]["path"] == "C:/site/index.html");
+    wait_call(&mut app, &calls, |v| {
+        v["serveLocal"]["path"] == "C:/site/index.html"
+    });
     // The bar and `[[tabs]]` get the disk's address, never the loopback one.
-    wait_call(&mut app, &calls, set_pane("state", "file:///C:/site/index.html"));
+    wait_call(
+        &mut app,
+        &calls,
+        set_pane("state", "file:///C:/site/index.html"),
+    );
     wait_call(&mut app, &calls, set_pane("title", "index.html"));
 }
 
 #[test]
 fn a_file_that_cannot_be_served_says_why_with_try_again() {
     let (mut app, calls) = page(Some("C:/gone/a.html"));
-    wait_call(&mut app, &calls, |v| v["serveLocal"]["path"] == "C:/gone/a.html");
+    wait_call(&mut app, &calls, |v| {
+        v["serveLocal"]["path"] == "C:/gone/a.html"
+    });
     app.wait_for("text:Cannot open this file").unwrap();
     app.wait_for("text:/is not there: check the path/").unwrap();
     app.press("text:Try again").unwrap();
     let end = Instant::now() + Duration::from_secs(5);
-    while calls.lock().unwrap().iter().filter(|v| v["serveLocal"]["path"] == "C:/gone/a.html").count() < 2 {
+    while calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|v| v["serveLocal"]["path"] == "C:/gone/a.html")
+        .count()
+        < 2
+    {
         assert!(Instant::now() < end, "Try again served nothing again");
         app.wait(Duration::from_millis(50)).unwrap();
     }
@@ -169,5 +210,7 @@ fn open_in_your_browser_asks_the_app_for_a_web_address_only() {
     app.wait_for_gone("text:No page yet", GONE).unwrap();
     app.wait_for("label:Open in your browser").unwrap();
     app.press("label:Open in your browser").unwrap();
-    wait_call(&mut app, &calls, |v| v["app"]["op"] == "openUrl" && v["app"]["url"] == "https://example.com/docs");
+    wait_call(&mut app, &calls, |v| {
+        v["app"]["op"] == "openUrl" && v["app"]["url"] == "https://example.com/docs"
+    });
 }

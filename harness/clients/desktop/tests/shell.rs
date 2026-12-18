@@ -18,7 +18,10 @@ fn fake_node(terminals: Value, log: Log) -> HostChannel {
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), json!("C:/p/shop"));
     params.insert("leader".into(), json!("ctrl+space"));
-    params.insert("sizes".into(), json!({ "right": 39, "left": 32, "below": 10 }));
+    params.insert(
+        "sizes".into(),
+        json!({ "right": 39, "left": 32, "below": 10 }),
+    );
     params.insert("mono".into(), json!(false));
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
@@ -39,7 +42,9 @@ fn fake_node(terminals: Value, log: Log) -> HostChannel {
     });
     channel.handle("orrery.views", |call| call.resolve(json!([])));
     channel.handle("orrery.surfaces", |call| call.resolve(json!([])));
-    channel.handle("orrery.saved", |call| call.resolve(json!({ "projects": [], "savedAgents": [] })));
+    channel.handle("orrery.saved", |call| {
+        call.resolve(json!({ "projects": [], "savedAgents": [] }))
+    });
     channel.handle("orrery.machines", |call| call.resolve(json!([])));
     channel.handle("orrery.migration", |call| call.resolve(Value::Null));
     // A session per agent's terminal (`sessions.rs`): matched by name, so the rail lists it.
@@ -47,14 +52,21 @@ fn fake_node(terminals: Value, log: Log) -> HostChannel {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|t| !t["name"].as_str().unwrap_or_default().starts_with("terminal:"))
+        .filter(|t| {
+            !t["name"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("terminal:")
+        })
         .map(|t| json!({ "name": t["name"], "dir": t["cwd"], "run": t["command"] }))
         .collect();
     channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": sessions.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     // `[[tabs]]` (`sessions.rs`): nothing saved; what the shell writes is answered as written.
-    channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [], "dropped": [] })));
+    channel.handle("orrery.tabs", |call| {
+        call.resolve(json!({ "tabs": [], "dropped": [] }))
+    });
     channel.handle("orrery.tabsSave", |call| {
         let tabs = call.data()["tabs"].clone();
         call.resolve(json!({ "tabs": tabs, "dropped": [] }))
@@ -113,6 +125,9 @@ fn dev_compiles_the_shell_from_a_checkout() {
 
     let nowhere = std::env::temp_dir().join("orrery-desktop-no-checkout");
     let why = orrery_desktop::shell_from(&nowhere).err().expect("refused");
-    assert!(why.contains("give --dev the folder of an Orrery checkout"), "{why}");
+    assert!(
+        why.contains("give --dev the folder of an Orrery checkout"),
+        "{why}"
+    );
     assert!(orrery_desktop::stamp(&nowhere).is_none());
 }

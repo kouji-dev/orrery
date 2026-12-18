@@ -25,8 +25,19 @@ impl Store {
         for (k, v) in state.as_object().unwrap() {
             all[k] = v.clone();
         }
-        let store = Self { state: Arc::new(Mutex::new(all)), log: Arc::default() };
-        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove"] {
+        let store = Self {
+            state: Arc::new(Mutex::new(all)),
+            log: Arc::default(),
+        };
+        for name in [
+            "sessions",
+            "sessionSave",
+            "sessionRemove",
+            "sessionMove",
+            "folderSave",
+            "folderRemove",
+            "folderMove",
+        ] {
             let me = store.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let d = call.data().clone();
@@ -43,24 +54,49 @@ impl Store {
             "sessionSave" => {
                 let list = s["sessions"].as_array_mut().unwrap();
                 match d["was"].as_str() {
-                    Some(was) => list.iter_mut().filter(|x| x["name"] == was).for_each(|x| *x = d["session"].clone()),
+                    Some(was) => list
+                        .iter_mut()
+                        .filter(|x| x["name"] == was)
+                        .for_each(|x| *x = d["session"].clone()),
                     None => list.push(d["session"].clone()),
                 }
             }
-            "sessionRemove" => s["sessions"].as_array_mut().unwrap().retain(|x| x["name"] != d["name"]),
-            "folderSave" => s["folders"].as_array_mut().unwrap().push(json!({ "name": d["name"] })),
+            "sessionRemove" => s["sessions"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|x| x["name"] != d["name"]),
+            "folderSave" => s["folders"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "name": d["name"] })),
             _ => {}
         }
         Ok(s.clone())
     }
 
-    fn wait(&self, app: &mut nsh_testing::Headless, name: &str, pred: impl Fn(&Value) -> bool) -> Value {
+    fn wait(
+        &self,
+        app: &mut nsh_testing::Headless,
+        name: &str,
+        pred: impl Fn(&Value) -> bool,
+    ) -> Value {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
-            if let Some(v) = self.log.lock().unwrap().iter().find(|(n, d)| n == name && pred(d)).map(|(_, d)| d.clone()) {
+            if let Some(v) = self
+                .log
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(n, d)| n == name && pred(d))
+                .map(|(_, d)| d.clone())
+            {
                 return v;
             }
-            assert!(Instant::now() < end, "the shell never sent a matching `{name}`: {:?}", self.log.lock().unwrap());
+            assert!(
+                Instant::now() < end,
+                "the shell never sent a matching `{name}`: {:?}",
+                self.log.lock().unwrap()
+            );
             app.wait(Duration::from_millis(50)).unwrap();
         }
     }
@@ -96,8 +132,14 @@ fn a_folders_new_session_here_opens_the_dialog_in_that_folder() {
     app.wait_for("text:Opens your shell in ~").unwrap();
     app.press("text:Create").unwrap();
     let saved = store.wait(&mut app, "sessionSave", |_| true);
-    assert_eq!(saved["session"], json!({ "name": "shell", "folder": "payments" }));
-    assert_eq!(node.wait_call(&mut app, "request:terminal.open", |_| true)["name"], "shell");
+    assert_eq!(
+        saved["session"],
+        json!({ "name": "shell", "folder": "payments" })
+    );
+    assert_eq!(
+        node.wait_call(&mut app, "request:terminal.open", |_| true)["name"],
+        "shell"
+    );
 }
 
 /// Edit session (from the session's tab menu) is prefilled, and a rename alone renames the running terminal without restarting it.
@@ -108,7 +150,10 @@ fn edit_is_prefilled_and_a_rename_alone_renames_the_running_terminal() {
     edit(&mut app);
     app.wait_for("text:Save").unwrap();
     app.wait_for("text:Name and folder change at once").unwrap();
-    assert!(app.wait_for_gone("text:Applies when the session restarts", GONE).is_ok());
+    assert!(
+        app.wait_for_gone("text:Applies when the session restarts", GONE)
+            .is_ok()
+    );
     let name = field_after(&app, "text:NAME");
     app.clear(&name).unwrap();
     app.type_text(&name, "api server").unwrap();
@@ -116,7 +161,10 @@ fn edit_is_prefilled_and_a_rename_alone_renames_the_running_terminal() {
 
     let saved = store.wait(&mut app, "sessionSave", |_| true);
     assert_eq!(saved["was"], "api");
-    assert_eq!(saved["session"], json!({ "name": "api server", "folder": "payments", "dir": "C:/p/api" }));
+    assert_eq!(
+        saved["session"],
+        json!({ "name": "api server", "folder": "payments", "dir": "C:/p/api" })
+    );
     let rename = node.wait_call(&mut app, "request:terminal.rename", |_| true);
     assert_eq!(rename["terminal"], "t-01");
     assert_eq!(rename["name"], "api server");
@@ -132,12 +180,19 @@ fn a_new_directory_applies_on_restart_and_restart_now_restarts_it() {
     let dir = field_after(&app, "text:DIRECTORY");
     app.clear(&dir).unwrap();
     app.type_text(&dir, "C:/p/api2").unwrap();
-    app.wait_for("text:Applies when the session restarts").unwrap();
+    app.wait_for("text:Applies when the session restarts")
+        .unwrap();
     app.wait_for("text:Restarts in C:/p/api2").unwrap();
     app.press("text:Save").unwrap();
 
-    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"]["dir"], "C:/p/api2");
-    assert_eq!(node.wait_call(&mut app, "request:terminal.close", |_| true)["terminal"], "t-01");
+    assert_eq!(
+        store.wait(&mut app, "sessionSave", |_| true)["session"]["dir"],
+        "C:/p/api2"
+    );
+    assert_eq!(
+        node.wait_call(&mut app, "request:terminal.close", |_| true)["terminal"],
+        "t-01"
+    );
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["cwd"], "C:/p/api2");
     assert_eq!(open["name"], "api");
@@ -171,8 +226,14 @@ fn delete_stops_the_terminal_and_removes_the_session() {
     app.wait_for("text:Delete session api?").unwrap();
     node.never(&mut app, "request:terminal.close", |_| true);
     app.press("text:/^Delete$/").unwrap();
-    assert_eq!(node.wait_call(&mut app, "request:terminal.close", |_| true)["terminal"], "t-01");
-    assert_eq!(store.wait(&mut app, "sessionRemove", |_| true), json!({ "name": "api" }));
+    assert_eq!(
+        node.wait_call(&mut app, "request:terminal.close", |_| true)["terminal"],
+        "t-01"
+    );
+    assert_eq!(
+        store.wait(&mut app, "sessionRemove", |_| true),
+        json!({ "name": "api" })
+    );
 }
 
 /// A session with no tab and no terminal, picked in the strip's list, gets its terminal started in its directory with its shell.
@@ -199,7 +260,10 @@ fn shell_in_home_is_one_press() {
     // The caret beside the rail header's +.
     app.press("label:More ways to start").unwrap();
     app.press("id:menu >> label:Shell in ~").unwrap();
-    assert_eq!(store.wait(&mut app, "sessionSave", |_| true)["session"], json!({ "name": "shell" }));
+    assert_eq!(
+        store.wait(&mut app, "sessionSave", |_| true)["session"],
+        json!({ "name": "shell" })
+    );
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["cwd"], "C:/Users/me");
     assert_eq!(open["name"], "shell");

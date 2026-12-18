@@ -94,12 +94,20 @@ impl GrantRow {
         if said.is_empty() {
             return self.text();
         }
-        let rest: Vec<String> = c.scope.iter().filter(|s| words(s).is_none()).cloned().collect();
+        let rest: Vec<String> = c
+            .scope
+            .iter()
+            .filter(|s| words(s).is_none())
+            .cloned()
+            .collect();
         let said = said.join(", and ");
         if rest.is_empty() {
             return said;
         }
-        let rest = Capability { aspect: c.aspect, scope: rest };
+        let rest = Capability {
+            aspect: c.aspect,
+            scope: rest,
+        };
         format!("{}, and {said}", render_requirement(&rest))
     }
 
@@ -479,7 +487,10 @@ mod shown_tests {
 
     fn row(aspect: orrery_proto::Aspect, scope: &[&str]) -> GrantRow {
         GrantRow {
-            capability: Capability { aspect, scope: scope.iter().map(|s| (*s).to_owned()).collect() },
+            capability: Capability {
+                aspect,
+                scope: scope.iter().map(|s| (*s).to_owned()).collect(),
+            },
             state: RowState::Requested,
         }
     }
@@ -487,7 +498,10 @@ mod shown_tests {
     #[test]
     fn reading_processes_is_said_in_words_and_paths_stay_as_written() {
         use orrery_proto::Aspect::{Read, Spawn};
-        assert_eq!(row(Read, &["processes"]).shown(), "read the list of Orrery's processes");
+        assert_eq!(
+            row(Read, &["processes"]).shown(),
+            "read the list of Orrery's processes"
+        );
         assert_eq!(
             row(Read, &["workspace", "processes"]).shown(),
             "read(workspace), and read the list of Orrery's processes"
@@ -502,7 +516,10 @@ mod shown_tests {
     #[test]
     fn opening_links_is_said_in_words() {
         use orrery_proto::Aspect::{Read, Ui};
-        assert_eq!(row(Ui, &["links"]).shown(), "open web and mail links in your browser or mail app");
+        assert_eq!(
+            row(Ui, &["links"]).shown(),
+            "open web and mail links in your browser or mail app"
+        );
         assert_eq!(
             row(Ui, &["band", "links"]).shown(),
             "ui(band), and open web and mail links in your browser or mail app"
@@ -513,6 +530,9 @@ mod shown_tests {
             row(Ui, &["links", "run:review.comment"]).shown(),
             "open web and mail links in your browser or mail app, and run review.comment, a command of another extension"
         );
-        assert_eq!(row(Ui, &["run:review.comment"]).shown(), "run review.comment, a command of another extension");
+        assert_eq!(
+            row(Ui, &["run:review.comment"]).shown(),
+            "run review.comment, a command of another extension"
+        );
     }
 }

@@ -29,7 +29,11 @@ enum Mode {
     #[default]
     Loose,
     /// Attaches are in flight (`pending` of them): frames wait for the last reply, except the old stream's.
-    Attaching { pending: u32, old: Option<u64>, held: Vec<Value> },
+    Attaching {
+        pending: u32,
+        old: Option<u64>,
+        held: Vec<Value>,
+    },
     /// Streaming to subscription `sub`; the next chunk is `next`.
     V2 { sub: u64, next: u64 },
     /// An older node: the next output is the replay; chunks up to `seen` were taken.
@@ -45,7 +49,8 @@ pub struct Sub {
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 fn decode(v: &Value) -> Vec<u8> {
-    B64.decode(v.as_str().unwrap_or_default()).unwrap_or_default()
+    B64.decode(v.as_str().unwrap_or_default())
+        .unwrap_or_default()
 }
 
 impl Sub {
@@ -61,9 +66,21 @@ impl Sub {
     /// An attach goes out: what comes until its reply waits for it.
     pub fn begin(&mut self) {
         self.mode = match std::mem::take(&mut self.mode) {
-            Mode::Attaching { pending, old, held } => Mode::Attaching { pending: pending + 1, old, held },
-            Mode::V2 { sub, .. } => Mode::Attaching { pending: 1, old: Some(sub), held: Vec::new() },
-            _ => Mode::Attaching { pending: 1, old: None, held: Vec::new() },
+            Mode::Attaching { pending, old, held } => Mode::Attaching {
+                pending: pending + 1,
+                old,
+                held,
+            },
+            Mode::V2 { sub, .. } => Mode::Attaching {
+                pending: 1,
+                old: Some(sub),
+                held: Vec::new(),
+            },
+            _ => Mode::Attaching {
+                pending: 1,
+                old: None,
+                held: Vec::new(),
+            },
         };
     }
 
@@ -71,7 +88,11 @@ impl Sub {
     pub fn attached(&mut self, reply: &Value) -> Vec<Take> {
         let held = match std::mem::take(&mut self.mode) {
             Mode::Attaching { pending, old, held } if pending > 1 => {
-                self.mode = Mode::Attaching { pending: pending - 1, old, held };
+                self.mode = Mode::Attaching {
+                    pending: pending - 1,
+                    old,
+                    held,
+                };
                 return Vec::new();
             }
             Mode::Attaching { held, .. } => held,
@@ -82,12 +103,23 @@ impl Sub {
         match reply["sub"].as_u64() {
             Some(sub) => {
                 self.mode = Mode::V2 { sub, next: seq + 1 };
-                out.push(Take::Reset { bytes: decode(&reply["snapshot"]), seq });
-                if let (Some(cols), Some(rows)) = (reply["size"]["cols"].as_u64(), reply["size"]["rows"].as_u64()) {
+                out.push(Take::Reset {
+                    bytes: decode(&reply["snapshot"]),
+                    seq,
+                });
+                if let (Some(cols), Some(rows)) = (
+                    reply["size"]["cols"].as_u64(),
+                    reply["size"]["rows"].as_u64(),
+                ) {
                     out.push(Take::Size { cols, rows });
                 }
             }
-            None => self.mode = Mode::V1 { replay: true, seen: 0 },
+            None => {
+                self.mode = Mode::V1 {
+                    replay: true,
+                    seen: 0,
+                }
+            }
         }
         for frame in held {
             out.extend(self.frame(&frame));
@@ -127,21 +159,33 @@ impl Sub {
                     "terminal.output" => match seq {
                         Some(n) if n == *next => {
                             *next += 1;
-                            vec![Take::Bytes { bytes: decode(&f["data"]), seq: n }]
+                            vec![Take::Bytes {
+                                bytes: decode(&f["data"]),
+                                seq: n,
+                            }]
                         }
                         Some(n) if n < *next => Vec::new(),
                         _ => {
                             // Attached again at once: this stream's later frames are the old one's.
                             let old = Some(*cur);
-                            self.mode = Mode::Attaching { pending: 1, old, held: Vec::new() };
+                            self.mode = Mode::Attaching {
+                                pending: 1,
+                                old,
+                                held: Vec::new(),
+                            };
                             vec![Take::Reattach]
                         }
                     },
                     "terminal.resync" => {
                         let n = seq.unwrap_or(0);
                         *next = n + 1;
-                        let mut out = vec![Take::Reset { bytes: decode(&f["snapshot"]), seq: n }];
-                        if let (Some(cols), Some(rows)) = (f["size"]["cols"].as_u64(), f["size"]["rows"].as_u64()) {
+                        let mut out = vec![Take::Reset {
+                            bytes: decode(&f["snapshot"]),
+                            seq: n,
+                        }];
+                        if let (Some(cols), Some(rows)) =
+                            (f["size"]["cols"].as_u64(), f["size"]["rows"].as_u64())
+                        {
                             out.push(Take::Size { cols, rows });
                         }
                         out
@@ -162,7 +206,10 @@ impl Sub {
                 if std::mem::take(replay) {
                     *seen = n;
                     // The replay is the whole kept output: drawn on a cleared terminal, as a snapshot is.
-                    return vec![Take::Reset { bytes: [&b"\x1bc"[..], &bytes].concat(), seq: n }];
+                    return vec![Take::Reset {
+                        bytes: [&b"\x1bc"[..], &bytes].concat(),
+                        seq: n,
+                    }];
                 }
                 if n <= *seen {
                     // The same chunk from another stream the older node keeps for an earlier attach.
@@ -179,8 +226,14 @@ impl Sub {
 /// A frame read as it is, with no subscription to check.
 fn loose(f: &Value) -> Vec<Take> {
     match f["t"].as_str().unwrap_or_default() {
-        "terminal.output" => vec![Take::Bytes { bytes: decode(&f["data"]), seq: f["seq"].as_u64().unwrap_or(0) }],
-        "terminal.resync" => vec![Take::Reset { bytes: decode(&f["snapshot"]), seq: f["seq"].as_u64().unwrap_or(0) }],
+        "terminal.output" => vec![Take::Bytes {
+            bytes: decode(&f["data"]),
+            seq: f["seq"].as_u64().unwrap_or(0),
+        }],
+        "terminal.resync" => vec![Take::Reset {
+            bytes: decode(&f["snapshot"]),
+            seq: f["seq"].as_u64().unwrap_or(0),
+        }],
         "terminal.size" => match (f["cols"].as_u64(), f["rows"].as_u64()) {
             (Some(cols), Some(rows)) => vec![Take::Size { cols, rows }],
             _ => Vec::new(),
@@ -202,10 +255,16 @@ mod tests {
         json!({ "terminal": "t-01", "sub": sub, "seq": seq, "state": "running", "size": { "cols": 80, "rows": 24 }, "snapshot": B64.encode(snapshot) })
     }
     fn bytes(seq: u64, text: &str) -> Take {
-        Take::Bytes { bytes: text.as_bytes().to_vec(), seq }
+        Take::Bytes {
+            bytes: text.as_bytes().to_vec(),
+            seq,
+        }
     }
     fn reset(seq: u64, text: &str) -> Take {
-        Take::Reset { bytes: text.as_bytes().to_vec(), seq }
+        Take::Reset {
+            bytes: text.as_bytes().to_vec(),
+            seq,
+        }
     }
 
     #[test]
@@ -215,7 +274,14 @@ mod tests {
         // The reply is read after the first chunk reached the listener.
         assert_eq!(s.frame(&out(7, 42, "a")), []);
         let got = s.attached(&reply(7, 41, "\x1bcscreen"));
-        assert_eq!(got, [reset(41, "\x1bcscreen"), Take::Size { cols: 80, rows: 24 }, bytes(42, "a")]);
+        assert_eq!(
+            got,
+            [
+                reset(41, "\x1bcscreen"),
+                Take::Size { cols: 80, rows: 24 },
+                bytes(42, "a")
+            ]
+        );
         assert_eq!(s.frame(&out(7, 43, "b")), [bytes(43, "b")]);
         // A chunk already taken (the snapshot held it) is not taken again.
         assert_eq!(s.frame(&out(7, 43, "b")), []);
@@ -232,10 +298,24 @@ mod tests {
         assert_eq!(s.frame(&out(7, 2, "old")), []);
         assert_eq!(s.frame(&out(8, 3, "new")), []);
         let got = s.attached(&reply(8, 2, "\x1bcS"));
-        assert_eq!(got, [reset(2, "\x1bcS"), Take::Size { cols: 80, rows: 24 }, bytes(3, "new")]);
+        assert_eq!(
+            got,
+            [
+                reset(2, "\x1bcS"),
+                Take::Size { cols: 80, rows: 24 },
+                bytes(3, "new")
+            ]
+        );
         assert_eq!(s.frame(&out(7, 4, "late")), []);
-        assert_eq!(s.frame(&json!({ "t": "terminal.exit", "terminal": "t-01", "sub": 7, "code": 0 })), []);
-        assert_eq!(s.frame(&json!({ "t": "terminal.exit", "terminal": "t-01", "sub": 8, "code": 0 })).len(), 1);
+        assert_eq!(
+            s.frame(&json!({ "t": "terminal.exit", "terminal": "t-01", "sub": 7, "code": 0 })),
+            []
+        );
+        assert_eq!(
+            s.frame(&json!({ "t": "terminal.exit", "terminal": "t-01", "sub": 8, "code": 0 }))
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -247,7 +327,14 @@ mod tests {
         assert_eq!(s.frame(&out(7, 2, "a")), []);
         assert_eq!(s.frame(&out(8, 2, "b")), []);
         let got = s.attached(&reply(8, 1, "\x1bcB"));
-        assert_eq!(got, [reset(1, "\x1bcB"), Take::Size { cols: 80, rows: 24 }, bytes(2, "b")]);
+        assert_eq!(
+            got,
+            [
+                reset(1, "\x1bcB"),
+                Take::Size { cols: 80, rows: 24 },
+                bytes(2, "b")
+            ]
+        );
     }
 
     #[test]
@@ -270,11 +357,27 @@ mod tests {
         s.begin();
         s.attached(&reply(7, 1, ""));
         let resync = json!({ "t": "terminal.resync", "terminal": "t-01", "sub": 7, "seq": 97, "size": { "cols": 120, "rows": 30 }, "snapshot": B64.encode("\x1bcnow") });
-        assert_eq!(s.frame(&resync), [reset(97, "\x1bcnow"), Take::Size { cols: 120, rows: 30 }]);
+        assert_eq!(
+            s.frame(&resync),
+            [
+                reset(97, "\x1bcnow"),
+                Take::Size {
+                    cols: 120,
+                    rows: 30
+                }
+            ]
+        );
         assert_eq!(s.frame(&out(7, 50, "old")), []);
         assert_eq!(s.frame(&out(7, 98, "x")), [bytes(98, "x")]);
-        let size = json!({ "t": "terminal.size", "terminal": "t-01", "sub": 7, "cols": 100, "rows": 30 });
-        assert_eq!(s.frame(&size), [Take::Size { cols: 100, rows: 30 }]);
+        let size =
+            json!({ "t": "terminal.size", "terminal": "t-01", "sub": 7, "cols": 100, "rows": 30 });
+        assert_eq!(
+            s.frame(&size),
+            [Take::Size {
+                cols: 100,
+                rows: 30
+            }]
+        );
     }
 
     #[test]

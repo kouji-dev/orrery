@@ -31,7 +31,10 @@ fn plan() -> Value {
 }
 
 fn checked(app: &Headless, selector: &str) -> Option<Checked> {
-    app.screen().accessibility_state(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).checked
+    app.screen()
+        .accessibility_state(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"))
+        .checked
 }
 
 /// Settings › Migrations, with the old ADE and cmux in these states.
@@ -63,7 +66,8 @@ fn the_page_lists_both_sources_with_their_hints() {
     app.wait_for("text:Orrery ADE").unwrap();
     app.wait_for("text:[migration] old-ade").unwrap();
     app.wait_for("text:Imported Dec 8 · 2 new since").unwrap();
-    app.wait_for("text:3 workspaces, 7 terminals found · last saved 2 h ago").unwrap();
+    app.wait_for("text:3 workspaces, 7 terminals found · last saved 2 h ago")
+        .unwrap();
     app.wait_for("text:Each import lists only what is new since the last one, and changes nothing in the other app. Sessions arrive stopped. Don't ask again stops only the question at start; Import… here still works.").unwrap();
 }
 
@@ -71,14 +75,22 @@ fn the_page_lists_both_sources_with_their_hints() {
 fn import_opens_the_dialog_with_its_folders_sessions_and_chips() {
     let node = Node::new();
     let mut app = opened(&node);
-    assert_eq!(node.wait_call(&mut app, "migrationPreview", |_| true)["source"], json!("cmux"));
+    assert_eq!(
+        node.wait_call(&mut app, "migrationPreview", |_| true)["source"],
+        json!("cmux")
+    );
     app.wait_for("text:payments-service").unwrap();
     app.wait_for("text:work /").unwrap();
     app.wait_for("text:opens as a group of 3 panes").unwrap();
-    app.wait_for("text:Claude Code · continues its conversation").unwrap();
+    app.wait_for("text:Claude Code · continues its conversation")
+        .unwrap();
     app.wait_for("text:shell · no agent recorded").unwrap();
-    app.wait_for("text:~/code/payments-service · main >> nth=0").unwrap();
-    app.wait_for("text:2 browser tabs (localhost:5173, github.com), scrollback. Nothing in cmux changes.").unwrap();
+    app.wait_for("text:~/code/payments-service · main >> nth=0")
+        .unwrap();
+    app.wait_for(
+        "text:2 browser tabs (localhost:5173, github.com), scrollback. Nothing in cmux changes.",
+    )
+    .unwrap();
     app.wait_for("text:Look again").unwrap();
     app.wait_for("text:Import 4 sessions").unwrap();
 }
@@ -104,7 +116,10 @@ fn unticking_a_folder_changes_the_count_and_the_pick() {
     // The split came as `[[tabs]]`: read again (once at start, once after), so the next save keeps the new group.
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while node.calls("tabs").len() < 2 {
-        assert!(std::time::Instant::now() < end, "the tabs were not read again after the import");
+        assert!(
+            std::time::Instant::now() < end,
+            "the tabs were not read again after the import"
+        );
         app.wait(std::time::Duration::from_millis(50)).unwrap();
     }
 }
@@ -113,13 +128,15 @@ fn unticking_a_folder_changes_the_count_and_the_pick() {
 #[test]
 fn a_preview_in_a_newer_format_shows_the_hosts_problem() {
     let node = Node::new();
-    let problem = "cmux saved this in a newer format (version 2): open Settings › Updates and update Orrery.";
+    let problem =
+        "cmux saved this in a newer format (version 2): open Settings › Updates and update Orrery.";
     node.answer("migrationPreview", json!({ "source": "cmux", "state": "format", "problem": problem, "found": true, "projects": 0, "worktrees": 0, "agents": [], "folders": [], "skipped": [] }));
     let mut app = page(&node, "imported", "found");
     app.press("text:Import… >> nth=1").unwrap();
     app.wait_for(&format!("text:{problem}")).unwrap();
     app.press("text:Check for updates").unwrap();
-    app.wait_for("text:When a new version of Orrery is installed").unwrap();
+    app.wait_for("text:When a new version of Orrery is installed")
+        .unwrap();
 }
 
 #[test]
@@ -128,7 +145,11 @@ fn dont_ask_again_records_the_no_for_cmux() {
     let mut app = opened(&node);
     app.press("text:Don't ask again").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |d| d["skip"] == true);
-    assert_eq!((sent["source"].as_str(), sent["pick"].clone()), (Some("cmux"), json!([])), "the no only, nothing picked");
+    assert_eq!(
+        (sent["source"].as_str(), sent["pick"].clone()),
+        (Some("cmux"), json!([])),
+        "the no only, nothing picked"
+    );
     app.wait_for_gone(TITLE, GONE).unwrap();
 }
 
@@ -136,7 +157,11 @@ fn dont_ask_again_records_the_no_for_cmux() {
 #[test]
 fn each_state_where_cmux_cannot_import_says_why() {
     for (state, hint, why) in [
-        ("none", "Not found on this computer", "cmux has saved nothing on this computer"),
+        (
+            "none",
+            "Not found on this computer",
+            "cmux has saved nothing on this computer",
+        ),
         ("os", "macOS only", "cmux runs on macOS only"),
         (
             "unreadable",
@@ -158,13 +183,15 @@ fn each_state_where_cmux_cannot_import_says_why() {
 fn a_newer_format_asks_for_an_update() {
     let node = Node::new();
     let mut app = page(&node, "imported", "format");
-    app.wait_for("text:3 workspaces found · saved in a newer format (version 2)").unwrap();
+    app.wait_for("text:3 workspaces found · saved in a newer format (version 2)")
+        .unwrap();
     app.press("text:Import… >> nth=1").unwrap();
     app.wait_for(TITLE).unwrap();
     app.wait_for("text:cmux saved this in a newer format (version 2): update Orrery, then Import… again. Nothing was imported; nothing in cmux changed.").unwrap();
     node.never(&mut app, "migrationPreview", |d| d["source"] == "cmux");
     app.press("text:Check for updates").unwrap();
-    app.wait_for("text:When a new version of Orrery is installed").unwrap();
+    app.wait_for("text:When a new version of Orrery is installed")
+        .unwrap();
 }
 
 /// The first start with both apps found: one dialog, the source picked above the tree; switching previews the other.
@@ -189,9 +216,14 @@ fn the_first_start_with_two_sources_shows_the_picker() {
     app.wait_for("text:dotfiles").unwrap();
     app.wait_for("text:Import 4 sessions").unwrap();
     app.press("text:Don't ask again").unwrap();
-    node.wait_call(&mut app, "migrationImport", |d| d["skip"] == true && d["source"] == "old-ade");
-    node.wait_call(&mut app, "migrationImport", |d| d["skip"] == true && d["source"] == "cmux");
-    app.wait_for_gone("text:Coming from another app", GONE).unwrap();
+    node.wait_call(&mut app, "migrationImport", |d| {
+        d["skip"] == true && d["source"] == "old-ade"
+    });
+    node.wait_call(&mut app, "migrationImport", |d| {
+        d["skip"] == true && d["source"] == "cmux"
+    });
+    app.wait_for_gone("text:Coming from another app", GONE)
+        .unwrap();
 }
 
 /// The Commands palette has the cmux import beside the old ADE's.

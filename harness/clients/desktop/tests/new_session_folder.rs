@@ -40,7 +40,10 @@ fn open() -> (Node, HostFile, Headless) {
         t["started"] = json!(-1);
         t
     };
-    node.terminals(json!([kept("t-01", "a1", "C:/p/a"), kept("t-02", "b1", "C:/p/b")]));
+    node.terminals(json!([
+        kept("t-01", "a1", "C:/p/a"),
+        kept("t-02", "b1", "C:/p/b")
+    ]));
     let host = HostFile::new(&node, FILE);
     let app = start(&node);
     (node, host, app)
@@ -53,9 +56,14 @@ fn the_leader_key_opens_new_session_in_the_folder_in_front_now() {
     app.wait_for("label:Pane a1").unwrap();
     app.press("id:folder-tab:beta").unwrap();
     app.wait_for("label:Pane b1").unwrap();
-    app.send_host_event("leader", json!({ "key": null })).unwrap();
-    app.send_host_event("leader", json!({ "key": "t" })).unwrap();
+    app.send_host_event("leader", json!({ "key": null }))
+        .unwrap();
+    app.send_host_event("leader", json!({ "key": "t" }))
+        .unwrap();
     app.wait_for("text:Create").unwrap();
     app.press("text:Create").unwrap();
-    assert_eq!(node.wait_call(&mut app, "sessionSave", |_| true)["session"]["folder"], "beta");
+    assert_eq!(
+        node.wait_call(&mut app, "sessionSave", |_| true)["session"]["folder"],
+        "beta"
+    );
 }

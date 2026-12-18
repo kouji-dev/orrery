@@ -5,11 +5,11 @@ pub mod attach;
 pub mod bundles;
 pub mod cache;
 pub mod compile;
+pub mod config_watch;
 pub mod enabled;
 pub mod extensions;
 pub mod fsops;
 pub mod host;
-pub mod config_watch;
 pub mod layout;
 pub mod log;
 pub mod machines;
@@ -57,7 +57,9 @@ pub struct Start {
 static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// The version the app shows: the one [`start`] was given, else this crate's.
 pub fn version() -> &'static str {
-    VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+    VERSION
+        .get()
+        .map_or(env!("CARGO_PKG_VERSION"), String::as_str)
 }
 
 /// The app's parts, started: the node connected (or why not, in the shell's `nodeError`; not tried with
@@ -84,7 +86,13 @@ pub fn start(args: &Start) -> Result<Started, String> {
     let workspace = args
         .workspace
         .clone()
-        .or_else(|| start_folder(cwd.as_deref(), cwd.as_deref().is_some_and(writable), user_home().as_deref()))
+        .or_else(|| {
+            start_folder(
+                cwd.as_deref(),
+                cwd.as_deref().is_some_and(writable),
+                user_home().as_deref(),
+            )
+        })
         .unwrap_or_else(|| PathBuf::from("."));
     let config = layout::AdeConfig::load(&workspace)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -100,7 +108,10 @@ pub fn start(args: &Start) -> Result<Started, String> {
     params.insert("cwd".into(), serde_json::json!(workspace.to_string_lossy()));
     params.insert("leader".into(), serde_json::json!(config.leader));
     // The desktop's theme (`[look] theme`); the terminal ADE keeps graphite.
-    params.insert("theme".into(), serde_json::json!(config.file.look.theme.unwrap_or_default()));
+    params.insert(
+        "theme".into(),
+        serde_json::json!(config.file.look.theme.unwrap_or_default()),
+    );
     let (right, left, below) = config.sizes();
     params.insert(
         "sizes".into(),
@@ -151,7 +162,11 @@ pub fn start(args: &Start) -> Result<Started, String> {
         }
     }
     core.shell.set_params(params);
-    Ok(Started { core, config, runtime })
+    Ok(Started {
+        core,
+        config,
+        runtime,
+    })
 }
 
 /// The folder a process starts in: the app's own folder when it can hold work, else the user's home. An app
@@ -191,12 +206,27 @@ mod tests {
         let dir = Path::new(if cfg!(windows) { "C:\\work" } else { "/work" });
         let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
         let home = Path::new("/home/me");
-        assert_eq!(start_folder(Some(dir), true, Some(home)), Some(dir.to_path_buf()));
-        assert_eq!(start_folder(Some(dir), false, Some(home)), Some(home.to_path_buf()));
-        assert_eq!(start_folder(Some(root), true, Some(home)), Some(home.to_path_buf()));
+        assert_eq!(
+            start_folder(Some(dir), true, Some(home)),
+            Some(dir.to_path_buf())
+        );
+        assert_eq!(
+            start_folder(Some(dir), false, Some(home)),
+            Some(home.to_path_buf())
+        );
+        assert_eq!(
+            start_folder(Some(root), true, Some(home)),
+            Some(home.to_path_buf())
+        );
         // No home: the app's folder stands, even a root one.
-        assert_eq!(start_folder(Some(root), true, None), Some(root.to_path_buf()));
-        assert_eq!(start_folder(None, true, Some(home)), Some(PathBuf::from(home)));
+        assert_eq!(
+            start_folder(Some(root), true, None),
+            Some(root.to_path_buf())
+        );
+        assert_eq!(
+            start_folder(None, true, Some(home)),
+            Some(PathBuf::from(home))
+        );
         assert_eq!(start_folder(None, false, None), None);
     }
 }

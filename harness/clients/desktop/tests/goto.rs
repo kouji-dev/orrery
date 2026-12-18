@@ -21,16 +21,27 @@ fn opened() -> (Node, nsh_testing::Headless) {
         agent("t-03", "docs", "C:/Users/me/code/docs-site", "running"),
     ]));
     fixture_folders(&node);
-    node.answer("files", json!({ "paths": ["src/main.rs", "src/shop/cart.ts", "README.md"], "capped": false }));
-    node.answer("viewCommands", json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]));
+    node.answer(
+        "files",
+        json!({ "paths": ["src/main.rs", "src/shop/cart.ts", "README.md"], "capped": false }),
+    );
+    node.answer(
+        "viewCommands",
+        json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]),
+    );
     let mut app = start_desktop(&node);
     app.wait_for("label:Pane shell").unwrap();
-    app.send_host_event("leader", json!({ "key": null })).unwrap();
-    app.send_host_event("leader", json!({ "key": "f" })).unwrap();
+    app.send_host_event("leader", json!({ "key": null }))
+        .unwrap();
+    app.send_host_event("leader", json!({ "key": "f" }))
+        .unwrap();
     app.wait_for(GOTO).unwrap();
     // The shown session's directory, on its machine.
     let files = node.wait_call(&mut app, "files", |_| true);
-    assert_eq!(files, json!({ "folder": "C:/Users/me", "machine": orrery_app::machines::LOCAL }));
+    assert_eq!(
+        files,
+        json!({ "folder": "C:/Users/me", "machine": orrery_app::machines::LOCAL })
+    );
     (node, app)
 }
 
@@ -85,7 +96,8 @@ fn the_greater_than_prefix_lists_commands_only() {
     app.wait_for("text:Extensions").unwrap();
     app.wait_for_gone("text:Sessions", GONE).unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:Extensions for your workspace and for Orrery's agent").unwrap();
+    app.wait_for("text:Extensions for your workspace and for Orrery's agent")
+        .unwrap();
 }
 
 #[test]
@@ -97,7 +109,10 @@ fn enter_on_a_file_asks_the_files_view_to_open_it() {
     app.press_key("enter").unwrap();
     let open = node.wait_call(&mut app, "viewCommand", |d| d["name"] == "open-file");
     assert_eq!(open["key"], "files:tree");
-    assert_eq!(open["args"], json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"]));
+    assert_eq!(
+        open["args"],
+        json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"])
+    );
     app.wait_for_gone(GOTO, GONE).unwrap();
 }
 
@@ -107,11 +122,21 @@ fn enter_on_a_file_asks_the_files_view_to_open_it() {
 fn open_file_from_another_view_goes_to_files() {
     let (node, mut app) = opened();
     let ask = json!({ "op": "run", "name": "open-file", "args": ["C:/Users/me/src/shop/cart.ts", "C:/Users/me"] });
-    app.send_host_event("view.ask", json!({ "id": "c1", "key": "changes:panel", "ext": "changes", "ask": ask })).unwrap();
+    app.send_host_event(
+        "view.ask",
+        json!({ "id": "c1", "key": "changes:panel", "ext": "changes", "ask": ask }),
+    )
+    .unwrap();
     let open = node.wait_call(&mut app, "viewCommand", |d| d["name"] == "open-file");
     assert_eq!(open["key"], "files:tree");
-    assert_eq!(open["args"], json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"]));
+    assert_eq!(
+        open["args"],
+        json!(["C:/Users/me/src/shop/cart.ts", "C:/Users/me"])
+    );
     let a = node.wait_call(&mut app, "answer", |d| d["id"] == "c1");
     assert_eq!(a["ok"], true, "{a}");
-    assert!(app.screen().id("label:Tab cart.ts").is_err(), "a file tab opened");
+    assert!(
+        app.screen().id("label:Tab cart.ts").is_err(),
+        "a file tab opened"
+    );
 }

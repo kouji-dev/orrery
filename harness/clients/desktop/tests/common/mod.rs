@@ -139,7 +139,10 @@ pub const CURRENT: &str = "0.30.3";
 
 /// A release as `orrery.update { op: "changelog" }` lists it.
 pub fn release(tag: &str, date: &str, summary: &str, commits: &[(&str, &str)]) -> Value {
-    let commits: Vec<Value> = commits.iter().map(|(t, m)| json!({ "type": t, "msg": m })).collect();
+    let commits: Vec<Value> = commits
+        .iter()
+        .map(|(t, m)| json!({ "type": t, "msg": m }))
+        .collect();
     json!({ "tag": tag, "date": date, "summary": summary, "commits": commits })
 }
 
@@ -159,7 +162,10 @@ pub fn sources(old_ade: &str, cmux: &str) -> Value {
         let (hint, why) = match (id, state) {
             ("old-ade", "found") => ("2 projects, 4 worktrees found", None),
             ("cmux", "found") => ("3 workspaces, 7 terminals found · last saved 2 h ago", None),
-            ("cmux", "format") => ("3 workspaces found · saved in a newer format (version 2)", None),
+            ("cmux", "format") => (
+                "3 workspaces found · saved in a newer format (version 2)",
+                None,
+            ),
             (_, "imported") => ("Imported Dec 8 · 2 new since", None),
             (_, "skipped") => ("Not asked at start · Import… still works", None),
             ("cmux", "unreadable") => (
@@ -167,12 +173,21 @@ pub fn sources(old_ade: &str, cmux: &str) -> Value {
                 Some("Orrery could not read cmux’s file"),
             ),
             ("cmux", "os") => ("macOS only", Some("cmux runs on macOS only")),
-            ("cmux", _) => ("Not found on this computer", Some("cmux has saved nothing on this computer")),
-            _ => ("Not found on this computer", Some("Orrery ADE is not on this computer")),
+            ("cmux", _) => (
+                "Not found on this computer",
+                Some("cmux has saved nothing on this computer"),
+            ),
+            _ => (
+                "Not found on this computer",
+                Some("Orrery ADE is not on this computer"),
+            ),
         };
         json!({ "id": id, "name": name, "state": state, "hint": hint, "canImport": why.is_none(), "why": why, "ask": state == "found" })
     };
-    json!([row("old-ade", "Orrery ADE", old_ade), row("cmux", "cmux", cmux)])
+    json!([
+        row("old-ade", "Orrery ADE", old_ade),
+        row("cmux", "cmux", cmux)
+    ])
 }
 
 /// A view as `orrery.views` lists it.
@@ -191,10 +206,14 @@ fn validate(d: &Value) -> Result<(), String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
     if !name_ok || name.eq_ignore_ascii_case("local") {
-        return Err("Name it with letters, digits, `-`, `_` or `.` (32 at most), like devbox.".into());
+        return Err(
+            "Name it with letters, digits, `-`, `_` or `.` (32 at most), like devbox.".into(),
+        );
     }
     if address.is_empty() || address.starts_with('-') || address.chars().any(char::is_whitespace) {
-        return Err("Write the address as ssh takes it: user@host, or a Host from your ssh config.".into());
+        return Err(
+            "Write the address as ssh takes it: user@host, or a Host from your ssh config.".into(),
+        );
     }
     Ok(())
 }
@@ -214,7 +233,10 @@ impl Node {
         let mut params = serde_json::Map::new();
         params.insert("cwd".into(), json!("C:/p/shop"));
         params.insert("leader".into(), json!("ctrl+space"));
-        params.insert("sizes".into(), json!({ "right": 39, "left": 32, "below": 10 }));
+        params.insert(
+            "sizes".into(),
+            json!({ "right": 39, "left": 32, "below": 10 }),
+        );
         params.insert("mono".into(), json!(false));
         params.insert("window".into(), json!(true));
         params.insert("desktop".into(), json!(true));
@@ -227,7 +249,12 @@ impl Node {
             // The first terminal the node opens is `t-11`.
             next: Arc::new(AtomicU32::new(11)),
         };
-        for name in CALLS.iter().chain(POSTS).copied().chain(std::iter::once("request")) {
+        for name in CALLS
+            .iter()
+            .chain(POSTS)
+            .copied()
+            .chain(std::iter::once("request"))
+        {
             let me = node.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let data = call.data().clone();
@@ -241,7 +268,12 @@ impl Node {
                 let custom = {
                     let replies = me.replies.lock().unwrap();
                     let per_op = (name == "update")
-                        .then(|| replies.get(&format!("update:{}", data["op"].as_str().unwrap_or_default())))
+                        .then(|| {
+                            replies.get(&format!(
+                                "update:{}",
+                                data["op"].as_str().unwrap_or_default()
+                            ))
+                        })
                         .flatten();
                     per_op.or_else(|| replies.get(&key)).cloned()
                 };
@@ -280,7 +312,9 @@ impl Node {
             "about" => about(),
             // `desktop/src/update.rs`: nothing to update to, the running version and three releases.
             "update" if d["op"] == "changelog" => changelog(),
-            "update" if d["op"] == "install" => json!({ "state": "downloading", "current": CURRENT }),
+            "update" if d["op"] == "install" => {
+                json!({ "state": "downloading", "current": CURRENT })
+            }
             "update" => json!({ "state": "none", "current": CURRENT }),
             "feedback" if d["op"] == "about" => {
                 json!({ "on": true, "version": "0.30.0", "system": "Windows", "mail": "maintainer@example.test" })
@@ -297,23 +331,30 @@ impl Node {
                 json!({ "state": "ready", "version": "0.5.0" })
             }
             // Not a repository: New agent shows no branch.
-            "git" => json!({ "code": 128, "out": "", "err": "fatal: not a git repository (or any of the parent directories): .git" }),
+            "git" => {
+                json!({ "code": 128, "out": "", "err": "fatal: not a git repository (or any of the parent directories): .git" })
+            }
             "files" => json!({ "paths": [], "capped": false }),
             "pickPath" => json!({ "path": null }),
             "install" | "remove" => json!({ "text": "done" }),
             // `enabled.rs`: the new state and the file written.
-            "extEnabled" => json!({ "id": d["id"], "enabled": d["enabled"], "file": "C:/Users/me/.orrery/config.toml" }),
+            "extEnabled" => {
+                json!({ "id": d["id"], "enabled": d["enabled"], "file": "C:/Users/me/.orrery/config.toml" })
+            }
             "savedAdd" => json!({ "name": "project" }),
             // `sessions.rs`: every store call answers the whole list (empty here; `common/sessions.rs` keeps one).
             // The open tabs (plan 61): none saved, and a save answers what it was given.
             "tabs" => json!({ "tabs": [], "dropped": [] }),
             "tabsSave" => json!({ "tabs": d["tabs"], "dropped": [] }),
-            "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave" | "folderRemove" | "folderMove" | "folderOpen"
-            | "shellSave" | "shellRemove" | "shellDefault" | "newSessionDefaults" => {
+            "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave"
+            | "folderRemove" | "folderMove" | "folderOpen" | "shellSave" | "shellRemove"
+            | "shellDefault" | "newSessionDefaults" => {
                 json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] })
             }
             // `sessions.rs`: no old ADE on this computer; an import adds nothing.
-            "migrationPreview" => json!({ "found": false, "file": null, "projects": 0, "worktrees": 0, "agents": [], "folders": [], "skipped": [] }),
+            "migrationPreview" => {
+                json!({ "found": false, "file": null, "projects": 0, "worktrees": 0, "agents": [], "folders": [], "skipped": [] })
+            }
             // `migrationSources`: neither app here, so the first start asks nothing; cmux is macOS only.
             "migrationSources" => sources("none", "os"),
             "migrationImport" => {
@@ -325,8 +366,15 @@ impl Node {
     }
 
     /// Answers `name` (`about`, `request:terminal.open`, or one `update` op as `update:changelog`) with what `f` gives, from now on.
-    pub fn on(&self, name: &str, f: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static) {
-        self.replies.lock().unwrap().insert(name.to_owned(), Arc::new(f));
+    pub fn on(
+        &self,
+        name: &str,
+        f: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static,
+    ) {
+        self.replies
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), Arc::new(f));
     }
 
     /// Answers `name` with `value`, always.
@@ -343,8 +391,16 @@ impl Node {
     pub fn calls(&self, name: &str) -> Vec<Value> {
         let log = self.log.lock().unwrap();
         match name.strip_prefix("request:") {
-            Some(t) => log.iter().filter(|(n, d)| n == "request" && d["t"] == t).map(|(_, d)| d.clone()).collect(),
-            None => log.iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect(),
+            Some(t) => log
+                .iter()
+                .filter(|(n, d)| n == "request" && d["t"] == t)
+                .map(|(_, d)| d.clone())
+                .collect(),
+            None => log
+                .iter()
+                .filter(|(n, _)| n == name)
+                .map(|(_, d)| d.clone())
+                .collect(),
         }
     }
 
@@ -358,13 +414,22 @@ impl Node {
     }
 
     /// Waits for a `name` the shell sends that `pred` takes; it is the test's failure when none comes.
-    pub fn wait_call(&self, app: &mut Headless, name: &str, pred: impl Fn(&Value) -> bool) -> Value {
+    pub fn wait_call(
+        &self,
+        app: &mut Headless,
+        name: &str,
+        pred: impl Fn(&Value) -> bool,
+    ) -> Value {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some(v) = self.calls(name).into_iter().find(|v| pred(v)) {
                 return v;
             }
-            assert!(Instant::now() < end, "the shell never sent a matching `{name}`; it sent:\n{}", self.everything());
+            assert!(
+                Instant::now() < end,
+                "the shell never sent a matching `{name}`; it sent:\n{}",
+                self.everything()
+            );
             app.wait(Duration::from_millis(50)).unwrap();
         }
     }
@@ -373,7 +438,10 @@ impl Node {
     pub fn never(&self, app: &mut Headless, name: &str, pred: impl Fn(&Value) -> bool) {
         app.wait(Duration::from_millis(400)).unwrap();
         let sent: Vec<Value> = self.calls(name).into_iter().filter(|v| pred(v)).collect();
-        assert!(sent.is_empty(), "the shell sent `{name}` it must not have: {sent:?}");
+        assert!(
+            sent.is_empty(),
+            "the shell sent `{name}` it must not have: {sent:?}"
+        );
     }
 }
 
@@ -384,8 +452,14 @@ pub fn homed(list: Value) -> (Value, Value) {
     if list.is_empty() {
         return (json!([]), json!([]));
     }
-    let sessions = list.into_iter().map(|mut s| (s["folder"] = json!("home"), s).1).collect::<Vec<_>>();
-    (json!([{ "name": "home", "open": true, "shown": true }]), json!(sessions))
+    let sessions = list
+        .into_iter()
+        .map(|mut s| (s["folder"] = json!("home"), s).1)
+        .collect::<Vec<_>>();
+    (
+        json!([{ "name": "home", "open": true, "shown": true }]),
+        json!(sessions),
+    )
 }
 
 /// The shell built into the binary, headless, at the board's 1280 by 800 points, over `node`.
@@ -436,7 +510,16 @@ fn laid_out(app: &Headless) -> Vec<(u32, Rect, bool)> {
         .into_iter()
         .map(|n| {
             let b = n.bounds;
-            (n.id, Rect { x: b.origin.x.0, y: b.origin.y.0, w: b.size.width.0, h: b.size.height.0 }, n.hidden)
+            (
+                n.id,
+                Rect {
+                    x: b.origin.x.0,
+                    y: b.origin.y.0,
+                    w: b.size.width.0,
+                    h: b.size.height.0,
+                },
+                n.hidden,
+            )
         })
         .collect()
 }
@@ -484,7 +567,8 @@ pub fn squares_near(app: &Headless, size: f32, anchor: &str) -> Vec<String> {
 fn squares(app: &Headless, size: f32, keep: impl Fn(&Rect) -> bool) -> Vec<String> {
     let mut found: Vec<(u32, Rect)> = Vec::new();
     for (id, r, hidden) in laid_out(app) {
-        if hidden || (r.w - size).abs() > 0.5 || (r.h - size).abs() > 0.5 || r.y < 0.0 || !keep(&r) {
+        if hidden || (r.w - size).abs() > 0.5 || (r.h - size).abs() > 0.5 || r.y < 0.0 || !keep(&r)
+        {
             continue;
         }
         match found.iter_mut().find(|(_, f)| (f.x - r.x).abs() < 0.5) {
@@ -493,7 +577,10 @@ fn squares(app: &Headless, size: f32, keep: impl Fn(&Rect) -> bool) -> Vec<Strin
         }
     }
     found.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
-    found.into_iter().map(|(id, _)| format!("view:{id}")).collect()
+    found
+        .into_iter()
+        .map(|(id, _)| format!("view:{id}"))
+        .collect()
 }
 
 /// A top bar's icon button, by the label a screen reader says for it: an icon has no words to find it by.

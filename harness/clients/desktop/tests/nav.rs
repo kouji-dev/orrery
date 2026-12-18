@@ -13,17 +13,27 @@ use std::time::Duration;
 fn three(states: [&str; 3], keys: Value) -> (Node, Headless) {
     let node = Node::new();
     let names = ["a", "b", "c"];
-    let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "run": "claude" })).collect();
+    let list: Vec<Value> = names
+        .iter()
+        .map(|n| json!({ "name": n, "run": "claude" }))
+        .collect();
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     let saved = json!([{ "panes": ["a"], "shown": true }, { "panes": ["b"] }, { "panes": ["c"] }]);
-    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": saved.clone(), "dropped": [] }))
+    });
     node.channel.handle("orrery.tabsSave", |call| {
         let tabs = call.data()["tabs"].clone();
         call.resolve(json!({ "tabs": tabs, "dropped": [] }))
     });
-    let terms: Vec<Value> = names.iter().zip(states).enumerate().map(|(i, (n, s))| agent(&format!("t-0{}", i + 1), n, &format!("C:/p/{n}"), s)).collect();
+    let terms: Vec<Value> = names
+        .iter()
+        .zip(states)
+        .enumerate()
+        .map(|(i, (n, s))| agent(&format!("t-0{}", i + 1), n, &format!("C:/p/{n}"), s))
+        .collect();
     node.terminals(json!(terms));
     let mut about = about();
     about["keys"] = keys;
@@ -48,14 +58,18 @@ fn chord(app: &mut Headless, c: &str) {
 fn shown(app: &mut Headless, name: &str) {
     app.wait_for(&format!("label:Pane {name}")).unwrap();
     for other in ["a", "b", "c"].iter().filter(|o| **o != name) {
-        app.wait_for_gone(&format!("label:Pane {other}"), GONE).unwrap();
+        app.wait_for_gone(&format!("label:Pane {other}"), GONE)
+            .unwrap();
     }
 }
 
 /// The waiting session drawn now, of `b` and `c` (they wait in the order they began to: the same millisecond or not).
 fn waiting_shown(app: &mut Headless) -> &'static str {
     app.wait(Duration::from_millis(200)).unwrap();
-    let now = ["b", "c"].into_iter().find(|n| app.screen().id(&format!("label:Pane {n}")).is_ok()).expect("a waiting session is shown");
+    let now = ["b", "c"]
+        .into_iter()
+        .find(|n| app.screen().id(&format!("label:Pane {n}")).is_ok())
+        .expect("a waiting session is shown");
     shown(app, now);
     now
 }
@@ -66,18 +80,27 @@ fn next_waiting_goes_to_each_waiting_session_and_wraps() {
     chord(&mut app, "alt+n");
     let first = waiting_shown(&mut app);
     chord(&mut app, "alt+n");
-    assert_ne!(waiting_shown(&mut app), first, "the next one, not the same again");
+    assert_ne!(
+        waiting_shown(&mut app),
+        first,
+        "the next one, not the same again"
+    );
     chord(&mut app, "alt+n");
     assert_eq!(waiting_shown(&mut app), first, "around the end");
 }
 
 #[test]
 fn the_leader_then_b_is_next_waiting() {
-    let (_node, mut app) = three(["running", "needs-you", "needs-you"], json!({ "preset": "orrery", "bind": {} }));
+    let (_node, mut app) = three(
+        ["running", "needs-you", "needs-you"],
+        json!({ "preset": "orrery", "bind": {} }),
+    );
     let mut seen = Vec::new();
     for _ in 0..2 {
-        app.send_host_event("leader", json!({ "key": null })).unwrap();
-        app.send_host_event("leader", json!({ "key": "b" })).unwrap();
+        app.send_host_event("leader", json!({ "key": null }))
+            .unwrap();
+        app.send_host_event("leader", json!({ "key": "b" }))
+            .unwrap();
         seen.push(waiting_shown(&mut app));
     }
     assert_ne!(seen[0], seen[1], "each waiting session in turn");
@@ -126,18 +149,27 @@ fn a_pressed_notification_shows_its_session_in_its_folder() {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }, { "name": "work", "open": false }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     let saved = json!([{ "panes": ["a"], "shown": true }, { "panes": ["b"] }]);
-    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": saved.clone(), "dropped": [] }))
+    });
     node.channel.handle("orrery.tabsSave", |call| {
         let tabs = call.data()["tabs"].clone();
         call.resolve(json!({ "tabs": tabs, "dropped": [] }))
     });
-    node.channel.handle("orrery.folderOpen", |call| call.resolve(json!(null)));
-    node.terminals(json!([agent("t-01", "a", "C:/p/a", "running"), agent("t-02", "b", "C:/p/b", "running"), agent("t-03", "c", "C:/p/c", "done")]));
+    node.channel
+        .handle("orrery.folderOpen", |call| call.resolve(json!(null)));
+    node.terminals(json!([
+        agent("t-01", "a", "C:/p/a", "running"),
+        agent("t-02", "b", "C:/p/b", "running"),
+        agent("t-03", "c", "C:/p/c", "done")
+    ]));
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab b").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
-    app.send_host_event("terminal.show", json!({ "terminal": "t-03" })).unwrap();
+    app.send_host_event("terminal.show", json!({ "terminal": "t-03" }))
+        .unwrap();
     shown(&mut app, "c");
-    app.send_host_event("terminal.show", json!({ "terminal": "t-01" })).unwrap();
+    app.send_host_event("terminal.show", json!({ "terminal": "t-01" }))
+        .unwrap();
     shown(&mut app, "a");
 }

@@ -45,7 +45,13 @@ pub const ACTIONS_CALL: &str = "actions.call";
 /// The window's answer to one [`ACTIONS_CALL`].
 pub const ACTIONS_ANSWER: &str = "actions.answer";
 /// Every request the relay answers, for `node.info`.
-pub const REQUESTS: [&str; 5] = [ACTIONS_SERVE, ACTIONS_LIST, ACTIONS_SHOW, ACTIONS_RUN, ACTIONS_ANSWER];
+pub const REQUESTS: [&str; 5] = [
+    ACTIONS_SERVE,
+    ACTIONS_LIST,
+    ACTIONS_SHOW,
+    ACTIONS_RUN,
+    ACTIONS_ANSWER,
+];
 
 /// How long `list` and `show` wait for the window.
 pub const ASK_WAIT: Duration = Duration::from_secs(10);
@@ -78,7 +84,9 @@ pub struct Relay {
 
 impl std::fmt::Debug for Relay {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Relay").field("apps", &self.apps.lock().expect("apps").len()).finish_non_exhaustive()
+        f.debug_struct("Relay")
+            .field("apps", &self.apps.lock().expect("apps").len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -111,7 +119,11 @@ impl Relay {
         let mut apps = self.apps.lock().expect("apps");
         apps.retain(|a| !a.push.is_closed());
         session
-            .and_then(|s| apps.iter().rev().find(|a| a.sessions.iter().any(|x| x == s)))
+            .and_then(|s| {
+                apps.iter()
+                    .rev()
+                    .find(|a| a.sessions.iter().any(|x| x == s))
+            })
             .or_else(|| apps.last())
             .map(|a| a.push.clone())
     }
@@ -142,10 +154,16 @@ impl Relay {
             o.insert("call".into(), json!(call));
         }
         let (tx, rx) = oneshot::channel();
-        self.waiting.lock().expect("waiting").insert(call.clone(), tx);
+        self.waiting
+            .lock()
+            .expect("waiting")
+            .insert(call.clone(), tx);
         let late = || {
             Failure::Refused(Refused::new(
-                format!("the Orrery window did not answer `{t}` within {} s", wait.as_secs()),
+                format!(
+                    "the Orrery window did not answer `{t}` within {} s",
+                    wait.as_secs()
+                ),
                 "look at the window (still starting, or busy?), then run it again",
             ))
         };
@@ -175,9 +193,10 @@ impl Relay {
         if let Ok(refused) = serde_json::from_value::<Refused>(got["refused"].clone()) {
             return Err(Failure::Refused(refused));
         }
-        Err(Failure::Error(
-            got["error"].as_str().map_or_else(|| format!("the Orrery window could not answer `{t}`"), str::to_owned),
-        ))
+        Err(Failure::Error(got["error"].as_str().map_or_else(
+            || format!("the Orrery window could not answer `{t}`"),
+            str::to_owned,
+        )))
     }
 }
 
@@ -191,7 +210,11 @@ mod tests {
     }
 
     /// Answers every call that reaches `rx` with `answer(call)`, on `relay`.
-    fn answering(relay: &std::sync::Arc<Relay>, mut rx: tokio::sync::mpsc::Receiver<Value>, answer: fn(&Value) -> Value) {
+    fn answering(
+        relay: &std::sync::Arc<Relay>,
+        mut rx: tokio::sync::mpsc::Receiver<Value>,
+        answer: fn(&Value) -> Value,
+    ) {
         let relay = std::sync::Arc::clone(relay);
         tokio::spawn(async move {
             while let Some(call) = rx.recv().await {
@@ -206,11 +229,15 @@ mod tests {
     async fn no_window_is_refused_at_once_with_the_fix() {
         let relay = Relay::default();
         let started = std::time::Instant::now();
-        let Err(Failure::Refused(r)) = relay.ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT).await else {
+        let Err(Failure::Refused(r)) = relay.ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT).await
+        else {
             panic!("refused")
         };
         assert!(r.fix.contains("open Orrery"), "{r:?}");
-        assert!(started.elapsed() < Duration::from_secs(1), "never left waiting");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "never left waiting"
+        );
     }
 
     #[tokio::test]
@@ -219,8 +246,14 @@ mod tests {
         let (push, rx) = window();
         relay.serve(push, vec!["t-01".into()]);
         answering(&relay, rx, |call| {
-            assert_eq!((call["t"].as_str(), call["ask"].as_str()), (Some(ACTIONS_CALL), Some(ACTIONS_RUN)));
-            assert!(call.get("id").is_none(), "the caller's id stays with the caller");
+            assert_eq!(
+                (call["t"].as_str(), call["ask"].as_str()),
+                (Some(ACTIONS_CALL), Some(ACTIONS_RUN))
+            );
+            assert!(
+                call.get("id").is_none(),
+                "the caller's id stays with the caller"
+            );
             json!({ "ok": true, "value": { "echo": call["input"] } })
         });
         let got = relay
@@ -236,15 +269,21 @@ mod tests {
         let (push, rx) = window();
         relay.serve(push, Vec::new());
         answering(&relay, rx, |call| match call["ask"].as_str() {
-            Some(ACTIONS_SHOW) => json!({ "ok": false, "refused": { "why": "no action `x`", "fix": "list them" } }),
+            Some(ACTIONS_SHOW) => {
+                json!({ "ok": false, "refused": { "why": "no action `x`", "fix": "list them" } })
+            }
             _ => json!({ "ok": false, "error": "it broke: try again" }),
         });
         assert_eq!(
-            relay.ask(&json!({ "t": ACTIONS_SHOW, "action": "x" }), ASK_WAIT).await,
+            relay
+                .ask(&json!({ "t": ACTIONS_SHOW, "action": "x" }), ASK_WAIT)
+                .await,
             Err(Failure::Refused(Refused::new("no action `x`", "list them")))
         );
         assert_eq!(
-            relay.ask(&json!({ "t": ACTIONS_RUN, "action": "x" }), ASK_WAIT).await,
+            relay
+                .ask(&json!({ "t": ACTIONS_RUN, "action": "x" }), ASK_WAIT)
+                .await,
             Err(Failure::Error("it broke: try again".into()))
         );
     }
@@ -261,8 +300,18 @@ mod tests {
         let ask = |s: &str| json!({ "t": ACTIONS_LIST, "session": s });
         assert_eq!(relay.ask(&ask("t-01"), ASK_WAIT).await.unwrap(), "a");
         assert_eq!(relay.ask(&ask("t-02"), ASK_WAIT).await.unwrap(), "b");
-        assert_eq!(relay.ask(&ask("t-09"), ASK_WAIT).await.unwrap(), "b", "nobody shows it: the latest");
-        assert_eq!(relay.ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT).await.unwrap(), "b");
+        assert_eq!(
+            relay.ask(&ask("t-09"), ASK_WAIT).await.unwrap(),
+            "b",
+            "nobody shows it: the latest"
+        );
+        assert_eq!(
+            relay
+                .ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT)
+                .await
+                .unwrap(),
+            "b"
+        );
     }
 
     #[tokio::test]
@@ -272,13 +321,22 @@ mod tests {
         relay.serve(push.clone(), Vec::new());
         relay.serve(push, Vec::new());
         assert_eq!(relay.windows(), 1, "serving again replaces, never doubles");
-        let Err(Failure::Refused(late)) = relay.ask(&json!({ "t": ACTIONS_LIST }), Duration::from_millis(50)).await else {
+        let Err(Failure::Refused(late)) = relay
+            .ask(&json!({ "t": ACTIONS_LIST }), Duration::from_millis(50))
+            .await
+        else {
             panic!("timed out")
         };
         assert!(late.why.contains("did not answer"), "{late:?}");
-        assert!(relay.waiting.lock().unwrap().is_empty(), "nothing left waiting");
+        assert!(
+            relay.waiting.lock().unwrap().is_empty(),
+            "nothing left waiting"
+        );
         drop(rx);
         assert_eq!(relay.windows(), 0);
-        assert!(matches!(relay.ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT).await, Err(Failure::Refused(_))));
+        assert!(matches!(
+            relay.ask(&json!({ "t": ACTIONS_LIST }), ASK_WAIT).await,
+            Err(Failure::Refused(_))
+        ));
     }
 }

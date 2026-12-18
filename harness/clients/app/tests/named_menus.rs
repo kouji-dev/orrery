@@ -23,7 +23,10 @@ fn host(off: &[&str]) -> (HostChannel, Arc<Mutex<Vec<Value>>>) {
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), json!("C:/p/shop"));
     params.insert("leader".into(), json!("ctrl+space"));
-    params.insert("sizes".into(), json!({ "right": 39, "left": 32, "below": 10 }));
+    params.insert(
+        "sizes".into(),
+        json!({ "right": 39, "left": 32, "below": 10 }),
+    );
     params.insert("mono".into(), json!(false));
     params.insert("window".into(), json!(false));
     ch.set_params(params);
@@ -36,7 +39,9 @@ fn host(off: &[&str]) -> (HostChannel, Arc<Mutex<Vec<Value>>>) {
     });
     ch.handle("orrery.launchers", |call| call.resolve(json!([])));
     ch.handle("orrery.views", |call| call.resolve(json!([])));
-    ch.handle("orrery.extensions", |call| call.resolve(json!({ "installed": [], "broken": [] })));
+    ch.handle("orrery.extensions", |call| {
+        call.resolve(json!({ "installed": [], "broken": [] }))
+    });
     let installed = orrery_app::extensions::shipped_in(Path::new(FIXTURES));
     let off: HashSet<String> = off.iter().map(|s| (*s).to_owned()).collect();
     let listed = orrery_app::menus::items(&installed, &off, &orrery_app::menus::app_menus());
@@ -59,8 +64,10 @@ fn commands(off: &[&str]) -> (Headless, Arc<Mutex<Vec<Value>>>) {
     config.viewport = Size::new(Points(120.0 * 8.0), Points(28.0 * 16.0));
     let mut app = Headless::start(config).expect("the shell starts");
     app.wait_for("text:/claude · shop/").unwrap();
-    app.send_host_event("leader", json!({ "key": null })).unwrap();
-    app.send_host_event("leader", json!({ "key": ":" })).unwrap();
+    app.send_host_event("leader", json!({ "key": null }))
+        .unwrap();
+    app.send_host_event("leader", json!({ "key": ":" }))
+        .unwrap();
     (app, runs)
 }
 
@@ -70,7 +77,10 @@ fn commands(off: &[&str]) -> (Headless, Arc<Mutex<Vec<Value>>>) {
 fn the_palette_lists_and_runs_the_tabs_added_items() {
     let (mut app, runs) = commands(&[]);
     app.wait_for("text:/Copy the tab's name/").unwrap();
-    assert!(app.screen().id("text:/Open its pull requests/").is_err(), "no folder menu in a terminal");
+    assert!(
+        app.screen().id("text:/Open its pull requests/").is_err(),
+        "no folder menu in a terminal"
+    );
     app.press("text:/Copy the tab's name/").unwrap();
     for _ in 0..100 {
         if !runs.lock().unwrap().is_empty() {
@@ -78,15 +88,24 @@ fn the_palette_lists_and_runs_the_tabs_added_items() {
         }
         app.wait(Duration::from_millis(50)).unwrap();
     }
-    let run = runs.lock().unwrap().first().cloned().expect("the shell sent runAction");
-    assert_eq!(run, json!({ "id": "tabs.copy-name", "input": { "name": "claude · shop" }, "caller": { "kind": "palette" } }));
+    let run = runs
+        .lock()
+        .unwrap()
+        .first()
+        .cloned()
+        .expect("the shell sent runAction");
+    assert_eq!(
+        run,
+        json!({ "id": "tabs.copy-name", "input": { "name": "claude · shop" }, "caller": { "kind": "palette" } })
+    );
 }
 
 /// A turned-off extension's item says "(stopped)"; choosing it says how to start it and runs nothing.
 #[test]
 fn a_stopped_extensions_item_says_how_to_start_it() {
     let (mut app, runs) = commands(&["tabs"]);
-    app.wait_for("text:/Copy the tab's name \\(stopped\\)/").unwrap();
+    app.wait_for("text:/Copy the tab's name \\(stopped\\)/")
+        .unwrap();
     app.press("text:/Copy the tab's name/").unwrap();
     app.wait_for("text:/Tab tools is stopped/").unwrap();
     app.wait(Duration::from_millis(400)).unwrap();

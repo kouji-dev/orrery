@@ -113,10 +113,16 @@ const ATTN: Color = Color(0xd9a4_41ff);
 const MUTED: Color = Color(0x8a8b_8cff);
 
 fn colour(app: &Headless, selector: &str) -> Color {
-    app.screen().span_style(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).color
+    app.screen()
+        .span_style(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"))
+        .color
 }
 fn checked(app: &Headless, selector: &str) -> Option<Checked> {
-    app.screen().accessibility_state(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).checked
+    app.screen()
+        .accessibility_state(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"))
+        .checked
 }
 
 // ── The kit ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -151,7 +157,11 @@ fn kit(name: &str) -> (PathBuf, Headless) {
     let dir = std::env::temp_dir().join(format!("orrery-kit-{name}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("views")).unwrap();
     std::fs::write(dir.join("views/panel.tsx"), KIT).unwrap();
-    let mut app = start(&dir, "views/panel.tsx", Arc::new(Mutex::new(Repo::default())));
+    let mut app = start(
+        &dir,
+        "views/panel.tsx",
+        Arc::new(Mutex::new(Repo::default())),
+    );
     app.wait_for("text:seg tree").unwrap();
     (dir, app)
 }
@@ -162,8 +172,16 @@ fn the_checkbox_says_on_off_and_some_and_a_press_asks_for_on() {
     assert_eq!(checked(&app, "label:box on"), Some(Checked::True));
     assert_eq!(checked(&app, "label:box off"), Some(Checked::False));
     assert_eq!(checked(&app, "label:box some"), Some(Checked::Mixed));
-    assert_eq!(checked(&app, "label:box checked"), Some(Checked::True), "`checked` still works");
-    assert_eq!(checked(&app, "label:box mixed"), Some(Checked::Mixed), "`mixed` still works");
+    assert_eq!(
+        checked(&app, "label:box checked"),
+        Some(Checked::True),
+        "`checked` still works"
+    );
+    assert_eq!(
+        checked(&app, "label:box mixed"),
+        Some(Checked::Mixed),
+        "`mixed` still works"
+    );
     let r = rect(&app, "label:box on");
     assert!(r.w >= 24.0 && r.h >= 24.0, "a 24-point press area: {r:?}");
     app.press("label:box press").unwrap();
@@ -177,7 +195,10 @@ fn the_icon_switch_picks_and_says_which_is_on() {
     assert_eq!(checked(&app, "label:Tree"), Some(Checked::True));
     assert_eq!(checked(&app, "label:Flat"), Some(Checked::False));
     let r = rect(&app, "label:Flat");
-    assert!((r.w - 24.0).abs() < 0.5 && (r.h - 24.0).abs() < 0.5, "24 × 24: {r:?}");
+    assert!(
+        (r.w - 24.0).abs() < 0.5 && (r.h - 24.0).abs() < 0.5,
+        "24 × 24: {r:?}"
+    );
     app.press("label:Flat").unwrap();
     app.wait_for("text:seg flat").unwrap();
     assert_eq!(checked(&app, "label:Flat"), Some(Checked::True));
@@ -190,14 +211,39 @@ fn a_rows_name_takes_its_git_colour_and_a_folder_the_strongest_of_what_it_holds(
     assert_eq!(colour(&app, "text:queue.ts"), CHANGE);
     let gone = app.screen().span_style("text:refunds.ts").unwrap();
     assert_eq!(gone.color, MUTED);
-    assert!(gone.decoration.line_through, "a deleted name is struck through");
-    assert_ne!(colour(&app, "text:plain.ts"), CHANGE, "an unchanged name keeps the ink");
-    assert_eq!(colour(&app, "text:src"), ATTN, "a conflict is the strongest");
-    assert_eq!(colour(&app, "text:docs"), CHANGE, "a rename over a new file");
-    assert!(app.screen().shows("+5") && app.screen().shows("−2") && app.screen().shows("M"), "the counts and the letter");
+    assert!(
+        gone.decoration.line_through,
+        "a deleted name is struck through"
+    );
+    assert_ne!(
+        colour(&app, "text:plain.ts"),
+        CHANGE,
+        "an unchanged name keeps the ink"
+    );
+    assert_eq!(
+        colour(&app, "text:src"),
+        ATTN,
+        "a conflict is the strongest"
+    );
+    assert_eq!(
+        colour(&app, "text:docs"),
+        CHANGE,
+        "a rename over a new file"
+    );
+    assert!(
+        app.screen().shows("+5") && app.screen().shows("−2") && app.screen().shows("M"),
+        "the counts and the letter"
+    );
     // The checkbox moves right with its row: 14 a level, the first level's at the row's left.
-    let (top, one, two) = (rect(&app, "label:stage plain.ts"), rect(&app, "label:stage refunds.ts"), rect(&app, "label:stage queue.ts"));
-    assert!((one.x - top.x - 14.0).abs() < 0.5 && (two.x - top.x - 28.0).abs() < 0.5, "{top:?} {one:?} {two:?}");
+    let (top, one, two) = (
+        rect(&app, "label:stage plain.ts"),
+        rect(&app, "label:stage refunds.ts"),
+        rect(&app, "label:stage queue.ts"),
+    );
+    assert!(
+        (one.x - top.x - 14.0).abs() < 0.5 && (two.x - top.x - 28.0).abs() < 0.5,
+        "{top:?} {one:?} {two:?}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -211,9 +257,15 @@ fn repo() -> Arc<Mutex<Repo>> {
         cached: "5\t2\tsrc/q.ts\0".to_owned(),
         texts: vec![
             ("src/q.ts".to_owned(), "a\nb\nadded line\n".to_owned()),
-            ("src/i.ts".to_owned(), "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> main\nb\n".to_owned()),
+            (
+                "src/i.ts".to_owned(),
+                "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> main\nb\n".to_owned(),
+            ),
         ],
-        head: vec![("src/q.ts".to_owned(), "a\nb\n".to_owned()), ("src/i.ts".to_owned(), "a\nb\n".to_owned())],
+        head: vec![
+            ("src/q.ts".to_owned(), "a\nb\n".to_owned()),
+            ("src/i.ts".to_owned(), "a\nb\n".to_owned()),
+        ],
         ..Repo::default()
     }))
 }
@@ -224,7 +276,12 @@ fn dialog(repo: Arc<Mutex<Repo>>) -> Headless {
 
 /// Whether the view ran a git call with `arg` among its arguments.
 fn git_asked(repo: &Arc<Mutex<Repo>>, arg: &str) -> bool {
-    repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == arg)))
+    repo.lock().unwrap().calls.iter().any(|c| {
+        c["t"] == "view.exec"
+            && c["args"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == arg))
+    })
 }
 
 #[test]
@@ -232,19 +289,63 @@ fn one_tree_lists_each_changed_file_once_with_no_git_groups() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
     app.wait_for("text:4 changes").unwrap();
-    assert!(app.screen().shows("+10 −3"), "the header sums staged and unstaged: {:?}", app.screen().texts());
-    for gone in ["STAGED", "UNSTAGED", "Staged", "Unstaged", "CONFLICTS", "Conflicts", "Commit", "Stage all", "Unstage all", "Discard"] {
-        assert!(!app.screen().shows(gone), "{gone}: the dialog is read-only, one list");
+    assert!(
+        app.screen().shows("+10 −3"),
+        "the header sums staged and unstaged: {:?}",
+        app.screen().texts()
+    );
+    for gone in [
+        "STAGED",
+        "UNSTAGED",
+        "Staged",
+        "Unstaged",
+        "CONFLICTS",
+        "Conflicts",
+        "Commit",
+        "Stage all",
+        "Unstage all",
+        "Discard",
+    ] {
+        assert!(
+            !app.screen().shows(gone),
+            "{gone}: the dialog is read-only, one list"
+        );
     }
-    for label in ["label:Stage src/q.ts", "label:Stage src/b.ts", "label:Stage src/", "label:Commit message", "label:More git"] {
-        assert!(!app.screen().matches(label).unwrap(), "{label}: nothing to stage or commit");
+    for label in [
+        "label:Stage src/q.ts",
+        "label:Stage src/b.ts",
+        "label:Stage src/",
+        "label:Commit message",
+        "label:More git",
+    ] {
+        assert!(
+            !app.screen().matches(label).unwrap(),
+            "{label}: nothing to stage or commit"
+        );
     }
-    let once = app.screen().texts().iter().filter(|t| format!("{t}") == "q.ts").count();
+    let once = app
+        .screen()
+        .texts()
+        .iter()
+        .filter(|t| format!("{t}") == "q.ts")
+        .count();
     assert_eq!(once, 1, "a file staged and unstaged is one row");
-    assert_eq!(colour(&app, "text:i.ts >> nth=0"), ATTN, "a conflict keeps its colour");
+    assert_eq!(
+        colour(&app, "text:i.ts >> nth=0"),
+        ATTN,
+        "a conflict keeps its colour"
+    );
     assert_eq!(colour(&app, "text:b.ts"), CHANGE, "a modified file is blue");
-    assert_ne!(colour(&app, "text:src >> nth=0"), CHANGE, "a folder is never coloured");
-    assert_ne!(colour(&app, "text:src >> nth=0"), ATTN, "a folder is never coloured");
+    assert_ne!(
+        colour(&app, "text:src >> nth=0"),
+        CHANGE,
+        "a folder is never coloured"
+    );
+    assert_ne!(
+        colour(&app, "text:src >> nth=0"),
+        ATTN,
+        "a folder is never coloured"
+    );
 }
 
 #[test]
@@ -254,8 +355,19 @@ fn a_file_both_staged_and_unstaged_shows_its_change_against_head() {
     app.wait_for("text:4 changes").unwrap();
     app.press("text:q.ts").unwrap();
     app.wait_for("text:added line").unwrap();
-    assert!(git_asked(&repo, "HEAD:src/q.ts"), "the old side is HEAD's blob");
-    assert!(repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.read" && c["path"].as_str().is_some_and(|p| p.ends_with("src/q.ts"))), "the new side is read from disk");
+    assert!(
+        git_asked(&repo, "HEAD:src/q.ts"),
+        "the old side is HEAD's blob"
+    );
+    assert!(
+        repo.lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|c| c["t"] == "view.read"
+                && c["path"].as_str().is_some_and(|p| p.ends_with("src/q.ts"))),
+        "the new side is read from disk"
+    );
 }
 
 #[test]
@@ -263,11 +375,17 @@ fn flat_lists_each_file_with_its_folder_and_saves_the_setting() {
     let repo = repo();
     let mut app = dialog(Arc::clone(&repo));
     app.wait_for("text:4 changes").unwrap();
-    assert_eq!(checked(&app, "label:Tree"), Some(Checked::True), "Tree unless the setting says flat");
+    assert_eq!(
+        checked(&app, "label:Tree"),
+        Some(Checked::True),
+        "Tree unless the setting says flat"
+    );
     app.press("label:Flat").unwrap();
     app.wait_for("text:b.ts").unwrap();
     assert_eq!(checked(&app, "label:Flat"), Some(Checked::True));
-    let saved = repo.lock().unwrap().calls.iter().any(|c| c["app"]["op"] == "setSetting" && c["app"]["key"] == "list" && c["app"]["value"] == "flat");
+    let saved = repo.lock().unwrap().calls.iter().any(|c| {
+        c["app"]["op"] == "setSetting" && c["app"]["key"] == "list" && c["app"]["value"] == "flat"
+    });
     assert!(saved, "the switch writes [extensions.changes] list");
 }
 
@@ -276,7 +394,8 @@ fn a_clean_folder_says_no_changes() {
     let repo = Arc::new(Mutex::new(Repo::default()));
     let mut app = dialog(repo);
     app.wait_for("text:No changes").unwrap();
-    app.wait_for(&format!("text:The working tree in {ROOT} is clean.")).unwrap();
+    app.wait_for(&format!("text:The working tree in {ROOT} is clean."))
+        .unwrap();
 }
 
 #[test]
@@ -285,7 +404,17 @@ fn a_clean_folder_offers_refresh_and_it_reads_git_again() {
     let mut app = dialog(Arc::clone(&repo));
     app.wait_for("text:Refresh").unwrap();
     let reads = |r: &Arc<Mutex<Repo>>| {
-        r.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == "status"))).count()
+        r.lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|c| {
+                c["t"] == "view.exec"
+                    && c["args"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|x| x == "status"))
+            })
+            .count()
     };
     let before = reads(&repo);
     app.press("text:Refresh").unwrap();
@@ -320,8 +449,17 @@ fn a_large_diff_is_folded_until_shown_anyway() {
         ..Repo::default()
     }));
     let mut app = dialog(Arc::clone(&repo));
-    app.wait_for("text:Large diff: 8,197 lines changed").unwrap();
-    assert!(!repo.lock().unwrap().calls.iter().any(|c| c["t"] == "view.read"), "a folded diff is never read");
+    app.wait_for("text:Large diff: 8,197 lines changed")
+        .unwrap();
+    assert!(
+        !repo
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|c| c["t"] == "view.read"),
+        "a folded diff is never read"
+    );
     app.press("text:Show anyway").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(!app.screen().shows("Show anyway"));
@@ -336,8 +474,18 @@ fn a_conflicted_file_is_a_row_with_u_and_its_diff() {
     app.press("text:i.ts >> nth=0").unwrap();
     app.wait_for("text:theirs").unwrap();
     app.wait_for("text:U").unwrap();
-    for gone in ["Ours", "Theirs", "Both", "Continue", "Abort", "Mark resolved"] {
-        assert!(!app.screen().shows(gone), "{gone}: the conflicts flow is gone");
+    for gone in [
+        "Ours",
+        "Theirs",
+        "Both",
+        "Continue",
+        "Abort",
+        "Mark resolved",
+    ] {
+        assert!(
+            !app.screen().shows(gone),
+            "{gone}: the conflicts flow is gone"
+        );
     }
     assert!(git_asked(&repo, "HEAD:src/i.ts"));
 }
@@ -346,7 +494,10 @@ fn a_conflicted_file_is_a_row_with_u_and_its_diff() {
 /// sets how many (plan 61, "Why Changes is slow").
 #[test]
 fn many_changed_files_draw_and_the_view_stays_alive() {
-    let n: usize = std::env::var("ORRERY_TEST_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let n: usize = std::env::var("ORRERY_TEST_ROWS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
     let mut status = String::new();
     let mut numstat = String::new();
     for i in 0..n {
@@ -354,7 +505,11 @@ fn many_changed_files_draw_and_the_view_stays_alive() {
         status.push_str(&format!(" M {path}\0"));
         numstat.push_str(&format!("{}\t{}\t{path}\0", i % 9 + 1, i % 4));
     }
-    let repo = Arc::new(Mutex::new(Repo { status, numstat, ..Repo::default() }));
+    let repo = Arc::new(Mutex::new(Repo {
+        status,
+        numstat,
+        ..Repo::default()
+    }));
     let started = std::time::Instant::now();
     let mut app = dialog(repo);
     app.wait_for(&format!("text:{n} changes")).unwrap();
@@ -362,7 +517,11 @@ fn many_changed_files_draw_and_the_view_stays_alive() {
     app.wait(std::time::Duration::from_secs(3)).unwrap();
     assert!(app.shows(&format!("{n} changes")), "the view stopped");
     let nodes = app.screen().layout_nodes();
-    eprintln!("{n} files: drawn in {drawn:?}, {} views on screen, {} made in all", nodes.len(), nodes.iter().map(|v| v.id).max().unwrap_or(0));
+    eprintln!(
+        "{n} files: drawn in {drawn:?}, {} views on screen, {} made in all",
+        nodes.len(),
+        nodes.iter().map(|v| v.id).max().unwrap_or(0)
+    );
 }
 
 /// A file handed over from Files that is far down a long list: its row is scrolled into view (only the rows near
@@ -378,16 +537,32 @@ fn a_file_handed_over_far_down_the_list_is_scrolled_to() {
     }
     // Sorted, `src/area11/part4/file299.ts` is among the last rows.
     let props = json!({ "path": format!("{ROOT}/src/area11/part4/file299.ts"), "at": 1 });
-    let repo = Arc::new(Mutex::new(Repo { status, numstat, props, ..Repo::default() }));
+    let repo = Arc::new(Mutex::new(Repo {
+        status,
+        numstat,
+        props,
+        ..Repo::default()
+    }));
     let mut app = dialog(repo);
     app.wait_for("text:300 changes").unwrap();
     app.wait_for("text:file299.ts").unwrap();
-    assert!(!app.shows("file000.ts"), "the top of the list is out of view: {:?}", app.screen().texts().iter().take(30).collect::<Vec<_>>());
+    assert!(
+        !app.shows("file000.ts"),
+        "the top of the list is out of view: {:?}",
+        app.screen().texts().iter().take(30).collect::<Vec<_>>()
+    );
 }
 
 /// What the view asked the app to run (`run(name, args)`), as text.
 fn app_runs(repo: &Arc<Mutex<Repo>>) -> String {
-    repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "run").map(Value::to_string).collect::<Vec<_>>().join("\n")
+    repo.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["app"]["op"] == "run")
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]
@@ -399,23 +574,45 @@ fn two_presses_only_pick_and_a_right_click_opens_the_rows_menu() {
     app.wait(Duration::from_millis(200)).unwrap();
     app.press("text:b.ts >> nth=0").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
-    assert!(!app_runs(&repo).contains("open-file"), "a second press opened the file: {}", app_runs(&repo));
+    assert!(
+        !app_runs(&repo).contains("open-file"),
+        "a second press opened the file: {}",
+        app_runs(&repo)
+    );
     app.right_click("text:b.ts >> nth=0").unwrap();
-    for item in ["Open diff", "Open file", "Rename…", "Open in default app", "Show in file manager", "Delete"] {
-        app.wait_for(&format!("text:{item}")).unwrap_or_else(|e| panic!("{item}: {e}"));
+    for item in [
+        "Open diff",
+        "Open file",
+        "Rename…",
+        "Open in default app",
+        "Show in file manager",
+        "Delete",
+    ] {
+        app.wait_for(&format!("text:{item}"))
+            .unwrap_or_else(|e| panic!("{item}: {e}"));
     }
     app.press("text:Open in default app").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     let runs = app_runs(&repo);
-    assert!(runs.contains("\"open\"") && runs.contains("C:/p/pay/src/b.ts"), "{runs}");
-    app.wait_for_gone("text:Show in file manager", Duration::from_secs(2)).expect("the menu closes after a pick");
+    assert!(
+        runs.contains("\"open\"") && runs.contains("C:/p/pay/src/b.ts"),
+        "{runs}"
+    );
+    app.wait_for_gone("text:Show in file manager", Duration::from_secs(2))
+        .expect("the menu closes after a pick");
 }
 
 // ── Feedback asks (board `#feedback-asks` 04): Refresh and the pane button's state ───────────────────────────────
 
 /// What the view told its pane button (`desk.self.status`), in order.
 fn statuses(repo: &Arc<Mutex<Repo>>) -> Vec<Value> {
-    repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "status").map(|c| c["app"]["status"].clone()).collect()
+    repo.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["app"]["op"] == "status")
+        .map(|c| c["app"]["status"].clone())
+        .collect()
 }
 
 #[test]
@@ -424,20 +621,42 @@ fn refresh_reads_git_again_and_tells_the_pane_button_loading_then_the_count() {
     let mut app = dialog(Arc::clone(&repo));
     app.wait_for("text:4 changes").unwrap();
     // The first read: loading, then every changed file once, as the dialog counts them.
-    assert_eq!(statuses(&repo), vec![json!({ "loading": true }), json!({ "count": 4 })]);
+    assert_eq!(
+        statuses(&repo),
+        vec![json!({ "loading": true }), json!({ "count": 4 })]
+    );
     let r = rect(&app, "label:Refresh");
-    assert!((r.w - 24.0).abs() < 0.5, "the kit's small icon button: {r:?}");
+    assert!(
+        (r.w - 24.0).abs() < 0.5,
+        "the kit's small icon button: {r:?}"
+    );
     let before = repo.lock().unwrap().calls.len();
     app.press("label:Refresh").unwrap();
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while statuses(&repo).len() < 4 {
-        assert!(std::time::Instant::now() < end, "Refresh told nothing: {:?}", statuses(&repo));
+        assert!(
+            std::time::Instant::now() < end,
+            "Refresh told nothing: {:?}",
+            statuses(&repo)
+        );
         app.wait(Duration::from_millis(50)).unwrap();
     }
-    assert_eq!(statuses(&repo)[2..], [json!({ "loading": true }), json!({ "count": 4 })]);
+    assert_eq!(
+        statuses(&repo)[2..],
+        [json!({ "loading": true }), json!({ "count": 4 })]
+    );
     let after = repo.lock().unwrap().calls[before..].to_vec();
-    assert!(after.iter().any(|c| c["t"] == "view.exec" && c["args"].as_array().is_some_and(|a| a.iter().any(|x| x == "status"))), "git was read again");
-    assert!(!after.iter().any(|c| c["t"] == "view.write"), "Refresh only reads");
+    assert!(
+        after.iter().any(|c| c["t"] == "view.exec"
+            && c["args"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == "status"))),
+        "git was read again"
+    );
+    assert!(
+        !after.iter().any(|c| c["t"] == "view.write"),
+        "Refresh only reads"
+    );
 }
 
 const ASKS: &str = r#"import { Tab, Tabs, Text, View, signal } from "@getorrery/app/ui";
@@ -484,22 +703,45 @@ fn a_tab_count_is_a_muted_badge_hidden_at_0_and_99_plus_past_99() {
 #[test]
 fn a_notice_action_stays_in_its_view_and_runs_when_the_host_routes_the_press_back() {
     let (dir, repo, mut app) = asks();
-    let asked = repo.lock().unwrap().calls.iter().find(|c| c["app"]["op"] == "notify").cloned().expect("the notice was sent");
+    let asked = repo
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .find(|c| c["app"]["op"] == "notify")
+        .cloned()
+        .expect("the notice was sent");
     // Only its label and the view's own id cross: never the code.
     assert_eq!(asked["app"]["action"]["label"], "Undo");
-    let id = asked["app"]["action"]["id"].as_str().expect("an id").to_owned();
-    assert_eq!(asked["app"]["action"].as_object().unwrap().len(), 2, "label and id only: {asked}");
+    let id = asked["app"]["action"]["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned();
+    assert_eq!(
+        asked["app"]["action"].as_object().unwrap().len(),
+        2,
+        "label and id only: {asked}"
+    );
     // A made-up id runs nothing.
-    app.send_host_event("notice.action", json!({ "id": "nobody" })).unwrap();
+    app.send_host_event("notice.action", json!({ "id": "nobody" }))
+        .unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     assert!(app.screen().shows("ran 0"));
-    app.send_host_event("notice.action", json!({ "id": id })).unwrap();
+    app.send_host_event("notice.action", json!({ "id": id }))
+        .unwrap();
     app.wait_for("text:ran 1").unwrap();
     // What `run` returned is said in its place.
-    let said = repo.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == "notify").count();
+    let said = repo
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["app"]["op"] == "notify")
+        .count();
     assert_eq!(said, 2, "the result said as a notice");
     // Pressed once: a second press of the same id runs nothing.
-    app.send_host_event("notice.action", json!({ "id": id })).unwrap();
+    app.send_host_event("notice.action", json!({ "id": id }))
+        .unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     assert!(app.screen().shows("ran 1"));
     let _ = std::fs::remove_dir_all(dir);

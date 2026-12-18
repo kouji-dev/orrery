@@ -19,18 +19,32 @@ fn ready(app: &mut nsh_testing::Headless) {
 }
 
 fn shell(node: &Node) -> nsh_testing::Headless {
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     let mut app = start(node);
     ready(&mut app);
     app
 }
 
 fn changelog_calls(node: &Node) -> usize {
-    node.calls("update").iter().filter(|d| d["op"] == "changelog").count()
+    node.calls("update")
+        .iter()
+        .filter(|d| d["op"] == "changelog")
+        .count()
 }
 
 fn colour(app: &nsh_testing::Headless, selector: &str) -> String {
-    format!("{:?}", app.screen().span_style(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).color)
+    format!(
+        "{:?}",
+        app.screen()
+            .span_style(selector)
+            .unwrap_or_else(|e| panic!("{selector}: {e}"))
+            .color
+    )
 }
 
 /// 0.30.5 is out; this is 0.30.3.
@@ -50,27 +64,48 @@ fn update_available(node: &Node) {
 fn opened_by_hand_while_up_to_date_shows_the_newest_release_features_first() {
     let node = Node::new();
     let mut cl = changelog();
-    cl["releases"][0]["commits"].as_array_mut().unwrap().push(json!({ "type": "perf", "scope": "term", "msg": "Scrolls faster" }));
+    cl["releases"][0]["commits"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "type": "perf", "scope": "term", "msg": "Scrolls faster" }));
     node.answer("update:changelog", cl);
     let mut app = shell(&node);
     app.press("label:What's new").unwrap();
-    for t in ["text:What's new in Orrery", "text:Release notes", "text:from v0.30.3 · 2026-12-07", "text:Copy and paste in terminals.", "text:FEAT", "text:FIX", "text:PERF", "text:term:", "text:View full changelog ↗"] {
+    for t in [
+        "text:What's new in Orrery",
+        "text:Release notes",
+        "text:from v0.30.3 · 2026-12-07",
+        "text:Copy and paste in terminals.",
+        "text:FEAT",
+        "text:FIX",
+        "text:PERF",
+        "text:term:",
+        "text:View full changelog ↗",
+    ] {
         app.wait_for(t).unwrap();
     }
-    assert!(!app.shows("text:/^v0.30.2$/"), "up to date: the newest release first; the older ones load on demand");
+    assert!(
+        !app.shows("text:/^v0.30.2$/"),
+        "up to date: the newest release first; the older ones load on demand"
+    );
     // Features first, whatever order the feed gives.
     assert!(rect(&app, "text:OSC 52 copies").y < rect(&app, "text:Right click pastes").y);
     assert!(rect(&app, "text:Right click pastes").y < rect(&app, "text:Scrolls faster").y);
     // The old badge tones: feat the change colour, fix the add colour, perf the live one; the scope in the accent ink.
     assert_ne!(colour(&app, "text:FEAT"), colour(&app, "text:FIX"));
     assert_ne!(colour(&app, "text:FIX"), colour(&app, "text:PERF"));
-    assert_ne!(colour(&app, "text:term:"), colour(&app, "text:Scrolls faster"));
+    assert_ne!(
+        colour(&app, "text:term:"),
+        colour(&app, "text:Scrolls faster")
+    );
     // Load older lists the releases before it, in the same dialog, then goes when none is left.
     app.press("text:Load older releases · 2 more").unwrap();
     app.wait_for("text:/^v0.30.2$/").unwrap();
-    app.wait_for_gone("text:/^Load older releases/", GONE).unwrap();
+    app.wait_for_gone("text:/^Load older releases/", GONE)
+        .unwrap();
     app.press("text:Continue").unwrap();
-    app.wait_for_gone("text:What's new in Orrery", GONE).unwrap();
+    app.wait_for_gone("text:What's new in Orrery", GONE)
+        .unwrap();
 }
 
 #[test]
@@ -83,7 +118,10 @@ fn the_update_chip_lists_only_the_newer_versions() {
     app.wait_for("text:from v0.30.3 · 2 releases").unwrap();
     app.wait_for("text:v0.30.4").unwrap();
     app.wait_for("text:Split a pane in two").unwrap();
-    assert!(!app.shows("text:/^v0.30.3$/"), "the version running is not part of the update");
+    assert!(
+        !app.shows("text:/^v0.30.3$/"),
+        "the version running is not part of the update"
+    );
     // The chip opens the changelog; it does not install by itself.
     node.never(&mut app, "update", |d| d["op"] == "install");
     app.press("text:Continue").unwrap();
@@ -117,10 +155,16 @@ fn a_failed_update_shows_its_error_and_the_button_again() {
 #[test]
 fn a_changelog_out_of_reach_says_why_and_retry_asks_again() {
     let node = Node::new();
-    node.on("update:changelog", |_| Err(refused("The release feed is out of reach", "Check your connection, then press Retry")));
+    node.on("update:changelog", |_| {
+        Err(refused(
+            "The release feed is out of reach",
+            "Check your connection, then press Retry",
+        ))
+    });
     let mut app = shell(&node);
     app.press("label:What's new").unwrap();
-    app.wait_for("text:/^Couldn't load the changelog: .*The release feed is out of reach/").unwrap();
+    app.wait_for("text:/^Couldn't load the changelog: .*The release feed is out of reach/")
+        .unwrap();
     app.wait_for("text:View full changelog ↗").unwrap();
     let before = changelog_calls(&node);
     node.answer("update:changelog", changelog());
@@ -144,7 +188,12 @@ fn updated(node: &Node) {
 fn whats_new_after_an_update_lists_the_versions_crossed() {
     let node = Node::new();
     updated(&node);
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     let mut app = start(&node);
     app.wait_for("text:Updated").unwrap();
     app.wait_for("text:from v0.30.1 · 2 releases").unwrap();
@@ -152,16 +201,29 @@ fn whats_new_after_an_update_lists_the_versions_crossed() {
     // 0.30.2 and 0.30.3 were crossed; 0.30.1 was the version before.
     assert!(!app.shows("text:/^v0.30.1$/"));
     app.press("text:Continue").unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["welcome", "version"]) && d["value"] == CURRENT);
-    app.wait_for_gone("text:What's new in Orrery", GONE).unwrap();
+    node.wait_call(&mut app, "setting", |d| {
+        d["key"] == json!(["welcome", "version"]) && d["value"] == CURRENT
+    });
+    app.wait_for_gone("text:What's new in Orrery", GONE)
+        .unwrap();
 }
 
 #[test]
 fn whats_new_falls_back_to_the_notes_when_the_changelog_is_out_of_reach() {
     let node = Node::new();
     updated(&node);
-    node.on("update:changelog", |_| Err(refused("The release feed is out of reach", "Try again later")));
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.on("update:changelog", |_| {
+        Err(refused(
+            "The release feed is out of reach",
+            "Try again later",
+        ))
+    });
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     let mut app = start(&node);
     app.wait_for("text:Faster start.").unwrap();
     app.wait_for("text:Go to finds files").unwrap();

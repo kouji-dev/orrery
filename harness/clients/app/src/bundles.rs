@@ -11,7 +11,8 @@ include!(concat!(env!("OUT_DIR"), "/shell.rs"));
 
 /// What the shell may reach outside its VM: the host's functions and the
 /// clipboard (copying from an agent's terminal), and the system's notifications in a window (nsh refuses them without).
-const SHELL_CAPABILITIES: &str = r#"{ "host": ["orrery.*"], "clipboard": true, "notifications": true }"#;
+const SHELL_CAPABILITIES: &str =
+    r#"{ "host": ["orrery.*"], "clipboard": true, "notifications": true }"#;
 /// A view's only capability (decision 0142 §3): the host, whose functions on
 /// its channel are `orrery.view` and `orrery.app`.
 const VIEW_CAPABILITIES: &str = r#"{ "host": ["orrery.view", "orrery.app"] }"#;
@@ -62,7 +63,12 @@ fn sdk_modules() -> (String, String, String, String) {
         return built();
     };
     let pick = |rel: &str| live.iter().find(|(r, _)| r == rel).map(|(_, c)| c.clone());
-    match (pick("sdk/app.ts"), pick("sdk/ui.tsx"), pick("sdk/file-icons.ts"), pick("sdk/text.ts")) {
+    match (
+        pick("sdk/app.ts"),
+        pick("sdk/ui.tsx"),
+        pick("sdk/file-icons.ts"),
+        pick("sdk/text.ts"),
+    ) {
         (Some(app), Some(ui), Some(icons), Some(text)) => (app, ui, icons, text),
         _ => built(),
     }
@@ -200,7 +206,11 @@ pub fn web_capabilities(web: &[String]) -> Option<String> {
     } else {
         return None;
     };
-    let serve = if has("file") { r#", "orrery.serveLocal""# } else { "" };
+    let serve = if has("file") {
+        r#", "orrery.serveLocal""#
+    } else {
+        ""
+    };
     Some(format!(
         r#"{{ "host": ["orrery.view", "orrery.app"{serve}], "webview": {{ "hosts": {hosts}, "input": true }} }}"#
     ))
@@ -229,27 +239,43 @@ mod tests {
     #[test]
     fn a_view_folder_is_compiled_once_until_a_file_in_it_changes() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.path().join("panel.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let first = compiled(dir.path());
         assert!(first.is_ok(), "{first:?}");
-        assert!(std::sync::Arc::ptr_eq(&first, &compiled(dir.path())), "the same files: not compiled again");
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &compiled(dir.path())),
+            "the same files: not compiled again"
+        );
         std::fs::write(dir.path().join("more.ts"), "export const n = 1;\n").unwrap();
         let second = compiled(dir.path());
-        assert!(!std::sync::Arc::ptr_eq(&first, &second), "a file added: compiled again");
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &second),
+            "a file added: compiled again"
+        );
         assert_eq!(second.as_ref().as_ref().unwrap().len(), 2);
     }
 
     fn access(web: &[&str]) -> nsh_engine::Access {
         let web: Vec<String> = web.iter().map(|s| (*s).to_owned()).collect();
         let caps = web_capabilities(&web).expect("a web grant");
-        nsh_engine::Access { declared: nsh_engine::parse_capabilities(&caps).unwrap(), granted: None }
+        nsh_engine::Access {
+            declared: nsh_engine::parse_capabilities(&caps).unwrap(),
+            granted: None,
+        }
     }
 
     #[test]
     fn a_pane_gets_a_web_view_only_for_the_schemes_its_extension_lists() {
         assert!(web_capabilities(&[]).is_none());
         let all = access(&["http", "https", "file"]);
-        assert!(all.allows_webview("https://example.com/") && all.allows_webview("http://localhost:3000/"));
+        assert!(
+            all.allows_webview("https://example.com/")
+                && all.allows_webview("http://localhost:3000/")
+        );
         assert!(!all.allows_webview("file:///C:/Windows/win.ini"));
         // `file` alone: the loopback the host serves files on, and nothing else.
         let files = access(&["file"]);

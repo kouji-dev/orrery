@@ -23,7 +23,10 @@ fn sub(label: &str) -> String {
 fn in_order(app: &mut nsh_testing::Headless, labels: &[&str]) {
     app.wait_for(&item(labels[0])).unwrap();
     let ys: Vec<f32> = labels.iter().map(|l| rect(app, &item(l)).y).collect();
-    assert!(ys.windows(2).all(|w| w[0] < w[1]), "{labels:?} in order: {ys:?}");
+    assert!(
+        ys.windows(2).all(|w| w[0] < w[1]),
+        "{labels:?} in order: {ys:?}"
+    );
 }
 
 /// Every session is in a folder: home (shell, docs), payments (api), infra (tf); all three open in the top bar.
@@ -43,8 +46,16 @@ fn homed(node: &Node) -> Store {
 /// The fixture, api's terminal running (an agent: Claude Code, its tab opens in payments), and tf's tab saved in
 /// infra with no terminal (a stopped session with a tab).
 fn opened(node: &Node) -> (Store, nsh_testing::Headless) {
-    node.terminals(json!([agent("t-01", "api", "C:/Users/me/code/payments-service", "running")]));
-    node.answer("tabs", json!({ "tabs": [{ "panes": ["tf"] }], "dropped": [] }));
+    node.terminals(json!([agent(
+        "t-01",
+        "api",
+        "C:/Users/me/code/payments-service",
+        "running"
+    )]));
+    node.answer(
+        "tabs",
+        json!({ "tabs": [{ "panes": ["tf"] }], "dropped": [] }),
+    );
     let store = homed(node);
     let mut app = start_desktop(node);
     app.wait_for("id:rail >> text:infra").unwrap();
@@ -54,7 +65,8 @@ fn opened(node: &Node) -> (Store, nsh_testing::Headless) {
 /// Brings `folder` in front from the sidebar and waits for the session tab `name` in its strip.
 fn show(app: &mut nsh_testing::Headless, folder: &str, tab: &str) {
     app.press(&format!("id:rail >> text:{folder}")).unwrap();
-    app.wait_for(&format!("id:tabstrip >> label:Tab {tab}")).unwrap();
+    app.wait_for(&format!("id:tabstrip >> label:Tab {tab}"))
+        .unwrap();
 }
 
 /// A running session's tab menu lists the tab's own items, then the session's acts (Rename, Edit, Move to folder,
@@ -66,20 +78,48 @@ fn a_session_tabs_menu_lists_its_acts_and_its_folders() {
     let (_store, mut app) = opened(&node);
     show(&mut app, "payments", "api");
     app.right_click("label:Tab api").unwrap();
-    in_order(&mut app, &["Close tab", "Close others", "Close to the right", "Rename", "Edit session…", "Move to folder", "Stop session", "Delete session…"]);
+    in_order(
+        &mut app,
+        &[
+            "Close tab",
+            "Close others",
+            "Close to the right",
+            "Rename",
+            "Edit session…",
+            "Move to folder",
+            "Stop session",
+            "Delete session…",
+        ],
+    );
     // It runs: no Start or Continue; the tab is open: no Open items.
-    for gone in ["Start session", "Open in a new tab", "Open beside the current one"] {
-        assert!(app.screen().id(&item(gone)).is_err(), "{gone} is offered on a tab");
+    for gone in [
+        "Start session",
+        "Open in a new tab",
+        "Open beside the current one",
+    ] {
+        assert!(
+            app.screen().id(&item(gone)).is_err(),
+            "{gone} is offered on a tab"
+        );
     }
     app.hover(&item("Move to folder")).unwrap();
     app.wait_for(&sub("payments")).unwrap();
     let subs = ["home", "payments", "infra"];
     let ys: Vec<f32> = subs.iter().map(|l| rect(&app, &sub(l)).y).collect();
-    assert!(ys.windows(2).all(|w| w[0] < w[1]), "the folders in order: {ys:?}");
-    assert!(app.screen().id(&sub("No folder")).is_err() && app.screen().id(&sub("New folder…")).is_err());
+    assert!(
+        ys.windows(2).all(|w| w[0] < w[1]),
+        "the folders in order: {ys:?}"
+    );
+    assert!(
+        app.screen().id(&sub("No folder")).is_err()
+            && app.screen().id(&sub("New folder…")).is_err()
+    );
     let checked: Vec<_> = subs
         .iter()
-        .filter(|l| app.screen().accessibility_state(&sub(l)).unwrap().checked == Some(nsh_core::Checked::True))
+        .filter(|l| {
+            app.screen().accessibility_state(&sub(l)).unwrap().checked
+                == Some(nsh_core::Checked::True)
+        })
         .collect();
     assert_eq!(checked, [&"payments"]);
     app.press_key("escape").unwrap();
@@ -90,7 +130,11 @@ fn a_session_tabs_menu_lists_its_acts_and_its_folders() {
     app.right_click("label:Tab tf").unwrap();
     in_order(&mut app, &["Rename", "Start session", "Delete session…"]);
     assert!(app.screen().id(&item("Stop session")).is_err());
-    assert!(app.screen().id(&item("Continue last conversation")).is_err());
+    assert!(
+        app.screen()
+            .id(&item("Continue last conversation"))
+            .is_err()
+    );
 }
 
 /// Move to folder sends the session, the folder and no `before`.
@@ -102,7 +146,10 @@ fn move_to_folder_sends_the_folder() {
     app.right_click("label:Tab tf").unwrap();
     app.hover(&item("Move to folder")).unwrap();
     app.press(&sub("payments")).unwrap();
-    assert_eq!(store.wait(&mut app, "sessionMove", |_| true), json!({ "name": "tf", "folder": "payments", "before": null }));
+    assert_eq!(
+        store.wait(&mut app, "sessionMove", |_| true),
+        json!({ "name": "tf", "folder": "payments", "before": null })
+    );
 }
 
 /// Rename on a session's tab types the new name in the tab (Esc leaves it); Edit session… opens the dialog.
@@ -133,8 +180,13 @@ fn delete_asks_first_stops_and_removes_the_session() {
     app.wait_for("text:Delete session api?").unwrap();
     store.never(&mut app, "sessionRemove");
     app.press("text:/^Delete$/").unwrap();
-    node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-01");
-    assert_eq!(store.wait(&mut app, "sessionRemove", |_| true), json!({ "name": "api" }));
+    node.wait_call(&mut app, "request:terminal.close", |d| {
+        d["terminal"] == "t-01"
+    });
+    assert_eq!(
+        store.wait(&mut app, "sessionRemove", |_| true),
+        json!({ "name": "api" })
+    );
     // Stopped: deleted at once with Undo, no question, and closes nothing.
     show(&mut app, "infra", "tf");
     app.right_click("label:Tab tf").unwrap();
@@ -158,7 +210,9 @@ fn the_menus_start_and_stop_keep_the_session() {
     show(&mut app, "payments", "api");
     app.right_click("label:Tab api").unwrap();
     app.press(&item("Stop session")).unwrap();
-    node.wait_call(&mut app, "request:terminal.close", |d| d["terminal"] == "t-01");
+    node.wait_call(&mut app, "request:terminal.close", |d| {
+        d["terminal"] == "t-01"
+    });
     store.never(&mut app, "sessionRemove");
 }
 
@@ -175,7 +229,10 @@ fn a_folders_menu_offers_new_session_here_rename_and_delete() {
     app.clear(field).unwrap();
     app.type_text(field, "ops").unwrap();
     app.submit(field).unwrap();
-    assert_eq!(store.wait(&mut app, "folderSave", |_| true), json!({ "was": "infra", "name": "ops" }));
+    assert_eq!(
+        store.wait(&mut app, "folderSave", |_| true),
+        json!({ "was": "infra", "name": "ops" })
+    );
     app.wait_for("id:rail >> text:ops").unwrap();
 }
 
@@ -187,7 +244,9 @@ fn a_folder_tab_in_the_top_bar_offers_the_same_menu() {
     app.right_click("id:folder-tab:infra").unwrap();
     in_order(&mut app, &["New session here…", "Rename", "Delete folder"]);
     app.press(&item("Delete folder")).unwrap();
-    store.wait(&mut app, "folderRemove", |d| *d == json!({ "name": "infra" }));
+    store.wait(&mut app, "folderRemove", |d| {
+        *d == json!({ "name": "infra" })
+    });
 }
 
 /// Icons only: a plate's right press opens the folder's menu.
@@ -203,5 +262,7 @@ fn icons_only_a_folders_right_press_opens_its_menu() {
     app.right_click("id:rail >> label:Folder infra").unwrap();
     in_order(&mut app, &["New session here…", "Rename", "Delete folder"]);
     app.press(&item("Delete folder")).unwrap();
-    store.wait(&mut app, "folderRemove", |d| *d == json!({ "name": "infra" }));
+    store.wait(&mut app, "folderRemove", |d| {
+        *d == json!({ "name": "infra" })
+    });
 }

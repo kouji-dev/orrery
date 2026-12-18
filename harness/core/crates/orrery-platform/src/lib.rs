@@ -351,7 +351,11 @@ pub trait Desktop {
     /// (Windows: the caller shows it). A cancelled dialog exits with a failure and prints nothing ([`Self::PICK_CANCELLED`]
     /// names what it writes to stderr then, where it writes anything).
     #[must_use]
-    fn pick_command(folders: bool, title: &str, start: Option<&Path>) -> Option<(String, Vec<String>)> {
+    fn pick_command(
+        folders: bool,
+        title: &str,
+        start: Option<&Path>,
+    ) -> Option<(String, Vec<String>)> {
         let _ = (folders, title, start);
         None
     }
@@ -473,11 +477,26 @@ mod tests {
         // The title and the folder are arguments of the script, never pasted into it.
         assert_eq!(&args[args.len() - 2..], ["Folder", "/home/me/api"]);
         assert!(args[1].contains("choose folder") && !args[1].contains("Folder\""));
-        assert!(macos::MacOs::pick_command(false, "File", None).unwrap().1[1].contains("choose file"));
+        assert!(
+            macos::MacOs::pick_command(false, "File", None).unwrap().1[1].contains("choose file")
+        );
         let (program, args) = linux::Linux::pick_command(true, "Folder", Some(start)).unwrap();
         assert_eq!(program, "zenity");
-        assert_eq!(args, ["--file-selection", "--title", "Folder", "--directory", "--filename", "/home/me/api/"]);
-        assert_eq!(linux::Linux::pick_command(false, "File", None).unwrap().1, ["--file-selection", "--title", "File"]);
+        assert_eq!(
+            args,
+            [
+                "--file-selection",
+                "--title",
+                "Folder",
+                "--directory",
+                "--filename",
+                "/home/me/api/"
+            ]
+        );
+        assert_eq!(
+            linux::Linux::pick_command(false, "File", None).unwrap().1,
+            ["--file-selection", "--title", "File"]
+        );
         // Windows' dialog is an API: its caller shows it.
         assert!(windows::Windows::pick_command(true, "Folder", None).is_none());
     }
@@ -575,7 +594,10 @@ pub fn served_by_this_user(
     #[cfg(windows)]
     {
         let pid = stream.peer_creds()?.pid().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the pipe's server process is unknown")
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the pipe's server process is unknown",
+            )
         })?;
         windows::pipe_server_is_mine(pid)
     }

@@ -19,7 +19,10 @@ fn fake(channel: &HostChannel, check: Value, agent: Value) -> Log {
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), json!("C:/p/shop"));
     params.insert("leader".into(), json!("ctrl+space"));
-    params.insert("sizes".into(), json!({ "right": 39, "left": 32, "below": 10 }));
+    params.insert(
+        "sizes".into(),
+        json!({ "right": 39, "left": 32, "below": 10 }),
+    );
     params.insert("mono".into(), json!(false));
     params.insert("window".into(), json!(false));
     channel.set_params(params);
@@ -40,7 +43,9 @@ fn fake(channel: &HostChannel, check: Value, agent: Value) -> Log {
         ]))
     });
     channel.handle("orrery.views", |call| call.resolve(json!([])));
-    channel.handle("orrery.extensions", |call| call.resolve(json!({ "installed": [], "broken": [] })));
+    channel.handle("orrery.extensions", |call| {
+        call.resolve(json!({ "installed": [], "broken": [] }))
+    });
     let l = Arc::clone(&log);
     channel.handle("orrery.migration", move |call| {
         let op = call.data()["op"].as_str().unwrap_or_default().to_owned();
@@ -51,14 +56,22 @@ fn fake(channel: &HostChannel, check: Value, agent: Value) -> Log {
             _ => call.resolve(json!({ "found": true, "migration": "skipped" })),
         }
     });
-    channel.handle("orrery.saved", move |call| call.resolve(json!({ "projects": [], "savedAgents": [agent.clone()] })));
+    channel.handle("orrery.saved", move |call| {
+        call.resolve(json!({ "projects": [], "savedAgents": [agent.clone()] }))
+    });
     let l = Arc::clone(&log);
     channel.handle("orrery.savedRemove", move |call| {
-        l.lock().unwrap().push(("savedRemove".into(), call.data().clone()));
+        l.lock()
+            .unwrap()
+            .push(("savedRemove".into(), call.data().clone()));
         call.resolve(Value::Null);
     });
     let l = Arc::clone(&log);
-    channel.handle("orrery.answer", move |call| l.lock().unwrap().push(("answer".into(), call.data().clone())));
+    channel.handle("orrery.answer", move |call| {
+        l.lock()
+            .unwrap()
+            .push(("answer".into(), call.data().clone()))
+    });
     log
 }
 
@@ -81,7 +94,12 @@ fn agent(missing: bool) -> Value {
 }
 
 fn ops(log: &Log, kind: &str) -> Vec<Value> {
-    log.lock().unwrap().iter().filter(|(k, _)| k == kind).map(|(_, v)| v.clone()).collect()
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter(|(k, _)| k == kind)
+        .map(|(_, v)| v.clone())
+        .collect()
 }
 
 #[test]
@@ -89,14 +107,24 @@ fn the_first_run_asks_first_and_yes_brings_them_over() {
     let channel = HostChannel::new();
     let log = fake(&channel, found(Value::Null), agent(false));
     let mut app = shell(channel);
-    app.wait_for("text:/Bring over your projects and agents/").unwrap();
+    app.wait_for("text:/Bring over your projects and agents/")
+        .unwrap();
     app.wait_for("text:/22 projects · 67 agents/").unwrap();
-    app.wait_for("text:/1 skipped: their folders are gone/").unwrap();
-    assert_eq!(app.screen().count("text:/Start an agent/").unwrap(), 0, "the question comes before Start");
+    app.wait_for("text:/1 skipped: their folders are gone/")
+        .unwrap();
+    assert_eq!(
+        app.screen().count("text:/Start an agent/").unwrap(),
+        0,
+        "the question comes before Start"
+    );
     app.press("text:Bring them over").unwrap();
-    app.wait_for("text:/✓ 22 projects and 67 agents brought over/").unwrap();
+    app.wait_for("text:/✓ 22 projects and 67 agents brought over/")
+        .unwrap();
     app.wait_for("text:/Start an agent/").unwrap();
-    assert_eq!(ops(&log, "migration"), vec![json!("check"), json!("import")]);
+    assert_eq!(
+        ops(&log, "migration"),
+        vec![json!("check"), json!("import")]
+    );
 }
 
 #[test]
@@ -104,13 +132,17 @@ fn not_now_records_the_no_and_an_answer_is_never_asked_again() {
     let channel = HostChannel::new();
     let log = fake(&channel, found(Value::Null), agent(false));
     let mut app = shell(channel);
-    app.wait_for("text:/Bring over your projects and agents/").unwrap();
+    app.wait_for("text:/Bring over your projects and agents/")
+        .unwrap();
     app.press("text:Not now").unwrap();
     app.wait_for("text:/Start an agent/").unwrap();
     assert_eq!(ops(&log, "migration"), vec![json!("check"), json!("skip")]);
 
     // Answered (`[migration] old-ade` set), or nothing found: Start, and no question.
-    for check in [found(json!("skipped")), json!({ "found": false, "migration": null })] {
+    for check in [
+        found(json!("skipped")),
+        json!({ "found": false, "migration": null }),
+    ] {
         let channel = HostChannel::new();
         fake(&channel, check, agent(false));
         let mut app = shell(channel);
@@ -140,13 +172,20 @@ fn a_saved_agent_opens_new_agent_filled_in_and_start_resumes_it() {
     app.wait_for("text:/resumes its session/").unwrap();
     app.press("text:Start").unwrap();
     app.wait_for("text:/claude · checkout-fix/").unwrap();
-    let open = ops(&log, "request").into_iter().find(|r| r["t"] == "terminal.open").expect("terminal.open sent");
+    let open = ops(&log, "request")
+        .into_iter()
+        .find(|r| r["t"] == "terminal.open")
+        .expect("terminal.open sent");
     assert_eq!(open["command"], "claude");
     assert_eq!(open["cwd"], "C:/w/checkout-fix");
     // The host puts the session in; the shell sends the name and the launcher's template only.
     assert_eq!(open["saved"], "checkout-fix");
     assert_eq!(open["resume"], json!(["--resume", "{session}"]));
-    assert!(ops(&log, "answer").iter().any(|a| a["id"] == "ask-1" && a["ok"] == true));
+    assert!(
+        ops(&log, "answer")
+            .iter()
+            .any(|a| a["id"] == "ask-1" && a["ok"] == true)
+    );
 }
 
 #[test]
@@ -155,10 +194,15 @@ fn a_saved_agent_whose_folder_is_gone_says_so_and_start_is_refused() {
     let log = fake(&channel, json!({ "found": false }), agent(true));
     let mut app = shell(channel);
     open_saved(&mut app);
-    app.wait_for("text:/C:.w.checkout-fix is gone: make the folder again/").unwrap();
+    app.wait_for("text:/C:.w.checkout-fix is gone: make the folder again/")
+        .unwrap();
     app.press("text:Start").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));
-    assert!(ops(&log, "request").iter().all(|r| r["t"] != "terminal.open"));
+    assert!(
+        ops(&log, "request")
+            .iter()
+            .all(|r| r["t"] != "terminal.open")
+    );
 }
 
 #[test]
@@ -169,10 +213,14 @@ fn a_saved_agent_on_a_launcher_with_no_resume_opens_fresh_and_says_so() {
     let log = fake(&channel, json!({ "found": false }), a);
     let mut app = shell(channel);
     open_saved(&mut app);
-    app.wait_for("text:/opens fresh: Codex cannot resume/").unwrap();
+    app.wait_for("text:/opens fresh: Codex cannot resume/")
+        .unwrap();
     app.press("text:Start").unwrap();
     app.wait_for("text:/codex · checkout-fix/").unwrap();
-    let open = ops(&log, "request").into_iter().find(|r| r["t"] == "terminal.open").unwrap();
+    let open = ops(&log, "request")
+        .into_iter()
+        .find(|r| r["t"] == "terminal.open")
+        .unwrap();
     assert!(open.get("saved").is_none() && open.get("resume").is_none());
 }
 
@@ -197,7 +245,10 @@ fn answer(log: &Log, id: &str) -> Value {
 }
 
 fn opened(log: &Log) -> Vec<Value> {
-    ops(log, "request").into_iter().filter(|r| r["t"] == "terminal.open").collect()
+    ops(log, "request")
+        .into_iter()
+        .filter(|r| r["t"] == "terminal.open")
+        .collect()
 }
 
 /// Decision 0162 §1: `agent.open saved:<name>` opens the tab at once, its session going on; `new` starts a new one.
@@ -207,22 +258,42 @@ fn a_view_opens_a_saved_agent_at_once_resumed_or_with_a_new_session() {
     let log = fake(&channel, json!({ "found": false }), agent(false));
     let mut app = shell(channel);
     app.wait_for("text:/Start an agent/").unwrap();
-    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    run(
+        &mut app,
+        "ask-1",
+        "agent.open",
+        json!(["saved:checkout-fix"]),
+    );
     let a = answer(&log, "ask-1");
     assert!(a["ok"] == true && a["value"]["resumed"] == true, "{a}");
     app.wait_for("text:/claude · checkout-fix/").unwrap();
-    assert_eq!(app.screen().count("text:/Saved agent/").unwrap(), 0, "New agent is not in between");
+    assert_eq!(
+        app.screen().count("text:/Saved agent/").unwrap(),
+        0,
+        "New agent is not in between"
+    );
     let first = &opened(&log)[0];
-    assert_eq!((first["command"].as_str(), first["cwd"].as_str()), (Some("claude"), Some("C:/w/checkout-fix")));
+    assert_eq!(
+        (first["command"].as_str(), first["cwd"].as_str()),
+        (Some("claude"), Some("C:/w/checkout-fix"))
+    );
     // The host puts the session in; the shell sends the name and the launcher's template only.
     assert_eq!(first["saved"], "checkout-fix");
     assert_eq!(first["resume"], json!(["--resume", "{session}"]));
 
-    run(&mut app, "ask-2", "agent.open", json!(["saved:checkout-fix", "new"]));
+    run(
+        &mut app,
+        "ask-2",
+        "agent.open",
+        json!(["saved:checkout-fix", "new"]),
+    );
     let a = answer(&log, "ask-2");
     assert!(a["ok"] == true && a["value"]["resumed"] == false, "{a}");
     let second = &opened(&log)[1];
-    assert!(second.get("saved").is_none() && second.get("resume").is_none(), "a new session resumes nothing: {second}");
+    assert!(
+        second.get("saved").is_none() && second.get("resume").is_none(),
+        "a new session resumes nothing: {second}"
+    );
     assert_eq!(second["cwd"], "C:/w/checkout-fix");
 }
 
@@ -233,14 +304,36 @@ fn a_saved_agent_that_cannot_open_is_refused_with_the_fix() {
     let log = fake(&channel, json!({ "found": false }), agent(true));
     let mut app = shell(channel);
     app.wait_for("text:/Start an agent/").unwrap();
-    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    run(
+        &mut app,
+        "ask-1",
+        "agent.open",
+        json!(["saved:checkout-fix"]),
+    );
     let a = answer(&log, "ask-1");
-    assert!(a["ok"] == false && a["refused"]["why"].as_str().unwrap().contains("its folder is gone"), "{a}");
+    assert!(
+        a["ok"] == false
+            && a["refused"]["why"]
+                .as_str()
+                .unwrap()
+                .contains("its folder is gone"),
+        "{a}"
+    );
     // No such agent; its launcher is not on this computer; no name at all.
     run(&mut app, "ask-2", "agent.open", json!(["saved:nobody"]));
-    assert!(answer(&log, "ask-2")["refused"]["why"].as_str().unwrap().contains("no saved agent nobody"));
+    assert!(
+        answer(&log, "ask-2")["refused"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("no saved agent nobody")
+    );
     run(&mut app, "ask-3", "agent.open", json!([]));
-    assert!(answer(&log, "ask-3")["error"].as_str().unwrap().contains("agent.open takes a saved agent"));
+    assert!(
+        answer(&log, "ask-3")["error"]
+            .as_str()
+            .unwrap()
+            .contains("agent.open takes a saved agent")
+    );
     assert!(opened(&log).is_empty());
 
     let channel = HostChannel::new();
@@ -249,10 +342,27 @@ fn a_saved_agent_that_cannot_open_is_refused_with_the_fix() {
     let log = fake(&channel, json!({ "found": false }), a);
     let mut app = shell(channel);
     app.wait_for("text:/Start an agent/").unwrap();
-    run(&mut app, "ask-1", "agent.open", json!(["saved:checkout-fix"]));
+    run(
+        &mut app,
+        "ask-1",
+        "agent.open",
+        json!(["saved:checkout-fix"]),
+    );
     let a = answer(&log, "ask-1");
-    assert!(a["refused"]["why"].as_str().unwrap().contains("aider has no launcher on this computer"), "{a}");
-    assert!(a["refused"]["fix"].as_str().unwrap().contains("install its extension"), "{a}");
+    assert!(
+        a["refused"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("aider has no launcher on this computer"),
+        "{a}"
+    );
+    assert!(
+        a["refused"]["fix"]
+            .as_str()
+            .unwrap()
+            .contains("install its extension"),
+        "{a}"
+    );
 }
 
 /// Decision 0162 §2: `saved.remove` asks the host to take the entry out of config-ade.toml.
@@ -262,16 +372,34 @@ fn a_view_removes_a_saved_agent_or_a_project() {
     let log = fake(&channel, json!({ "found": false }), agent(false));
     let mut app = shell(channel);
     app.wait_for("text:/Start an agent/").unwrap();
-    run(&mut app, "ask-1", "saved.remove", json!(["agent", "checkout-fix"]));
+    run(
+        &mut app,
+        "ask-1",
+        "saved.remove",
+        json!(["agent", "checkout-fix"]),
+    );
     assert!(answer(&log, "ask-1")["ok"] == true);
-    run(&mut app, "ask-2", "saved.remove", json!(["project", "my shop"]));
+    run(
+        &mut app,
+        "ask-2",
+        "saved.remove",
+        json!(["project", "my shop"]),
+    );
     assert!(answer(&log, "ask-2")["ok"] == true);
     assert_eq!(
         ops(&log, "savedRemove"),
-        vec![json!({ "kind": "agent", "name": "checkout-fix" }), json!({ "kind": "project", "name": "my shop" })]
+        vec![
+            json!({ "kind": "agent", "name": "checkout-fix" }),
+            json!({ "kind": "project", "name": "my shop" })
+        ]
     );
     run(&mut app, "ask-3", "saved.remove", json!(["folder", "x"]));
-    assert!(answer(&log, "ask-3")["error"].as_str().unwrap().contains("saved.remove takes what and its name"));
+    assert!(
+        answer(&log, "ask-3")["error"]
+            .as_str()
+            .unwrap()
+            .contains("saved.remove takes what and its name")
+    );
     assert_eq!(ops(&log, "savedRemove").len(), 2);
 }
 
@@ -281,11 +409,16 @@ fn a_shipped_extension_s_views_run_unless_installed_or_asking_for_requires() {
     let write = |root: &std::path::Path, id: &str, requires: &str| {
         let dir = root.join(id);
         std::fs::create_dir_all(dir.join("views")).unwrap();
-        std::fs::write(dir.join("views/panel.tsx"), "export default () => null;
-").unwrap();
+        std::fs::write(
+            dir.join("views/panel.tsx"),
+            "export default () => null;
+",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
-            format!("api = \"orrery-ext/2\"
+            format!(
+                "api = \"orrery-ext/2\"
 runtime = \"none\"
 
 [extension]
@@ -296,20 +429,29 @@ version = \"0.1.0\"
 entry = \"views/panel.tsx\"
 place = \"pane.left\"
 title = \"P\"
-{requires}"),
+{requires}"
+            ),
         )
         .unwrap();
     };
     let shipped = tempfile::tempdir().unwrap();
     write(shipped.path(), "projects", "");
-    write(shipped.path(), "asks", "
+    write(
+        shipped.path(),
+        "asks",
+        "
 [requires]
 spawn = [\"git\"]
-");
+",
+    );
     let mut list = Vec::new();
     add_shipped_views(&mut list, shipped_in(shipped.path()));
     let ids: Vec<_> = list.iter().map(|i| i.id.clone()).collect();
-    assert_eq!(ids, vec!["projects"], "the one asking for [requires] is skipped");
+    assert_eq!(
+        ids,
+        vec!["projects"],
+        "the one asking for [requires] is skipped"
+    );
     assert!(list[0].manifest.views.contains_key("projects"));
 
     // An installed one of the same id wins.

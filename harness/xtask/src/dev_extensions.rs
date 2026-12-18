@@ -100,7 +100,9 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
     // A linked view reads its `.wasm` from the source folder: rebuild there what is older than its crate.
     let wasm_target = target.join("wasm-views");
     for parent in ["harness/extensions/views", "harness/extensions/examples"] {
-        let Ok(dirs) = std::fs::read_dir(root.join(parent)) else { continue };
+        let Ok(dirs) = std::fs::read_dir(root.join(parent)) else {
+            continue;
+        };
         for dir in dirs.flatten().map(|e| e.path()) {
             if let Err(e) = refresh_linked_views(&dir, &|krate| build_wasm(krate, &wasm_target)) {
                 eprintln!("dev-extensions: warning: {e}; a linked copy keeps its last build");
@@ -395,8 +397,12 @@ fn refresh_linked_views(
         if built_at.is_some_and(|at| newest_source(&krate).is_none_or(|s| s <= at)) {
             continue;
         }
-        let wasm = build(&krate)
-            .map_err(|e| format!("the Rust view `{}:{surface}` did not build: {e}", src.display()))?;
+        let wasm = build(&krate).map_err(|e| {
+            format!(
+                "the Rust view `{}:{surface}` did not build: {e}",
+                src.display()
+            )
+        })?;
         std::fs::copy(&wasm, &to)
             .map_err(|e| format!("could not copy {} to {}: {e}", wasm.display(), to.display()))?;
         wrote.push(to);
@@ -412,9 +418,13 @@ fn newest_source(dir: &Path) -> Option<std::time::SystemTime> {
         // `file_type` does not follow links: a link back up never loops.
         let at = match entry.file_type() {
             Ok(t) if t.is_dir() && entry.file_name() != "target" => newest_source(&path),
-            Ok(t) if t.is_file()
-                && (path.extension().is_some_and(|e| e == "rs")
-                    || matches!(entry.file_name().to_str(), Some("Cargo.toml" | "Cargo.lock"))) =>
+            Ok(t)
+                if t.is_file()
+                    && (path.extension().is_some_and(|e| e == "rs")
+                        || matches!(
+                            entry.file_name().to_str(),
+                            Some("Cargo.toml" | "Cargo.lock")
+                        )) =>
             {
                 entry.metadata().and_then(|m| m.modified()).ok()
             }
@@ -1432,15 +1442,26 @@ place = \"popup\"
         };
         let wasm = src.join("views/panel.wasm");
         // Missing: built.
-        assert_eq!(refresh_linked_views(&src, &build).unwrap(), vec![wasm.clone()]);
+        assert_eq!(
+            refresh_linked_views(&src, &build).unwrap(),
+            vec![wasm.clone()]
+        );
         assert_eq!(std::fs::read_to_string(&wasm).unwrap(), "\0asm 1");
         // Current: left alone (a newer file in `target/` does not count).
         std::fs::write(src.join("target/x.rs"), "").unwrap();
         assert!(refresh_linked_views(&src, &build).unwrap().is_empty());
         // The source changed after the build: built again.
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
-        std::fs::File::options().write(true).open(&wasm).unwrap().set_modified(old).unwrap();
-        assert_eq!(refresh_linked_views(&src, &build).unwrap(), vec![wasm.clone()]);
+        std::fs::File::options()
+            .write(true)
+            .open(&wasm)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert_eq!(
+            refresh_linked_views(&src, &build).unwrap(),
+            vec![wasm.clone()]
+        );
         assert_eq!(std::fs::read_to_string(&wasm).unwrap(), "\0asm 2");
         // No manifest: nothing to do.
         assert!(refresh_linked_views(tmp.path(), &build).unwrap().is_empty());

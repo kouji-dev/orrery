@@ -1645,7 +1645,11 @@ pub fn plus_days(days: u64) -> String {
 /// How many steps an install of `source` says: a folder on this machine downloads nothing
 /// (verifying, installing); every other source downloads first.
 fn step_total(source: &Source) -> u32 {
-    if matches!(source, Source::Path { .. }) { 2 } else { 3 }
+    if matches!(source, Source::Path { .. }) {
+        2
+    } else {
+        3
+    }
 }
 
 /// One `--json` progress line on stderr: `{"step":n,"of":total,"verb":"…","id":"…"}`.
@@ -1668,7 +1672,10 @@ mod tests {
         assert_eq!(super::step_total(&named), 3);
         let line: serde_json::Value =
             serde_json::from_str(&super::progress_line(2, 3, "verifying", "jira")).unwrap();
-        assert_eq!(line, serde_json::json!({ "step": 2, "of": 3, "verb": "verifying", "id": "jira" }));
+        assert_eq!(
+            line,
+            serde_json::json!({ "step": 2, "of": 3, "verb": "verifying", "id": "jira" })
+        );
     }
 
     #[test]

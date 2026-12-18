@@ -33,7 +33,10 @@ fn open() -> (Node, nsh_testing::Headless) {
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.terminals(json!([term("t-01", "stripe-retry", "claude"), term("t-02", "helper", "aider")]));
+    node.terminals(json!([
+        term("t-01", "stripe-retry", "claude"),
+        term("t-02", "helper", "aider")
+    ]));
     let app = start(&node);
     (node, app)
 }
@@ -43,11 +46,22 @@ fn claude_code_shows_its_mark_in_its_tab_and_the_pane_chip_not_its_glyph() {
     let (_node, mut app) = open();
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The pane's chip draws the mark, named for a screen reader.
-    app.wait_for("label:Pane stripe-retry >> label:Claude Code").unwrap();
+    app.wait_for("label:Pane stripe-retry >> label:Claude Code")
+        .unwrap();
     // Its tab in the strip under the top bar draws it too (the sidebar lists folders only, no marks).
     app.wait_for("id:tabstrip >> label:Claude Code").unwrap();
-    assert_eq!(app.screen().count("id:tabstrip >> label:Claude Code").unwrap(), 1, "the strip tab draws the mark");
-    assert!(!app.screen().shows("✻"), "Claude Code's text glyph is drawn: {:?}", app.screen().texts());
+    assert_eq!(
+        app.screen()
+            .count("id:tabstrip >> label:Claude Code")
+            .unwrap(),
+        1,
+        "the strip tab draws the mark"
+    );
+    assert!(
+        !app.screen().shows("✻"),
+        "Claude Code's text glyph is drawn: {:?}",
+        app.screen().texts()
+    );
 }
 
 #[test]
@@ -70,12 +84,22 @@ fn the_new_session_card_shows_the_mark() {
     // The card (named for its title) and the mark in it.
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.screen().count("label:Claude Code").unwrap() < before + 2 {
-        assert!(std::time::Instant::now() < end, "the Run card has no mark: {:?}", app.screen().texts());
+        assert!(
+            std::time::Instant::now() < end,
+            "the Run card has no mark: {:?}",
+            app.screen().texts()
+        );
         app.wait(std::time::Duration::from_millis(50)).unwrap();
     }
-    assert!(!app.screen().shows("✻"), "Claude Code's text glyph is drawn in the dialog");
+    assert!(
+        !app.screen().shows("✻"),
+        "Claude Code's text glyph is drawn in the dialog"
+    );
     // Aider's card keeps its glyph.
-    assert!(app.screen().count("text:Ⓐ").unwrap() >= 1, "Aider's card lost its glyph");
+    assert!(
+        app.screen().count("text:Ⓐ").unwrap() >= 1,
+        "Aider's card lost its glyph"
+    );
 }
 
 #[test]

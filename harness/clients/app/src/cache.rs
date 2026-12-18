@@ -10,11 +10,7 @@
 //! unchanged) is not seen until the next one. Over `cap` keys every entry goes at once.
 
 use parking_lot::Mutex;
-use std::{
-    collections::HashMap,
-    hash::Hash,
-    sync::Arc,
-};
+use std::{collections::HashMap, hash::Hash, sync::Arc};
 
 /// Values by key, each with the stamp it was made at.
 pub struct Cache<K, S, T> {
@@ -25,7 +21,10 @@ pub struct Cache<K, S, T> {
 impl<K: Eq + Hash + Clone, S: PartialEq, T> Cache<K, S, T> {
     /// At most `cap` keys (at least one).
     pub fn new(cap: usize) -> Self {
-        Self { slots: Mutex::default(), cap: cap.max(1) }
+        Self {
+            slots: Mutex::default(),
+            cap: cap.max(1),
+        }
     }
 
     /// The value kept for `key` at `stamp`; else `make()`, kept and answered.
@@ -76,11 +75,23 @@ mod tests {
             s.to_owned()
         };
         assert_eq!(*cache.get(&"a", 1, || make("one")), "one");
-        assert_eq!(*cache.get(&"a", 1, || make("again")), "one", "the same stamp: kept");
+        assert_eq!(
+            *cache.get(&"a", 1, || make("again")),
+            "one",
+            "the same stamp: kept"
+        );
         assert_eq!(made.get(), 1);
-        assert_eq!(*cache.get(&"a", 2, || make("two")), "two", "a new stamp: made again");
+        assert_eq!(
+            *cache.get(&"a", 2, || make("two")),
+            "two",
+            "a new stamp: made again"
+        );
         cache.forget(&"a");
-        assert_eq!(*cache.get(&"a", 2, || make("three")), "three", "forgotten: made again");
+        assert_eq!(
+            *cache.get(&"a", 2, || make("three")),
+            "three",
+            "forgotten: made again"
+        );
         assert_eq!(made.get(), 3);
     }
 

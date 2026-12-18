@@ -28,7 +28,9 @@ const FEED: &str = r#"{
 
 #[test]
 fn a_newer_version_is_offered_for_this_system() {
-    let Found::Offer(o) = offer(FEED, "0.29.1", "windows-x86_64").unwrap() else { panic!("no windows build") };
+    let Found::Offer(o) = offer(FEED, "0.29.1", "windows-x86_64").unwrap() else {
+        panic!("no windows build")
+    };
     assert_eq!(o.version, "0.30.0");
     assert_eq!(o.notes.as_deref(), Some("New desktop app"));
     assert!(o.asset.url.ends_with("-setup.exe"));
@@ -37,26 +39,44 @@ fn a_newer_version_is_offered_for_this_system() {
 
 #[test]
 fn the_same_or_an_older_version_is_not() {
-    assert_eq!(offer(FEED, "0.30.0", "windows-x86_64").unwrap(), Found::Current);
-    assert_eq!(offer(FEED, "1.0.0", "windows-x86_64").unwrap(), Found::Current);
+    assert_eq!(
+        offer(FEED, "0.30.0", "windows-x86_64").unwrap(),
+        Found::Current
+    );
+    assert_eq!(
+        offer(FEED, "1.0.0", "windows-x86_64").unwrap(),
+        Found::Current
+    );
 }
 
 #[test]
 fn a_system_the_release_has_no_download_for_is_lagging_not_current() {
-    assert_eq!(offer(FEED, "0.29.1", "linux-x86_64").unwrap(), Found::Lagging("0.30.0".to_owned()));
+    assert_eq!(
+        offer(FEED, "0.29.1", "linux-x86_64").unwrap(),
+        Found::Lagging("0.30.0".to_owned())
+    );
 }
 
 #[test]
 fn a_beta_is_newer_than_the_release_before_it() {
     let beta = FEED.replace("\"0.30.0\"", "\"v0.31.0-beta.1\"");
-    let Found::Offer(o) = offer(&beta, "0.30.0", "darwin-aarch64").unwrap() else { panic!("no darwin build") };
+    let Found::Offer(o) = offer(&beta, "0.30.0", "darwin-aarch64").unwrap() else {
+        panic!("no darwin build")
+    };
     assert_eq!(o.version, "0.31.0-beta.1");
-    assert_eq!(offer(&beta, "0.31.0", "darwin-aarch64").unwrap(), Found::Current);
+    assert_eq!(
+        offer(&beta, "0.31.0", "darwin-aarch64").unwrap(),
+        Found::Current
+    );
 }
 
 #[test]
 fn a_feed_that_does_not_read_says_so() {
-    assert!(offer("<html>", "0.29.1", "windows-x86_64").unwrap_err().contains("try again later"));
+    assert!(
+        offer("<html>", "0.29.1", "windows-x86_64")
+            .unwrap_err()
+            .contains("try again later")
+    );
     let bad = FEED.replace("\"0.30.0\"", "\"latest\"");
     assert!(offer(&bad, "0.29.1", "windows-x86_64").is_err());
 }
@@ -65,9 +85,18 @@ fn a_feed_that_does_not_read_says_so() {
 fn feeds_and_keys_are_the_old_ades() {
     let stable = feed(UpdateChannel::Stable);
     assert!(stable.starts_with("https://") && stable.ends_with("latest.json"));
-    assert_eq!(feed(UpdateChannel::Beta), stable.replace("latest.json", "latest-beta.json"));
-    assert_eq!(platform_key("windows", "x86_64").as_deref(), Some("windows-x86_64"));
-    assert_eq!(platform_key("macos", "aarch64").as_deref(), Some("darwin-aarch64"));
+    assert_eq!(
+        feed(UpdateChannel::Beta),
+        stable.replace("latest.json", "latest-beta.json")
+    );
+    assert_eq!(
+        platform_key("windows", "x86_64").as_deref(),
+        Some("windows-x86_64")
+    );
+    assert_eq!(
+        platform_key("macos", "aarch64").as_deref(),
+        Some("darwin-aarch64")
+    );
     assert_eq!(platform_key("linux", "x86_64"), None);
 }
 
@@ -93,9 +122,16 @@ fn on_macos_the_app_bundle_updates_unless_it_runs_from_a_disk_image() {
     );
     let dmg = Path::new("/Volumes/Orrery/Orrery.app/Contents/MacOS/orrery-desktop");
     assert_eq!(install_target(dmg, "macos", |_| true), None);
-    let moved = Path::new("/private/var/folders/x/AppTranslocation/y/d/Orrery.app/Contents/MacOS/orrery-desktop");
+    let moved = Path::new(
+        "/private/var/folders/x/AppTranslocation/y/d/Orrery.app/Contents/MacOS/orrery-desktop",
+    );
     assert_eq!(install_target(moved, "macos", |_| true), None);
-    assert_eq!(install_target(Path::new("/usr/local/bin/orrery-desktop"), "macos", |_| true), None);
+    assert_eq!(
+        install_target(Path::new("/usr/local/bin/orrery-desktop"), "macos", |_| {
+            true
+        }),
+        None
+    );
 }
 
 #[test]
@@ -121,13 +157,19 @@ struct Key {
 impl Key {
     fn new(id: u8) -> Self {
         let doc = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
-        Self { pair: Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(), id: [id; 8] }
+        Self {
+            pair: Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
+            id: [id; 8],
+        }
     }
 
     /// Base64 of a minisign public key file, as Tauri's `pubkey` is.
     fn public(&self) -> String {
         let bin = [b"Ed".as_slice(), &self.id, self.pair.public_key().as_ref()].concat();
-        B64.encode(format!("untrusted comment: minisign public key\n{}\n", B64.encode(bin)))
+        B64.encode(format!(
+            "untrusted comment: minisign public key\n{}\n",
+            B64.encode(bin)
+        ))
     }
 
     /// Base64 of a `.sig` file over `data` (legacy Ed25519, which Tauri's check accepts).
@@ -160,7 +202,10 @@ fn a_changed_byte_another_key_or_garbage_is_refused() {
     let key = Key::new(1);
     let sig = key.sign(b"setup bytes");
     let refused = verify(b"setup bytez", &sig, &key.public()).unwrap_err();
-    assert!(refused.contains("getorrery.dev"), "says what to do: {refused}");
+    assert!(
+        refused.contains("getorrery.dev"),
+        "says what to do: {refused}"
+    );
     assert!(verify(b"setup bytes", &sig, &Key::new(2).public()).is_err());
     assert!(verify(b"setup bytes", "not base64!", &key.public()).is_err());
     assert!(verify(b"setup bytes", "", &key.public()).is_err());
@@ -168,20 +213,41 @@ fn a_changed_byte_another_key_or_garbage_is_refused() {
 }
 
 fn offer_of(version: &str, signature: String) -> Offer {
-    Offer { version: version.to_owned(), notes: None, asset: Asset { url: "https://example.com/s.exe".to_owned(), signature } }
+    Offer {
+        version: version.to_owned(),
+        notes: None,
+        asset: Asset {
+            url: "https://example.com/s.exe".to_owned(),
+            signature,
+        },
+    }
 }
 
 #[test]
 fn an_old_signed_setup_offered_as_a_newer_version_is_refused() {
     let key = Key::new(1);
     let old = key.sign_as(b"setup bytes", "Orrery_0.30.0_x64-setup.exe");
-    assert_eq!(signed_version("timestamp:1\tfile:Orrery_0.30.0_x64-setup.exe"), Some(semver::Version::new(0, 30, 0)));
-    assert_eq!(signed_version("timestamp:1\tfile:Orrery_0.30.20_aarch64.app.tar.gz"), Some(semver::Version::new(0, 30, 20)));
+    assert_eq!(
+        signed_version("timestamp:1\tfile:Orrery_0.30.0_x64-setup.exe"),
+        Some(semver::Version::new(0, 30, 0))
+    );
+    assert_eq!(
+        signed_version("timestamp:1\tfile:Orrery_0.30.20_aarch64.app.tar.gz"),
+        Some(semver::Version::new(0, 30, 20))
+    );
     assert_eq!(signed_version("timestamp:1\tfile:Orrery.app.tar.gz"), None);
     assert_eq!(signed_version("timestamp:1\tfile:Orrery.app.tar.gz"), None);
-    verify_offer(b"setup bytes", &offer_of("0.30.0", old.clone()), &key.public()).unwrap();
+    verify_offer(
+        b"setup bytes",
+        &offer_of("0.30.0", old.clone()),
+        &key.public(),
+    )
+    .unwrap();
     let why = verify_offer(b"setup bytes", &offer_of("9.0.0", old), &key.public()).unwrap_err();
-    assert!(why.contains("signed as version 0.30.0") && why.contains("getorrery.dev"), "{why}");
+    assert!(
+        why.contains("signed as version 0.30.0") && why.contains("getorrery.dev"),
+        "{why}"
+    );
     // A signed name with no version (the Mac archive) still goes on the signature alone.
     let mac = key.sign_as(b"setup bytes", "Orrery.app.tar.gz");
     verify_offer(b"setup bytes", &offer_of("9.0.0", mac), &key.public()).unwrap();
@@ -190,7 +256,10 @@ fn an_old_signed_setup_offered_as_a_newer_version_is_refused() {
 #[test]
 fn a_saved_setup_changed_after_its_download_is_refused_before_it_runs() {
     let key = Key::new(1);
-    let offer = offer_of("0.31.0", key.sign_as(b"setup bytes", "Orrery_0.31.0_x64-setup.exe"));
+    let offer = offer_of(
+        "0.31.0",
+        key.sign_as(b"setup bytes", "Orrery_0.31.0_x64-setup.exe"),
+    );
     let dir = std::env::temp_dir().join(format!("orrery-update-saved-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("Orrery_0.31.0_setup.exe");
@@ -200,7 +269,11 @@ fn a_saved_setup_changed_after_its_download_is_refused_before_it_runs() {
     let why = verify_saved(&file, &offer, &key.public()).unwrap_err();
     assert!(why.contains("not signed by Orrery"), "{why}");
     std::fs::remove_file(&file).unwrap();
-    assert!(verify_saved(&file, &offer, &key.public()).unwrap_err().contains("download it anew"));
+    assert!(
+        verify_saved(&file, &offer, &key.public())
+            .unwrap_err()
+            .contains("download it anew")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -227,8 +300,14 @@ fn the_changelog_reads_newest_first() {
     assert_eq!(r[0]["tag"], "v0.30.3");
     assert_eq!(r[0]["date"], "December 8, 2026");
     assert_eq!(r[0]["summary"], "Copy and paste work in terminals");
-    assert_eq!(r[0]["commits"][0], serde_json::json!({ "type": "fix", "scope": "desktop", "msg": "Copy and paste" }));
-    assert_eq!(r[0]["commits"][1], serde_json::json!({ "type": "feat", "msg": "Right click" }));
+    assert_eq!(
+        r[0]["commits"][0],
+        serde_json::json!({ "type": "fix", "scope": "desktop", "msg": "Copy and paste" })
+    );
+    assert_eq!(
+        r[0]["commits"][1],
+        serde_json::json!({ "type": "feat", "msg": "Right click" })
+    );
     assert_eq!(r[1]["tag"], "v0.30.2");
 }
 
@@ -239,7 +318,10 @@ fn a_changelog_with_missing_fields_still_reads() {
     )
     .unwrap();
     assert_eq!(r.len(), 2, "the entry with no tag is left out");
-    assert_eq!(r[0], serde_json::json!({ "tag": "v1.0.0", "date": "", "summary": "", "commits": [ { "type": "fix", "msg": "x" } ] }));
+    assert_eq!(
+        r[0],
+        serde_json::json!({ "tag": "v1.0.0", "date": "", "summary": "", "commits": [ { "type": "fix", "msg": "x" } ] })
+    );
     assert_eq!(r[1]["commits"], serde_json::json!([]));
 }
 
@@ -268,11 +350,19 @@ fn check_error_is_set_by_a_failed_check_and_cleared_by_a_good_one() {
     assert_eq!(fresh["current"], env!("CARGO_PKG_VERSION"));
     assert!(fresh.get("checked").is_none() && fresh.get("checkError").is_none());
 
-    c.record(Err("could not reach the update server: check the connection".into()), "2026-12-08T10:00:00Z".into());
+    c.record(
+        Err("could not reach the update server: check the connection".into()),
+        "2026-12-08T10:00:00Z".into(),
+    );
     let failed = c.stamp(serde_json::json!({ "state": "available", "version": "9.9.9" }));
     assert_eq!(failed["state"], "available", "the state stays as it was");
     assert_eq!(failed["checked"], "2026-12-08T10:00:00Z");
-    assert!(failed["checkError"].as_str().unwrap().contains("check the connection"));
+    assert!(
+        failed["checkError"]
+            .as_str()
+            .unwrap()
+            .contains("check the connection")
+    );
 
     c.record(Ok(()), "2026-12-08T10:05:00Z".into());
     let good = c.stamp(serde_json::json!({ "state": "none" }));

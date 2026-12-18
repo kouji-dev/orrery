@@ -339,7 +339,10 @@ pub fn validate(name: &str, address: &str) -> Result<(), String> {
 enum Route {
     Ssh(Ssh, String),
     /// The relay's id for it, and the relay's host.
-    Relay { id: String, host: String },
+    Relay {
+        id: String,
+        host: String,
+    },
 }
 
 impl Route {
@@ -379,10 +382,7 @@ fn is_relayed(name: &str) -> bool {
 
 /// The connected node of `name`, for a request routed there.
 pub fn node(name: &str) -> Option<Node> {
-    MACHINES
-        .lock()
-        .get(name)
-        .and_then(|m| m.node.clone())
+    MACHINES.lock().get(name).and_then(|m| m.node.clone())
 }
 
 fn now_ms() -> u64 {
@@ -527,7 +527,12 @@ async fn keep(core: Core, route: Route, name: String, wake: Arc<Notify>) {
 }
 
 fn start(core: &Core, ssh: &Ssh, name: &str, address: &str) {
-    enter(core, name, Route::Ssh(ssh.clone(), address.to_owned()), true);
+    enter(
+        core,
+        name,
+        Route::Ssh(ssh.clone(), address.to_owned()),
+        true,
+    );
 }
 
 /// Puts `name` in the list, in place of an entry of that name, and keeps it
@@ -545,9 +550,7 @@ fn enter(core: &Core, name: &str, route: Route, dial: bool) {
         wake: Arc::clone(&wake),
     };
     let _ = core.shell.send("machine.state", describe(name, &entry));
-    let old = MACHINES
-        .lock()
-        .insert(name.to_owned(), entry);
+    let old = MACHINES.lock().insert(name.to_owned(), entry);
     if let Some(old) = old {
         // Its keeper finds the entry replaced and stops; dropping the node ends its connection.
         old.wake.notify_one();
@@ -627,9 +630,7 @@ pub async fn refresh(core: &Core, ssh: &Ssh, configured: Vec<(String, String)>) 
             continue;
         }
         if let Some(address) = twin {
-            UNUSED
-                .lock()
-                .insert(name.to_owned(), address);
+            UNUSED.lock().insert(name.to_owned(), address);
         }
         let route = Route::Relay {
             id: id.to_owned(),

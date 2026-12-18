@@ -610,7 +610,14 @@ impl Sessions {
         if let Some(terminals) = &self.terminals {
             all.extend(terminals.cwds());
         }
-        all.extend(self.folders.lock().expect("folders").values().flatten().cloned());
+        all.extend(
+            self.folders
+                .lock()
+                .expect("folders")
+                .values()
+                .flatten()
+                .cloned(),
+        );
         all
     }
 
@@ -884,7 +891,8 @@ impl Sessions {
                 )));
             };
             // `terminal.ack` without an `id` is a post: nothing is written back (decision 0166).
-            let post = t == orrery_proto::terminal::TERMINAL_ACK && req_id.is_none() && push.is_some();
+            let post =
+                t == orrery_proto::terminal::TERMINAL_ACK && req_id.is_none() && push.is_some();
             let (raw, push) = (raw.clone(), push.cloned());
             let answered = tokio::task::spawn_blocking(move || terminals.answer(&raw, push)).await;
             if post {
@@ -950,10 +958,17 @@ impl Sessions {
                 };
                 let sessions = raw["sessions"]
                     .as_array()
-                    .map(|s| s.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                    .map(|s| {
+                        s.iter()
+                            .filter_map(|x| x.as_str().map(str::to_owned))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 self.actions.serve(push.clone(), sessions);
-                return NodeAnswer::Reply(Reply::ok(req_id, serde_json::json!({ "serving": true })));
+                return NodeAnswer::Reply(Reply::ok(
+                    req_id,
+                    serde_json::json!({ "serving": true }),
+                ));
             }
             a::ACTIONS_ANSWER => {
                 let waited = self.actions.answer(raw);
@@ -961,7 +976,10 @@ impl Sessions {
                 if req_id.is_none() && push.is_some() {
                     return NodeAnswer::Pushed;
                 }
-                return NodeAnswer::Reply(Reply::ok(req_id, serde_json::json!({ "waited": waited })));
+                return NodeAnswer::Reply(Reply::ok(
+                    req_id,
+                    serde_json::json!({ "waited": waited }),
+                ));
             }
             a::ACTIONS_LIST | a::ACTIONS_SHOW => a::ASK_WAIT,
             a::ACTIONS_RUN => a::RUN_WAIT,
@@ -1046,9 +1064,18 @@ impl Sessions {
                     .filter(|p| p.is_absolute())
                     .collect();
                 let (kept, skipped) = (folders.len(), list.len() - folders.len());
-                let from = raw.get("from").and_then(serde_json::Value::as_str).unwrap_or("client");
-                self.folders.lock().expect("folders").insert(from.to_owned(), folders);
-                Some(Reply::ok(req_id, serde_json::json!({ "folders": kept, "skipped": skipped })))
+                let from = raw
+                    .get("from")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("client");
+                self.folders
+                    .lock()
+                    .expect("folders")
+                    .insert(from.to_owned(), folders);
+                Some(Reply::ok(
+                    req_id,
+                    serde_json::json!({ "folders": kept, "skipped": skipped }),
+                ))
             }
             EXTENSIONS_STATUS => {
                 let status = self.extensions.clone()?;
@@ -1288,7 +1315,9 @@ fn view_reply(
     match answered {
         Ok(value) => Reply::ok(req_id, value),
         Err(crate::view::ViewFailure::Error(why)) => Reply::err(req_id, why),
-        Err(crate::view::ViewFailure::Missing(why)) => Reply::failed(req_id, crate::reply::MISSING, why),
+        Err(crate::view::ViewFailure::Missing(why)) => {
+            Reply::failed(req_id, crate::reply::MISSING, why)
+        }
         Err(crate::view::ViewFailure::Refused(refused)) => Reply::refused(req_id, refused),
     }
 }
@@ -1336,7 +1365,13 @@ fn tags<T: serde::de::DeserializeOwned>() -> Vec<String> {
     // shortcut: parses serde's "unknown variant `?`, expected one of `a`, `b`"; the node.info test fails if it changes.
     e.to_string()
         .split_once("expected")
-        .map(|(_, rest)| rest.split('`').skip(1).step_by(2).map(str::to_owned).collect())
+        .map(|(_, rest)| {
+            rest.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1513,18 +1548,35 @@ mod tests {
         let root = std::env::temp_dir();
         let (a, b) = (root.join("a"), root.join("b"));
         let send = |folders: serde_json::Value| serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "1", "from": "desktop", "folders": folders });
-        let r = table.table_request(&send(serde_json::json!([a, "not/absolute"]))).await.expect("answered");
+        let r = table
+            .table_request(&send(serde_json::json!([a, "not/absolute"])))
+            .await
+            .expect("answered");
         assert!(r.ok, "{r:?}");
-        assert_eq!(table.workspaces(), vec![a.clone()], "a relative path is left out");
-        table.table_request(&send(serde_json::json!([b]))).await.expect("answered");
+        assert_eq!(
+            table.workspaces(),
+            vec![a.clone()],
+            "a relative path is left out"
+        );
+        table
+            .table_request(&send(serde_json::json!([b])))
+            .await
+            .expect("answered");
         assert_eq!(table.workspaces(), vec![b], "the whole list each time");
-        let none = table.table_request(&serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "2" })).await.expect("answered");
+        let none = table
+            .table_request(&serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "2" }))
+            .await
+            .expect("answered");
         assert!(!none.ok, "no list is refused with what to send");
     }
 
     struct NoTerminals;
     impl Terminals for NoTerminals {
-        fn answer(&self, _: &serde_json::Value, _: Option<Push>) -> Result<serde_json::Value, String> {
+        fn answer(
+            &self,
+            _: &serde_json::Value,
+            _: Option<Push>,
+        ) -> Result<serde_json::Value, String> {
             Ok(serde_json::json!([]))
         }
         fn cwds(&self) -> Vec<std::path::PathBuf> {
@@ -1541,29 +1593,53 @@ mod tests {
             .node_request(&serde_json::json!({ "t": "actions.list", "id": "l1" }))
             .await
             .expect("answered");
-        assert!(none.refused.as_ref().is_some_and(|r| r.fix.contains("open Orrery")), "{none:?}");
+        assert!(
+            none.refused
+                .as_ref()
+                .is_some_and(|r| r.fix.contains("open Orrery")),
+            "{none:?}"
+        );
         // `actions.serve` needs a connection that carries frames.
-        let bare = table.node_request(&serde_json::json!({ "t": "actions.serve", "id": "s0" })).await.expect("answered");
+        let bare = table
+            .node_request(&serde_json::json!({ "t": "actions.serve", "id": "s0" }))
+            .await
+            .expect("answered");
         assert!(!bare.ok, "{bare:?}");
         // A window serves them; it answers the call it is pushed with `actions.answer`, posted.
         let (push, mut frames) = tokio::sync::mpsc::channel(8);
         let served = table
-            .node_request_on(&serde_json::json!({ "t": "actions.serve", "id": "s1", "sessions": ["t-01"] }), Some(&push))
+            .node_request_on(
+                &serde_json::json!({ "t": "actions.serve", "id": "s1", "sessions": ["t-01"] }),
+                Some(&push),
+            )
             .await;
         assert!(matches!(served, Some(NodeAnswer::Reply(r)) if r.ok));
         let window = Arc::clone(&table);
         let push2 = push.clone();
         tokio::spawn(async move {
             let call = frames.recv().await.expect("a call");
-            assert_eq!((call["t"].as_str(), call["ask"].as_str(), call["session"].as_str()), (Some("actions.call"), Some("actions.run"), Some("t-01")));
+            assert_eq!(
+                (
+                    call["t"].as_str(),
+                    call["ask"].as_str(),
+                    call["session"].as_str()
+                ),
+                (Some("actions.call"), Some("actions.run"), Some("t-01"))
+            );
             let answer = serde_json::json!({ "t": "actions.answer", "call": call["call"], "ok": true, "value": { "done": true } });
-            assert!(matches!(window.node_request_on(&answer, Some(&push2)).await, Some(NodeAnswer::Pushed)));
+            assert!(matches!(
+                window.node_request_on(&answer, Some(&push2)).await,
+                Some(NodeAnswer::Pushed)
+            ));
         });
         let run = table
             .node_request(&serde_json::json!({ "t": "actions.run", "id": "r1", "action": "a.b", "session": "t-01" }))
             .await
             .expect("answered");
-        assert_eq!((run.ok, run.req_id.as_deref(), run.value), (true, Some("r1"), Some(serde_json::json!({ "done": true }))));
+        assert_eq!(
+            (run.ok, run.req_id.as_deref(), run.value),
+            (true, Some("r1"), Some(serde_json::json!({ "done": true })))
+        );
     }
 
     #[tokio::test]
@@ -1577,20 +1653,44 @@ mod tests {
         let value = info.value.expect("a value");
         assert_eq!(value["build"], crate::BUILD);
         assert!(!crate::BUILD.is_empty());
-        let requests: Vec<String> = serde_json::from_value(value["requests"].clone()).expect("names");
+        let requests: Vec<String> =
+            serde_json::from_value(value["requests"].clone()).expect("names");
         for known in [
-            NODE_INFO, SESSIONS_LIST, SESSIONS_FOLDERS, "terminal.list", "terminal.open", "terminal.ack",
-            "node.processes", "node.stop", "workspace.read", "session.create", "turn.submit",
-            "actions.serve", "actions.run",
+            NODE_INFO,
+            SESSIONS_LIST,
+            SESSIONS_FOLDERS,
+            "terminal.list",
+            "terminal.open",
+            "terminal.ack",
+            "node.processes",
+            "node.stop",
+            "workspace.read",
+            "session.create",
+            "turn.submit",
+            "actions.serve",
+            "actions.run",
         ] {
-            assert!(requests.iter().any(|r| r == known), "{known} missing from {requests:?}");
+            assert!(
+                requests.iter().any(|r| r == known),
+                "{known} missing from {requests:?}"
+            );
         }
-        assert!(!requests.iter().any(|r| r == EXTENSIONS_STATUS), "no extensions here, so not listed");
-        assert!(!requests.iter().any(|r| r.starts_with("view.")), "no views here, so not listed");
+        assert!(
+            !requests.iter().any(|r| r == EXTENSIONS_STATUS),
+            "no extensions here, so not listed"
+        );
+        assert!(
+            !requests.iter().any(|r| r.starts_with("view.")),
+            "no views here, so not listed"
+        );
         let mut unique = requests.clone();
         unique.sort();
         unique.dedup();
-        assert_eq!(unique.len(), requests.len(), "listed once each: {requests:?}");
+        assert_eq!(
+            unique.len(),
+            requests.len(),
+            "listed once each: {requests:?}"
+        );
         // Each node-level name listed reaches its answer, never "not ours" (`None`).
         for t in requests.iter().filter(|t| {
             TABLE.contains(&t.as_str())
@@ -1601,7 +1701,10 @@ mod tests {
                 .node_request(&serde_json::json!({ "t": t, "id": "2" }))
                 .await
                 .unwrap_or_else(|| panic!("{t} is listed but not answered"));
-            assert!(!reply.error.unwrap_or_default().contains("unknown variant"), "{t}");
+            assert!(
+                !reply.error.unwrap_or_default().contains("unknown variant"),
+                "{t}"
+            );
         }
     }
 
@@ -1700,11 +1803,21 @@ mod tests {
 
     #[test]
     fn a_missing_path_answers_the_code_missing_and_other_failures_none() {
-        let gone = view_reply(Some("v".into()), Err(crate::view::ViewFailure::Missing("not there".into())));
+        let gone = view_reply(
+            Some("v".into()),
+            Err(crate::view::ViewFailure::Missing("not there".into())),
+        );
         assert!(!gone.ok);
         assert_eq!(gone.code.as_deref(), Some(crate::reply::MISSING));
-        assert_eq!(serde_json::to_value(&gone).unwrap()["code"], "missing", "on the wire");
-        let other = view_reply(Some("v".into()), Err(crate::view::ViewFailure::Error("denied".into())));
+        assert_eq!(
+            serde_json::to_value(&gone).unwrap()["code"],
+            "missing",
+            "on the wire"
+        );
+        let other = view_reply(
+            Some("v".into()),
+            Err(crate::view::ViewFailure::Error("denied".into())),
+        );
         assert_eq!(other.code, None);
     }
 

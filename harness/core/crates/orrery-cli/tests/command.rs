@@ -45,7 +45,12 @@ fn orrery_env(dir: &Path, home: &Path, args: &[&str], env: &[(&str, &str)]) -> O
     for (k, v) in env {
         cmd.env(k, v);
     }
-    cmd.arg("--workspace").arg(dir).args(args).stdin(Stdio::null()).output().expect("the orrery binary runs")
+    cmd.arg("--workspace")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs")
 }
 
 fn err(out: &Output) -> String {
@@ -74,23 +79,38 @@ fn fixture() -> Vec<Value> {
 
 /// What the app answers one `actions.call`: only exposed actions, a run only for the session its tab shows.
 fn answer(call: &Value) -> Value {
-    let refused = |why: String, fix: &str| json!({ "ok": false, "refused": { "why": why, "fix": fix } });
+    let refused =
+        |why: String, fix: &str| json!({ "ok": false, "refused": { "why": why, "fix": fix } });
     let id = call["action"].as_str().unwrap_or_default();
-    let exposed: Vec<Value> = fixture().into_iter().filter(|a| a["action"]["exposed"] == true).collect();
+    let exposed: Vec<Value> = fixture()
+        .into_iter()
+        .filter(|a| a["action"]["exposed"] == true)
+        .collect();
     let found = exposed.iter().find(|a| a["action"]["id"] == id).cloned();
-    let unknown = || refused(format!("no action `{id}`: no installed extension describes one by that name"), "`orrery command list` lists the actions");
+    let unknown = || {
+        refused(
+            format!("no action `{id}`: no installed extension describes one by that name"),
+            "`orrery command list` lists the actions",
+        )
+    };
     match call["ask"].as_str() {
         Some("actions.list") => json!({ "ok": true, "value": { "actions": exposed } }),
         Some("actions.show") => found.map_or_else(unknown, |a| json!({ "ok": true, "value": a })),
         Some("actions.run") if call["session"] != "t-01" => refused(
-            format!("no session `{}` in this Orrery window", call["session"].as_str().unwrap_or_default()),
+            format!(
+                "no session `{}` in this Orrery window",
+                call["session"].as_str().unwrap_or_default()
+            ),
             "pass `--session <id>` of one",
         ),
         Some("actions.run") if found.is_none() => unknown(),
-        Some("actions.run") if !call["input"]["text"].is_string() => {
-            refused(format!("`{id}`: its input `text` wants a string"), "give it as a string")
+        Some("actions.run") if !call["input"]["text"].is_string() => refused(
+            format!("`{id}`: its input `text` wants a string"),
+            "give it as a string",
+        ),
+        Some("actions.run") => {
+            json!({ "ok": true, "value": { "id": "n1", "text": call["input"]["text"], "node": call["node"] } })
         }
-        Some("actions.run") => json!({ "ok": true, "value": { "id": "n1", "text": call["input"]["text"], "node": call["node"] } }),
         _ => json!({ "ok": false, "error": "unknown ask" }),
     }
 }
@@ -119,7 +139,9 @@ impl Window {
         let answers = Arc::clone(&stdin);
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
                 if v["t"] == "actions.call" {
                     let mut a = answer(&v);
                     a["t"] = json!("actions.answer");
@@ -133,7 +155,11 @@ impl Window {
                 }
             }
         });
-        let w = Self { child, stdin, lines };
+        let w = Self {
+            child,
+            stdin,
+            lines,
+        };
         w.send(json!({ "format": "json", "protocol": "1.0", "client": "test" }));
         let ack = w.next(|m| m.get("protocol").is_some() || m.get("refused").is_some());
         assert!(ack.get("refused").is_none(), "{ack}");
@@ -149,7 +175,10 @@ impl Window {
 
     fn next(&self, matches: impl Fn(&Value) -> bool) -> Value {
         loop {
-            let line = self.lines.recv_timeout(Duration::from_secs(30)).expect("a line in time");
+            let line = self
+                .lines
+                .recv_timeout(Duration::from_secs(30))
+                .expect("a line in time");
             if matches(&line) {
                 return line;
             }
@@ -186,11 +215,18 @@ fn with_no_window_open_a_call_is_refused_at_once_with_the_fix() {
     let _node = Window::open(dir.path(), home.path());
     let id = node_id(dir.path(), home.path());
     let started = Instant::now();
-    let out = orrery(dir.path(), home.path(), &["command", "list", "--node", &id, "--json"]);
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &["command", "list", "--node", &id, "--json"],
+    );
     assert_eq!(out.status.code(), Some(4), "{}", err(&out));
     assert!(err(&out).contains("open Orrery"), "{}", err(&out));
     assert!(out.stdout.is_empty(), "nothing on stdout for a refusal");
-    assert!(started.elapsed() < Duration::from_secs(8), "never left waiting");
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "never left waiting"
+    );
 }
 
 #[test]
@@ -206,24 +242,49 @@ fn list_show_and_run_reach_the_window_through_the_node() {
     let list = cmd(&["command", "list", "--json"]);
     assert!(list.status.success(), "{}", err(&list));
     let v: Value = serde_json::from_slice(&list.stdout).expect("one JSON object");
-    let ids: Vec<&str> = v["actions"].as_array().unwrap().iter().filter_map(|a| a["action"]["id"].as_str()).collect();
+    let ids: Vec<&str> = v["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["action"]["id"].as_str())
+        .collect();
     assert_eq!(ids, ["notes.note"]);
     // Readable: the id and title, the description under them.
     let text = cmd(&["command", "list"]);
     let text = String::from_utf8_lossy(&text.stdout).into_owned();
-    assert!(text.contains("notes.note  Note\n  Adds a note to the session."), "{text}");
+    assert!(
+        text.contains("notes.note  Note\n  Adds a note to the session."),
+        "{text}"
+    );
 
     let show = cmd(&["command", "show", "notes.note", "--json"]);
     let v: Value = serde_json::from_slice(&show.stdout).expect("one JSON object");
     assert_eq!(v["action"]["input"]["text"]["type"], "string");
-    let shown = String::from_utf8_lossy(&cmd(&["command", "show", "notes.note"]).stdout).into_owned();
-    assert!(shown.contains("  text: string") && shown.contains("From: notes"), "{shown}");
+    let shown =
+        String::from_utf8_lossy(&cmd(&["command", "show", "notes.note"]).stdout).into_owned();
+    assert!(
+        shown.contains("  text: string") && shown.contains("From: notes"),
+        "{shown}"
+    );
     let hidden = cmd(&["command", "show", "notes.wipe"]);
     assert_eq!(hidden.status.code(), Some(4));
-    assert!(err(&hidden).contains("no action `notes.wipe`"), "{}", err(&hidden));
+    assert!(
+        err(&hidden).contains("no action `notes.wipe`"),
+        "{}",
+        err(&hidden)
+    );
 
     // `run`: the input checked by the window, the result printed as JSON.
-    let ran = cmd(&["command", "run", "notes.note", "--input", r#"{"text":"hi"}"#, "--session", "t-01", "--json"]);
+    let ran = cmd(&[
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        r#"{"text":"hi"}"#,
+        "--session",
+        "t-01",
+        "--json",
+    ]);
     assert!(ran.status.success(), "{}", err(&ran));
     let v: Value = serde_json::from_slice(&ran.stdout).expect("one JSON object");
     assert_eq!(v, json!({ "id": "n1", "text": "hi", "node": id }));
@@ -231,7 +292,15 @@ fn list_show_and_run_reach_the_window_through_the_node() {
     let from_env = orrery_env(
         dir.path(),
         home.path(),
-        &["command", "run", "notes.note", "--input", r#"{"text":"hi"}"#, "--node", &id],
+        &[
+            "command",
+            "run",
+            "notes.note",
+            "--input",
+            r#"{"text":"hi"}"#,
+            "--node",
+            &id,
+        ],
         &[("ORRERY_SESSION", "t-01")],
     );
     assert!(from_env.status.success(), "{}", err(&from_env));
@@ -240,23 +309,71 @@ fn list_show_and_run_reach_the_window_through_the_node() {
 
     let unexposed = cmd(&["command", "run", "notes.wipe", "--session", "t-01"]);
     assert_eq!(unexposed.status.code(), Some(4));
-    assert!(err(&unexposed).contains("no action `notes.wipe`"), "{}", err(&unexposed));
-    let wrong = cmd(&["command", "run", "notes.note", "--input", r#"{"text":3}"#, "--session", "t-01"]);
+    assert!(
+        err(&unexposed).contains("no action `notes.wipe`"),
+        "{}",
+        err(&unexposed)
+    );
+    let wrong = cmd(&[
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        r#"{"text":3}"#,
+        "--session",
+        "t-01",
+    ]);
     assert_eq!(wrong.status.code(), Some(4));
     assert!(err(&wrong).contains("wants a string"), "{}", err(&wrong));
-    let stranger = cmd(&["command", "run", "notes.note", "--input", r#"{"text":"hi"}"#, "--session", "t-99"]);
+    let stranger = cmd(&[
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        r#"{"text":"hi"}"#,
+        "--session",
+        "t-99",
+    ]);
     assert_eq!(stranger.status.code(), Some(4));
-    assert!(err(&stranger).contains("no session `t-99`"), "{}", err(&stranger));
+    assert!(
+        err(&stranger).contains("no session `t-99`"),
+        "{}",
+        err(&stranger)
+    );
 
     // Refused before the node is asked: bad JSON, not an object, no session.
-    let bad = cmd(&["command", "run", "notes.note", "--input", "{text:hi}", "--session", "t-01"]);
+    let bad = cmd(&[
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        "{text:hi}",
+        "--session",
+        "t-01",
+    ]);
     assert_eq!(bad.status.code(), Some(2));
-    assert!(err(&bad).contains("not JSON") && err(&bad).contains("--input '{"), "{}", err(&bad));
-    let array = cmd(&["command", "run", "notes.note", "--input", "[1]", "--session", "t-01"]);
+    assert!(
+        err(&bad).contains("not JSON") && err(&bad).contains("--input '{"),
+        "{}",
+        err(&bad)
+    );
+    let array = cmd(&[
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        "[1]",
+        "--session",
+        "t-01",
+    ]);
     assert_eq!(array.status.code(), Some(2));
     assert!(err(&array).contains("not an object"), "{}", err(&array));
     let nobody = cmd(&["command", "run", "notes.note"]);
     assert_eq!(nobody.status.code(), Some(2));
-    assert!(err(&nobody).contains("--session <id>") && err(&nobody).contains("ORRERY_SESSION"), "{}", err(&nobody));
+    assert!(
+        err(&nobody).contains("--session <id>") && err(&nobody).contains("ORRERY_SESSION"),
+        "{}",
+        err(&nobody)
+    );
     drop(window);
 }

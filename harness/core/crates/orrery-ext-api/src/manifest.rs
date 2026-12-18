@@ -736,12 +736,23 @@ pub enum ActionWhen {
 
 impl ActionWhen {
     /// Every value, as a manifest spells it.
-    pub const ALL: &'static [&'static str] =
-        &["always", "session.running", "session.agent", "folder.repository"];
+    pub const ALL: &'static [&'static str] = &[
+        "always",
+        "session.running",
+        "session.agent",
+        "folder.repository",
+    ];
 }
 
 /// The app's own menus (decision 0190 §2), as `[[menu]] on` names them. A new app menu gets its name here.
-pub const APP_MENUS: &[&str] = &["app.session", "app.folder", "app.tab", "app.pane-tab", "app.overflow", "app.caret"];
+pub const APP_MENUS: &[&str] = &[
+    "app.session",
+    "app.folder",
+    "app.tab",
+    "app.pane-tab",
+    "app.overflow",
+    "app.caret",
+];
 
 /// `[[menu]]`: an item an extension adds to menus (decision 0190 §3). The app fills its action's input from the
 /// menu's subject; the item sits in the extension's own group at the bottom.
@@ -817,8 +828,16 @@ pub enum ViewPlace {
 
 impl ViewPlace {
     /// Every place, as a manifest spells it.
-    pub const ALL: &'static [&'static str] =
-        &["pane.left", "pane.right", "below", "tab", "footer", "popup", "sidebar.top", "sidebar.bottom"];
+    pub const ALL: &'static [&'static str] = &[
+        "pane.left",
+        "pane.right",
+        "below",
+        "tab",
+        "footer",
+        "popup",
+        "sidebar.top",
+        "sidebar.bottom",
+    ];
 
     /// The manifest spelling.
     #[must_use]
@@ -888,9 +907,17 @@ impl std::str::FromStr for ViewHeight {
         let fix = "write a share of the sidebar from 1% to 100% (\"30%\") or pixels from 1px to 10000px (\"240px\")";
         let t = s.trim();
         let parsed = if let Some(n) = t.strip_suffix('%') {
-            n.trim().parse::<u8>().ok().filter(|n| (1..=100).contains(n)).map(ViewHeight::Percent)
+            n.trim()
+                .parse::<u8>()
+                .ok()
+                .filter(|n| (1..=100).contains(n))
+                .map(ViewHeight::Percent)
         } else if let Some(n) = t.strip_suffix("px") {
-            n.trim().parse::<u16>().ok().filter(|n| (1..=10_000).contains(n)).map(ViewHeight::Pixels)
+            n.trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|n| (1..=10_000).contains(n))
+                .map(ViewHeight::Pixels)
         } else {
             None
         };
@@ -1654,12 +1681,26 @@ impl ExtensionManifest {
             out.push((clean(&p.entry), format!("[pane.{}] entry", p.id)));
         }
         let program = |at: String, p: &ProcessSpec| {
-            p.command.starts_with("./").then(|| (clean(&p.command), format!("{at} command")))
+            p.command
+                .starts_with("./")
+                .then(|| (clean(&p.command), format!("{at} command")))
         };
-        out.extend(self.process.as_ref().and_then(|p| program("[process]".to_owned(), p)));
+        out.extend(
+            self.process
+                .as_ref()
+                .and_then(|p| program("[process]".to_owned(), p)),
+        );
         for (name, l) in &self.langs {
-            out.extend(l.entry.as_deref().map(|e| (clean(e), format!("[lang.{name}] entry"))));
-            out.extend(l.process.as_ref().and_then(|p| program(format!("[lang.{name}]"), p)));
+            out.extend(
+                l.entry
+                    .as_deref()
+                    .map(|e| (clean(e), format!("[lang.{name}] entry"))),
+            );
+            out.extend(
+                l.process
+                    .as_ref()
+                    .and_then(|p| program(format!("[lang.{name}]"), p)),
+            );
         }
         out.sort();
         out.dedup_by(|a, b| a.0 == b.0);
@@ -1935,7 +1976,8 @@ impl PackFilter {
             set.matches(what).first().map(|&i| pats[i].as_str())
         }
         let name = rel.rsplit('/').next().unwrap_or(rel);
-        hit(&self.by_name, &self.patterns.0, name).or_else(|| hit(&self.by_path, &self.patterns.1, rel))
+        hit(&self.by_name, &self.patterns.0, name)
+            .or_else(|| hit(&self.by_path, &self.patterns.1, rel))
     }
 
     /// Whether nothing is left out.
@@ -1943,7 +1985,6 @@ impl PackFilter {
     pub fn is_empty(&self) -> bool {
         self.patterns.0.is_empty() && self.patterns.1.is_empty()
     }
-
 }
 
 /// The deserialise target. Translation #10: this is not the runtime type.
@@ -2277,7 +2318,12 @@ impl RawManifest {
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
         let settings = validate_settings(&file, self.settings)?;
-        if let Some(message) = self.pack.exclude.iter().find_map(|p| pack_pattern_problem(p)) {
+        if let Some(message) = self
+            .pack
+            .exclude
+            .iter()
+            .find_map(|p| pack_pattern_problem(p))
+        {
             return Err(ManifestError::Invalid { file, message });
         }
 
@@ -2346,25 +2392,40 @@ pub const WEB_SCHEMES: &[&str] = &["http", "https", "file"];
 
 /// `[requires] web`: a list of [`WEB_SCHEMES`], never `true` (a person is asked for what it names).
 fn validate_web(file: &str, requirement: &Requirement) -> Result<(), ManifestError> {
-    let bad = |message: String| ManifestError::Invalid { file: file.to_owned(), message };
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
     let fix = "list its schemes, like `web = [\"http\", \"https\", \"file\"]`";
     match requirement {
-        Requirement::Unqualified(true) => Err(bad(format!("`[requires] web = true` names no scheme: {fix}"))),
+        Requirement::Unqualified(true) => Err(bad(format!(
+            "`[requires] web = true` names no scheme: {fix}"
+        ))),
         Requirement::Unqualified(false) => Ok(()),
-        Requirement::Scoped(schemes) => match schemes.iter().find(|s| !WEB_SCHEMES.contains(&s.as_str())) {
-            Some(s) => Err(bad(format!("`[requires] web` lists `{s}`: use {}", WEB_SCHEMES.join(", ")))),
-            None => Ok(()),
-        },
+        Requirement::Scoped(schemes) => {
+            match schemes.iter().find(|s| !WEB_SCHEMES.contains(&s.as_str())) {
+                Some(s) => Err(bad(format!(
+                    "`[requires] web` lists `{s}`: use {}",
+                    WEB_SCHEMES.join(", ")
+                ))),
+                None => Ok(()),
+            }
+        }
     }
 }
 
 /// `[listing]`: an `https://` homepage, and an image that is an `https://` URL
 /// or a relative path that stays inside the package.
 /// `[settings]`: each key a list of one or more non-empty strings, its values.
-fn validate_settings(file: &str, raw: BTreeMap<String, toml::Value>) -> Result<BTreeMap<String, Vec<String>>, ManifestError> {
+fn validate_settings(
+    file: &str,
+    raw: BTreeMap<String, toml::Value>,
+) -> Result<BTreeMap<String, Vec<String>>, ManifestError> {
     let bad = |key: &str, why: &str| ManifestError::Invalid {
         file: file.to_owned(),
-        message: format!("`[settings] {key}` {why}: write the values it may take, like `{key} = [\"tree\", \"flat\"]`"),
+        message: format!(
+            "`[settings] {key}` {why}: write the values it may take, like `{key} = [\"tree\", \"flat\"]`"
+        ),
     };
     raw.into_iter()
         .map(|(key, value)| {
@@ -2533,9 +2594,16 @@ fn validate_surfaces(
                         "`[surface.{id}] path = \"{path}\"`: the path is a JSON file inside the package, like `path = \"./{id}.json\"`"
                     )));
                 }
-                if let Some(key) = [("place", &s.place), ("title", &s.title), ("icon", &s.icon), ("rust", &s.rust), ("shows", &s.shows), ("height", &s.height)]
-                    .iter()
-                    .find_map(|(k, v)| v.is_some().then_some(*k))
+                if let Some(key) = [
+                    ("place", &s.place),
+                    ("title", &s.title),
+                    ("icon", &s.icon),
+                    ("rust", &s.rust),
+                    ("shows", &s.shows),
+                    ("height", &s.height),
+                ]
+                .iter()
+                .find_map(|(k, v)| v.is_some().then_some(*k))
                 {
                     return Err(bad(format!(
                         "`[surface.{id}]` sets `{key}` beside `path`: a JSON surface says its {key} in its JSON file; `{key}` in orrery.toml is for a view (`entry`)"
@@ -2600,7 +2668,10 @@ fn validate_surfaces(
                 let height = s
                     .height
                     .as_deref()
-                    .map(|h| h.parse::<ViewHeight>().map_err(|why| bad(format!("`[surface.{id}] height = \"{h}\"`: {why}"))))
+                    .map(|h| {
+                        h.parse::<ViewHeight>()
+                            .map_err(|why| bad(format!("`[surface.{id}] height = \"{h}\"`: {why}")))
+                    })
                     .transpose()?;
                 views.insert(
                     id,
@@ -2622,7 +2693,10 @@ fn validate_surfaces(
 
 /// An id like a surface's or a pane's: non-empty lowercase words joined by `-`.
 fn is_kebab_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// `[pane.<id>]`: a kebab id not used by a surface of this manifest, a JSX or TSX `entry` in the
@@ -2738,14 +2812,18 @@ fn validate_actions(
                 table.insert("title".into(), Value::String(title));
             }
             // A table of none of a button's keys and no description reads as an unfinished button too.
-            if !table.contains_key("description") && !table.contains_key("input") && !table.contains_key("exposed") {
+            if !table.contains_key("description")
+                && !table.contains_key("input")
+                && !table.contains_key("exposed")
+            {
                 return Err(bad(format!(
                     "`[action.{id}]` needs `description` (a described action, run as `{ext}.{id}`) or `on = \"pane:terminal\"` (a button in a pane's header)"
                 )));
             }
             let at = format!("[action.{id}]");
             described.push(
-                crate::action::descriptor(&format!("{ext}.{id}"), &at, &Value::Object(table)).map_err(bad)?,
+                crate::action::descriptor(&format!("{ext}.{id}"), &at, &Value::Object(table))
+                    .map_err(bad)?,
             );
             continue;
         }
@@ -2841,9 +2919,10 @@ fn validate_menus(
         }
         let names: Vec<String> = match &m.on {
             Some(toml::Value::String(s)) => vec![s.clone()],
-            Some(toml::Value::Array(a)) if !a.is_empty() && a.iter().all(toml::Value::is_str) => {
-                a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
-            }
+            Some(toml::Value::Array(a)) if !a.is_empty() && a.iter().all(toml::Value::is_str) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
             _ => {
                 return Err(bad(format!(
                     "`{at}` needs `on`: a menu's name or a list of them, like `on = \"app.session\"` or `on = [\"app.session\", \"app.folder\"]`"
@@ -2868,32 +2947,50 @@ fn validate_menus(
             }
         }
         let Some(title) = m.title.filter(|t| !t.trim().is_empty()) else {
-            return Err(bad(format!("`{at}` needs a non-empty `title`: the item's text")));
+            return Err(bad(format!(
+                "`{at}` needs a non-empty `title`: the item's text"
+            )));
         };
         let Some(icon) = m.icon.filter(|t| !t.trim().is_empty()) else {
             return Err(bad(format!(
                 "`{at}` needs a non-empty `icon`: the icon before its text, like `icon = \"comment\"`"
             )));
         };
-        let ids: Vec<&str> = described.iter().filter_map(|d| d.id.strip_prefix(&format!("{ext}."))).collect();
+        let ids: Vec<&str> = described
+            .iter()
+            .filter_map(|d| d.id.strip_prefix(&format!("{ext}.")))
+            .collect();
         let action = match m.action.as_deref().map(str::trim) {
             Some(a) if ids.contains(&a) => format!("{ext}.{a}"),
             given => {
                 let have = if ids.is_empty() {
-                    "this manifest describes none: add an `[action.<id>]` with a `description`".to_owned()
+                    "this manifest describes none: add an `[action.<id>]` with a `description`"
+                        .to_owned()
                 } else {
                     format!("use one of {}", ids.join(", "))
                 };
                 return Err(bad(match given {
-                    Some(a) => format!("`{at}` has `action = \"{a}\"`, which is not an `[action.<id>]` of this manifest: {have}"),
-                    None => format!("`{at}` needs `action`: the id of an `[action.<id>]` of this manifest; {have}"),
+                    Some(a) => format!(
+                        "`{at}` has `action = \"{a}\"`, which is not an `[action.<id>]` of this manifest: {have}"
+                    ),
+                    None => format!(
+                        "`{at}` needs `action`: the id of an `[action.<id>]` of this manifest; {have}"
+                    ),
                 }));
             }
         };
         if m.when.as_deref().is_some_and(|w| w.trim().is_empty()) {
-            return Err(bad(format!("`{at}` has an empty `when`: write the condition, or remove the key")));
+            return Err(bad(format!(
+                "`{at}` has an empty `when`: write the condition, or remove the key"
+            )));
         }
-        menus.push(MenuDecl { on: names, title, icon, action, when: m.when });
+        menus.push(MenuDecl {
+            on: names,
+            title,
+            icon,
+            action,
+            when: m.when,
+        });
     }
     Ok(menus)
 }
@@ -2964,8 +3061,22 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
                 )));
             }
         }
-        choices(&l.id, ("models", &l.models), ("model", &l.model), "model", "--model").map_err(bad)?;
-        choices(&l.id, ("efforts", &l.efforts), ("effort", &l.effort), "effort", "--effort").map_err(bad)?;
+        choices(
+            &l.id,
+            ("models", &l.models),
+            ("model", &l.model),
+            "model",
+            "--model",
+        )
+        .map_err(bad)?;
+        choices(
+            &l.id,
+            ("efforts", &l.efforts),
+            ("effort", &l.effort),
+            "effort",
+            "--effort",
+        )
+        .map_err(bad)?;
         if let Some(answers) = &l.answers {
             let Some(keys) = &answers.permission else {
                 return Err(bad(format!(
@@ -3383,16 +3494,23 @@ version = "0.1.0"
 
     #[test]
     fn a_described_action_parses_beside_buttons() {
-        let src = format!("{BASE}{PANE}{COMMENT}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"files.commit\"\n");
+        let src = format!(
+            "{BASE}{PANE}{COMMENT}[action.commit]\non = \"pane:files\"\nicon = \"git\"\ntitle = \"Commit\"\nrun = \"files.commit\"\n"
+        );
         let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
         assert_eq!(m.actions.len(), 1, "the button stays a button");
         let d = &m.described[0];
         assert_eq!(d.id, "files.comment", "named <extension>.<id>");
         assert!(d.exposed);
-        assert_eq!(crate::action::shape(&d.input), "line (number), note (string, optional), path (string)");
+        assert_eq!(
+            crate::action::shape(&d.input),
+            "line (number), note (string, optional), path (string)"
+        );
         assert_eq!(d.returns.as_ref().map(|r| r.len()), Some(1));
         let quiet = ExtensionManifest::from_toml_str(
-            &format!("{BASE}[action.tidy]\ntitle = \"Tidy\"\ndescription = \"Tidies the folder.\"\n"),
+            &format!(
+                "{BASE}[action.tidy]\ntitle = \"Tidy\"\ndescription = \"Tidies the folder.\"\n"
+            ),
             "files/orrery.toml",
         )
         .unwrap();
@@ -3403,10 +3521,22 @@ version = "0.1.0"
     fn a_described_action_refuses_with_the_key_and_the_fix() {
         let cases = [
             ("[action.tidy]\ntitle = \"Tidy\"\n", "needs `description`"),
-            ("[action.tidy]\ndescription = \"Tidies.\"\n", "needs a non-empty `title`"),
-            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\nexposed = \"yes\"\n", "write `exposed = true`"),
-            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\n[action.tidy.input]\nn = \"int\"\n", "use string, number, boolean, object, array"),
-            ("[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\ncolour = 1\n", "has the key `colour`"),
+            (
+                "[action.tidy]\ndescription = \"Tidies.\"\n",
+                "needs a non-empty `title`",
+            ),
+            (
+                "[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\nexposed = \"yes\"\n",
+                "write `exposed = true`",
+            ),
+            (
+                "[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\n[action.tidy.input]\nn = \"int\"\n",
+                "use string, number, boolean, object, array",
+            ),
+            (
+                "[action.tidy]\ntitle = \"T\"\ndescription = \"D.\"\ncolour = 1\n",
+                "has the key `colour`",
+            ),
             (
                 "[action.tidy]\non = \"pane:terminal\"\nicon = \"x\"\ntitle = \"T\"\nrun = \"x\"\ndescription = \"D.\"\n",
                 "describe that command in an `[action.<id>]` of its own",
@@ -3414,7 +3544,10 @@ version = "0.1.0"
         ];
         for (extra, fix) in cases {
             let msg = refused(extra);
-            assert!(msg.contains(fix) && msg.contains("[action.tidy]"), "`{fix}` missing from: {msg}");
+            assert!(
+                msg.contains(fix) && msg.contains("[action.tidy]"),
+                "`{fix}` missing from: {msg}"
+            );
         }
     }
 
@@ -3430,15 +3563,36 @@ version = "0.1.0"
         assert_eq!(m.menus[0].action, "files.comment");
         assert_eq!(m.menus[1].on, ["app.*", "files.file"]);
         assert_eq!(m.menus[1].when.as_deref(), Some("rs"));
-        let item = |on: &str, action: &str| format!("{COMMENT}[[menu]]\non = {on}\ntitle = \"C\"\nicon = \"c\"\naction = \"{action}\"\n");
+        let item = |on: &str, action: &str| {
+            format!(
+                "{COMMENT}[[menu]]\non = {on}\ntitle = \"C\"\nicon = \"c\"\naction = \"{action}\"\n"
+            )
+        };
         let cases = [
             (item("\"*\"", "comment"), "`app.*` for every app menu"),
-            (item("\"app.window\"", "comment"), "is not a menu: use app.session"),
+            (
+                item("\"app.window\"", "comment"),
+                "is not a menu: use app.session",
+            ),
             (item("[]", "comment"), "needs `on`"),
             (item("\"app.session\"", "nope"), "use one of comment"),
-            ("[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"x\"\n".to_owned(), "describes none"),
-            (format!("{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\naction = \"comment\"\n"), "needs a non-empty `icon`"),
-            (format!("{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"comment\"\nkey = \"x\"\n"), "a menu item does not take"),
+            (
+                "[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"x\"\n"
+                    .to_owned(),
+                "describes none",
+            ),
+            (
+                format!(
+                    "{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\naction = \"comment\"\n"
+                ),
+                "needs a non-empty `icon`",
+            ),
+            (
+                format!(
+                    "{COMMENT}[[menu]]\non = \"app.tab\"\ntitle = \"C\"\nicon = \"c\"\naction = \"comment\"\nkey = \"x\"\n"
+                ),
+                "a menu item does not take",
+            ),
         ];
         for (extra, fix) in &cases {
             let msg = refused(extra);
@@ -3448,19 +3602,39 @@ version = "0.1.0"
 
     #[test]
     fn a_sidebar_view_has_a_height() {
-        let view = |extra: &str| format!("{BASE}[surface.backlog]\nentry = \"views/backlog.tsx\"\nplace = \"sidebar.top\"\n{extra}");
+        let view = |extra: &str| {
+            format!(
+                "{BASE}[surface.backlog]\nentry = \"views/backlog.tsx\"\nplace = \"sidebar.top\"\n{extra}"
+            )
+        };
         let m = ExtensionManifest::from_toml_str(&view(""), "files/orrery.toml").unwrap();
         let v = &m.views["backlog"];
         assert_eq!(v.place, ViewPlace::SidebarTop);
-        assert_eq!(v.height.unwrap_or_default(), ViewHeight::Percent(25), "a quarter by default");
-        let m = ExtensionManifest::from_toml_str(&view("height = \"240px\"\n"), "files/orrery.toml").unwrap();
+        assert_eq!(
+            v.height.unwrap_or_default(),
+            ViewHeight::Percent(25),
+            "a quarter by default"
+        );
+        let m =
+            ExtensionManifest::from_toml_str(&view("height = \"240px\"\n"), "files/orrery.toml")
+                .unwrap();
         assert_eq!(m.views["backlog"].height, Some(ViewHeight::Pixels(240)));
-        let m = ExtensionManifest::from_toml_str(&view("height = \"30%\"\n"), "files/orrery.toml").unwrap();
-        assert_eq!(m.views["backlog"].height.map(|h| h.to_string()).as_deref(), Some("30%"));
-        assert_eq!("sidebar.bottom".parse::<ViewPlace>(), Ok(ViewPlace::SidebarBottom));
+        let m = ExtensionManifest::from_toml_str(&view("height = \"30%\"\n"), "files/orrery.toml")
+            .unwrap();
+        assert_eq!(
+            m.views["backlog"].height.map(|h| h.to_string()).as_deref(),
+            Some("30%")
+        );
+        assert_eq!(
+            "sidebar.bottom".parse::<ViewPlace>(),
+            Ok(ViewPlace::SidebarBottom)
+        );
         for wrong in ["0%", "120%", "30", "tall", "0px", "-4px"] {
             let msg = refused(&view(&format!("height = \"{wrong}\"\n")).replacen(BASE, "", 1));
-            assert!(msg.contains("[surface.backlog] height") && msg.contains("\"240px\""), "{wrong}: {msg}");
+            assert!(
+                msg.contains("[surface.backlog] height") && msg.contains("\"240px\""),
+                "{wrong}: {msg}"
+            );
         }
     }
 
@@ -3476,7 +3650,11 @@ version = "0.1.0"
 
     #[test]
     fn requires_web_lists_its_schemes() {
-        let m = ExtensionManifest::from_toml_str(&format!("{BASE}[requires]\nweb = [\"http\", \"https\", \"file\"]\n"), "files/orrery.toml").unwrap();
+        let m = ExtensionManifest::from_toml_str(
+            &format!("{BASE}[requires]\nweb = [\"http\", \"https\", \"file\"]\n"),
+            "files/orrery.toml",
+        )
+        .unwrap();
         assert_eq!(m.web_schemes(), ["http", "https", "file"]);
         let none = ExtensionManifest::from_toml_str(BASE, "files/orrery.toml").unwrap();
         assert!(none.web_schemes().is_empty());
@@ -3485,7 +3663,11 @@ version = "0.1.0"
     #[test]
     fn requires_web_refuses_true_and_other_schemes_with_the_fix() {
         let msg = refused("[requires]\nweb = true\n");
-        assert!(msg.contains("names no scheme") && msg.contains("web = [\"http\", \"https\", \"file\"]"), "{msg}");
+        assert!(
+            msg.contains("names no scheme")
+                && msg.contains("web = [\"http\", \"https\", \"file\"]"),
+            "{msg}"
+        );
         let msg = refused("[requires]\nweb = [\"https\", \"ftp\"]\n");
         assert!(msg.contains("lists `ftp`: use http, https, file"), "{msg}");
     }
@@ -3495,15 +3677,29 @@ version = "0.1.0"
 mod package_path_tests {
     use super::*;
 
-    const BASE: &str = "[extension]\napi = \"orrery-ext/2\"\nname = \"notes\"\nversion = \"0.1.0\"\n";
+    const BASE: &str =
+        "[extension]\napi = \"orrery-ext/2\"\nname = \"notes\"\nversion = \"0.1.0\"\n";
 
     fn parse(extra: &str) -> Result<ExtensionManifest, String> {
-        ExtensionManifest::from_toml_str(&format!("{BASE}{extra}"), "notes/orrery.toml").map_err(|e| e.to_string())
+        ExtensionManifest::from_toml_str(&format!("{BASE}{extra}"), "notes/orrery.toml")
+            .map_err(|e| e.to_string())
     }
 
     #[test]
     fn a_path_is_read_by_its_components() {
-        for ok in ["workspace", "processes", "**", "*", "$WORKSPACE/**", "$HOME/.orrery/agents/**", "$STATE/**", "notes/", "./a/b.txt", "a..b", "x~"] {
+        for ok in [
+            "workspace",
+            "processes",
+            "**",
+            "*",
+            "$WORKSPACE/**",
+            "$HOME/.orrery/agents/**",
+            "$STATE/**",
+            "notes/",
+            "./a/b.txt",
+            "a..b",
+            "x~",
+        ] {
             assert_eq!(path_problem(ok), None, "{ok}");
         }
         let cases = [
@@ -3530,7 +3726,11 @@ mod package_path_tests {
     #[test]
     fn grant_problems_name_each_bad_entry_with_the_fix() {
         let m = parse("[requires]\nread = [\"$WORKSPACE/**\", \"~/notes\"]\nwrite = [\"../out\", \"/tmp/x\", \"workspace\"]\nspawn = [\"/bin/git\"]\n").unwrap();
-        let got: Vec<_> = m.grant_problems().into_iter().map(|g| (g.aspect, g.entry, g.problem)).collect();
+        let got: Vec<_> = m
+            .grant_problems()
+            .into_iter()
+            .map(|g| (g.aspect, g.entry, g.problem))
+            .collect();
         assert_eq!(
             got,
             [
@@ -3540,8 +3740,17 @@ mod package_path_tests {
             ]
         );
         let text = m.grant_problems()[0].to_string();
-        assert!(text.starts_with("grant `~/notes` in [requires] read:") && text.contains("$WORKSPACE/notes/**"), "{text}");
-        assert!(parse("[requires]\nread = true\n").unwrap().grant_problems().is_empty());
+        assert!(
+            text.starts_with("grant `~/notes` in [requires] read:")
+                && text.contains("$WORKSPACE/notes/**"),
+            "{text}"
+        );
+        assert!(
+            parse("[requires]\nread = true\n")
+                .unwrap()
+                .grant_problems()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3550,7 +3759,9 @@ mod package_path_tests {
         let mut seen = 0;
         let mut stack = vec![root];
         while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for e in entries.flatten() {
                 let p = e.path();
                 if p.is_dir() && e.file_name() != "node_modules" && e.file_name() != "target" {
@@ -3568,14 +3779,21 @@ mod package_path_tests {
 
     #[test]
     fn pack_exclude_matches_by_name_or_by_path() {
-        let m = parse("[pack]\nexclude = [\"node_modules\", \"*.log\", \"docs/drafts/\", \"./dist\"]\n").unwrap();
+        let m = parse(
+            "[pack]\nexclude = [\"node_modules\", \"*.log\", \"docs/drafts/\", \"./dist\"]\n",
+        )
+        .unwrap();
         let f = m.pack_filter();
         assert_eq!(f.excludes("node_modules"), Some("node_modules"));
         assert_eq!(f.excludes("views/node_modules"), Some("node_modules"));
         assert_eq!(f.excludes("logs/run.log"), Some("*.log"));
         assert_eq!(f.excludes("docs/drafts"), Some("docs/drafts/"));
         assert_eq!(f.excludes("dist"), Some("./dist"));
-        assert_eq!(f.excludes("a/docs/drafts"), None, "a path pattern is from the root");
+        assert_eq!(
+            f.excludes("a/docs/drafts"),
+            None,
+            "a path pattern is from the root"
+        );
         assert_eq!(f.excludes("views/panel.tsx"), None);
         assert!(parse("").unwrap().pack_filter().is_empty());
     }
@@ -3584,7 +3802,10 @@ mod package_path_tests {
     fn a_pack_pattern_that_leaves_the_folder_is_refused_with_the_fix() {
         for bad in ["../x", "/abs", "C:\\x", "~/x", "", "a/../b"] {
             let msg = parse(&format!("[pack]\nexclude = [{bad:?}]\n")).expect_err(bad);
-            assert!(msg.contains("`[pack] exclude` has") && msg.contains("inside the folder"), "{bad}: {msg}");
+            assert!(
+                msg.contains("`[pack] exclude` has") && msg.contains("inside the folder"),
+                "{bad}: {msg}"
+            );
         }
         let msg = parse("[pack]\nexclude = [\"a[\"]\n").expect_err("bad glob");
         assert!(msg.contains("is not a pattern"), "{msg}");
@@ -3592,9 +3813,11 @@ mod package_path_tests {
 
     #[test]
     fn a_view_surface_takes_an_icon_and_a_json_one_does_not() {
-        let m = parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \"check-circle\"\n").unwrap();
+        let m = parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \"check-circle\"\n")
+            .unwrap();
         assert_eq!(m.views["notes"].icon.as_deref(), Some("check-circle"));
-        let msg = parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \" \"\n").unwrap_err();
+        let msg =
+            parse("[surface.notes]\nentry = \"views/notes.tsx\"\nicon = \" \"\n").unwrap_err();
         assert!(msg.contains("icon` is empty"), "{msg}");
         let msg = parse("[surface.notes]\npath = \"./notes.json\"\nicon = \"x\"\n").unwrap_err();
         assert!(msg.contains("sets `icon` beside `path`"), "{msg}");

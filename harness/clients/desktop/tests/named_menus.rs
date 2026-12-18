@@ -30,11 +30,17 @@ fn item(label: &str) -> String {
 
 /// `orrery.menuItems` as the host answers it for the extensions in `fixtures/<dir>`, with `off` turned off; and every
 /// `orrery.runAction` the shell sends, recorded and answered with `answer`.
-fn host(node: &Node, dir: &str, off: &[&str], answer: Result<Value, String>) -> Arc<Mutex<Vec<Value>>> {
+fn host(
+    node: &Node,
+    dir: &str,
+    off: &[&str],
+    answer: Result<Value, String>,
+) -> Arc<Mutex<Vec<Value>>> {
     let installed = orrery_app::extensions::shipped_in(&Path::new(FIXTURES).join(dir));
     let off: HashSet<String> = off.iter().map(|s| (*s).to_owned()).collect();
     let listed = orrery_app::menus::items(&installed, &off, &orrery_app::menus::app_menus());
-    node.channel.handle("orrery.menuItems", move |call| call.resolve(listed.clone()));
+    node.channel
+        .handle("orrery.menuItems", move |call| call.resolve(listed.clone()));
     let runs: Arc<Mutex<Vec<Value>>> = Arc::default();
     let log = Arc::clone(&runs);
     node.channel.handle("orrery.runAction", move |call| {
@@ -46,7 +52,12 @@ fn host(node: &Node, dir: &str, off: &[&str], answer: Result<Value, String>) -> 
 
 /// payments (api, an agent, running) and infra (tf), both open in the top bar.
 fn sessions(node: &Node) -> Store {
-    node.terminals(json!([agent("t-01", "api", "C:/Users/me/code/payments-service", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "api",
+        "C:/Users/me/code/payments-service",
+        "running"
+    )]));
     Store::new(
         node,
         json!([{ "name": "payments", "open": true }, { "name": "infra", "open": true }]),
@@ -87,13 +98,25 @@ fn an_added_item_sits_last_under_one_rule() {
     let mut app = start_desktop(&node);
     api_tab_menu(&mut app);
     app.wait_for(&item("Show its branches")).unwrap();
-    let (owner, added) = (rect(&app, &item("Delete session…")), rect(&app, &item("Show its branches")));
-    assert!(added.y > owner.y, "the added item after the owner's: {owner:?} {added:?}");
-    assert!(app.screen().id(&item("Go to a line")).is_err(), "an item that fits no menu is left out");
+    let (owner, added) = (
+        rect(&app, &item("Delete session…")),
+        rect(&app, &item("Show its branches")),
+    );
+    assert!(
+        added.y > owner.y,
+        "the added item after the owner's: {owner:?} {added:?}"
+    );
+    assert!(
+        app.screen().id(&item("Go to a line")).is_err(),
+        "an item that fits no menu is left out"
+    );
     // Choosing it runs its action with the session's name, for a menu caller.
     app.press(&item("Show its branches")).unwrap();
     let run = wait_run(&mut app, &runs);
-    assert_eq!(run, json!({ "id": "pr.branches", "input": { "session": "api" }, "caller": { "kind": "menu", "menu": "app.session" } }));
+    assert_eq!(
+        run,
+        json!({ "id": "pr.branches", "input": { "session": "api" }, "caller": { "kind": "menu", "menu": "app.session" } })
+    );
 }
 
 /// `on = "app.folder"`: a folder's menu (its row in the sidebar) ends with the extension's item, given the folder.
@@ -158,8 +181,14 @@ fn a_long_menu_scrolls() {
     let scroll = rect(&app, "id:menu-scroll");
     assert!(scroll.h <= 400.0 - 16.0 + 0.5, "capped: {scroll:?}");
     let last = rect(&app, &item("Item 16"));
-    assert!(last.y >= scroll.y + scroll.h, "the last item is below the fold: {last:?} {scroll:?}");
+    assert!(
+        last.y >= scroll.y + scroll.h,
+        "the last item is below the fold: {last:?} {scroll:?}"
+    );
     app.scroll("id:menu-scroll", Points(2000.0)).unwrap();
     let last = rect(&app, &item("Item 16"));
-    assert!(last.y + last.h <= scroll.y + scroll.h + 0.5, "scrolled into view: {last:?} {scroll:?}");
+    assert!(
+        last.y + last.h <= scroll.y + scroll.h + 0.5,
+        "scrolled into view: {last:?} {scroll:?}"
+    );
 }

@@ -76,7 +76,11 @@ fn fake_harness(dir: &std::path::Path) -> std::path::PathBuf {
         bin
     } else {
         let bin = dir.join("orrery");
-        std::fs::write(&bin, "#!/bin/sh\nexec node \"$(dirname \"$0\")/fake.mjs\" \"$@\"\n").unwrap();
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\nexec node \"$(dirname \"$0\")/fake.mjs\" \"$@\"\n",
+        )
+        .unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -132,7 +136,10 @@ fn relayed_machines_are_listed_but_this_one_dialled_through_the_bridge_and_shado
     std::fs::write(&state, "in").unwrap();
     rt.block_on(machines::refresh(&core, &ssh, Vec::new()));
     let now = rows(&core);
-    assert!(row(&now, "laptop", false).is_none(), "this machine listed: {now:?}");
+    assert!(
+        row(&now, "laptop", false).is_none(),
+        "this machine listed: {now:?}"
+    );
     let relayed = row(&now, "devbox", false).unwrap();
     assert_eq!(relayed["how"], "relay");
     assert_eq!(relayed["detail"], "relay.example.dev");
@@ -141,7 +148,10 @@ fn relayed_machines_are_listed_but_this_one_dialled_through_the_bridge_and_shado
     assert_eq!(unused["how"], "ssh");
     assert_eq!(unused["detail"], "me@devbox.example");
     let gpu = row(&now, "gpu-box", false).unwrap();
-    assert_eq!((gpu["how"].as_str(), gpu["state"].as_str()), (Some("relay"), Some("offline")));
+    assert_eq!(
+        (gpu["how"].as_str(), gpu["state"].as_str()),
+        (Some("relay"), Some("offline"))
+    );
 
     // The online one connects over the bridge, by its id; its terminals answer as an SSH node's do.
     until("devbox connected", || machines::node("devbox").is_some());
@@ -150,12 +160,19 @@ fn relayed_machines_are_listed_but_this_one_dialled_through_the_bridge_and_shado
         .block_on(node.request(json!({ "t": "terminal.list" })))
         .unwrap();
     assert_eq!(listed["terminals"][0]["name"], "codex on m-devbox");
-    assert!(machines::node("gpu-box").is_none(), "an offline machine was dialled");
+    assert!(
+        machines::node("gpu-box").is_none(),
+        "an offline machine was dialled"
+    );
 
     // Signed out again: the relayed rows go, devbox is SSH's again.
     std::fs::write(&state, "out").unwrap();
     rt.block_on(machines::refresh(&core, &ssh, Vec::new()));
     let now = rows(&core);
-    assert!(now.iter().all(|r| r["how"] != "relay" && r["unused"] != true), "{now:?}");
+    assert!(
+        now.iter()
+            .all(|r| r["how"] != "relay" && r["unused"] != true),
+        "{now:?}"
+    );
     assert_eq!(row(&now, "devbox", false).unwrap()["how"], "ssh");
 }

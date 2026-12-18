@@ -27,17 +27,29 @@ fn read(files: &[PathBuf]) -> Vec<Option<Vec<u8>>> {
 
 /// Watches until `said` returns false or the watcher ends. `said` is called once per settled change of the files'
 /// bytes: an event for another file of the folder, or a save that changed nothing, says nothing.
-pub(crate) fn watch(files: Vec<PathBuf>, mut said: impl FnMut() -> bool + Send + 'static) -> Result<(), String> {
+pub(crate) fn watch(
+    files: Vec<PathBuf>,
+    mut said: impl FnMut() -> bool + Send + 'static,
+) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<::notify::Result<::notify::Event>>();
     let mut watcher = ::notify::recommended_watcher(tx).map_err(|e| e.to_string())?;
     // The folders, not the files: an editor replaces the file on save, and a watch on the file would end there.
-    let mut dirs: Vec<&Path> = files.iter().filter_map(|f| f.parent()).filter(|d| d.is_dir()).collect();
+    let mut dirs: Vec<&Path> = files
+        .iter()
+        .filter_map(|f| f.parent())
+        .filter(|d| d.is_dir())
+        .collect();
     dirs.sort();
     dirs.dedup();
     for d in dirs {
-        watcher.watch(d, RecursiveMode::NonRecursive).map_err(|e| format!("{}: {e}", d.display()))?;
+        watcher
+            .watch(d, RecursiveMode::NonRecursive)
+            .map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    let names: Vec<std::ffi::OsString> = files.iter().filter_map(|f| f.file_name().map(Into::into)).collect();
+    let names: Vec<std::ffi::OsString> = files
+        .iter()
+        .filter_map(|f| f.file_name().map(Into::into))
+        .collect();
     std::thread::Builder::new()
         .name("config-watch".into())
         .spawn(move || {
@@ -45,7 +57,11 @@ pub(crate) fn watch(files: Vec<PathBuf>, mut said: impl FnMut() -> bool + Send +
             let mut last = read(&files);
             while let Ok(event) = rx.recv() {
                 let ours = |e: &::notify::Result<::notify::Event>| {
-                    e.as_ref().is_ok_and(|e| e.paths.iter().any(|p| p.file_name().is_some_and(|n| names.iter().any(|m| m == n))))
+                    e.as_ref().is_ok_and(|e| {
+                        e.paths
+                            .iter()
+                            .any(|p| p.file_name().is_some_and(|n| names.iter().any(|m| m == n)))
+                    })
                 };
                 if !ours(&event) {
                     continue;
@@ -68,13 +84,21 @@ pub(crate) fn watch(files: Vec<PathBuf>, mut said: impl FnMut() -> bool + Send +
 
 /// Starts the watch for the app's life. A watch that cannot start is logged: a restart still applies an edit.
 pub fn serve(core: &crate::host::Core) {
-    let files: Vec<PathBuf> = ade::user_path().into_iter().chain([ade::workspace_path(&core.workspace)]).collect();
+    let files: Vec<PathBuf> = ade::user_path()
+        .into_iter()
+        .chain([ade::workspace_path(&core.workspace)])
+        .collect();
     let c = core.clone();
     if let Err(why) = watch(files, move || {
         let _ = c.shell.send("config.changed", changed(&c.workspace));
         true
     }) {
-        crate::log::warn("host", &format!("config-ade.toml is not watched ({why}): restart Orrery after editing it by hand"));
+        crate::log::warn(
+            "host",
+            &format!(
+                "config-ade.toml is not watched ({why}): restart Orrery after editing it by hand"
+            ),
+        );
     }
 }
 
@@ -92,7 +116,10 @@ mod tests {
         let wait = Duration::from_secs(5);
         std::fs::write(dir.path().join("other.toml"), "x = 1\n").unwrap();
         std::fs::write(&file, "[layout]\nrail = \"full\"\n").unwrap();
-        assert!(rx.recv_timeout(SETTLE * 4).is_err(), "nothing changed in the file");
+        assert!(
+            rx.recv_timeout(SETTLE * 4).is_err(),
+            "nothing changed in the file"
+        );
         std::fs::write(&file, "[layout]\nrail = \"icons\"\n").unwrap();
         rx.recv_timeout(wait).expect("the edit is said");
         assert!(rx.recv_timeout(SETTLE * 4).is_err(), "said once");
@@ -105,7 +132,10 @@ mod tests {
         ade::trust_in_process(dir.path());
         assert_eq!(changed(dir.path()).get("problem"), None);
         std::fs::write(ade::workspace_path(dir.path()), "[layout\n").unwrap();
-        let p = changed(dir.path())["problem"].as_str().unwrap_or_default().to_owned();
+        let p = changed(dir.path())["problem"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         assert!(p.contains("config-ade.toml"), "{p}");
     }
 }

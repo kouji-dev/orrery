@@ -236,7 +236,11 @@ pub struct Every<T> {
 #[cfg_attr(not(windows), allow(dead_code))]
 impl<T> Every<T> {
     pub fn new(value: T, now: std::time::Instant, every: std::time::Duration) -> Self {
-        Self { value, at: now, every }
+        Self {
+            value,
+            at: now,
+            every,
+        }
     }
 
     /// The value, `look()` again when `every` has passed since the last look.
@@ -295,7 +299,8 @@ mod mac {
         App, AppOptions, AppView,
         objc2::{MainThreadMarker, rc::Retained},
         objc2_app_kit::{
-            NSApplication, NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow, NSWindowOrderingMode,
+            NSApplication, NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow,
+            NSWindowOrderingMode,
         },
         objc2_foundation::{NSPoint, NSRect, NSSize},
     };
@@ -347,8 +352,15 @@ mod mac {
                 NSAutoresizingMaskOptions::ViewMinYMargin
             });
             view.setHidden(true);
-            self.content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Above, None);
-            Ok(Child { app, view, content: self.content.clone(), placed: false, cut: false })
+            self.content
+                .addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Above, None);
+            Ok(Child {
+                app,
+                view,
+                content: self.content.clone(),
+                placed: false,
+                cut: false,
+            })
         }
         // `--dev` reloads the shell on Windows only: nsh's runner holds this window's shell.
         fn reload_shell(&mut self, _shell: Bundle) {}
@@ -396,15 +408,24 @@ mod mac {
             if let Some((x, y, w, h)) = at {
                 let (x, y, w, h) = (f64::from(x), f64::from(y), f64::from(w), f64::from(h));
                 // A block counts from the top; AppKit from the bottom unless the parent is flipped.
-                let y = if self.content.isFlipped() { y } else { self.content.bounds().size.height - y - h };
-                self.view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+                let y = if self.content.isFlipped() {
+                    y
+                } else {
+                    self.content.bounds().size.height - y - h
+                };
+                self.view
+                    .setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
             }
             self.placed = at.is_some();
             self.show();
         }
         fn raise(&mut self) {
             // Added again, it goes over its siblings.
-            self.content.addSubview_positioned_relativeTo(&self.view, NSWindowOrderingMode::Above, None);
+            self.content.addSubview_positioned_relativeTo(
+                &self.view,
+                NSWindowOrderingMode::Above,
+                None,
+            );
         }
         fn clip(&mut self, cut: Option<&(Rect, Vec<Rect>)>) {
             self.cut = cut.is_some();
@@ -437,66 +458,87 @@ mod mac {
         if leader.is_none() {
             crate::log::warn(
                 "host",
-                &format!("`[keys] leader = \"{}\"` in config-ade.toml is not a key: write it like `ctrl+space` or `ctrl+b`", config.leader),
+                &format!(
+                    "`[keys] leader = \"{}\"` in config-ade.toml is not a key: write it like `ctrl+space` or `ctrl+b`",
+                    config.leader
+                ),
             );
         }
         let core = core.clone();
         let pending = std::cell::Cell::new(false);
-        let block = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
-            // SAFETY: AppKit passes a valid event.
-            let e = unsafe { event.as_ref() };
-            let flags = e.modifierFlags();
-            // Command's keys are the menu's and nsh's.
-            if flags.contains(NSEventModifierFlags::Command) {
-                return event.as_ptr();
-            }
-            let ctrl = flags.contains(NSEventModifierFlags::Control);
-            let alt = flags.contains(NSEventModifierFlags::Option);
-            let shift = flags.contains(NSEventModifierFlags::Shift);
-            let one = |s: Option<Retained<nsh_platform_macos::objc2_foundation::NSString>>| {
-                let s = s?.to_string();
-                let mut chars = s.chars();
-                let c = chars.next()?;
-                chars.next().is_none().then(|| super::mac_key_name(c)).flatten()
-            };
-            // As typed with shift (`:` and `?` are leader keys): ctrl and alt change nothing here.
-            if let (Some(l), Some(name)) = (&leader, one(e.charactersIgnoringModifiers())) {
-                let is = ctrl == l.0 && alt == l.1 && name == l.2;
-                // The leader held down is one press.
-                if is && e.isARepeat() {
-                    return std::ptr::null_mut();
+        let block =
+            block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+                // SAFETY: AppKit passes a valid event.
+                let e = unsafe { event.as_ref() };
+                let flags = e.modifierFlags();
+                // Command's keys are the menu's and nsh's.
+                if flags.contains(NSEventModifierFlags::Command) {
+                    return event.as_ptr();
                 }
-                let mut now = pending.get();
-                let twice = now && is;
-                let step = super::leader_step(&mut now, is, &name);
-                pending.set(now);
-                if let Some(key) = step {
-                    let _ = core.shell.send("leader", serde_json::json!({ "key": key }));
-                    return std::ptr::null_mut();
+                let ctrl = flags.contains(NSEventModifierFlags::Control);
+                let alt = flags.contains(NSEventModifierFlags::Option);
+                let shift = flags.contains(NSEventModifierFlags::Shift);
+                let one = |s: Option<Retained<nsh_platform_macos::objc2_foundation::NSString>>| {
+                    let s = s?.to_string();
+                    let mut chars = s.chars();
+                    let c = chars.next()?;
+                    chars
+                        .next()
+                        .is_none()
+                        .then(|| super::mac_key_name(c))
+                        .flatten()
+                };
+                // As typed with shift (`:` and `?` are leader keys): ctrl and alt change nothing here.
+                if let (Some(l), Some(name)) = (&leader, one(e.charactersIgnoringModifiers())) {
+                    let is = ctrl == l.0 && alt == l.1 && name == l.2;
+                    // The leader held down is one press.
+                    if is && e.isARepeat() {
+                        return std::ptr::null_mut();
+                    }
+                    let mut now = pending.get();
+                    let twice = now && is;
+                    let step = super::leader_step(&mut now, is, &name);
+                    pending.set(now);
+                    if let Some(key) = step {
+                        let _ = core.shell.send("leader", serde_json::json!({ "key": key }));
+                        return std::ptr::null_mut();
+                    }
+                    if twice {
+                        let _ = core
+                            .shell
+                            .send("leader", serde_json::json!({ "key": "Escape" }));
+                    }
                 }
-                if twice {
-                    let _ = core.shell.send("leader", serde_json::json!({ "key": "Escape" }));
+                // The key itself, whatever shift does to it: how a chord is written.
+                if let Some(name) =
+                    one(e.charactersByApplyingModifiers(NSEventModifierFlags::empty()))
+                {
+                    let chord = super::chord_name(&name, ctrl, alt, shift);
+                    if core.shared.lock().chords.contains(&chord) {
+                        let _ = core
+                            .shell
+                            .send("chord", serde_json::json!({ "chord": chord }));
+                        return std::ptr::null_mut();
+                    }
                 }
-            }
-            // The key itself, whatever shift does to it: how a chord is written.
-            if let Some(name) = one(e.charactersByApplyingModifiers(NSEventModifierFlags::empty())) {
-                let chord = super::chord_name(&name, ctrl, alt, shift);
-                if core.shared.lock().chords.contains(&chord) {
-                    let _ = core.shell.send("chord", serde_json::json!({ "chord": chord }));
-                    return std::ptr::null_mut();
-                }
-            }
-            event.as_ptr()
-        });
+                event.as_ptr()
+            });
         // SAFETY: the block returns the event it got, or null (taken).
-        let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block) };
+        let monitor = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
+        };
         std::mem::forget(monitor);
     }
 
     /// Called on the main thread, before nsh's runner takes it: a thread asks the main queue for a pass every 50 ms.
     pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
         RUN.with(|run| {
-            *run.borrow_mut() = Some(Run { core: core.clone(), config: config.clone(), look, live: None });
+            *run.borrow_mut() = Some(Run {
+                core: core.clone(),
+                config: config.clone(),
+                look,
+                live: None,
+            });
         });
         std::thread::spawn(|| {
             loop {
@@ -520,20 +562,38 @@ mod mac {
             };
             if run.live.is_none() {
                 let app = NSApplication::sharedApplication(mtm);
-                let window = app.mainWindow().or_else(|| app.keyWindow()).or_else(|| app.windows().to_vec().into_iter().next());
+                let window = app
+                    .mainWindow()
+                    .or_else(|| app.keyWindow())
+                    .or_else(|| app.windows().to_vec().into_iter().next());
                 let Some(window) = window else {
                     return;
                 };
                 let Some(content) = window.contentView() else {
                     return;
                 };
-                let mut sys = Sys { mtm, window, content, app_id: run.look.app_id.clone(), shell_keys: None, on_view: false };
+                let mut sys = Sys {
+                    mtm,
+                    window,
+                    content,
+                    app_id: run.look.app_id.clone(),
+                    shell_keys: None,
+                    on_view: false,
+                };
                 let pass = pass::Pass::new(&mut sys, &run.core, &run.config, &run.look);
-                crate::log::info("host", &format!("the window's views: {}", pass.views().len()));
+                crate::log::info(
+                    "host",
+                    &format!("the window's views: {}", pass.views().len()),
+                );
                 watch_keys(&run.core, &run.config);
                 run.live = Some((sys, pass));
             }
-            let Run { core, config, look, live } = run;
+            let Run {
+                core,
+                config,
+                look,
+                live,
+            } = run;
             if let Some((sys, pass)) = live
                 && !pass.tick(sys, core, config, look)
             {
@@ -600,11 +660,7 @@ pub fn run_as(_core: &Core, _config: &AdeConfig, _look: Look) -> std::process::E
 #[cfg(windows)]
 mod win {
     use parking_lot::Mutex;
-    use std::{
-        path::PathBuf,
-        rc::Rc,
-        sync::Arc,
-    };
+    use std::{path::PathBuf, rc::Rc, sync::Arc};
 
     use nsh_engine::HostChannel;
     use nsh_platform_windows::{
@@ -626,16 +682,18 @@ mod win {
                         SetProcessDpiAwarenessContext,
                     },
                     Input::KeyboardAndMouse::{
-                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE, VK_SHIFT,
+                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
+                        VK_SHIFT,
                     },
                     Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
-                        DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild, IsIconic, IsWindowVisible, MSG, MoveWindow,
-                        MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage,
-                        QS_ALLINPUT, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
-                        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
-                        DestroyWindow, ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN,
-                        WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+                        DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
+                        IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
+                        PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
+                        SW_SHOW, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                        SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_APP,
+                        WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN,
+                        WM_SYSKEYDOWN,
                     },
                 },
             },
@@ -696,7 +754,8 @@ mod win {
                 size: (1, 1),
                 ..AppOptions::default()
             };
-            let app = AppView::new(Some(self.main), options).map_err(|e| format!("no child window: {e}"))?;
+            let app = AppView::new(Some(self.main), options)
+                .map_err(|e| format!("no child window: {e}"))?;
             // SAFETY: our own child window.
             unsafe {
                 let _ = ShowWindow(app.hwnd(), SW_HIDE);
@@ -748,7 +807,15 @@ mod win {
         fn raise(&mut self) {
             // SAFETY: our own child window.
             unsafe {
-                let _ = SetWindowPos(self.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    self.hwnd(),
+                    Some(HWND_TOP),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
         }
         fn clip(&mut self, cut: Option<&(super::Rect, Vec<super::Rect>)>) {
@@ -842,7 +909,10 @@ mod win {
     /// As [`key_down`]; `shifted: false` names the key itself whatever shift does to it (`` ` `` not `~`, `1` not
     /// `!`): how a chord is written (`ctrl+shift+1`), on any keyboard layout.
     fn key_named(msg: &MSG, shifted: bool) -> Option<(String, bool, bool)> {
-        if !matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | NSH_KEYDOWN | NSH_SYSKEYDOWN) {
+        if !matches!(
+            msg.message,
+            WM_KEYDOWN | WM_SYSKEYDOWN | NSH_KEYDOWN | NSH_SYSKEYDOWN
+        ) {
             return None;
         }
         let vk = msg.wParam.0 as u16;
@@ -870,7 +940,13 @@ mod win {
                         }
                     }
                     // Flag 4: leaves the keyboard's dead-key state alone.
-                    ToUnicode(u32::from(vk), ((bits >> 16) & 0xFF) as u32, Some(&state), &mut buf, 4)
+                    ToUnicode(
+                        u32::from(vk),
+                        ((bits >> 16) & 0xFF) as u32,
+                        Some(&state),
+                        &mut buf,
+                        4,
+                    )
                 };
                 if n != 1 {
                     return None;
@@ -938,14 +1014,22 @@ mod win {
         match (look.shell)() {
             Ok(bundle) => shell.load(App::Js(bundle)),
             Err(why) => {
-                crate::log::write("ERROR", "host", &format!("the shell does not compile: {why}"));
+                crate::log::write(
+                    "ERROR",
+                    "host",
+                    &format!("the shell does not compile: {why}"),
+                );
                 fatal_error(&format!("Orrery's shell does not compile: {why}"));
                 return 1;
             }
         }
         shell.show();
         let main = shell.hwnd();
-        let mut sys = Sys { shell: &shell, main, app_id: look.app_id.clone() };
+        let mut sys = Sys {
+            shell: &shell,
+            main,
+            app_id: look.app_id.clone(),
+        };
         let mut pass = Pass::new(&mut sys, core, config, look);
 
         // The tray: a hidden child running `tray::BUNDLE`.
@@ -972,7 +1056,11 @@ mod win {
         let missing = || shortcut.as_deref().is_some_and(|p| !p.exists());
         // A stat of the Start-menu folder once a minute, not every pass.
         let gone = missing();
-        let mut shortcut_missing = super::Every::new(gone, std::time::Instant::now(), std::time::Duration::from_secs(60));
+        let mut shortcut_missing = super::Every::new(
+            gone,
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(60),
+        );
         let mut menu = tray::menu(&Value::Null, gone, update, look.desktop);
         // What the tray menu was last made from: made again only when one of them moves.
         let mut menu_of: (Value, bool, Update) = (Value::Null, gone, update);
@@ -994,8 +1082,11 @@ mod win {
                     let _ = ShowWindow(view.hwnd(), SW_HIDE);
                 }
                 // `Tray.set` needs `application`; `host.post("orrery.tray")` needs the host channel.
-                let policy = crate::bundles::policy(r#"{ "application": true, "host": ["orrery.tray"] }"#);
-                view.load(App::Js(Bundle::source(tray::BUNDLE.to_owned()).with_policy(policy)));
+                let policy =
+                    crate::bundles::policy(r#"{ "application": true, "host": ["orrery.tray"] }"#);
+                view.load(App::Js(
+                    Bundle::source(tray::BUNDLE.to_owned()).with_policy(policy),
+                ));
                 Some(view)
             }
             Err(e) => {
@@ -1051,7 +1142,10 @@ mod win {
                     // A menu is open: nsh hears only the shell's presses, so one on a view's window closes the
                     // menu here, then goes on to the view (a desktop menu's press outside).
                     if pass.menus_open
-                        && matches!(msg.message, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN)
+                        && matches!(
+                            msg.message,
+                            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN
+                        )
                         && pass.views().iter().any(|v| {
                             let w = v.app.hwnd();
                             w == msg.hwnd || IsChild(w, msg.hwnd).as_bool()
@@ -1160,7 +1254,8 @@ mod win {
             // SAFETY: reads the main window's state; then waits for a message, or the next tick.
             unsafe {
                 let seen = IsWindowVisible(main).as_bool() && !IsIconic(main).as_bool();
-                let _ = MsgWaitForMultipleObjects(None, false, super::idle_wait_ms(seen), QS_ALLINPUT);
+                let _ =
+                    MsgWaitForMultipleObjects(None, false, super::idle_wait_ms(seen), QS_ALLINPUT);
             }
         }
         pass.close();
@@ -1191,14 +1286,20 @@ mod tests {
     #[test]
     fn a_hidden_window_waits_longer_and_the_shortcut_is_looked_at_once_a_minute() {
         assert_eq!((idle_wait_ms(true), idle_wait_ms(false)), (50, 500));
-        let (t0, minute) = (std::time::Instant::now(), std::time::Duration::from_secs(60));
+        let (t0, minute) = (
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(60),
+        );
         let looks = std::cell::Cell::new(0);
         let look = || {
             looks.set(looks.get() + 1);
             true
         };
         let mut gone = Every::new(false, t0, minute);
-        assert!(!*gone.get(t0 + std::time::Duration::from_secs(59), look), "the last answer, no look");
+        assert!(
+            !*gone.get(t0 + std::time::Duration::from_secs(59), look),
+            "the last answer, no look"
+        );
         assert_eq!(looks.get(), 0);
         assert!(*gone.get(t0 + minute, look), "a minute on: looked at again");
         assert!(*gone.get(t0 + minute + std::time::Duration::from_secs(1), look));
@@ -1292,8 +1393,15 @@ mod tests {
         assert_eq!(mac_key_name('\u{F704}').as_deref(), Some("F1"));
         assert_eq!(mac_key_name('\u{F70F}').as_deref(), Some("F12"));
         assert_eq!(mac_key_name('\u{1B}').as_deref(), Some("Escape"));
-        assert_eq!(mac_key_name('\u{0}'), None, "ctrl+space as a control character names nothing");
-        assert_eq!(chord_name(&mac_key_name('\u{F72D}').unwrap(), true, true, false), "ctrl+alt+pagedown");
+        assert_eq!(
+            mac_key_name('\u{0}'),
+            None,
+            "ctrl+space as a control character names nothing"
+        );
+        assert_eq!(
+            chord_name(&mac_key_name('\u{F72D}').unwrap(), true, true, false),
+            "ctrl+alt+pagedown"
+        );
     }
 
     #[test]
@@ -1301,10 +1409,17 @@ mod tests {
         let mut pending = false;
         assert_eq!(leader_step(&mut pending, false, "e"), None);
         assert_eq!(leader_step(&mut pending, true, " "), Some(None));
-        assert_eq!(leader_step(&mut pending, false, "e"), Some(Some("e".into())));
+        assert_eq!(
+            leader_step(&mut pending, false, "e"),
+            Some(Some("e".into()))
+        );
         assert!(!pending);
         assert_eq!(leader_step(&mut pending, true, " "), Some(None));
-        assert_eq!(leader_step(&mut pending, true, " "), None, "twice: the view gets it");
+        assert_eq!(
+            leader_step(&mut pending, true, " "),
+            None,
+            "twice: the view gets it"
+        );
         assert!(!pending);
     }
 }

@@ -32,7 +32,10 @@ fn plan() -> Value {
 
 /// The first start with the old ADE's data there and nothing answered yet: the question opens by itself.
 fn asked(node: &Node) -> Headless {
-    node.answer("migration", json!({ "found": true, "projects": 2, "agents": 4, "skipped": [], "migration": null }));
+    node.answer(
+        "migration",
+        json!({ "found": true, "projects": 2, "agents": 4, "skipped": [], "migration": null }),
+    );
     node.answer("migrationPreview", plan());
     let mut app = start(node);
     app.wait_for(TITLE).unwrap();
@@ -41,7 +44,10 @@ fn asked(node: &Node) -> Headless {
 }
 
 fn checked(app: &Headless, selector: &str) -> Option<Checked> {
-    app.screen().accessibility_state(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).checked
+    app.screen()
+        .accessibility_state(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"))
+        .checked
 }
 
 #[test]
@@ -50,12 +56,14 @@ fn the_question_lists_what_the_host_plans() {
     let mut app = asked(&node);
     app.wait_for("text:shop").unwrap();
     app.wait_for("text:C:/w/fix · agent/fix").unwrap();
-    app.wait_for("text:Claude Code · continues its conversation").unwrap();
+    app.wait_for("text:Claude Code · continues its conversation")
+        .unwrap();
     app.wait_for("text:Codex · starts fresh").unwrap();
     app.wait_for("text:Import 3 sessions").unwrap();
     app.wait_for(&format!("text:{NOTE}")).unwrap();
     app.wait_for("text:Left behind (1)").unwrap();
-    app.wait_for("text:lost: its folder C:/gone is gone").unwrap();
+    app.wait_for("text:lost: its folder C:/gone is gone")
+        .unwrap();
     app.wait_for("text:Claude Code · Codex").unwrap();
     assert_eq!(checked(&app, "label:shop"), Some(Checked::True));
     assert_eq!(checked(&app, "label:odd"), Some(Checked::True));
@@ -76,13 +84,18 @@ fn a_project_unchecked_unchecks_its_sessions_and_import_sends_the_picked() {
     assert_eq!(checked(&app, "label:pay"), Some(Checked::False));
     app.press("label:fix").unwrap();
     app.wait(std::time::Duration::from_millis(100)).unwrap();
-    assert_eq!(checked(&app, "label:shop"), Some(Checked::Mixed), "part of it: some");
+    assert_eq!(
+        checked(&app, "label:shop"),
+        Some(Checked::Mixed),
+        "part of it: some"
+    );
     app.press("text:Import 2 sessions").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |_| true);
     assert_eq!(sent["source"], json!("old-ade"));
     assert_eq!(sent["pick"], json!(["claude@C:/w/fix", "aider@C:/w/odd"]));
     assert_eq!(sent["folders"], json!(["shop", "infra"]));
-    app.wait_for("text:✓ 2 sessions came from Orrery ADE").unwrap();
+    app.wait_for("text:✓ 2 sessions came from Orrery ADE")
+        .unwrap();
     app.wait_for_gone(TITLE, GONE).unwrap();
 }
 
@@ -102,7 +115,11 @@ fn dont_ask_again_records_the_no() {
     let mut app = asked(&node);
     app.press("text:Don't ask again").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |d| d["skip"] == true);
-    assert_eq!((sent["source"].as_str(), sent["pick"].clone()), (Some("old-ade"), json!([])), "the no only, nothing picked");
+    assert_eq!(
+        (sent["source"].as_str(), sent["pick"].clone()),
+        (Some("old-ade"), json!([])),
+        "the no only, nothing picked"
+    );
     app.wait_for_gone(TITLE, GONE).unwrap();
 }
 
@@ -119,7 +136,8 @@ fn settings_opens_it_later_and_nothing_new_says_so() {
     app.wait_for("text:Imported Dec 8 · 2 new since").unwrap();
     app.press("text:Import… >> nth=0").unwrap();
     app.wait_for(TITLE).unwrap();
-    app.wait_for("text:Everything from Orrery ADE is here already: nothing new to bring.").unwrap();
+    app.wait_for("text:Everything from Orrery ADE is here already: nothing new to bring.")
+        .unwrap();
 }
 
 /// The first start, Welcome not seen yet and the harness slow to answer: the question still opens by itself (Welcome
@@ -152,7 +170,10 @@ fn about_has_no_import_row() {
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.press("text:About").unwrap();
     app.wait_for("text:Send feedback").unwrap();
-    assert!(app.wait_for_gone("text:Import from the old Orrery ADE…", GONE).is_ok());
+    assert!(
+        app.wait_for_gone("text:Import from the old Orrery ADE…", GONE)
+            .is_ok()
+    );
 }
 
 /// No launcher installed for an agent (the Claude launcher not released yet): its worktree still comes as a Claude
@@ -171,11 +192,18 @@ fn an_agent_with_no_launcher_installed_imports_as_that_agent() {
             ] }],
         }),
     );
-    node.answer("migration", json!({ "found": true, "projects": 1, "agents": 1, "skipped": [], "migration": null }));
+    node.answer(
+        "migration",
+        json!({ "found": true, "projects": 1, "agents": 1, "skipped": [], "migration": null }),
+    );
     let mut app = start(&node);
     app.wait_for(TITLE).unwrap();
     app.wait_for(&format!("text:{note}")).unwrap();
-    assert_eq!(checked(&app, "label:fix"), Some(Checked::True), "picked like any other");
+    assert_eq!(
+        checked(&app, "label:fix"),
+        Some(Checked::True),
+        "picked like any other"
+    );
     app.press("text:Import 1 session").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |_| true);
     assert_eq!(sent["pick"], json!(["claude@C:/w/fix"]));
@@ -195,12 +223,18 @@ fn an_agent_with_no_project_is_listed_in_home() {
             ] }],
         }),
     );
-    node.answer("migration", json!({ "found": true, "projects": 0, "agents": 1, "skipped": [], "migration": null }));
+    node.answer(
+        "migration",
+        json!({ "found": true, "projects": 0, "agents": 1, "skipped": [], "migration": null }),
+    );
     let mut app = start(&node);
     app.wait_for(TITLE).unwrap();
     app.wait_for("text:home").unwrap();
     app.wait_for("text:adds to your folder").unwrap();
-    assert!(app.screen().id("text:No folder").is_err(), "a session with no project is in home, not in no folder");
+    assert!(
+        app.screen().id("text:No folder").is_err(),
+        "a session with no project is in home, not in no folder"
+    );
     app.press("text:Import 1 session").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |_| true);
     assert_eq!(sent["pick"], json!(["claude@C:/w/free"]));

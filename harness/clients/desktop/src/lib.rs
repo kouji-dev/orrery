@@ -43,7 +43,10 @@ mod capabilities {
     #[test]
     fn the_shell_shows_no_web_page_itself() {
         // Decision 0184 §9: the Browser extension's pane does (`orrery_app::bundles::pane_view`).
-        let access = nsh_engine::Access { declared: nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap(), granted: None };
+        let access = nsh_engine::Access {
+            declared: nsh_engine::parse_capabilities(super::CAPABILITIES).unwrap(),
+            granted: None,
+        };
         assert!(!access.allows_webview("https://example.com/x"));
     }
 }
@@ -64,10 +67,9 @@ fn bundle<'a>(
     let mut chunks: Vec<Chunk> = own
         .map(|(rel, code)| Chunk::source(chunk_id(rel), code.to_owned()))
         .collect();
-    chunks
-        .extend(app.map(|(rel, code)| {
-            Chunk::source(format!("app/{}", chunk_id(rel)), code.to_owned())
-        }));
+    chunks.extend(
+        app.map(|(rel, code)| Chunk::source(format!("app/{}", chunk_id(rel)), code.to_owned())),
+    );
     // One copy of the components: the name every view imports is the app's module.
     chunks.push(Chunk::source(
         "@getorrery/app/ui",
@@ -105,8 +107,7 @@ pub fn shell_from(repo: &Path) -> Result<Bundle, String> {
         ));
     }
     fn pairs(list: &[(String, String)]) -> impl Iterator<Item = (&str, &str)> {
-        list.iter()
-            .map(|(rel, code)| (rel.as_str(), code.as_str()))
+        list.iter().map(|(rel, code)| (rel.as_str(), code.as_str()))
     }
     Ok(bundle(pairs(&own), pairs(&app)))
 }
@@ -132,7 +133,9 @@ pub fn stamp(repo: &Path) -> Option<SystemTime> {
 
 /// `--dev`'s command file: each line reaches the shell as a `dev.run` event (`ui/main.tsx` lists them).
 pub fn dev_commands() -> PathBuf {
-    std::env::temp_dir().join("orrery-desktop-dev").join("do.txt")
+    std::env::temp_dir()
+        .join("orrery-desktop-dev")
+        .join("do.txt")
 }
 
 /// The window as the desktop client opens it: blocks in points, the views drawing their desktop form, and
@@ -153,7 +156,9 @@ pub fn look(dev: Option<PathBuf>) -> Look {
             .filter(|ico| ico.is_file())
             .or_else(|| {
                 dev.is_some()
-                    .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows/orrery.ico"))
+                    .then(|| {
+                        Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows/orrery.ico")
+                    })
                     .filter(|ico| ico.is_file())
             }),
         ..cells

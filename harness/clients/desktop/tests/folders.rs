@@ -17,7 +17,13 @@ use store::*;
 /// alpha (a1, a2 open, a3 and a4 with no tab), beta (b1, b2 open), gamma (g1, no tab, closed unless `gamma_open`).
 /// a2 and b2 are the tabs each folder last showed; `front` is the folder in front.
 fn file(front: &str, gamma_open: bool) -> String {
-    let flags = |name: &str, open: bool| format!("{}{}", if open { "open = true\n" } else { "" }, if front == name { "shown = true\n" } else { "" });
+    let flags = |name: &str, open: bool| {
+        format!(
+            "{}{}",
+            if open { "open = true\n" } else { "" },
+            if front == name { "shown = true\n" } else { "" }
+        )
+    };
     format!(
         r#"
 [[folders]]
@@ -76,7 +82,12 @@ fn running(node: &Node) {
         t["started"] = json!(-1);
         t
     };
-    node.terminals(json!([kept("t-01", "a1", "C:/p/a"), kept("t-02", "a2", "C:/p/a"), kept("t-03", "b1", "C:/p/b"), kept("t-04", "b2", "C:/p/b")]));
+    node.terminals(json!([
+        kept("t-01", "a1", "C:/p/a"),
+        kept("t-02", "a2", "C:/p/a"),
+        kept("t-03", "b1", "C:/p/b"),
+        kept("t-04", "b2", "C:/p/b")
+    ]));
 }
 
 /// The app over `text` with the sessions of `running`; the folder in front shown.
@@ -89,12 +100,21 @@ fn open(text: &str) -> (Node, HostFile, Headless) {
 }
 
 fn gone(app: &mut Headless, selector: &str) {
-    app.wait_for_gone(selector, GONE).unwrap_or_else(|e| panic!("{selector} is still drawn: {e}"));
+    app.wait_for_gone(selector, GONE)
+        .unwrap_or_else(|e| panic!("{selector} is still drawn: {e}"));
 }
 
 /// The `[[tabs]]` a `tabsSave` carried that are marked shown, as their panes.
 fn shown_in(save: &Value) -> Value {
-    Value::Array(save["tabs"].as_array().unwrap().iter().filter(|t| t["shown"] == true).map(|t| t["panes"].clone()).collect())
+    Value::Array(
+        save["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["shown"] == true)
+            .map(|t| t["panes"].clone())
+            .collect(),
+    )
 }
 
 /// The top bar's tabs are the open folders, never the closed ones; a press on one shows the tabs of that folder in
@@ -103,14 +123,22 @@ fn shown_in(save: &Value) -> Value {
 fn the_top_bars_tabs_are_the_open_folders_and_a_press_shows_only_that_folders_tabs() {
     let (_node, _host, mut app) = open(&file("alpha", false));
     app.wait_for("label:Pane a2").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:alpha").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:beta").unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:alpha")
+        .unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:beta")
+        .unwrap();
     app.wait_for("label:Folder alpha").unwrap();
-    assert!(app.screen().id("id:folder-tab:gamma").is_err(), "gamma is closed: no tab in the top bar");
+    assert!(
+        app.screen().id("id:folder-tab:gamma").is_err(),
+        "gamma is closed: no tab in the top bar"
+    );
     // alpha's tabs, and not beta's.
     app.wait_for("id:tabstrip >> label:Tab a1").unwrap();
     app.wait_for("id:tabstrip >> label:Tab a2").unwrap();
-    assert!(app.screen().id("label:Tab b1").is_err(), "beta's tab is under beta");
+    assert!(
+        app.screen().id("label:Tab b1").is_err(),
+        "beta's tab is under beta"
+    );
     app.press("id:folder-tab:beta").unwrap();
     app.wait_for("label:Pane b2").unwrap();
     app.wait_for("id:tabstrip >> label:Tab b1").unwrap();
@@ -125,14 +153,22 @@ fn a_press_on_a_closed_folder_in_the_sidebar_opens_its_tab_and_shows_it() {
     let (node, _host, mut app) = open(&file("alpha", false));
     app.wait_for("id:rail >> text:gamma").unwrap();
     // Folders only: no session's row.
-    assert!(app.screen().id("id:rail >> text:a1").is_err(), "the sidebar lists no sessions");
+    assert!(
+        app.screen().id("id:rail >> text:a1").is_err(),
+        "the sidebar lists no sessions"
+    );
     assert!(app.screen().id("id:folder-tab:gamma").is_err());
     app.press("id:rail >> text:gamma").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:gamma").unwrap();
-    assert_eq!(node.wait_call(&mut app, "folderOpen", |d| d["name"] == "gamma")["open"], true);
+    app.wait_for("id:folderstrip >> id:folder-tab:gamma")
+        .unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "folderOpen", |d| d["name"] == "gamma")["open"],
+        true
+    );
     // In front: its own strip, with no tab yet and its one session in the list.
     app.wait_for("text:No session open in this folder").unwrap();
-    app.wait_for("id:tabstrip >> label:1 more sessions").unwrap();
+    app.wait_for("id:tabstrip >> label:1 more sessions")
+        .unwrap();
     gone(&mut app, "label:Tab a1");
 }
 
@@ -143,16 +179,23 @@ fn closing_a_folders_tab_keeps_the_folder_its_sessions_and_its_tabs() {
     let (node, host, mut app) = open(&file("alpha", false));
     app.wait_for("label:Pane a2").unwrap();
     app.press("label:Close folder beta").unwrap();
-    assert_eq!(node.wait_call(&mut app, "folderOpen", |d| d["name"] == "beta")["open"], false);
+    assert_eq!(
+        node.wait_call(&mut app, "folderOpen", |d| d["name"] == "beta")["open"],
+        false
+    );
     gone(&mut app, "id:folder-tab:beta");
     // Still in the sidebar, still listing its sessions in the file, and alpha stays in front.
     app.wait_for("id:rail >> text:beta").unwrap();
     app.wait_for("label:Pane a2").unwrap();
     let text = host.text();
-    assert!(text.contains("name = \"b1\"") && text.contains("name = \"b2\""), "beta's sessions are in the file: {text}");
+    assert!(
+        text.contains("name = \"b1\"") && text.contains("name = \"b2\""),
+        "beta's sessions are in the file: {text}"
+    );
     // Opened again: the same tab is in front (b2, the one beta showed), and b1 is a tab beside it.
     app.press("id:rail >> text:beta").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:beta").unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:beta")
+        .unwrap();
     app.wait_for("label:Pane b2").unwrap();
     app.wait_for("id:tabstrip >> label:Tab b1").unwrap();
     gone(&mut app, "label:Pane a2");
@@ -167,13 +210,21 @@ fn closing_the_shown_session_tab_keeps_the_folder_in_front() {
     app.press("label:Close tab a2").unwrap();
     app.wait_for("label:Pane a1").unwrap();
     gone(&mut app, "label:Pane a2");
-    assert!(app.screen().id("label:Pane b2").is_err(), "beta's tab came in front");
+    assert!(
+        app.screen().id("label:Pane b2").is_err(),
+        "beta's tab came in front"
+    );
     app.press("label:Close tab a1").unwrap();
     app.wait_for("text:No session open in this folder").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:alpha").unwrap();
-    assert!(app.screen().id("label:Pane b2").is_err() && app.screen().id("label:Pane b1").is_err(), "another folder came in front");
+    app.wait_for("id:folderstrip >> id:folder-tab:alpha")
+        .unwrap();
+    assert!(
+        app.screen().id("label:Pane b2").is_err() && app.screen().id("label:Pane b1").is_err(),
+        "another folder came in front"
+    );
     // Its four sessions are all in the list now.
-    app.wait_for("id:tabstrip >> label:4 more sessions").unwrap();
+    app.wait_for("id:tabstrip >> label:4 more sessions")
+        .unwrap();
 }
 
 /// `strip-more` lists the folder's sessions that have no tab, with their count, and a press on one opens it in a tab.
@@ -184,8 +235,14 @@ fn strip_more_lists_the_sessions_with_no_tab_and_a_press_opens_one() {
     app.press("id:strip-more").unwrap();
     app.wait_for("id:menu >> text:/^a3 · /").unwrap();
     app.wait_for("id:menu >> text:/^a4 · /").unwrap();
-    assert!(app.screen().id("id:menu >> text:/^a1 · /").is_err(), "a session with a tab is not listed");
-    assert!(app.screen().id("id:menu >> text:/^b1 · /").is_err(), "another folder's session is not listed");
+    assert!(
+        app.screen().id("id:menu >> text:/^a1 · /").is_err(),
+        "a session with a tab is not listed"
+    );
+    assert!(
+        app.screen().id("id:menu >> text:/^b1 · /").is_err(),
+        "another folder's session is not listed"
+    );
     app.press("id:menu >> text:/^a3 · /").unwrap();
     app.wait_for("id:tabstrip >> label:Tab a3").unwrap();
     app.wait_for("label:1 more sessions").unwrap();
@@ -199,24 +256,38 @@ fn strip_new_opens_new_session_with_that_folder_picked() {
     app.press("id:strip-new").unwrap();
     app.wait_for("text:Opens your shell in ~").unwrap();
     app.press("text:Create").unwrap();
-    assert_eq!(node.wait_call(&mut app, "sessionSave", |_| true)["session"]["folder"], "beta");
+    assert_eq!(
+        node.wait_call(&mut app, "sessionSave", |_| true)["session"]["folder"],
+        "beta"
+    );
 }
 
 /// A config with a session in no folder: it shows under the folder `home`, which is made, and the file now says so.
 #[test]
 fn a_session_in_no_folder_shows_under_home_and_the_file_says_so() {
     let node = Node::new();
-    let host = HostFile::new(&node, "[[folders]]\nname = \"work\"\n[[sessions]]\nname = \"loose\"\n");
+    let host = HostFile::new(
+        &node,
+        "[[folders]]\nname = \"work\"\n[[sessions]]\nname = \"loose\"\n",
+    );
     let mut app = start(&node);
     app.wait_for("id:rail >> text:home").unwrap();
     app.wait_for("id:rail >> text:work").unwrap();
     // `home` is the only folder with a tab, the file having no `open` yet: its session is in its list.
-    app.wait_for("id:folderstrip >> id:folder-tab:home").unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:home")
+        .unwrap();
     assert!(app.screen().id("id:folder-tab:work").is_err());
-    app.wait_for("id:tabstrip >> label:1 more sessions").unwrap();
-    assert!(app.screen().id("text:No folder").is_err(), "no 'No folder' anywhere");
+    app.wait_for("id:tabstrip >> label:1 more sessions")
+        .unwrap();
+    assert!(
+        app.screen().id("text:No folder").is_err(),
+        "no 'No folder' anywhere"
+    );
     let text = host.text();
-    assert!(text.contains("folder = \"home\"") && text.contains("name = \"home\""), "the file says home: {text}");
+    assert!(
+        text.contains("folder = \"home\"") && text.contains("name = \"home\""),
+        "the file says home: {text}"
+    );
 }
 
 /// Read at start, `[[folders]] open` and `shown` and one `[[tabs]] shown` per folder put the same folder and the same
@@ -231,9 +302,16 @@ fn start_puts_the_same_folder_and_tab_in_front_and_switching_and_closing_save() 
     app.press("id:folder-tab:alpha").unwrap();
     app.wait_for("label:Pane a2").unwrap();
     let save = node.wait_call(&mut app, "tabsSave", |d| d["folder"] == "alpha");
-    assert_eq!(shown_in(&save), json!([["a2"], ["b2"]]), "one shown tab per folder: {save}");
+    assert_eq!(
+        shown_in(&save),
+        json!([["a2"], ["b2"]]),
+        "one shown tab per folder: {save}"
+    );
     app.press("label:Close folder alpha").unwrap();
-    assert_eq!(node.wait_call(&mut app, "folderOpen", |d| d["name"] == "alpha")["open"], false);
+    assert_eq!(
+        node.wait_call(&mut app, "folderOpen", |d| d["name"] == "alpha")["open"],
+        false
+    );
     // beta comes in front, and what is in the file now is what the next start reads.
     app.wait_for("label:Pane b2").unwrap();
     node.wait_call(&mut app, "tabsSave", |d| d["folder"] == "beta");
@@ -250,16 +328,23 @@ fn a_second_start_finds_the_folders_and_tabs_as_they_were_left() {
     app.press("id:folder-tab:gamma").unwrap();
     node.wait_call(&mut app, "tabsSave", |d| d["folder"] == "gamma");
     app.press("label:Close folder beta").unwrap();
-    node.wait_call(&mut app, "folderOpen", |d| d["name"] == "beta" && d["open"] == false);
+    node.wait_call(&mut app, "folderOpen", |d| {
+        d["name"] == "beta" && d["open"] == false
+    });
     app.wait(Duration::from_millis(500)).unwrap();
     drop(app);
     let node = Node::new();
     running(&node);
     host.serve(&node);
     let mut app = start(&node);
-    app.wait_for("id:folderstrip >> id:folder-tab:gamma").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:alpha").unwrap();
-    assert!(app.screen().id("id:folder-tab:beta").is_err(), "beta was closed");
+    app.wait_for("id:folderstrip >> id:folder-tab:gamma")
+        .unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:alpha")
+        .unwrap();
+    assert!(
+        app.screen().id("id:folder-tab:beta").is_err(),
+        "beta was closed"
+    );
     app.wait_for("text:No session open in this folder").unwrap();
     // alpha, pressed, shows the tab it showed.
     app.press("id:folder-tab:alpha").unwrap();
@@ -274,9 +359,14 @@ fn a_file_with_no_open_key_opens_only_the_folders_that_had_a_tab() {
         [[sessions]]\nname = \"a1\"\nfolder = \"alpha\"\n[[sessions]]\nname = \"b1\"\nfolder = \"beta\"\n[[sessions]]\nname = \"g1\"\nfolder = \"gamma\"\n\
         [[tabs]]\npanes = [\"a1\"]\n[[tabs]]\npanes = [\"b1\"]\nshown = true\n";
     let (_node, _host, mut app) = open(text);
-    app.wait_for("id:folderstrip >> id:folder-tab:alpha").unwrap();
-    app.wait_for("id:folderstrip >> id:folder-tab:beta").unwrap();
-    assert!(app.screen().id("id:folder-tab:gamma").is_err(), "gamma had no tab");
+    app.wait_for("id:folderstrip >> id:folder-tab:alpha")
+        .unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:beta")
+        .unwrap();
+    assert!(
+        app.screen().id("id:folder-tab:gamma").is_err(),
+        "gamma had no tab"
+    );
     // The shown tab's folder is in front.
     app.wait_for("label:Pane b1").unwrap();
     gone(&mut app, "label:Tab a1");
@@ -286,11 +376,18 @@ fn a_file_with_no_open_key_opens_only_the_folders_that_had_a_tab() {
 #[test]
 fn a_file_with_no_open_key_and_no_tab_opens_the_first_folder() {
     let node = Node::new();
-    let _host = HostFile::new(&node, "[[folders]]\nname = \"alpha\"\n[[folders]]\nname = \"beta\"\n[[sessions]]\nname = \"a1\"\nfolder = \"alpha\"\n");
+    let _host = HostFile::new(
+        &node,
+        "[[folders]]\nname = \"alpha\"\n[[folders]]\nname = \"beta\"\n[[sessions]]\nname = \"a1\"\nfolder = \"alpha\"\n",
+    );
     let mut app = start(&node);
-    app.wait_for("id:folderstrip >> id:folder-tab:alpha").unwrap();
+    app.wait_for("id:folderstrip >> id:folder-tab:alpha")
+        .unwrap();
     app.wait_for("id:rail >> text:beta").unwrap();
-    assert!(app.screen().id("id:folder-tab:beta").is_err(), "only the first folder has a tab");
+    assert!(
+        app.screen().id("id:folder-tab:beta").is_err(),
+        "only the first folder has a tab"
+    );
 }
 
 /// `next-folder` and `previous-folder` (`ctrl+alt+pagedown`, `ctrl+alt+pageup`) go round the open folders, around the
@@ -318,7 +415,8 @@ fn next_folder_and_previous_folder_cycle_the_open_folders() {
         ("ctrl+alt+pageup", "g1", "a2"),
         ("ctrl+alt+pageup", "b2", "g1"),
     ] {
-        app.send_host_event("chord", json!({ "chord": chord })).unwrap();
+        app.send_host_event("chord", json!({ "chord": chord }))
+            .unwrap();
         app.wait_for(&format!("label:Pane {pane}")).unwrap();
         gone(&mut app, &format!("label:Pane {other}"));
     }

@@ -95,8 +95,18 @@ pub fn graphite(buffer: &mut ratatui_core::buffer::Buffer, icons: &[(String, [u8
     let accent = |c: Color| {
         matches!(
             c,
-            Color::Magenta | Color::LightMagenta | Color::Blue | Color::LightBlue | Color::Green | Color::LightGreen
-                | Color::Yellow | Color::LightYellow | Color::Red | Color::LightRed | Color::Cyan | Color::LightCyan
+            Color::Magenta
+                | Color::LightMagenta
+                | Color::Blue
+                | Color::LightBlue
+                | Color::Green
+                | Color::LightGreen
+                | Color::Yellow
+                | Color::LightYellow
+                | Color::Red
+                | Color::LightRed
+                | Color::Cyan
+                | Color::LightCyan
         )
     };
     for cell in &mut buffer.content {
@@ -342,9 +352,20 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
         // The screen is taken, not copied (audit 2026-12-17 P10).
         let (screen, quit, body, icons) = {
             let s = core.shared.lock();
-            (std::sync::Arc::clone(&s.screen), s.quit, s.body, s.saved.icons.clone())
+            (
+                std::sync::Arc::clone(&s.screen),
+                s.quit,
+                s.body,
+                s.saved.icons.clone(),
+            )
         };
-        let crate::host::Screen { blocks, view_focus, popup, footers, .. } = &*screen;
+        let crate::host::Screen {
+            blocks,
+            view_focus,
+            popup,
+            footers,
+            ..
+        } = &*screen;
         let popup_key = popup.as_ref().map(|p| &p.key);
         if quit || shell.exit_requested() {
             break;
@@ -477,8 +498,7 @@ pub fn run(core: &Core, config: &AdeConfig) -> io::Result<()> {
                 Event::FocusGained => redraw = true,
                 Event::FocusLost => {}
                 Event::Paste(text) => {
-                    if target == Target::Shell && core.shared.lock().keys_to_agent
-                    {
+                    if target == Target::Shell && core.shared.lock().keys_to_agent {
                         let text = text.replace("\r\n", "\r").replace('\n', "\r");
                         let _ = core
                             .shell
@@ -1085,7 +1105,11 @@ mod tests {
         );
         assert_eq!(k(KeyCode::Enter, none).as_deref(), Some("\r"));
         for m in [KeyModifiers::SHIFT, ctrl, KeyModifiers::ALT] {
-            assert_eq!(k(KeyCode::Enter, m).as_deref(), Some("\x1b\r"), "{m:?}+enter");
+            assert_eq!(
+                k(KeyCode::Enter, m).as_deref(),
+                Some("\x1b\r"),
+                "{m:?}+enter"
+            );
         }
         assert_eq!(k(KeyCode::Backspace, none).as_deref(), Some("\x7f"));
         assert_eq!(k(KeyCode::Esc, none).as_deref(), Some("\x1b"));
@@ -1118,7 +1142,11 @@ mod tests {
             (KeyCode::Home, "\x1b[1;2H"),
             (KeyCode::End, "\x1b[1;2F"),
         ] {
-            assert_eq!(key_bytes(code, shift).as_deref(), Some(bytes), "shift+{code:?}");
+            assert_eq!(
+                key_bytes(code, shift).as_deref(),
+                Some(bytes),
+                "shift+{code:?}"
+            );
         }
         assert_eq!(
             key_bytes(KeyCode::Left, shift | KeyModifiers::CONTROL).as_deref(),

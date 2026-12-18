@@ -29,13 +29,24 @@ pub struct Broken {
 /// Every installed extension: the person's first, then the workspace's (which
 /// wins for the same id) once the workspace is trusted ([`workspace_trusted`]).
 pub fn scan(workspace: &Path) -> (Vec<Installed>, Vec<Broken>) {
-    read(&roots(orrery_config::layer::user_dir(), workspace, workspace_trusted(workspace)))
+    read(&roots(
+        orrery_config::layer::user_dir(),
+        workspace,
+        workspace_trusted(workspace),
+    ))
 }
 
 /// The extension folders to read: the person's, then the workspace's only when `trusted`.
 fn roots(user: Option<PathBuf>, workspace: &Path, trusted: bool) -> Vec<PathBuf> {
-    let local = trusted.then(|| workspace.join(orrery_config::layer::CONFIG_DIR).join("extensions"));
-    user.map(|u| u.join("extensions")).into_iter().chain(local).collect()
+    let local = trusted.then(|| {
+        workspace
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+    });
+    user.map(|u| u.join("extensions"))
+        .into_iter()
+        .chain(local)
+        .collect()
 }
 
 /// Whether `workspace`'s own `.orrery` (its config-ade.toml and extensions) loads: the harness CLI's trust decision
@@ -43,7 +54,9 @@ fn roots(user: Option<PathBuf>, workspace: &Path, trusted: bool) -> Vec<PathBuf>
 pub fn workspace_trusted(workspace: &Path) -> bool {
     let trusted = orrery_config::ade::workspace_trusted(workspace);
     let local = workspace.join(orrery_config::layer::CONFIG_DIR);
-    if !trusted && (local.join(orrery_config::ade::FILE).is_file() || local.join("extensions").is_dir()) {
+    if !trusted
+        && (local.join(orrery_config::ade::FILE).is_file() || local.join("extensions").is_dir())
+    {
         // The logger writes a line once a run (`log::first_time`).
         log::warn!(
             "{} is not trusted: its .orrery/config-ade.toml and .orrery/extensions are not loaded; run `orrery trust grant {}` to load them",
@@ -82,13 +95,16 @@ pub fn with_views(workspace: &Path) -> Vec<Installed> {
 /// with a consent nobody gave: it is skipped, said in the log.
 pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
     for ext in shipped {
-        if (ext.manifest.views.is_empty() && ext.manifest.panes.is_empty()) || list.iter().any(|i| i.id == ext.id) {
+        if (ext.manifest.views.is_empty() && ext.manifest.panes.is_empty())
+            || list.iter().any(|i| i.id == ext.id)
+        {
             continue;
         }
         if !ext.manifest.requires.is_empty() {
             log::info!(
                 "the shipped extension `{}` asks for [requires]: its views need a consent, so they do not start until it is installed (`orrery install {}`)",
-                ext.id, ext.id
+                ext.id,
+                ext.id
             );
             continue;
         }
@@ -101,7 +117,10 @@ pub fn add_shipped_views(list: &mut Vec<Installed>, shipped: Vec<Installed>) {
 pub fn offered(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
     shipped
         .iter()
-        .filter(|s| (!s.manifest.views.is_empty() || !s.manifest.panes.is_empty()) && !s.manifest.requires.is_empty())
+        .filter(|s| {
+            (!s.manifest.views.is_empty() || !s.manifest.panes.is_empty())
+                && !s.manifest.requires.is_empty()
+        })
         .filter(|s| installed.iter().all(|i| i.id != s.id))
         .map(describe)
         .collect()
@@ -314,12 +333,20 @@ pub fn launchers_only(installed: &[Installed], shipped: &[Installed], id: &str) 
     list_launchers(installed, shipped, &|l: &str| l == id)
 }
 
-fn list_launchers(installed: &[Installed], shipped: &[Installed], probe: &dyn Fn(&str) -> bool) -> Vec<Value> {
+fn list_launchers(
+    installed: &[Installed],
+    shipped: &[Installed],
+    probe: &dyn Fn(&str) -> bool,
+) -> Vec<Value> {
     let shipped = shipped
         .iter()
         // An installed one of the same id with no launcher (the harness's own `claude-code` provider, installed
         // before the launchers shipped) hides nothing: Claude Code stayed off the list for everyone who had it.
-        .filter(|s| installed.iter().all(|i| i.id != s.id || i.manifest.launchers().is_empty()))
+        .filter(|s| {
+            installed
+                .iter()
+                .all(|i| i.id != s.id || i.manifest.launchers().is_empty())
+        })
         .map(|s| (s, true));
     let checks: Vec<_> = installed
         .iter()
@@ -383,7 +410,12 @@ fn list_launchers(installed: &[Installed], shipped: &[Installed], probe: &dyn Fn
 /// # Errors
 ///
 /// What is missing, in words the person reads before "answer in the conversation".
-pub fn answer_keys(installed: &[Installed], shipped: &[Installed], id: &str, answer: &str) -> Result<String, String> {
+pub fn answer_keys(
+    installed: &[Installed],
+    shipped: &[Installed],
+    id: &str,
+    answer: &str,
+) -> Result<String, String> {
     let launcher = installed
         .iter()
         .chain(shipped)
@@ -405,12 +437,19 @@ pub fn answer_keys(installed: &[Installed], shipped: &[Installed], id: &str, ans
 /// Each launcher's icon, by its id: its `glyph` (the first letter of its
 /// title when it names none) and its `color`. Installed ones win over
 /// Orrery's shipped ones for the same id; nothing is run to tell.
-pub fn launcher_icons(installed: &[Installed], shipped: &[Installed]) -> std::collections::HashMap<String, Value> {
+pub fn launcher_icons(
+    installed: &[Installed],
+    shipped: &[Installed],
+) -> std::collections::HashMap<String, Value> {
     let mut icons = std::collections::HashMap::new();
     for ext in shipped.iter().chain(installed) {
         for l in ext.manifest.launchers() {
             let glyph = l.glyph.clone().unwrap_or_else(|| {
-                l.title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "·".to_owned())
+                l.title
+                    .chars()
+                    .find(|c| c.is_alphanumeric())
+                    .map(|c| c.to_uppercase().to_string())
+                    .unwrap_or_else(|| "·".to_owned())
             });
             let mut icon = json!({ "glyph": glyph });
             if let Some(c) = &l.color {
@@ -455,15 +494,21 @@ fn on_path(command: &str) -> String {
 pub const DETECT_TTL: Duration = Duration::from_secs(60);
 
 /// Launchers `detect` found, by `<dir>|<launcher id>`, and when.
-static DETECTED: parking_lot::Mutex<Option<std::collections::HashMap<String, Instant>>> = parking_lot::Mutex::new(None);
+static DETECTED: parking_lot::Mutex<Option<std::collections::HashMap<String, Instant>>> =
+    parking_lot::Mutex::new(None);
 
-fn found_at() -> parking_lot::MutexGuard<'static, Option<std::collections::HashMap<String, Instant>>> {
+fn found_at() -> parking_lot::MutexGuard<'static, Option<std::collections::HashMap<String, Instant>>>
+{
     DETECTED.lock()
 }
 
 /// Found within [`DETECT_TTL`] of `now`: `Some(true)`; else `None` (never probed, or too long ago).
 fn remembered(key: &str, now: Instant) -> Option<bool> {
-    found_at().as_ref()?.get(key).is_some_and(|at| now.duration_since(*at) < DETECT_TTL).then_some(true)
+    found_at()
+        .as_ref()?
+        .get(key)
+        .is_some_and(|at| now.duration_since(*at) < DETECT_TTL)
+        .then_some(true)
 }
 
 /// `probe`'s answer for `key`, run only when it was not found within [`DETECT_TTL`]. Only a found one is kept: one
@@ -476,7 +521,9 @@ fn detected(key: &str, now: Instant, probe: impl FnOnce() -> bool) -> bool {
     }
     let found = probe();
     if found {
-        found_at().get_or_insert_with(Default::default).insert(key.to_owned(), now);
+        found_at()
+            .get_or_insert_with(Default::default)
+            .insert(key.to_owned(), now);
     }
     found
 }
@@ -492,7 +539,11 @@ fn detect(l: &LauncherDecl, dir: &Path) -> bool {
         return true;
     };
     let mut probe = Command::new(on_path(&program(first, dir)));
-    probe.args(rest).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    probe
+        .args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     // No console window flashes up over the app for a `.cmd` (CREATE_NO_WINDOW).
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut probe, 0x0800_0000);
@@ -522,15 +573,18 @@ mod tests {
     fn a_cmd_on_path_is_detected() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("fakeagent.cmd"), "@exit /b 0\r\n").unwrap();
-        let path = std::env::join_paths(
-            std::iter::once(tmp.path().to_path_buf())
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-        )
+        let path = std::env::join_paths(std::iter::once(tmp.path().to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
         .unwrap();
         // SAFETY: this test alone reads `fakeagent`; PATH only gains a folder.
         unsafe { std::env::set_var("PATH", path) };
         let p = super::on_path("fakeagent");
-        assert_eq!(super::program("fakeagent", tmp.path()), "fakeagent", "New agent keeps the name");
+        assert_eq!(
+            super::program("fakeagent", tmp.path()),
+            "fakeagent",
+            "New agent keeps the name"
+        );
         assert!(p.to_lowercase().ends_with("fakeagent.cmd"), "{p}");
         assert!(std::process::Command::new(p).status().unwrap().success());
     }
@@ -543,54 +597,99 @@ mod tests {
         std::fs::write(tmp.path().join("bad").join("orrery.toml"), "not a manifest").unwrap();
         let (found, broken) = super::read(&[tmp.path().to_path_buf()]);
         assert!(found.is_empty());
-        assert_eq!(broken.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["bad"]);
-        assert_eq!(super::there(&tmp.path().join("notes").join("orrery.toml")).ok(), Some(false));
+        assert_eq!(
+            broken.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+            ["bad"]
+        );
+        assert_eq!(
+            super::there(&tmp.path().join("notes").join("orrery.toml")).ok(),
+            Some(false)
+        );
         // Not "not found": an error of another kind is an error, never "no extension here".
         assert!(super::there(std::path::Path::new("bad\0name")).is_err());
     }
 
     /// An extension `id` whose manifest adds `rest` (its launchers).
     fn ext(id: &str, rest: &str) -> super::Installed {
-        let toml = format!("api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n{rest}");
+        let toml = format!(
+            "api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n{rest}"
+        );
         super::Installed {
             id: id.into(),
             dir: std::path::PathBuf::new(),
             dev: false,
-            manifest: orrery_ext_api::manifest::ExtensionManifest::from_toml_str(&toml, "orrery.toml").unwrap(),
+            manifest: orrery_ext_api::manifest::ExtensionManifest::from_toml_str(
+                &toml,
+                "orrery.toml",
+            )
+            .unwrap(),
         }
     }
 
     fn launcher(id: &str, answers: &str) -> String {
-        format!("[[provides.launchers]]\nid = \"{id}\"\ntitle = \"{id}\"\ncommand = \"{id}\"\n{answers}\n")
+        format!(
+            "[[provides.launchers]]\nid = \"{id}\"\ntitle = \"{id}\"\ncommand = \"{id}\"\n{answers}\n"
+        )
     }
 
     #[test]
     fn an_installed_extension_with_no_launcher_does_not_hide_the_shipped_one() {
         let shipped = [ext("claude-code", &launcher("claude", ""))];
         let provider_only = [ext("claude-code", "")];
-        let ids = |l: Vec<serde_json::Value>| l.iter().map(|l| (l["id"].as_str().unwrap().to_owned(), l["shipped"] == true)).collect::<Vec<_>>();
-        assert_eq!(ids(super::launchers(&provider_only, &shipped)), [("claude".to_owned(), true)]);
+        let ids = |l: Vec<serde_json::Value>| {
+            l.iter()
+                .map(|l| (l["id"].as_str().unwrap().to_owned(), l["shipped"] == true))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(super::launchers(&provider_only, &shipped)),
+            [("claude".to_owned(), true)]
+        );
         let mine = [ext("claude-code", &launcher("claude", ""))];
-        assert_eq!(ids(super::launchers(&mine, &shipped)), [("claude".to_owned(), false)], "an installed launcher still wins");
+        assert_eq!(
+            ids(super::launchers(&mine, &shipped)),
+            [("claude".to_owned(), false)],
+            "an installed launcher still wins"
+        );
         // Not probed: the same list, nothing run, no answer yet on whether it is here.
         let fresh = [ext("never-probed", &launcher("never-probed", ""))];
         let listed = super::launchers_as(&fresh, &[], false);
-        assert_eq!((listed.len(), &listed[0]["found"]), (1, &serde_json::Value::Null));
+        assert_eq!(
+            (listed.len(), &listed[0]["found"]),
+            (1, &serde_json::Value::Null)
+        );
     }
 
     /// P1: a session start probes only its own launcher; a found one is not probed again within the TTL.
     #[test]
     fn a_start_probes_its_launcher_alone_and_a_found_one_is_remembered() {
-        let two = [ext("p1-pair", &format!("{}{}", launcher("p1-mine", ""), launcher("p1-other", "detect = [\"p1-no-such-program\"]")))];
+        let two = [ext(
+            "p1-pair",
+            &format!(
+                "{}{}",
+                launcher("p1-mine", ""),
+                launcher("p1-other", "detect = [\"p1-no-such-program\"]")
+            ),
+        )];
         let listed = super::launchers_only(&two, &[], "p1-mine");
         let found = |id: &str| listed.iter().find(|l| l["id"] == id).unwrap()["found"].clone();
         assert_eq!(found("p1-mine"), serde_json::Value::Bool(true));
-        assert_eq!(found("p1-other"), serde_json::Value::Null, "another launcher's detect is not run");
+        assert_eq!(
+            found("p1-other"),
+            serde_json::Value::Null,
+            "another launcher's detect is not run"
+        );
         // Found once: within the TTL nothing runs again; past it, it does. A missing one is never remembered.
         let now = std::time::Instant::now();
         assert!(super::detected("p1-key", now, || true));
-        assert!(super::detected("p1-key", now + super::DETECT_TTL / 2, || panic!("probed again within the TTL")));
-        assert!(!super::detected("p1-key", now + super::DETECT_TTL, || false));
+        assert!(super::detected(
+            "p1-key",
+            now + super::DETECT_TTL / 2,
+            || panic!("probed again within the TTL")
+        ));
+        assert!(!super::detected("p1-key", now + super::DETECT_TTL, || {
+            false
+        }));
         assert!(!super::detected("p1-gone", now, || false));
         assert_eq!(super::remembered("p1-gone", now), None);
     }
@@ -599,32 +698,85 @@ mod tests {
     #[test]
     fn an_untrusted_workspace_adds_no_extension_folder() {
         let (user, ws) = (std::path::PathBuf::from("u"), std::path::Path::new("w"));
-        assert_eq!(super::roots(Some(user.clone()), ws, false), [user.join("extensions")]);
-        assert_eq!(super::roots(Some(user.clone()), ws, true), [user.join("extensions"), ws.join(".orrery").join("extensions")]);
+        assert_eq!(
+            super::roots(Some(user.clone()), ws, false),
+            [user.join("extensions")]
+        );
+        assert_eq!(
+            super::roots(Some(user.clone()), ws, true),
+            [
+                user.join("extensions"),
+                ws.join(".orrery").join("extensions")
+            ]
+        );
     }
 
     #[test]
     fn an_answer_is_the_launchers_own_keys_and_installed_wins() {
-        let shipped = [ext("claude-code", &launcher("claude", r#"answers = { permission = { allow = "1", deny = "\u001b" } }"#))];
-        assert_eq!(super::answer_keys(&[], &shipped, "claude", "allow").as_deref(), Ok("1"));
-        assert_eq!(super::answer_keys(&[], &shipped, "claude", "deny").as_deref(), Ok("\u{1b}"));
+        let shipped = [ext(
+            "claude-code",
+            &launcher(
+                "claude",
+                r#"answers = { permission = { allow = "1", deny = "\u001b" } }"#,
+            ),
+        )];
+        assert_eq!(
+            super::answer_keys(&[], &shipped, "claude", "allow").as_deref(),
+            Ok("1")
+        );
+        assert_eq!(
+            super::answer_keys(&[], &shipped, "claude", "deny").as_deref(),
+            Ok("\u{1b}")
+        );
         assert!(super::answer_keys(&[], &shipped, "claude", "always").is_err());
-        assert!(super::answer_keys(&[], &shipped, "codex", "allow").unwrap_err().contains("no launcher"));
-        let mine = [ext("my-claude", &launcher("claude", r#"answers = { permission = { allow = "y", deny = "n" } }"#))];
-        assert_eq!(super::answer_keys(&mine, &shipped, "claude", "allow").as_deref(), Ok("y"));
+        assert!(
+            super::answer_keys(&[], &shipped, "codex", "allow")
+                .unwrap_err()
+                .contains("no launcher")
+        );
+        let mine = [ext(
+            "my-claude",
+            &launcher(
+                "claude",
+                r#"answers = { permission = { allow = "y", deny = "n" } }"#,
+            ),
+        )];
+        assert_eq!(
+            super::answer_keys(&mine, &shipped, "claude", "allow").as_deref(),
+            Ok("y")
+        );
         let bare = [ext("codex", &launcher("codex", ""))];
-        assert!(super::answer_keys(&bare, &[], "codex", "allow").unwrap_err().contains("answers"));
+        assert!(
+            super::answer_keys(&bare, &[], "codex", "allow")
+                .unwrap_err()
+                .contains("answers")
+        );
     }
 
     #[test]
     fn a_shipped_view_asking_for_requires_is_offered_until_installed() {
-        let view = ext("lsp", "[requires]\nread = [\"processes\"]\n\n[surface.line]\nentry = \"views/line.tsx\"\nplace = \"pane.left\"\ntitle = \"LSP\"\n");
-        let plain = ext("git-graph", "[surface.graph]\nentry = \"views/graph.tsx\"\nplace = \"pane.left\"\ntitle = \"Graph\"\n");
+        let view = ext(
+            "lsp",
+            "[requires]\nread = [\"processes\"]\n\n[surface.line]\nentry = \"views/line.tsx\"\nplace = \"pane.left\"\ntitle = \"LSP\"\n",
+        );
+        let plain = ext(
+            "git-graph",
+            "[surface.graph]\nentry = \"views/graph.tsx\"\nplace = \"pane.left\"\ntitle = \"Graph\"\n",
+        );
         let shipped = [view, plain];
         let offered = super::offered(&[], &shipped);
-        assert_eq!(offered.iter().map(|o| o["id"].as_str().unwrap()).collect::<Vec<_>>(), ["lsp"]);
+        assert_eq!(
+            offered
+                .iter()
+                .map(|o| o["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["lsp"]
+        );
         assert_eq!(offered[0]["requires"][0]["aspect"], "read");
-        assert!(super::offered(&[ext("lsp", "")], &shipped).is_empty(), "an installed one is not offered");
+        assert!(
+            super::offered(&[ext("lsp", "")], &shipped).is_empty(),
+            "an installed one is not offered"
+        );
     }
 
     /// The desktop's `paneKinds`: a pane is a kind `<ext>:<id>`, an action names its extension; no icon, no key.
@@ -641,7 +793,10 @@ mod tests {
                 "actions": [{ "id": "save", "ext": "files", "on": "files:editor", "icon": "save", "title": "Save", "when": "always", "run": "files.save" }],
             })
         );
-        assert_eq!(super::pane_kinds(&[]), serde_json::json!({ "kinds": [], "actions": [] }));
+        assert_eq!(
+            super::pane_kinds(&[]),
+            serde_json::json!({ "kinds": [], "actions": [] })
+        );
     }
 
     #[test]

@@ -521,11 +521,13 @@ impl<'a> GitHub<'a> {
     /// bad archive, or [`RegistryError::Rejected`] for a manifest that is not
     /// what the name says.
     pub fn fetch_zip(&self, repo: &str, zip: &Released, into: &Path) -> Result<(), RegistryError> {
-        let (bytes, expected) = self.download(repo, zip)?.map_err(|message| RegistryError::Fetch {
-            id: zip.zip.id.clone(),
-            origin: zip.url.clone(),
-            message,
-        })?;
+        let (bytes, expected) =
+            self.download(repo, zip)?
+                .map_err(|message| RegistryError::Fetch {
+                    id: zip.zip.id.clone(),
+                    origin: zip.url.clone(),
+                    message,
+                })?;
         unpack_checked(
             &zip.zip,
             &bytes,
@@ -562,7 +564,10 @@ impl<'a> GitHub<'a> {
         );
         let released = Released {
             url: format!("{base}/{file}"),
-            sums: Some(format!("{base}/{}", release.sums.as_deref().unwrap_or(SUMS))),
+            sums: Some(format!(
+                "{base}/{}",
+                release.sums.as_deref().unwrap_or(SUMS)
+            )),
             tag: release.tag.clone(),
             zip,
             file,

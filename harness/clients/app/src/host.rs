@@ -8,11 +8,7 @@
 //! because its channel is its own.
 
 use parking_lot::Mutex;
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use base64::Engine as _;
 use nsh_engine::{HostCall, HostChannel};
@@ -178,7 +174,9 @@ pub const NOTICE_ACTIONS: usize = 8;
 /// An id no view can guess: 128 bits from two randomly keyed hashers (std seeds each from the OS), not a count.
 fn unguessable() -> String {
     use std::hash::{BuildHasher, Hasher};
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let mut a = std::collections::hash_map::RandomState::new().build_hasher();
     a.write_u128(nanos);
     let mut b = std::collections::hash_map::RandomState::new().build_hasher();
@@ -191,7 +189,8 @@ impl ViewRegistry {
     /// sends back. Past [`NOTICE_ACTIONS`] the oldest goes.
     pub fn offer_notice(&mut self, key: &str, run: &str) -> String {
         let id = unguessable();
-        self.notices.push_back((id.clone(), key.to_owned(), run.to_owned()));
+        self.notices
+            .push_back((id.clone(), key.to_owned(), run.to_owned()));
         while self.notices.len() > NOTICE_ACTIONS {
             self.notices.pop_front();
         }
@@ -291,7 +290,12 @@ impl Exts {
         let shipped = crate::extensions::shipped();
         let mut views: Vec<_> = scanned.iter().map(copy).collect();
         crate::extensions::add_shipped_views(&mut views, shipped.iter().map(copy).collect());
-        Self { scanned, broken, shipped, views }
+        Self {
+            scanned,
+            broken,
+            shipped,
+            views,
+        }
     }
 }
 
@@ -341,7 +345,12 @@ impl Core {
         self.registry.lock().manifest_actions = exts
             .views
             .iter()
-            .flat_map(|i| i.manifest.described.iter().map(|a| (i.id.clone(), a.clone())))
+            .flat_map(|i| {
+                i.manifest
+                    .described
+                    .iter()
+                    .map(|a| (i.id.clone(), a.clone()))
+            })
             .collect();
         exts
     }
@@ -351,7 +360,11 @@ impl Core {
     /// commands, props, refusals and asks go (an ask is answered that its view closed), their described calls wait
     /// for a view that declares them again, and their watches are stopped in the node that holds them. Only keys a
     /// rescan held are cut: what arrives for a pane before its copy is made (its props) stays.
-    pub fn forget_views(&self, gone: &std::collections::HashSet<String>, exts: &std::collections::HashSet<String>) {
+    pub fn forget_views(
+        &self,
+        gone: &std::collections::HashSet<String>,
+        exts: &std::collections::HashSet<String>,
+    ) {
         let dead = |k: &str| gone.contains(k);
         let mut s = self.registry.lock();
         s.commands.retain(|c| !c["key"].as_str().is_some_and(dead));
@@ -369,16 +382,30 @@ impl Core {
                 c.key = None;
             }
         }
-        let asked: Vec<String> = s.asks.iter().filter(|(_, (k, _))| dead(k)).map(|(id, _)| id.clone()).collect();
-        let closed: Vec<Reply> = asked.iter().filter_map(|id| s.asks.remove(id)).map(|(_, r)| r).collect();
+        let asked: Vec<String> = s
+            .asks
+            .iter()
+            .filter(|(_, (k, _))| dead(k))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let closed: Vec<Reply> = asked
+            .iter()
+            .filter_map(|id| s.asks.remove(id))
+            .map(|(_, r)| r)
+            .collect();
         let dropped = s.watches.drop_views(|v| !dead(v));
         drop(s);
         // The shell's copy goes with it: its map never outlives the views.
         for key in unset {
-            let _ = self.shell.send("view.status", json!({ "key": key, "status": null }));
+            let _ = self
+                .shell
+                .send("view.status", json!({ "key": key, "status": null }));
         }
         for reply in closed {
-            reply(Err(CallError::fault("its view closed before the window answered").to_string()));
+            reply(Err(CallError::fault(
+                "its view closed before the window answered",
+            )
+            .to_string()));
         }
         unwatch(dropped);
     }
@@ -403,7 +430,12 @@ impl Core {
     /// shell is answered without the snapshot.
     pub(crate) fn attach(&self, key: &str, node: Option<Node>, request: Value, reply: Reply) {
         if node.is_some() {
-            self.terms.lock().entry(key.to_owned()).or_default().sub.begin();
+            self.terms
+                .lock()
+                .entry(key.to_owned())
+                .or_default()
+                .sub
+                .begin();
         }
         self.send_attach(key.to_owned(), node, request, reply);
     }
@@ -445,7 +477,12 @@ impl Core {
     pub(crate) fn detach(&self, key: &str, node: Option<Node>, reply: Reply) {
         let gone = self.terms.lock().remove(key);
         match gone.and_then(|t| t.sub.sub()) {
-            Some(sub) => self.forward_to(node, reply, json!({ "t": "terminal.detach", "sub": sub }), |r| r),
+            Some(sub) => self.forward_to(
+                node,
+                reply,
+                json!({ "t": "terminal.detach", "sub": sub }),
+                |r| r,
+            ),
             None => reply(Ok(json!({}))),
         }
     }
@@ -466,7 +503,10 @@ impl Core {
                 // What it printed first reaches the shell first: an exit never passes its last output.
                 Take::Size { cols, rows } => {
                     self.flush(key, term, now);
-                    let _ = self.shell.send("terminal.size", json!({ "terminal": key, "cols": cols, "rows": rows }));
+                    let _ = self.shell.send(
+                        "terminal.size",
+                        json!({ "terminal": key, "cols": cols, "rows": rows }),
+                    );
                 }
                 Take::Frame(frame) => {
                     self.flush(key, term, now);
@@ -534,7 +574,8 @@ impl Core {
     /// What the node sends that is not a reply, routed: terminal frames to the
     /// shell (decoded to text), a watch's changes to the view that holds it.
     pub fn listener(&self) -> Listener {
-        self.links.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.links
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let shell = self.shell.clone();
         let registry = Arc::clone(&self.registry);
         let core = self.clone();
@@ -543,8 +584,8 @@ impl Core {
             let terminal = frame["terminal"].as_str().unwrap_or_default().to_owned();
             match t.as_str() {
                 // `terminal.state` (decision 0151): what the CLI is doing, also after a snapshot.
-                "terminal.output" | "terminal.resync" | "terminal.size" | "terminal.exit" | "terminal.state"
-                | "terminal.renamed" => {
+                "terminal.output" | "terminal.resync" | "terminal.size" | "terminal.exit"
+                | "terminal.state" | "terminal.renamed" => {
                     let mut terms = core.terms.lock();
                     // A terminal never attached here, or detached since (a late frame): it passes as it comes, and
                     // no entry is made for it (one a terminal ever heard of would never go).
@@ -567,7 +608,12 @@ impl Core {
                         return;
                     }
                     let s = registry.lock();
-                    for channel in s.watches.views(watch).iter().filter_map(|k| s.channels.get(k)) {
+                    for channel in s
+                        .watches
+                        .views(watch)
+                        .iter()
+                        .filter_map(|k| s.channels.get(k))
+                    {
                         let _ = channel.send("view.changed", frame.clone());
                     }
                 }
@@ -591,7 +637,9 @@ impl Core {
             }
             let terminal = request["terminal"].as_str().unwrap_or_default().to_owned();
             match request["t"].as_str() {
-                Some("terminal.attach") => core.attach(&terminal, core.node(), request, reply_to(call)),
+                Some("terminal.attach") => {
+                    core.attach(&terminal, core.node(), request, reply_to(call))
+                }
                 Some("terminal.detach") => core.detach(&terminal, core.node(), reply_to(call)),
                 Some("sessions.folders") => {
                     let shared = Arc::clone(&core.shared);
@@ -623,7 +671,12 @@ impl Core {
                 let d = call.data().clone();
                 let exts = core.installed();
                 let launcher = d["launcher"].as_str().unwrap_or_default();
-                let request = match crate::extensions::answer_keys(&exts.scanned, &exts.shipped, launcher, d["answer"].as_str().unwrap_or_default()) {
+                let request = match crate::extensions::answer_keys(
+                    &exts.scanned,
+                    &exts.shipped,
+                    launcher,
+                    d["answer"].as_str().unwrap_or_default(),
+                ) {
                     Ok(keys) => json!({
                         "t": "terminal.answer",
                         "terminal": d["terminal"],
@@ -703,7 +756,10 @@ impl Core {
                 // The consent was the app's dialog (decision 0144 §2): `--yes` is that answer.
                 // Each step the CLI says on stderr is `install.progress { id, step, n, of }` as it comes.
                 let result = run_install(&crate::node::harness_bin(), &id, &|step, n, of| {
-                    let _ = progress.send("install.progress", json!({ "id": id, "step": step, "n": n, "of": of }));
+                    let _ = progress.send(
+                        "install.progress",
+                        json!({ "id": id, "step": step, "n": n, "of": of }),
+                    );
                 });
                 // Read here, off the UI thread; the views' rescan takes this list.
                 core.refresh_installed();
@@ -733,18 +789,21 @@ impl Core {
         let core = self.clone();
         ch.handle("orrery.viewShared", move |call| {
             let s = core.registry.lock();
-            let all: Vec<Value> = s
-                .kv
-                .iter()
-                .map(|((ext, key), value)| json!({ "ext": ext, "key": key, "value": value }))
-                .collect();
+            let all: Vec<Value> =
+                s.kv.iter()
+                    .map(|((ext, key), value)| json!({ "ext": ext, "key": key, "value": value }))
+                    .collect();
             call.resolve(json!(all));
         });
         // `orrery.viewStatus`: every pane state the views set (`desk.self.status`), for a shell that starts after.
         let core = self.clone();
         ch.handle("orrery.viewStatus", move |call| {
             let s = core.registry.lock();
-            let all: Vec<Value> = s.status.iter().map(|(key, status)| json!({ "key": key, "status": status })).collect();
+            let all: Vec<Value> = s
+                .status
+                .iter()
+                .map(|(key, status)| json!({ "key": key, "status": status }))
+                .collect();
             call.resolve(json!(all));
         });
         // `orrery.noticeAction { id }`: a notice's action pressed in the footer ([`Core::notice_pressed`]).
@@ -761,7 +820,9 @@ impl Core {
                     a.iter()
                         .filter_map(|c| c.as_str())
                         .map(|c| match c.strip_suffix("minus") {
-                            Some(mods) if mods.is_empty() || mods.ends_with('+') => format!("{mods}-"),
+                            Some(mods) if mods.is_empty() || mods.ends_with('+') => {
+                                format!("{mods}-")
+                            }
                             _ => c.to_owned(),
                         })
                         .collect()
@@ -779,7 +840,9 @@ impl Core {
             let commands = json!(s.commands);
             drop(s);
             for reply in left {
-                reply(Err("The window started again before it answered. Try again.".to_owned()));
+                reply(Err(
+                    "The window started again before it answered. Try again.".to_owned(),
+                ));
             }
             call.resolve(commands);
         });
@@ -876,10 +939,7 @@ impl Core {
         let core = self.clone();
         ch.handle("orrery.reload", move |call| {
             if let Some(key) = call.data()["key"].as_str() {
-                core.shared
-                    .lock()
-                    .reload
-                    .push(key.to_owned());
+                core.shared.lock().reload.push(key.to_owned());
             }
         });
         let core = self.clone();
@@ -888,15 +948,31 @@ impl Core {
             let name = d["name"].as_str().unwrap_or_default();
             // A described command from the palette (or a key): through the action's checks, a refusal said.
             if core.described(name).is_some() {
-                let caller = if d["caller"].is_object() { d["caller"].clone() } else { json!({ "kind": "palette" }) };
+                let caller = if d["caller"].is_object() {
+                    d["caller"].clone()
+                } else {
+                    json!({ "kind": "palette" })
+                };
                 let shell = core.shell.clone();
-                let ext = d["key"].as_str().and_then(|k| k.split(':').next()).unwrap_or_default().to_owned();
-                return core.run_action(name, d["input"].clone(), caller, Box::new(move |r| {
-                    if let Err(e) = r {
-                        let text = format!("✗ {}", said(&e));
-                        let _ = shell.send("view.ask", json!({ "ext": ext, "ask": { "op": "notify", "text": text } }));
-                    }
-                }));
+                let ext = d["key"]
+                    .as_str()
+                    .and_then(|k| k.split(':').next())
+                    .unwrap_or_default()
+                    .to_owned();
+                return core.run_action(
+                    name,
+                    d["input"].clone(),
+                    caller,
+                    Box::new(move |r| {
+                        if let Err(e) = r {
+                            let text = format!("✗ {}", said(&e));
+                            let _ = shell.send(
+                                "view.ask",
+                                json!({ "ext": ext, "ask": { "op": "notify", "text": text } }),
+                            );
+                        }
+                    }),
+                );
             }
             let s = core.registry.lock();
             if let Some(channel) = d["key"].as_str().and_then(|k| s.channels.get(k)) {
@@ -913,13 +989,15 @@ impl Core {
         ch.handle("orrery.runAction", move |call| {
             let d = call.data().clone();
             let id = d["id"].as_str().unwrap_or_default().to_owned();
-            let caller = if d["caller"].is_object() { d["caller"].clone() } else { json!({ "kind": "menu" }) };
+            let caller = if d["caller"].is_object() {
+                d["caller"].clone()
+            } else {
+                json!({ "kind": "menu" })
+            };
             core.run_action(&id, d["input"].clone(), caller, reply_to(call));
         });
         let core = self.clone();
-        ch.handle("orrery.quit", move |_| {
-            core.shared.lock().quit = true
-        });
+        ch.handle("orrery.quit", move |_| core.shared.lock().quit = true);
         // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
         // Only a `✗` line is a failure; the other footer lines are plain notes, logged at INFO.
         // `mistake`: the person's own slip (nothing on the clipboard), said with its fix: never an error report.
@@ -936,12 +1014,19 @@ impl Core {
         // `orrery.openLog`: the log file (`log.rs`) opened with the system's app for it, `{ path }`.
         ch.handle("orrery.openLog", |call| {
             let Some(path) = crate::log::path() else {
-                return call.reply(Err("This Orrery keeps no log file: the desktop app has one".to_owned()));
+                return call.reply(Err(
+                    "This Orrery keeps no log file: the desktop app has one".to_owned(),
+                ));
             };
             call.reply(
                 crate::fsops::open_with_os(&path, false)
                     .map(|()| json!({ "path": path.display().to_string() }))
-                    .map_err(|e| format!("The log did not open ({e}): open {} by hand", path.display())),
+                    .map_err(|e| {
+                        format!(
+                            "The log did not open ({e}): open {} by hand",
+                            path.display()
+                        )
+                    }),
             );
         });
         crate::layout::serve(self);
@@ -1035,10 +1120,14 @@ impl Core {
         let key = key.to_owned();
         let core = self.clone();
         let (ext, surface, kind) = (ext.to_owned(), surface.to_owned(), t.to_owned());
-        let path = request["path"].as_str().map(|p| match request["cwd"].as_str() {
-            Some(cwd) if !std::path::Path::new(p).is_absolute() => std::path::Path::new(cwd).join(p),
-            _ => PathBuf::from(p),
-        });
+        let path = request["path"]
+            .as_str()
+            .map(|p| match request["cwd"].as_str() {
+                Some(cwd) if !std::path::Path::new(p).is_absolute() => {
+                    std::path::Path::new(cwd).join(p)
+                }
+                _ => PathBuf::from(p),
+            });
         self.forward_to(node, reply, request, move |reply| match reply {
             Ok(value) => {
                 if let (Some(watch), Some(holder)) = (value["watch"].as_str(), holder) {
@@ -1050,7 +1139,11 @@ impl Core {
                 // Refused only because no running session's folder holds the path: said in the person's words,
                 // and marked `outside`, so the shell tries the view again once a session starts there.
                 let e = match &path {
-                    Some(p) if core.manifest_of(&ext).is_ok_and(|m| outside_workspaces(&m, &surface, &kind, p)) => {
+                    Some(p)
+                        if core
+                            .manifest_of(&ext)
+                            .is_ok_and(|m| outside_workspaces(&m, &surface, &kind, p)) =>
+                    {
                         outside_refusal(p)
                     }
                     _ => e,
@@ -1075,7 +1168,10 @@ impl Core {
                 ask["action"] = json!({ "label": label, "id": id });
             }
             Ok(None) => {}
-            Err(why) => crate::log::warn("host", &format!("{e}: a notice's action was dropped: {why}")),
+            Err(why) => crate::log::warn(
+                "host",
+                &format!("{e}: a notice's action was dropped: {why}"),
+            ),
         }
         ask
     }
@@ -1087,7 +1183,9 @@ impl Core {
         let Some((key, run)) = s.notice_pressed(id) else {
             return false;
         };
-        s.channels.get(&key).is_some_and(|c| c.send("notice.action", json!({ "id": run })).is_ok())
+        s.channels
+            .get(&key)
+            .is_some_and(|c| c.send("notice.action", json!({ "id": run })).is_ok())
     }
 
     /// A view's `@getorrery/app` call (`{ op, … }`): state, commands, tabs,
@@ -1120,7 +1218,8 @@ impl Core {
             op @ ("run" | "openTab" | "openUrl") => {
                 if op == "openUrl" {
                     let checked = self.manifest_of(e).and_then(|m| {
-                        orrery_policy::check_open_url(&m, d["url"].as_str().unwrap_or_default()).map_err(refused_by)
+                        orrery_policy::check_open_url(&m, d["url"].as_str().unwrap_or_default())
+                            .map_err(refused_by)
                     });
                     if let Err(why) = checked {
                         return reply(Err(why));
@@ -1132,8 +1231,9 @@ impl Core {
                     && let Some((owner, _)) = self.described(name)
                 {
                     if owner != e {
-                        let checked =
-                            self.manifest_of(e).and_then(|m| orrery_policy::view::check_run(&m, name).map_err(refused_by));
+                        let checked = self.manifest_of(e).and_then(|m| {
+                            orrery_policy::view::check_run(&m, name).map_err(refused_by)
+                        });
                         if let Err(why) = checked {
                             return reply(Err(why));
                         }
@@ -1144,8 +1244,9 @@ impl Core {
                 let consent = op == "run"
                     && orrery_policy::run_needs_consent(&self.registry.lock().commands, e, name);
                 if consent {
-                    let checked =
-                        self.manifest_of(e).and_then(|m| orrery_policy::view::check_run(&m, name).map_err(refused_by));
+                    let checked = self
+                        .manifest_of(e)
+                        .and_then(|m| orrery_policy::view::check_run(&m, name).map_err(refused_by));
                     if let Err(why) = checked {
                         return reply(Err(why));
                     }
@@ -1170,9 +1271,9 @@ impl Core {
                 }
                 let ask = d["ask"].as_str().unwrap_or_default().to_owned();
                 let args = d["args"].clone();
-                let checked = self
-                    .manifest_of(e)
-                    .and_then(|m| orrery_policy::check_tabs(&m, e, k, &ask, &args, &desk).map_err(refused_by));
+                let checked = self.manifest_of(e).and_then(|m| {
+                    orrery_policy::check_tabs(&m, e, k, &ask, &args, &desk).map_err(refused_by)
+                });
                 if let Err(why) = checked {
                     return reply(Err(why));
                 }
@@ -1183,7 +1284,9 @@ impl Core {
                 );
             }
             "command" => {
-                if let Err(r) = self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"]) {
+                if let Err(r) =
+                    self.declare(k, e, d["name"].as_str().unwrap_or_default(), &d["action"])
+                {
                     // Said in the view's block, as a refused machine call is.
                     self.registry.lock().refused.push((k.to_owned(), r.clone()));
                     return reply(Err(json!({ "refused": r }).to_string()));
@@ -1192,7 +1295,10 @@ impl Core {
                 reply(Ok(Value::Null));
             }
             "notify" => {
-                let _ = shell.send("view.ask", json!({ "key": k, "ext": e, "ask": self.notice(k, e, &d) }));
+                let _ = shell.send(
+                    "view.ask",
+                    json!({ "key": k, "ext": e, "ask": self.notice(k, e, &d) }),
+                );
                 reply(Ok(Value::Null));
             }
             // The caller's own pane button (`desk.self.status`): by its key, so a view never sets another's.
@@ -1207,7 +1313,8 @@ impl Core {
                         s.status.insert(k.to_owned(), wire.clone());
                     }
                     drop(s);
-                    let _ = shell.send("view.status", json!({ "key": k, "ext": e, "status": wire }));
+                    let _ =
+                        shell.send("view.status", json!({ "key": k, "ext": e, "status": wire }));
                     reply(Ok(Value::Null));
                 }
             },
@@ -1220,7 +1327,9 @@ impl Core {
                 let call = if mine { s.calls.remove(id) } else { None };
                 drop(s);
                 let Some(c) = call else {
-                    return reply(Err(format!("no call `{id}` waits for this view's answer: it was answered, or 30 s passed")));
+                    return reply(Err(format!(
+                        "no call `{id}` waits for this view's answer: it was answered, or 30 s passed"
+                    )));
                 };
                 let answer = if d["ok"] == true {
                     let value = d.get("value").cloned().unwrap_or(Value::Null);
@@ -1254,7 +1363,10 @@ impl Core {
                 let mut s = self.registry.lock();
                 s.kv.insert((e.to_owned(), name.clone()), d["value"].clone());
                 // The shell hears it too (`view.shared`): a count a bar shows, like Review's queued comments.
-                let _ = shell.send("view.shared", json!({ "ext": e, "key": name, "value": d["value"] }));
+                let _ = shell.send(
+                    "view.shared",
+                    json!({ "ext": e, "key": name, "value": d["value"] }),
+                );
                 // Every view of the extension hears it.
                 let prefix = format!("{e}:");
                 for (key, channel) in &s.channels {
@@ -1267,12 +1379,18 @@ impl Core {
             // Kept across restarts, the extension's own file only, capped (`crate::stored`); every view of it hears it.
             "setStored" => {
                 let Some(home) = orrery_config::layer::user_dir() else {
-                    return reply(Err(refusal("No Orrery home was found".to_owned(), "Set ORRERY_HOME, or HOME / USERPROFILE".to_owned())));
+                    return reply(Err(refusal(
+                        "No Orrery home was found".to_owned(),
+                        "Set ORRERY_HOME, or HOME / USERPROFILE".to_owned(),
+                    )));
                 };
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
                 let value = d["value"].clone();
                 let mut s = self.registry.lock();
-                let values = s.stored.entry(e.to_owned()).or_insert_with(|| crate::stored::load(&home, e));
+                let values = s
+                    .stored
+                    .entry(e.to_owned())
+                    .or_insert_with(|| crate::stored::load(&home, e));
                 if let Err(why) = crate::stored::set(&home, e, values, &name, value.clone()) {
                     return reply(Err(why));
                 }
@@ -1286,7 +1404,13 @@ impl Core {
             }
             // A popup view closes itself, as Esc does: refused unless it is the popup open now.
             "closeSelf" => {
-                let open = self.shared.lock().screen.popup.as_ref().is_some_and(|p| p.key == k);
+                let open = self
+                    .shared
+                    .lock()
+                    .screen
+                    .popup
+                    .as_ref()
+                    .is_some_and(|p| p.key == k);
                 if !open {
                     return reply(Err(refusal(
                         "this view is not the popup open now".to_owned(),
@@ -1298,16 +1422,28 @@ impl Core {
             }
             // The folder New session makes a worktree in (`[new-session] worktrees`), for a view that makes one.
             "worktreePath" => {
-                let (top, branch) = (d["top"].as_str().unwrap_or_default(), d["branch"].as_str().unwrap_or_default());
+                let (top, branch) = (
+                    d["top"].as_str().unwrap_or_default(),
+                    d["branch"].as_str().unwrap_or_default(),
+                );
                 if top.trim().is_empty() || branch.trim().is_empty() {
-                    return reply(Err(refusal("worktreePath needs the repository's folder and a branch".to_owned(), "pass both: worktreePath(top, branch)".to_owned())));
+                    return reply(Err(refusal(
+                        "worktreePath needs the repository's folder and a branch".to_owned(),
+                        "pass both: worktreePath(top, branch)".to_owned(),
+                    )));
                 }
                 reply(crate::sessions::worktree_path(&self.workspace, top, branch));
             }
             // The kit's `saveSetting`: the view's own `[extensions.<e>] <key>` only, as its manifest's `[settings]` allows.
             "setSetting" => {
-                let (key, value) = (d["key"].as_str().unwrap_or_default(), d["value"].as_str().unwrap_or_default());
-                reply(crate::layout::ext_setting(&self.workspace, e, key, value).map(|f| json!({ "file": f.display().to_string() })));
+                let (key, value) = (
+                    d["key"].as_str().unwrap_or_default(),
+                    d["value"].as_str().unwrap_or_default(),
+                );
+                reply(
+                    crate::layout::ext_setting(&self.workspace, e, key, value)
+                        .map(|f| json!({ "file": f.display().to_string() })),
+                );
             }
             other => reply(Err(format!("`{other}` is not an @getorrery/app call"))),
         }
@@ -1315,9 +1451,14 @@ impl Core {
 
     /// What extension `e` stored ([`crate::stored`]), read from its file the first time only; empty without a home.
     fn stored_of(&self, e: &str) -> serde_json::Map<String, Value> {
-        let Some(home) = orrery_config::layer::user_dir() else { return serde_json::Map::new() };
+        let Some(home) = orrery_config::layer::user_dir() else {
+            return serde_json::Map::new();
+        };
         let mut s = self.registry.lock();
-        s.stored.entry(e.to_owned()).or_insert_with(|| crate::stored::load(&home, e)).clone()
+        s.stored
+            .entry(e.to_owned())
+            .or_insert_with(|| crate::stored::load(&home, e))
+            .clone()
     }
 
     /// A view's `processes()` (decision 0160 §8, §9): refused unless its extension declares
@@ -1374,7 +1515,11 @@ impl Core {
         let mut out: Vec<ActionInfo> = s
             .manifest_actions
             .iter()
-            .map(|(ext, action)| ActionInfo { ext: ext.clone(), action: action.clone(), loaded: false })
+            .map(|(ext, action)| ActionInfo {
+                ext: ext.clone(),
+                action: action.clone(),
+                loaded: false,
+            })
             .collect();
         for c in &s.commands {
             let Ok(action) = serde_json::from_value::<ActionDescriptor>(c["action"].clone()) else {
@@ -1382,12 +1527,23 @@ impl Core {
             };
             match out.iter_mut().find(|i| i.action.id == action.id) {
                 Some(i) => i.loaded = true,
-                None => out.push(ActionInfo { ext: c["ext"].as_str().unwrap_or_default().to_owned(), action, loaded: true }),
+                None => out.push(ActionInfo {
+                    ext: c["ext"].as_str().unwrap_or_default().to_owned(),
+                    action,
+                    loaded: true,
+                }),
             }
         }
         // First: an extension's action of the same id never stands in for the app's own.
-        let own: Vec<ActionInfo> =
-            s.host_actions.iter().map(|(a, _)| ActionInfo { ext: "orrery".into(), action: a.clone(), loaded: true }).collect();
+        let own: Vec<ActionInfo> = s
+            .host_actions
+            .iter()
+            .map(|(a, _)| ActionInfo {
+                ext: "orrery".into(),
+                action: a.clone(),
+                loaded: true,
+            })
+            .collect();
         out.retain(|i| !own.iter().any(|o| o.action.id == i.action.id));
         out.splice(0..0, own);
         out
@@ -1399,8 +1555,14 @@ impl Core {
     /// # Errors
     ///
     /// The descriptor does not read, with the key and the fix.
-    pub fn host_action(&self, id: &str, descriptor: &Value, handler: HostAction) -> Result<(), String> {
-        let action = orrery_ext_api::action::descriptor(id, &format!("host_action(\"{id}\")"), descriptor)?;
+    pub fn host_action(
+        &self,
+        id: &str,
+        descriptor: &Value,
+        handler: HostAction,
+    ) -> Result<(), String> {
+        let action =
+            orrery_ext_api::action::descriptor(id, &format!("host_action(\"{id}\")"), descriptor)?;
         let mut s = self.registry.lock();
         s.host_actions.retain(|(a, _)| a.id != id);
         s.host_actions.push((action, handler));
@@ -1409,7 +1571,10 @@ impl Core {
 
     /// The described action `id` and its extension.
     fn described(&self, id: &str) -> Option<(String, ActionDescriptor)> {
-        self.actions().into_iter().find(|i| i.action.id == id).map(|i| (i.ext, i.action))
+        self.actions()
+            .into_iter()
+            .find(|i| i.action.id == id)
+            .map(|i| (i.ext, i.action))
     }
 
     /// Tells this machine's node that this window holds the app's actions (`actions.serve`, decision 0188), with the
@@ -1425,10 +1590,16 @@ impl Core {
                 let Some(node) = core.node() else { continue };
                 let link = core.links.load(std::sync::atomic::Ordering::Relaxed);
                 let sessions = local_terminals(&core.shared.lock().tabs);
-                if said.as_ref().is_some_and(|(l, s, at)| *l == link && *s == sessions && at.elapsed() < Duration::from_secs(15)) {
+                if said.as_ref().is_some_and(|(l, s, at)| {
+                    *l == link && *s == sessions && at.elapsed() < Duration::from_secs(15)
+                }) {
                     continue;
                 }
-                if node.request(json!({ "t": "actions.serve", "sessions": sessions })).await.is_ok() {
+                if node
+                    .request(json!({ "t": "actions.serve", "sessions": sessions }))
+                    .await
+                    .is_ok()
+                {
                     said = Some((link, sessions, Instant::now()));
                 }
             }
@@ -1452,7 +1623,9 @@ impl Core {
             },
             "actions.run" => {
                 let session = frame["session"].as_str().unwrap_or_default();
-                let shown = local_terminals(&self.shared.lock().tabs).iter().any(|t| t == session);
+                let shown = local_terminals(&self.shared.lock().tabs)
+                    .iter()
+                    .any(|t| t == session);
                 if !shown {
                     return done(Err(refusal(
                         format!("no session `{session}` in this Orrery window"),
@@ -1462,7 +1635,10 @@ impl Core {
                 let caller = json!({ "kind": "agent", "session": session, "node": frame["node"] });
                 self.run_action(id, frame["input"].clone(), caller, done);
             }
-            ask => done(Err(CallError::fault(format!("this Orrery window does not answer `{ask}`: update Orrery")).to_string())),
+            ask => done(Err(CallError::fault(format!(
+                "this Orrery window does not answer `{ask}`: update Orrery"
+            ))
+            .to_string())),
         }
     }
 
@@ -1480,7 +1656,13 @@ impl Core {
         if let Err(r) = orrery_policy::view::check_action_input(&action, &input) {
             return reply(Err(refusal(r.why, r.fix)));
         }
-        let own = self.registry.lock().host_actions.iter().find(|(a, _)| a.id == action.id).map(|(_, h)| Arc::clone(h));
+        let own = self
+            .registry
+            .lock()
+            .host_actions
+            .iter()
+            .find(|(a, _)| a.id == action.id)
+            .map(|(_, h)| Arc::clone(h));
         if let Some(handler) = own {
             return handler(input, caller, reply);
         }
@@ -1493,7 +1675,17 @@ impl Core {
             .find(|c| c["name"] == id && c["ext"] == ext.as_str())
             .and_then(|c| c["key"].as_str())
             .map(str::to_owned);
-        s.calls.insert(call.clone(), ActionCall { action, ext, input, caller, reply, key: None });
+        s.calls.insert(
+            call.clone(),
+            ActionCall {
+                action,
+                ext,
+                input,
+                caller,
+                reply,
+                key: None,
+            },
+        );
         if let Some(key) = key {
             deliver(&mut s, &call, &key);
         }
@@ -1503,8 +1695,15 @@ impl Core {
             tokio::time::sleep(ACTION_ANSWER).await;
             let late = registry.lock().calls.remove(&call);
             if let Some(c) = late {
-                let what = if c.key.is_none() { "its view did not load" } else { "its view did not answer" };
-                let error = format!("`{}` got no answer in 30 s: {what}; look at `{}`'s view, then run it again", c.action.id, c.ext);
+                let what = if c.key.is_none() {
+                    "its view did not load"
+                } else {
+                    "its view did not answer"
+                };
+                let error = format!(
+                    "`{}` got no answer in 30 s: {what}; look at `{}`'s view, then run it again",
+                    c.action.id, c.ext
+                );
                 (c.reply)(Err(CallError::fault(error).to_string()));
             }
         });
@@ -1515,7 +1714,11 @@ impl Core {
     /// refused (`{ why, fix }`) and nothing is kept.
     fn declare(&self, key: &str, ext: &str, name: &str, given: &Value) -> Result<(), Value> {
         let mut s = self.registry.lock();
-        let manifest = s.manifest_actions.iter().find(|(e, a)| e == ext && a.id == name).map(|(_, a)| a.clone());
+        let manifest = s
+            .manifest_actions
+            .iter()
+            .find(|(e, a)| e == ext && a.id == name)
+            .map(|(_, a)| a.clone());
         let code = if given.is_null() {
             None
         } else {
@@ -1534,7 +1737,8 @@ impl Core {
         if let Some(a) = code.or(manifest) {
             one["action"] = json!(a);
         }
-        s.commands.retain(|c| !(c["key"] == key && c["name"] == name));
+        s.commands
+            .retain(|c| !(c["key"] == key && c["name"] == name));
         s.commands.push(one);
         let waiting: Vec<String> = s
             .calls
@@ -1556,7 +1760,10 @@ impl Core {
             .find(|i| i.id == ext)
             .map(|i| i.manifest.clone())
             .ok_or_else(|| {
-                CallError::fault(format!("no extension `{ext}` is installed: install it, then ask again")).to_string()
+                CallError::fault(format!(
+                    "no extension `{ext}` is installed: install it, then ask again"
+                ))
+                .to_string()
             })
     }
 
@@ -1583,7 +1790,8 @@ impl Core {
     ) {
         let Some(node) = node else {
             return reply(Err(CallError::Away(
-                "not connected to the node: start it with `orrery node up`, then reopen the app".to_owned(),
+                "not connected to the node: start it with `orrery node up`, then reopen the app"
+                    .to_owned(),
             )
             .to_string()));
         };
@@ -1606,8 +1814,12 @@ impl Core {
                     Failure::Unsupported => {}
                     Failure::Refused => ::log::debug!("{area}: {t} refused: {why}"),
                     Failure::Missing => ::log::debug!("{area}: {t}: not there: {why}"),
-                    Failure::Away => crate::log::info(&area, &format!("{t} not sent, the node is away: {why}")),
-                    Failure::Older => crate::log::info(&area, &format!("{t} failed on the older node: {why}")),
+                    Failure::Away => {
+                        crate::log::info(&area, &format!("{t} not sent, the node is away: {why}"))
+                    }
+                    Failure::Older => {
+                        crate::log::info(&area, &format!("{t} failed on the older node: {why}"))
+                    }
                     Failure::Fault => crate::log::warn(&area, &format!("{t} failed: {why}")),
                 }
                 why
@@ -1629,7 +1841,10 @@ fn reply_to(call: HostCall) -> Reply {
 
 /// A policy refusal as a [`Reply`] carries it.
 /// A `sessions.folders` answer passed on as it came; taken, it marks [`Shared::folders_told`] for the next pass.
-pub(crate) fn folders_told(shared: &Mutex<Shared>, r: Result<Value, CallError>) -> Result<Value, CallError> {
+pub(crate) fn folders_told(
+    shared: &Mutex<Shared>,
+    r: Result<Value, CallError>,
+) -> Result<Value, CallError> {
     if r.is_ok() {
         shared.lock().folders_told = true;
     }
@@ -1637,20 +1852,37 @@ pub(crate) fn folders_told(shared: &Mutex<Shared>, r: Result<Value, CallError>) 
 }
 
 fn refused_by(r: orrery_proto::view::Refused) -> String {
-    CallError::Refused { refused: r, outside: false }.to_string()
+    CallError::Refused {
+        refused: r,
+        outside: false,
+    }
+    .to_string()
 }
 
 /// Whether a view call `t` on `path`, refused by the node, was refused only because no workspace (a running
 /// session's folder) holds `path`: with `path` itself a workspace, the extension's `[requires]` would allow it.
 /// A refusal for anything else (no `[requires]` entry, `..`, an undeclared surface) is not.
-fn outside_workspaces(manifest: &orrery_ext_api::ExtensionManifest, surface: &str, t: &str, path: &std::path::Path) -> bool {
+fn outside_workspaces(
+    manifest: &orrery_ext_api::ExtensionManifest,
+    surface: &str,
+    t: &str,
+    path: &std::path::Path,
+) -> bool {
     use orrery_policy::{ViewAccess, ViewCall, check_view_call};
     let access = match t {
         "view.read" | "view.image" | "view.list" | "view.watch" => ViewAccess::Read(path),
         "view.write" => ViewAccess::Write(path),
         _ => return false,
     };
-    check_view_call(manifest, &ViewCall { surface, access, workspaces: &[path.to_path_buf()] }).is_ok()
+    check_view_call(
+        manifest,
+        &ViewCall {
+            surface,
+            access,
+            workspaces: &[path.to_path_buf()],
+        },
+    )
+    .is_ok()
 }
 
 /// The refusal [`outside_workspaces`] finds, in the person's words: what holds no file, and what to do.
@@ -1671,7 +1903,10 @@ fn deliver(s: &mut ViewRegistry, id: &str, key: &str) {
     };
     c.key = Some(key.to_owned());
     if let Some(channel) = s.channels.get(key) {
-        let _ = channel.send("command", json!({ "name": c.action.id, "input": c.input, "caller": c.caller, "call": id }));
+        let _ = channel.send(
+            "command",
+            json!({ "name": c.action.id, "input": c.input, "caller": c.caller, "call": id }),
+        );
     }
 }
 
@@ -1712,7 +1947,9 @@ fn action_answer(call: Value, r: Result<Value, String>) -> Value {
     match r {
         Ok(value) => answer["value"] = value,
         Err(e) => match CallError::from_wire(&e) {
-            refused @ CallError::Refused { .. } => answer["refused"] = refused.wire()["refused"].take(),
+            refused @ CallError::Refused { .. } => {
+                answer["refused"] = refused.wire()["refused"].take()
+            }
             other => answer["error"] = json!(other.said()),
         },
     }
@@ -1752,14 +1989,18 @@ pub(crate) fn view_machines(s: &Shared) -> Value {
 /// A view's `settings()`: the person's `[extensions.<id>]` in `config.toml`, as JSON.
 pub(crate) fn settings(ext: &str) -> Value {
     // shortcut: the user layer only, as surfaces.rs reads it; read the workspace layer once the app resolves config with trust.
-    type Settings = crate::cache::Cache<PathBuf, Option<(std::time::SystemTime, u64)>, Option<toml::Table>>;
+    type Settings =
+        crate::cache::Cache<PathBuf, Option<(std::time::SystemTime, u64)>, Option<toml::Table>>;
     // Read and parsed again only when the file's time or size moved: a view asks `state` at every load.
-    static READ: std::sync::LazyLock<Settings> = std::sync::LazyLock::new(|| crate::cache::Cache::new(4));
+    static READ: std::sync::LazyLock<Settings> =
+        std::sync::LazyLock::new(|| crate::cache::Cache::new(4));
     let Some(path) = orrery_config::layer::user_dir().map(|d| d.join("config.toml")) else {
         return json!({});
     };
     let table = READ.get(&path, crate::cache::file_stamp(&path), || {
-        std::fs::read_to_string(&path).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
     });
     table
         .as_ref()
@@ -1819,7 +2060,12 @@ impl Outbox {
 
     /// A chunk in: `Ok(())` to send now ([`Self::take`]), `Err(wait)` to send after `wait` (a timer to start),
     /// `None` held for the timer that runs.
-    fn push(&mut self, bytes: &[u8], seq: u64, now: std::time::Instant) -> Option<Result<(), std::time::Duration>> {
+    fn push(
+        &mut self,
+        bytes: &[u8],
+        seq: u64,
+        now: std::time::Instant,
+    ) -> Option<Result<(), std::time::Duration>> {
         self.carry.extend_from_slice(bytes);
         self.text.push_str(&utf8_prefix(&mut self.carry));
         self.seq = seq;
@@ -1839,7 +2085,10 @@ impl Outbox {
     fn take(&mut self, now: std::time::Instant) -> (String, bool) {
         self.armed = false;
         self.last = Some(now);
-        (std::mem::take(&mut self.text), std::mem::take(&mut self.reset))
+        (
+            std::mem::take(&mut self.text),
+            std::mem::take(&mut self.reset),
+        )
     }
 }
 
@@ -1860,8 +2109,9 @@ fn utf8_prefix(buf: &mut Vec<u8>) -> String {
 /// Runs the harness beside this app (`orrery ext browse`, `orrery install`):
 /// its stdout, or its stderr when it fails.
 pub(crate) fn run_harness(args: &[&str]) -> Result<String, String> {
-    run_bin(&crate::node::harness_bin(), args)
-        .inspect_err(|e| crate::log::warn("host", &format!("`orrery {}` failed: {e}", args.join(" "))))
+    run_bin(&crate::node::harness_bin(), args).inspect_err(|e| {
+        crate::log::warn("host", &format!("`orrery {}` failed: {e}", args.join(" ")))
+    })
 }
 
 /// As [`run_harness`], with `bin` as the harness.
@@ -1891,7 +2141,11 @@ pub(crate) fn run_bin(bin: &std::path::Path, args: &[&str]) -> Result<String, St
 
 /// `orrery install <id> --yes` as [`run_bin`] runs it, with `on_step(step, n)` for each `orrery: <step> …` line
 /// on its stderr as it comes (`downloading` 1, `verifying` 2, `installing` 3). Those lines are left out of the error.
-pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str, u32, u32)) -> Result<String, String> {
+pub(crate) fn run_install(
+    bin: &std::path::Path,
+    id: &str,
+    on_step: &dyn Fn(&str, u32, u32),
+) -> Result<String, String> {
     use std::io::{BufRead, Read};
     let args = ["install", id, "--yes", "--json"];
     let mut command = std::process::Command::new(bin);
@@ -1902,9 +2156,12 @@ pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str
         .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("could not run `{}` ({e}): is Orrery installed?", bin.display()))?;
+    let mut child = command.spawn().map_err(|e| {
+        format!(
+            "could not run `{}` ({e}): is Orrery installed?",
+            bin.display()
+        )
+    })?;
     // stdout on its own thread, so a full pipe never stalls the child while stderr is read.
     let mut stdout = child.stdout.take().expect("piped");
     let out = std::thread::spawn(move || {
@@ -1913,20 +2170,32 @@ pub(crate) fn run_install(bin: &std::path::Path, id: &str, on_step: &dyn Fn(&str
         s
     });
     let mut err = Vec::new();
-    for line in std::io::BufReader::new(child.stderr.take().expect("piped")).lines().map_while(Result::ok) {
+    for line in std::io::BufReader::new(child.stderr.take().expect("piped"))
+        .lines()
+        .map_while(Result::ok)
+    {
         match step_of(&line) {
             Some((step, n, of)) => on_step(&step, n, of),
             None => err.push(line),
         }
     }
-    let status = child.wait().map_err(|e| format!("`orrery install {id}` failed ({e})"))?;
+    let status = child
+        .wait()
+        .map_err(|e| format!("`orrery install {id}` failed ({e})"))?;
     let stdout = out.join().unwrap_or_default();
     if status.success() {
         return Ok(stdout);
     }
     let err = err.join("\n").trim().to_owned();
-    let err = if err.is_empty() { format!("`orrery {}` failed", args.join(" ")) } else { err };
-    crate::log::warn("host", &format!("`orrery {}` failed: {err}", args.join(" ")));
+    let err = if err.is_empty() {
+        format!("`orrery {}` failed", args.join(" "))
+    } else {
+        err
+    };
+    crate::log::warn(
+        "host",
+        &format!("`orrery {}` failed: {err}", args.join(" ")),
+    );
     Err(err)
 }
 
@@ -1952,32 +2221,64 @@ fn paste_dir() -> Option<PathBuf> {
 
 /// The clipboard's image saved for a paste, its path; `None` when the clipboard holds no image.
 fn paste_image() -> Result<Option<String>, String> {
-    let Some(png) = clipboard_png()? else { return Ok(None) };
-    let dir = paste_dir().ok_or("No Orrery home was found: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let Some(png) = clipboard_png()? else {
+        return Ok(None);
+    };
+    let dir =
+        paste_dir().ok_or("No Orrery home was found: set ORRERY_HOME, or HOME / USERPROFILE")?;
     save_pasted(&dir, &png, std::time::SystemTime::now()).map(|p| Some(p.display().to_string()))
 }
 
 /// Writes `png` as a new `paste-<ms>-<n>.png` in `dir` (made when missing), after removing the pastes there older
 /// than [`PASTE_KEEP`].
-pub fn save_pasted(dir: &std::path::Path, png: &[u8], now: std::time::SystemTime) -> Result<PathBuf, String> {
+pub fn save_pasted(
+    dir: &std::path::Path,
+    png: &[u8],
+    now: std::time::SystemTime,
+) -> Result<PathBuf, String> {
     if png.len() > PASTE_MAX {
-        return Err(format!("The image is {} MB; images up to {} MB can be pasted: save it and drag the file onto the session", png.len() >> 20, PASTE_MAX >> 20));
+        return Err(format!(
+            "The image is {} MB; images up to {} MB can be pasted: save it and drag the file onto the session",
+            png.len() >> 20,
+            PASTE_MAX >> 20
+        ));
     }
     if !png.starts_with(PNG_MAGIC) {
         return Err("The clipboard's image is not a PNG: copy it again from the Snipping Tool or a browser, or save it and drag the file onto the session".into());
     }
-    std::fs::create_dir_all(dir).map_err(|e| format!("{} could not be made ({e}): check that the folder can be written", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "{} could not be made ({e}): check that the folder can be written",
+            dir.display()
+        )
+    })?;
     prune_pasted(dir, now);
-    let ms = now.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let ms = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     for n in 0..100 {
         let path = dir.join(format!("paste-{ms}-{n}.png"));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(mut f) => {
                 use std::io::Write as _;
-                return f.write_all(png).map(|()| path.clone()).map_err(|e| format!("{} was not written ({e}): check the disk has room", path.display()));
+                return f.write_all(png).map(|()| path.clone()).map_err(|e| {
+                    format!(
+                        "{} was not written ({e}): check the disk has room",
+                        path.display()
+                    )
+                });
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("{} was not written ({e}): check that the folder can be written", path.display())),
+            Err(e) => {
+                return Err(format!(
+                    "{} was not written ({e}): check that the folder can be written",
+                    path.display()
+                ));
+            }
         }
     }
     Err("Too many pastes this millisecond: paste again".into())
@@ -1985,10 +2286,18 @@ pub fn save_pasted(dir: &std::path::Path, png: &[u8], now: std::time::SystemTime
 
 /// Removes the pastes in `dir` older than [`PASTE_KEEP`]; best effort (a file still open stays until the next).
 pub fn prune_pasted(dir: &std::path::Path, now: std::time::SystemTime) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
-        let ours = e.file_name().to_str().is_some_and(|n| n.starts_with("paste-") && n.ends_with(".png"));
-        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > PASTE_KEEP));
+        let ours = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with("paste-") && n.ends_with(".png"));
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > PASTE_KEEP));
         if ours && old {
             let _ = std::fs::remove_file(e.path());
         }
@@ -2002,7 +2311,10 @@ fn clipboard_png() -> Result<Option<Vec<u8>>, String> {
         Win32::{
             Foundation::HGLOBAL,
             System::{
-                DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW},
+                DataExchange::{
+                    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+                    RegisterClipboardFormatW,
+                },
                 Memory::{GlobalLock, GlobalSize, GlobalUnlock},
                 Ole::CF_DIB,
             },
@@ -2018,7 +2330,8 @@ fn clipboard_png() -> Result<Option<Vec<u8>>, String> {
                 Err(_) => Ok(None),
             };
         }
-        OpenClipboard(None).map_err(|_| "Another app has the clipboard open: paste again".to_owned())?;
+        OpenClipboard(None)
+            .map_err(|_| "Another app has the clipboard open: paste again".to_owned())?;
         let bytes = GetClipboardData(png).ok().and_then(|h| {
             let memory = HGLOBAL(h.0);
             let ptr = GlobalLock(memory) as *const u8;
@@ -2068,7 +2381,12 @@ pub fn mouse_text(d: &Value) -> Option<String> {
         }
     }
     let n = |k: &str| u16::try_from(d[k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
-    let at = MouseEvent { kind, column: n("col"), row: n("row"), modifiers };
+    let at = MouseEvent {
+        kind,
+        column: n("col"),
+        row: n("row"),
+        modifiers,
+    };
     let b = AgentBox {
         w: u16::MAX,
         h: u16::MAX,
@@ -2082,10 +2400,11 @@ pub fn mouse_text(d: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        OUT_FRAME, Outbox, PASTE_MAX, mouse_text, outside_refusal, outside_workspaces, save_pasted, step_of, utf8_prefix,
-    };
     use super::{Arc, Core, Mutex, NOTICE_ACTIONS, Reply, Value};
+    use super::{
+        OUT_FRAME, Outbox, PASTE_MAX, mouse_text, outside_refusal, outside_workspaces, save_pasted,
+        step_of, utf8_prefix,
+    };
 
     /// The refusal a reply carries.
     fn refusal_of(r: Result<Value, String>) -> Value {
@@ -2098,7 +2417,10 @@ mod tests {
             step_of(r#"{"step":2,"of":3,"verb":"verifying","id":"jira"}"#),
             Some(("verifying".to_owned(), 2, 3))
         );
-        assert_eq!(step_of(r#"{"step":1,"of":2,"verb":"verifying","id":"./x"}"#).map(|s| s.2), Some(2));
+        assert_eq!(
+            step_of(r#"{"step":1,"of":2,"verb":"verifying","id":"./x"}"#).map(|s| s.2),
+            Some(2)
+        );
         assert_eq!(step_of("orrery: verifying ./x…"), None);
         assert_eq!(step_of("error: verifying failed"), None);
     }
@@ -2108,19 +2430,33 @@ mod tests {
     /// and that went out as an error report.
     #[test]
     fn stopping_a_watch_its_node_took_away_is_no_error() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let (tx, rx) = std::sync::mpsc::channel();
         let reply: Reply = Box::new(move |r| tx.send(r).unwrap());
-        core.view_request("files:tree", "files", "tree", json!({ "t": "view.unwatch", "watch": "w-6" }), reply);
-        assert_eq!(rx.try_recv().unwrap(), Ok(json!({})), "answered at once, though no node is connected");
+        core.view_request(
+            "files:tree",
+            "files",
+            "tree",
+            json!({ "t": "view.unwatch", "watch": "w-6" }),
+            reply,
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Ok(json!({})),
+            "answered at once, though no node is connected"
+        );
     }
 
     /// Audit A1: a panic while the shared state is held does not poison it. With a std mutex every later lock
     /// panicked and the whole desktop went down with the one handler that failed.
     #[test]
     fn a_panic_holding_the_shared_state_leaves_it_usable() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let shared = Arc::clone(&core.shared);
         let died = std::thread::spawn(move || {
@@ -2130,7 +2466,10 @@ mod tests {
         })
         .join();
         assert!(died.is_err(), "the thread panicked");
-        assert!(core.shared.lock().rescan, "the lock is taken again and the write before the panic is read");
+        assert!(
+            core.shared.lock().rescan,
+            "the lock is taken again and the write before the panic is read"
+        );
     }
 
     fn manifest(requires: &str) -> orrery_ext_api::ExtensionManifest {
@@ -2147,30 +2486,78 @@ mod tests {
     /// `run` are answered with the refusal `orrery_policy` gives, word for word.
     #[test]
     fn the_host_asks_policy_for_links_tabs_and_runs() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let m = manifest("read = [\"workspace\"]");
-        let installed = crate::extensions::Installed { id: "docs".into(), dir: std::env::temp_dir(), dev: false, manifest: m.clone() };
-        core.installed.put((), (), super::Exts { scanned: Vec::new(), broken: Vec::new(), shipped: Vec::new(), views: vec![installed] });
+        let installed = crate::extensions::Installed {
+            id: "docs".into(),
+            dir: std::env::temp_dir(),
+            dev: false,
+            manifest: m.clone(),
+        };
+        core.installed.put(
+            (),
+            (),
+            super::Exts {
+                scanned: Vec::new(),
+                broken: Vec::new(),
+                shipped: Vec::new(),
+                views: vec![installed],
+            },
+        );
         {
             let mut s = core.shared.lock();
             s.desktop = true;
             s.desk = json!({ "panes": [{ "id": "p2", "kind": "files:editor" }] });
-            core.registry.lock().commands = vec![json!({ "key": "review:panel", "ext": "review", "name": "review.comment" })];
+            core.registry.lock().commands =
+                vec![json!({ "key": "review:panel", "ext": "review", "name": "review.comment" })];
         }
         let got: Got = Arc::default();
         let policy = |r: Result<(), orrery_proto::view::Refused>| {
             let r = r.unwrap_err();
             json!({ "why": r.why, "fix": r.fix })
         };
-        core.view_app("docs:panel", "docs", json!({ "op": "openUrl", "url": "https://getorrery.dev" }), keep(&got));
-        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::check_open_url(&m, "https://getorrery.dev")));
+        core.view_app(
+            "docs:panel",
+            "docs",
+            json!({ "op": "openUrl", "url": "https://getorrery.dev" }),
+            keep(&got),
+        );
+        assert_eq!(
+            refusal_of(got.lock().pop().unwrap()),
+            policy(orrery_policy::check_open_url(&m, "https://getorrery.dev"))
+        );
         let args = json!({ "pane": "p2" });
-        core.view_app("docs:panel", "docs", json!({ "op": "tabs", "ask": "closePane", "args": args }), keep(&got));
+        core.view_app(
+            "docs:panel",
+            "docs",
+            json!({ "op": "tabs", "ask": "closePane", "args": args }),
+            keep(&got),
+        );
         let desk = core.shared.lock().desk.clone();
-        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::check_tabs(&m, "docs", "docs:panel", "closePane", &args, &desk)));
-        core.view_app("docs:panel", "docs", json!({ "op": "run", "name": "review.comment" }), keep(&got));
-        assert_eq!(refusal_of(got.lock().pop().unwrap()), policy(orrery_policy::view::check_run(&m, "review.comment")));
+        assert_eq!(
+            refusal_of(got.lock().pop().unwrap()),
+            policy(orrery_policy::check_tabs(
+                &m,
+                "docs",
+                "docs:panel",
+                "closePane",
+                &args,
+                &desk
+            ))
+        );
+        core.view_app(
+            "docs:panel",
+            "docs",
+            json!({ "op": "run", "name": "review.comment" }),
+            keep(&got),
+        );
+        assert_eq!(
+            refusal_of(got.lock().pop().unwrap()),
+            policy(orrery_policy::view::check_run(&m, "review.comment"))
+        );
     }
 
     fn names(l: &[&str]) -> std::collections::HashSet<String> {
@@ -2181,18 +2568,36 @@ mod tests {
     /// under the caller's own key; null and its view closing forget it.
     #[test]
     fn a_pane_status_is_checked_kept_by_its_view_and_forgotten_on_close() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let got: Got = Arc::default();
-        let status = |key: &str, s: Value| core.view_app(key, "docs", json!({ "op": "status", "status": s }), keep(&got));
-        for bad in [json!({ "count": -1 }), json!({ "count": 2.5 }), json!({ "loading": false }), json!({ "failed": "x".repeat(201) }), json!("3")] {
+        let status = |key: &str, s: Value| {
+            core.view_app(
+                key,
+                "docs",
+                json!({ "op": "status", "status": s }),
+                keep(&got),
+            )
+        };
+        for bad in [
+            json!({ "count": -1 }),
+            json!({ "count": 2.5 }),
+            json!({ "loading": false }),
+            json!({ "failed": "x".repeat(201) }),
+            json!("3"),
+        ] {
             status("docs:panel", bad);
             assert!(got.lock().pop().unwrap().is_err());
         }
         assert!(core.registry.lock().status.is_empty());
         status("docs:panel", json!({ "count": 3 }));
         assert!(got.lock().pop().unwrap().is_ok());
-        assert_eq!(core.registry.lock().status.get("docs:panel"), Some(&json!({ "count": 3 })));
+        assert_eq!(
+            core.registry.lock().status.get("docs:panel"),
+            Some(&json!({ "count": 3 }))
+        );
         status("docs:panel", Value::Null);
         assert!(core.registry.lock().status.is_empty());
         status("docs:editor@p1", json!({ "loading": true }));
@@ -2206,29 +2611,76 @@ mod tests {
     /// is the host's and not the view's, a press reaches only its own view, once, and nothing once that view is gone.
     #[test]
     fn a_notice_action_is_capped_and_goes_only_to_its_own_view() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
-        let ask = core.notice("notes:pad", "notes", &json!({ "text": "Deleted", "action": { "label": "Undo", "id": "1" } }));
+        let ask = core.notice(
+            "notes:pad",
+            "notes",
+            &json!({ "text": "Deleted", "action": { "label": "Undo", "id": "1" } }),
+        );
         assert_eq!(ask["action"]["label"], "Undo");
         let id = ask["action"]["id"].as_str().unwrap().to_owned();
         assert_ne!(id, "1", "the shell never holds the view's own id");
-        let other = core.notice("todo:list", "todo", &json!({ "text": "Moved", "action": { "label": "Open", "id": "1" } }));
+        let other = core.notice(
+            "todo:list",
+            "todo",
+            &json!({ "text": "Moved", "action": { "label": "Open", "id": "1" } }),
+        );
         let other = other["action"]["id"].as_str().unwrap().to_owned();
         assert_ne!(id, other);
         let long = "x".repeat(orrery_policy::view::NOTICE_LABEL_MAX + 1);
-        let capped = core.notice("notes:pad", "notes", &json!({ "text": "Deleted", "action": { "label": long, "id": "2" } }));
+        let capped = core.notice(
+            "notes:pad",
+            "notes",
+            &json!({ "text": "Deleted", "action": { "label": long, "id": "2" } }),
+        );
         assert_eq!(capped, json!({ "op": "notify", "text": "Deleted" }));
-        assert_eq!(core.notice("notes:pad", "notes", &json!({ "text": "Saved" })), json!({ "op": "notify", "text": "Saved" }));
+        assert_eq!(
+            core.notice("notes:pad", "notes", &json!({ "text": "Saved" })),
+            json!({ "op": "notify", "text": "Saved" })
+        );
 
-        assert_eq!(core.registry.lock().notice_pressed("n-00000000000000000000000000000000"), None);
-        assert_eq!(core.registry.lock().notice_pressed(&id), Some(("notes:pad".to_owned(), "1".to_owned())));
-        assert_eq!(core.registry.lock().notice_pressed(&id), None, "pressed once");
+        assert_eq!(
+            core.registry
+                .lock()
+                .notice_pressed("n-00000000000000000000000000000000"),
+            None
+        );
+        assert_eq!(
+            core.registry.lock().notice_pressed(&id),
+            Some(("notes:pad".to_owned(), "1".to_owned()))
+        );
+        assert_eq!(
+            core.registry.lock().notice_pressed(&id),
+            None,
+            "pressed once"
+        );
         core.forget_views(&names(&["todo:list"]), &names(&["notes"]));
-        assert!(!core.notice_pressed(&other), "its view is gone: nothing runs");
+        assert!(
+            !core.notice_pressed(&other),
+            "its view is gone: nothing runs"
+        );
 
-        let ids: Vec<String> = (0..=NOTICE_ACTIONS).map(|i| core.registry.lock().offer_notice("notes:pad", &i.to_string())).collect();
-        assert_eq!(core.registry.lock().notice_pressed(&ids[0]), None, "the oldest was pushed out");
-        assert!(core.registry.lock().notice_pressed(&ids[NOTICE_ACTIONS]).is_some());
+        let ids: Vec<String> = (0..=NOTICE_ACTIONS)
+            .map(|i| {
+                core.registry
+                    .lock()
+                    .offer_notice("notes:pad", &i.to_string())
+            })
+            .collect();
+        assert_eq!(
+            core.registry.lock().notice_pressed(&ids[0]),
+            None,
+            "the oldest was pushed out"
+        );
+        assert!(
+            core.registry
+                .lock()
+                .notice_pressed(&ids[NOTICE_ACTIONS])
+                .is_some()
+        );
     }
 
     /// A core whose installed extension `review` describes `review.comment` in its manifest (as `rescan` fills it),
@@ -2236,7 +2688,9 @@ mod tests {
     type Got = Arc<Mutex<Vec<Result<Value, String>>>>;
 
     fn with_action() -> (tokio::runtime::Runtime, Core, Got) {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let m = orrery_ext_api::ExtensionManifest::from_toml_str(
             "[extension]\napi = \"orrery-ext/2\"\nid = \"review\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\
@@ -2245,7 +2699,11 @@ mod tests {
             "orrery.toml",
         )
         .expect("a manifest");
-        core.registry.lock().manifest_actions = m.described.iter().map(|a| ("review".to_owned(), a.clone())).collect();
+        core.registry.lock().manifest_actions = m
+            .described
+            .iter()
+            .map(|a| ("review".to_owned(), a.clone()))
+            .collect();
         (rt, core, Arc::default())
     }
 
@@ -2258,22 +2716,59 @@ mod tests {
     fn a_manifests_action_is_listed_before_its_view_and_a_call_waits_for_it() {
         let (_rt, core, got) = with_action();
         let listed = core.actions();
-        assert_eq!((listed.len(), listed[0].action.id.as_str(), listed[0].loaded), (1, "review.comment", false));
+        assert_eq!(
+            (listed.len(), listed[0].action.id.as_str(), listed[0].loaded),
+            (1, "review.comment", false)
+        );
         // Called before the view declared it: it waits, then reaches the view that does.
-        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
+        core.run_action(
+            "review.comment",
+            json!({ "path": "a.rs", "line": 3 }),
+            json!({ "kind": "menu" }),
+            keep(&got),
+        );
         assert!(got.lock().is_empty(), "nothing answered yet");
-        core.view_app("review:panel", "review", json!({ "op": "command", "name": "review.comment" }), keep(&got));
+        core.view_app(
+            "review:panel",
+            "review",
+            json!({ "op": "command", "name": "review.comment" }),
+            keep(&got),
+        );
         assert!(core.actions()[0].loaded);
-        assert_eq!(got.lock().pop(), Some(Ok(Value::Null)), "the declaration answered");
+        assert_eq!(
+            got.lock().pop(),
+            Some(Ok(Value::Null)),
+            "the declaration answered"
+        );
         // Another view cannot answer it; its own view's answer reaches the caller, checked against `returns`.
-        core.view_app("other:panel", "other", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
+        core.view_app(
+            "other:panel",
+            "other",
+            json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }),
+            keep(&got),
+        );
         assert!(got.lock().pop().unwrap().is_err());
-        core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }), keep(&got));
+        core.view_app(
+            "review:panel",
+            "review",
+            json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "c1" } }),
+            keep(&got),
+        );
         let answers = std::mem::take(&mut *got.lock());
         assert_eq!(answers, vec![Ok(json!({ "id": "c1" })), Ok(Value::Null)]);
         // A result that does not fit `returns` is an error naming the field.
-        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
-        core.view_app("review:panel", "review", json!({ "op": "answer", "call": "call-2", "ok": true, "value": { "id": 7 } }), keep(&got));
+        core.run_action(
+            "review.comment",
+            json!({ "path": "a.rs", "line": 3 }),
+            json!({ "kind": "menu" }),
+            keep(&got),
+        );
+        core.view_app(
+            "review:panel",
+            "review",
+            json!({ "op": "answer", "call": "call-2", "ok": true, "value": { "id": 7 } }),
+            keep(&got),
+        );
         let first = got.lock().remove(0).unwrap_err();
         assert!(first.contains("`id` wants a string"), "{first}");
     }
@@ -2281,15 +2776,48 @@ mod tests {
     #[test]
     fn a_call_is_refused_for_its_input_exposure_or_name_with_the_fix() {
         let (_rt, core, got) = with_action();
-        core.run_action("review.comment", json!({ "path": "a.rs", "line": "3" }), json!({ "kind": "menu" }), keep(&got));
-        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "agent" }), keep(&got));
-        core.run_action("review.nope", Value::Null, json!({ "kind": "agent" }), keep(&got));
+        core.run_action(
+            "review.comment",
+            json!({ "path": "a.rs", "line": "3" }),
+            json!({ "kind": "menu" }),
+            keep(&got),
+        );
+        core.run_action(
+            "review.comment",
+            json!({ "path": "a.rs", "line": 3 }),
+            json!({ "kind": "agent" }),
+            keep(&got),
+        );
+        core.run_action(
+            "review.nope",
+            Value::Null,
+            json!({ "kind": "agent" }),
+            keep(&got),
+        );
         let why: Vec<Value> = got.lock().drain(..).map(refusal_of).collect();
-        assert_eq!(why[0]["why"], "`review.comment`: its input `line` wants a number, not a string");
+        assert_eq!(
+            why[0]["why"],
+            "`review.comment`: its input `line` wants a number, not a string"
+        );
         // Not exposed, to an agent: the same words as no such action (decision 0188 §4).
-        assert_eq!(why[1], why[2].to_string().replace("review.nope", "review.comment").parse::<Value>().unwrap());
-        assert!(why[2]["why"].as_str().unwrap().contains("no action `review.nope`"));
-        assert!(core.registry.lock().calls.is_empty(), "a refused call runs nothing");
+        assert_eq!(
+            why[1],
+            why[2]
+                .to_string()
+                .replace("review.nope", "review.comment")
+                .parse::<Value>()
+                .unwrap()
+        );
+        assert!(
+            why[2]["why"]
+                .as_str()
+                .unwrap()
+                .contains("no action `review.nope`")
+        );
+        assert!(
+            core.registry.lock().calls.is_empty(),
+            "a refused call runs nothing"
+        );
     }
 
     /// `orrery command`'s asks (decision 0188), relayed by a real node table to this core over the node wire, as
@@ -2299,7 +2827,11 @@ mod tests {
     fn orrery_command_reaches_the_app_through_the_node() {
         use serde_json::json;
         use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let m = orrery_ext_api::ExtensionManifest::from_toml_str(
             "[extension]\napi = \"orrery-ext/2\"\nid = \"notes\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\
@@ -2311,7 +2843,11 @@ mod tests {
         .expect("a manifest");
         {
             let mut s = core.shared.lock();
-            core.registry.lock().manifest_actions = m.described.iter().map(|a| ("notes".to_owned(), a.clone())).collect();
+            core.registry.lock().manifest_actions = m
+                .described
+                .iter()
+                .map(|a| ("notes".to_owned(), a.clone()))
+                .collect();
             s.tabs = json!([{ "terminal": "t-01", "kind": "agent" }, { "terminal": "box/t-01", "kind": "agent" }]);
         }
         let table = Arc::new(orrery_transport::node::Sessions::new());
@@ -2335,9 +2871,16 @@ mod tests {
                         }
                     }
                 });
-                orrery_transport::listener::channel::serve_node_only(&served, Box::pin(inbound), &out).await;
+                orrery_transport::listener::channel::serve_node_only(
+                    &served,
+                    Box::pin(inbound),
+                    &out,
+                )
+                .await;
             });
-            let node = crate::node::Node::lines(app_r, app_w, core.listener()).await.unwrap();
+            let node = crate::node::Node::lines(app_r, app_w, core.listener())
+                .await
+                .unwrap();
             *core.node.lock() = Some(node);
         });
         let ask = |raw: Value| rt.block_on(table.node_request(&raw)).expect("answered");
@@ -2351,41 +2894,81 @@ mod tests {
             if r.ok {
                 break r.value.unwrap();
             }
-            assert!(std::time::Instant::now() < deadline, "the window never served them: {r:?}");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window never served them: {r:?}"
+            );
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
-        let ids: Vec<&str> = list["actions"].as_array().unwrap().iter().filter_map(|a| a["action"]["id"].as_str()).collect();
+        let ids: Vec<&str> = list["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["action"]["id"].as_str())
+            .collect();
         assert_eq!(ids, ["notes.note"], "the unexposed one is not listed");
         let shown = ask(json!({ "t": "actions.show", "id": "s1", "action": "notes.note" }));
-        assert_eq!(shown.value.unwrap()["action"]["input"]["text"]["type"], "string");
+        assert_eq!(
+            shown.value.unwrap()["action"]["input"]["text"]["type"],
+            "string"
+        );
         let why = |r: orrery_transport::reply::Reply| r.refused.expect("refused");
-        let hidden = why(ask(json!({ "t": "actions.show", "id": "s2", "action": "notes.wipe" })));
+        let hidden = why(ask(
+            json!({ "t": "actions.show", "id": "s2", "action": "notes.wipe" }),
+        ));
         assert!(hidden.why.contains("no action `notes.wipe`"), "{hidden:?}");
-        let run = |id: &str, input: Value, session: &str| {
-            json!({ "t": "actions.run", "id": "r", "action": id, "input": input, "session": session, "node": "n1" })
-        };
-        assert_eq!(why(ask(run("notes.wipe", json!({}), "t-01"))).why, hidden.why, "not exposed reads as unknown");
+        let run = |id: &str, input: Value, session: &str| json!({ "t": "actions.run", "id": "r", "action": id, "input": input, "session": session, "node": "n1" });
+        assert_eq!(
+            why(ask(run("notes.wipe", json!({}), "t-01"))).why,
+            hidden.why,
+            "not exposed reads as unknown"
+        );
         let stranger = why(ask(run("notes.note", json!({ "text": "hi" }), "t-99")));
-        assert!(stranger.why.contains("no session `t-99`") && stranger.fix.contains("--session"), "{stranger:?}");
+        assert!(
+            stranger.why.contains("no session `t-99`") && stranger.fix.contains("--session"),
+            "{stranger:?}"
+        );
         let other = why(ask(run("notes.note", json!({ "text": "hi" }), "box/t-01")));
-        assert!(other.why.contains("no session"), "another machine's terminal is not this node's: {other:?}");
+        assert!(
+            other.why.contains("no session"),
+            "another machine's terminal is not this node's: {other:?}"
+        );
         let bad = why(ask(run("notes.note", json!({ "text": 3 }), "t-01")));
         assert!(bad.why.contains("`text` wants a string"), "{bad:?}");
         // A good call reaches the view that declared it, as an agent of the session; its answer comes back.
         let got: Got = Arc::default();
-        core.view_app("notes:panel", "notes", json!({ "op": "command", "name": "notes.note" }), keep(&got));
+        core.view_app(
+            "notes:panel",
+            "notes",
+            json!({ "op": "command", "name": "notes.note" }),
+            keep(&got),
+        );
         let t = Arc::clone(&table);
-        let running = rt.spawn(async move { t.node_request(&run("notes.note", json!({ "text": "hi" }), "t-01")).await });
+        let running = rt.spawn(async move {
+            t.node_request(&run("notes.note", json!({ "text": "hi" }), "t-01"))
+                .await
+        });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let caller = loop {
             if let Some(c) = core.registry.lock().calls.get("call-1") {
                 break c.caller.clone();
             }
-            assert!(std::time::Instant::now() < deadline, "the call never reached the app");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the call never reached the app"
+            );
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
-        assert_eq!(caller, json!({ "kind": "agent", "session": "t-01", "node": "n1" }));
-        core.view_app("notes:panel", "notes", json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "n1" } }), keep(&got));
+        assert_eq!(
+            caller,
+            json!({ "kind": "agent", "session": "t-01", "node": "n1" })
+        );
+        core.view_app(
+            "notes:panel",
+            "notes",
+            json!({ "op": "answer", "call": "call-1", "ok": true, "value": { "id": "n1" } }),
+            keep(&got),
+        );
         let done = rt.block_on(running).unwrap().expect("answered");
         assert_eq!((done.ok, done.value), (true, Some(json!({ "id": "n1" }))));
     }
@@ -2396,9 +2979,24 @@ mod tests {
     fn a_closed_views_registrations_go_with_it_and_its_calls_wait_for_a_new_one() {
         let (_rt, core, got) = with_action();
         let (board, panel) = ("review:board@p1", "review:panel");
-        core.view_app(board, "review", json!({ "op": "command", "name": "review.comment" }), keep(&got));
-        core.view_app(panel, "review", json!({ "op": "command", "name": "other" }), keep(&got));
-        core.run_action("review.comment", json!({ "path": "a.rs", "line": 3 }), json!({ "kind": "menu" }), keep(&got));
+        core.view_app(
+            board,
+            "review",
+            json!({ "op": "command", "name": "review.comment" }),
+            keep(&got),
+        );
+        core.view_app(
+            panel,
+            "review",
+            json!({ "op": "command", "name": "other" }),
+            keep(&got),
+        );
+        core.run_action(
+            "review.comment",
+            json!({ "path": "a.rs", "line": 3 }),
+            json!({ "kind": "menu" }),
+            keep(&got),
+        );
         got.lock().clear();
         {
             let mut s = core.registry.lock();
@@ -2406,18 +3004,34 @@ mod tests {
             s.props.insert(panel.to_owned(), json!({ "x": 2 }));
             s.kv.insert(("review".to_owned(), "n".to_owned()), json!(1));
             s.kv.insert(("removed".to_owned(), "n".to_owned()), json!(1));
-            s.asks.insert("ask-1".to_owned(), (board.to_owned(), keep(&got)));
+            s.asks
+                .insert("ask-1".to_owned(), (board.to_owned(), keep(&got)));
             s.refused.push((board.to_owned(), json!({})));
         }
-        let set = |l: &[&str]| l.iter().map(|k| (*k).to_owned()).collect::<std::collections::HashSet<String>>();
+        let set = |l: &[&str]| {
+            l.iter()
+                .map(|k| (*k).to_owned())
+                .collect::<std::collections::HashSet<String>>()
+        };
         core.forget_views(&set(&[board]), &set(&["review"]));
         let s = core.registry.lock();
-        let keys: Vec<&str> = s.commands.iter().filter_map(|c| c["key"].as_str()).collect();
+        let keys: Vec<&str> = s
+            .commands
+            .iter()
+            .filter_map(|c| c["key"].as_str())
+            .collect();
         assert_eq!(keys, [panel], "the closed view's commands go");
         assert_eq!(s.props.keys().collect::<Vec<_>>(), [panel]);
-        assert_eq!(s.kv.keys().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["review"], "a removed extension's values go");
+        assert_eq!(
+            s.kv.keys().map(|(e, _)| e.as_str()).collect::<Vec<_>>(),
+            ["review"],
+            "a removed extension's values go"
+        );
         assert!(s.asks.is_empty() && s.refused.is_empty());
-        assert_eq!(s.calls["call-1"].key, None, "the call waits for a view that declares it again");
+        assert_eq!(
+            s.calls["call-1"].key, None,
+            "the call waits for a view that declares it again"
+        );
         drop(s);
         let answered = got.lock().pop().expect("the ask is answered");
         assert!(answered.unwrap_err().contains("closed"));
@@ -2431,9 +3045,20 @@ mod tests {
             core.view_app(k, "browser", json!({ "op": "closeSelf" }), keep(&got));
             got.lock().pop().expect("answered")
         };
-        assert!(close("browser:open").unwrap_err().contains("not the popup open now"), "no popup open");
-        core.shared.lock().screen_mut().popup = Some(super::Block { key: "browser:open".to_owned(), ..super::Block::default() });
-        assert!(close("browser:page@p1").is_err(), "another view of it cannot close it");
+        assert!(
+            close("browser:open")
+                .unwrap_err()
+                .contains("not the popup open now"),
+            "no popup open"
+        );
+        core.shared.lock().screen_mut().popup = Some(super::Block {
+            key: "browser:open".to_owned(),
+            ..super::Block::default()
+        });
+        assert!(
+            close("browser:page@p1").is_err(),
+            "another view of it cannot close it"
+        );
         assert_eq!(close("browser:open"), Ok(Value::Null));
     }
 
@@ -2441,8 +3066,19 @@ mod tests {
     #[test]
     fn worktree_path_needs_a_folder_and_a_branch() {
         let (_rt, core, got) = with_action();
-        core.view_app("worktrees:panel", "worktrees", json!({ "op": "worktreePath", "top": "C:/p/shop" }), keep(&got));
-        assert!(got.lock().pop().unwrap().unwrap_err().contains("worktreePath(top, branch)"));
+        core.view_app(
+            "worktrees:panel",
+            "worktrees",
+            json!({ "op": "worktreePath", "top": "C:/p/shop" }),
+            keep(&got),
+        );
+        assert!(
+            got.lock()
+                .pop()
+                .unwrap()
+                .unwrap_err()
+                .contains("worktreePath(top, branch)")
+        );
     }
 
     /// Audit A8: trust is the shell's (`orrery.trust`); a view asking for it is refused and nothing is recorded.
@@ -2450,8 +3086,20 @@ mod tests {
     fn a_view_cannot_read_or_grant_trust() {
         let (_rt, core, got) = with_action();
         for op in ["trust", "orrery.trust"] {
-            core.view_app("x:panel", "x", json!({ "op": op, "ask": "grant", "folder": "C:/p/shop" }), keep(&got));
-            assert!(got.lock().pop().unwrap().unwrap_err().contains("is not an @getorrery/app call"), "{op}");
+            core.view_app(
+                "x:panel",
+                "x",
+                json!({ "op": op, "ask": "grant", "folder": "C:/p/shop" }),
+                keep(&got),
+            );
+            assert!(
+                got.lock()
+                    .pop()
+                    .unwrap()
+                    .unwrap_err()
+                    .contains("is not an @getorrery/app call"),
+                "{op}"
+            );
         }
     }
 
@@ -2459,7 +3107,9 @@ mod tests {
     /// went.
     #[test]
     fn a_late_terminal_frame_passes_and_makes_no_entry() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let listen = core.listener();
         listen(json!({ "t": "terminal.output", "terminal": "t-9", "data": "aGk=", "seq": 1 }));
@@ -2472,10 +3122,16 @@ mod tests {
     /// manifests' actions come with it.
     #[test]
     fn the_installed_extensions_are_read_once_until_they_are_refreshed() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let ws = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(ws.path());
-        let dir = ws.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("memo");
+        let dir = ws
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("memo");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
@@ -2484,11 +3140,18 @@ mod tests {
         .unwrap();
         let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
         assert!(core.manifest_of("memo").is_ok());
-        assert!(core.actions().iter().any(|a| a.action.id == "memo.jot"), "its actions are known with it");
+        assert!(
+            core.actions().iter().any(|a| a.action.id == "memo.jot"),
+            "its actions are known with it"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(core.manifest_of("memo").is_ok(), "not read from disk again");
         core.refresh_installed();
-        assert!(core.manifest_of("memo").unwrap_err().contains("no extension `memo`"));
+        assert!(
+            core.manifest_of("memo")
+                .unwrap_err()
+                .contains("no extension `memo`")
+        );
         assert!(!core.actions().iter().any(|a| a.action.id == "memo.jot"));
     }
 
@@ -2496,8 +3159,14 @@ mod tests {
     fn the_answer_to_the_node_keeps_a_refusal_or_an_error() {
         use super::action_answer;
         use serde_json::json;
-        let refused = action_answer(json!("a1"), Err(json!({ "refused": { "why": "w", "fix": "f" } }).to_string()));
-        assert_eq!(refused, json!({ "t": "actions.answer", "call": "a1", "ok": false, "refused": { "why": "w", "fix": "f" } }));
+        let refused = action_answer(
+            json!("a1"),
+            Err(json!({ "refused": { "why": "w", "fix": "f" } }).to_string()),
+        );
+        assert_eq!(
+            refused,
+            json!({ "t": "actions.answer", "call": "a1", "ok": false, "refused": { "why": "w", "fix": "f" } })
+        );
         let plain = action_answer(json!("a2"), Err("it broke".into()));
         assert_eq!(plain["error"], "it broke");
         assert_eq!(action_answer(json!("a3"), Ok(json!(1)))["value"], 1);
@@ -2509,12 +3178,21 @@ mod tests {
         let differs = json!({ "op": "command", "name": "review.comment", "action": { "title": "Other", "description": "Adds a comment.", "input": { "path": "string", "line": "number" }, "returns": { "id": "string" } } });
         core.view_app("review:panel", "review", differs, keep(&got));
         let why = refusal_of(got.lock().pop().unwrap())["why"].clone();
-        assert!(why.as_str().unwrap().contains("orrery.toml says `title = \"Comment\"`, the code says `title = \"Other\"`"), "{why}");
+        assert!(
+            why.as_str().unwrap().contains(
+                "orrery.toml says `title = \"Comment\"`, the code says `title = \"Other\"`"
+            ),
+            "{why}"
+        );
         assert!(!core.actions()[0].loaded, "nothing kept");
         // Described in code only: listed once declared, with its own descriptor.
         let own = json!({ "op": "command", "name": "review.clear", "action": { "title": "Clear", "description": "Clears the comments.", "exposed": true } });
         core.view_app("review:panel", "review", own, keep(&got));
-        let clear = core.actions().into_iter().find(|i| i.action.id == "review.clear").expect("listed");
+        let clear = core
+            .actions()
+            .into_iter()
+            .find(|i| i.action.id == "review.clear")
+            .expect("listed");
         assert!(clear.loaded && clear.action.exposed);
     }
 
@@ -2528,25 +3206,55 @@ mod tests {
 
     #[test]
     fn a_read_refused_only_for_want_of_a_running_sessions_folder_is_told_apart() {
-        let file = std::path::Path::new(if cfg!(windows) { "C:/else/a.md" } else { "/else/a.md" });
+        let file = std::path::Path::new(if cfg!(windows) {
+            "C:/else/a.md"
+        } else {
+            "/else/a.md"
+        });
         let ws = manifest("read = [\"workspace\"]\nwrite = [\"workspace\"]");
-        for t in ["view.read", "view.list", "view.watch", "view.image", "view.write"] {
+        for t in [
+            "view.read",
+            "view.list",
+            "view.watch",
+            "view.image",
+            "view.write",
+        ] {
             assert!(outside_workspaces(&ws, "panel", t, file), "{t}");
         }
         // The author's cases: no such entry, an undeclared surface, a path with `..`, a call that is no file's.
-        assert!(!outside_workspaces(&manifest("read = [\"processes\"]"), "panel", "view.read", file));
+        assert!(!outside_workspaces(
+            &manifest("read = [\"processes\"]"),
+            "panel",
+            "view.read",
+            file
+        ));
         assert!(!outside_workspaces(&ws, "tree", "view.read", file));
-        assert!(!outside_workspaces(&ws, "panel", "view.read", &file.join("..").join("b.md")));
+        assert!(!outside_workspaces(
+            &ws,
+            "panel",
+            "view.read",
+            &file.join("..").join("b.md")
+        ));
         assert!(!outside_workspaces(&ws, "panel", "view.exec", file));
         let r = outside_refusal(file).wire()["refused"].take();
         assert_eq!(r["outside"], true);
-        assert!(r["why"].as_str().unwrap().starts_with("no running session's folder holds"), "{r}");
-        assert_eq!(r["fix"], "Start the session that works in this folder, or open the file from a session");
+        assert!(
+            r["why"]
+                .as_str()
+                .unwrap()
+                .starts_with("no running session's folder holds"),
+            "{r}"
+        );
+        assert_eq!(
+            r["fix"],
+            "Start the session that works in this folder, or open the file from a session"
+        );
     }
 
     /// A scratch folder of its own under the system's temp folder, removed after.
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("orrery-paste-test-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("orrery-paste-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -2560,7 +3268,13 @@ mod tests {
         let a = save_pasted(&dir, &png, now).unwrap();
         let b = save_pasted(&dir, &png, now).unwrap();
         assert_ne!(a, b, "two pastes in one millisecond");
-        assert!(a.file_name().unwrap().to_str().unwrap().starts_with("paste-"));
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("paste-")
+        );
         assert_eq!(std::fs::read(&a).unwrap(), png);
         // Eight days on: both are old, and the next paste removes them; a file not ours stays.
         std::fs::write(dir.join("notes.png"), b"x").unwrap();
@@ -2574,7 +3288,10 @@ mod tests {
     fn a_paste_that_is_no_png_or_too_large_is_refused_with_the_fix() {
         let dir = scratch("refuse");
         let bmp = save_pasted(&dir, b"BM....", std::time::SystemTime::now()).unwrap_err();
-        assert!(bmp.contains("not a PNG") && bmp.contains("drag the file"), "{bmp}");
+        assert!(
+            bmp.contains("not a PNG") && bmp.contains("drag the file"),
+            "{bmp}"
+        );
         let huge = [b"\x89PNG\r\n\x1a\n".as_slice(), &vec![0; PASTE_MAX]].concat();
         let big = save_pasted(&dir, &huge, std::time::SystemTime::now()).unwrap_err();
         assert!(big.contains("up to 20 MB"), "{big}");
@@ -2587,7 +3304,10 @@ mod tests {
         let ev = |kind: &str, motion: u8| json!({ "kind": kind, "button": "left", "col": 4, "row": 2, "sgr": true, "motion": motion });
         assert_eq!(mouse_text(&ev("down", 0)).as_deref(), Some("\x1b[<0;5;3M"));
         assert_eq!(mouse_text(&ev("up", 0)).as_deref(), Some("\x1b[<0;5;3m"));
-        assert_eq!(mouse_text(&ev("wheelDown", 0)).as_deref(), Some("\x1b[<65;5;3M"));
+        assert_eq!(
+            mouse_text(&ev("wheelDown", 0)).as_deref(),
+            Some("\x1b[<65;5;3M")
+        );
         assert_eq!(mouse_text(&ev("move", 0)), None);
         assert_eq!(mouse_text(&ev("drag", 0)), None);
         assert_eq!(mouse_text(&ev("drag", 1)).as_deref(), Some("\x1b[<32;5;3M"));
@@ -2602,8 +3322,14 @@ mod tests {
     use std::time::{Duration, Instant};
 
     /// As the host pushes: what is due now is taken at once.
-    fn push(out: &mut Outbox, bytes: &[u8], seq: u64, now: Instant) -> Option<Result<String, Duration>> {
-        out.push(bytes, seq, now).map(|r| r.map(|()| out.take(now).0))
+    fn push(
+        out: &mut Outbox,
+        bytes: &[u8],
+        seq: u64,
+        now: Instant,
+    ) -> Option<Result<String, Duration>> {
+        out.push(bytes, seq, now)
+            .map(|r| r.map(|()| out.take(now).0))
     }
 
     #[test]
@@ -2612,13 +3338,22 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(push(&mut out, b"a", 1, t0), Some(Ok("a".to_owned())));
         // Within the frame: a timer for what is left of it, then held.
-        assert_eq!(push(&mut out, b"b\x1b[3", 2, t0 + Duration::from_millis(4)), Some(Err(OUT_FRAME - Duration::from_millis(4))));
-        assert_eq!(push(&mut out, b"1mc", 3, t0 + Duration::from_millis(6)), None);
+        assert_eq!(
+            push(&mut out, b"b\x1b[3", 2, t0 + Duration::from_millis(4)),
+            Some(Err(OUT_FRAME - Duration::from_millis(4)))
+        );
+        assert_eq!(
+            push(&mut out, b"1mc", 3, t0 + Duration::from_millis(6)),
+            None
+        );
         // The timer: every byte, in order, the escape cut between chunks whole again; the last chunk's number.
         assert_eq!(out.take(t0 + OUT_FRAME), ("b\x1b[31mc".to_owned(), false));
         assert_eq!(out.seq, 3);
         // A frame after the last send: at once again.
-        assert_eq!(push(&mut out, b"d", 4, t0 + OUT_FRAME * 2), Some(Ok("d".to_owned())));
+        assert_eq!(
+            push(&mut out, b"d", 4, t0 + OUT_FRAME * 2),
+            Some(Ok("d".to_owned()))
+        );
     }
 
     #[test]
@@ -2635,7 +3370,10 @@ mod tests {
         let mut out = Outbox::default();
         let t0 = Instant::now();
         assert_eq!(push(&mut out, b"a", 1, t0), Some(Ok("a".to_owned())));
-        assert!(matches!(push(&mut out, b"old \xe2\x82", 2, t0), Some(Err(_))));
+        assert!(matches!(
+            push(&mut out, b"old \xe2\x82", 2, t0),
+            Some(Err(_))
+        ));
         out.reset();
         assert_eq!(push(&mut out, b"\x1bcnew", 9, t0), None);
         assert_eq!(out.take(t0 + OUT_FRAME), ("\x1bcnew".to_owned(), true));
@@ -2664,11 +3402,18 @@ mod tests {
 
     /// Drives a subscription and its outbox as the listener and its timers do: every frame read, a timer firing
     /// at random moments.
-    fn deliver(sub: &mut Sub, out: &mut Outbox, frames: &[serde_json::Value], mut rng: u64) -> String {
+    fn deliver(
+        sub: &mut Sub,
+        out: &mut Outbox,
+        frames: &[serde_json::Value],
+        mut rng: u64,
+    ) -> String {
         let mut now = Instant::now();
         let mut got = String::new();
         for frame in frames {
-            rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            rng = rng
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             now += Duration::from_millis(rng >> 60);
             for take in sub.frame(frame) {
                 let (bytes, seq) = match take {
@@ -2698,7 +3443,9 @@ mod tests {
     #[test]
     fn an_older_node_attached_twice_on_one_connection_shows_each_chunk_once_in_order() {
         // What the dev window showed: a shell's output and prompt twice, the cursor two rows off.
-        let want: String = (1..=200u32).map(|i| format!("\x1b[3{}m{i}\u{e9}\u{20ac}\r\n", i % 8)).collect();
+        let want: String = (1..=200u32)
+            .map(|i| format!("\x1b[3{}m{i}\u{e9}\u{20ac}\r\n", i % 8))
+            .collect();
         // Cut at every few bytes: inside escapes and inside characters.
         let (mut chunks, mut rest) = (Vec::new(), want.as_bytes());
         while !rest.is_empty() {
@@ -2724,14 +3471,20 @@ mod tests {
                 sub.begin();
                 sub.attached(&json!({ "terminal": "t-01", "seq": 0 }));
                 // The first frame is taken as the replay: drawn on a cleared terminal.
-                assert_eq!(deliver(&mut sub, &mut out, &frames, case), format!("\x1bc{want}"), "{streams} streams, case {case}");
+                assert_eq!(
+                    deliver(&mut sub, &mut out, &frames, case),
+                    format!("\x1bc{want}"),
+                    "{streams} streams, case {case}"
+                );
             }
         }
     }
 
     #[test]
     fn a_v2_stream_cut_anywhere_arrives_whole_and_once() {
-        let want: String = (1..=300u32).map(|i| format!("\x1b[3{}m{i}\u{e9}\u{20ac}\r\n", i % 8)).collect();
+        let want: String = (1..=300u32)
+            .map(|i| format!("\x1b[3{}m{i}\u{e9}\u{20ac}\r\n", i % 8))
+            .collect();
         let snapshot = "\x1bc\x1b[1;1Hscreen";
         let (mut chunks, mut rest) = (Vec::new(), want.as_bytes());
         while !rest.is_empty() {
@@ -2757,7 +3510,9 @@ mod tests {
             }
             let mut got = String::new();
             let now = Instant::now();
-            for take in sub.attached(&json!({ "sub": 3, "seq": 10, "snapshot": b64.encode(snapshot) })) {
+            for take in
+                sub.attached(&json!({ "sub": 3, "seq": 10, "snapshot": b64.encode(snapshot) }))
+            {
                 match take {
                     Take::Reset { bytes, seq } => {
                         out.reset();

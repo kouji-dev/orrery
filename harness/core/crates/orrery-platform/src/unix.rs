@@ -247,7 +247,12 @@ pub fn login_path() -> Option<std::ffi::OsString> {
     let shell = std::env::var_os("SHELL")
         .map(PathBuf::from)
         .filter(|s| s.is_file())
-        .or_else(|| ["/bin/zsh", "/bin/sh"].into_iter().map(PathBuf::from).find(|s| s.is_file()))?;
+        .or_else(|| {
+            ["/bin/zsh", "/bin/sh"]
+                .into_iter()
+                .map(PathBuf::from)
+                .find(|s| s.is_file())
+        })?;
     let mark = crate::PATH_MARK;
     // fish keeps PATH as a list; the others as one string.
     let line = if shell.file_name().is_some_and(|n| n == "fish") {
@@ -272,7 +277,9 @@ pub fn login_path() -> Option<std::ffi::OsString> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             // Our own child, by its handle.
             _ => {
                 let _ = child.kill();

@@ -35,12 +35,21 @@ fn saved(node: &Node, app: &mut Headless, n: usize) -> Value {
 
 /// The last place the shell asked the host to draw `key` (`orrery.blocks`).
 fn block(node: &Node, key: &str) -> Option<Value> {
-    node.calls("blocks").pop()?["blocks"].as_array()?.iter().find(|b| b["key"] == key).cloned()
+    node.calls("blocks").pop()?["blocks"]
+        .as_array()?
+        .iter()
+        .find(|b| b["key"] == key)
+        .cloned()
 }
 
 /// One agent, the views given, IDE mode (the default: the side and bottom panes open).
 fn ide(node: &Node, views: Value) -> Headless {
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     node.answer("views", views);
     let mut app = start_desktop(node);
     app.wait_for("text:Commands").unwrap();
@@ -51,7 +60,12 @@ fn ide(node: &Node, views: Value) -> Headless {
 #[test]
 fn the_rails_splitter_widens_the_rail_saves_its_size_and_clamps() {
     let node = Node::new();
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     let mut app = start_desktop(&node);
     app.wait_for("text:Commands").unwrap();
     let grip = splitter(&app, 254.0, 400.0, 746.0);
@@ -94,12 +108,17 @@ fn the_panels_splitter_widens_it_leftward_and_clamps_without_saving() {
     assert_eq!(rect(&app, &grip).x, 955.0);
     assert_eq!(rect(&app, &grip).y, 93.0);
     let files = block(&node, "files:tree").unwrap();
-    assert_eq!((files["x"].as_f64(), files["y"].as_f64()), (Some(1275.0 - 320.0 + 4.0), Some(93.0 + 28.0)));
+    assert_eq!(
+        (files["x"].as_f64(), files["y"].as_f64()),
+        (Some(1275.0 - 320.0 + 4.0), Some(93.0 + 28.0))
+    );
 
     // 80 points left: 400 points.
     app.drag(&grip, by(-80.0, 0.0)).unwrap();
     assert_eq!(rect(&app, &grip).x, 875.0);
-    node.wait_call(&mut app, "blocks", |_| block(&node, "files:tree").is_some_and(|b| b["x"] == 1275 - 400 + 4));
+    node.wait_call(&mut app, "blocks", |_| {
+        block(&node, "files:tree").is_some_and(|b| b["x"] == 1275 - 400 + 4)
+    });
 
     // Far left: the terminal keeps 240 points of the 1016-point pane (its border's point included).
     app.drag(&grip, by(-900.0, 0.0)).unwrap();
@@ -138,7 +157,10 @@ fn the_bottom_panes_splitter_raises_it_saves_and_clamps() {
 
 /// Two views in the bottom pane (a session's panel has no tabs: the bottom pane's row is the only one).
 fn two_below() -> Value {
-    json!([view("logs:panel", "Logs", "below"), view("git:panel", "Git", "below")])
+    json!([
+        view("logs:panel", "Logs", "below"),
+        view("git:panel", "Git", "below")
+    ])
 }
 
 #[test]
@@ -148,10 +170,13 @@ fn a_tab_dropped_on_its_own_row_moves_nothing() {
     app.wait_for("text:Git").unwrap();
     let from = rect(&app, "text:Git");
     let to = rect(&app, "text:Logs");
-    app.drag("text:Git", by(to.x - from.x, to.y - from.y)).unwrap();
+    app.drag("text:Git", by(to.x - from.x, to.y - from.y))
+        .unwrap();
     node.never(&mut app, "layout", |_| true);
     // The drag took the views off screen; released, the pane shows its first again.
-    node.wait_call(&mut app, "blocks", |_| block(&node, "logs:panel").is_some_and(|b| b["y"].as_f64() > Some(500.0)));
+    node.wait_call(&mut app, "blocks", |_| {
+        block(&node, "logs:panel").is_some_and(|b| b["y"].as_f64() > Some(500.0))
+    });
 }
 
 #[test]
@@ -162,7 +187,9 @@ fn a_tab_moved_under_six_points_is_a_press_and_moves_nothing() {
     // The pane shows its first view until another tab is pressed.
     node.wait_call(&mut app, "blocks", |_| block(&node, "logs:panel").is_some());
     app.drag("text:Git", by(3.0, 2.0)).unwrap();
-    node.wait_call(&mut app, "blocks", |_| block(&node, "git:panel").is_some() && block(&node, "logs:panel").is_none());
+    node.wait_call(&mut app, "blocks", |_| {
+        block(&node, "git:panel").is_some() && block(&node, "logs:panel").is_none()
+    });
     node.never(&mut app, "layout", |_| true);
 }
 
@@ -174,5 +201,7 @@ fn a_tab_released_outside_every_tab_row_moves_nothing() {
     // Up into the centre column, over no tab row.
     app.drag("text:Git", by(-100.0, -300.0)).unwrap();
     node.never(&mut app, "layout", |_| true);
-    node.wait_call(&mut app, "blocks", |_| block(&node, "logs:panel").is_some_and(|b| b["y"].as_f64() > Some(500.0)));
+    node.wait_call(&mut app, "blocks", |_| {
+        block(&node, "logs:panel").is_some_and(|b| b["y"].as_f64() > Some(500.0))
+    });
 }

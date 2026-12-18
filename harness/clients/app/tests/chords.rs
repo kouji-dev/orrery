@@ -10,7 +10,9 @@ const KEYS_TS: &str = include_str!("../../desktop/ui/keys.ts");
 /// The chords of both presets, `alt+${n}` written out.
 fn preset_chords() -> Vec<String> {
     let start = KEYS_TS.find("const VSCODE").expect("keys.ts has VSCODE");
-    let end = KEYS_TS.find("export const PRESETS").expect("keys.ts has PRESETS");
+    let end = KEYS_TS
+        .find("export const PRESETS")
+        .expect("keys.ts has PRESETS");
     let mut out: Vec<String> = KEYS_TS[start..end]
         .split('"')
         .skip(1)
@@ -18,7 +20,10 @@ fn preset_chords() -> Vec<String> {
         .filter(|s| ["ctrl+", "alt+", "shift+"].iter().any(|m| s.starts_with(m)))
         .map(|s| s.replace("\\\\", "\\"))
         .collect();
-    assert!(KEYS_TS[start..end].contains("`alt+${n}`"), "keys.ts no longer spells tab-N as alt+${{n}}: update this test");
+    assert!(
+        KEYS_TS[start..end].contains("`alt+${n}`"),
+        "keys.ts no longer spells tab-N as alt+${{n}}: update this test"
+    );
     out.extend((1..=9).map(|n| format!("alt+{n}")));
     out.sort();
     out.dedup();
@@ -29,7 +34,11 @@ fn preset_chords() -> Vec<String> {
 fn spelled(chord: &str) -> String {
     let parts: Vec<&str> = chord.split('+').collect();
     let (mods, key) = parts.split_at(parts.len() - 1);
-    let (ctrl, alt, shift) = (mods.contains(&"ctrl"), mods.contains(&"alt"), mods.contains(&"shift"));
+    let (ctrl, alt, shift) = (
+        mods.contains(&"ctrl"),
+        mods.contains(&"alt"),
+        mods.contains(&"shift"),
+    );
     let vk = match key[0] {
         "pageup" => Some(0x21),
         "pagedown" => Some(0x22),
@@ -60,7 +69,21 @@ fn shifted_symbol(chord: &str) -> bool {
 #[test]
 fn the_presets_are_read_from_keys_ts() {
     let all = preset_chords();
-    for c in ["ctrl+p", "ctrl+shift+p", "ctrl+shift+a", "ctrl+w", "ctrl+f", "ctrl+\\", "ctrl+,", "ctrl+enter", "ctrl+pagedown", "alt+9", "alt+n", "alt+shift+left", "alt+shift+right"] {
+    for c in [
+        "ctrl+p",
+        "ctrl+shift+p",
+        "ctrl+shift+a",
+        "ctrl+w",
+        "ctrl+f",
+        "ctrl+\\",
+        "ctrl+,",
+        "ctrl+enter",
+        "ctrl+pagedown",
+        "alt+9",
+        "alt+n",
+        "alt+shift+left",
+        "alt+shift+right",
+    ] {
         assert!(all.iter().any(|x| x == c), "{c} is not among {all:?}");
     }
 }
@@ -68,9 +91,18 @@ fn the_presets_are_read_from_keys_ts() {
 #[test]
 fn ctrl_w_closes_in_every_preset_and_a_terminal_keeps_it_by_default() {
     // IntelliJ took VS Code's ctrl+w over its own ctrl+f4 (one chord per command), Orrery's names VS Code's.
-    assert!(!KEYS_TS.contains("\"ctrl+f4\""), "a preset still binds ctrl+f4");
-    assert!(KEYS_TS.contains("close: \"ctrl+w\"") && KEYS_TS.contains("close: VSCODE.close"), "close is not ctrl+w in every preset");
-    assert!(KEYS_TS.contains("export const TERMINAL_DEFAULT = [\"close\", \"sidebar\"];"), "unset [keys] terminal no longer leaves close and sidebar to a terminal");
+    assert!(
+        !KEYS_TS.contains("\"ctrl+f4\""),
+        "a preset still binds ctrl+f4"
+    );
+    assert!(
+        KEYS_TS.contains("close: \"ctrl+w\"") && KEYS_TS.contains("close: VSCODE.close"),
+        "close is not ctrl+w in every preset"
+    );
+    assert!(
+        KEYS_TS.contains("export const TERMINAL_DEFAULT = [\"close\", \"sidebar\"];"),
+        "unset [keys] terminal no longer leaves close and sidebar to a terminal"
+    );
     assert_eq!(spelled("ctrl+w"), "ctrl+w");
 }
 
@@ -82,7 +114,10 @@ fn every_preset_chord_the_window_spells_as_the_preset_does() {
         .map(|c| (spelled(&c), c))
         .filter(|(got, c)| got != c)
         .collect();
-    assert!(wrong.is_empty(), "the window spells these otherwise (got, preset): {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "the window spells these otherwise (got, preset): {wrong:?}"
+    );
 }
 
 #[test]
@@ -93,7 +128,10 @@ fn a_preset_chord_with_shift_on_a_symbol_reaches_the_shell() {
         .map(|c| (spelled(&c), c))
         .filter(|(got, c)| got != c)
         .collect();
-    assert!(wrong.is_empty(), "the window spells these otherwise (got, preset): {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "the window spells these otherwise (got, preset): {wrong:?}"
+    );
 }
 
 #[test]

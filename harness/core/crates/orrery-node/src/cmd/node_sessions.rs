@@ -42,8 +42,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use orrery_transport::node::Sessions;
 use orrery_transport::Hub;
+use orrery_transport::node::Sessions;
 use serde::{Deserialize, Serialize};
 
 use super::node_limits;

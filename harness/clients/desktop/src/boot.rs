@@ -46,7 +46,9 @@ pub enum Phase {
     Outdated,
     /// Connected. `older`: the node is another build than the app's and holds running sessions; it waits for
     /// `orrery.bootReplace` (decision 0180 §4).
-    Ready { older: bool },
+    Ready {
+        older: bool,
+    },
 }
 
 /// The node's own words as what happened and what to do: its messages end in the command that fixes it
@@ -55,16 +57,26 @@ pub fn said(why: &str) -> (String, String) {
     // The app's own `orrery` refused: its first line, and nothing to type (the log has the rest).
     if let Some(first) = why.strip_prefix(orrery_app::node::NO_START) {
         let mut c = first.chars();
-        let first = c.next().map_or_else(String::new, |f| format!("{}{}.", f.to_uppercase(), c.as_str()));
-        return ("Orrery could not start its background service.".to_owned(), first);
+        let first = c.next().map_or_else(String::new, |f| {
+            format!("{}{}.", f.to_uppercase(), c.as_str())
+        });
+        return (
+            "Orrery could not start its background service.".to_owned(),
+            first,
+        );
     }
     let sentence = |s: &str| {
         let s = s.trim().trim_end_matches('.');
         let mut c = s.chars();
-        c.next().map_or_else(String::new, |f| format!("{}{}.", f.to_uppercase(), c.as_str()))
+        c.next().map_or_else(String::new, |f| {
+            format!("{}{}.", f.to_uppercase(), c.as_str())
+        })
     };
     match why.rsplit_once(": ").filter(|(_, fix)| fix.contains('`')) {
-        Some((what, fix)) => (sentence(what), format!("{} Then press Retry.", sentence(fix))),
+        Some((what, fix)) => (
+            sentence(what),
+            format!("{} Then press Retry.", sentence(fix)),
+        ),
         None => (
             sentence(why),
             "Run `orrery node status` in a terminal to see why, then press Retry.".to_owned(),
@@ -86,7 +98,11 @@ impl Boot {
     /// The latest state (`orrery.boot`); the first step when none was told yet.
     pub fn now(&self) -> Value {
         let now = self.state.lock().now.clone();
-        if now.is_null() { state(0, &Phase::Loading("service".into())) } else { now }
+        if now.is_null() {
+            state(0, &Phase::Loading("service".into()))
+        } else {
+            now
+        }
     }
 
     /// Reaches the node again (`orrery.bootRetry`), only after a failure: a start under way, or done, is left alone.
@@ -173,9 +189,16 @@ fn let_views_go(core: &Core) {
 /// app's runtime: the window opens meanwhile. The views wait for it.
 pub fn serve(core: &Core, node: Option<String>, token: Option<String>) -> Boot {
     core.shared.lock().hold_views = true;
-    let boot = Boot { core: core.clone(), node, token, state: Arc::default(), running: Arc::new(AtomicBool::new(false)) };
+    let boot = Boot {
+        core: core.clone(),
+        node,
+        token,
+        state: Arc::default(),
+        running: Arc::new(AtomicBool::new(false)),
+    };
     let b = boot.clone();
-    core.shell.handle("orrery.boot", move |call| call.resolve(b.now()));
+    core.shell
+        .handle("orrery.boot", move |call| call.resolve(b.now()));
     let b = boot.clone();
     core.shell.handle("orrery.bootRetry", move |call| {
         b.retry();
@@ -218,16 +241,24 @@ pub fn heal(dir: &std::path::Path, data: &Value) -> Result<Value, String> {
             std::fs::create_dir_all(dir)
                 .and_then(|()| std::fs::write(&temp, data["note"].to_string()))
                 .and_then(|()| std::fs::rename(&temp, &file))
-                .map_err(|e| format!("could not write {} ({e}): check that Orrery's home folder takes files", file.display()))?;
+                .map_err(|e| {
+                    format!(
+                        "could not write {} ({e}): check that Orrery's home folder takes files",
+                        file.display()
+                    )
+                })?;
             Ok(Value::Null)
         }
         Some("clear") => match std::fs::remove_file(&file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("could not delete {} ({e}): delete it by hand", file.display()))
-            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!(
+                "could not delete {} ({e}): delete it by hand",
+                file.display()
+            )),
             _ => Ok(Value::Null),
         },
-        other => Err(format!("`orrery.heal` takes op \"read\", \"write\" or \"clear\", not {other:?}")),
+        other => Err(format!(
+            "`orrery.heal` takes op \"read\", \"write\" or \"clear\", not {other:?}"
+        )),
     }
 }
 
@@ -240,7 +271,10 @@ mod tests {
         let (what, fix) = said(
             "could not reach the node at ws://127.0.0.1:1/ws (refused): start it with `orrery node up`",
         );
-        assert_eq!(what, "Could not reach the node at ws://127.0.0.1:1/ws (refused).");
+        assert_eq!(
+            what,
+            "Could not reach the node at ws://127.0.0.1:1/ws (refused)."
+        );
         assert_eq!(fix, "Start it with `orrery node up`. Then press Retry.");
         let (what, fix) = said("the node did not start within 10 s: `orrery node status` says why");
         assert_eq!(what, "The node did not start within 10 s.");
@@ -256,27 +290,58 @@ mod tests {
 
     #[test]
     fn each_state_carries_its_order() {
-        assert_eq!(state(3, &Phase::Loading("starting".into())), json!({ "phase": "loading", "step": "starting", "seq": 3 }));
-        assert_eq!(state(4, &Phase::Ready { older: false }), json!({ "phase": "ready", "older": false, "seq": 4 }));
+        assert_eq!(
+            state(3, &Phase::Loading("starting".into())),
+            json!({ "phase": "loading", "step": "starting", "seq": 3 })
+        );
+        assert_eq!(
+            state(4, &Phase::Ready { older: false }),
+            json!({ "phase": "ready", "older": false, "seq": 4 })
+        );
         assert_eq!(state(4, &Phase::Ready { older: true })["older"], true);
-        assert_eq!(state(5, &Phase::Old(Some(1))), json!({ "phase": "old", "sessions": 1, "seq": 5 }));
+        assert_eq!(
+            state(5, &Phase::Old(Some(1))),
+            json!({ "phase": "old", "sessions": 1, "seq": 5 })
+        );
         assert_eq!(state(6, &Phase::Old(None))["sessions"], Value::Null);
-        assert_eq!(state(7, &Phase::Outdated), json!({ "phase": "outdated", "seq": 7 }));
-        let (what, fix) = said("orrery could not start its background service: could not open /x/node.log: denied");
-        assert_eq!((what.as_str(), fix.as_str()), ("Orrery could not start its background service.", "Could not open /x/node.log: denied."));
+        assert_eq!(
+            state(7, &Phase::Outdated),
+            json!({ "phase": "outdated", "seq": 7 })
+        );
+        let (what, fix) = said(
+            "orrery could not start its background service: could not open /x/node.log: denied",
+        );
+        assert_eq!(
+            (what.as_str(), fix.as_str()),
+            (
+                "Orrery could not start its background service.",
+                "Could not open /x/node.log: denied."
+            )
+        );
         let failed = state(5, &Phase::Failed("x: run `y`".into()));
-        assert_eq!((failed["phase"].as_str(), failed["seq"].as_u64()), (Some("failed"), Some(5)));
+        assert_eq!(
+            (failed["phase"].as_str(), failed["seq"].as_u64()),
+            (Some("failed"), Some(5))
+        );
     }
 
     /// The restart note: none reads null, a written one reads back whole, clear deletes it (twice is fine).
     #[test]
     fn the_restart_note_is_read_written_and_cleared() {
-        let dir = std::env::temp_dir().join(format!("orrery-heal-{}", std::process::id())).join("node");
+        let dir = std::env::temp_dir()
+            .join(format!("orrery-heal-{}", std::process::id()))
+            .join("node");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(Value::Null));
         let note = json!({ "sessions": [{ "id": "s1", "how": "continue" }] });
-        assert_eq!(heal(&dir, &json!({ "op": "write", "note": note })), Ok(Value::Null));
-        assert!(!dir.join("restart.json.tmp").exists(), "the temporary file is renamed");
+        assert_eq!(
+            heal(&dir, &json!({ "op": "write", "note": note })),
+            Ok(Value::Null)
+        );
+        assert!(
+            !dir.join("restart.json.tmp").exists(),
+            "the temporary file is renamed"
+        );
         assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(note));
         assert_eq!(heal(&dir, &json!({ "op": "clear" })), Ok(Value::Null));
         assert_eq!(heal(&dir, &json!({ "op": "read" })), Ok(Value::Null));
@@ -288,13 +353,18 @@ mod tests {
     /// The first node only lets the held views load; a node reached again loads every view again.
     #[test]
     fn a_node_reached_again_loads_every_view_again() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         let reload = |core: &Core| core.shared.lock().reload.clone();
         {
             let mut s = core.shared.lock();
             s.hold_views = true;
-            core.registry.lock().channels.insert("changes:panel".into(), nsh_engine::HostChannel::new());
+            core.registry
+                .lock()
+                .channels
+                .insert("changes:panel".into(), nsh_engine::HostChannel::new());
         }
         let_views_go(&core);
         assert!(!core.shared.lock().hold_views);
@@ -307,7 +377,11 @@ mod tests {
     /// newer state), and the views stay held all along.
     #[test]
     fn an_unreachable_node_fails_with_its_fix_and_retry_runs_the_start_again() {
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
         let core = Core::new(rt.handle().clone(), std::env::temp_dir());
         // Port 1 on this computer: nothing listens; the connect is refused at once.
         let boot = serve(&core, Some("http://127.0.0.1:1".into()), None);
@@ -319,13 +393,22 @@ mod tests {
                 if now["phase"] == "failed" && now["seq"].as_u64().unwrap() > seq {
                     return now;
                 }
-                assert!(std::time::Instant::now() < end, "never failed after {seq}: {now}");
+                assert!(
+                    std::time::Instant::now() < end,
+                    "never failed after {seq}: {now}"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         };
         let first = failed_after(0);
-        assert!(first["what"].as_str().unwrap().contains("127.0.0.1:1"), "{first}");
-        assert!(first["fix"].as_str().unwrap().contains("`orrery node up`"), "{first}");
+        assert!(
+            first["what"].as_str().unwrap().contains("127.0.0.1:1"),
+            "{first}"
+        );
+        assert!(
+            first["fix"].as_str().unwrap().contains("`orrery node up`"),
+            "{first}"
+        );
         assert!(core.shared.lock().hold_views);
         // Each step before it was told in order: service, then connecting (no start: `--node` was given).
         assert_eq!(first["seq"], 3);

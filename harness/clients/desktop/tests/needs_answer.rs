@@ -15,12 +15,27 @@ const ASKED: &str = "Claude needs your permission to use Bash";
 /// `orrery.sessions`: these sessions in the open folder `home`, each a Claude Code agent, each in its own tab, the
 /// first in front.
 fn sessions(node: &Node, names: &[&str]) {
-    let list: Vec<Value> = names.iter().map(|n| json!({ "name": n, "folder": "home", "run": "claude" })).collect();
+    let list: Vec<Value> = names
+        .iter()
+        .map(|n| json!({ "name": n, "folder": "home", "run": "claude" }))
+        .collect();
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true, "shown": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    let saved: Vec<Value> = names.iter().enumerate().map(|(i, n)| if i == 0 { json!({ "panes": [n], "shown": true }) } else { json!({ "panes": [n] }) }).collect();
-    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": saved.clone(), "dropped": [] })));
+    let saved: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            if i == 0 {
+                json!({ "panes": [n], "shown": true })
+            } else {
+                json!({ "panes": [n] })
+            }
+        })
+        .collect();
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": saved.clone(), "dropped": [] }))
+    });
     node.channel.handle("orrery.tabsSave", move |call| {
         let tabs = call.data()["tabs"].clone();
         call.resolve(json!({ "tabs": tabs, "dropped": [] }))
@@ -44,7 +59,10 @@ fn asking(id: &str, name: &str, cwd: &str, ask: u64) -> Value {
 }
 
 /// `orrery.terminalAnswer`, answered by `reply`; every call kept.
-fn answers(node: &Node, reply: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static) -> Arc<Mutex<Vec<Value>>> {
+fn answers(
+    node: &Node,
+    reply: impl Fn(&Value) -> Result<Value, String> + Send + Sync + 'static,
+) -> Arc<Mutex<Vec<Value>>> {
     let sent = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&sent);
     node.channel.handle("orrery.terminalAnswer", move |call| {
@@ -69,7 +87,10 @@ fn opened(node: &Node) -> nsh_testing::Headless {
 
 fn two_with_ask(node: &Node) {
     sessions(node, &["claude · alpha", "claude · beta"]);
-    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running"), asking("t-02", "claude · beta", "C:/p/beta", 3)]));
+    node.terminals(json!([
+        agent("t-01", "claude · alpha", "C:/p/alpha", "running"),
+        asking("t-02", "claude · beta", "C:/p/beta", 3)
+    ]));
 }
 
 #[test]
@@ -86,13 +107,24 @@ fn allow_answers_that_question_once_and_opens_nothing() {
     app.wait(GONE).unwrap();
     let calls = sent.lock().unwrap().clone();
     assert_eq!(calls.len(), 1, "one answer, sent once: {calls:?}");
-    assert_eq!(calls[0], json!({ "terminal": "t-02", "machine": orrery_app::machines::LOCAL, "launcher": "claude", "ask": 3, "answer": "allow" }));
+    assert_eq!(
+        calls[0],
+        json!({ "terminal": "t-02", "machine": orrery_app::machines::LOCAL, "launcher": "claude", "ask": 3, "answer": "allow" })
+    );
     // The list stays open and the session in front stays: a button is not the row.
     app.wait_for("text:NEEDS YOU").unwrap();
     app.wait_for("label:Pane claude · alpha").unwrap();
-    assert!(app.screen().id("label:Pane claude · beta").is_err(), "Allow opened the session");
+    assert!(
+        app.screen().id("label:Pane claude · beta").is_err(),
+        "Allow opened the session"
+    );
     // The needs-you ends: the row goes.
-    node.channel.send("terminal.state", json!({ "terminal": "t-02", "state": "working" })).unwrap();
+    node.channel
+        .send(
+            "terminal.state",
+            json!({ "terminal": "t-02", "state": "working" }),
+        )
+        .unwrap();
     app.wait_for_gone(&format!("text:{ASKED}"), GONE).unwrap();
 }
 
@@ -111,26 +143,37 @@ fn a_refusal_is_said_and_the_row_follows_the_next_state() {
     let mut app = opened(&node);
     app.wait_for(&format!("text:{ASKED}")).unwrap();
     app.press("text:Deny").unwrap();
-    app.wait_for("text:The question is gone: it was answered or the agent moved on.").unwrap();
+    app.wait_for("text:The question is gone: it was answered or the agent moved on.")
+        .unwrap();
     // A new question comes with its own id and words: the row shows it, and Deny answers that one.
     node.channel
         .send("terminal.state", json!({ "terminal": "t-02", "state": "needs-you", "ask": { "id": 4, "kind": "permission", "text": "Claude needs your permission to use Write" } }))
         .unwrap();
-    app.wait_for("text:Claude needs your permission to use Write").unwrap();
+    app.wait_for("text:Claude needs your permission to use Write")
+        .unwrap();
     app.press("text:Deny").unwrap();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while sent.lock().unwrap().len() < 2 {
-        assert!(std::time::Instant::now() < end, "the second Deny was never sent");
+        assert!(
+            std::time::Instant::now() < end,
+            "the second Deny was never sent"
+        );
         app.wait(std::time::Duration::from_millis(50)).unwrap();
     }
     let second = sent.lock().unwrap()[1].clone();
-    assert_eq!((&second["ask"], &second["answer"]), (&json!(4), &json!("deny")));
+    assert_eq!(
+        (&second["ask"], &second["answer"]),
+        (&json!(4), &json!("deny"))
+    );
 }
 
 #[test]
 fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     let node = Node::new();
-    sessions(&node, &["claude · alpha", "claude · beta", "claude · gamma"]);
+    sessions(
+        &node,
+        &["claude · alpha", "claude · beta", "claude · gamma"],
+    );
     node.terminals(json!([
         agent("t-01", "claude · alpha", "C:/p/alpha", "running"),
         asking("t-02", "claude · beta", "C:/p/beta", 3),
@@ -142,11 +185,22 @@ fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     let mut app = opened(&node);
     // The prompt's words still show; it reads "needs you", with no button to press.
     app.wait_for(&format!("text:{ASKED}")).unwrap();
-    app.wait_for("text:/Ready for you to look at · gamma/").unwrap();
-    assert!(app.screen().id("text:Allow").is_err(), "Allow without the launcher's keys");
-    assert!(app.screen().id("text:Deny").is_err(), "Deny without the launcher's keys");
+    app.wait_for("text:/Ready for you to look at · gamma/")
+        .unwrap();
+    assert!(
+        app.screen().id("text:Allow").is_err(),
+        "Allow without the launcher's keys"
+    );
+    assert!(
+        app.screen().id("text:Deny").is_err(),
+        "Deny without the launcher's keys"
+    );
     // The prompt's own words hold "needs your permission": the row's line is what must not say it.
-    assert!(app.screen().id("text:/beta needs your permission/").is_err());
+    assert!(
+        app.screen()
+            .id("text:/beta needs your permission/")
+            .is_err()
+    );
     // The row still opens its session.
     app.press(&format!("text:{ASKED}")).unwrap();
     app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
@@ -162,13 +216,23 @@ fn a_row_of_a_session_with_no_tab_opens_it() {
     sessions(&node, &["claude · alpha", "claude · beta"]);
     // Kept by the node from before this start (`started` before the window's clock): neither opens a tab by itself.
     let kept = |mut t: Value| (t["started"] = json!(-1), t).1;
-    node.terminals(json!([kept(agent("t-01", "claude · alpha", "C:/p/alpha", "running")), kept(asking("t-02", "claude · beta", "C:/p/beta", 3))]));
+    node.terminals(json!([
+        kept(agent("t-01", "claude · alpha", "C:/p/alpha", "running")),
+        kept(asking("t-02", "claude · beta", "C:/p/beta", 3))
+    ]));
     // Only alpha has a tab.
-    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["claude · alpha"], "shown": true }], "dropped": [] })));
+    node.channel.handle("orrery.tabs", |call| {
+        call.resolve(
+            json!({ "tabs": [{ "panes": ["claude · alpha"], "shown": true }], "dropped": [] }),
+        )
+    });
     launchers(&node, false);
     let mut app = start(&node);
     app.wait_for("label:Pane claude · alpha").unwrap();
-    assert!(app.screen().id("label:Pane claude · beta").is_err(), "beta had a pane from the start");
+    assert!(
+        app.screen().id("label:Pane claude · beta").is_err(),
+        "beta had a pane from the start"
+    );
     app.press(&bar_icon(&app, BELL)).unwrap();
     app.wait_for("text:NEEDS YOU").unwrap();
     app.press(&format!("text:{ASKED}")).unwrap();
@@ -188,5 +252,7 @@ fn esc_typed_in_the_terminal_behind_closes_the_list() {
     node.never(&mut app, "input", |d| d["text"] == "\x1b");
     // Closed: Esc is the program's again.
     app.type_text("id:term:t-01", "\x1b").unwrap();
-    node.wait_call(&mut app, "input", |d| d["terminal"] == "t-01" && d["text"] == "\x1b");
+    node.wait_call(&mut app, "input", |d| {
+        d["terminal"] == "t-01" && d["text"] == "\x1b"
+    });
 }

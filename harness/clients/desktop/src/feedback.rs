@@ -73,7 +73,12 @@ impl Kind {
         Self::ALL
             .into_iter()
             .find(|k| k.as_str() == s)
-            .ok_or_else(|| refused("The kind is not one of the three.", "Pick Bug report, Feature request or Other."))
+            .ok_or_else(|| {
+                refused(
+                    "The kind is not one of the three.",
+                    "Pick Bug report, Feature request or Other.",
+                )
+            })
     }
 }
 
@@ -88,7 +93,10 @@ impl Message {
     pub fn new(text: &str) -> Result<Self, Refused> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(refused("The message is empty.", "Write what happened, or what you would like."));
+            return Err(refused(
+                "The message is empty.",
+                "Write what happened, or what you would like.",
+            ));
         }
         let n = text.chars().count();
         if n > MAX_MESSAGE {
@@ -123,9 +131,16 @@ impl Note {
         let message = Message::new(message)?;
         let email = email.map(str::trim).filter(|e| !e.is_empty());
         if email.is_some_and(|e| !email_ok(e)) {
-            return Err(refused("The email does not read as an address.", "Write it as name@example.com, or leave it empty."));
+            return Err(refused(
+                "The email does not read as an address.",
+                "Write it as name@example.com, or leave it empty.",
+            ));
         }
-        Ok(Self { kind, message, email: email.map(str::to_owned) })
+        Ok(Self {
+            kind,
+            message,
+            email: email.map(str::to_owned),
+        })
     }
 }
 
@@ -139,7 +154,11 @@ pub struct Refused {
 }
 
 fn refused(why: impl Into<String>, fix: impl Into<String>) -> Refused {
-    Refused { why: why.into(), fix: fix.into(), offline: false }
+    Refused {
+        why: why.into(),
+        fix: fix.into(),
+        offline: false,
+    }
 }
 
 /// The system's name as the line says it.
@@ -154,9 +173,9 @@ pub fn system() -> &'static str {
 
 /// Is `email` shaped as an address (`something@something`, no space)?
 pub fn email_ok(email: &str) -> bool {
-    email
-        .split_once('@')
-        .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !email.contains(char::is_whitespace))
+    email.split_once('@').is_some_and(|(a, b)| {
+        !a.is_empty() && !b.is_empty() && !email.contains(char::is_whitespace)
+    })
 }
 
 /// The form posted: exactly these fields and no other ([`Note::new`] checked them).
@@ -223,9 +242,16 @@ pub fn deliver(post: &dyn Post, target: Option<(&str, &str)>, note: &Note) -> Re
 ///
 /// The file and its problem, to fix before sending.
 pub fn target_of(workspace: &std::path::Path) -> Result<Option<(String, String)>, Refused> {
-    let config = AdeConfig::load(Some(workspace))
-        .map_err(|e| refused(format!("{}: {}", e.file, e.message), "Fix it, then send again."))?;
-    Ok(config.feedback.target().map(|(u, k)| (u.to_owned(), k.to_owned())))
+    let config = AdeConfig::load(Some(workspace)).map_err(|e| {
+        refused(
+            format!("{}: {}", e.file, e.message),
+            "Fix it, then send again.",
+        )
+    })?;
+    Ok(config
+        .feedback
+        .target()
+        .map(|(u, k)| (u.to_owned(), k.to_owned())))
 }
 
 /// The pair [`deliver`] and [`act`] take.
@@ -250,18 +276,26 @@ pub fn send(rt: &tokio::runtime::Handle, url: &str, form: &Value) -> Result<(), 
     let failed = |e: reqwest::Error| {
         if e.is_timeout() {
             Refused {
-                why: format!("The feedback service did not answer in {} s.", TIMEOUT.as_secs()),
+                why: format!(
+                    "The feedback service did not answer in {} s.",
+                    TIMEOUT.as_secs()
+                ),
                 fix: other_way.to_owned(),
                 offline: false,
             }
         } else if e.is_connect() {
             Refused {
                 why: "You are offline: Orrery could not reach the feedback service.".to_owned(),
-                fix: "Check the connection, then send again; your text stays until you close Orrery.".to_owned(),
+                fix:
+                    "Check the connection, then send again; your text stays until you close Orrery."
+                        .to_owned(),
                 offline: true,
             }
         } else {
-            refused(format!("The feedback service could not be reached ({e})."), other_way)
+            refused(
+                format!("The feedback service could not be reached ({e})."),
+                other_way,
+            )
         }
     };
     let client = reqwest::Client::builder()
@@ -324,12 +358,19 @@ pub const REPORT_MAX: usize = 32 << 10;
 /// Whether a report goes now: something waits, and it waited [`REPORT_EVERY`], or it is [`REPORT_SIZE`] big and the
 /// last report is [`REPORT_GAP`] old.
 pub fn due(waiting: u64, since_last: Duration) -> bool {
-    waiting > 0 && (since_last >= REPORT_EVERY || (waiting >= REPORT_SIZE && since_last >= REPORT_GAP))
+    waiting > 0
+        && (since_last >= REPORT_EVERY || (waiting >= REPORT_SIZE && since_last >= REPORT_GAP))
 }
 
 /// The error report's form: the waiting lines (`area: message`, masked as the log masks, the same line once with
 /// its count) up to [`REPORT_MAX`], the version and the system. Nothing about the person.
-pub fn report_form(lines: &[(String, u32)], more: u32, key: &str, version: &str, system: &str) -> Value {
+pub fn report_form(
+    lines: &[(String, u32)],
+    more: u32,
+    key: &str,
+    version: &str,
+    system: &str,
+) -> Value {
     let (mut text, mut more) = (String::new(), more);
     for (l, n) in lines {
         // Again here: a line an older version kept was masked by an older list.
@@ -362,7 +403,13 @@ pub fn report_form(lines: &[(String, u32)], more: u32, key: &str, version: &str,
 
 /// Sends what waits, once. `None`: nothing waits, nothing is posted. Sent: the waiting file is emptied. Not sent:
 /// it stays, and goes with the next report (a WARN says why).
-pub fn report(rt: &tokio::runtime::Handle, url: &str, key: &str, version: &str, system: &str) -> Option<Result<(), Refused>> {
+pub fn report(
+    rt: &tokio::runtime::Handle,
+    url: &str,
+    key: &str,
+    version: &str,
+    system: &str,
+) -> Option<Result<(), Refused>> {
     let (lines, more) = orrery_app::log::take_errors();
     if lines.is_empty() {
         return None;
@@ -370,7 +417,10 @@ pub fn report(rt: &tokio::runtime::Handle, url: &str, key: &str, version: &str, 
     let result = send(rt, url, &report_form(&lines, more, key, version, system));
     match &result {
         Ok(()) => orrery_app::log::clear_errors(),
-        Err(r) => orrery_app::log::warn("feedback", &format!("the error report was not sent: {}", r.why)),
+        Err(r) => orrery_app::log::warn(
+            "feedback",
+            &format!("the error report was not sent: {}", r.why),
+        ),
     }
     Some(result)
 }
@@ -379,7 +429,9 @@ pub fn report(rt: &tokio::runtime::Handle, url: &str, key: &str, version: &str, 
 /// so, looked at once a minute. What the last run left goes at the first look. `[feedback]` is read each time, so
 /// `errors = false` or a key added applies at the next one. With no service to post to, what waits is dropped.
 fn report_loop(core: &Core) {
-    let Some(file) = orrery_app::log::path().map(|p| p.with_file_name("desktop.report")) else { return };
+    let Some(file) = orrery_app::log::path().map(|p| p.with_file_name("desktop.report")) else {
+        return;
+    };
     orrery_app::log::keep_errors(Some(file));
     let (rt, workspace) = (core.rt.clone(), core.workspace.clone());
     std::thread::Builder::new()
@@ -388,13 +440,20 @@ fn report_loop(core: &Core) {
             let mut last: Option<std::time::Instant> = None;
             loop {
                 std::thread::sleep(Duration::from_secs(60));
-                if !due(orrery_app::log::errors_waiting(), last.map_or(REPORT_EVERY, |l| l.elapsed())) {
+                if !due(
+                    orrery_app::log::errors_waiting(),
+                    last.map_or(REPORT_EVERY, |l| l.elapsed()),
+                ) {
                     continue;
                 }
                 last = Some(std::time::Instant::now());
-                let feedback = AdeConfig::load(Some(&workspace)).map(|c| c.feedback).unwrap_or_default();
+                let feedback = AdeConfig::load(Some(&workspace))
+                    .map(|c| c.feedback)
+                    .unwrap_or_default();
                 match feedback.reports() {
-                    Some((url, key)) => drop(report(&rt, url, key, env!("CARGO_PKG_VERSION"), system())),
+                    Some((url, key)) => {
+                        drop(report(&rt, url, key, env!("CARGO_PKG_VERSION"), system()))
+                    }
                     None => orrery_app::log::clear_errors(),
                 }
             }
@@ -446,7 +505,10 @@ impl Gate {
     ///
     /// Another note holds it.
     pub fn enter(&self) -> Result<Held<'_>, Refused> {
-        self.0.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).map(|_| Held(&self.0)).map_err(|_| busy())
+        self.0
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Held(&self.0))
+            .map_err(|_| busy())
     }
 }
 
@@ -475,7 +537,13 @@ pub fn shown(message: &str) -> String {
 /// # Errors
 ///
 /// Sending off, the input, another ask waiting, nobody to ask or no answer, the person's no, the service's refusal.
-pub fn act(input: &Value, target: Option<(&str, &str)>, gate: &Gate, ask: &dyn Ask, post: &dyn Post) -> Result<(), Refused> {
+pub fn act(
+    input: &Value,
+    target: Option<(&str, &str)>,
+    gate: &Gate,
+    ask: &dyn Ask,
+    post: &dyn Post,
+) -> Result<(), Refused> {
     if target.is_none() {
         return Err(off());
     }
@@ -504,7 +572,13 @@ pub struct ShellAsk {
 
 impl ShellAsk {
     pub fn new(shell: orrery_app::log::Shell, wait: Duration) -> Self {
-        Self { shell, wait, ready: AtomicBool::new(false), next: AtomicU64::new(0), waiting: Mutex::new(None) }
+        Self {
+            shell,
+            wait,
+            ready: AtomicBool::new(false),
+            next: AtomicU64::new(0),
+            waiting: Mutex::new(None),
+        }
     }
 
     /// The shell can show the question now.
@@ -552,7 +626,8 @@ impl Ask for ShellAsk {
             }
             *w = Some((id, tx));
         }
-        let asked = json!({ "id": id, "kind": note.kind.as_str(), "shown": shown(note.message.as_str()) });
+        let asked =
+            json!({ "id": id, "kind": note.kind.as_str(), "shown": shown(note.message.as_str()) });
         if self.shell.send("feedback.ask", asked).is_err() {
             self.forget(id);
             return Err(nobody());
@@ -593,12 +668,21 @@ pub fn register(core: &Core, ask: Arc<dyn Ask>, post: Arc<dyn Post>) {
     let gate = Arc::new(Gate::default());
     let workspace = core.workspace.clone();
     let handler: orrery_app::host::HostAction = Arc::new(move |input, _caller, reply| {
-        let (gate, ask, post, workspace) = (Arc::clone(&gate), Arc::clone(&ask), Arc::clone(&post), workspace.clone());
+        let (gate, ask, post, workspace) = (
+            Arc::clone(&gate),
+            Arc::clone(&ask),
+            Arc::clone(&post),
+            workspace.clone(),
+        );
         // Off the caller's thread: the ask waits for a person, the send for the service.
         std::thread::spawn(move || {
-            let result = target_of(&workspace).and_then(|t| act(&input, pair(&t), &gate, &*ask, &*post));
+            let result =
+                target_of(&workspace).and_then(|t| act(&input, pair(&t), &gate, &*ask, &*post));
             if let Err(r) = &result {
-                orrery_app::log::warn("feedback", &format!("an agent's feedback was not sent: {}", r.why));
+                orrery_app::log::warn(
+                    "feedback",
+                    &format!("an agent's feedback was not sent: {}", r.why),
+                );
             }
             reply(
                 result
@@ -608,7 +692,10 @@ pub fn register(core: &Core, ask: Arc<dyn Ask>, post: Arc<dyn Post>) {
         });
     });
     if let Err(e) = core.host_action(ACTION, &descriptor(), handler) {
-        orrery_app::log::warn("feedback", &format!("`{ACTION}` is not offered to agents: {e}"));
+        orrery_app::log::warn(
+            "feedback",
+            &format!("`{ACTION}` is not offered to agents: {e}"),
+        );
     }
 }
 
@@ -617,7 +704,11 @@ pub fn register(core: &Core, ask: Arc<dyn Ask>, post: Arc<dyn Post>) {
 pub fn serve(core: &Core) {
     report_loop(core);
     let asking = Arc::new(ShellAsk::new(core.shell.clone(), ASK_WAIT));
-    register(core, Arc::clone(&asking) as Arc<dyn Ask>, Arc::new(Http(core.rt.clone())));
+    register(
+        core,
+        Arc::clone(&asking) as Arc<dyn Ask>,
+        Arc::new(Http(core.rt.clone())),
+    );
     let core = core.clone();
     core.shell.clone().handle(ACTION, move |call: HostCall| {
         let d = call.data().clone();

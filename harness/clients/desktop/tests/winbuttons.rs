@@ -9,7 +9,10 @@ use nsh_core::desktop::WindowMode;
 use serde_json::json;
 
 fn mode(app: &mut nsh_testing::Headless) -> (WindowMode, bool) {
-    let s = app.window_state("main").unwrap().expect("the main window's state");
+    let s = app
+        .window_state("main")
+        .unwrap()
+        .expect("the main window's state");
     (s.mode, s.minimized)
 }
 
@@ -45,13 +48,16 @@ fn close_and_alt_f4_ask_while_sessions_keep_running() {
     let mut app = start_desktop(&node);
     app.wait_for("text:Commands").unwrap();
     app.press("label:Close").unwrap();
-    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running")
+        .unwrap();
     node.never(&mut app, "quit", |_| true);
     app.press_key("escape").unwrap();
-    app.wait_for_gone("text:Close the window · 2 sessions keep running", GONE).unwrap();
+    app.wait_for_gone("text:Close the window · 2 sessions keep running", GONE)
+        .unwrap();
     // The system's close (Alt+F4, the taskbar): the same question, and the window stays open.
     app.press_window_close("main").unwrap();
-    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running")
+        .unwrap();
     node.never(&mut app, "quit", |_| true);
     app.press("text:Close window").unwrap();
     node.wait_call(&mut app, "quit", |_| true);
@@ -62,21 +68,31 @@ fn close_and_alt_f4_ask_while_sessions_keep_running() {
 #[test]
 fn the_windows_close_is_heard_after_the_boot_screen_hands_over() {
     let node = Node::new();
-    node.answer("boot", json!({ "phase": "loading", "step": "service", "seq": 1 }));
+    node.answer(
+        "boot",
+        json!({ "phase": "loading", "step": "service", "seq": 1 }),
+    );
     node.terminals(json!([
         agent("t-01", "claude · shop", "C:/p/shop", "running"),
         agent("t-02", "claude · api", "C:/p/api", "needs-you"),
     ]));
     let mut app = start_desktop(&node);
     app.wait_for("text:Finding the service…").unwrap();
-    node.channel.send("boot", json!({ "phase": "ready", "seq": 2 })).unwrap();
+    node.channel
+        .send("boot", json!({ "phase": "ready", "seq": 2 }))
+        .unwrap();
     for t in ["t-01", "t-02"] {
-        let _ = node.channel.send("terminal.output", json!({ "terminal": t, "seq": 1, "text": "", "reset": true }));
+        let _ = node.channel.send(
+            "terminal.output",
+            json!({ "terminal": t, "seq": 1, "text": "", "reset": true }),
+        );
     }
-    app.wait_for_gone("text:/sessions…$/", std::time::Duration::from_secs(3)).unwrap();
+    app.wait_for_gone("text:/sessions…$/", std::time::Duration::from_secs(3))
+        .unwrap();
     app.wait_for("text:Commands").unwrap();
     app.press_window_close("main").unwrap();
-    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running")
+        .unwrap();
     node.never(&mut app, "quit", |_| true);
 }
 
@@ -93,7 +109,10 @@ fn close_with_nothing_running_quits() {
 /// button is in the window.
 #[test]
 fn at_its_minimum_size_the_close_button_is_in_the_window() {
-    assert!(include_str!("../ui/winbuttons.tsx").contains("MIN_WINDOW = { width: 640, height: 400 }"), "the minimum moved");
+    assert!(
+        include_str!("../ui/winbuttons.tsx").contains("MIN_WINDOW = { width: 640, height: 400 }"),
+        "the minimum moved"
+    );
     let node = Node::new();
     let mut app = start_with(&node, |config| {
         config.environment.os = nsh_core::platform::Os::Windows;
@@ -102,7 +121,10 @@ fn at_its_minimum_size_the_close_button_is_in_the_window() {
     });
     app.wait_for("label:Close").unwrap();
     let r = rect(&app, "label:Close");
-    assert!(r.x + r.w <= 640.0 && r.x >= 0.0, "Close is cut off at 640 wide: {r:?}");
+    assert!(
+        r.x + r.w <= 640.0 && r.x >= 0.0,
+        "Close is cut off at 640 wide: {r:?}"
+    );
 }
 
 #[test]
@@ -112,4 +134,3 @@ fn off_windows_the_system_keeps_its_buttons() {
     app.wait_for("text:Commands").unwrap();
     app.wait_for_gone("label:Minimize", GONE).unwrap();
 }
-

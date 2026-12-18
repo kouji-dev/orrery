@@ -61,8 +61,20 @@ const PRIMITIVES: &[(&str, &[&str])] = &[
     (
         "nsh",
         &[
-            "View", "Text", "Scroll", "Overlay", "Image", "WebView", "Video", "List", "Canvas", "Shader", "ShaderEffect",
-            "ShaderTransition", "ScreenEffect", "ScreenTransition",
+            "View",
+            "Text",
+            "Scroll",
+            "Overlay",
+            "Image",
+            "WebView",
+            "Video",
+            "List",
+            "Canvas",
+            "Shader",
+            "ShaderEffect",
+            "ShaderTransition",
+            "ScreenEffect",
+            "ScreenTransition",
         ],
     ),
     ("nsh/base", &["Input", "Dialog"]),
@@ -86,7 +98,10 @@ pub fn primitives_from_home(source: &str) -> String {
         let (before, tail) = rest.split_at(at);
         out.push_str(before);
         // A statement only: `import` first on its line, then `{ names } from "module"`.
-        let starts_line = before.rsplit('\n').next().is_some_and(|l| l.trim().is_empty());
+        let starts_line = before
+            .rsplit('\n')
+            .next()
+            .is_some_and(|l| l.trim().is_empty());
         let parsed = starts_line.then(|| named_import(tail)).flatten();
         let Some((names, from, len)) = parsed.filter(|(_, from, _)| is_kit(from)) else {
             out.push_str("import");
@@ -94,7 +109,8 @@ pub fn primitives_from_home(source: &str) -> String {
             continue;
         };
         let mut kept = Vec::new();
-        let mut home: Vec<(&str, Vec<&str>)> = PRIMITIVES.iter().map(|(m, _)| (*m, Vec::new())).collect();
+        let mut home: Vec<(&str, Vec<&str>)> =
+            PRIMITIVES.iter().map(|(m, _)| (*m, Vec::new())).collect();
         for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
             // `View as V` is still `View`; `type X` is a type, never a tag.
             let export = name.split_whitespace().next().unwrap_or(name);
@@ -108,7 +124,10 @@ pub fn primitives_from_home(source: &str) -> String {
             line.push(format!("import {{ {} }} from \"{from}\";", kept.join(", ")));
         }
         for (module, names) in home.into_iter().filter(|(_, n)| !n.is_empty()) {
-            line.push(format!("import {{ {} }} from \"{module}\";", names.join(", ")));
+            line.push(format!(
+                "import {{ {} }} from \"{module}\";",
+                names.join(", ")
+            ));
         }
         out.push_str(&line.join(" "));
         // The statement's own line breaks, so every line after it keeps its number.
@@ -183,7 +202,9 @@ mod tests {
     #[test]
     fn a_primitive_imported_through_the_kit_is_imported_from_its_home() {
         assert_eq!(
-            home("import { Button, signal, Text, View as V } from \"@getorrery/app/ui\";\nconst x = 1;\n"),
+            home(
+                "import { Button, signal, Text, View as V } from \"@getorrery/app/ui\";\nconst x = 1;\n"
+            ),
             "import { Button, signal } from \"@getorrery/app/ui\"; import { Text, View as V } from \"nsh\";\nconst x = 1;\n"
         );
         assert_eq!(
@@ -199,7 +220,9 @@ mod tests {
         let out = home(src);
         assert_eq!(out.lines().count(), src.lines().count());
         assert_eq!(out.lines().nth(5), Some("export const at = 6;"));
-        assert!(out.contains("import { Button } from \"@getorrery/app/ui\"; import { View } from \"nsh\";"));
+        assert!(out.contains(
+            "import { Button } from \"@getorrery/app/ui\"; import { View } from \"nsh\";"
+        ));
     }
 
     #[test]

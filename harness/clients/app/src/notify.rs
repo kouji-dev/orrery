@@ -59,7 +59,10 @@ impl Prefs {
     pub fn tone(&self) -> Tone {
         match (self.sound, self.cue) {
             (false, _) => Tone::default(),
-            (true, NotifyCue::System) => Tone { silent: false, cue: None },
+            (true, NotifyCue::System) => Tone {
+                silent: false,
+                cue: None,
+            },
             (true, cue) => Tone::default().with(cue, self.volume),
         }
     }
@@ -75,13 +78,19 @@ pub struct Tone {
 
 impl Default for Tone {
     fn default() -> Self {
-        Self { silent: true, cue: None }
+        Self {
+            silent: true,
+            cue: None,
+        }
     }
 }
 
 impl Tone {
     fn with(self, cue: NotifyCue, volume: u8) -> Self {
-        Self { cue: (volume > 0).then_some((cue.as_str(), volume)), ..self }
+        Self {
+            cue: (volume > 0).then_some((cue.as_str(), volume)),
+            ..self
+        }
     }
 
     /// `notify.show { id, title, body }` with the sound's fields.
@@ -132,13 +141,19 @@ impl Watch {
                 continue;
             };
             let before = self.states.get(id).map(String::as_str);
-            if before.is_some() && before != Some(state) && (state == "needs-you" || state == "done") {
+            if before.is_some()
+                && before != Some(state)
+                && (state == "needs-you" || state == "done")
+            {
                 fired.push(Fire {
                     terminal: id.to_owned(),
                     name: t["name"].as_str().unwrap_or("An agent").to_owned(),
                     cwd: t["cwd"].as_str().unwrap_or_default().to_owned(),
                     needs_you: state == "needs-you",
-                    ask: asks[id].as_str().filter(|_| state == "needs-you").map(str::to_owned),
+                    ask: asks[id]
+                        .as_str()
+                        .filter(|_| state == "needs-you")
+                        .map(str::to_owned),
                 });
             }
             seen.insert(id.to_owned(), state.to_owned());
@@ -148,10 +163,21 @@ impl Watch {
     }
 
     /// Queues what passes `prefs`: not the tab in view while the window has the focus.
-    pub fn offer(&mut self, fired: Vec<Fire>, prefs: Prefs, focused: bool, in_view: Option<&str>, now: Instant) {
+    pub fn offer(
+        &mut self,
+        fired: Vec<Fire>,
+        prefs: Prefs,
+        focused: bool,
+        in_view: Option<&str>,
+        now: Instant,
+    ) {
         self.tone = prefs.tone();
         for f in fired {
-            let wanted = if f.needs_you { prefs.needs_you } else { prefs.done };
+            let wanted = if f.needs_you {
+                prefs.needs_you
+            } else {
+                prefs.done
+            };
             let shown = match prefs.when {
                 NotifyWhen::Never => false,
                 NotifyWhen::Always => true,
@@ -199,7 +225,11 @@ fn one(f: &Fire, tone: Tone) -> Value {
     } else {
         format!("{} is done", f.name)
     };
-    tone.show(format!("agent:{}", f.terminal), title, f.ask.clone().unwrap_or_else(|| f.cwd.clone()))
+    tone.show(
+        format!("agent:{}", f.terminal),
+        title,
+        f.ask.clone().unwrap_or_else(|| f.cwd.clone()),
+    )
 }
 
 /// The terminal a pressed notification names (`agent:<terminal>`), while a tab still shows it; `None` for the
@@ -207,7 +237,10 @@ fn one(f: &Fire, tone: Tone) -> Value {
 /// the desktop's tabs are not the shell's, and a name is not unique.
 pub fn pressed_terminal<'a>(id: &'a str, tabs: &Value) -> Option<&'a str> {
     let terminal = id.strip_prefix("agent:")?;
-    tabs.as_array()?.iter().any(|t| t["terminal"] == terminal).then_some(terminal)
+    tabs.as_array()?
+        .iter()
+        .any(|t| t["terminal"] == terminal)
+        .then_some(terminal)
 }
 
 /// Whether one of this process's windows has the focus. Elsewhere than Windows: never known, so `unfocused`
@@ -236,14 +269,21 @@ pub fn serve(core: &Core) {
         let tabs = c.shared.lock().tabs.clone();
         if let Some(terminal) = pressed_terminal(id, &tabs) {
             // The shell shows that terminal's tab; the desktop, its session in its folder.
-            let _ = c.shell.send("terminal.show", json!({ "terminal": terminal }));
+            let _ = c
+                .shell
+                .send("terminal.show", json!({ "terminal": terminal }));
         }
     });
     // The shell's cue did not play (no device, muted output, a refusal): one line, the first time only.
     core.shell.handle("orrery.cueFailed", |call| {
         static SAID: std::sync::Once = std::sync::Once::new();
         let why = call.data()["why"].as_str().unwrap_or("unknown").to_owned();
-        SAID.call_once(|| crate::log::warn("notify", &format!("the notification sound did not play ({why}): notifications stay silent")));
+        SAID.call_once(|| {
+            crate::log::warn(
+                "notify",
+                &format!("the notification sound did not play ({why}): notifications stay silent"),
+            )
+        });
     });
     let c = core.clone();
     core.rt.spawn(async move {
@@ -255,7 +295,13 @@ pub fn serve(core: &Core) {
             // Copied only when the tabs moved: an idle pass is one comparison under the lock.
             let moved = {
                 let s = c.shared.lock();
-                (s.tabs != last).then(|| (s.tabs.clone(), s.ask_texts.clone(), s.focus["terminal"].as_str().map(str::to_owned)))
+                (s.tabs != last).then(|| {
+                    (
+                        s.tabs.clone(),
+                        s.ask_texts.clone(),
+                        s.focus["terminal"].as_str().map(str::to_owned),
+                    )
+                })
             };
             if let Some((tabs, asks, in_view)) = moved {
                 let fired = watch.transitions(&tabs, &asks);
@@ -264,7 +310,10 @@ pub fn serve(core: &Core) {
                     // Read when something fired, so a change in Settings counts without a restart.
                     let prefs = ade::AdeConfig::load(Some(&c.workspace)).map_or_else(
                         |e| {
-                            crate::log::warn("notify", &format!("{e}: notifications use their defaults until it is fixed"));
+                            crate::log::warn(
+                                "notify",
+                                &format!("{e}: notifications use their defaults until it is fixed"),
+                            );
                             Prefs::of(&ade::AdeConfig::default())
                         },
                         |f| Prefs::of(&f),
@@ -291,81 +340,220 @@ mod tests {
                 .collect(),
         )
     }
-    const ON: Prefs = Prefs { needs_you: true, done: true, when: NotifyWhen::Unfocused, sound: true, cue: NotifyCue::System, volume: 70 };
+    const ON: Prefs = Prefs {
+        needs_you: true,
+        done: true,
+        when: NotifyWhen::Unfocused,
+        sound: true,
+        cue: NotifyCue::System,
+        volume: 70,
+    };
 
     #[test]
     fn once_per_transition_never_for_a_state_found_at_start() {
         let mut w = Watch::default();
-        assert!(w.transitions(&tabs(&[("a", "needs-you"), ("b", "working")]), &Value::Null).is_empty());
+        assert!(
+            w.transitions(&tabs(&[("a", "needs-you"), ("b", "working")]), &Value::Null)
+                .is_empty()
+        );
         let f = w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &Value::Null);
         assert_eq!(f.len(), 1);
         assert_eq!((f[0].terminal.as_str(), f[0].needs_you), ("b", false));
-        assert!(w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &Value::Null).is_empty(), "not again while it stays");
-        assert_eq!(w.transitions(&tabs(&[("a", "working"), ("b", "done")]), &Value::Null).len(), 0);
-        assert_eq!(w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &Value::Null).len(), 1);
+        assert!(
+            w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &Value::Null)
+                .is_empty(),
+            "not again while it stays"
+        );
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "working"), ("b", "done")]), &Value::Null)
+                .len(),
+            0
+        );
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &Value::Null)
+                .len(),
+            1
+        );
     }
 
     #[test]
     fn the_settings_and_the_tab_in_view_decide() {
-        let fire = |id: &str, needs_you| Fire { terminal: id.into(), name: id.into(), cwd: "/w".into(), needs_you, ask: None };
+        let fire = |id: &str, needs_you| Fire {
+            terminal: id.into(),
+            name: id.into(),
+            cwd: "/w".into(),
+            needs_you,
+            ask: None,
+        };
         let t0 = Instant::now();
         let later = t0 + WINDOW;
         let mut w = Watch::default();
         w.offer(vec![fire("a", true)], ON, true, Some("b"), t0);
         assert!(w.due(later).is_empty(), "unfocused only");
-        w.offer(vec![fire("a", true)], Prefs { when: NotifyWhen::Always, ..ON }, true, Some("a"), t0);
+        w.offer(
+            vec![fire("a", true)],
+            Prefs {
+                when: NotifyWhen::Always,
+                ..ON
+            },
+            true,
+            Some("a"),
+            t0,
+        );
         assert!(w.due(later).is_empty(), "never the tab in view");
-        w.offer(vec![fire("a", true)], Prefs { when: NotifyWhen::Always, ..ON }, true, Some("b"), t0);
+        w.offer(
+            vec![fire("a", true)],
+            Prefs {
+                when: NotifyWhen::Always,
+                ..ON
+            },
+            true,
+            Some("b"),
+            t0,
+        );
         assert_eq!(w.due(later)[0]["title"], "a needs you");
-        w.offer(vec![fire("a", false)], Prefs { done: false, ..ON }, false, None, t0);
+        w.offer(
+            vec![fire("a", false)],
+            Prefs { done: false, ..ON },
+            false,
+            None,
+            t0,
+        );
         assert!(w.due(later).is_empty(), "done is off");
-        w.offer(vec![fire("a", false)], Prefs { when: NotifyWhen::Never, ..ON }, false, None, t0);
+        w.offer(
+            vec![fire("a", false)],
+            Prefs {
+                when: NotifyWhen::Never,
+                ..ON
+            },
+            false,
+            None,
+            t0,
+        );
         assert!(w.due(later).is_empty());
         w.offer(vec![fire("a", false)], ON, false, Some("a"), t0);
         let shown = w.due(later);
-        assert_eq!((shown[0]["title"].as_str(), shown[0]["body"].as_str()), (Some("a is done"), Some("/w")));
+        assert_eq!(
+            (shown[0]["title"].as_str(), shown[0]["body"].as_str()),
+            (Some("a is done"), Some("/w"))
+        );
         assert_eq!(shown[0]["id"], "agent:a");
         assert_eq!(shown[0]["silent"], false, "the system's sound by default");
-        w.offer(vec![fire("a", false)], Prefs { sound: false, ..ON }, false, None, t0);
+        w.offer(
+            vec![fire("a", false)],
+            Prefs { sound: false, ..ON },
+            false,
+            None,
+            t0,
+        );
         assert_eq!(w.due(later)[0]["silent"], true, "sound off: a silent toast");
     }
 
     #[test]
     fn a_cue_of_orrerys_silences_the_toast_and_carries_its_volume() {
-        let fire = Fire { terminal: "a".into(), name: "a".into(), cwd: "/w".into(), needs_you: true, ask: None };
+        let fire = Fire {
+            terminal: "a".into(),
+            name: "a".into(),
+            cwd: "/w".into(),
+            needs_you: true,
+            ask: None,
+        };
         let shown = |prefs: Prefs| {
             let mut w = Watch::default();
             let t0 = Instant::now();
             w.offer(vec![fire.clone()], prefs, false, None, t0);
             w.due(t0 + WINDOW).remove(0)
         };
-        let s = shown(Prefs { cue: NotifyCue::Chime, volume: 40, ..ON });
-        assert_eq!((&s["silent"], &s["cue"], &s["volume"]), (&json!(true), &json!("chime"), &json!(40)));
+        let s = shown(Prefs {
+            cue: NotifyCue::Chime,
+            volume: 40,
+            ..ON
+        });
+        assert_eq!(
+            (&s["silent"], &s["cue"], &s["volume"]),
+            (&json!(true), &json!("chime"), &json!(40))
+        );
         let s = shown(ON);
-        assert_eq!((&s["silent"], s.get("cue")), (&json!(false), None), "system: the toast's sound");
-        let s = shown(Prefs { sound: false, cue: NotifyCue::Ping, ..ON });
-        assert_eq!((&s["silent"], s.get("cue")), (&json!(true), None), "sound off: nothing");
-        let s = shown(Prefs { cue: NotifyCue::Pop, volume: 0, ..ON });
-        assert_eq!((&s["silent"], s.get("cue")), (&json!(true), None), "volume 0: nothing");
+        assert_eq!(
+            (&s["silent"], s.get("cue")),
+            (&json!(false), None),
+            "system: the toast's sound"
+        );
+        let s = shown(Prefs {
+            sound: false,
+            cue: NotifyCue::Ping,
+            ..ON
+        });
+        assert_eq!(
+            (&s["silent"], s.get("cue")),
+            (&json!(true), None),
+            "sound off: nothing"
+        );
+        let s = shown(Prefs {
+            cue: NotifyCue::Pop,
+            volume: 0,
+            ..ON
+        });
+        assert_eq!(
+            (&s["silent"], s.get("cue")),
+            (&json!(true), None),
+            "volume 0: nothing"
+        );
         // As the file has them: unset is the system's sound at 70.
         let file = ade::AdeConfig::parse("[notifications]\ncue = \"glass\"\n", "t").unwrap();
-        assert_eq!((Prefs::of(&file).cue, Prefs::of(&file).volume), (NotifyCue::Glass, 70));
-        assert_eq!(Prefs::of(&ade::AdeConfig::default()).tone(), Tone { silent: false, cue: None });
+        assert_eq!(
+            (Prefs::of(&file).cue, Prefs::of(&file).volume),
+            (NotifyCue::Glass, 70)
+        );
+        assert_eq!(
+            Prefs::of(&ade::AdeConfig::default()).tone(),
+            Tone {
+                silent: false,
+                cue: None
+            }
+        );
     }
 
     #[test]
     fn three_within_two_seconds_are_one() {
-        let fire = |id: &str, needs_you| Fire { terminal: id.into(), name: id.into(), cwd: "/w".into(), needs_you, ask: None };
+        let fire = |id: &str, needs_you| Fire {
+            terminal: id.into(),
+            name: id.into(),
+            cwd: "/w".into(),
+            needs_you,
+            ask: None,
+        };
         let t0 = Instant::now();
         let mut w = Watch::default();
         w.offer(vec![fire("a", true), fire("b", true)], ON, false, None, t0);
-        w.offer(vec![fire("c", true)], ON, false, None, t0 + Duration::from_secs(1));
-        assert!(w.due(t0 + Duration::from_secs(1)).is_empty(), "waits for the window");
+        w.offer(
+            vec![fire("c", true)],
+            ON,
+            false,
+            None,
+            t0 + Duration::from_secs(1),
+        );
+        assert!(
+            w.due(t0 + Duration::from_secs(1)).is_empty(),
+            "waits for the window"
+        );
         let shown = w.due(t0 + WINDOW);
         assert_eq!(shown.len(), 1);
-        assert_eq!((shown[0]["id"].as_str(), shown[0]["title"].as_str()), (Some("agents"), Some("3 agents need you")));
-        w.offer(vec![fire("a", true), fire("b", false), fire("c", false)], ON, false, None, t0);
-        assert_eq!(w.due(t0 + WINDOW)[0]["title"], "1 agent needs you, 2 are done");
+        assert_eq!(
+            (shown[0]["id"].as_str(), shown[0]["title"].as_str()),
+            (Some("agents"), Some("3 agents need you"))
+        );
+        w.offer(
+            vec![fire("a", true), fire("b", false), fire("c", false)],
+            ON,
+            false,
+            None,
+            t0,
+        );
+        assert_eq!(
+            w.due(t0 + WINDOW)[0]["title"],
+            "1 agent needs you, 2 are done"
+        );
         w.offer(vec![fire("a", true), fire("b", false)], ON, false, None, t0);
         assert_eq!(w.due(t0 + WINDOW).len(), 2, "two stay two");
     }
@@ -376,7 +564,10 @@ mod tests {
         let asks = json!({ "a": "Claude needs your permission to use Bash", "b": "stale" });
         w.transitions(&tabs(&[("a", "working"), ("b", "working")]), &Value::Null);
         let f = w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &asks);
-        assert_eq!(f[0].ask.as_deref(), Some("Claude needs your permission to use Bash"));
+        assert_eq!(
+            f[0].ask.as_deref(),
+            Some("Claude needs your permission to use Bash")
+        );
         assert_eq!(f[1].ask, None, "done asks nothing");
         let t0 = Instant::now();
         w.offer(f, ON, false, None, t0);

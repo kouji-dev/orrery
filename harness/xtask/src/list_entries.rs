@@ -280,7 +280,10 @@ command = \"./x\"
         assert!(parsed.extensions[0].builtin);
         assert_eq!(parsed.extensions[0].groups, ["agent"]);
         let release = parsed.extensions[0].release.as_ref().unwrap();
-        assert_eq!((release.tag.as_str(), release.lang.as_str()), ("harness-v0.2.1", "rust"));
+        assert_eq!(
+            (release.tag.as_str(), release.lang.as_str()),
+            ("harness-v0.2.1", "rust")
+        );
     }
 
     /// Decision 0148: a launcher is listed in the Workspace group.

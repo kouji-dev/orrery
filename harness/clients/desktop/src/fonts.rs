@@ -5,14 +5,35 @@
 /// release's variable font fixed at 600 (fontTools' instancer) as a TTF: the variable file names no 600 instance, so
 /// a 600 would resolve to a neighbouring instance.
 pub const FONTS: &[(&str, &[u8])] = &[
-    ("Inter-Regular", include_bytes!("../fonts/Inter-Regular.woff2")),
-    ("Inter-Medium", include_bytes!("../fonts/Inter-Medium.woff2")),
-    ("Inter-SemiBold", include_bytes!("../fonts/Inter-SemiBold.woff2")),
+    (
+        "Inter-Regular",
+        include_bytes!("../fonts/Inter-Regular.woff2"),
+    ),
+    (
+        "Inter-Medium",
+        include_bytes!("../fonts/Inter-Medium.woff2"),
+    ),
+    (
+        "Inter-SemiBold",
+        include_bytes!("../fonts/Inter-SemiBold.woff2"),
+    ),
     ("Inter-Bold", include_bytes!("../fonts/Inter-Bold.woff2")),
-    ("JetBrainsMono-Regular", include_bytes!("../fonts/JetBrainsMono-Regular.woff2")),
-    ("JetBrainsMono-Medium", include_bytes!("../fonts/JetBrainsMono-Medium.woff2")),
-    ("JetBrainsMono-SemiBold", include_bytes!("../fonts/JetBrainsMono-SemiBold.woff2")),
-    ("SpaceGrotesk-SemiBold", include_bytes!("../fonts/SpaceGrotesk-SemiBold.ttf")),
+    (
+        "JetBrainsMono-Regular",
+        include_bytes!("../fonts/JetBrainsMono-Regular.woff2"),
+    ),
+    (
+        "JetBrainsMono-Medium",
+        include_bytes!("../fonts/JetBrainsMono-Medium.woff2"),
+    ),
+    (
+        "JetBrainsMono-SemiBold",
+        include_bytes!("../fonts/JetBrainsMono-SemiBold.woff2"),
+    ),
+    (
+        "SpaceGrotesk-SemiBold",
+        include_bytes!("../fonts/SpaceGrotesk-SemiBold.ttf"),
+    ),
 ];
 
 /// Registers [`FONTS`] for the whole process, before any window: DirectWrite and CoreText keep one collection that
@@ -29,7 +50,9 @@ pub fn register() {
         for (name, data) in FONTS {
             let result = nsh_core::font_data(data).and_then(|ttf| engine.register_font(&ttf));
             if let Err(e) = result {
-                eprintln!("orrery-desktop: the font {name} did not load ({e}); the system's font draws instead");
+                eprintln!(
+                    "orrery-desktop: the font {name} did not load ({e}); the system's font draws instead"
+                );
             }
         }
     }

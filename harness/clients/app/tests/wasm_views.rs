@@ -208,7 +208,14 @@ fn block(wasm: &Path, params: Value, theme: Value) -> Block {
     config.viewport = Size::new(Points(80.0 * 8.0), Points(60.0 * 16.0));
     let mut app = Headless::start(config).expect("the block starts");
     app.wait_for("text:count 0").unwrap();
-    Block { app, _view: view, core, _ext: ext, _ws: ws, _rt: rt }
+    Block {
+        app,
+        _view: view,
+        core,
+        _ext: ext,
+        _ws: ws,
+        _rt: rt,
+    }
 }
 
 #[test]
@@ -226,7 +233,8 @@ fn a_rust_view_draws_what_a_typescript_view_draws() {
     app.wait_for("text:inside").unwrap();
     app.press("text:Done").unwrap();
     app.wait_for("text:done pressed").unwrap();
-    app.wait_for_gone("text:inside", Duration::from_secs(5)).unwrap();
+    app.wait_for_gone("text:inside", Duration::from_secs(5))
+        .unwrap();
 
     // `after` fires once; the one cancelled never does.
     app.press("text:Later").unwrap();
@@ -263,13 +271,17 @@ fn a_token_follows_light_dark_and_no_colour() {
         let colourless = theme_off(&b);
         let read = |b: &Block| {
             let s = b.app.screen();
-            (s.span_style("text:tok").unwrap().color, s.span_style("text:plain").unwrap().color)
+            (
+                s.span_style("text:tok").unwrap().color,
+                s.span_style("text:plain").unwrap().color,
+            )
         };
         if colourless {
             // The host's answer to the block's first state call turns colour off: wait for it to draw.
             b.app
                 .wait_until("tok drawn without colour", Duration::from_secs(10), |s| {
-                    s.span_style("text:tok").map(|t| t.color) == s.span_style("text:plain").map(|t| t.color)
+                    s.span_style("text:tok").map(|t| t.color)
+                        == s.span_style("text:plain").map(|t| t.color)
                 })
                 .unwrap();
         } else {
@@ -277,9 +289,18 @@ fn a_token_follows_light_dark_and_no_colour() {
         }
         read(&b)
     };
-    let (dark, dark_plain) = colour(json!({ "desktop": true, "theme": "dark" }), json!({ "colour": true }));
-    let (light, _) = colour(json!({ "desktop": true, "theme": "light" }), json!({ "colour": true }));
-    let (none, none_plain) = colour(json!({ "desktop": true, "theme": "dark" }), json!({ "colour": false }));
+    let (dark, dark_plain) = colour(
+        json!({ "desktop": true, "theme": "dark" }),
+        json!({ "colour": true }),
+    );
+    let (light, _) = colour(
+        json!({ "desktop": true, "theme": "light" }),
+        json!({ "colour": true }),
+    );
+    let (none, none_plain) = colour(
+        json!({ "desktop": true, "theme": "dark" }),
+        json!({ "colour": false }),
+    );
     assert_ne!(dark, dark_plain, "$ok draws in its colour");
     assert_ne!(dark, light, "$ok follows light and dark");
     assert_eq!(none, none_plain, "no colour: $ok draws as plain text");
@@ -393,7 +414,10 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     // It heard `state` once on taking over: what changed while it loaded (a tab opened) is not lost.
     app.wait_for("text:/states [1-9]/").unwrap();
     // The host's broadcast (a tab took the focus) reaches `handle` as `state`, through the block.
-    let _ = events.send("app.state", serde_json::json!({ "focused": null, "tabs": [], "theme": { "colour": true } }));
+    let _ = events.send(
+        "app.state",
+        serde_json::json!({ "focused": null, "tabs": [], "theme": { "colour": true } }),
+    );
     app.wait_for("text:/states [2-9]/").unwrap();
     // A timer asked for in `init`, before the instance could hear events and before this block listened, still
     // fires, once: the asks are held until it takes the events, and a block that starts later asks for them.

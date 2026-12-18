@@ -20,7 +20,12 @@ fn icons(node: &Node, motion: Option<&str>) -> Headless {
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · alpha",
+        "C:/p/alpha",
+        "running"
+    )]));
     let mut a = about();
     a["layout"]["rail"] = json!("icons");
     if let Some(m) = motion {
@@ -55,27 +60,38 @@ fn motion_off_opens_the_rail_at_its_width_at_once() {
     let mut app = icons(&node, Some("off"));
     let frames = frames_to_open(&mut app);
     assert!(at_rest_full(&app));
-    assert!(frames <= 3, "the rail moved with motion off: {frames} frames");
+    assert!(
+        frames <= 3,
+        "the rail moved with motion off: {frames} frames"
+    );
 }
 
 #[test]
 fn unset_follows_the_computers_reduce_motion() {
     let node = Node::new();
     let mut app = icons(&node, None);
-    app.set_environment("reduce motion", |e| e.reduce_motion = true).unwrap();
+    app.set_environment("reduce motion", |e| e.reduce_motion = true)
+        .unwrap();
     let frames = frames_to_open(&mut app);
     assert!(at_rest_full(&app));
-    assert!(frames <= 3, "the rail moved while the computer asks for less motion: {frames} frames");
+    assert!(
+        frames <= 3,
+        "the rail moved while the computer asks for less motion: {frames} frames"
+    );
 }
 
 #[test]
 fn motion_on_slides_even_when_the_computer_reduces_it() {
     let node = Node::new();
     let mut app = icons(&node, Some("on"));
-    app.set_environment("reduce motion", |e| e.reduce_motion = true).unwrap();
+    app.set_environment("reduce motion", |e| e.reduce_motion = true)
+        .unwrap();
     let frames = frames_to_open(&mut app);
     assert!(at_rest_full(&app));
-    assert!(frames >= 6, "the rail did not slide with motion on: {frames} frames");
+    assert!(
+        frames >= 6,
+        "the rail did not slide with motion on: {frames} frames"
+    );
 }
 
 #[test]
@@ -86,10 +102,15 @@ fn settings_appearance_writes_layout_motion_and_applies_it() {
     app.press("text:Appearance").unwrap();
     app.wait_for("text:[layout] motion").unwrap();
     app.press("text:Off").unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["layout", "motion"]) && d["value"] == "off");
+    node.wait_call(&mut app, "setting", |d| {
+        d["key"] == json!(["layout", "motion"]) && d["value"] == "off"
+    });
     app.press_key("escape").unwrap();
     app.wait_for_gone("text:[layout] motion", GONE).unwrap();
     let frames = frames_to_open(&mut app);
     assert!(at_rest_full(&app));
-    assert!(frames <= 3, "the rail moved after Off was chosen: {frames} frames");
+    assert!(
+        frames <= 3,
+        "the rail moved after Off was chosen: {frames} frames"
+    );
 }

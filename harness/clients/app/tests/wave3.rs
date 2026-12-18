@@ -920,8 +920,11 @@ fn closing_an_agent_of_unknown_state_asks_first_and_a_finished_one_closes_at_onc
     // `done`: its turn ended; the board closes a finished agent at once.
     leader(&mut app, "w");
     assert!(
-        app.wait_for_within(r"text:/Stop claude · shop\?/", std::time::Duration::from_millis(400))
-            .is_err(),
+        app.wait_for_within(
+            r"text:/Stop claude · shop\?/",
+            std::time::Duration::from_millis(400)
+        )
+        .is_err(),
         "a finished agent is not asked about"
     );
 }

@@ -23,14 +23,27 @@ use crate::exit::{Exit, fail};
 /// Dispatch an `orrery command` subcommand.
 pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
     let (node, mut request, wait) = match command {
-        CommandCommand::List { node } => (node, json!({ "t": "actions.list" }), Duration::from_secs(10)),
-        CommandCommand::Show { id, node } => {
-            (node, json!({ "t": "actions.show", "action": id }), Duration::from_secs(10))
-        }
-        CommandCommand::Run { id, input, node, session } => {
+        CommandCommand::List { node } => (
+            node,
+            json!({ "t": "actions.list" }),
+            Duration::from_secs(10),
+        ),
+        CommandCommand::Show { id, node } => (
+            node,
+            json!({ "t": "actions.show", "action": id }),
+            Duration::from_secs(10),
+        ),
+        CommandCommand::Run {
+            id,
+            input,
+            node,
+            session,
+        } => {
             let input = parse_input(input.as_deref()).unwrap_or_else(|why| fail(Exit::Usage, why));
-            let session = cluster::resolve_session(session.as_deref()).unwrap_or_else(|why| fail(Exit::Usage, why));
-            let request = json!({ "t": "actions.run", "action": id, "input": input, "session": session });
+            let session = cluster::resolve_session(session.as_deref())
+                .unwrap_or_else(|why| fail(Exit::Usage, why));
+            let request =
+                json!({ "t": "actions.run", "action": id, "input": input, "session": session });
             (node, request, Duration::from_secs(40))
         }
     };
@@ -45,15 +58,28 @@ pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
     let (status, body) = post(&node.file.http, &request, wait).unwrap_or_else(|e| {
         fail(
             Exit::Kernel,
-            format!("could not ask node {} at {} ({e}): `orrery node status` says whether it runs", node.id, node.file.http),
+            format!(
+                "could not ask node {} at {} ({e}): `orrery node status` says whether it runs",
+                node.id, node.file.http
+            ),
         )
     });
     if status != 200 {
-        let said = if body.trim().is_empty() { format!("the node answered {status}") } else { body.trim().to_owned() };
+        let said = if body.trim().is_empty() {
+            format!("the node answered {status}")
+        } else {
+            body.trim().to_owned()
+        };
         fail(Exit::Denied, said);
     }
-    let value: Value = serde_json::from_str(&body)
-        .unwrap_or_else(|e| fail(Exit::Kernel, format!("the node's answer is not JSON ({e}): is it the same version? `orrery node status`")));
+    let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| {
+        fail(
+            Exit::Kernel,
+            format!(
+                "the node's answer is not JSON ({e}): is it the same version? `orrery node status`"
+            ),
+        )
+    });
     let text = if cli.json {
         value.to_string()
     } else {
@@ -91,8 +117,15 @@ fn fields(out: &mut String, name: &str, of: &Value) {
     out.push_str(&format!("{name}:\n"));
     for (k, f) in map {
         let kind = f["type"].as_str().unwrap_or("?");
-        let optional = if f["optional"] == true { " (optional)" } else { "" };
-        let about = f["description"].as_str().map(|d| format!(" - {d}")).unwrap_or_default();
+        let optional = if f["optional"] == true {
+            " (optional)"
+        } else {
+            ""
+        };
+        let about = f["description"]
+            .as_str()
+            .map(|d| format!(" - {d}"))
+            .unwrap_or_default();
         out.push_str(&format!("  {k}: {kind}{optional}{about}\n"));
     }
 }
@@ -132,7 +165,10 @@ fn show_text(info: &Value) -> String {
     }
     fields(&mut out, "Input", &a["input"]);
     fields(&mut out, "Returns", &a["returns"]);
-    out.push_str(&format!("Run: orrery command run {} --input '<json>'", a["id"].as_str().unwrap_or_default()));
+    out.push_str(&format!(
+        "Run: orrery command run {} --input '<json>'",
+        a["id"].as_str().unwrap_or_default()
+    ));
     out
 }
 
@@ -140,9 +176,15 @@ fn show_text(info: &Value) -> String {
 /// and waits at most `wait` and 5 s more for the answer, so the command never hangs. The status and the body.
 fn post(base: &str, body: &Value, wait: Duration) -> std::io::Result<(u16, String)> {
     use std::io::{Read as _, Write as _};
-    let host = base.trim_start_matches("http://").split('/').next().unwrap_or_default().to_owned();
-    let addr: std::net::SocketAddr =
-        host.parse().map_err(|_| std::io::Error::other(format!("`{base}` is not an address")))?;
+    let host = base
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let addr: std::net::SocketAddr = host
+        .parse()
+        .map_err(|_| std::io::Error::other(format!("`{base}` is not an address")))?;
     let mut socket = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
     socket.set_read_timeout(Some(wait + Duration::from_secs(5)))?;
     let body = body.to_string();
@@ -153,8 +195,15 @@ fn post(base: &str, body: &Value, wait: Duration) -> std::io::Result<(u16, Strin
     )?;
     let mut answer = String::new();
     socket.read_to_string(&mut answer)?;
-    let status = answer.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let body = answer.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
+    let status = answer
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let body = answer
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
     Ok((status, body))
 }
 
@@ -168,7 +217,10 @@ mod tests {
         assert_eq!(parse_input(None).unwrap(), json!({}));
         assert_eq!(parse_input(Some(r#"{"a":1}"#)).unwrap(), json!({ "a": 1 }));
         let bad = parse_input(Some("{a:1}")).unwrap_err();
-        assert!(bad.contains("not JSON") && bad.contains("--input '{"), "{bad}");
+        assert!(
+            bad.contains("not JSON") && bad.contains("--input '{"),
+            "{bad}"
+        );
         let list = parse_input(Some("[1]")).unwrap_err();
         assert!(list.contains("not an object"), "{list}");
     }
@@ -180,11 +232,17 @@ mod tests {
             "input": { "text": { "type": "string" }, "tag": { "type": "string", "optional": true, "description": "a label" } },
         }});
         let list = list_text(&json!({ "actions": [info.clone()] }));
-        assert!(list.starts_with("notes.note  Note\n  Adds a note.\n"), "{list}");
+        assert!(
+            list.starts_with("notes.note  Note\n  Adds a note.\n"),
+            "{list}"
+        );
         assert!(list_text(&json!({ "actions": [] })).contains("exposed = true"));
         let shown = show_text(&info);
         assert!(shown.contains("From: notes"), "{shown}");
-        assert!(shown.contains("  tag: string (optional) - a label"), "{shown}");
+        assert!(
+            shown.contains("  tag: string (optional) - a label"),
+            "{shown}"
+        );
         assert!(shown.contains("orrery command run notes.note"), "{shown}");
     }
 }

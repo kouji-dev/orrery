@@ -13,15 +13,27 @@ const HOME: &str = "C:/Users/me";
 /// tab, the first shown (`tabs` given: those).
 fn sessions(node: &Node, list: Value, tabs: Option<Value>) {
     let tabs = tabs.unwrap_or_else(|| {
-        let names = list.as_array().into_iter().flatten().filter_map(|s| s["name"].as_str());
-        Value::Array(names.enumerate().map(|(i, n)| json!({ "panes": [n], "shown": i == 0 })).collect())
+        let names = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["name"].as_str());
+        Value::Array(
+            names
+                .enumerate()
+                .map(|(i, n)| json!({ "panes": [n], "shown": i == 0 }))
+                .collect(),
+        )
     });
     let (folders, list) = homed(list);
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": HOME, "found": [] }))
     });
-    node.channel.handle("orrery.tabs", move |call| call.resolve(json!({ "tabs": tabs.clone() })));
-    node.channel.handle("orrery.tabsSave", |call| call.resolve(json!({})));
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": tabs.clone() }))
+    });
+    node.channel
+        .handle("orrery.tabsSave", |call| call.resolve(json!({})));
 }
 
 /// `git rev-parse` answers a repository on `main` for every folder under `C:/p`, none elsewhere.
@@ -80,13 +92,24 @@ fn agent_session() -> (Node, nsh_testing::Headless) {
 
 /// The keys of the views the shell asks the host to draw now.
 fn drawn(b: &Value) -> Vec<String> {
-    b["blocks"].as_array().into_iter().flatten().filter_map(|x| x["key"].as_str().map(str::to_owned)).collect()
+    b["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["key"].as_str().map(str::to_owned))
+        .collect()
 }
 fn block<'a>(b: &'a Value, key: &str) -> Option<&'a Value> {
-    b["blocks"].as_array().and_then(|l| l.iter().find(|x| x["key"] == key))
+    b["blocks"]
+        .as_array()
+        .and_then(|l| l.iter().find(|x| x["key"] == key))
 }
 /// The last `blocks` the shell posted, once `pred` holds for it.
-fn blocks_when(node: &Node, app: &mut nsh_testing::Headless, pred: impl Fn(&Value) -> bool) -> Value {
+fn blocks_when(
+    node: &Node,
+    app: &mut nsh_testing::Headless,
+    pred: impl Fn(&Value) -> bool,
+) -> Value {
     node.wait_call(app, "blocks", |_| true);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
@@ -94,14 +117,20 @@ fn blocks_when(node: &Node, app: &mut nsh_testing::Headless, pred: impl Fn(&Valu
         if pred(&last) {
             return last;
         }
-        assert!(std::time::Instant::now() < end, "the blocks never matched; the last: {last}");
+        assert!(
+            std::time::Instant::now() < end,
+            "the blocks never matched; the last: {last}"
+        );
         app.wait(std::time::Duration::from_millis(50)).unwrap();
     }
 }
 
 #[test]
 fn a_plain_shell_in_the_home_folder_shows_no_view_button() {
-    let (_node, mut app) = open(json!([{ "name": "shell" }]), json!([term("t-01", "shell", HOME, "pwsh")]));
+    let (_node, mut app) = open(
+        json!([{ "name": "shell" }]),
+        json!([term("t-01", "shell", HOME, "pwsh")]),
+    );
     app.wait_for("label:Pane shell").unwrap();
     app.wait_for("text:~").unwrap();
     app.wait(std::time::Duration::from_millis(400)).unwrap();
@@ -112,7 +141,10 @@ fn a_plain_shell_in_the_home_folder_shows_no_view_button() {
 
 #[test]
 fn a_shell_in_a_repository_shows_changes_only() {
-    let (_node, mut app) = open(json!([{ "name": "terraform", "dir": "C:/p/infra" }]), json!([term("t-01", "terraform", "C:/p/infra", "pwsh")]));
+    let (_node, mut app) = open(
+        json!([{ "name": "terraform", "dir": "C:/p/infra" }]),
+        json!([term("t-01", "terraform", "C:/p/infra", "pwsh")]),
+    );
     app.wait_for("label:Changes").unwrap();
     app.wait_for("text:C:/p/infra · main").unwrap();
     app.wait_for_gone("label:Files", GONE).unwrap();
@@ -140,11 +172,20 @@ fn a_button_opens_its_view_on_the_right_and_a_second_press_closes_it() {
     let f = block(&b, "files:tree").unwrap();
     // Inside the pane, on its right: it ends at the card's inside edge (the window's, less 4 of padding and 1 of
     // border), under the strip, the pane's header and the panel's title row (32 + 28 + 4 + 1 + 28 + 28).
-    let (x, w, y) = (f["x"].as_f64().unwrap(), f["w"].as_f64().unwrap(), f["y"].as_f64().unwrap());
-    assert!(x > 640.0 && x + w == 1275.0 && y == 121.0, "Files is not on the right: {f}");
+    let (x, w, y) = (
+        f["x"].as_f64().unwrap(),
+        f["w"].as_f64().unwrap(),
+        f["y"].as_f64().unwrap(),
+    );
+    assert!(
+        x > 640.0 && x + w == 1275.0 && y == 121.0,
+        "Files is not on the right: {f}"
+    );
     // One at a time: Review takes its place.
     app.press("label:Review").unwrap();
-    blocks_when(&node, &mut app, |b| block(b, "review:panel").is_some() && block(b, "files:tree").is_none());
+    blocks_when(&node, &mut app, |b| {
+        block(b, "review:panel").is_some() && block(b, "files:tree").is_none()
+    });
     app.press("label:Review").unwrap();
     blocks_when(&node, &mut app, |b| drawn(b).is_empty());
 }
@@ -156,20 +197,30 @@ fn each_pane_of_a_group_keeps_its_own_panel() {
             { "name": "alpha", "dir": "C:/p/alpha", "run": "claude" },
             { "name": "beta", "dir": "C:/p/beta", "run": "claude" },
         ]),
-        json!([term("t-01", "alpha", "C:/p/alpha", "claude"), term("t-02", "beta", "C:/p/beta", "claude")]),
+        json!([
+            term("t-01", "alpha", "C:/p/alpha", "claude"),
+            term("t-02", "beta", "C:/p/beta", "claude")
+        ]),
         Some(json!([{ "split": "row", "panes": ["alpha", "beta"], "shown": true }])),
     );
     app.wait_for("label:Pane alpha").unwrap();
     app.wait_for("label:Pane beta").unwrap();
     app.press("label:Files >> nth=0").unwrap();
     app.press("label:Review >> nth=1").unwrap();
-    let b = blocks_when(&node, &mut app, |b| block(b, "files:tree").is_some() && block(b, "review:panel").is_some());
+    let b = blocks_when(&node, &mut app, |b| {
+        block(b, "files:tree").is_some() && block(b, "review:panel").is_some()
+    });
     let files = block(&b, "files:tree").unwrap()["x"].as_f64().unwrap();
     let review = block(&b, "review:panel").unwrap()["x"].as_f64().unwrap();
-    assert!(files < review, "each panel sits in its own pane: Files at {files}, Review at {review}");
+    assert!(
+        files < review,
+        "each panel sits in its own pane: Files at {files}, Review at {review}"
+    );
     // Closing one pane's panel leaves the other's.
     app.press("label:Files >> nth=0").unwrap();
-    blocks_when(&node, &mut app, |b| block(b, "files:tree").is_none() && block(b, "review:panel").is_some());
+    blocks_when(&node, &mut app, |b| {
+        block(b, "files:tree").is_none() && block(b, "review:panel").is_some()
+    });
 }
 
 #[test]
@@ -180,11 +231,16 @@ fn changes_opens_as_the_dialog_and_esc_closes_it() {
     app.wait_for("text:Changes · stripe-retry").unwrap();
     let b = blocks_when(&node, &mut app, |b| b["popup"]["key"] == "changes:panel");
     // Large: about 86% of the 1280 by 800 window, centred; nothing else drawn under it.
-    assert!(b["popup"]["w"].as_f64().unwrap() > 1000.0, "the dialog is small: {}", b["popup"]);
+    assert!(
+        b["popup"]["w"].as_f64().unwrap() > 1000.0,
+        "the dialog is small: {}",
+        b["popup"]
+    );
     assert_eq!(drawn(&b), ["changes:panel"]);
     // Esc: the window catches it while the popup is open, whichever window has the keys (`window.rs`).
     app.send_host_event("popup.close", json!({})).unwrap();
-    app.wait_for_gone("text:Changes · stripe-retry", GONE).unwrap();
+    app.wait_for_gone("text:Changes · stripe-retry", GONE)
+        .unwrap();
     blocks_when(&node, &mut app, |b| b["popup"].is_null());
 }
 
@@ -199,14 +255,31 @@ fn the_changes_dialog_sized_by_a_fraction_of_a_point_keeps_its_view() {
     // 1232 by 736 at 24, 32 in the 1280 by 800 window: its right edge's handle is 6 wide from x 1256.
     blocks_when(&node, &mut app, |b| b["popup"]["w"] == 1232 + 6);
     let grip = at(&app, 1259.0, 400.0);
-    app.drag(&grip, nsh_core::geometry::point(nsh_core::Points(-80.3), nsh_core::Points(0.0))).unwrap();
+    app.drag(
+        &grip,
+        nsh_core::geometry::point(nsh_core::Points(-80.3), nsh_core::Points(0.0)),
+    )
+    .unwrap();
     // Centred, so 80.3 in sizes it by 160.6: 1071 rounded.
     let b = blocks_when(&node, &mut app, |b| b["popup"]["w"] == 1071 + 6);
-    assert_eq!(block(&b, "changes:panel").map(|x| x["w"].clone()), Some(json!(1069)));
+    assert_eq!(
+        block(&b, "changes:panel").map(|x| x["w"].clone()),
+        Some(json!(1069))
+    );
     let n = |v: &Value| v.as_f64().is_some_and(|f| f.fract() == 0.0);
-    for b in node.calls("blocks").iter().filter(|b| !b["popup"].is_null()) {
-        let view = block(b, "changes:panel").unwrap_or_else(|| panic!("the dialog's view was dropped: {b}"));
-        assert!(["x", "y", "w", "h"].iter().all(|k| n(&view[*k]) && n(&b["popup"][*k])), "not whole points: {b}");
+    for b in node
+        .calls("blocks")
+        .iter()
+        .filter(|b| !b["popup"].is_null())
+    {
+        let view = block(b, "changes:panel")
+            .unwrap_or_else(|| panic!("the dialog's view was dropped: {b}"));
+        assert!(
+            ["x", "y", "w", "h"]
+                .iter()
+                .all(|k| n(&view[*k]) && n(&b["popup"][*k])),
+            "not whole points: {b}"
+        );
     }
 }
 
@@ -216,7 +289,9 @@ fn a_changed_file_pressed_in_files_opens_changes_on_it() {
     app.wait_for("label:Changes").unwrap();
     app.send_host_event("view.shared", json!({ "ext": "files", "key": "changes", "value": { "path": "C:/p/pay/src/a.ts", "at": 1 } })).unwrap();
     app.wait_for("text:Changes · stripe-retry").unwrap();
-    node.wait_call(&mut app, "viewProps", |d| d["key"] == "changes:panel" && d["props"]["path"] == "C:/p/pay/src/a.ts");
+    node.wait_call(&mut app, "viewProps", |d| {
+        d["key"] == "changes:panel" && d["props"]["path"] == "C:/p/pay/src/a.ts"
+    });
 }
 
 #[test]
@@ -234,13 +309,16 @@ fn ide_mode_has_no_left_views_column() {
 #[test]
 fn the_focus_post_carries_what_runs_and_the_branch() {
     let (node, mut app) = agent_session();
-    node.wait_call(&mut app, "focus", |d| d["tab"]["run"] == "claude" && d["tab"]["branch"] == "agent/stripe-retry");
+    node.wait_call(&mut app, "focus", |d| {
+        d["tab"]["run"] == "claude" && d["tab"]["branch"] == "agent/stripe-retry"
+    });
 }
 
 #[test]
 fn a_start_that_finds_sessions_running_says_so() {
     let (_node, mut app) = agent_session();
-    app.wait_for("text:restored · 1 session was running").unwrap();
+    app.wait_for("text:restored · 1 session was running")
+        .unwrap();
 }
 
 #[test]
@@ -255,7 +333,8 @@ fn a_start_with_nothing_running_says_nothing_restored() {
 fn the_empty_state_opens_the_new_session_dialog() {
     let (_node, mut app) = open(json!([]), json!([]));
     app.wait_for("text:No session open").unwrap();
-    app.wait_for("text:Pick a shell or an agent, and where it starts").unwrap();
+    app.wait_for("text:Pick a shell or an agent, and where it starts")
+        .unwrap();
     app.press("text:New session…").unwrap();
     app.wait_for("text:/^New session$/").unwrap();
 }
@@ -264,23 +343,40 @@ fn the_empty_state_opens_the_new_session_dialog() {
 fn the_header_says_what_a_waiting_agent_asked_for() {
     let mut waiting = term("t-01", "stripe-retry", "C:/p/pay", "claude");
     waiting["state"] = json!("needs-you");
-    let (_node, mut app) = open(json!([{ "name": "stripe-retry", "dir": "C:/p/pay", "run": "claude" }]), json!([waiting]));
+    let (_node, mut app) = open(
+        json!([{ "name": "stripe-retry", "dir": "C:/p/pay", "run": "claude" }]),
+        json!([waiting]),
+    );
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The rail's row no longer says it: the pane's header does, after the directory (the queue is closed).
     app.wait_for("text:A permission or a question").unwrap();
     let close = rect(&app, "label:Close pane");
     let note = rect(&app, "text:A permission or a question");
-    assert!((note.y + note.h / 2.0 - close.y - close.h / 2.0).abs() < 4.0 && note.x < close.x, "the note is not in the header: {note:?} {close:?}");
+    assert!(
+        (note.y + note.h / 2.0 - close.y - close.h / 2.0).abs() < 4.0 && note.x < close.x,
+        "the note is not in the header: {note:?} {close:?}"
+    );
 }
 
 #[test]
 fn the_header_is_28_points_and_its_buttons_24() {
     let (_node, mut app) = agent_session();
     app.wait_for("label:Files").unwrap();
-    for b in ["label:Files", "label:Changes", "label:Review", "label:Stop session", "label:Pane actions", "label:Close pane"] {
+    for b in [
+        "label:Files",
+        "label:Changes",
+        "label:Review",
+        "label:Stop session",
+        "label:Pane actions",
+        "label:Close pane",
+    ] {
         assert_eq!(rect(&app, b).h, 24.0, "{b}");
     }
-    for b in ["label:Stop session", "label:Pane actions", "label:Close pane"] {
+    for b in [
+        "label:Stop session",
+        "label:Pane actions",
+        "label:Close pane",
+    ] {
         assert_eq!(rect(&app, b).w, 24.0, "{b}");
     }
     // The header's row (the pressable name and where it is sits in it, 28 high less its rule).

@@ -169,7 +169,9 @@ fn explain(e: &crate::node::CallError) -> String {
     use crate::node::CallError;
     match e {
         CallError::Refused { refused, .. } => format!("{}. {}", refused.why, refused.fix),
-        CallError::Unsupported(e) | CallError::Away(e) | CallError::Fault { error: e, .. } => e.clone(),
+        CallError::Unsupported(e) | CallError::Away(e) | CallError::Fault { error: e, .. } => {
+            e.clone()
+        }
     }
 }
 
@@ -337,11 +339,7 @@ impl Runner {
     }
 
     fn find(&self, key: &str) -> Option<Arc<Mod>> {
-        self.mods
-            .lock()
-            .iter()
-            .find(|m| m.key == key)
-            .cloned()
+        self.mods.lock().iter().find(|m| m.key == key).cloned()
     }
 
     /// A `view.changed` frame: true when it was one of ours. A watch of a node that went away is not: the new node
@@ -622,7 +620,10 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
     let glob = name.contains('*');
     let changed = Arc::new(Notify::new());
     let me = format!("{}/{fid}", m.key);
-    runner.feeds.lock().insert(me.clone(), Arc::downgrade(&changed));
+    runner
+        .feeds
+        .lock()
+        .insert(me.clone(), Arc::downgrade(&changed));
     // The watch the node holds for this feed.
     let mut watched: Option<Held<Node>> = None;
     let mut read_for: Option<String> = None;
@@ -643,7 +644,8 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
                     Some((old.id, node))
                 });
                 if let Some((id, node)) = held {
-                    let unwatch = json!({ "t": "view.unwatch", "watch": id, "ext": m.ext, "surface": m.id });
+                    let unwatch =
+                        json!({ "t": "view.unwatch", "watch": id, "ext": m.ext, "surface": m.id });
                     let _ = node.request(unwatch).await;
                 }
                 // A glob's folder with its `/`, so `notes/**` in [requires] read covers it; else the file.
@@ -663,7 +665,11 @@ async fn run_file(runner: Arc<Runner>, core: Core, m: Arc<Mod>, fid: String, fee
                     && let Some(node) = at.node.clone()
                 {
                     runner.watches.lock().hold(id, &me, node.clone());
-                    watched = Some(Held { tag: tag.clone(), id: id.to_owned(), node });
+                    watched = Some(Held {
+                        tag: tag.clone(),
+                        id: id.to_owned(),
+                        node,
+                    });
                 }
             }
             let got = read_files(&m, &at, &pattern, &dir, glob, limits.feed_bytes)
@@ -887,11 +893,21 @@ mod tests {
     #[test]
     fn a_file_feed_watches_again_once_its_node_is_gone() {
         let node = Fake(Rc::new(Cell::new(false)));
-        let held = Held { tag: "local\0C:/p".to_owned(), id: "w-1".to_owned(), node: node.clone() };
+        let held = Held {
+            tag: "local\0C:/p".to_owned(),
+            id: "w-1".to_owned(),
+            node: node.clone(),
+        };
         assert!(rewatch::<Fake>(None, "local\0C:/p"), "none held");
-        assert!(!rewatch(Some(&held), "local\0C:/p"), "held where it is: kept");
+        assert!(
+            !rewatch(Some(&held), "local\0C:/p"),
+            "held where it is: kept"
+        );
         assert!(rewatch(Some(&held), "box\0/home/me"), "the focus moved");
         node.0.set(true);
-        assert!(rewatch(Some(&held), "local\0C:/p"), "the node went: watched again on the new one");
+        assert!(
+            rewatch(Some(&held), "local\0C:/p"),
+            "the node went: watched again on the new one"
+        );
     }
 }

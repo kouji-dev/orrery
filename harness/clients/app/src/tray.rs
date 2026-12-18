@@ -46,7 +46,11 @@ const SHOWN: usize = 9;
 /// What the tray shows for these tabs (the shell's `tabs`, as views read them): the terminal ADE's agents, or the
 /// desktop's sessions (decision 0164: a shell or an agent, each a tab while its terminal runs).
 pub fn menu(tabs: &Value, shortcut_missing: bool, update: Update, desktop: bool) -> Value {
-    let (tooltip, mut items) = if desktop { sessions(tabs) } else { agents(tabs) };
+    let (tooltip, mut items) = if desktop {
+        sessions(tabs)
+    } else {
+        agents(tabs)
+    };
     tail(&mut items, shortcut_missing, update);
     json!({ "tooltip": tooltip, "items": items })
 }

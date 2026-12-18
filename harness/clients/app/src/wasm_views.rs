@@ -99,7 +99,10 @@ struct Asked {
 
 /// The id of `after:<ms>:<id>`.
 fn after_id(chord: &str) -> Option<&str> {
-    chord.strip_prefix("after:")?.split_once(':').map(|(_, id)| id)
+    chord
+        .strip_prefix("after:")?
+        .split_once(':')
+        .map(|(_, id)| id)
 }
 
 impl Asked {
@@ -108,7 +111,9 @@ impl Asked {
     fn take(&mut self, chord: &str) -> u64 {
         self.last += 1;
         if let Some(id) = chord.strip_prefix("cancel:") {
-            self.held.retain(|(_, c)| after_id(c) != Some(id) && !(id == "tick" && c.starts_with("every:")));
+            self.held.retain(|(_, c)| {
+                after_id(c) != Some(id) && !(id == "tick" && c.starts_with("every:"))
+            });
         } else if let Some(id) = after_id(chord) {
             self.held.retain(|(_, c)| after_id(c) != Some(id));
             self.held.push((self.last, chord.to_owned()));
@@ -124,7 +129,10 @@ impl Asked {
     }
 
     fn list(&self) -> Value {
-        self.held.iter().map(|(n, chord)| json!({ "chord": chord, "n": n })).collect()
+        self.held
+            .iter()
+            .map(|(n, chord)| json!({ "chord": chord, "n": n }))
+            .collect()
     }
 }
 
@@ -152,7 +160,10 @@ struct Shown {
 
 impl Default for Shown {
     fn default() -> Self {
-        Self { shown: true.into(), missed: false.into() }
+        Self {
+            shown: true.into(),
+            missed: false.into(),
+        }
     }
 }
 
@@ -215,8 +226,12 @@ impl WasmView {
             tree: Arc::new(Mutex::new(Value::Null)),
             shown: Arc::default(),
         };
-        let (slot, tree, asked, shown) =
-            (Arc::clone(&view.slot), Arc::clone(&view.tree), Arc::clone(&view.bridge.asked), Arc::clone(&view.shown));
+        let (slot, tree, asked, shown) = (
+            Arc::clone(&view.slot),
+            Arc::clone(&view.tree),
+            Arc::clone(&view.bridge.asked),
+            Arc::clone(&view.shown),
+        );
         channel.handle("orrery.wasm", move |call| {
             let d = call.data().clone();
             match d["op"].as_str().unwrap_or_default() {
@@ -272,7 +287,10 @@ impl WasmView {
         if self.shown.set(shown)
             && let Some((_, tx)) = self.slot.lock().as_ref()
         {
-            let _ = tx.send(Event { handler: "tick".to_owned(), data: "null".to_owned() });
+            let _ = tx.send(Event {
+                handler: "tick".to_owned(),
+                data: "null".to_owned(),
+            });
         }
     }
 
@@ -538,7 +556,8 @@ fn start(path: &Path, bridge: Bridge) -> Result<(Store<Guest>, bindings::View, V
     let key = bridge.key.clone();
     let shown = path.display().to_string();
     let host = engine().map_err(Failure::Trap)?;
-    let component = compiled(path, |bytes| Component::new(host.engine(), bytes)).map_err(Failure::Trap)?;
+    let component =
+        compiled(path, |bytes| Component::new(host.engine(), bytes)).map_err(Failure::Trap)?;
     let props = {
         let s = bridge.core.registry.lock();
         s.props.get(&key).cloned().unwrap_or_else(|| json!({}))
@@ -692,17 +711,25 @@ fn engine() -> Result<&'static WasmHost, String> {
 }
 
 /// Compiled views by path, at the file's (time, size).
-type Compiled<T> = crate::cache::Cache<PathBuf, Option<(std::time::SystemTime, u64)>, Result<T, String>>;
+type Compiled<T> =
+    crate::cache::Cache<PathBuf, Option<(std::time::SystemTime, u64)>, Result<T, String>>;
 
 /// The view at `path`, compiled once per (path, time, size) and kept for every load after (audit 2026-12-17 P11): a
 /// reload, a second pane or a restarted instance reuses it; a rebuilt `.wasm` compiles again. A failure is kept too,
 /// so a broken file is not compiled again until it changes. At most 64 views are kept.
-fn compiled(path: &Path, compile: impl FnOnce(&[u8]) -> wasmtime::Result<Component>) -> Result<Component, String> {
+fn compiled(
+    path: &Path,
+    compile: impl FnOnce(&[u8]) -> wasmtime::Result<Component>,
+) -> Result<Component, String> {
     static KEPT: OnceLock<Compiled<Component>> = OnceLock::new();
     compiled_in(KEPT.get_or_init(|| Compiled::new(64)), path, compile)
 }
 
-fn compiled_in<T: Clone>(kept: &Compiled<T>, path: &Path, compile: impl FnOnce(&[u8]) -> wasmtime::Result<T>) -> Result<T, String> {
+fn compiled_in<T: Clone>(
+    kept: &Compiled<T>,
+    path: &Path,
+    compile: impl FnOnce(&[u8]) -> wasmtime::Result<T>,
+) -> Result<T, String> {
     let shown = path.display().to_string();
     let make = || {
         let bytes = std::fs::read(path).map_err(|e| {
@@ -893,7 +920,9 @@ fn rust_state(s: &crate::host::Shared, desktop: bool, settings: &Value, props: V
             json!({ "id": t["terminal"], "title": t["name"], "kind": "agent", "agent": t["terminal"] })
         })
         .collect();
-    state["focused"] = Some(&s.focus).filter(|f| f.is_object() && !is_view(f)).map_or(Value::Null, agent);
+    state["focused"] = Some(&s.focus)
+        .filter(|f| f.is_object() && !is_view(f))
+        .map_or(Value::Null, agent);
     state["theme"] = theme(desktop, &s.theme);
     state["settings"] = settings.clone();
     state["props"] = props;
@@ -905,7 +934,15 @@ impl bindings::orrery::view::types::Host for Guest {}
 impl bindings::orrery::view::app::Host for Guest {
     fn state(&mut self) -> String {
         let s = self.bridge.core.shared.lock();
-        let props = self.bridge.core.registry.lock().props.get(&self.bridge.key).cloned().unwrap_or_else(|| json!({}));
+        let props = self
+            .bridge
+            .core
+            .registry
+            .lock()
+            .props
+            .get(&self.bridge.key)
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         rust_state(&s, self.bridge.desktop, &self.settings, props).to_string()
     }
 
@@ -1067,12 +1104,24 @@ mod tests {
             Ok(b.len())
         };
         assert_eq!(compiled_in(&kept, &wasm, compile), Ok(3));
-        assert_eq!(compiled_in(&kept, &wasm, compile), Ok(3), "the second load reuses it");
+        assert_eq!(
+            compiled_in(&kept, &wasm, compile),
+            Ok(3),
+            "the second load reuses it"
+        );
         assert_eq!(compiles.get(), 1);
         std::fs::write(&wasm, b"rebuilt").unwrap();
-        assert_eq!(compiled_in(&kept, &wasm, compile), Ok(7), "a new size: compiled again");
+        assert_eq!(
+            compiled_in(&kept, &wasm, compile),
+            Ok(7),
+            "a new size: compiled again"
+        );
         assert_eq!(compiles.get(), 2);
-        assert!(compiled_in(&kept, &dir.path().join("gone.wasm"), compile).unwrap_err().contains("could not be read"));
+        assert!(
+            compiled_in(&kept, &dir.path().join("gone.wasm"), compile)
+                .unwrap_err()
+                .contains("could not be read")
+        );
     }
 
     #[test]
@@ -1096,11 +1145,21 @@ mod tests {
     #[test]
     fn what_a_view_asked_is_held_for_a_tree_that_starts_late() {
         let mut a = Asked::default();
-        for c in ["r", "every:1", "r", "after:0:work", "after:200:save", "after:0:work"] {
+        for c in [
+            "r",
+            "every:1",
+            "r",
+            "after:0:work",
+            "after:200:save",
+            "after:0:work",
+        ] {
             a.take(c);
         }
         // A key asked twice is held once, and a newer `after` replaces the older one of its id.
-        assert_eq!(a.list(), json!([{ "chord": "r", "n": 1 }, { "chord": "every:1", "n": 2 }, { "chord": "after:200:save", "n": 5 }, { "chord": "after:0:work", "n": 6 }]));
+        assert_eq!(
+            a.list(),
+            json!([{ "chord": "r", "n": 1 }, { "chord": "every:1", "n": 2 }, { "chord": "after:200:save", "n": 5 }, { "chord": "after:0:work", "n": 6 }])
+        );
         // Fired or cancelled, an `after` is not asked again; `cancel:tick` stops every `every`.
         a.fired("work");
         a.take("cancel:save");
@@ -1135,7 +1194,10 @@ mod tests {
         assert!(s.passes("press") && s.passes("state"), "only ticks wait");
         assert!(s.set(true), "shown again: the tick it missed, once");
         assert!(!s.set(true));
-        assert!(!s.set(false) && !s.set(true), "hidden with no tick asked: none made up");
+        assert!(
+            !s.set(false) && !s.set(true),
+            "hidden with no tick asked: none made up"
+        );
     }
 
     /// Audit 2026-12-17 A8 (decision 0157 parity): a Rust view's `state()` is the JSX view's (`desk` too), read as the
@@ -1156,19 +1218,37 @@ mod tests {
         assert_eq!(state["desk"]["tab"], "t1");
         assert_eq!(state["agents"][0]["machine"], "local");
         assert_eq!(state["agents"][0]["state"], "running");
-        assert_eq!(state["tabs"][1], json!({ "id": "v1", "title": "Notes", "kind": "view", "view": "notes:pad" }));
+        assert_eq!(
+            state["tabs"][1],
+            json!({ "id": "v1", "title": "Notes", "kind": "view", "view": "notes:pad" })
+        );
         assert_eq!(state["focused"]["id"], "a1");
         assert_eq!(state["theme"]["name"], "desktop");
-        assert_eq!((state["settings"]["k"].clone(), state["props"]["__shown"].clone()), (json!("v"), json!(true)));
+        assert_eq!(
+            (
+                state["settings"]["k"].clone(),
+                state["props"]["__shown"].clone()
+            ),
+            (json!("v"), json!(true))
+        );
     }
 
     #[test]
     fn the_theme_names_the_client() {
         assert_eq!(theme(true, &json!({ "colour": true }))["name"], "desktop");
-        assert_eq!(theme(false, &json!({ "colour": false })), json!({ "name": "terminal", "dark": true, "colour": false }));
+        assert_eq!(
+            theme(false, &json!({ "colour": false })),
+            json!({ "name": "terminal", "dark": true, "colour": false })
+        );
         // The desktop's light look reaches a Rust view; no word from the shell yet is dark, in colour.
-        assert_eq!(theme(true, &json!({ "colour": true, "look": "light" }))["dark"], false);
-        assert_eq!(theme(true, &Value::Null), json!({ "name": "desktop", "dark": true, "colour": true }));
+        assert_eq!(
+            theme(true, &json!({ "colour": true, "look": "light" }))["dark"],
+            false
+        );
+        assert_eq!(
+            theme(true, &Value::Null),
+            json!({ "name": "desktop", "dark": true, "colour": true })
+        );
     }
 
     #[test]

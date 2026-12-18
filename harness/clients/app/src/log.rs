@@ -12,13 +12,13 @@
 //! the shell makes is a `TRACE` line ([`Shell`]): its direction, its name and its size in bytes, never its payload. Off, it costs
 //! one atomic read an event. It stops by itself once [`TRACE_MAX`] was written since it was turned on.
 
+use parking_lot::Mutex;
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use parking_lot::Mutex;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Past this size at start, the file is set aside as `desktop.log.1`.
@@ -39,9 +39,17 @@ impl Writer {
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > max) {
             let _ = std::fs::rename(&path, old(&path));
         }
-        let w = Self { path, start, lock: Mutex::new(()) };
+        let w = Self {
+            path,
+            start,
+            lock: Mutex::new(()),
+        };
         if w.path.is_file() {
-            let again: String = w.start.iter().map(|l| line(SystemTime::now(), "INFO", "app", l)).collect();
+            let again: String = w
+                .start
+                .iter()
+                .map(|l| line(SystemTime::now(), "INFO", "app", l))
+                .collect();
             w.append(&again);
         } else {
             w.ensure();
@@ -68,14 +76,21 @@ impl Writer {
         let start: String = if self.path.is_file() {
             String::new()
         } else {
-            self.start.iter().map(|l| line(SystemTime::now(), "INFO", "app", l)).collect()
+            self.start
+                .iter()
+                .map(|l| line(SystemTime::now(), "INFO", "app", l))
+                .collect()
         };
         let text = start + text;
         if text.is_empty() {
             return;
         }
         let _ = self.path.parent().map_or(Ok(()), std::fs::create_dir_all);
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.path) {
+        if let Ok(mut f) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+        {
             let _ = f.write_all(text.as_bytes());
         }
     }
@@ -91,7 +106,9 @@ static LOG: OnceLock<Writer> = OnceLock::new();
 
 /// `<ORRERY_HOME>/logs/desktop.log`.
 pub fn default_path(home: Option<&Path>) -> Option<PathBuf> {
-    let home = home.map(Path::to_path_buf).or_else(orrery_config::layer::user_dir)?;
+    let home = home
+        .map(Path::to_path_buf)
+        .or_else(orrery_config::layer::user_dir)?;
     Some(home.join("logs").join("desktop.log"))
 }
 
@@ -110,14 +127,34 @@ pub fn start_lines(app: &str, version: &str, home: Option<&Path>) -> Vec<String>
     let mut lines = vec![
         format!("{app} {version} started"),
         format!("os {} {}", std::env::consts::OS, std::env::consts::ARCH),
-        format!("home {}", home.map_or_else(|| "unknown".to_owned(), |h| h.display().to_string())),
-        format!("started in {}", std::env::current_dir().map_or_else(|e| format!("an unknown folder ({e})"), |d| d.display().to_string())),
+        format!(
+            "home {}",
+            home.map_or_else(|| "unknown".to_owned(), |h| h.display().to_string())
+        ),
+        format!(
+            "started in {}",
+            std::env::current_dir().map_or_else(
+                |e| format!("an unknown folder ({e})"),
+                |d| d.display().to_string()
+            )
+        ),
         format!("orrery {} ({how})", harness.display()),
     ];
-    let name = if cfg!(windows) { "orrery.exe" } else { "orrery" };
-    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|f| f.is_file()));
+    let name = if cfg!(windows) {
+        "orrery.exe"
+    } else {
+        "orrery"
+    };
+    let on_path = std::env::var_os("PATH").and_then(|p| {
+        std::env::split_paths(&p)
+            .map(|d| d.join(name))
+            .find(|f| f.is_file())
+    });
     match on_path {
-        Some(other) if other != harness => lines.push(format!("orrery on PATH is another one: {} (a terminal runs that one, not the app's)", other.display())),
+        Some(other) if other != harness => lines.push(format!(
+            "orrery on PATH is another one: {} (a terminal runs that one, not the app's)",
+            other.display()
+        )),
         Some(_) => {}
         None => lines.push("orrery on PATH: none".to_owned()),
     }
@@ -167,13 +204,19 @@ pub fn keep_errors(file: Option<PathBuf>) {
 
 /// How many bytes wait to be reported.
 pub fn errors_waiting() -> u64 {
-    waiting().as_ref().and_then(|f| std::fs::metadata(f).ok()).map_or(0, |m| m.len())
+    waiting()
+        .as_ref()
+        .and_then(|f| std::fs::metadata(f).ok())
+        .map_or(0, |m| m.len())
 }
 
 /// What waits, oldest first: the same line once with how many times, [`ERRORS_MAX`] different lines at most, then
 /// how many more lines did not fit. The file is left as it is: [`clear_errors`] empties it once they were sent.
 pub fn take_errors() -> (Vec<(String, u32)>, u32) {
-    let text = waiting().as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let text = waiting()
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default();
     let (mut lines, mut more): (Vec<(String, u32)>, u32) = (Vec::new(), 0);
     for l in text.lines().filter(|l| !l.is_empty()) {
         if let Some(e) = lines.iter_mut().find(|(t, _)| t == l) {
@@ -200,7 +243,14 @@ fn keep(area: &str, msg: &str) {
     if std::fs::metadata(file).is_ok_and(|m| m.len() >= WAITING_MAX) {
         return;
     }
-    let text = format!("{area}: {}\n", mask(&msg.trim().replace("\r\n", " | ").replace(['\n', '\r'], " | ")));
+    let text = format!(
+        "{area}: {}\n",
+        mask(
+            &msg.trim()
+                .replace("\r\n", " | ")
+                .replace(['\n', '\r'], " | ")
+        )
+    );
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(file) {
         let _ = f.write_all(text.as_bytes());
     }
@@ -234,7 +284,14 @@ pub const TRACE_MAX: u64 = 20 << 20;
 pub fn set_trace(on: bool) {
     if TRACE.swap(on, Ordering::Relaxed) != on {
         TRACED.store(0, Ordering::Relaxed);
-        info("trace", if on { "on: every event and call of the window from now on" } else { "off" });
+        info(
+            "trace",
+            if on {
+                "on: every event and call of the window from now on"
+            } else {
+                "off"
+            },
+        );
     }
 }
 
@@ -251,7 +308,12 @@ pub fn trace(dir: &str, name: &str, data: &serde_json::Value) {
     }
     let Some(w) = LOG.get() else { return };
     let size = serde_json::to_string(data).map_or(0, |t| t.len());
-    let text = line(SystemTime::now(), "TRACE", "shell", &format!("{dir} {name} {size} B"));
+    let text = line(
+        SystemTime::now(),
+        "TRACE",
+        "shell",
+        &format!("{dir} {name} {size} B"),
+    );
     if TRACED.fetch_add(text.len() as u64, Ordering::Relaxed) + text.len() as u64 > TRACE_MAX {
         if TRACE.swap(false, Ordering::Relaxed) {
             w.write("INFO", "trace", "stopped: 20 MB written since it was turned on; turn it on again in Settings › About");
@@ -281,12 +343,24 @@ impl Shell {
     }
 
     /// [`nsh_engine::HostChannel::handle`], each call or post traced before `handler` has it.
-    pub fn handle(&self, name: impl Into<String>, handler: impl Fn(nsh_engine::HostCall) + Send + Sync + 'static) {
+    pub fn handle(
+        &self,
+        name: impl Into<String>,
+        handler: impl Fn(nsh_engine::HostCall) + Send + Sync + 'static,
+    ) {
         let name = name.into();
         let traced = name.clone();
         self.0.handle(name, move |call| {
             if tracing() {
-                trace(if call.is_post() { "← post" } else { "← call" }, &traced, call.data());
+                trace(
+                    if call.is_post() {
+                        "← post"
+                    } else {
+                        "← call"
+                    },
+                    &traced,
+                    call.data(),
+                );
             }
             handler(call);
         });
@@ -326,7 +400,9 @@ impl ::log::Log for Bridge {
 /// extensions is read many times.
 fn first_time(what: &str) -> bool {
     static SAID: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    SAID.get_or_init(Default::default).lock().insert(what.to_owned())
+    SAID.get_or_init(Default::default)
+        .lock()
+        .insert(what.to_owned())
 }
 
 /// `2026-12-06T10:04:05Z WARN  host <message>`, on one line, secrets masked.
@@ -340,15 +416,32 @@ fn line(at: SystemTime, level: &str, area: &str, msg: &str) -> String {
         rest / 60 % 60,
         rest % 60
     );
-    let msg = msg.trim().replace("\r\n", " | ").replace(['\n', '\r'], " | ");
+    let msg = msg
+        .trim()
+        .replace("\r\n", " | ")
+        .replace(['\n', '\r'], " | ");
     let _ = writeln!(out, "{}", mask(&msg));
     out
 }
 
 /// Keys whose value (after `=` or `:`, JSON's `"key":"…"` too) is masked; `bearer` takes a space.
-const PAIRS: [&str; 8] = ["token", "password", "passwd", "secret", "api_key", "apikey", "key", "bearer"];
+const PAIRS: [&str; 8] = [
+    "token", "password", "passwd", "secret", "api_key", "apikey", "key", "bearer",
+];
 /// Token prefixes whose rest is masked, at a word's start (any case).
-const PREFIXES: [&str; 11] = ["sk-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxa-", "xoxp-", "xoxr-", "xoxs-"];
+const PREFIXES: [&str; 11] = [
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxa-",
+    "xoxp-",
+    "xoxr-",
+    "xoxs-",
+];
 
 /// A message as the log and the error report keep it: secrets as `***` and the home folder as `~`. Masked: the value
 /// of [`PAIRS`], the rest of [`PREFIXES`], a URL's `user:pass@`, `AKIA`/`ASIA` keys, JWTs (`eyJ…`, two dots).
@@ -357,14 +450,23 @@ const PREFIXES: [&str; 11] = ["sk-", "ghp_", "gho_", "ghs_", "github_pat_", "glp
 /// shape here when one turns up.
 pub fn mask(msg: &str) -> String {
     static HOME: OnceLock<Option<String>> = OnceLock::new();
-    mask_with(msg, HOME.get_or_init(|| crate::sessions::home().map(|h| h.to_string_lossy().into_owned())).as_deref())
+    mask_with(
+        msg,
+        HOME.get_or_init(|| crate::sessions::home().map(|h| h.to_string_lossy().into_owned()))
+            .as_deref(),
+    )
 }
 
 fn mask_with(msg: &str, home: Option<&str>) -> String {
     let msg = home.map_or_else(|| msg.to_owned(), |h| unhome(msg, h));
     let lower = msg.to_ascii_lowercase();
     let (b, lb) = (msg.as_bytes(), lower.as_bytes());
-    let stop = |c: u8| matches!(c, b' ' | b'\t' | b'&' | b'?' | b'"' | b'\'' | b',' | b';' | b'}' | b')' | b'`');
+    let stop = |c: u8| {
+        matches!(
+            c,
+            b' ' | b'\t' | b'&' | b'?' | b'"' | b'\'' | b',' | b';' | b'}' | b')' | b'`'
+        )
+    };
     let word_end = |from: usize| (from..b.len()).find(|&k| stop(b[k])).unwrap_or(b.len());
     // The span to mask at `i`: kept up to `.0`, masked up to `.1`.
     let secret_at = |i: usize| -> Option<(usize, usize)> {
@@ -377,7 +479,9 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
                 continue;
             }
             let after = i + key.len();
-            let j = (after..b.len()).find(|&k| !matches!(b[k], b'=' | b':' | b'"' | b'\'' | b' ')).unwrap_or(b.len());
+            let j = (after..b.len())
+                .find(|&k| !matches!(b[k], b'=' | b':' | b'"' | b'\'' | b' '))
+                .unwrap_or(b.len());
             let needs: &[u8] = if key == "bearer" { b" " } else { b"=:" };
             let end = word_end(j);
             if b[after..j].iter().any(|c| needs.contains(c)) && end > j {
@@ -391,7 +495,10 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
             let end = word_end(i + p.len());
             return (end > i + p.len()).then_some((i + p.len(), end));
         }
-        let upper = |k: usize| b.get(k).is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        let upper = |k: usize| {
+            b.get(k)
+                .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        };
         if (b[i..].starts_with(b"AKIA") || b[i..].starts_with(b"ASIA"))
             && (i + 4..i + 20).all(upper)
             && !b.get(i + 20).is_some_and(u8::is_ascii_alphanumeric)
@@ -423,7 +530,13 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
 
 /// `msg` with the folder `home` as `~`: either slash and any case on Windows, a longer name (`home2`) left alone.
 fn unhome(msg: &str, home: &str) -> String {
-    let fold = |s: &str| if cfg!(windows) { s.to_ascii_lowercase().replace('\\', "/") } else { s.to_owned() };
+    let fold = |s: &str| {
+        if cfg!(windows) {
+            s.to_ascii_lowercase().replace('\\', "/")
+        } else {
+            s.to_owned()
+        }
+    };
     let needle = fold(home.trim_end_matches(['/', '\\']));
     if needle.len() < 2 {
         return msg.to_owned();
@@ -433,7 +546,12 @@ fn unhome(msg: &str, home: &str) -> String {
     let (mut out, mut last) = (String::with_capacity(msg.len()), 0);
     for (at, _) in hay.match_indices(&needle) {
         let end = at + needle.len();
-        if at < last || msg.as_bytes().get(end).is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+        if at < last
+            || msg
+                .as_bytes()
+                .get(end)
+                .is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        {
             continue;
         }
         out.push_str(&msg[last..at]);
@@ -470,7 +588,12 @@ mod tests {
     fn a_line_is_utc_level_area_message_on_one_line() {
         let at = UNIX_EPOCH + Duration::from_secs(1_765_015_445); // 2025-12-06T10:04:05Z
         assert_eq!(
-            line(at, "WARN", "view:git:changes", "could not start:\n  1 | x\r\n"),
+            line(
+                at,
+                "WARN",
+                "view:git:changes",
+                "could not start:\n  1 | x\r\n"
+            ),
             "2025-12-06T10:04:05Z WARN  view:git:changes could not start: |   1 | x\n"
         );
         assert_eq!(civil(0), (1970, 1, 1));
@@ -481,7 +604,11 @@ mod tests {
     fn it_starts_with_its_lines_and_appends() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("logs").join("desktop.log");
-        let w = Writer::new(path.clone(), start_lines("orrery-desktop", "1.2.3", Some(dir.path())), MAX);
+        let w = Writer::new(
+            path.clone(),
+            start_lines("orrery-desktop", "1.2.3", Some(dir.path())),
+            MAX,
+        );
         w.write("WARN", "node", "the link to the node is lost");
         drop(w);
         let w = Writer::new(path.clone(), vec!["again".into()], MAX);
@@ -491,7 +618,10 @@ mod tests {
         assert!(lines[0].ends_with("INFO  app orrery-desktop 1.2.3 started"));
         assert!(lines[1].contains(" app os "));
         assert!(lines[3].contains(" app started in "), "{text}");
-        assert!(lines[4].contains(" app orrery ") && lines[4].ends_with(')'), "which orrery, and how it was found: {text}");
+        assert!(
+            lines[4].contains(" app orrery ") && lines[4].ends_with(')'),
+            "which orrery, and how it was found: {text}"
+        );
         let n = lines.len();
         assert!(lines[n - 3].ends_with("WARN  node the link to the node is lost"));
         // Every start says so, in a file that was there too.
@@ -518,7 +648,11 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         w.write("WARN", "node", "lost");
         let text = read(&path);
-        assert!(text.lines().next().unwrap().ends_with("INFO  app s") && text.ends_with("WARN  node lost\n"), "{text}");
+        assert!(
+            text.lines().next().unwrap().ends_with("INFO  app s")
+                && text.ends_with("WARN  node lost\n"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -531,7 +665,11 @@ mod tests {
                 let w = w.clone();
                 std::thread::spawn(move || {
                     for i in 0..200 {
-                        w.write("INFO", "host", &format!("thread {t} line {i} {}", "y".repeat(300)));
+                        w.write(
+                            "INFO",
+                            "host",
+                            &format!("thread {t} line {i} {}", "y".repeat(300)),
+                        );
                     }
                 })
             })
@@ -539,7 +677,10 @@ mod tests {
         threads.into_iter().for_each(|t| t.join().unwrap());
         let text = read(&path);
         assert_eq!(text.lines().count(), 1600);
-        assert!(text.lines().all(|l| l.ends_with(&"y".repeat(300)) && l.matches("thread").count() == 1));
+        assert!(
+            text.lines()
+                .all(|l| l.ends_with(&"y".repeat(300)) && l.matches("thread").count() == 1)
+        );
     }
 
     #[test]
@@ -547,16 +688,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("desktop.log");
         let _ = LOG.set(Writer::new(path.clone(), Vec::new(), MAX));
-        trace("→", "terminal.output", &serde_json::json!({ "data": "secret" }));
+        trace(
+            "→",
+            "terminal.output",
+            &serde_json::json!({ "data": "secret" }),
+        );
         set_trace(true);
-        trace("← call", "orrery.setting", &serde_json::json!({ "token": "abc123" }));
+        trace(
+            "← call",
+            "orrery.setting",
+            &serde_json::json!({ "token": "abc123" }),
+        );
         set_trace(false);
         trace("→", "after", &serde_json::json!(1));
         if LOG.get().is_some_and(|w| w.path() == path) {
             let text = std::fs::read_to_string(&path).unwrap();
-            assert!(text.contains("TRACE shell ← call orrery.setting 18 B
-"), "{text}");
-            assert!(!text.contains("abc123") && !text.contains("terminal.output") && !text.contains("after"), "{text}");
+            assert!(
+                text.contains(
+                    "TRACE shell ← call orrery.setting 18 B
+"
+                ),
+                "{text}"
+            );
+            assert!(
+                !text.contains("abc123")
+                    && !text.contains("terminal.output")
+                    && !text.contains("after"),
+                "{text}"
+            );
         }
     }
 
@@ -582,7 +741,10 @@ mod tests {
             assert!(l.contains("***"), "{l}");
         }
         // Words around stay.
-        assert!(line(UNIX_EPOCH, "WARN", "node", "?token=abc123&v=2 (refused)").contains("?token=***&v=2 (refused)"));
+        assert!(
+            line(UNIX_EPOCH, "WARN", "node", "?token=abc123&v=2 (refused)")
+                .contains("?token=***&v=2 (refused)")
+        );
         // Ordinary words that merely contain a key stay whole.
         let plain = "tokens left; task-2 done; risk-free";
         assert!(line(UNIX_EPOCH, "INFO", "host", plain).contains(plain));
@@ -592,7 +754,10 @@ mod tests {
     fn credentials_of_every_known_shape_and_the_home_folder_are_masked() {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
         for (msg, secret) in [
-            ("clone https://bob:hunter2@github.com/o/r failed", "bob:hunter2"),
+            (
+                "clone https://bob:hunter2@github.com/o/r failed",
+                "bob:hunter2",
+            ),
             ("db password=hunter2 refused", "hunter2"),
             ("passwd: hunter2", "hunter2"),
             ("{\"secret\":\"hunter2\"}", "hunter2"),
@@ -611,18 +776,43 @@ mod tests {
             (&format!("jwt {jwt} expired"), "c2lnbmF0dXJl"),
         ] {
             let got = mask_with(msg, None);
-            assert!(!got.contains(secret) && got.contains("***"), "{msg} -> {got}");
+            assert!(
+                !got.contains(secret) && got.contains("***"),
+                "{msg} -> {got}"
+            );
         }
-        assert_eq!(mask_with("https://bob:pw@h.io/x", None), "https://***@h.io/x");
+        assert_eq!(
+            mask_with("https://bob:pw@h.io/x", None),
+            "https://***@h.io/x"
+        );
         // Not credentials: a URL without user info, an AKIA word of the wrong length, a dotted word.
-        for keep in ["see https://github.com/o/r", "AKIASHORT", "eyJust.one dot", "monkeys left"] {
+        for keep in [
+            "see https://github.com/o/r",
+            "AKIASHORT",
+            "eyJust.one dot",
+            "monkeys left",
+        ] {
             assert_eq!(mask_with(keep, None), keep);
         }
-        let home = if cfg!(windows) { r"C:\Users\me" } else { "/home/me" };
-        assert_eq!(mask_with(&format!("cannot read {home}/.ssh/id"), Some(home)), "cannot read ~/.ssh/id");
-        assert_eq!(mask_with(&format!("{home}2/x"), Some(home)), format!("{home}2/x"), "another folder that starts the same");
+        let home = if cfg!(windows) {
+            r"C:\Users\me"
+        } else {
+            "/home/me"
+        };
+        assert_eq!(
+            mask_with(&format!("cannot read {home}/.ssh/id"), Some(home)),
+            "cannot read ~/.ssh/id"
+        );
+        assert_eq!(
+            mask_with(&format!("{home}2/x"), Some(home)),
+            format!("{home}2/x"),
+            "another folder that starts the same"
+        );
         if cfg!(windows) {
-            assert_eq!(mask_with(r"open c:/users/ME\x and C:\Users\me", Some(home)), r"open ~\x and ~");
+            assert_eq!(
+                mask_with(r"open c:/users/ME\x and C:\Users\me", Some(home)),
+                r"open ~\x and ~"
+            );
         }
     }
 }

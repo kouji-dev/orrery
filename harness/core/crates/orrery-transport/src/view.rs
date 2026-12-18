@@ -123,7 +123,11 @@ pub enum ViewFailure {
 impl ViewFailure {
     /// `why` for an `io` error: [`Self::Missing`] when the file system said not found, else [`Self::Error`].
     fn io(e: &std::io::Error, why: String) -> Self {
-        if e.kind() == std::io::ErrorKind::NotFound { Self::Missing(why) } else { Self::Error(why) }
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Self::Missing(why)
+        } else {
+            Self::Error(why)
+        }
     }
 }
 
@@ -142,12 +146,20 @@ impl From<Refused> for ViewFailure {
 /// The paths one watch event tells the view changed. An error (the system dropped events) or an earlier lost
 /// frame (`lost`) adds `root`, the watched path itself: everything under it may have changed. A read is not a
 /// change: a view reading what it watches would loop.
-fn changed_paths(event: notify::Result<notify::Event>, root: &str, lost: &std::sync::atomic::AtomicBool) -> Vec<String> {
+fn changed_paths(
+    event: notify::Result<notify::Event>,
+    root: &str,
+    lost: &std::sync::atomic::AtomicBool,
+) -> Vec<String> {
     let mut out = match event {
         Ok(e) if matches!(e.kind, notify::EventKind::Access(_)) => return Vec::new(),
         Ok(e) => {
             let rescan = e.need_rescan();
-            let mut paths: Vec<String> = e.paths.iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+            let mut paths: Vec<String> = e
+                .paths
+                .iter()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .collect();
             if rescan {
                 paths.push(root.to_owned());
             }
@@ -164,22 +176,33 @@ fn changed_paths(event: notify::Result<notify::Event>, root: &str, lost: &std::s
 /// Whether `path` (slashed, as [`changed_paths`] gives it) is inside a folder no watch reports: under
 /// `node_modules`, `target` or `.git/objects` below `root`. The watched path itself is never ignored.
 fn ignored(root: &str, path: &str) -> bool {
-    let Some(rel) = path.strip_prefix(root.trim_end_matches('/')).and_then(|r| r.strip_prefix('/')) else {
+    let Some(rel) = path
+        .strip_prefix(root.trim_end_matches('/'))
+        .and_then(|r| r.strip_prefix('/'))
+    else {
         return false;
     };
     // The last part is the entry itself: `node_modules` made or deleted is still a change.
     let mut folders: Vec<&str> = rel.split('/').collect();
     folders.pop();
     let named = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
-    folders.iter().any(|f| WATCH_IGNORED.iter().any(|i| named(f, i)))
-        || folders.windows(2).any(|w| named(w[0], ".git") && named(w[1], "objects"))
+    folders
+        .iter()
+        .any(|f| WATCH_IGNORED.iter().any(|i| named(f, i)))
+        || folders
+            .windows(2)
+            .any(|w| named(w[0], ".git") && named(w[1], "objects"))
 }
 
 /// One batch's `view.changed`: `paths` every path changed in the window; `path`, which views from before
 /// `paths` read, the one path, or the watched path `root` when there are several (read it all again).
 fn changed_frame(watch: &str, root: &str, paths: BTreeSet<String>) -> Value {
     let paths: Vec<String> = paths.into_iter().collect();
-    let path = if paths.len() == 1 { paths[0].clone() } else { root.to_owned() };
+    let path = if paths.len() == 1 {
+        paths[0].clone()
+    } else {
+        root.to_owned()
+    };
     json!({ "t": "view.changed", "watch": watch, "path": path, "paths": paths })
 }
 
@@ -268,11 +291,17 @@ impl Views {
         let t = raw.get("t").and_then(Value::as_str).unwrap_or_default();
         // The app shell's Go to (no extension, so no `[requires]`): only a folder an agent works in.
         if t == VIEW_FILES {
-            let folder = raw.get("folder").and_then(Value::as_str).unwrap_or_default();
+            let folder = raw
+                .get("folder")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let folder = Path::new(folder);
             if !workspaces.iter().any(|w| same_folder(w, folder)) {
                 return Err(Refused::new(
-                    format!("`{}` is not a folder an agent works in on this machine", folder.display()),
+                    format!(
+                        "`{}` is not a folder an agent works in on this machine",
+                        folder.display()
+                    ),
                     "start an agent in that folder, then go to its files",
                 )
                 .into());
@@ -297,7 +326,10 @@ impl Views {
         // The workspaces as written and as they are on disk: a real path is checked against both.
         let takes_no_path = matches!(
             request,
-            ViewRequest::Exec { .. } | ViewRequest::Call { .. } | ViewRequest::Fetch { .. } | ViewRequest::Unwatch { .. }
+            ViewRequest::Exec { .. }
+                | ViewRequest::Call { .. }
+                | ViewRequest::Fetch { .. }
+                | ViewRequest::Unwatch { .. }
         );
         let mut real_workspaces = workspaces.to_vec();
         if !takes_no_path {
@@ -306,7 +338,11 @@ impl Views {
         // A path's real place (every link and `..` resolved) is what the grant must cover, after the path as
         // written: a link inside a workspace that points out of it is refused.
         let check_real = |real: &Path, write: bool| {
-            let access = if write { ViewAccess::Write(real) } else { ViewAccess::Read(real) };
+            let access = if write {
+                ViewAccess::Write(real)
+            } else {
+                ViewAccess::Read(real)
+            };
             check_view_call(
                 &manifest,
                 &ViewCall {
@@ -319,7 +355,11 @@ impl Views {
         // shortcut: checked, then opened by path; a link swapped in between is not caught, upgrade to
         // openat-style handles if a view ever races its own folder.
         let reach = |path: &Path, write: bool| -> Result<PathBuf, ViewFailure> {
-            check(if write { ViewAccess::Write(path) } else { ViewAccess::Read(path) })?;
+            check(if write {
+                ViewAccess::Write(path)
+            } else {
+                ViewAccess::Read(path)
+            })?;
             let real = on_disk(path, true).map_err(|e| {
                 ViewFailure::io(&e, format!("could not reach `{}`: {e}; check it exists and so does every folder above it", path.display()))
             })?;
@@ -329,7 +369,11 @@ impl Views {
         match &request {
             ViewRequest::Exec { cmd, args, cwd, .. } => {
                 check(ViewAccess::Spawn { cmd, args })?;
-                orrery_policy::view::check_exec_cwd(&manifest, cwd.as_deref().map(Path::new), workspaces)?;
+                orrery_policy::view::check_exec_cwd(
+                    &manifest,
+                    cwd.as_deref().map(Path::new),
+                    workspaces,
+                )?;
                 exec(cmd, args, cwd.as_deref().map(Path::new)).await
             }
             ViewRequest::Read { path, cwd, .. } => {
@@ -361,7 +405,10 @@ impl Views {
                 let path = in_folder(Path::new(cwd), &path)?;
                 check_real(&path, true)?;
                 tokio::fs::create_dir(&path).await.map_err(|e| {
-                    format!("could not make `{}`: {e}; check its folder exists and the name is free", path.display())
+                    format!(
+                        "could not make `{}`: {e}; check its folder exists and the name is free",
+                        path.display()
+                    )
                 })?;
                 Ok(json!({}))
             }
@@ -369,15 +416,23 @@ impl Views {
                 let (from, to) = (resolve(from, Some(cwd))?, resolve(to, Some(cwd))?);
                 check(ViewAccess::Write(&from))?;
                 check(ViewAccess::Write(&to))?;
-                let (from, to) = (in_folder(Path::new(cwd), &from)?, in_folder(Path::new(cwd), &to)?);
+                let (from, to) = (
+                    in_folder(Path::new(cwd), &from)?,
+                    in_folder(Path::new(cwd), &to)?,
+                );
                 check_real(&from, true)?;
                 check_real(&to, true)?;
                 // A rename over an existing file replaces it on Unix: never.
                 if std::fs::symlink_metadata(&to).is_ok() && !same_entry(&from, &to) {
-                    return Err(format!("`{}` is already there: pick another name", to.display()).into());
+                    return Err(
+                        format!("`{}` is already there: pick another name", to.display()).into(),
+                    );
                 }
                 tokio::fs::rename(&from, &to).await.map_err(|e| {
-                    format!("could not rename `{}`: {e}; check it exists and nothing holds it open", from.display())
+                    format!(
+                        "could not rename `{}`: {e}; check it exists and nothing holds it open",
+                        from.display()
+                    )
                 })?;
                 Ok(json!({}))
             }
@@ -483,7 +538,12 @@ impl Views {
         // What changed since the last frame, and the wake for the task that sends it (below).
         let pending = Arc::new(Mutex::new(BTreeSet::<String>::new()));
         let wake = Arc::new(tokio::sync::Notify::new());
-        let (seen, rung, gone_lost, watched) = (Arc::clone(&pending), Arc::clone(&wake), Arc::clone(&lost), root.clone());
+        let (seen, rung, gone_lost, watched) = (
+            Arc::clone(&pending),
+            Arc::clone(&wake),
+            Arc::clone(&lost),
+            root.clone(),
+        );
         // shortcut: a recursive watch still holds the system's handles under ignored folders (`node_modules`,
         // `target`); only their events are dropped. Upgrade to a per-folder watch if handles run out on Linux.
         let mut watcher =
@@ -501,7 +561,12 @@ impl Views {
                 }
             })
             .map_err(|e| format!("could not watch `{}`: {e}", path.display()))?;
-        let why = |e: &dyn std::fmt::Display| format!("could not watch `{}`: {e}; check it exists on the node's machine", path.display());
+        let why = |e: &dyn std::fmt::Display| {
+            format!(
+                "could not watch `{}`: {e}; check it exists on the node's machine",
+                path.display()
+            )
+        };
         // Asked first: notify on Windows says a missing path in words only, never by kind.
         let meta = std::fs::metadata(path).map_err(|e| ViewFailure::io(&e, why(&e)))?;
         let mode = if meta.is_dir() {
@@ -516,7 +581,11 @@ impl Views {
         })?;
         self.watches.lock().expect("watches").insert(
             id.clone(),
-            Watch { ext: ext.to_owned(), push: push.clone(), _watcher: watcher },
+            Watch {
+                ext: ext.to_owned(),
+                push: push.clone(),
+                _watcher: watcher,
+            },
         );
         // One frame a window, every path changed in it; the watch ends with its connection.
         let views = Arc::clone(self);
@@ -531,7 +600,8 @@ impl Views {
                 let paths = std::mem::take(&mut *pending.lock().expect("pending"));
                 // shortcut: a batch lost while nothing else changes waits for the next change (or the view's own
                 // refresh); upgrade to a retry timer if that shows.
-                if !paths.is_empty() && push.try_send(changed_frame(&named, &root, paths)).is_err() {
+                if !paths.is_empty() && push.try_send(changed_frame(&named, &root, paths)).is_err()
+                {
                     lost.store(true, Ordering::Relaxed);
                 }
             }
@@ -561,17 +631,26 @@ fn resolve(path: &str, cwd: Option<&str>) -> Result<PathBuf, String> {
 fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
     let fix = format!("change only what is inside {}", folder.display());
     let refuse = |why: String| Refused::new(why, fix.clone());
-    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
         return Err(refuse(format!("`{}` names `..`", path.display())));
     }
     let root = on_disk(folder, true).map_err(|e| {
         Refused::new(
-            format!("the agent's folder `{}` cannot be read: {e}", folder.display()),
+            format!(
+                "the agent's folder `{}` cannot be read: {e}",
+                folder.display()
+            ),
             "check the folder exists on the agent's machine",
         )
     })?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(refuse(format!("`{}` is the agent's folder or above it", path.display())));
+        return Err(refuse(format!(
+            "`{}` is the agent's folder or above it",
+            path.display()
+        )));
     };
     // The folder it goes in must be there: `on_disk` alone would accept a missing last part.
     let parent = std::fs::canonicalize(parent).map(plain).map_err(|e| {
@@ -581,7 +660,11 @@ fn in_folder(folder: &Path, path: &Path) -> Result<PathBuf, Refused> {
         )
     })?;
     let Ok(rel) = parent.strip_prefix(&root) else {
-        let why = if on_disk(path, true).is_ok_and(|p| p == root) { "is the agent's folder itself" } else { "is outside the agent's folder" };
+        let why = if on_disk(path, true).is_ok_and(|p| p == root) {
+            "is the agent's folder itself"
+        } else {
+            "is outside the agent's folder"
+        };
         return Err(refuse(format!("`{}` {why}", path.display())));
     };
     let git = |s: &std::ffi::OsStr| s.to_string_lossy().eq_ignore_ascii_case(".git");
@@ -684,7 +767,10 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
 /// A folder that is not there, neither tool found, or a tool that failed or took too long: each with what to do.
 pub async fn files(folder: &Path) -> Result<Value, String> {
     if !folder.is_dir() {
-        return Err(format!("`{}` is not a folder on this machine: check the agent's folder still exists", folder.display()));
+        return Err(format!(
+            "`{}` is not a folder on this machine: check the agent's folder still exists",
+            folder.display()
+        ));
     }
     let run = |cmd: &'static str, args: &'static [&'static str]| async move {
         let mut c = tokio::process::Command::new(cmd);
@@ -704,12 +790,25 @@ pub async fn files(folder: &Path) -> Result<Value, String> {
         };
         match tokio::time::timeout(std::time::Duration::from_secs(10), read).await {
             Ok((out, cut, status)) => Ok((out, cut, status?.code())),
-            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("`{cmd}` took more than 10 s"))),
+            Err(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("`{cmd}` took more than 10 s"),
+            )),
         }
     };
     let found = match run("rg", &["--files", "--no-messages"]).await {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            run("git", &["--no-optional-locks", "ls-files", "--cached", "--others", "--exclude-standard"]).await
+            run(
+                "git",
+                &[
+                    "--no-optional-locks",
+                    "ls-files",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                ],
+            )
+            .await
         }
         other => other,
     };
@@ -770,7 +869,9 @@ async fn remove(path: &Path) -> Result<(), String> {
     } else {
         tokio::fs::remove_file(path).await
     };
-    done.map_err(|e| format!("could not delete `{shown}`: {e}; close what holds it open, then try again"))
+    done.map_err(|e| {
+        format!("could not delete `{shown}`: {e}; close what holds it open, then try again")
+    })
 }
 
 /// `path` moved to the system's Recycle Bin or Trash (a link alone, never what it points to). A system or a drive
@@ -854,9 +955,12 @@ async fn capped<R: tokio::io::AsyncRead + Unpin>(
 
 async fn read(path: &Path) -> Result<Value, ViewFailure> {
     let shown = path.display();
-    let meta = tokio::fs::metadata(path)
-        .await
-        .map_err(|e| ViewFailure::io(&e, format!("could not read `{shown}`: {e}; check it exists")))?;
+    let meta = tokio::fs::metadata(path).await.map_err(|e| {
+        ViewFailure::io(
+            &e,
+            format!("could not read `{shown}`: {e}; check it exists"),
+        )
+    })?;
     if meta.len() > VIEW_CAP_BYTES as u64 {
         return Err(format!(
             "`{shown}` is {} bytes, more than a view reads (4 MiB): open it in a terminal",
@@ -877,7 +981,11 @@ async fn read(path: &Path) -> Result<Value, ViewFailure> {
 /// `view.image`: `{ mime, base64 }` of an image whose name and first bytes agree, up to 5 MiB.
 async fn image(path: &Path) -> Result<Value, ViewFailure> {
     let shown = path.display();
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let named = match ext.as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -885,12 +993,18 @@ async fn image(path: &Path) -> Result<Value, ViewFailure> {
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
         _ => {
-            return Err(format!("`{shown}` is not an image the preview shows: png, jpg, jpeg, gif, webp or svg").into());
+            return Err(format!(
+                "`{shown}` is not an image the preview shows: png, jpg, jpeg, gif, webp or svg"
+            )
+            .into());
         }
     };
-    let meta = tokio::fs::metadata(path)
-        .await
-        .map_err(|e| ViewFailure::io(&e, format!("could not read `{shown}`: {e}; check it exists")))?;
+    let meta = tokio::fs::metadata(path).await.map_err(|e| {
+        ViewFailure::io(
+            &e,
+            format!("could not read `{shown}`: {e}; check it exists"),
+        )
+    })?;
     if meta.len() > VIEW_IMAGE_CAP_BYTES as u64 {
         return Err(format!(
             "`{shown}` is {} bytes, more than the preview shows (5 MiB): open it outside Orrery",
@@ -902,7 +1016,10 @@ async fn image(path: &Path) -> Result<Value, ViewFailure> {
         .await
         .map_err(|e| format!("could not read `{shown}`: {e}"))?;
     if image_type(&bytes) != Some(named) {
-        return Err(format!("`{shown}` is named .{ext} but does not hold a {ext} image: check the file").into());
+        return Err(format!(
+            "`{shown}` is named .{ext} but does not hold a {ext} image: check the file"
+        )
+        .into());
     }
     use base64::Engine as _;
     Ok(json!({ "mime": named, "base64": base64::engine::general_purpose::STANDARD.encode(&bytes) }))
@@ -938,9 +1055,12 @@ async fn not_utf8(path: &Path) -> Option<String> {
 
 async fn list(path: &Path) -> Result<Value, ViewFailure> {
     let shown = path.display();
-    let mut dir = tokio::fs::read_dir(path)
-        .await
-        .map_err(|e| ViewFailure::io(&e, format!("could not list `{shown}`: {e}; check it is a folder")))?;
+    let mut dir = tokio::fs::read_dir(path).await.map_err(|e| {
+        ViewFailure::io(
+            &e,
+            format!("could not list `{shown}`: {e}; check it is a folder"),
+        )
+    })?;
     let mut entries = Vec::new();
     while let Some(entry) = dir
         .next_entry()
@@ -949,7 +1069,9 @@ async fn list(path: &Path) -> Result<Value, ViewFailure> {
     {
         // A link (a junction, a symlinked folder) is what it points to; a broken one stays a file.
         let is_dir = match entry.file_type().await {
-            Ok(t) if t.is_symlink() => tokio::fs::metadata(entry.path()).await.is_ok_and(|m| m.is_dir()),
+            Ok(t) if t.is_symlink() => tokio::fs::metadata(entry.path())
+                .await
+                .is_ok_and(|m| m.is_dir()),
             Ok(t) => t.is_dir(),
             Err(_) => false,
         };
@@ -983,10 +1105,27 @@ mod tests {
         let any = notify::EventKind::Any;
         assert_eq!(changed_paths(event(any), "/r", &lost), ["/r/a.txt"]);
         // A read is not a change.
-        assert!(changed_paths(event(notify::EventKind::Access(notify::event::AccessKind::Any)), "/r", &lost).is_empty());
+        assert!(
+            changed_paths(
+                event(notify::EventKind::Access(notify::event::AccessKind::Any)),
+                "/r",
+                &lost
+            )
+            .is_empty()
+        );
         // The system dropped events: everything under the folder may have changed.
-        assert_eq!(changed_paths(Err(notify::Error::generic("overflow")), "/r", &lost), ["/r"]);
-        assert_eq!(changed_paths(Ok(notify::Event::new(any).set_flag(notify::event::Flag::Rescan)), "/r", &lost), ["/r"]);
+        assert_eq!(
+            changed_paths(Err(notify::Error::generic("overflow")), "/r", &lost),
+            ["/r"]
+        );
+        assert_eq!(
+            changed_paths(
+                Ok(notify::Event::new(any).set_flag(notify::event::Flag::Rescan)),
+                "/r",
+                &lost
+            ),
+            ["/r"]
+        );
         // A frame the connection refused: the next change brings the folder with it, once.
         lost.store(true, Ordering::Relaxed);
         assert_eq!(changed_paths(event(any), "/r", &lost), ["/r/a.txt", "/r"]);
@@ -1026,7 +1165,12 @@ mod tests {
         if !link_dir(&outside, &root.join("out")) {
             return;
         }
-        assert!(in_folder(&root, &root.join("out/keep.txt")).unwrap_err().why.contains("outside"));
+        assert!(
+            in_folder(&root, &root.join("out/keep.txt"))
+                .unwrap_err()
+                .why
+                .contains("outside")
+        );
         // The link's own entry is inside: deleting it removes the link, never the folder it points to.
         let link = in_folder(&root, &root.join("out")).unwrap();
         tokio::runtime::Builder::new_current_thread()
@@ -1040,13 +1184,19 @@ mod tests {
     #[test]
     fn files_are_relative_with_slashes_sorted_and_capped() {
         let v = files_answer("src\\b.rs\r\n./a.ts\n\nsrc/a.rs\n", false);
-        assert_eq!(v, json!({ "paths": ["a.ts", "src/a.rs", "src/b.rs"], "capped": false }));
+        assert_eq!(
+            v,
+            json!({ "paths": ["a.ts", "src/a.rs", "src/b.rs"], "capped": false })
+        );
         let many: String = (0..FILES_CAP + 5).map(|i| format!("f{i:06}\n")).collect();
         let v = files_answer(&many, false);
         assert_eq!(v["paths"].as_array().unwrap().len(), FILES_CAP);
         assert_eq!(v["capped"], true);
         // A cut output drops its last, maybe half, line.
-        assert_eq!(files_answer("a\nb\nhal", true), json!({ "paths": ["a", "b"], "capped": true }));
+        assert_eq!(
+            files_answer("a\nb\nhal", true),
+            json!({ "paths": ["a", "b"], "capped": true })
+        );
     }
 
     #[test]
@@ -1057,14 +1207,24 @@ mod tests {
         assert!(!same_folder(Path::new("/w/shop"), Path::new("/w/shop/src")));
         assert!(!same_folder(Path::new(""), Path::new("")));
         let views = Arc::new(Views::new(Arc::new(|_: &str| Err("none".to_owned()))));
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let r = rt.block_on(views.answer(&json!({ "t": VIEW_FILES, "folder": "/elsewhere" }), &[PathBuf::from("/w/shop")], None));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let r = rt.block_on(views.answer(
+            &json!({ "t": VIEW_FILES, "folder": "/elsewhere" }),
+            &[PathBuf::from("/w/shop")],
+            None,
+        ));
         assert!(matches!(r, Err(ViewFailure::Refused(_))));
     }
 
     #[test]
     fn a_case_only_rename_is_the_same_entry_on_windows() {
-        assert_eq!(same_entry(Path::new("C:/w/a.ts"), Path::new("C:/w/A.ts")), cfg!(windows));
+        assert_eq!(
+            same_entry(Path::new("C:/w/a.ts"), Path::new("C:/w/A.ts")),
+            cfg!(windows)
+        );
         assert!(!same_entry(Path::new("C:/w/a.ts"), Path::new("C:/w/b.ts")));
     }
 
@@ -1075,7 +1235,9 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(r.origin(), ("files", "tree"));
-        let missing = serde_json::from_value::<ViewRequest>(json!({ "t": "view.mkdir", "ext": "files", "surface": "tree", "path": "a" }));
+        let missing = serde_json::from_value::<ViewRequest>(
+            json!({ "t": "view.mkdir", "ext": "files", "surface": "tree", "path": "a" }),
+        );
         assert!(missing.is_err(), "the agent's folder is required");
     }
 
@@ -1098,9 +1260,19 @@ mod tests {
         assert!(ask(&reads, &ws.join("a.txt")).is_err(), "no write grant");
         assert!(ask(&writes, &ws).is_err(), "the agent's folder itself");
         assert!(ask(&writes, &ws.join(".git")).is_err(), "never .git");
-        assert!(ask(&writes, &tmp.path().join("outside.txt")).is_err(), "outside the agent's folder");
-        assert!(ask(&writes, &ws.join("..").join("outside.txt")).is_err(), "a `..` out of it");
-        assert!(ws.join("a.txt").exists() && ws.join(".git").exists() && tmp.path().join("outside.txt").exists());
+        assert!(
+            ask(&writes, &tmp.path().join("outside.txt")).is_err(),
+            "outside the agent's folder"
+        );
+        assert!(
+            ask(&writes, &ws.join("..").join("outside.txt")).is_err(),
+            "a `..` out of it"
+        );
+        assert!(
+            ws.join("a.txt").exists()
+                && ws.join(".git").exists()
+                && tmp.path().join("outside.txt").exists()
+        );
         let r: ViewRequest = serde_json::from_value(json!({ "t": "view.trash", "ext": "files", "surface": "tree", "path": "a", "cwd": "C:/w" })).unwrap();
         assert_eq!(r.origin(), ("files", "tree"));
     }
@@ -1114,7 +1286,10 @@ mod tests {
         .unwrap();
         let views = Arc::new(Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))));
         let request = json!({ "t": "view.image", "ext": "files", "surface": "file", "path": path.to_string_lossy() });
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(views.answer(&request, &[ws.to_path_buf()], None))
     }
 
@@ -1131,7 +1306,10 @@ mod tests {
         assert_eq!(image_type(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
         assert_eq!(image_type(b"GIF89a.."), Some("image/gif"));
         assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
-        assert_eq!(image_type("\u{FEFF}<?xml version=\"1.0\"?>\n<svg xmlns=\"x\"/>".as_bytes()), Some("image/svg+xml"));
+        assert_eq!(
+            image_type("\u{FEFF}<?xml version=\"1.0\"?>\n<svg xmlns=\"x\"/>".as_bytes()),
+            Some("image/svg+xml")
+        );
         assert_eq!(image_type(b"# not an image"), None);
         assert_eq!(image_type(b"<html><body/></html>"), None);
         assert_eq!(image_type(b""), None);
@@ -1143,7 +1321,10 @@ mod tests {
         let png = tmp.path().join("a.PNG");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nxy").unwrap();
         let v = image_answer(&png, tmp.path()).unwrap();
-        assert_eq!(v, json!({ "mime": "image/png", "base64": "iVBORw0KGgp4eQ==" }));
+        assert_eq!(
+            v,
+            json!({ "mime": "image/png", "base64": "iVBORw0KGgp4eQ==" })
+        );
         // Named png, holding a gif: refused, as is a text file named as an image.
         let fake = tmp.path().join("b.png");
         std::fs::write(&fake, b"GIF89a..").unwrap();
@@ -1155,7 +1336,9 @@ mod tests {
         let md = tmp.path().join("readme.md");
         std::fs::write(&md, "# hi").unwrap();
         assert!(error(image_answer(&md, tmp.path())).contains("png, jpg, jpeg, gif, webp or svg"));
-        assert!(matches!(image_answer(&tmp.path().join("gone.png"), tmp.path()), Err(ViewFailure::Missing(why)) if why.contains("check it exists")));
+        assert!(
+            matches!(image_answer(&tmp.path().join("gone.png"), tmp.path()), Err(ViewFailure::Missing(why)) if why.contains("check it exists"))
+        );
     }
 
     #[test]
@@ -1166,7 +1349,10 @@ mod tests {
         bytes.resize(VIEW_IMAGE_CAP_BYTES + 1, 0);
         std::fs::write(&big, &bytes).unwrap();
         let why = error(image_answer(&big, tmp.path()));
-        assert!(why.contains(&format!("{} bytes", VIEW_IMAGE_CAP_BYTES + 1)) && why.contains("5 MiB"), "{why}");
+        assert!(
+            why.contains(&format!("{} bytes", VIEW_IMAGE_CAP_BYTES + 1)) && why.contains("5 MiB"),
+            "{why}"
+        );
     }
 
     /// Views over `files`, a surface `file`, with `requires` as its `[requires]` table body.
@@ -1180,7 +1366,11 @@ mod tests {
     }
 
     fn runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
     }
 
     /// S9: a path inside the workspace as written, outside it on disk (`..`, or a link), is refused for every
@@ -1213,7 +1403,10 @@ mod tests {
         assert!(!outside.join("new.txt").exists());
         // A link inside the workspace to a folder outside it.
         if link_dir(&outside, &ws.join("out")) {
-            assert!(refused(ask("view.read", &ws.join("out").join("secret.txt"))));
+            assert!(refused(ask(
+                "view.read",
+                &ws.join("out").join("secret.txt")
+            )));
             assert!(refused(ask("view.list", &ws.join("out"))));
             assert!(refused(ask("view.watch", &ws.join("out"))));
             assert!(refused(ask("view.write", &ws.join("out").join("new.txt"))));
@@ -1226,7 +1419,12 @@ mod tests {
     fn a_fetch_to_the_nodes_own_port_is_refused() {
         struct Answered;
         impl Fetch for Answered {
-            fn get<'a>(&'a self, _: &'a str, _: &'a std::collections::BTreeMap<String, String>, _: u64) -> CallFuture<'a> {
+            fn get<'a>(
+                &'a self,
+                _: &'a str,
+                _: &'a std::collections::BTreeMap<String, String>,
+                _: u64,
+            ) -> CallFuture<'a> {
                 Box::pin(async { Ok(json!({ "status": 200, "text": "{}", "truncated": false })) })
             }
         }
@@ -1239,13 +1437,24 @@ mod tests {
             "board/orrery.toml",
         )
         .unwrap();
-        let views = Arc::new(Views::new(Arc::new(move |_: &str| Ok(manifest.clone()))).with_fetch(Arc::new(Answered)));
+        let views = Arc::new(
+            Views::new(Arc::new(move |_: &str| Ok(manifest.clone())))
+                .with_fetch(Arc::new(Answered)),
+        );
         views.listening_on("127.0.0.1:7420".parse().unwrap());
         let rt = runtime();
         let fetch = |url: &str| {
-            rt.block_on(views.answer(&json!({ "t": "view.fetch", "ext": "board", "surface": "board", "url": url }), &[], None))
+            rt.block_on(views.answer(
+                &json!({ "t": "view.fetch", "ext": "board", "surface": "board", "url": url }),
+                &[],
+                None,
+            ))
         };
-        for own in ["http://localhost:7420/events", "http://127.0.0.1:7420/control", "http://[::1]:7420/"] {
+        for own in [
+            "http://localhost:7420/events",
+            "http://127.0.0.1:7420/control",
+            "http://[::1]:7420/",
+        ] {
             match fetch(own) {
                 Err(ViewFailure::Refused(r)) => assert!(r.why.contains("own listener"), "{r:?}"),
                 other => panic!("{own}: {other:?}"),
@@ -1267,7 +1476,10 @@ mod tests {
             rt.block_on(views.answer(&watch, &ws, Some(&one))).unwrap();
         }
         let why = error(rt.block_on(views.answer(&watch, &ws, Some(&one))));
-        assert!(why.contains("view.unwatch") && why.contains(&WATCHES_CAP.to_string()), "{why}");
+        assert!(
+            why.contains("view.unwatch") && why.contains(&WATCHES_CAP.to_string()),
+            "{why}"
+        );
         let (two, _rx2) = tokio::sync::mpsc::channel(8);
         assert!(rt.block_on(views.answer(&watch, &ws, Some(&two))).is_ok());
     }
@@ -1286,21 +1498,37 @@ mod tests {
             rt.block_on(views.answer(&r, std::slice::from_ref(&ws), Some(&push)))
         };
         let missing = |r: Result<Value, ViewFailure>| matches!(r, Err(ViewFailure::Missing(_)));
-        for gone in [ws.join("backlog.json"), ws.join(".orrery").join("backlog.json")] {
+        for gone in [
+            ws.join("backlog.json"),
+            ws.join(".orrery").join("backlog.json"),
+        ] {
             assert!(missing(ask("view.read", &gone)), "read {}", gone.display());
-            assert!(missing(ask("view.watch", &gone)), "watch {}", gone.display());
+            assert!(
+                missing(ask("view.watch", &gone)),
+                "watch {}",
+                gone.display()
+            );
             assert!(missing(ask("view.list", &gone)), "list {}", gone.display());
         }
         assert!(missing(ask("view.image", &ws.join("gone.png"))));
         // Not a missing path: reading a folder, listing a file.
         std::fs::write(ws.join("a.txt"), "a").unwrap();
         assert!(matches!(ask("view.read", &ws), Err(ViewFailure::Error(_))));
-        assert!(matches!(ask("view.list", &ws.join("a.txt")), Err(ViewFailure::Error(_))));
+        assert!(matches!(
+            ask("view.list", &ws.join("a.txt")),
+            Err(ViewFailure::Error(_))
+        ));
         // A permission error is the node's to report, never an empty state.
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        assert!(matches!(ViewFailure::io(&denied, "x".into()), ViewFailure::Error(_)));
+        assert!(matches!(
+            ViewFailure::io(&denied, "x".into()),
+            ViewFailure::Error(_)
+        ));
         let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
-        assert!(matches!(ViewFailure::io(&gone, "x".into()), ViewFailure::Missing(_)));
+        assert!(matches!(
+            ViewFailure::io(&gone, "x".into()),
+            ViewFailure::Missing(_)
+        ));
     }
 
     /// P3: changes under `node_modules`, `target` and `.git/objects` are dropped; many changes in a window go out
@@ -1310,15 +1538,31 @@ mod tests {
         assert!(ignored("/r", "/r/node_modules/a/b.js"));
         assert!(ignored("/r", "/r/app/target/debug/x"));
         assert!(ignored("/r", "/r/.git/objects/ab/cdef"));
-        assert!(!ignored("/r", "/r/node_modules"), "the folder itself appearing is a change");
+        assert!(
+            !ignored("/r", "/r/node_modules"),
+            "the folder itself appearing is a change"
+        );
         assert!(!ignored("/r", "/r/.git/HEAD"));
         assert!(!ignored("/r", "/r/src/a.rs"));
-        assert!(!ignored("/r/node_modules/pkg", "/r/node_modules/pkg/a.js"), "a watch inside one is reported");
+        assert!(
+            !ignored("/r/node_modules/pkg", "/r/node_modules/pkg/a.js"),
+            "a watch inside one is reported"
+        );
         assert!(!ignored("/r", "/r"));
         let one = changed_frame("w-1", "/r", BTreeSet::from(["/r/a".to_owned()]));
-        assert_eq!(one, json!({ "t": "view.changed", "watch": "w-1", "path": "/r/a", "paths": ["/r/a"] }));
-        let many = changed_frame("w-1", "/r", BTreeSet::from(["/r/a".to_owned(), "/r/b".to_owned()]));
-        assert_eq!(many["path"], "/r", "a view reading `path` only reads it all again");
+        assert_eq!(
+            one,
+            json!({ "t": "view.changed", "watch": "w-1", "path": "/r/a", "paths": ["/r/a"] })
+        );
+        let many = changed_frame(
+            "w-1",
+            "/r",
+            BTreeSet::from(["/r/a".to_owned(), "/r/b".to_owned()]),
+        );
+        assert_eq!(
+            many["path"], "/r",
+            "a view reading `path` only reads it all again"
+        );
 
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("node_modules")).unwrap();
@@ -1326,10 +1570,15 @@ mod tests {
         let rt = runtime();
         let (push, mut rx) = tokio::sync::mpsc::channel(256);
         let watch = json!({ "t": "view.watch", "ext": "files", "surface": "file", "path": tmp.path().to_string_lossy() });
-        rt.block_on(views.answer(&watch, &[tmp.path().to_path_buf()], Some(&push))).unwrap();
+        rt.block_on(views.answer(&watch, &[tmp.path().to_path_buf()], Some(&push)))
+            .unwrap();
         for i in 0..30 {
             std::fs::write(tmp.path().join(format!("f{i}.txt")), "x").unwrap();
-            std::fs::write(tmp.path().join("node_modules").join(format!("m{i}.js")), "x").unwrap();
+            std::fs::write(
+                tmp.path().join("node_modules").join(format!("m{i}.js")),
+                "x",
+            )
+            .unwrap();
         }
         let frames: Vec<Value> = rt.block_on(async {
             let mut frames = Vec::new();
@@ -1339,10 +1588,21 @@ mod tests {
             }
             frames
         });
-        assert!(!frames.is_empty() && frames.len() <= 9, "at most one frame a window: {}", frames.len());
-        let named: Vec<&str> = frames.iter().flat_map(|f| f["paths"].as_array().unwrap()).filter_map(Value::as_str).collect();
+        assert!(
+            !frames.is_empty() && frames.len() <= 9,
+            "at most one frame a window: {}",
+            frames.len()
+        );
+        let named: Vec<&str> = frames
+            .iter()
+            .flat_map(|f| f["paths"].as_array().unwrap())
+            .filter_map(Value::as_str)
+            .collect();
         assert!(named.iter().any(|p| p.ends_with("f29.txt")), "{named:?}");
-        assert!(!named.iter().any(|p| p.ends_with(".js")), "node_modules' insides are dropped: {named:?}");
+        assert!(
+            !named.iter().any(|p| p.ends_with(".js")),
+            "node_modules' insides are dropped: {named:?}"
+        );
     }
 
     #[test]
@@ -1350,6 +1610,9 @@ mod tests {
         let (ws, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let png = elsewhere.path().join("a.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
-        assert!(matches!(image_answer(&png, ws.path()), Err(ViewFailure::Refused(_))));
+        assert!(matches!(
+            image_answer(&png, ws.path()),
+            Err(ViewFailure::Refused(_))
+        ));
     }
 }

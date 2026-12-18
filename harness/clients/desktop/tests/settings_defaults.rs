@@ -44,7 +44,10 @@ fn host(node: &Node, defaults: Value) -> Log {
                 }
             }
             if name == "sessionSave" {
-                all["sessions"].as_array_mut().unwrap().push(d["session"].clone());
+                all["sessions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(d["session"].clone());
             }
             call.reply(Ok(all.clone()));
         });
@@ -95,17 +98,27 @@ fn model_and_effort_rows_follow_runs_agent_and_a_new_run_clears_them() {
     app.wait_for("text:[new-session] effort").unwrap();
     app.press("label:Model").unwrap();
     app.press("text:opus").unwrap();
-    assert_eq!(sent(&mut app, &log, "newSessionDefaults"), json!({ "model": "opus" }));
+    assert_eq!(
+        sent(&mut app, &log, "newSessionDefaults"),
+        json!({ "model": "opus" })
+    );
     app.press("label:Effort").unwrap();
     app.press("text:high").unwrap();
-    assert_eq!(sent(&mut app, &log, "newSessionDefaults"), json!({ "effort": "high" }));
+    assert_eq!(
+        sent(&mut app, &log, "newSessionDefaults"),
+        json!({ "effort": "high" })
+    );
     // Codex lists neither: a new Run clears both, and the rows go.
     log.lock().unwrap().clear();
     app.press("label:Run").unwrap();
     app.press("text:Codex").unwrap();
-    assert_eq!(sent(&mut app, &log, "newSessionDefaults"), json!({ "model": null, "effort": null, "run": "codex" }));
+    assert_eq!(
+        sent(&mut app, &log, "newSessionDefaults"),
+        json!({ "model": null, "effort": null, "run": "codex" })
+    );
     app.wait_for_gone("text:[new-session] model", GONE).unwrap();
-    app.wait_for_gone("text:[new-session] effort", GONE).unwrap();
+    app.wait_for_gone("text:[new-session] effort", GONE)
+        .unwrap();
 }
 
 #[test]
@@ -113,7 +126,10 @@ fn a_shell_run_shows_no_model_or_effort_and_a_saved_model_gone_is_marked() {
     let node = Node::new();
     let _log = host(&node, json!({}));
     let mut app = terminals(&node);
-    assert!(app.wait_for_gone("text:[new-session] model", GONE).is_ok(), "no agent: no Model row");
+    assert!(
+        app.wait_for_gone("text:[new-session] model", GONE).is_ok(),
+        "no agent: no Model row"
+    );
 
     let node = Node::new();
     let _log = host(&node, json!({ "run": "claude", "model": "gpt-9" }));
@@ -124,12 +140,18 @@ fn a_shell_run_shows_no_model_or_effort_and_a_saved_model_gone_is_marked() {
 #[test]
 fn new_session_opens_with_the_default_model_and_effort_and_starts_with_them() {
     let node = Node::new();
-    let log = host(&node, json!({ "run": "claude", "model": "opus", "effort": "high" }));
+    let log = host(
+        &node,
+        json!({ "run": "claude", "model": "opus", "effort": "high" }),
+    );
     let mut app = dialog(&node);
     app.wait_for("text:Runs Claude Code in ~").unwrap();
     app.wait_for("text:opus").unwrap();
     app.press("text:Create").unwrap();
-    assert_eq!(sent(&mut app, &log, "sessionSave")["session"], json!({ "name": "claude", "run": "claude" }));
+    assert_eq!(
+        sent(&mut app, &log, "sessionSave")["session"],
+        json!({ "name": "claude", "run": "claude" })
+    );
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["args"], json!(["--model", "opus", "--effort", "high"]));
 }
@@ -137,12 +159,20 @@ fn new_session_opens_with_the_default_model_and_effort_and_starts_with_them() {
 #[test]
 fn a_model_the_agent_does_not_list_falls_back_and_is_said_with_the_fix() {
     let node = Node::new();
-    let _log = host(&node, json!({ "run": "claude", "model": "gpt-9", "effort": "high" }));
+    let _log = host(
+        &node,
+        json!({ "run": "claude", "model": "gpt-9", "effort": "high" }),
+    );
     let mut app = dialog(&node);
-    app.wait_for("text:/model = \"gpt-9\" is not one Claude Code offers.*Settings › New session/").unwrap();
+    app.wait_for("text:/model = \"gpt-9\" is not one Claude Code offers.*Settings › New session/")
+        .unwrap();
     app.press("text:Create").unwrap();
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
-    assert_eq!(open["args"], json!(["--effort", "high"]), "the effort still holds");
+    assert_eq!(
+        open["args"],
+        json!(["--effort", "high"]),
+        "the effort still holds"
+    );
 }
 
 #[test]
@@ -151,5 +181,6 @@ fn a_run_not_installed_falls_back_to_the_shell_and_is_said() {
     let _log = host(&node, json!({ "run": "pi", "model": "opus" }));
     let mut app = dialog(&node);
     app.wait_for("text:Opens your shell in ~").unwrap();
-    app.wait_for("text:/run = \"pi\" is not an agent installed here.*Install it/").unwrap();
+    app.wait_for("text:/run = \"pi\" is not an agent installed here.*Install it/")
+        .unwrap();
 }

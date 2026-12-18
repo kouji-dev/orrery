@@ -7,7 +7,12 @@ use common::*;
 use serde_json::{Value, json};
 
 fn one_agent(node: &Node) {
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
 }
 
 const COMMANDS: &str = "text:Type a command";
@@ -35,7 +40,8 @@ fn commands_filters_as_you_type_and_enter_runs_the_one_picked() {
     app.wait_for_gone("text:Machines", GONE).unwrap();
     app.wait_for("text:Extensions").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:Extensions for your workspace and for Orrery's agent").unwrap();
+    app.wait_for("text:Extensions for your workspace and for Orrery's agent")
+        .unwrap();
 }
 
 #[test]
@@ -48,7 +54,8 @@ fn keys_lists_the_presets_chords() {
     let mut app = start(&node);
     app.wait_for("text:keys").unwrap();
     app.press("text:keys").unwrap();
-    app.wait_for("text:Go to a session, a file or a command").unwrap();
+    app.wait_for("text:Go to a session, a file or a command")
+        .unwrap();
     app.wait_for("text:Ctrl+P").unwrap();
     app.wait_for("text:Ctrl+Shift+P").unwrap();
     app.wait_for("text:Ctrl+Shift+N").unwrap();
@@ -82,7 +89,8 @@ fn settings_writes_the_leader_and_shows_a_refusal() {
     app.type_text("label:Leader key", "ctrl+").unwrap();
     app.press("text:Save").unwrap();
     setting(&node, &mut app, json!(["keys", "leader"]), "ctrl+");
-    app.wait_for("text:/is not a key: write the leader like ctrl\\+space or alt\\+a/").unwrap();
+    app.wait_for("text:/is not a key: write the leader like ctrl\\+space or alt\\+a/")
+        .unwrap();
 
     app.clear("label:Leader key").unwrap();
     app.type_text("label:Leader key", "alt+a").unwrap();
@@ -118,7 +126,12 @@ fn settings_updates_and_notifications_rows_write_their_keys() {
     setting(&node, &mut app, json!(["notifications", "when"]), "always");
     // Needs you, on now: its switch turns it off.
     app.press("text:On >> nth=0").unwrap();
-    setting(&node, &mut app, json!(["notifications", "needs-you"]), "false");
+    setting(
+        &node,
+        &mut app,
+        json!(["notifications", "needs-you"]),
+        "false",
+    );
 }
 
 #[test]
@@ -131,7 +144,11 @@ fn settings_is_a_dialog_the_backdrop_and_esc_close() {
     app.wait_for("text:[keys] leader").unwrap();
     // Centred at the board's width over the 1280-point window, not filling it: the shell stays behind.
     let nav = rect(&app, "text:Appearance");
-    assert!(nav.x > 150.0, "the dialog starts at {}: it fills the window", nav.x);
+    assert!(
+        nav.x > 150.0,
+        "the dialog starts at {}: it fills the window",
+        nav.x
+    );
     app.wait_for("text:Commands").unwrap();
     app.press_key("escape").unwrap();
     app.wait_for_gone("text:[keys] leader", GONE).unwrap();
@@ -147,15 +164,27 @@ fn settings_is_a_dialog_the_backdrop_and_esc_close() {
 fn addons_and_machines_are_dialogs_too() {
     let node = Node::new();
     let mut app = addons(&node);
-    assert!(rect(&app, "text:Extensions for your workspace and for Orrery's agent").x > 150.0);
+    assert!(
+        rect(
+            &app,
+            "text:Extensions for your workspace and for Orrery's agent"
+        )
+        .x > 150.0
+    );
     app.press(&at(&app, 20.0, 400.0)).unwrap();
-    app.wait_for_gone("text:Extensions for your workspace and for Orrery's agent", GONE).unwrap();
+    app.wait_for_gone(
+        "text:Extensions for your workspace and for Orrery's agent",
+        GONE,
+    )
+    .unwrap();
 
     app.press(&bar_icon(&app, MACHINES)).unwrap();
     app.wait_for("text:+ Add a machine").unwrap();
     assert!(rect(&app, "text:Every computer Orrery runs agents on").x > 150.0);
     // Its x closes it.
-    let close = squares_near(&app, 28.0, "text:+ Add a machine").pop().expect("the head's x");
+    let close = squares_near(&app, 28.0, "text:+ Add a machine")
+        .pop()
+        .expect("the head's x");
     app.press(&close).unwrap();
     app.wait_for_gone("text:+ Add a machine", GONE).unwrap();
 }
@@ -227,7 +256,8 @@ fn add_a_machine_is_refused_until_its_name_and_address_hold() {
     node.never(&mut app, "machineAdd", |_| true);
 
     app.type_text("label:Name", "devbox").unwrap();
-    app.type_text("label:SSH address", "me@devbox.example").unwrap();
+    app.type_text("label:SSH address", "me@devbox.example")
+        .unwrap();
     app.press("text:Try again").unwrap();
     let add = node.wait_call(&mut app, "machineAdd", |_| true);
     assert_eq!(add, json!({ "name": "devbox", "ssh": "me@devbox.example" }));
@@ -239,12 +269,19 @@ fn add_a_machine_is_refused_until_its_name_and_address_hold() {
 fn the_layout_dialog_saves_a_view_moved_to_another_pane() {
     let node = Node::new();
     one_agent(&node);
-    node.answer("views", json!([view("changes:panel", "Changes", "pane.right"), view("files:tree", "Files", "pane.left")]));
+    node.answer(
+        "views",
+        json!([
+            view("changes:panel", "Changes", "pane.right"),
+            view("files:tree", "Files", "pane.left")
+        ]),
+    );
     let mut app = start(&node);
     app.wait_for("text:Commands").unwrap();
     app.press("text:Commands").unwrap();
     app.type_text(COMMANDS, "layout").unwrap();
-    app.wait_for("text:Layout: move the blocks beside the tab").unwrap();
+    app.wait_for("text:Layout: move the blocks beside the tab")
+        .unwrap();
     app.press_key("enter").unwrap();
     app.wait_for("text:RIGHT").unwrap();
     // The desktop has no left column: Right and Bottom only, a view placed left listed under Right.
@@ -260,7 +297,10 @@ fn the_layout_dialog_saves_a_view_moved_to_another_pane() {
     assert_eq!(saved["below"], json!(["changes:panel"]));
     assert_eq!(saved["right"], json!([]));
     assert_eq!(saved["left"], json!(["files:tree"]));
-    assert_eq!(saved["size"], json!({ "right": 39, "left": 32, "below": 10 }));
+    assert_eq!(
+        saved["size"],
+        json!({ "right": 39, "left": 32, "below": 10 })
+    );
 }
 
 #[test]
@@ -288,8 +328,10 @@ fn closing_the_window_says_how_many_sessions_keep_running() {
     ]));
     let mut app = start(&node);
     app.wait_for("text:Commands").unwrap();
-    app.send_host_event("leader", json!({ "key": "q" })).unwrap();
-    app.wait_for("text:Close the window · 2 sessions keep running").unwrap();
+    app.send_host_event("leader", json!({ "key": "q" }))
+        .unwrap();
+    app.wait_for("text:Close the window · 2 sessions keep running")
+        .unwrap();
     app.wait_for("text:Stop all and quit").unwrap();
     node.never(&mut app, "quit", |_| true);
     app.press("text:Close window").unwrap();
@@ -313,7 +355,8 @@ fn welcome_ticks_a_view_and_skip_writes_it_was_seen() {
     );
     let mut app = start(&node);
     app.wait_for("text:Welcome to Orrery").unwrap();
-    app.wait_for("text:Your project's files as a tree.").unwrap();
+    app.wait_for("text:Your project's files as a tree.")
+        .unwrap();
 
     // The checkbox before the row's title.
     let tick = left_of(&app, "text:Files", 18.0);
@@ -322,11 +365,16 @@ fn welcome_ticks_a_view_and_skip_writes_it_was_seen() {
     let tick = left_of(&app, "text:Files", 18.0);
     app.press(&tick).unwrap();
     app.wait_for("text:Install selected").unwrap();
-    app.wait_for_gone("text:Install selected (1)", GONE).unwrap();
+    app.wait_for_gone("text:Install selected (1)", GONE)
+        .unwrap();
 
-    node.never(&mut app, "setting", |d| d["key"] == json!(["welcome", "seen"]));
+    node.never(&mut app, "setting", |d| {
+        d["key"] == json!(["welcome", "seen"])
+    });
     app.press("text:Skip").unwrap();
-    node.wait_call(&mut app, "setting", |d| d["key"] == json!(["welcome", "seen"]) && d["value"] == "true");
+    node.wait_call(&mut app, "setting", |d| {
+        d["key"] == json!(["welcome", "seen"]) && d["value"] == "true"
+    });
     node.never(&mut app, "install", |_| true);
     // Then the empty state offers New session; no dialog opens by itself.
     app.wait_for_gone("text:Welcome to Orrery", GONE).unwrap();
@@ -369,12 +417,21 @@ fn send_feedback_off_opens_a_mail_with_the_version_and_system_only() {
     let mut app = about_on_windows(&node);
     app.press("text:Send feedback…").unwrap();
     app.wait(GONE / 4).unwrap();
-    assert!(!app.shows("Enter: a new line · Ctrl+Enter: send"), "no dialog with sending off");
+    assert!(
+        !app.shows("Enter: a new line · Ctrl+Enter: send"),
+        "no dialog with sending off"
+    );
     let urls = app.screen().opened_urls().to_vec();
     assert_eq!(urls.len(), 1, "{urls:?}");
     let url = &urls[0];
-    assert!(url.starts_with("mailto:maintainer@example.test?subject=%5BOrrery%5D%20Feedback&body="), "{url}");
-    assert!(url.contains("Orrery%200.30.0%20%C2%B7%20Windows"), "the version and the system: {url}");
+    assert!(
+        url.starts_with("mailto:maintainer@example.test?subject=%5BOrrery%5D%20Feedback&body="),
+        "{url}"
+    );
+    assert!(
+        url.contains("Orrery%200.30.0%20%C2%B7%20Windows"),
+        "the version and the system: {url}"
+    );
     // Nothing personal: no path, no session's name.
     for private in ["Users", "shop", "api", "%3A"] {
         assert!(!url.contains(private), "{private} in {url}");
@@ -414,8 +471,17 @@ fn the_defender_row_is_windows_only() {
 #[test]
 fn commands_open_the_log_file_and_say_where_it_is_or_why_not() {
     for (answer, said) in [
-        (Ok(json!({ "path": "C:/Users/me/.orrery/logs/desktop.log" })), "✓ Opened C:/Users/me/.orrery/logs/desktop.log"),
-        (Err("The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand".to_owned()), "✗ The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand"),
+        (
+            Ok(json!({ "path": "C:/Users/me/.orrery/logs/desktop.log" })),
+            "✓ Opened C:/Users/me/.orrery/logs/desktop.log",
+        ),
+        (
+            Err(
+                "The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand"
+                    .to_owned(),
+            ),
+            "✗ The log did not open (no app): open C:/Users/me/.orrery/logs/desktop.log by hand",
+        ),
     ] {
         let node = Node::new();
         one_agent(&node);

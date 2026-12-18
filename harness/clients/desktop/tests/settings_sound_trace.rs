@@ -17,7 +17,12 @@ fn about_with(notifications: Value, trace: bool) -> Value {
 }
 
 fn opened(node: &Node, section: &str, shows: &str) -> nsh_testing::Headless {
-    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
     let mut app = start(node);
     app.wait_for("text:Commands").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
@@ -39,7 +44,11 @@ fn setting(node: &Node, app: &mut nsh_testing::Headless, key: Value, value: &str
 /// The fake speaker's `play` calls, waited for when `want` is more than none.
 fn plays(app: &mut nsh_testing::Headless, want: usize) -> Vec<nsh_testing::AudioCall> {
     for _ in 0..60 {
-        let p: Vec<_> = app.audio_calls().into_iter().filter(|c| c.command == "play").collect();
+        let p: Vec<_> = app
+            .audio_calls()
+            .into_iter()
+            .filter(|c| c.command == "play")
+            .collect();
         if p.len() >= want {
             return p;
         }
@@ -56,8 +65,14 @@ fn sound_picks_a_cue_play_plays_it_at_its_volume_and_none_turns_sound_off() {
     app.wait_for("text:[notifications] volume").unwrap();
     app.press("text:/^Play$/").unwrap();
     let p = plays(&mut app, 1);
-    assert!((p[0].volume.unwrap() - 0.16).abs() < 1e-4, "40 squared: {p:?}");
-    assert!(app.audio_calls().iter().any(|c| c.command == "load"), "the cue's WAV loaded");
+    assert!(
+        (p[0].volume.unwrap() - 0.16).abs() < 1e-4,
+        "40 squared: {p:?}"
+    );
+    assert!(
+        app.audio_calls().iter().any(|c| c.command == "load"),
+        "the cue's WAV loaded"
+    );
     app.press("label:Volume").unwrap();
     app.press("text:/^50$/").unwrap();
     setting(&node, &mut app, json!(["notifications", "volume"]), "50");
@@ -74,7 +89,11 @@ fn none_and_system_show_no_play_or_volume_and_a_cue_turns_sound_on_again() {
     let node = Node::new();
     node.answer("about", about_with(json!({ "needs-you": true, "done": true, "when": "unfocused", "sound": false, "cue": "system", "volume": 70 }), false));
     let mut app = opened(&node, "Notifications", "text:[notifications] sound, cue");
-    assert!(app.wait_for_gone("text:[notifications] volume", GONE).is_ok(), "None: no Volume");
+    assert!(
+        app.wait_for_gone("text:[notifications] volume", GONE)
+            .is_ok(),
+        "None: no Volume"
+    );
     assert!(!app.shows("Play"));
     app.press("label:Sound").unwrap();
     app.press("text:/^Ping$/").unwrap();
@@ -88,7 +107,10 @@ fn a_notification_with_a_cue_plays_it_and_one_without_plays_nothing() {
     let mut app = opened(&node, "Notifications", "text:[notifications] sound, cue");
     node.channel.send("notify.show", json!({ "id": "agent:t-01", "title": "shop is done", "body": "C:/p/shop", "silent": false })).unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
-    assert!(app.audio_calls().is_empty(), "system: the toast's own sound only");
+    assert!(
+        app.audio_calls().is_empty(),
+        "system: the toast's own sound only"
+    );
     node.channel
         .send("notify.show", json!({ "id": "agent:t-01", "title": "shop needs you", "body": "C:/p/shop", "silent": true, "cue": "submarine", "volume": 100 }))
         .unwrap();
@@ -103,7 +125,13 @@ fn trace_events_writes_its_key_and_shows_what_is_in_force() {
     setting(&node, &mut app, json!(["log", "trace"]), "true");
 
     let node = Node::new();
-    node.answer("about", about_with(json!({ "needs-you": true, "done": true, "when": "unfocused" }), true));
+    node.answer(
+        "about",
+        about_with(
+            json!({ "needs-you": true, "done": true, "when": "unfocused" }),
+            true,
+        ),
+    );
     let mut app = opened(&node, "About", "text:[log] trace");
     app.press("text:/^On$/").unwrap();
     setting(&node, &mut app, json!(["log", "trace"]), "false");

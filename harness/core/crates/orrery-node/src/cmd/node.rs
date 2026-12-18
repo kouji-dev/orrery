@@ -1285,7 +1285,10 @@ impl orrery_transport::view::Fetch for NodeFetch {
 ///
 /// Its `[requires]` are the installed `orrery.toml`'s as it reads now: installing the extension approved them
 /// (decision 0194). No view may rewrite an installed copy (`orrery_policy::view`'s guard on Orrery's folders).
-pub fn installed_manifests(workspace: &Path, workspace_layer: bool) -> orrery_transport::view::ManifestOf {
+pub fn installed_manifests(
+    workspace: &Path,
+    workspace_layer: bool,
+) -> orrery_transport::view::ManifestOf {
     let roots = extension_roots(workspace, workspace_layer);
     let cache = ManifestCache::default();
     Arc::new(move |ext: &str| manifest_cached(&roots, ext, &cache))
@@ -1308,8 +1311,16 @@ pub fn extension_roots(workspace: &Path, workspace_layer: bool) -> Vec<PathBuf> 
 }
 
 /// Parsed manifests by file, kept while the file's modified time and length stay the same.
-type ManifestCache =
-    Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, u64, orrery_ext_api::ExtensionManifest)>>;
+type ManifestCache = Mutex<
+    std::collections::HashMap<
+        PathBuf,
+        (
+            std::time::SystemTime,
+            u64,
+            orrery_ext_api::ExtensionManifest,
+        ),
+    >,
+>;
 
 /// [`manifest_in`] through `cache`: a view call costs one `stat`, not a read and a parse.
 // shortcut: a rewrite inside one mtime tick that keeps the length is missed until the next change;
@@ -1322,7 +1333,12 @@ fn manifest_cached(
     let file = manifest_file(roots, ext)?;
     let stamp = std::fs::metadata(&file)
         .and_then(|m| Ok((m.modified()?, m.len())))
-        .map_err(|e| format!("`{ext}`'s manifest could not be read: {e}; check {}", file.display()))?;
+        .map_err(|e| {
+            format!(
+                "`{ext}`'s manifest could not be read: {e}; check {}",
+                file.display()
+            )
+        })?;
     if let Some((at, len, m)) = cache.lock().expect("manifests").get(&file) {
         if (*at, *len) == stamp {
             return Ok(m.clone());
@@ -1502,12 +1518,16 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     let stop = Arc::new(tokio::sync::Notify::new());
     // Kept to tell it the address the node listens on: a view's fetch never reaches the node itself.
     let views = Arc::new(
-        orrery_transport::view::Views::new(installed_manifests(&hosting.setup.workspace, hosting.workspace_layer))
-            .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(extension_roots(
-                &hosting.setup.workspace,
-                hosting.workspace_layer,
-            ))))
-            .with_fetch(Arc::new(NodeFetch(orrery_harness::net::HttpTransport::new().ok()))),
+        orrery_transport::view::Views::new(installed_manifests(
+            &hosting.setup.workspace,
+            hosting.workspace_layer,
+        ))
+        .with_calls(Arc::new(crate::ext_calls::ExtProcesses::new(
+            extension_roots(&hosting.setup.workspace, hosting.workspace_layer),
+        )))
+        .with_fetch(Arc::new(NodeFetch(
+            orrery_harness::net::HttpTransport::new().ok(),
+        ))),
     );
     let table = Arc::new(
         Sessions::new()
@@ -2864,8 +2884,15 @@ mod tests {
             "[extension]\napi = \"orrery-ext/2\"\nid = \"s1-probe\"\nversion = \"0.1.0\"\nruntime = \"none\"\n",
         )
         .expect("manifest");
-        assert!(!extension_roots(ws.path(), false).contains(&own), "untrusted: not a root");
-        assert_eq!(extension_roots(ws.path(), true).last(), Some(&own), "trusted: last");
+        assert!(
+            !extension_roots(ws.path(), false).contains(&own),
+            "untrusted: not a root"
+        );
+        assert_eq!(
+            extension_roots(ws.path(), true).last(),
+            Some(&own),
+            "trusted: last"
+        );
         let why = installed_manifests(ws.path(), false)("s1-probe").expect_err("untrusted");
         assert!(why.contains("orrery trust grant"), "{why}");
         installed_manifests(ws.path(), true)("s1-probe").expect("trusted");
@@ -2878,7 +2905,9 @@ mod tests {
         let file = root.path().join("probe/orrery.toml");
         std::fs::create_dir_all(file.parent().unwrap()).expect("folder");
         let text = |v: &str| {
-            format!("[extension]\napi = \"orrery-ext/2\"\nid = \"probe\"\nversion = \"{v}\"\nruntime = \"none\"\n")
+            format!(
+                "[extension]\napi = \"orrery-ext/2\"\nid = \"probe\"\nversion = \"{v}\"\nruntime = \"none\"\n"
+            )
         };
         std::fs::write(&file, text("0.1.0")).expect("manifest");
         let (roots, cache) = (vec![root.path().to_path_buf()], ManifestCache::default());
@@ -2887,10 +2916,26 @@ mod tests {
         let at = std::fs::metadata(&file).unwrap().modified().unwrap();
         let len = text("0.1.0").len();
         std::fs::write(&file, "#".repeat(len)).expect("garbage");
-        std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
-        assert_eq!(manifest_cached(&roots, "probe", &cache).expect("cached").version, first.version);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+        assert_eq!(
+            manifest_cached(&roots, "probe", &cache)
+                .expect("cached")
+                .version,
+            first.version
+        );
         std::fs::write(&file, text("0.20.0")).expect("a new version");
-        assert_eq!(manifest_cached(&roots, "probe", &cache).expect("read again").version.to_string(), "0.20.0");
+        assert_eq!(
+            manifest_cached(&roots, "probe", &cache)
+                .expect("read again")
+                .version
+                .to_string(),
+            "0.20.0"
+        );
     }
 
     /// Decision 0194: a view gets what its installed `orrery.toml` asks for, with no `granted` record anywhere, and
@@ -2909,15 +2954,31 @@ mod tests {
         let (roots, cache) = (vec![root.path().to_path_buf()], ManifestCache::default());
         let runs = |program: &str| {
             let m = manifest_cached(&roots, "probe", &cache).expect("loads");
-            let access = ViewAccess::Spawn { cmd: program, args: &[] };
-            check_view_call(&m, &ViewCall { surface: "panel", access, workspaces: &[] })
+            let access = ViewAccess::Spawn {
+                cmd: program,
+                args: &[],
+            };
+            check_view_call(
+                &m,
+                &ViewCall {
+                    surface: "panel",
+                    access,
+                    workspaces: &[],
+                },
+            )
         };
         std::fs::write(&file, manifest("\"git\"")).expect("manifest");
         runs("git").expect("asked for, no record needed");
         let why = runs("curl").expect_err("not asked for");
         assert!(why.why.contains("may not run `curl`"), "{why}");
-        assert!(why.fix.contains("to [requires] spawn in its orrery.toml"), "{why}");
-        assert!(!why.fix.contains("consent"), "no consent to accept again: {why}");
+        assert!(
+            why.fix.contains("to [requires] spawn in its orrery.toml"),
+            "{why}"
+        );
+        assert!(
+            !why.fix.contains("consent"),
+            "no consent to accept again: {why}"
+        );
         // An update grew its `[requires]`: installing it was the approval.
         std::fs::write(&file, manifest("\"git\", \"curl\"")).expect("updated");
         runs("curl").expect("the grown ask is honoured");

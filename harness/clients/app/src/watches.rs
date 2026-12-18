@@ -59,7 +59,13 @@ impl<N: Holder> Watches<N> {
 
     /// The views a change of watch `id` goes to.
     pub fn views(&self, id: &str) -> Vec<String> {
-        self.0.get(id).into_iter().flatten().filter(|(_, n)| !n.gone()).map(|(v, _)| v.clone()).collect()
+        self.0
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter(|(_, n)| !n.gone())
+            .map(|(v, _)| v.clone())
+            .collect()
     }
 
     /// Drops every watch whose node went away. Answers how many.
@@ -126,7 +132,9 @@ pub fn failure(e: &CallError, older: bool) -> Failure {
         CallError::Refused { .. } => Failure::Refused,
         CallError::Unsupported(_) => Failure::Unsupported,
         CallError::Away(_) => Failure::Away,
-        CallError::Fault { code: Some(code), .. } if code == orrery_transport::reply::MISSING => Failure::Missing,
+        CallError::Fault {
+            code: Some(code), ..
+        } if code == orrery_transport::reply::MISSING => Failure::Missing,
         CallError::Fault { .. } if older => Failure::Older,
         CallError::Fault { .. } => Failure::Fault,
     }
@@ -135,9 +143,10 @@ pub fn failure(e: &CallError, older: bool) -> Failure {
 /// `e` as the view gets it: an older node's error says what to do about it.
 pub fn explained(e: CallError, kind: Failure) -> CallError {
     match e {
-        CallError::Fault { error, code } if kind == Failure::Older => {
-            CallError::Fault { error: format!("{OLDER_FIX} ({error})"), code }
-        }
+        CallError::Fault { error, code } if kind == Failure::Older => CallError::Fault {
+            error: format!("{OLDER_FIX} ({error})"),
+            code,
+        },
         e => e,
     }
 }
@@ -167,9 +176,16 @@ mod tests {
         w.hold("w-1", "files:tree", a);
         w.hold("w-2", "changes:panel", b);
         assert_eq!(w.views("w-1"), ["files:tree"]);
-        assert_eq!(w.release("w-2", "changes:panel").map(|n| n.1), Some(2), "the node that answered the watch");
+        assert_eq!(
+            w.release("w-2", "changes:panel").map(|n| n.1),
+            Some(2),
+            "the node that answered the watch"
+        );
         assert!(w.release("w-2", "changes:panel").is_none(), "released once");
-        assert!(w.release("w-1", "changes:panel").is_none(), "another view's watch is not this view's to stop");
+        assert!(
+            w.release("w-1", "changes:panel").is_none(),
+            "another view's watch is not this view's to stop"
+        );
         assert_eq!(w.len(), 1);
     }
 
@@ -180,8 +196,14 @@ mod tests {
         w.hold("w-6", "files:tree", old.clone());
         w.hold("w-7", "changes:panel", new);
         old.0.set(true);
-        assert!(w.views("w-6").is_empty(), "no change comes from a node that is gone");
-        assert!(w.release("w-6", "files:tree").is_none(), "nothing to tell: answered here, no error");
+        assert!(
+            w.views("w-6").is_empty(),
+            "no change comes from a node that is gone"
+        );
+        assert!(
+            w.release("w-6", "files:tree").is_none(),
+            "nothing to tell: answered here, no error"
+        );
         w.hold("w-6", "files:tree", old.clone());
         assert_eq!(w.forget_gone(), 1);
         assert_eq!(w.len(), 1);
@@ -207,10 +229,21 @@ mod tests {
         w.hold("w-2", "notes:board@p1", gone.clone());
         w.hold("w-3", "files:tree", live);
         gone.0.set(true);
-        let dropped: Vec<(String, String, u8)> =
-            w.drop_views(|v| v == "files:tree").into_iter().map(|(id, v, n)| (id, v, n.1)).collect();
-        assert_eq!(dropped, [("w-1".to_owned(), "notes:board@p1".to_owned(), 1)], "only the live node is told");
-        assert_eq!(w.len(), 1, "the closed view's watches are gone, the other view's stay");
+        let dropped: Vec<(String, String, u8)> = w
+            .drop_views(|v| v == "files:tree")
+            .into_iter()
+            .map(|(id, v, n)| (id, v, n.1))
+            .collect();
+        assert_eq!(
+            dropped,
+            [("w-1".to_owned(), "notes:board@p1".to_owned(), 1)],
+            "only the live node is told"
+        );
+        assert_eq!(
+            w.len(),
+            1,
+            "the closed view's watches are gone, the other view's stay"
+        );
         assert_eq!(w.views("w-3"), ["files:tree"]);
     }
 
@@ -225,29 +258,69 @@ mod tests {
     #[test]
     fn a_failure_is_told_apart_by_what_to_do_next() {
         let read = |v: serde_json::Value| CallError::read(&v, "view.read");
-        let manifest = read(json!({ "error": "`files`'s manifest does not load: unknown field `action`" }));
-        assert_eq!(failure(&read(json!({ "refused": { "why": "no" } })), true), Failure::Refused);
-        assert_eq!(failure(&read(json!({ "error": "x", "unsupported": true })), false), Failure::Unsupported);
-        assert_eq!(failure(&CallError::Away("not connected: the node went away".into()), true), Failure::Away);
+        let manifest =
+            read(json!({ "error": "`files`'s manifest does not load: unknown field `action`" }));
+        assert_eq!(
+            failure(&read(json!({ "refused": { "why": "no" } })), true),
+            Failure::Refused
+        );
+        assert_eq!(
+            failure(&read(json!({ "error": "x", "unsupported": true })), false),
+            Failure::Unsupported
+        );
+        assert_eq!(
+            failure(
+                &CallError::Away("not connected: the node went away".into()),
+                true
+            ),
+            Failure::Away
+        );
         assert_eq!(failure(&manifest, true), Failure::Older);
         assert_eq!(failure(&manifest, false), Failure::Fault);
-        let gone = read(json!({ "error": "could not read `b.json`: not found", "code": "missing" }));
+        let gone =
+            read(json!({ "error": "could not read `b.json`: not found", "code": "missing" }));
         assert_eq!(failure(&gone, false), Failure::Missing);
-        assert_eq!(failure(&gone, true), Failure::Missing, "a missing file is an answer from an older node too");
-        assert_eq!(explained(gone.clone(), Failure::Missing), gone, "the view gets the error and the code unchanged");
-        let uncoded = read(json!({ "error": "could not read `b.json`: The system cannot find the file specified. (os error 2)" }));
-        assert_eq!(failure(&uncoded, false), Failure::Fault, "a node from before the code: as before");
+        assert_eq!(
+            failure(&gone, true),
+            Failure::Missing,
+            "a missing file is an answer from an older node too"
+        );
+        assert_eq!(
+            explained(gone.clone(), Failure::Missing),
+            gone,
+            "the view gets the error and the code unchanged"
+        );
+        let uncoded = read(
+            json!({ "error": "could not read `b.json`: The system cannot find the file specified. (os error 2)" }),
+        );
+        assert_eq!(
+            failure(&uncoded, false),
+            Failure::Fault,
+            "a node from before the code: as before"
+        );
     }
 
     /// Audit 2026-12-17 A5: before, `Away` was an error that started with "not connected"; reworded, it became a
     /// fault (a warning, an error report), and a fault that happened to start so was taken for a lost node.
     #[test]
     fn a_reworded_message_does_not_change_the_kind() {
-        assert_eq!(failure(&CallError::Away("the link dropped".into()), false), Failure::Away);
-        assert_eq!(failure(&CallError::fault("not connected to the printer"), false), Failure::Fault);
-        let refused = CallError::read(&json!({ "error": "not connected", "refused": { "why": "w", "fix": "f" } }), "");
+        assert_eq!(
+            failure(&CallError::Away("the link dropped".into()), false),
+            Failure::Away
+        );
+        assert_eq!(
+            failure(&CallError::fault("not connected to the printer"), false),
+            Failure::Fault
+        );
+        let refused = CallError::read(
+            &json!({ "error": "not connected", "refused": { "why": "w", "fix": "f" } }),
+            "",
+        );
         assert_eq!(failure(&refused, true), Failure::Refused);
-        let unsupported = CallError::read(&json!({ "error": "said otherwise", "code": "unsupported" }), "view.read");
+        let unsupported = CallError::read(
+            &json!({ "error": "said otherwise", "code": "unsupported" }),
+            "view.read",
+        );
         assert_eq!(failure(&unsupported, true), Failure::Unsupported);
     }
 
@@ -255,7 +328,10 @@ mod tests {
     fn an_older_nodes_error_carries_the_fix_and_keeps_its_words() {
         let said = explained(CallError::fault("unknown field `action`"), Failure::Older).wire();
         let text = said["error"].as_str().unwrap();
-        assert!(text.starts_with(OLDER_FIX) && text.ends_with("(unknown field `action`)"), "{text}");
+        assert!(
+            text.starts_with(OLDER_FIX) && text.ends_with("(unknown field `action`)"),
+            "{text}"
+        );
         let fault = CallError::fault("boom");
         assert_eq!(explained(fault.clone(), Failure::Fault), fault);
     }

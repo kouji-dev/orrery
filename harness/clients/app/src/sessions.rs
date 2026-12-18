@@ -22,8 +22,18 @@ use crate::host::Core;
 
 /// Every call the shell makes (`orrery.<name>`).
 const CALLS: &[&str] = &[
-    "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen",
-    "shellSave", "shellRemove", "shellDefault", "newSessionDefaults",
+    "sessions",
+    "sessionSave",
+    "sessionRemove",
+    "sessionMove",
+    "folderSave",
+    "folderRemove",
+    "folderMove",
+    "folderOpen",
+    "shellSave",
+    "shellRemove",
+    "shellDefault",
+    "newSessionDefaults",
 ];
 /// What the desktop has open (decision 0167): `tabs` reads `[[tabs]]`, `tabsSave { tabs }` writes the whole list.
 const TAB_CALLS: &[&str] = &["tabs", "tabsSave"];
@@ -46,7 +56,9 @@ pub fn serve(core: &Core) {
             let _ = tx.send(Box::new(move || {
                 let r = match ade::user_path() {
                     Some(file) => tabs(&file, &workspace, name, call.data()),
-                    None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+                    None => {
+                        Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned())
+                    }
                 };
                 call.reply(r);
             }));
@@ -60,21 +72,30 @@ pub fn serve(core: &Core) {
             let core = c.clone();
             std::thread::spawn(move || {
                 let run = || -> Result<Value, String> {
-                    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+                    let file = ade::user_path()
+                        .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
                     if name == "migrationSources" {
                         let old = crate::saved::check(&core);
-                        return sources(&file, &old, &crate::saved::import(&["--source", "cmux", "--check"]), now());
+                        return sources(
+                            &file,
+                            &old,
+                            &crate::saved::import(&["--source", "cmux", "--check"]),
+                            now(),
+                        );
                     }
                     let source = source_of(call.data())?;
                     if call.data()["skip"] == true {
-                        ade::set_migration_of(&file, source, ade::OldAde::Skipped).map_err(|e| format!("{}: {}", e.file, e.message))?;
+                        ade::set_migration_of(&file, source, ade::OldAde::Skipped)
+                            .map_err(|e| format!("{}: {}", e.file, e.message))?;
                         core.shared.lock().migration = None;
                         return list_file(&file, &core.workspace);
                     }
                     let found = crate::saved::import(&["--source", source, "--check"])?;
                     let exts = core.installed();
                     let launchers: HashSet<String> =
-                        crate::extensions::launcher_icons(&exts.scanned, &exts.shipped).into_keys().collect();
+                        crate::extensions::launcher_icons(&exts.scanned, &exts.shipped)
+                            .into_keys()
+                            .collect();
                     if name == "migrationPreview" {
                         preview(&file, &found, &launchers)
                     } else {
@@ -103,7 +124,9 @@ pub fn serve(core: &Core) {
             let _ = tx.send(Box::new(move || {
                 let r = match ade::user_path() {
                     Some(file) => answer(&file, &workspace, name, call.data()),
-                    None => Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()),
+                    None => {
+                        Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned())
+                    }
                 };
                 call.reply(r);
             }));
@@ -123,8 +146,15 @@ pub fn serve(core: &Core) {
 /// No folder, a folder that holds the user directory (no project to trust), no home, or a store that cannot be
 /// written: each with what to do.
 pub fn trust(data: &Value) -> Result<Value, String> {
-    let folder = data["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()).ok_or("`orrery.trust` needs `folder`: the session's folder")?;
-    trust_at(&orrery_config::ConfigPaths::for_workspace(folder), data["op"].as_str().unwrap_or_default())
+    let folder = data["folder"]
+        .as_str()
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .ok_or("`orrery.trust` needs `folder`: the session's folder")?;
+    trust_at(
+        &orrery_config::ConfigPaths::for_workspace(folder),
+        data["op"].as_str().unwrap_or_default(),
+    )
 }
 
 /// [`trust`] over `paths` (a sandbox's in a test).
@@ -139,13 +169,23 @@ fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, Strin
         "state" => Ok(state()),
         "grant" => {
             if !paths.is_project() {
-                return Err(format!("{} holds your user directory: it has no project setup to trust", root.display()));
+                return Err(format!(
+                    "{} holds your user directory: it has no project setup to trust",
+                    root.display()
+                ));
             }
-            let dir = paths.user_dir.clone().ok_or("no user directory to keep the answer in: set ORRERY_HOME, or HOME / USERPROFILE")?;
+            let dir = paths.user_dir.clone().ok_or(
+                "no user directory to keep the answer in: set ORRERY_HOME, or HOME / USERPROFILE",
+            )?;
             let had_setup = root.join(orrery_config::CONFIG_DIR).is_dir();
             orrery_config::TrustStore::open(&dir, &root)
                 .and_then(|mut s| s.record(&root, true))
-                .map_err(|e| format!("{e}: run `orrery trust grant {}` in a terminal", root.display()))?;
+                .map_err(|e| {
+                    format!(
+                        "{e}: run `orrery trust grant {}` in a terminal",
+                        root.display()
+                    )
+                })?;
             let mut v = state();
             v["restart"] = json!(had_setup);
             Ok(v)
@@ -167,8 +207,9 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
         Err(e) => return Err(format!("{}: could not be read: {e}", file.display())),
     };
     if op == "sessions" {
-        let mut doc: DocumentMut =
-            text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}: fix the file, then try again", file.display()))?;
+        let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
+            format!("{}: {e}: fix the file, then try again", file.display())
+        })?;
         steps(&mut doc, op, data)?;
         if doc.to_string() == text {
             return list(&text, file, workspace);
@@ -206,12 +247,23 @@ fn normalize(doc: &mut DocumentMut) -> Result<bool, String> {
     let have: Vec<String> = doc
         .get("folders")
         .and_then(Item::as_array_of_tables)
-        .map(|l| l.iter().filter_map(|t| t.get("name").and_then(Item::as_str).map(str::to_owned)).collect())
+        .map(|l| {
+            l.iter()
+                .filter_map(|t| t.get("name").and_then(Item::as_str).map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     let mut moved = false;
-    if let Some(list) = doc.get_mut("sessions").and_then(Item::as_array_of_tables_mut) {
+    if let Some(list) = doc
+        .get_mut("sessions")
+        .and_then(Item::as_array_of_tables_mut)
+    {
         for t in list.iter_mut() {
-            if !t.get("folder").and_then(Item::as_str).is_some_and(|f| have.iter().any(|h| h == f)) {
+            if !t
+                .get("folder")
+                .and_then(Item::as_str)
+                .is_some_and(|f| have.iter().any(|h| h == f))
+            {
                 t.insert("folder", toml_edit::value("home"));
                 moved = true;
             }
@@ -232,14 +284,39 @@ fn migrate_open(doc: &mut DocumentMut) -> bool {
     if folders.is_empty() || folders.iter().any(|f| f.contains_key("open")) {
         return false;
     }
-    let names: Vec<String> = folders.iter().filter_map(|f| f.get("name").and_then(Item::as_str).map(str::to_owned)).collect();
+    let names: Vec<String> = folders
+        .iter()
+        .filter_map(|f| f.get("name").and_then(Item::as_str).map(str::to_owned))
+        .collect();
     let folder_of = |session: &str| -> Option<String> {
-        doc.get("sessions")?.as_array_of_tables()?.iter().find(|s| s.get("name").and_then(Item::as_str) == Some(session))?.get("folder")?.as_str().map(str::to_owned)
+        doc.get("sessions")?
+            .as_array_of_tables()?
+            .iter()
+            .find(|s| s.get("name").and_then(Item::as_str) == Some(session))?
+            .get("folder")?
+            .as_str()
+            .map(str::to_owned)
     };
     let (mut opened, mut front): (Vec<String>, Option<String>) = (Vec::new(), None);
-    for t in doc.get("tabs").and_then(Item::as_array_of_tables).into_iter().flatten() {
-        let mut mine: Vec<String> = t.get("folder").and_then(Item::as_str).map(str::to_owned).into_iter().collect();
-        let sessions = t.get("panes").and_then(Item::as_array).into_iter().flatten().filter_map(toml_edit::Value::as_str).chain(t.get("from").and_then(Item::as_str));
+    for t in doc
+        .get("tabs")
+        .and_then(Item::as_array_of_tables)
+        .into_iter()
+        .flatten()
+    {
+        let mut mine: Vec<String> = t
+            .get("folder")
+            .and_then(Item::as_str)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let sessions = t
+            .get("panes")
+            .and_then(Item::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml_edit::Value::as_str)
+            .chain(t.get("from").and_then(Item::as_str));
         mine.extend(sessions.filter_map(folder_of));
         if front.is_none() && t.get("shown").and_then(Item::as_bool) == Some(true) {
             front = mine.first().cloned();
@@ -250,11 +327,22 @@ fn migrate_open(doc: &mut DocumentMut) -> bool {
     if opened.is_empty() {
         opened.push(names[0].clone());
     }
-    let shown = folders.iter().any(|f| f.get("shown").and_then(Item::as_bool) == Some(true));
-    let front = front.filter(|f| opened.contains(f)).or_else(|| names.iter().find(|n| opened.contains(n)).cloned());
-    if let Some(list) = doc.get_mut("folders").and_then(Item::as_array_of_tables_mut) {
+    let shown = folders
+        .iter()
+        .any(|f| f.get("shown").and_then(Item::as_bool) == Some(true));
+    let front = front
+        .filter(|f| opened.contains(f))
+        .or_else(|| names.iter().find(|n| opened.contains(n)).cloned());
+    if let Some(list) = doc
+        .get_mut("folders")
+        .and_then(Item::as_array_of_tables_mut)
+    {
         for f in list.iter_mut() {
-            let name = f.get("name").and_then(Item::as_str).unwrap_or_default().to_owned();
+            let name = f
+                .get("name")
+                .and_then(Item::as_str)
+                .unwrap_or_default()
+                .to_owned();
             if opened.contains(&name) {
                 f.insert("open", toml_edit::value(true));
             }
@@ -270,7 +358,11 @@ fn migrate_open(doc: &mut DocumentMut) -> bool {
 fn add_home(doc: &mut DocumentMut) -> Result<(), String> {
     let mut t = Table::new();
     t.insert("name", toml_edit::value("home"));
-    let first = rows(doc, "folders")?.iter().next().and_then(|f| f.get("name").and_then(Item::as_str)).map(str::to_owned);
+    let first = rows(doc, "folders")?
+        .iter()
+        .next()
+        .and_then(|f| f.get("name").and_then(Item::as_str))
+        .map(str::to_owned);
     if first.is_none() {
         rows(doc, "folders")?.push(t);
         return Ok(());
@@ -288,7 +380,9 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
     // What was written, read back from memory rather than from the file again.
     let mut written: Option<String> = None;
     if op == "tabsSave" {
-        let list = data["tabs"].as_array().ok_or("`tabsSave` needs `tabs`: the whole list, [] for none")?;
+        let list = data["tabs"]
+            .as_array()
+            .ok_or("`tabsSave` needs `tabs`: the whole list, [] for none")?;
         let mut rows = ArrayOfTables::new();
         for t in list {
             let mut row = Table::new();
@@ -297,7 +391,12 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
                     row.insert(k, toml_edit::value(v));
                 }
             }
-            let panes: toml_edit::Array = t["panes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let panes: toml_edit::Array = t["panes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
             if !panes.is_empty() {
                 row.insert("panes", toml_edit::value(panes));
             }
@@ -308,7 +407,12 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
             if let Some(items) = t["items"].as_object().filter(|o| !o.is_empty()) {
                 let mut sub = Table::new();
                 for (kind, ids) in items {
-                    let ids: toml_edit::Array = ids.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    let ids: toml_edit::Array = ids
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
                     sub.insert(kind, toml_edit::value(ids));
                 }
                 row.insert("items", Item::Table(sub));
@@ -334,8 +438,15 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
                 if let Some(f) = front.as_str() {
                     no_such_folder(doc, f)?;
                 }
-                for t in doc.get_mut("folders").and_then(Item::as_array_of_tables_mut).into_iter().flat_map(|l| l.iter_mut()) {
-                    if front.as_str().is_some() && t.get("name").and_then(Item::as_str) == front.as_str() {
+                for t in doc
+                    .get_mut("folders")
+                    .and_then(Item::as_array_of_tables_mut)
+                    .into_iter()
+                    .flat_map(|l| l.iter_mut())
+                {
+                    if front.as_str().is_some()
+                        && t.get("name").and_then(Item::as_str) == front.as_str()
+                    {
                         t.insert("shown", toml_edit::value(true));
                     } else {
                         t.remove("shown");
@@ -347,19 +458,35 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
         })
         .map_err(|e| format!("{}: {}", e.file, e.message))?;
     } else if op != "tabs" {
-        return Err(format!("`{op}` is not a tabs call: use one of {}", TAB_CALLS.join(", ")));
+        return Err(format!(
+            "`{op}` is not a tabs call: use one of {}",
+            TAB_CALLS.join(", ")
+        ));
     }
     let c = match written {
         Some(text) => layers(&text, file, workspace)?,
-        None => ade::AdeConfig::layered(&[Some(file.to_path_buf()), ade::workspace_layer(workspace)].into_iter().flatten().collect::<Vec<_>>())
-            .map_err(|e| format!("{}: {}", e.file, e.message))?,
+        None => ade::AdeConfig::layered(
+            &[Some(file.to_path_buf()), ade::workspace_layer(workspace)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| format!("{}: {}", e.file, e.message))?,
     };
     let (open, dropped) = c.open_tabs();
     Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
 }
 
-fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
-    let need = |k: &str| s(k).filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("`{op}` needs `{k}`"));
+fn change(
+    doc: &mut DocumentMut,
+    op: &str,
+    data: &Value,
+    s: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let need = |k: &str| {
+        s(k).filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| format!("`{op}` needs `{k}`"))
+    };
     match op {
         "sessionSave" => {
             let row = &data["session"];
@@ -368,17 +495,28 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
                 return Err("a session needs a name: type one".to_owned());
             }
             let mut t = Table::new();
-            for k in ["name", "folder", "dir", "branch", "run", "shell", "session", "machine"] {
+            for k in [
+                "name", "folder", "dir", "branch", "run", "shell", "session", "machine",
+            ] {
                 if let Some(v) = row[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
-                    t.insert(k, toml_edit::value(if k == "name" { name.as_str() } else { v }));
+                    t.insert(
+                        k,
+                        toml_edit::value(if k == "name" { name.as_str() } else { v }),
+                    );
                 }
             }
-            if let Some(f) = row["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
+            if let Some(f) = row["folder"]
+                .as_str()
+                .map(str::trim)
+                .filter(|f| !f.is_empty())
+            {
                 no_such_folder(doc, f)?;
             }
             // `worktree` (audit A18): as sent, else kept from the row saved before while its dir and branch stay the same.
             let old = s("was").unwrap_or_else(|| name.clone());
-            let same = |k: &str, r: &Table| r.get(k).and_then(Item::as_str) == t.get(k).and_then(Item::as_str);
+            let same = |k: &str, r: &Table| {
+                r.get(k).and_then(Item::as_str) == t.get(k).and_then(Item::as_str)
+            };
             let kept = rows(doc, "sessions")?.iter().any(|r| {
                 r.get("name").and_then(Item::as_str) == Some(old.as_str())
                     && r.get("worktree").and_then(Item::as_bool) == Some(true)
@@ -411,7 +549,9 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
             let mut t = Table::new();
             t.insert("name", toml_edit::value(name.as_str()));
             // A rename keeps the row's other keys (open, shown).
-            if let Some(old) = rows(doc, "folders")?.iter().find(|r| r.get("name").and_then(Item::as_str) == Some(was.as_deref().unwrap_or(&name))) {
+            if let Some(old) = rows(doc, "folders")?.iter().find(|r| {
+                r.get("name").and_then(Item::as_str) == Some(was.as_deref().unwrap_or(&name))
+            }) {
                 for (k, v) in old.iter().filter(|(k, _)| *k != "name") {
                     t.insert(k, v.clone());
                 }
@@ -427,7 +567,9 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
         }
         "folderOpen" => {
             let name = need("name")?;
-            let open = data["open"].as_bool().ok_or("`folderOpen` needs `open`: true or false")?;
+            let open = data["open"]
+                .as_bool()
+                .ok_or("`folderOpen` needs `open`: true or false")?;
             let list = rows(doc, "folders")?;
             let i = index(list, &name).ok_or_else(|| gone("folder", &name))?;
             let t = list.get_mut(i).ok_or_else(|| gone("folder", &name))?;
@@ -453,14 +595,23 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
         "shellSave" => {
             let row = &data["shell"];
             let name = row["name"].as_str().unwrap_or_default().trim().to_owned();
-            let command = row["command"].as_str().unwrap_or_default().trim().to_owned();
+            let command = row["command"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             if name.is_empty() || command.is_empty() {
                 return Err("a shell needs a name and a command, like pwsh and pwsh.exe".to_owned());
             }
             let mut t = Table::new();
             t.insert("name", toml_edit::value(name.as_str()));
             t.insert("command", toml_edit::value(command));
-            let args: toml_edit::Array = row["args"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let args: toml_edit::Array = row["args"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
             if !args.is_empty() {
                 t.insert("args", toml_edit::value(args));
             }
@@ -502,7 +653,12 @@ fn change(doc: &mut DocumentMut, op: &str, data: &Value, s: &dyn Fn(&str) -> Opt
                 doc.remove("new-session");
             }
         }
-        other => return Err(format!("`{other}` is not a sessions call: use one of {}", CALLS.join(", "))),
+        other => {
+            return Err(format!(
+                "`{other}` is not a sessions call: use one of {}",
+                CALLS.join(", ")
+            ));
+        }
     }
     Ok(())
 }
@@ -512,19 +668,33 @@ fn rows<'a>(doc: &'a mut DocumentMut, array: &str) -> Result<&'a mut ArrayOfTabl
     doc.entry(array)
         .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
         .as_array_of_tables_mut()
-        .ok_or_else(|| format!("`{array}` is not a list of [[{array}]]: fix the file, then try again"))
+        .ok_or_else(|| {
+            format!("`{array}` is not a list of [[{array}]]: fix the file, then try again")
+        })
 }
 
 fn index(list: &ArrayOfTables, name: &str) -> Option<usize> {
-    list.iter().position(|t| t.get("name").and_then(Item::as_str) == Some(name))
+    list.iter()
+        .position(|t| t.get("name").and_then(Item::as_str) == Some(name))
 }
 
 /// Adds `row`, or puts it in the place of the one named `was` (an edit or a rename keeps its place).
-fn save(doc: &mut DocumentMut, array: &str, what: &str, was: Option<&str>, name: &str, row: Table) -> Result<(), String> {
+fn save(
+    doc: &mut DocumentMut,
+    array: &str,
+    what: &str,
+    was: Option<&str>,
+    name: &str,
+    row: Table,
+) -> Result<(), String> {
     let list = rows(doc, array)?;
-    let at = was.map(|w| index(list, w).ok_or_else(|| gone(what, w))).transpose()?;
+    let at = was
+        .map(|w| index(list, w).ok_or_else(|| gone(what, w)))
+        .transpose()?;
     if index(list, name).is_some_and(|i| Some(i) != at) {
-        return Err(format!("a {what} named `{name}` exists already: pick another name"));
+        return Err(format!(
+            "a {what} named `{name}` exists already: pick another name"
+        ));
     }
     match at.and_then(|i| list.get_mut(i)) {
         Some(t) => {
@@ -549,7 +719,13 @@ fn take(doc: &mut DocumentMut, array: &str, what: &str, name: &str) -> Result<Ta
 }
 
 /// Puts `row` above the row named `before`, or last.
-fn place(doc: &mut DocumentMut, array: &str, what: &str, row: Table, before: Option<&str>) -> Result<(), String> {
+fn place(
+    doc: &mut DocumentMut,
+    array: &str,
+    what: &str,
+    row: Table,
+    before: Option<&str>,
+) -> Result<(), String> {
     let list = rows(doc, array)?;
     let mut all: Vec<Table> = list.iter().cloned().collect();
     let at = match before {
@@ -574,7 +750,10 @@ fn refs(doc: &mut DocumentMut, array: &str, key: &str, was: &str, now: Option<&s
     let Some(list) = doc.get_mut(array).and_then(Item::as_array_of_tables_mut) else {
         return;
     };
-    for t in list.iter_mut().filter(|t| t.get(key).and_then(Item::as_str) == Some(was)) {
+    for t in list
+        .iter_mut()
+        .filter(|t| t.get(key).and_then(Item::as_str) == Some(was))
+    {
         match now {
             Some(n) => t.insert(key, toml_edit::value(n)),
             None => t.remove(key),
@@ -583,14 +762,21 @@ fn refs(doc: &mut DocumentMut, array: &str, key: &str, was: &str, now: Option<&s
 }
 
 fn default_shell(doc: &DocumentMut) -> Option<String> {
-    doc.get("terminal")?.get("shell")?.as_str().map(str::to_owned)
+    doc.get("terminal")?
+        .get("shell")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// `[terminal] shell`; none takes the key (and an empty `[terminal]`) out.
 fn set_default(doc: &mut DocumentMut, name: Option<&str>) {
     match name {
         Some(n) => {
-            if let Some(t) = doc.entry("terminal").or_insert(toml_edit::table()).as_table_mut() {
+            if let Some(t) = doc
+                .entry("terminal")
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+            {
                 t.insert("shell", toml_edit::value(n));
             }
         }
@@ -607,24 +793,40 @@ fn set_default(doc: &mut DocumentMut, name: Option<&str>) {
 
 /// `[welcome] sessions = true`: the import never runs again.
 fn mark(doc: &mut DocumentMut) {
-    if let Some(t) = doc.entry("welcome").or_insert(toml_edit::table()).as_table_mut() {
+    if let Some(t) = doc
+        .entry("welcome")
+        .or_insert(toml_edit::table())
+        .as_table_mut()
+    {
         t.insert("sessions", toml_edit::value(true));
     }
 }
 
 /// A session cannot name a folder the file lacks (the normalizer would hide the mistake in `home`).
 fn no_such_folder(doc: &DocumentMut, name: &str) -> Result<(), String> {
-    let there = doc.get("folders").and_then(Item::as_array_of_tables).is_some_and(|l| index(l, name).is_some());
-    if there { Ok(()) } else { Err(format!("no [[folders]] named `{name}`: add the folder first, or pick one that is there")) }
+    let there = doc
+        .get("folders")
+        .and_then(Item::as_array_of_tables)
+        .is_some_and(|l| index(l, name).is_some());
+    if there {
+        Ok(())
+    } else {
+        Err(format!(
+            "no [[folders]] named `{name}`: add the folder first, or pick one that is there"
+        ))
+    }
 }
 
 fn gone(what: &str, name: &str) -> String {
-    format!("no {what} `{name}` in your config-ade.toml: it is gone already, or set in a workspace's file (edit that one)")
+    format!(
+        "no {what} `{name}` in your config-ade.toml: it is gone already, or set in a workspace's file (edit that one)"
+    )
 }
 
 /// The terminal ADE's projects and saved agents, as folders and sessions, once.
 fn import_once(doc: &mut DocumentMut) -> Result<(), String> {
-    let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
+    let c = ade::AdeConfig::parse(&doc.to_string(), "")
+        .map_err(|e| format!("{}: fix the file, then try again", e.message))?;
     if c.welcome.sessions == Some(true) || !c.folders.is_empty() || !c.sessions.is_empty() {
         return Ok(());
     }
@@ -640,7 +842,11 @@ fn import_once(doc: &mut DocumentMut) -> Result<(), String> {
         let mut t = Table::new();
         t.insert("name", toml_edit::value(a.name.as_str()));
         // An agent's project need not be a saved one: then it is in no folder.
-        if let Some(p) = a.project.as_deref().filter(|p| c.projects.iter().any(|x| x.name == *p)) {
+        if let Some(p) = a
+            .project
+            .as_deref()
+            .filter(|p| c.projects.iter().any(|x| x.name == *p))
+        {
             t.insert("folder", toml_edit::value(p));
         }
         t.insert("dir", toml_edit::value(a.folder.as_str()));
@@ -662,7 +868,9 @@ fn source_of(data: &Value) -> Result<&'static str, String> {
     match data["source"].as_str() {
         None | Some("old-ade") => Ok("old-ade"),
         Some("cmux") => Ok("cmux"),
-        Some(other) => Err(format!("`{other}` is not a source to import from: old-ade or cmux")),
+        Some(other) => Err(format!(
+            "`{other}` is not a source to import from: old-ade or cmux"
+        )),
     }
 }
 
@@ -676,18 +884,37 @@ fn source_of(data: &Value) -> Result<&'static str, String> {
 /// Answers `{ source, found, file, savedAt?, projects, worktrees, agents, folders: [{ name, exists, group?, panes?,
 /// tab?, sessions: [{ id, name, dir, tool?, run?, branch?, session?, resumes, note? }] }], skipped, behind }`; for cmux
 /// also `state` and `problem` (why nothing was found). `panes` (2 or 3): its sessions open as one tab of that many.
-fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
+fn plan(
+    config: &ade::AdeConfig,
+    found: &Value,
+    launchers: &HashSet<String>,
+) -> Result<Value, String> {
     let cmux = found["source"] == "cmux";
     let old = found.get("old").filter(|o| o.is_object());
     if found["found"] == true && old.is_none() {
-        return Err("this orrery does not list the old ADE's rows: update Orrery, then try again".to_owned());
+        return Err(
+            "this orrery does not list the old ADE's rows: update Orrery, then try again"
+                .to_owned(),
+        );
     }
-    let rows = |k: &str| old.and_then(|o| o[k].as_array()).cloned().unwrap_or_default();
-    let text = |v: &Value, k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let rows = |k: &str| {
+        old.and_then(|o| o[k].as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let text = |v: &Value, k: &str| {
+        v[k].as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
     let same = |a: &str, b: &str| Path::new(a).components().eq(Path::new(b).components());
     let mut names: Vec<String> = config.sessions.iter().map(|s| s.name.clone()).collect();
-    let mut there: Vec<(String, Option<String>)> =
-        config.sessions.iter().filter_map(|s| Some((s.dir.clone()?, s.run.clone()))).collect();
+    let mut there: Vec<(String, Option<String>)> = config
+        .sessions
+        .iter()
+        .filter_map(|s| Some((s.dir.clone()?, s.run.clone())))
+        .collect();
     // cmux's: each session there matches one terminal at most, so a third shell in a folder of two is new.
     let mut mine: Vec<&ade::Session> = config.sessions.iter().collect();
     let mut folders: Vec<Value> = rows("projects")
@@ -718,7 +945,10 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         let known = if cmux {
             let session = text(&a, "session");
             // Never by name: cmux's title is the running program's, another one at every save.
-            let at = mine.iter().position(|s| (session.is_some() && s.session == session) || (s.dir.as_deref().is_some_and(|d| same(d, &dir)) && s.run == run));
+            let at = mine.iter().position(|s| {
+                (session.is_some() && s.session == session)
+                    || (s.dir.as_deref().is_some_and(|d| same(d, &dir)) && s.run == run)
+            });
             at.map(|i| mine.remove(i)).is_some()
         } else {
             there.iter().any(|(d, r)| same(d, &dir) && *r == run)
@@ -751,10 +981,13 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
             s["tool"] = json!(tool);
             s["run"] = json!(tool);
             if !launchers.contains(tool) {
-                s["note"] = json!(format!("{tool} is not installed here: install its launcher (Extensions), then open it"));
+                s["note"] = json!(format!(
+                    "{tool} is not installed here: install its launcher (Extensions), then open it"
+                ));
             }
         }
-        let home = text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
+        let home =
+            text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
         match home {
             Some(f) => {
                 s["folder"] = f["name"].clone();
@@ -765,10 +998,18 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
     }
     // A workspace's split: its panes' sessions, all new, open as one tab.
     for f in &mut folders {
-        let ids: Vec<String> = f["sessions"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str().map(str::to_owned)).collect();
-        let panes: Option<Vec<String>> = f["tab"]["panes"]
+        let ids: Vec<String> = f["sessions"]
             .as_array()
-            .map(|p| p.iter().filter_map(Value::as_str).map(|p| format!("cmux:{p}")).collect());
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s["id"].as_str().map(str::to_owned))
+            .collect();
+        let panes: Option<Vec<String>> = f["tab"]["panes"].as_array().map(|p| {
+            p.iter()
+                .filter_map(Value::as_str)
+                .map(|p| format!("cmux:{p}"))
+                .collect()
+        });
         match panes.filter(|p| p.len() >= 2 && p.iter().all(|id| ids.contains(id))) {
             Some(p) => {
                 f["panes"] = json!(p.len());
@@ -782,7 +1023,9 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
         }
     }
     // A folder there already with nothing new under it has nothing to bring.
-    folders.retain(|f| f["exists"] == false || f["sessions"].as_array().is_some_and(|s| !s.is_empty()));
+    folders.retain(|f| {
+        f["exists"] == false || f["sessions"].as_array().is_some_and(|s| !s.is_empty())
+    });
     if !loose.is_empty() {
         // No project: into `home`, where every loose session lives (decision 0179).
         for s in &mut loose {
@@ -817,17 +1060,37 @@ fn plan(config: &ade::AdeConfig, found: &Value, launchers: &HashSet<String>) -> 
 /// "What stays behind", a line each.
 fn behind(found: &Value, cmux: bool) -> Vec<String> {
     if !cmux {
-        return ["Tickets and comments", "Models and efforts", "The old ADE's extensions"].map(str::to_owned).to_vec();
+        return [
+            "Tickets and comments",
+            "Models and efforts",
+            "The old ADE's extensions",
+        ]
+        .map(str::to_owned)
+        .to_vec();
     }
     let b = &found["behind"];
     let n = |k: &str| b[k].as_u64().unwrap_or(0);
-    let list = |k: &str| b[k].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+    let list = |k: &str| {
+        b[k].as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let plural = |k: u64, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
     let mut out = Vec::new();
-    for (k, one, names) in [("browsers", "browser tab", "hosts"), ("previews", "preview", "names")] {
+    for (k, one, names) in [
+        ("browsers", "browser tab", "hosts"),
+        ("previews", "preview", "names"),
+    ] {
         if n(k) > 0 {
             let l = list(names);
-            out.push(if l.is_empty() { plural(n(k), one) } else { format!("{} ({l})", plural(n(k), one)) });
+            out.push(if l.is_empty() {
+                plural(n(k), one)
+            } else {
+                format!("{} ({l})", plural(n(k), one))
+            });
         }
     }
     out.push("Split sizes: a group's panes open at even sizes".to_owned());
@@ -837,7 +1100,9 @@ fn behind(found: &Value, cmux: bool) -> Vec<String> {
 
 /// Seconds since 1970, now.
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// `secs` ago, as a person says it.
@@ -856,10 +1121,19 @@ fn ago(secs: u64) -> String {
 /// # Errors
 ///
 /// The person's file cannot be read.
-fn sources(file: &Path, old: &Result<Value, String>, cmux: &Result<Value, String>, now: u64) -> Result<Value, String> {
+fn sources(
+    file: &Path,
+    old: &Result<Value, String>,
+    cmux: &Result<Value, String>,
+    now: u64,
+) -> Result<Value, String> {
     let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
     let none = HashSet::new();
-    let row = |id: &str, name: &str, answer: Option<ade::OldAde>, found: &Result<Value, String>| -> Value {
+    let row = |id: &str,
+               name: &str,
+               answer: Option<ade::OldAde>,
+               found: &Result<Value, String>|
+     -> Value {
         let found = match found {
             Ok(v) => v,
             Err(e) => {
@@ -867,24 +1141,67 @@ fn sources(file: &Path, old: &Result<Value, String>, cmux: &Result<Value, String
             }
         };
         let cmux = id == "cmux";
-        let state = if cmux { found["state"].as_str().unwrap_or("none") } else if found["found"] == true { "found" } else { "none" };
-        let problem = found["problem"].as_str().map(|p| p.lines().next().unwrap_or(p).to_owned());
+        let state = if cmux {
+            found["state"].as_str().unwrap_or("none")
+        } else if found["found"] == true {
+            "found"
+        } else {
+            "none"
+        };
+        let problem = found["problem"]
+            .as_str()
+            .map(|p| p.lines().next().unwrap_or(p).to_owned());
         let plural = |k: u64, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
-        let (a, b) = (found["projects"].as_u64().unwrap_or(0), found["agents"].as_u64().unwrap_or(0));
-        let counts = if cmux { format!("{}, {}", plural(a, "workspace"), plural(b, "terminal")) } else { format!("{}, {}", plural(a, "project"), plural(b, "agent")) };
-        let saved = found["savedSecs"].as_u64().map(|s| format!(" · last saved {}", ago(now.saturating_sub(s)))).unwrap_or_default();
+        let (a, b) = (
+            found["projects"].as_u64().unwrap_or(0),
+            found["agents"].as_u64().unwrap_or(0),
+        );
+        let counts = if cmux {
+            format!("{}, {}", plural(a, "workspace"), plural(b, "terminal"))
+        } else {
+            format!("{}, {}", plural(a, "project"), plural(b, "agent"))
+        };
+        let saved = found["savedSecs"]
+            .as_u64()
+            .map(|s| format!(" · last saved {}", ago(now.saturating_sub(s))))
+            .unwrap_or_default();
         let (state, hint) = match (state, answer) {
             ("found", Some(ade::OldAde::Imported)) => {
                 let new = plan(&c, found, &none)
-                    .map(|p| p["folders"].as_array().into_iter().flatten().map(|f| f["sessions"].as_array().map_or(0, Vec::len)).sum::<usize>())
+                    .map(|p| {
+                        p["folders"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|f| f["sessions"].as_array().map_or(0, Vec::len))
+                            .sum::<usize>()
+                    })
                     .unwrap_or(0);
-                ("imported", if new == 0 { "Imported · nothing new".to_owned() } else { format!("Imported · {new} new since") })
+                (
+                    "imported",
+                    if new == 0 {
+                        "Imported · nothing new".to_owned()
+                    } else {
+                        format!("Imported · {new} new since")
+                    },
+                )
             }
-            ("found", Some(ade::OldAde::Skipped)) => ("skipped", format!("Not imported · {counts} found")),
+            ("found", Some(ade::OldAde::Skipped)) => {
+                ("skipped", format!("Not imported · {counts} found"))
+            }
             ("found", None) => ("found", format!("{counts} found{saved}")),
             ("os", _) => ("os", "macOS only".to_owned()),
             ("none", _) => ("none", "Not found on this computer".to_owned()),
-            (s, _) => (if s == "format" { "format" } else { "unreadable" }, problem.clone().unwrap_or_else(|| "Cannot read its file".to_owned())),
+            (s, _) => (
+                if s == "format" {
+                    "format"
+                } else {
+                    "unreadable"
+                },
+                problem
+                    .clone()
+                    .unwrap_or_else(|| "Cannot read its file".to_owned()),
+            ),
         };
         let can = matches!(state, "found" | "imported" | "skipped");
         let mut r = json!({ "id": id, "name": name, "state": state, "hint": hint.clone(), "canImport": can, "ask": state == "found" && answer.is_none() });
@@ -913,10 +1230,28 @@ fn preview(file: &Path, found: &Value, launchers: &HashSet<String>) -> Result<Va
 /// in or that were picked, written under the file's lock; a folder whose `tab` sessions are all picked gets that tab
 /// (`[[tabs]]`, a group of 2 or 3); `[migration] <source> = "imported"`. Nothing starts. Answers the list, with
 /// `imported: { folders, sessions, tabs }`. `{ source, skip: true }` records `"skipped"` instead (see [`serve`]).
-fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<String>, data: &Value) -> Result<Value, String> {
-    let strings = |k: &str| -> Vec<String> { data[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
+fn migrate(
+    file: &Path,
+    workspace: &Path,
+    found: &Value,
+    launchers: &HashSet<String>,
+    data: &Value,
+) -> Result<Value, String> {
+    let strings = |k: &str| -> Vec<String> {
+        data[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
     let (pick, keep) = (strings("pick"), strings("folders"));
-    let source = if found["source"] == "cmux" { "cmux" } else { "old-ade" };
+    let source = if found["source"] == "cmux" {
+        "cmux"
+    } else {
+        "old-ade"
+    };
     if found["found"] != true
         && let Some(p) = found["problem"].as_str()
     {
@@ -926,10 +1261,16 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
     let mut out = String::new();
     ade::edit(file, |doc| {
         import_once(doc)?;
-        let c = ade::AdeConfig::parse(&doc.to_string(), "").map_err(|e| format!("{}: fix the file, then try again", e.message))?;
+        let c = ade::AdeConfig::parse(&doc.to_string(), "")
+            .map_err(|e| format!("{}: fix the file, then try again", e.message))?;
         let p = plan(&c, found, launchers)?;
         for f in p["folders"].as_array().into_iter().flatten() {
-            let picked: Vec<&Value> = f["sessions"].as_array().into_iter().flatten().filter(|s| pick.iter().any(|id| s["id"] == id.as_str())).collect();
+            let picked: Vec<&Value> = f["sessions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| pick.iter().any(|id| s["id"] == id.as_str()))
+                .collect();
             if let Some(name) = f["name"].as_str()
                 && f["exists"] == false
                 && (!picked.is_empty() || keep.iter().any(|k| k == name))
@@ -954,14 +1295,24 @@ fn migrate(file: &Path, workspace: &Path, found: &Value, launchers: &HashSet<Str
                 n.1 += 1;
             }
             // The split, when every pane came: the panes by their sessions' names, in order.
-            let name_of = |id: &Value| picked.iter().find(|s| s["id"] == *id).and_then(|s| s["name"].as_str());
-            let panes: Option<toml_edit::Array> = f["tab"]["panes"].as_array().and_then(|p| p.iter().map(name_of).collect());
+            let name_of = |id: &Value| {
+                picked
+                    .iter()
+                    .find(|s| s["id"] == *id)
+                    .and_then(|s| s["name"].as_str())
+            };
+            let panes: Option<toml_edit::Array> = f["tab"]["panes"]
+                .as_array()
+                .and_then(|p| p.iter().map(name_of).collect());
             if let Some(panes) = panes.filter(|p| p.len() >= 2) {
                 let mut t = Table::new();
                 if let Some(name) = f["name"].as_str() {
                     t.insert("name", toml_edit::value(name));
                 }
-                t.insert("split", toml_edit::value(f["tab"]["split"].as_str().unwrap_or("row")));
+                t.insert(
+                    "split",
+                    toml_edit::value(f["tab"]["split"].as_str().unwrap_or("row")),
+                );
                 t.insert("panes", toml_edit::value(panes));
                 rows(doc, "tabs")?.push(t);
                 n.2 += 1;
@@ -988,23 +1339,37 @@ fn layers(text: &str, file: &Path, workspace: &Path) -> Result<ade::AdeConfig, S
     let bad = |e: ade::AdeError| format!("{}: {}", e.file, e.message);
     let user = ade::AdeConfig::parse(text, file.display().to_string()).map_err(bad)?;
     Ok(match ade::workspace_layer(workspace) {
-        Some(w) => ade::AdeConfig::default().over(user).over(ade::AdeConfig::read(&w).map_err(bad)?),
+        Some(w) => ade::AdeConfig::default()
+            .over(user)
+            .over(ade::AdeConfig::read(&w).map_err(bad)?),
         None => ade::AdeConfig::default().over(user),
     })
 }
 
 /// [`list`] of what the file holds now.
 fn list_file(file: &Path, workspace: &Path) -> Result<Value, String> {
-    list(&std::fs::read_to_string(file).unwrap_or_default(), file, workspace)
+    list(
+        &std::fs::read_to_string(file).unwrap_or_default(),
+        file,
+        workspace,
+    )
 }
 
 /// The whole list, as both layers have it, the person's file being `text`.
 fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
     let c = layers(text, file, workspace)?;
-    let shells: Vec<Value> = c.shells.iter().map(|s| json!({ "name": s.name, "command": s.command, "args": s.args })).collect();
+    let shells: Vec<Value> = c
+        .shells
+        .iter()
+        .map(|s| json!({ "name": s.name, "command": s.command, "args": s.args }))
+        .collect();
     let found: Vec<Value> = found()
         .iter()
-        .filter(|(name, command, _)| !c.shells.iter().any(|s| s.name == *name || same_program(&s.command, command)))
+        .filter(|(name, command, _)| {
+            !c.shells
+                .iter()
+                .any(|s| s.name == *name || same_program(&s.command, command))
+        })
         .map(|(name, command, args)| json!({ "name": name, "command": command, "args": args }))
         .collect();
     Ok(json!({
@@ -1030,17 +1395,33 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
 /// The folder New session makes a worktree of `branch` in, for the repository at `top`: [`worktree_dir`] with the
 /// person's `[new-session] worktrees` (the workspace's layer over theirs).
 pub fn worktree_path(workspace: &Path, top: &str, branch: &str) -> Result<Value, String> {
-    let file = ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
-    let c = layers(&std::fs::read_to_string(&file).unwrap_or_default(), &file, workspace)?;
+    let file =
+        ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let c = layers(
+        &std::fs::read_to_string(&file).unwrap_or_default(),
+        &file,
+        workspace,
+    )?;
     let home = home().map(|h| h.display().to_string()).unwrap_or_default();
-    Ok(json!(worktree_dir(top, branch, c.new_session.worktrees.as_deref(), &home)))
+    Ok(json!(worktree_dir(
+        top,
+        branch,
+        c.new_session.worktrees.as_deref(),
+        &home
+    )))
 }
 
 /// `<repo>/../<repo>-worktrees/<branch>`, beside the repository, never inside it; or `<where>/<branch>` (`{repo}`: the
 /// repository's folder, a leading `~`: `home`). As `worktreeDir` in the desktop's `ui/spawn.ts`: a change lands in both.
 pub fn worktree_dir(top: &str, branch: &str, at: Option<&str>, home: &str) -> String {
     const SEPS: [char; 2] = ['/', '\\'];
-    let sep_of = |p: &str| if p.contains('\\') && !p.contains('/') { "\\" } else { "/" };
+    let sep_of = |p: &str| {
+        if p.contains('\\') && !p.contains('/') {
+            "\\"
+        } else {
+            "/"
+        }
+    };
     let slug = {
         // Each run of other characters is one `-`.
         let (mut s, mut run) = (String::new(), false);
@@ -1060,7 +1441,9 @@ pub fn worktree_dir(top: &str, branch: &str, at: Option<&str>, home: &str) -> St
     if let Some(w) = at.map(str::trim).filter(|w| !w.is_empty()) {
         let w = w.replace("{repo}", t);
         let w = match w.strip_prefix('~') {
-            Some(rest) if rest.is_empty() || rest.starts_with(SEPS) => format!("{}{rest}", home.trim_end_matches(SEPS)),
+            Some(rest) if rest.is_empty() || rest.starts_with(SEPS) => {
+                format!("{}{rest}", home.trim_end_matches(SEPS))
+            }
             _ => w,
         };
         let w = w.trim_end_matches(SEPS);
@@ -1085,7 +1468,11 @@ pub fn home() -> Option<PathBuf> {
 
 /// `pwsh.exe` configured is the `pwsh` found, wherever it was found.
 fn same_program(a: &str, b: &str) -> bool {
-    let stem = |p: &str| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    let stem = |p: &str| {
+        Path::new(p)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+    };
     stem(a) == stem(b)
 }
 
@@ -1099,7 +1486,8 @@ fn which(program: &str) -> Option<PathBuf> {
 /// Shells on this computer, as `(name, command, args)`: on PATH or at their usual place. Looked for once per process.
 // shortcut: a shell installed while the app runs shows after a restart; look again on a PATH change if people ask.
 fn found() -> &'static [(String, String, Vec<String>)] {
-    static FOUND: std::sync::OnceLock<Vec<(String, String, Vec<String>)>> = std::sync::OnceLock::new();
+    static FOUND: std::sync::OnceLock<Vec<(String, String, Vec<String>)>> =
+        std::sync::OnceLock::new();
     FOUND.get_or_init(look_for_shells)
 }
 
@@ -1110,35 +1498,62 @@ fn look_for_shells() -> Vec<(String, String, Vec<String>)> {
         if let Some(c) = command
             && !out.iter().any(|(n, _, _)| n == name)
         {
-            out.push((name.to_owned(), c, args.iter().map(|a| (*a).to_owned()).collect()));
+            out.push((
+                name.to_owned(),
+                c,
+                args.iter().map(|a| (*a).to_owned()).collect(),
+            ));
         }
     };
     if cfg!(windows) {
-        let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
-        let programs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()));
+        let root =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
+        let programs = PathBuf::from(
+            std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()),
+        );
         let path = |p: &str| which(p).map(|p| p.display().to_string());
-        add("pwsh", path("pwsh.exe").or_else(|| at(programs.join("PowerShell\\7\\pwsh.exe"))), &["-NoLogo"]);
         add(
-            "powershell",
-            path("powershell.exe").or_else(|| at(root.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"))),
+            "pwsh",
+            path("pwsh.exe").or_else(|| at(programs.join("PowerShell\\7\\pwsh.exe"))),
             &["-NoLogo"],
         );
-        add("cmd", path("cmd.exe").or_else(|| at(root.join("System32\\cmd.exe"))), &[]);
+        add(
+            "powershell",
+            path("powershell.exe")
+                .or_else(|| at(root.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"))),
+            &["-NoLogo"],
+        );
+        add(
+            "cmd",
+            path("cmd.exe").or_else(|| at(root.join("System32\\cmd.exe"))),
+            &[],
+        );
         // Git's bash, never System32's `bash.exe` (that one is WSL's): beside git.exe, or at Git's usual place.
         let git_bash = which("git.exe")
             .and_then(|g| g.parent()?.parent().map(|d| d.join("bin\\bash.exe")))
             .and_then(at)
             .or_else(|| at(programs.join("Git\\bin\\bash.exe")));
         add("Git Bash", git_bash, &["--login", "-i"]);
-        add("wsl", path("wsl.exe").or_else(|| at(root.join("System32\\wsl.exe"))), &[]);
+        add(
+            "wsl",
+            path("wsl.exe").or_else(|| at(root.join("System32\\wsl.exe"))),
+            &[],
+        );
     } else {
-        if let Some(sh) = std::env::var("SHELL").ok().filter(|s| Path::new(s).is_file()) {
-            let name = Path::new(&sh).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if let Some(sh) = std::env::var("SHELL")
+            .ok()
+            .filter(|s| Path::new(s).is_file())
+        {
+            let name = Path::new(&sh)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             // A login shell, as the system's terminal starts it: `~/.zprofile` and its like are read (Homebrew's lines).
             add(&name, Some(sh), &["-l"]);
         }
         for sh in ["zsh", "bash", "fish"] {
-            let usual = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(|d| PathBuf::from(d).join(sh));
+            let usual = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+                .map(|d| PathBuf::from(d).join(sh));
             let command = which(sh).or_else(|| usual.into_iter().find(|p| p.is_file()));
             add(sh, command.map(|p| p.display().to_string()), &["-l"]);
         }
@@ -1154,30 +1569,83 @@ mod tests {
     #[test]
     fn a_worktrees_folder_is_new_sessions() {
         let d = |top: &str, b: &str, at: Option<&str>, home: &str| worktree_dir(top, b, at, home);
-        assert_eq!(d("C:/p/shop", "fix/login", None, ""), "C:/p/shop-worktrees/fix-login", "forward slashes");
-        assert_eq!(d("C:\\p\\shop\\", "x", None, ""), "C:\\p\\shop-worktrees\\x", "backslashes");
-        assert_eq!(d("/home/me/api", "main", None, ""), "/home/me/api-worktrees/main", "posix");
-        assert_eq!(d("C:/p/shop", "fix/a", Some("{repo}-wt"), ""), "C:/p/shop-wt/fix-a", "{{repo}}");
-        assert_eq!(d("C:/p/shop", "x", Some("~/wt/"), "C:\\Users\\me\\"), "C:\\Users\\me/wt/x", "~ is the home folder");
-        assert_eq!(d("C:\\p\\shop", "x", Some("D:\\wt"), ""), "D:\\wt\\x", "a drive, backslashes");
-        assert_eq!(d("C:/p/shop", "x", Some(" "), ""), "C:/p/shop-worktrees/x", "blank: the default");
-        assert_eq!(d("C:/p/shop", "a-/b é", None, ""), "C:/p/shop-worktrees/a--b", "a run of others is one -, the ends trimmed");
-        assert_eq!(d("C:/p/shop", "//", None, ""), "C:/p/shop-worktrees/branch", "nothing left: branch");
+        assert_eq!(
+            d("C:/p/shop", "fix/login", None, ""),
+            "C:/p/shop-worktrees/fix-login",
+            "forward slashes"
+        );
+        assert_eq!(
+            d("C:\\p\\shop\\", "x", None, ""),
+            "C:\\p\\shop-worktrees\\x",
+            "backslashes"
+        );
+        assert_eq!(
+            d("/home/me/api", "main", None, ""),
+            "/home/me/api-worktrees/main",
+            "posix"
+        );
+        assert_eq!(
+            d("C:/p/shop", "fix/a", Some("{repo}-wt"), ""),
+            "C:/p/shop-wt/fix-a",
+            "{{repo}}"
+        );
+        assert_eq!(
+            d("C:/p/shop", "x", Some("~/wt/"), "C:\\Users\\me\\"),
+            "C:\\Users\\me/wt/x",
+            "~ is the home folder"
+        );
+        assert_eq!(
+            d("C:\\p\\shop", "x", Some("D:\\wt"), ""),
+            "D:\\wt\\x",
+            "a drive, backslashes"
+        );
+        assert_eq!(
+            d("C:/p/shop", "x", Some(" "), ""),
+            "C:/p/shop-worktrees/x",
+            "blank: the default"
+        );
+        assert_eq!(
+            d("C:/p/shop", "a-/b é", None, ""),
+            "C:/p/shop-worktrees/a--b",
+            "a run of others is one -, the ends trimmed"
+        );
+        assert_eq!(
+            d("C:/p/shop", "//", None, ""),
+            "C:/p/shop-worktrees/branch",
+            "nothing left: branch"
+        );
     }
 
     fn call(file: &Path, ws: &Path, op: &str, data: Value) -> Result<Value, String> {
         answer(file, ws, op, &data)
     }
     fn names(v: &Value, key: &str) -> Vec<String> {
-        v[key].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_owned()).collect()
+        v[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     #[test]
     fn tabs_are_saved_whole_read_back_and_a_gone_session_is_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "a" } })).unwrap();
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "a" } }),
+        )
+        .unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "b" } }),
+        )
+        .unwrap();
         let list = json!([
             { "name": "g", "split": "column", "panes": ["a", "b"], "shown": true },
             { "file": "C:/x/r.ts", "from": "a" },
@@ -1193,11 +1661,22 @@ mod tests {
         let web = json!([{ "split": "row", "panes": ["a", "http://localhost:3000/", "http://localhost:3000/"] }]);
         tabs(&file, &ws, "tabsSave", &json!({ "tabs": web })).unwrap();
         let v = tabs(&file, &ws, "tabs", &Value::Null).unwrap();
-        assert_eq!((&v["tabs"], v["dropped"].as_array().map(Vec::len)), (&web, Some(0)));
+        assert_eq!(
+            (&v["tabs"], v["dropped"].as_array().map(Vec::len)),
+            (&web, Some(0))
+        );
         tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap();
         let four = json!({ "tabs": [{ "panes": ["a", "b", "c", "d"] }] });
-        assert!(tabs(&file, &ws, "tabsSave", &four).unwrap_err().contains("3 at most"), "refused, nothing written");
-        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"][0]["name"], "g");
+        assert!(
+            tabs(&file, &ws, "tabsSave", &four)
+                .unwrap_err()
+                .contains("3 at most"),
+            "refused, nothing written"
+        );
+        assert_eq!(
+            tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"][0]["name"],
+            "g"
+        );
         tabs(&file, &ws, "tabsSave", &json!({ "tabs": [] })).unwrap();
         assert!(!std::fs::read_to_string(&file).unwrap().contains("[[tabs]]"));
     }
@@ -1206,7 +1685,13 @@ mod tests {
     fn extension_panes_and_their_items_are_saved_and_read_back() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "shop" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "shop" } }),
+        )
+        .unwrap();
         let list = json!([{
             "panes": ["shop", "files:editor", "browser:page https://example.com/a b"],
             "items": { "files:editor": ["src/a.ts", "src/b.ts"] },
@@ -1214,27 +1699,70 @@ mod tests {
         }]);
         let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap();
         assert_eq!(v["tabs"], list);
-        assert!(std::fs::read_to_string(&file).unwrap().contains("[tabs.items]"));
-        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"], list);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("[tabs.items]")
+        );
+        assert_eq!(
+            tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"],
+            list
+        );
         // Without items, none is written.
-        tabs(&file, &ws, "tabsSave", &json!({ "tabs": [{ "panes": ["shop"] }] })).unwrap();
+        tabs(
+            &file,
+            &ws,
+            "tabsSave",
+            &json!({ "tabs": [{ "panes": ["shop"] }] }),
+        )
+        .unwrap();
         assert!(!std::fs::read_to_string(&file).unwrap().contains("items"));
     }
 
     /// Audit A8: a folder's trust read and granted as `orrery trust grant` records it, in a sandboxed home.
     #[test]
     fn trust_is_read_and_granted_for_a_folder_with_a_setup() {
-        let (home, plain, setup) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (home, plain, setup) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
         std::fs::create_dir(setup.path().join(orrery_config::CONFIG_DIR)).unwrap();
         let at = |p: &Path| orrery_config::ConfigPaths::sandboxed(p, home.path());
-        assert_eq!(trust_at(&at(plain.path()), "state").unwrap()["hasSetup"], false, "nothing to load: nothing to say");
+        assert_eq!(
+            trust_at(&at(plain.path()), "state").unwrap()["hasSetup"],
+            false,
+            "nothing to load: nothing to say"
+        );
         let before = trust_at(&at(setup.path()), "state").unwrap();
-        assert_eq!((&before["trusted"], &before["hasSetup"]), (&json!(false), &json!(true)));
+        assert_eq!(
+            (&before["trusted"], &before["hasSetup"]),
+            (&json!(false), &json!(true))
+        );
         let granted = trust_at(&at(setup.path()), "grant").unwrap();
-        assert_eq!((&granted["trusted"], &granted["hasSetup"], &granted["restart"]), (&json!(true), &json!(false), &json!(true)));
-        assert_eq!(trust_at(&at(setup.path()), "state").unwrap()["trusted"], true, "recorded, read again");
-        assert!(trust_at(&at(setup.path()), "revoke").unwrap_err().contains("state or grant"));
-        assert!(trust(&json!({ "op": "state" })).unwrap_err().contains("needs `folder`"));
+        assert_eq!(
+            (
+                &granted["trusted"],
+                &granted["hasSetup"],
+                &granted["restart"]
+            ),
+            (&json!(true), &json!(false), &json!(true))
+        );
+        assert_eq!(
+            trust_at(&at(setup.path()), "state").unwrap()["trusted"],
+            true,
+            "recorded, read again"
+        );
+        assert!(
+            trust_at(&at(setup.path()), "revoke")
+                .unwrap_err()
+                .contains("state or grant")
+        );
+        assert!(
+            trust(&json!({ "op": "state" }))
+                .unwrap_err()
+                .contains("needs `folder`")
+        );
     }
 
     /// Audit A20: a view's tab is saved as its key and read back; audit A18: the worktree mark survives a rename and
@@ -1244,14 +1772,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
         let list = json!([{ "view": "review:panel", "shown": true }]);
-        assert_eq!(tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap()["tabs"], list);
-        assert_eq!(tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"], list);
+        assert_eq!(
+            tabs(&file, &ws, "tabsSave", &json!({ "tabs": list })).unwrap()["tabs"],
+            list
+        );
+        assert_eq!(
+            tabs(&file, &ws, "tabs", &Value::Null).unwrap()["tabs"],
+            list
+        );
         let wt = json!({ "name": "a", "dir": "C:/w/a", "branch": "a", "worktree": true });
         call(&file, &ws, "sessionSave", json!({ "session": wt })).unwrap();
-        call(&file, &ws, "sessionSave", json!({ "was": "a", "session": { "name": "b", "dir": "C:/w/a", "branch": "a" } })).unwrap();
-        assert!(std::fs::read_to_string(&file).unwrap().contains("worktree = true"), "kept through a rename");
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "was": "a", "session": { "name": "b", "dir": "C:/w/a", "branch": "a" } }),
+        )
+        .unwrap();
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("worktree = true"),
+            "kept through a rename"
+        );
         call(&file, &ws, "sessionSave", json!({ "was": "b", "session": { "name": "b", "dir": "C:/w/elsewhere", "branch": "a" } })).unwrap();
-        assert!(!std::fs::read_to_string(&file).unwrap().contains("worktree"), "another folder is no worktree Orrery made");
+        assert!(
+            !std::fs::read_to_string(&file).unwrap().contains("worktree"),
+            "another folder is no worktree Orrery made"
+        );
     }
 
     #[test]
@@ -1260,40 +1808,122 @@ mod tests {
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
         std::fs::write(&file, "# mine\n[keys]\nleader = \"ctrl+b\"\n").unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        assert!(v["sessions"].as_array().unwrap().is_empty() && v["folders"].as_array().unwrap().is_empty());
+        assert!(
+            v["sessions"].as_array().unwrap().is_empty()
+                && v["folders"].as_array().unwrap().is_empty()
+        );
         assert!(v["home"].is_string() && v["found"].is_array() && v["shell"].is_null());
         call(&file, &ws, "folderSave", json!({ "name": "payments" })).unwrap();
         call(&file, &ws, "sessionSave", json!({ "session": { "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" } })).unwrap();
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap();
-        let v = call(&file, &ws, "sessionSave", json!({ "session": { "name": "c" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "b" } }),
+        )
+        .unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "c" } }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "sessions"), ["a", "b", "c"]);
-        assert_eq!(v["sessions"][0], json!({ "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" }));
+        assert_eq!(
+            v["sessions"][0],
+            json!({ "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" })
+        );
         // A taken name is refused, nothing written.
-        let err = call(&file, &ws, "sessionSave", json!({ "session": { "name": "b" } })).unwrap_err();
+        let err = call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "b" } }),
+        )
+        .unwrap_err();
         assert!(err.contains("pick another name"), "{err}");
-        assert!(call(&file, &ws, "sessionSave", json!({ "session": { "name": " " } })).unwrap_err().contains("needs a name"));
+        assert!(
+            call(
+                &file,
+                &ws,
+                "sessionSave",
+                json!({ "session": { "name": " " } })
+            )
+            .unwrap_err()
+            .contains("needs a name")
+        );
         // A rename keeps its place; an edit replaces what it holds.
-        let v = call(&file, &ws, "sessionSave", json!({ "was": "a", "session": { "name": "a2", "folder": "payments" } })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "was": "a", "session": { "name": "a2", "folder": "payments" } }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "sessions"), ["a2", "b", "c"]);
         assert!(v["sessions"][0].get("run").is_none());
-        assert!(call(&file, &ws, "sessionSave", json!({ "was": "zz", "session": { "name": "q" } })).unwrap_err().contains("gone already"));
+        assert!(
+            call(
+                &file,
+                &ws,
+                "sessionSave",
+                json!({ "was": "zz", "session": { "name": "q" } })
+            )
+            .unwrap_err()
+            .contains("gone already")
+        );
         // Move: above `before`, into or out of a folder.
-        let v = call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": "payments", "before": "a2" })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "sessionMove",
+            json!({ "name": "c", "folder": "payments", "before": "a2" }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "sessions"), ["c", "a2", "b"]);
         assert_eq!(v["sessions"][0]["folder"], "payments");
-        let v = call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": null, "before": null })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "sessionMove",
+            json!({ "name": "c", "folder": null, "before": null }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "sessions"), ["a2", "b", "c"]);
         assert_eq!(v["sessions"][2]["folder"], "home", "out of a folder: home");
-        assert!(call(&file, &ws, "sessionMove", json!({ "name": "c", "folder": "nope", "before": null })).unwrap_err().contains("no [[folders]]"));
+        assert!(
+            call(
+                &file,
+                &ws,
+                "sessionMove",
+                json!({ "name": "c", "folder": "nope", "before": null })
+            )
+            .unwrap_err()
+            .contains("no [[folders]]")
+        );
         let v = call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap();
         assert_eq!(names(&v, "sessions"), ["a2", "c"]);
-        assert!(call(&file, &ws, "sessionRemove", json!({ "name": "b" })).unwrap_err().contains("gone already"));
+        assert!(
+            call(&file, &ws, "sessionRemove", json!({ "name": "b" }))
+                .unwrap_err()
+                .contains("gone already")
+        );
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.starts_with("# mine\n[keys]\nleader = \"ctrl+b\"\n"), "{text}");
+        assert!(
+            text.starts_with("# mine\n[keys]\nleader = \"ctrl+b\"\n"),
+            "{text}"
+        );
         assert!(text.contains("[welcome]\nsessions = true"), "{text}");
         // The file's order is the list's order after a reload too.
         let c = ade::AdeConfig::read(&file).unwrap();
-        assert_eq!(c.sessions.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["a2", "c"]);
+        assert_eq!(
+            c.sessions
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a2", "c"]
+        );
     }
 
     #[test]
@@ -1303,14 +1933,42 @@ mod tests {
         for f in ["x", "y", "z"] {
             call(&file, &ws, "folderSave", json!({ "name": f })).unwrap();
         }
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "s", "folder": "x" } })).unwrap();
-        assert!(call(&file, &ws, "folderSave", json!({ "name": "y" })).unwrap_err().contains("exists already"));
-        let v = call(&file, &ws, "folderSave", json!({ "was": "x", "name": "x2" })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "s", "folder": "x" } }),
+        )
+        .unwrap();
+        assert!(
+            call(&file, &ws, "folderSave", json!({ "name": "y" }))
+                .unwrap_err()
+                .contains("exists already")
+        );
+        let v = call(
+            &file,
+            &ws,
+            "folderSave",
+            json!({ "was": "x", "name": "x2" }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "folders"), ["x2", "y", "z"]);
         assert_eq!(v["sessions"][0]["folder"], "x2");
-        let v = call(&file, &ws, "folderMove", json!({ "name": "z", "before": "x2" })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "folderMove",
+            json!({ "name": "z", "before": "x2" }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "folders"), ["z", "x2", "y"]);
-        let v = call(&file, &ws, "folderMove", json!({ "name": "z", "before": null })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "folderMove",
+            json!({ "name": "z", "before": null }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "folders"), ["x2", "y", "z"]);
         let v = call(&file, &ws, "folderRemove", json!({ "name": "x2" })).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "y", "z"]);
@@ -1322,52 +1980,166 @@ mod tests {
     fn shells_are_saved_made_default_renamed_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
-        let v = call(&file, &ws, "shellSave", json!({ "shell": { "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] } })).unwrap();
-        assert_eq!(v["shells"], json!([{ "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] }]));
-        assert!(v["found"].as_array().unwrap().iter().all(|f| f["name"] != "pwsh"), "configured: not found again");
-        assert!(call(&file, &ws, "shellSave", json!({ "shell": { "name": "x", "command": "" } })).unwrap_err().contains("needs a name and a command"));
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "s", "shell": "pwsh" } })).unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "shellSave",
+            json!({ "shell": { "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] } }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["shells"],
+            json!([{ "name": "pwsh", "command": "pwsh.exe", "args": ["-NoLogo"] }])
+        );
+        assert!(
+            v["found"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["name"] != "pwsh"),
+            "configured: not found again"
+        );
+        assert!(
+            call(
+                &file,
+                &ws,
+                "shellSave",
+                json!({ "shell": { "name": "x", "command": "" } })
+            )
+            .unwrap_err()
+            .contains("needs a name and a command")
+        );
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "s", "shell": "pwsh" } }),
+        )
+        .unwrap();
         let v = call(&file, &ws, "shellDefault", json!({ "name": "pwsh" })).unwrap();
         assert_eq!(v["shell"], "pwsh");
-        assert!(call(&file, &ws, "shellDefault", json!({ "name": "nope" })).unwrap_err().contains("names no [[shells]]"));
-        let v = call(&file, &ws, "shellSave", json!({ "was": "pwsh", "shell": { "name": "ps7", "command": "pwsh.exe" } })).unwrap();
-        assert_eq!((v["shell"].as_str(), v["sessions"][0]["shell"].as_str()), (Some("ps7"), Some("ps7")));
+        assert!(
+            call(&file, &ws, "shellDefault", json!({ "name": "nope" }))
+                .unwrap_err()
+                .contains("names no [[shells]]")
+        );
+        let v = call(
+            &file,
+            &ws,
+            "shellSave",
+            json!({ "was": "pwsh", "shell": { "name": "ps7", "command": "pwsh.exe" } }),
+        )
+        .unwrap();
+        assert_eq!(
+            (v["shell"].as_str(), v["sessions"][0]["shell"].as_str()),
+            (Some("ps7"), Some("ps7"))
+        );
         assert_eq!(v["shells"][0]["args"], json!([]));
         let v = call(&file, &ws, "shellRemove", json!({ "name": "ps7" })).unwrap();
         assert!(v["shell"].is_null() && v["shells"].as_array().unwrap().is_empty());
-        assert!(v["sessions"][0].get("shell").is_none(), "its sessions take the default");
+        assert!(
+            v["sessions"][0].get("shell").is_none(),
+            "its sessions take the default"
+        );
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains("[terminal]"), "{text}");
-        call(&file, &ws, "shellSave", json!({ "shell": { "name": "a", "command": "a" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "shellSave",
+            json!({ "shell": { "name": "a", "command": "a" } }),
+        )
+        .unwrap();
         call(&file, &ws, "shellDefault", json!({ "name": "a" })).unwrap();
-        assert!(call(&file, &ws, "shellDefault", json!({ "name": null })).unwrap()["shell"].is_null());
-        assert!(call(&file, &ws, "fly", json!({})).unwrap_err().contains("not a sessions call"));
+        assert!(
+            call(&file, &ws, "shellDefault", json!({ "name": null })).unwrap()["shell"].is_null()
+        );
+        assert!(
+            call(&file, &ws, "fly", json!({}))
+                .unwrap_err()
+                .contains("not a sessions call")
+        );
     }
 
     #[test]
     fn new_session_defaults_are_answered_written_cleared_and_checked() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
-        assert_eq!(call(&file, &ws, "sessions", Value::Null).unwrap()["defaults"], json!({}), "unset: nothing");
-        let v = call(&file, &ws, "newSessionDefaults", json!({ "run": "claude", "branch": "agent/{name}" })).unwrap();
-        assert_eq!(v["defaults"], json!({ "run": "claude", "branch": "agent/{name}" }));
-        let v = call(&file, &ws, "newSessionDefaults", json!({ "worktrees": "~/wt", "run": null })).unwrap();
-        assert_eq!(v["defaults"], json!({ "branch": "agent/{name}", "worktrees": "~/wt" }), "left out stays, null clears");
-        let err = call(&file, &ws, "newSessionDefaults", json!({ "worktrees": "wt" })).unwrap_err();
+        assert_eq!(
+            call(&file, &ws, "sessions", Value::Null).unwrap()["defaults"],
+            json!({}),
+            "unset: nothing"
+        );
+        let v = call(
+            &file,
+            &ws,
+            "newSessionDefaults",
+            json!({ "run": "claude", "branch": "agent/{name}" }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["defaults"],
+            json!({ "run": "claude", "branch": "agent/{name}" })
+        );
+        let v = call(
+            &file,
+            &ws,
+            "newSessionDefaults",
+            json!({ "worktrees": "~/wt", "run": null }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["defaults"],
+            json!({ "branch": "agent/{name}", "worktrees": "~/wt" }),
+            "left out stays, null clears"
+        );
+        let err = call(
+            &file,
+            &ws,
+            "newSessionDefaults",
+            json!({ "worktrees": "wt" }),
+        )
+        .unwrap_err();
         assert!(err.contains("not a whole path"), "{err}");
         let err = call(&file, &ws, "newSessionDefaults", json!({ "branch": "a b" })).unwrap_err();
         assert!(err.contains("[new-session] branch"), "{err}");
-        assert_eq!(ade::AdeConfig::read(&file).unwrap().new_session.worktrees.as_deref(), Some("~/wt"), "refused: nothing written");
+        assert_eq!(
+            ade::AdeConfig::read(&file)
+                .unwrap()
+                .new_session
+                .worktrees
+                .as_deref(),
+            Some("~/wt"),
+            "refused: nothing written"
+        );
         // The file alone gives the same answer: what the call wrote is what a hand-written file holds.
         let by_hand = dir.path().join("hand.toml");
-        std::fs::write(&by_hand, "[new-session]
+        std::fs::write(
+            &by_hand,
+            "[new-session]
 branch = \"agent/{name}\"
 worktrees = \"~/wt\"
-").unwrap();
-        assert_eq!(call(&by_hand, &ws, "sessions", Value::Null).unwrap()["defaults"], v["defaults"]);
-        let v = call(&file, &ws, "newSessionDefaults", json!({ "branch": "", "worktrees": null })).unwrap();
+",
+        )
+        .unwrap();
+        assert_eq!(
+            call(&by_hand, &ws, "sessions", Value::Null).unwrap()["defaults"],
+            v["defaults"]
+        );
+        let v = call(
+            &file,
+            &ws,
+            "newSessionDefaults",
+            json!({ "branch": "", "worktrees": null }),
+        )
+        .unwrap();
         assert_eq!(v["defaults"], json!({}));
-        assert!(!std::fs::read_to_string(&file).unwrap().contains("new-session"), "the empty table goes");
+        assert!(
+            !std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("new-session"),
+            "the empty table goes"
+        );
     }
 
     #[test]
@@ -1391,14 +2163,21 @@ worktrees = \"~/wt\"
             ])
         );
         let c = ade::AdeConfig::read(&file).unwrap();
-        assert_eq!((c.projects.len(), c.agents.len(), c.welcome.sessions), (1, 2, Some(true)), "the terminal ADE's lists stay");
+        assert_eq!(
+            (c.projects.len(), c.agents.len(), c.welcome.sessions),
+            (1, 2, Some(true)),
+            "the terminal ADE's lists stay"
+        );
         // Everything removed: never imported again.
         for s in ["fix", "loose"] {
             call(&file, &ws, "sessionRemove", json!({ "name": s })).unwrap();
         }
         call(&file, &ws, "folderRemove", json!({ "name": "shop" })).unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        assert!(v["sessions"].as_array().unwrap().is_empty() && names(&v, "folders") == ["home"], "home stays, nothing else");
+        assert!(
+            v["sessions"].as_array().unwrap().is_empty() && names(&v, "folders") == ["home"],
+            "home stays, nothing else"
+        );
         // A file with nothing to import is not written.
         let empty = dir.path().join("empty.toml");
         call(&empty, &ws, "sessions", Value::Null).unwrap();
@@ -1412,7 +2191,12 @@ worktrees = \"~/wt\"
         std::fs::write(&file, "# mine\n[[folders]]\nname = \"a\"\n[[sessions]]\nname = \"x\"\n[[sessions]]\nname = \"y\"\nfolder = \"a\"\n[[sessions]]\nname = \"z\"\nfolder = \"nope\"\n").unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "a"], "home first");
-        let of: Vec<&str> = v["sessions"].as_array().unwrap().iter().map(|s| s["folder"].as_str().unwrap()).collect();
+        let of: Vec<&str> = v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["folder"].as_str().unwrap())
+            .collect();
         assert_eq!(of, ["home", "a", "home"]);
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("# mine\n"), "{text}");
@@ -1420,7 +2204,13 @@ worktrees = \"~/wt\"
         call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
         // A home that is there is reused, never added twice.
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "w" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "w" } }),
+        )
+        .unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "a"]);
         assert_eq!(v["sessions"][3]["folder"], "home");
@@ -1434,8 +2224,15 @@ worktrees = \"~/wt\"
         std::fs::write(&file, text).unwrap();
         // One pass, one write: the mending (x to home) and the change land together or not at all.
         assert!(call(&file, &ws, "sessionRemove", json!({ "name": "nope" })).is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "nothing written");
-        assert!(std::ptr::eq(found(), found()), "the PATH is walked once per process");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            text,
+            "nothing written"
+        );
+        assert!(
+            std::ptr::eq(found(), found()),
+            "the PATH is walked once per process"
+        );
     }
 
     #[test]
@@ -1445,25 +2242,82 @@ worktrees = \"~/wt\"
         for f in ["a", "b"] {
             call(&file, &ws, "folderSave", json!({ "name": f })).unwrap();
         }
-        let v = call(&file, &ws, "folderOpen", json!({ "name": "a", "open": false })).unwrap();
-        assert_eq!(v["folders"], json!([{ "name": "a" }, { "name": "b", "open": true }]), "a new folder is open; closed: no key");
+        let v = call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "a", "open": false }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["folders"],
+            json!([{ "name": "a" }, { "name": "b", "open": true }]),
+            "a new folder is open; closed: no key"
+        );
         // The last open one closed stays closed: the next call does not open the first again.
-        call(&file, &ws, "folderOpen", json!({ "name": "b", "open": false })).unwrap();
+        call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "b", "open": false }),
+        )
+        .unwrap();
         let v = call(&file, &ws, "folderSave", json!({ "name": "d" })).unwrap();
-        assert_eq!(v["folders"][0], json!({ "name": "a" }), "closed stays closed");
+        assert_eq!(
+            v["folders"][0],
+            json!({ "name": "a" }),
+            "closed stays closed"
+        );
         assert_eq!(v["folders"][1], json!({ "name": "b" }));
         call(&file, &ws, "folderRemove", json!({ "name": "d" })).unwrap();
-        call(&file, &ws, "folderOpen", json!({ "name": "b", "open": true })).unwrap();
-        assert!(call(&file, &ws, "folderOpen", json!({ "name": "zz", "open": true })).unwrap_err().contains("gone already"));
-        tabs(&file, &ws, "tabsSave", &json!({ "tabs": [], "folder": "a" })).unwrap();
+        call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "b", "open": true }),
+        )
+        .unwrap();
+        assert!(
+            call(
+                &file,
+                &ws,
+                "folderOpen",
+                json!({ "name": "zz", "open": true })
+            )
+            .unwrap_err()
+            .contains("gone already")
+        );
+        tabs(
+            &file,
+            &ws,
+            "tabsSave",
+            &json!({ "tabs": [], "folder": "a" }),
+        )
+        .unwrap();
         let v = call(&file, &ws, "folderSave", json!({ "was": "a", "name": "c" })).unwrap();
-        assert_eq!(v["folders"][0], json!({ "name": "c", "shown": true }), "rename keeps the other keys");
-        let v = call(&file, &ws, "folderOpen", json!({ "name": "c", "open": true })).unwrap();
-        assert_eq!(v["folders"][0], json!({ "name": "c", "open": true, "shown": true }));
+        assert_eq!(
+            v["folders"][0],
+            json!({ "name": "c", "shown": true }),
+            "rename keeps the other keys"
+        );
+        let v = call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "c", "open": true }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["folders"][0],
+            json!({ "name": "c", "open": true, "shown": true })
+        );
         // The file alone says the same.
         let by_hand = dir.path().join("hand.toml");
         std::fs::write(&by_hand, "[[folders]]\nname = \"c\"\nopen = true\nshown = true\n[[folders]]\nname = \"b\"\nopen = true\n").unwrap();
-        assert_eq!(call(&by_hand, &ws, "sessions", Value::Null).unwrap()["folders"], v["folders"]);
+        assert_eq!(
+            call(&by_hand, &ws, "sessions", Value::Null).unwrap()["folders"],
+            v["folders"]
+        );
     }
 
     #[test]
@@ -1473,22 +2327,57 @@ worktrees = \"~/wt\"
         call(&file, &ws, "folderSave", json!({ "name": "a" })).unwrap();
         call(&file, &ws, "folderSave", json!({ "name": "b" })).unwrap();
         for n in ["s1", "s2"] {
-            call(&file, &ws, "sessionSave", json!({ "session": { "name": n, "folder": if n == "s1" { "a" } else { "b" } } })).unwrap();
+            call(
+                &file,
+                &ws,
+                "sessionSave",
+                json!({ "session": { "name": n, "folder": if n == "s1" { "a" } else { "b" } } }),
+            )
+            .unwrap();
         }
         let list = json!([
             { "panes": ["s1"], "shown": true, "folder": "a" },
             { "panes": ["s2"], "shown": true, "folder": "b" },
         ]);
-        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list, "folder": "b" })).unwrap();
+        let v = tabs(
+            &file,
+            &ws,
+            "tabsSave",
+            &json!({ "tabs": list, "folder": "b" }),
+        )
+        .unwrap();
         assert_eq!(v["tabs"], list, "two shown tabs, one per folder");
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        assert_eq!(v["folders"], json!([{ "name": "a", "open": true }, { "name": "b", "open": true, "shown": true }]));
-        let v = tabs(&file, &ws, "tabsSave", &json!({ "tabs": list, "folder": null })).unwrap();
+        assert_eq!(
+            v["folders"],
+            json!([{ "name": "a", "open": true }, { "name": "b", "open": true, "shown": true }])
+        );
+        let v = tabs(
+            &file,
+            &ws,
+            "tabsSave",
+            &json!({ "tabs": list, "folder": null }),
+        )
+        .unwrap();
         assert_eq!(v["tabs"], list);
-        assert!(call(&file, &ws, "sessions", Value::Null).unwrap()["folders"].as_array().unwrap().iter().all(|f| f.get("shown").is_none()));
-        assert!(tabs(&file, &ws, "tabsSave", &json!({ "tabs": [], "folder": "nope" })).unwrap_err().contains("no [[folders]]"));
+        assert!(
+            call(&file, &ws, "sessions", Value::Null).unwrap()["folders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f.get("shown").is_none())
+        );
+        assert!(
+            tabs(
+                &file,
+                &ws,
+                "tabsSave",
+                &json!({ "tabs": [], "folder": "nope" })
+            )
+            .unwrap_err()
+            .contains("no [[folders]]")
+        );
     }
-
 
     #[test]
     fn a_file_from_before_the_open_flag_opens_the_folders_its_tabs_use_once() {
@@ -1496,14 +2385,28 @@ worktrees = \"~/wt\"
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
         let mut text = String::new();
         for i in 0..25 {
-            text += &format!("[[folders]]\nname = \"f{i}\"\n[[sessions]]\nname = \"s{i}\"\nfolder = \"f{i}\"\n");
+            text += &format!(
+                "[[folders]]\nname = \"f{i}\"\n[[sessions]]\nname = \"s{i}\"\nfolder = \"f{i}\"\n"
+            );
         }
         text += "[[tabs]]\npanes = [\"s3\"]\n[[tabs]]\npanes = [\"s7\"]\nshown = true\n";
         std::fs::write(&file, &text).unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
-        let open: Vec<&str> = v["folders"].as_array().unwrap().iter().filter(|f| f["open"] == true).map(|f| f["name"].as_str().unwrap()).collect();
+        let open: Vec<&str> = v["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["open"] == true)
+            .map(|f| f["name"].as_str().unwrap())
+            .collect();
         assert_eq!(open, ["f3", "f7"]);
-        let shown: Vec<&str> = v["folders"].as_array().unwrap().iter().filter(|f| f["shown"] == true).map(|f| f["name"].as_str().unwrap()).collect();
+        let shown: Vec<&str> = v["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["shown"] == true)
+            .map(|f| f["name"].as_str().unwrap())
+            .collect();
         assert_eq!(shown, ["f7"]);
         let after = std::fs::read_to_string(&file).unwrap();
         call(&file, &ws, "sessions", Value::Null).unwrap();
@@ -1518,9 +2421,19 @@ worktrees = \"~/wt\"
         let launchers: HashSet<String> = ["claude".to_owned(), "codex".to_owned()].into();
         let p = preview(&file, &found, &launchers).unwrap();
         let home = p["folders"].as_array().unwrap().last().unwrap().clone();
-        assert_eq!((home["name"].as_str(), home["exists"].as_bool()), (Some("home"), Some(false)));
+        assert_eq!(
+            (home["name"].as_str(), home["exists"].as_bool()),
+            (Some("home"), Some(false))
+        );
         assert_eq!(home["sessions"][0]["folder"], "home");
-        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": [home["sessions"][0]["id"]], "folders": [] })).unwrap();
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &launchers,
+            &json!({ "pick": [home["sessions"][0]["id"]], "folders": [] }),
+        )
+        .unwrap();
         assert_eq!(names(&v, "folders"), ["home"]);
         assert_eq!(v["sessions"][0]["folder"], "home");
         assert_eq!(v["imported"]["folders"], 1);
@@ -1553,44 +2466,105 @@ worktrees = \"~/wt\"
         let launchers: HashSet<String> = ["claude".to_owned(), "codex".to_owned()].into();
         // A folder of that name, and a session named `fix`, are there already.
         call(&file, &ws, "folderSave", json!({ "name": "shop" })).unwrap();
-        call(&file, &ws, "sessionSave", json!({ "session": { "name": "fix" } })).unwrap();
+        call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "fix" } }),
+        )
+        .unwrap();
         let p = preview(&file, &found, &launchers).unwrap();
-        assert_eq!((p["projects"].as_u64(), p["worktrees"].as_u64()), (Some(2), Some(4)));
+        assert_eq!(
+            (p["projects"].as_u64(), p["worktrees"].as_u64()),
+            (Some(2), Some(4))
+        );
         assert_eq!(p["agents"], json!(["claude", "codex", "aider"]));
         assert_eq!(p["folders"][0]["exists"], true, "`shop` is reused");
         let shop = &p["folders"][0]["sessions"];
-        assert_eq!((shop[0]["name"].as_str(), shop[1]["name"].as_str()), (Some("fix-2"), Some("fix-3")), "names made unique");
+        assert_eq!(
+            (shop[0]["name"].as_str(), shop[1]["name"].as_str()),
+            (Some("fix-2"), Some("fix-3")),
+            "names made unique"
+        );
         assert_eq!(shop[0]["session"], "s-1");
         let odd = &p["folders"][1]["sessions"][0];
-        assert_eq!((odd["run"].as_str(), odd["session"].as_str()), (Some("aider"), Some("s-3")), "kept: never a shell");
+        assert_eq!(
+            (odd["run"].as_str(), odd["session"].as_str()),
+            (Some("aider"), Some("s-3")),
+            "kept: never a shell"
+        );
         assert!(odd["note"].as_str().unwrap().contains("install"));
         assert_eq!(p["skipped"][0]["name"], "lost");
 
         // Everything but codex's: `infra` comes with its session, `shop` is not written twice.
         let pick = json!({ "pick": [shop[0]["id"], odd["id"]], "folders": ["shop", "infra"] });
         let v = migrate(&file, &ws, &found, &launchers, &pick).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2, "tabs": 0 }));
+        assert_eq!(
+            v["imported"],
+            json!({ "folders": 1, "sessions": 2, "tabs": 0 })
+        );
         assert_eq!(names(&v, "folders"), ["home", "shop", "infra"]);
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd"]);
         let wt1 = dir.path().join("wt1").display().to_string();
-        assert_eq!(v["sessions"][1], json!({ "name": "fix-2", "folder": "shop", "dir": wt1, "branch": "agent/fix", "run": "claude", "session": "s-1" }));
+        assert_eq!(
+            v["sessions"][1],
+            json!({ "name": "fix-2", "folder": "shop", "dir": wt1, "branch": "agent/fix", "run": "claude", "session": "s-1" })
+        );
         assert_eq!(v["sessions"][2]["folder"], "infra");
         let c = ade::AdeConfig::read(&file).unwrap();
         assert_eq!(c.migration.old_ade, Some(ade::OldAde::Imported));
-        assert!(c.projects.is_empty() && c.agents.is_empty(), "the terminal ADE's lists are not written");
+        assert!(
+            c.projects.is_empty() && c.agents.is_empty(),
+            "the terminal ADE's lists are not written"
+        );
 
         // A second run: only codex's is new; taking everything adds it alone.
         let p = preview(&file, &found, &launchers).unwrap();
-        let ids: Vec<Value> = p["folders"].as_array().unwrap().iter().flat_map(|f| f["sessions"].as_array().unwrap().clone()).map(|s| s["id"].clone()).collect();
+        let ids: Vec<Value> = p["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|f| f["sessions"].as_array().unwrap().clone())
+            .map(|s| s["id"].clone())
+            .collect();
         assert_eq!(ids.len(), 1);
-        assert_eq!(p["skipped"].as_array().unwrap().len(), 3, "lost, and the two there already");
-        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": ids, "folders": ["shop", "infra"] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 1, "tabs": 0 }));
+        assert_eq!(
+            p["skipped"].as_array().unwrap().len(),
+            3,
+            "lost, and the two there already"
+        );
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &launchers,
+            &json!({ "pick": ids, "folders": ["shop", "infra"] }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["imported"],
+            json!({ "folders": 0, "sessions": 1, "tabs": 0 })
+        );
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd", "fix-3"]);
-        let v = migrate(&file, &ws, &found, &launchers, &json!({ "pick": [], "folders": ["shop", "infra"] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 0, "sessions": 0, "tabs": 0 }), "never twice");
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &launchers,
+            &json!({ "pick": [], "folders": ["shop", "infra"] }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["imported"],
+            json!({ "folders": 0, "sessions": 0, "tabs": 0 }),
+            "never twice"
+        );
         // A harness too old to list the rows says what to do.
-        assert!(preview(&file, &json!({ "found": true }), &launchers).unwrap_err().contains("update Orrery"));
+        assert!(
+            preview(&file, &json!({ "found": true }), &launchers)
+                .unwrap_err()
+                .contains("update Orrery")
+        );
     }
 
     /// No launcher installed at all (the person's machine on 0.30.1): every agent still imports as its agent.
@@ -1602,9 +2576,24 @@ worktrees = \"~/wt\"
         let none = HashSet::new();
         let p = preview(&file, &found, &none).unwrap();
         let fix = &p["folders"][0]["sessions"][0];
-        assert_eq!((fix["run"].as_str(), fix["session"].as_str()), (Some("claude"), Some("s-1")));
-        assert!(fix["note"].as_str().unwrap().contains("claude is not installed"));
-        let v = migrate(&file, &ws, &found, &none, &json!({ "pick": [fix["id"]], "folders": [] })).unwrap();
+        assert_eq!(
+            (fix["run"].as_str(), fix["session"].as_str()),
+            (Some("claude"), Some("s-1"))
+        );
+        assert!(
+            fix["note"]
+                .as_str()
+                .unwrap()
+                .contains("claude is not installed")
+        );
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &none,
+            &json!({ "pick": [fix["id"]], "folders": [] }),
+        )
+        .unwrap();
         assert_eq!(v["sessions"][0]["run"], "claude");
         assert_eq!(v["sessions"][0]["session"], "s-1");
     }
@@ -1637,7 +2626,13 @@ worktrees = \"~/wt\"
     }
 
     fn all_ids(p: &Value) -> Vec<Value> {
-        p["folders"].as_array().unwrap().iter().flat_map(|f| f["sessions"].as_array().unwrap().clone()).map(|s| s["id"].clone()).collect()
+        p["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|f| f["sessions"].as_array().unwrap().clone())
+            .map(|s| s["id"].clone())
+            .collect()
     }
 
     #[test]
@@ -1647,32 +2642,77 @@ worktrees = \"~/wt\"
         let mut found = cmux(dir.path());
         let launchers: HashSet<String> = ["claude".to_owned()].into();
         let p = preview(&file, &found, &launchers).unwrap();
-        assert_eq!((p["source"].as_str(), p["savedAt"].as_str()), (Some("cmux"), Some("2026-12-08T10:00:00Z")));
+        assert_eq!(
+            (p["source"].as_str(), p["savedAt"].as_str()),
+            (Some("cmux"), Some("2026-12-08T10:00:00Z"))
+        );
         let pay = &p["folders"][0];
-        assert_eq!((pay["name"].as_str(), pay["group"].as_str(), pay["panes"].as_u64()), (Some("payments"), Some("work"), Some(2)));
+        assert_eq!(
+            (
+                pay["name"].as_str(),
+                pay["group"].as_str(),
+                pay["panes"].as_u64()
+            ),
+            (Some("payments"), Some("work"), Some(2))
+        );
         assert_eq!(pay["sessions"][0]["resumes"], true);
-        assert_eq!(pay["sessions"][1]["resumes"], false, "no conversation recorded");
-        assert!(pay["sessions"][1]["note"].as_str().unwrap().contains("codex is not installed"));
+        assert_eq!(
+            pay["sessions"][1]["resumes"], false,
+            "no conversation recorded"
+        );
+        assert!(
+            pay["sessions"][1]["note"]
+                .as_str()
+                .unwrap()
+                .contains("codex is not installed")
+        );
         let shell = &p["folders"][1]["sessions"][0];
-        assert!(shell.get("run").is_none() && shell["resumes"] == false, "no agent: a shell");
-        assert!(p["folders"][1].get("panes").is_none(), "a browser pane: no group");
+        assert!(
+            shell.get("run").is_none() && shell["resumes"] == false,
+            "no agent: a shell"
+        );
+        assert!(
+            p["folders"][1].get("panes").is_none(),
+            "a browser pane: no group"
+        );
         assert_eq!(p["behind"][0], "1 browser tab (github.com)");
         assert_eq!(p["behind"][1], "1 preview (README)");
         assert_eq!(p["skipped"][0]["name"], "old");
 
         let ids = all_ids(&p);
-        let v = migrate(&file, &ws, &found, &launchers, &json!({ "source": "cmux", "pick": ids, "folders": [] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 3, "sessions": 4, "tabs": 1 }));
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &launchers,
+            &json!({ "source": "cmux", "pick": ids, "folders": [] }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["imported"],
+            json!({ "folders": 3, "sessions": 4, "tabs": 1 })
+        );
         assert_eq!(names(&v, "sessions"), ["api", "codex", "shell", "claude"]);
         let c = ade::AdeConfig::read(&file).unwrap();
         assert_eq!(c.migration.cmux, Some(ade::OldAde::Imported));
         assert_eq!(c.migration.old_ade, None);
         assert_eq!(c.tabs[0].panes, ["api", "codex"]);
-        assert_eq!((c.tabs[0].name.as_deref(), c.tabs[0].split), (Some("payments"), Some(ade::Split::Row)));
-        assert_eq!(c.sessions[0].session.as_deref(), Some("c-1"), "Continue resumes it");
+        assert_eq!(
+            (c.tabs[0].name.as_deref(), c.tabs[0].split),
+            (Some("payments"), Some(ade::Split::Row))
+        );
+        assert_eq!(
+            c.sessions[0].session.as_deref(),
+            Some("c-1"),
+            "Continue resumes it"
+        );
 
         // The file alone gives the same list.
-        let (wt, shop, infra) = (dir.path().join("shop/wt"), dir.path().join("shop"), dir.path().join("infra"));
+        let (wt, shop, infra) = (
+            dir.path().join("shop/wt"),
+            dir.path().join("shop"),
+            dir.path().join("infra"),
+        );
         let by_hand = format!(
             "[[folders]]\nname = \"payments\"\nopen = true\nshown = true\n[[folders]]\nname = \"shop\"\n[[folders]]\nname = \"shop-2\"\n\
              [[sessions]]\nname = \"api\"\nfolder = \"payments\"\ndir = {:?}\nbranch = \"feat/retry\"\nrun = \"claude\"\nsession = \"c-1\"\n\
@@ -1681,24 +2721,53 @@ worktrees = \"~/wt\"
              [[sessions]]\nname = \"claude\"\nfolder = \"shop-2\"\ndir = {:?}\nrun = \"claude\"\nsession = \"c-5\"\n\
              [[tabs]]\nname = \"payments\"\nsplit = \"row\"\npanes = [\"api\", \"codex\"]\n\
              [welcome]\nsessions = true\n[migration]\ncmux = \"imported\"\n",
-            wt.display().to_string(), wt.display().to_string(), shop.display().to_string(), infra.display().to_string()
+            wt.display().to_string(),
+            wt.display().to_string(),
+            shop.display().to_string(),
+            infra.display().to_string()
         );
         assert_eq!(ade::AdeConfig::parse(&by_hand, "by hand").unwrap(), c);
 
         // A second time: nothing; then a new terminal in an imported workspace, and a new workspace.
         assert!(all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty());
         let docs = dir.path().join("docs").display().to_string();
-        found["old"]["projects"].as_array_mut().unwrap().push(json!({ "name": "docs", "path": docs }));
+        found["old"]["projects"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "name": "docs", "path": docs }));
         let agents = found["old"]["agents"].as_array_mut().unwrap();
         agents.push(json!({ "id": "p6", "name": "shell", "project": "shop", "folder": shop.display().to_string() }));
         agents.push(json!({ "id": "p7", "name": "gemini", "project": "docs", "launcher": "gemini", "folder": docs }));
         let p = preview(&file, &found, &launchers).unwrap();
         let ids = all_ids(&p);
-        assert_eq!(ids, [json!("cmux:p6"), json!("cmux:p7")], "only what is new");
-        assert_eq!((p["folders"][0]["exists"].as_bool(), p["folders"][0]["sessions"][0]["name"].as_str()), (Some(true), Some("shell-2")));
-        let v = migrate(&file, &ws, &found, &launchers, &json!({ "source": "cmux", "pick": ids, "folders": [] })).unwrap();
-        assert_eq!(v["imported"], json!({ "folders": 1, "sessions": 2, "tabs": 0 }));
-        assert!(all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty(), "never twice");
+        assert_eq!(
+            ids,
+            [json!("cmux:p6"), json!("cmux:p7")],
+            "only what is new"
+        );
+        assert_eq!(
+            (
+                p["folders"][0]["exists"].as_bool(),
+                p["folders"][0]["sessions"][0]["name"].as_str()
+            ),
+            (Some(true), Some("shell-2"))
+        );
+        let v = migrate(
+            &file,
+            &ws,
+            &found,
+            &launchers,
+            &json!({ "source": "cmux", "pick": ids, "folders": [] }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["imported"],
+            json!({ "folders": 1, "sessions": 2, "tabs": 0 })
+        );
+        assert!(
+            all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty(),
+            "never twice"
+        );
     }
 
     #[test]
@@ -1709,23 +2778,75 @@ worktrees = \"~/wt\"
         let nothing = Ok(json!({ "found": false, "file": null, "projects": 0, "agents": 0 }));
         let at = 1_796_724_000 + 7200;
         let v = sources(&file, &nothing, &Ok(found.clone()), at).unwrap();
-        assert_eq!(v[0], json!({ "id": "old-ade", "name": "Orrery ADE", "state": "none", "hint": "Not found on this computer", "canImport": false, "why": "Orrery ADE was not found on this computer", "ask": false }));
-        assert_eq!(v[1], json!({ "id": "cmux", "name": "cmux", "state": "found", "hint": "3 workspaces, 5 terminals found · last saved 2 h ago", "canImport": true, "ask": true }));
-        migrate(&file, &ws, &found, &HashSet::new(), &json!({ "source": "cmux", "pick": ["cmux:p1"], "folders": [] })).unwrap();
+        assert_eq!(
+            v[0],
+            json!({ "id": "old-ade", "name": "Orrery ADE", "state": "none", "hint": "Not found on this computer", "canImport": false, "why": "Orrery ADE was not found on this computer", "ask": false })
+        );
+        assert_eq!(
+            v[1],
+            json!({ "id": "cmux", "name": "cmux", "state": "found", "hint": "3 workspaces, 5 terminals found · last saved 2 h ago", "canImport": true, "ask": true })
+        );
+        migrate(
+            &file,
+            &ws,
+            &found,
+            &HashSet::new(),
+            &json!({ "source": "cmux", "pick": ["cmux:p1"], "folders": [] }),
+        )
+        .unwrap();
         let v = sources(&file, &nothing, &Ok(found.clone()), at).unwrap();
-        assert_eq!((v[1]["state"].as_str(), v[1]["hint"].as_str(), v[1]["ask"].as_bool()), (Some("imported"), Some("Imported · 3 new since"), Some(false)));
-        let os = Ok(json!({ "source": "cmux", "state": "os", "found": false, "problem": "cmux runs on macOS only" }));
+        assert_eq!(
+            (
+                v[1]["state"].as_str(),
+                v[1]["hint"].as_str(),
+                v[1]["ask"].as_bool()
+            ),
+            (
+                Some("imported"),
+                Some("Imported · 3 new since"),
+                Some(false)
+            )
+        );
+        let os = Ok(
+            json!({ "source": "cmux", "state": "os", "found": false, "problem": "cmux runs on macOS only" }),
+        );
         let v = sources(&file, &nothing, &os, at).unwrap();
-        assert_eq!((v[1]["state"].as_str(), v[1]["hint"].as_str(), v[1]["canImport"].as_bool()), (Some("os"), Some("macOS only"), Some(false)));
-        let format = Ok(json!({ "source": "cmux", "state": "format", "found": false, "problem": "cmux saved this in a newer format (version 2): update Orrery, then import again\n  /x.json" }));
+        assert_eq!(
+            (
+                v[1]["state"].as_str(),
+                v[1]["hint"].as_str(),
+                v[1]["canImport"].as_bool()
+            ),
+            (Some("os"), Some("macOS only"), Some(false))
+        );
+        let format = Ok(
+            json!({ "source": "cmux", "state": "format", "found": false, "problem": "cmux saved this in a newer format (version 2): update Orrery, then import again\n  /x.json" }),
+        );
         let v = sources(&file, &nothing, &format, at).unwrap();
-        assert_eq!(v[1]["hint"], "cmux saved this in a newer format (version 2): update Orrery, then import again");
-        assert_eq!(sources(&file, &nothing, &Err("no orrery".to_owned()), at).unwrap()[1]["state"], "unreadable");
+        assert_eq!(
+            v[1]["hint"],
+            "cmux saved this in a newer format (version 2): update Orrery, then import again"
+        );
+        assert_eq!(
+            sources(&file, &nothing, &Err("no orrery".to_owned()), at).unwrap()[1]["state"],
+            "unreadable"
+        );
         // Not now: recorded, never asked again.
         ade::set_migration_of(&file, "old-ade", ade::OldAde::Skipped).unwrap();
         assert_eq!(source_of(&json!({})).unwrap(), "old-ade");
-        assert!(source_of(&json!({ "source": "tmux" })).unwrap_err().contains("old-ade or cmux"));
-        let err = migrate(&file, &ws, &format.unwrap(), &HashSet::new(), &json!({ "source": "cmux", "pick": [] })).unwrap_err();
+        assert!(
+            source_of(&json!({ "source": "tmux" }))
+                .unwrap_err()
+                .contains("old-ade or cmux")
+        );
+        let err = migrate(
+            &file,
+            &ws,
+            &format.unwrap(),
+            &HashSet::new(),
+            &json!({ "source": "cmux", "pick": [] }),
+        )
+        .unwrap_err();
         assert!(err.contains("newer format"), "{err}");
     }
 
@@ -1738,6 +2859,10 @@ worktrees = \"~/wt\"
         std::fs::write(ade::workspace_path(&ws), "[[sessions]]\nname = \"w\"\n").unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "sessions"), ["w"]);
-        assert!(call(&file, &ws, "sessionRemove", json!({ "name": "w" })).unwrap_err().contains("workspace"));
+        assert!(
+            call(&file, &ws, "sessionRemove", json!({ "name": "w" }))
+                .unwrap_err()
+                .contains("workspace")
+        );
     }
 }

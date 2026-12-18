@@ -25,7 +25,9 @@ fn failed(seq: u64) -> Value {
 
 /// Two sessions in the open folder `home`, each running; `[[tabs]]` holds them.
 fn two(node: &Node) {
-    let (folders, list) = homed(json!([{ "name": "claude · alpha", "run": "claude" }, { "name": "claude · beta", "run": "claude" }]));
+    let (folders, list) = homed(
+        json!([{ "name": "claude · alpha", "run": "claude" }, { "name": "claude · beta", "run": "claude" }]),
+    );
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
@@ -40,7 +42,10 @@ fn two(node: &Node) {
 
 /// The first output after an attach: the terminal is back.
 fn snapshot(node: &Node, id: &str) {
-    let _ = node.channel.send("terminal.output", json!({ "terminal": id, "seq": 1, "text": "", "reset": true }));
+    let _ = node.channel.send(
+        "terminal.output",
+        json!({ "terminal": id, "seq": 1, "text": "", "reset": true }),
+    );
 }
 
 /// The boot as the host starts it: at `service`, nothing more until the test says.
@@ -59,7 +64,11 @@ fn the_boot_screen_shows_before_the_node_answers_and_the_shell_waits() {
     // The shell's own start has not begun: no session read, no terminal listed, no view window placed.
     node.never(&mut app, "sessions", |_| true);
     node.never(&mut app, "request:terminal.list", |_| true);
-    assert!(node.calls("blocks").iter().all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty)));
+    assert!(
+        node.calls("blocks")
+            .iter()
+            .all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty))
+    );
 }
 
 #[test]
@@ -70,10 +79,15 @@ fn each_step_says_its_line_in_order_then_the_shell_takes_over_with_its_sessions(
     // The sessions answer only when the test lets them: the line is seen.
     let held: Arc<Mutex<Option<HostCall>>> = Arc::default();
     let h = Arc::clone(&held);
-    node.channel.handle("orrery.sessions", move |call| *h.lock().unwrap() = Some(call));
+    node.channel.handle("orrery.sessions", move |call| {
+        *h.lock().unwrap() = Some(call)
+    });
     let mut app = start(&node);
     app.wait_for("text:Finding the service…").unwrap();
-    for (seq, step, line) in [(2, "starting", "Starting the service…"), (3, "connecting", "Connecting…")] {
+    for (seq, step, line) in [
+        (2, "starting", "Starting the service…"),
+        (3, "connecting", "Connecting…"),
+    ] {
         node.channel.send("boot", loading(step, seq)).unwrap();
         app.wait_for(&format!("text:{line}")).unwrap();
     }
@@ -82,7 +96,9 @@ fn each_step_says_its_line_in_order_then_the_shell_takes_over_with_its_sessions(
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(app.shows("Connecting…"));
 
-    node.channel.send("boot", json!({ "phase": "ready", "seq": 4 })).unwrap();
+    node.channel
+        .send("boot", json!({ "phase": "ready", "seq": 4 }))
+        .unwrap();
     app.wait_for("text:Reading your sessions…").unwrap();
     let call = loop {
         if let Some(c) = held.lock().unwrap().take() {
@@ -96,12 +112,18 @@ fn each_step_says_its_line_in_order_then_the_shell_takes_over_with_its_sessions(
     snapshot(&node, "t-01");
     app.wait_for("text:Restoring 1 of 2 sessions…").unwrap();
     // Under the boot screen no view's window is placed.
-    assert!(node.calls("blocks").iter().all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty)));
+    assert!(
+        node.calls("blocks")
+            .iter()
+            .all(|b| b["blocks"].as_array().is_none_or(Vec::is_empty))
+    );
     snapshot(&node, "t-02");
     // The views are listed (`[]` here): the hand-over. The boot screen fades; the shell shows its sessions.
-    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3)).unwrap();
+    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3))
+        .unwrap();
     app.wait_for("label:Pane claude · alpha").unwrap();
-    app.wait_for_gone("text:/sessions…$/", Duration::from_secs(3)).unwrap();
+    app.wait_for_gone("text:/sessions…$/", Duration::from_secs(3))
+        .unwrap();
 }
 
 #[test]
@@ -110,7 +132,8 @@ fn a_failed_start_says_what_and_the_fix_with_three_buttons_and_retry_recovers() 
     node.answer("boot", failed(3));
     two(&node);
     let mut app = start(&node);
-    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).").unwrap();
+    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).")
+        .unwrap();
     app.wait_for("text:/orrery node up/").unwrap();
     for button in ["Retry", "Open the log file", "Quit"] {
         app.wait_for(&format!("text:{button}")).unwrap();
@@ -123,7 +146,9 @@ fn a_failed_start_says_what_and_the_fix_with_three_buttons_and_retry_recovers() 
     app.wait_for("text:Finding the service…").unwrap();
     node.channel.send("boot", loading("connecting", 4)).unwrap();
     app.wait_for("text:Connecting…").unwrap();
-    node.channel.send("boot", json!({ "phase": "ready", "seq": 5 })).unwrap();
+    node.channel
+        .send("boot", json!({ "phase": "ready", "seq": 5 }))
+        .unwrap();
     snapshot(&node, "t-01");
     snapshot(&node, "t-02");
     app.wait_for("label:Pane claude · alpha").unwrap();
@@ -136,17 +161,21 @@ fn an_older_service_asks_to_restart_it_and_restart_goes_on() {
     node.answer("boot", json!({ "phase": "old", "sessions": 1, "seq": 3 }));
     two(&node);
     let mut app = start(&node);
-    app.wait_for("text:Orrery needs to restart its background service.").unwrap();
+    app.wait_for("text:Orrery needs to restart its background service.")
+        .unwrap();
     app.wait_for("text:1 running session will end.").unwrap();
     for button in ["Restart", "Open the log file", "Quit"] {
         app.wait_for(&format!("text:{button}")).unwrap();
     }
     app.press("text:Restart").unwrap();
     node.wait_call(&mut app, "bootRestart", |_| true);
-    app.wait_for("text:Updating the background service…").unwrap();
+    app.wait_for("text:Updating the background service…")
+        .unwrap();
     node.channel.send("boot", loading("starting", 4)).unwrap();
     app.wait_for("text:Starting the service…").unwrap();
-    node.channel.send("boot", json!({ "phase": "ready", "seq": 5 })).unwrap();
+    node.channel
+        .send("boot", json!({ "phase": "ready", "seq": 5 }))
+        .unwrap();
     snapshot(&node, "t-01");
     snapshot(&node, "t-02");
     app.wait_for("label:Pane claude · alpha").unwrap();
@@ -158,7 +187,8 @@ fn an_orrery_too_old_for_the_app_asks_to_download_the_latest() {
     let node = Node::new();
     node.answer("boot", json!({ "phase": "outdated", "seq": 2 }));
     let mut app = start(&node);
-    app.wait_for("text:Orrery needs an update to start.").unwrap();
+    app.wait_for("text:Orrery needs an update to start.")
+        .unwrap();
     app.wait_for("text:/Download the latest version/").unwrap();
     for button in ["Download", "Open the log file", "Quit"] {
         app.wait_for(&format!("text:{button}")).unwrap();
@@ -171,7 +201,10 @@ fn an_orrery_too_old_for_the_app_asks_to_download_the_latest() {
 #[test]
 fn an_older_service_that_does_not_say_its_sessions_still_asks() {
     let node = Node::new();
-    node.answer("boot", json!({ "phase": "old", "sessions": null, "seq": 2 }));
+    node.answer(
+        "boot",
+        json!({ "phase": "old", "sessions": null, "seq": 2 }),
+    );
     let mut app = start(&node);
     app.wait_for("text:Running sessions will end.").unwrap();
     app.wait_for("text:Restart").unwrap();
@@ -199,8 +232,14 @@ fn one_step_past_five_seconds_says_so_and_offers_the_log() {
     assert!(app.shows("Starting the service…"));
     assert!(!app.shows("Open the log file"));
     app.run_for(Duration::from_secs(6)).unwrap();
-    assert!(app.shows("Open the log file"), "no log offered after 6 s on one step");
-    assert!(!app.shows("Starting the service…"), "the slow line says what it waits for instead");
+    assert!(
+        app.shows("Open the log file"),
+        "no log offered after 6 s on one step"
+    );
+    assert!(
+        !app.shows("Starting the service…"),
+        "the slow line says what it waits for instead"
+    );
 }
 
 #[test]
@@ -211,7 +250,8 @@ fn with_no_colour_the_boot_screen_reads_by_its_words() {
     node.channel.set_params(params);
     node.answer("boot", failed(2));
     let mut app = start(&node);
-    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).").unwrap();
+    app.wait_for("text:Could not reach the node at ws://127.0.0.1:7400/ws (refused).")
+        .unwrap();
     for button in ["Retry", "Open the log file", "Quit"] {
         app.wait_for(&format!("text:{button}")).unwrap();
     }
@@ -257,7 +297,12 @@ fn an_older_service_shows_a_lasting_chip_with_restart_now() {
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.terminals(json!([agent("t-01", "claude · alpha", "C:/p/alpha", "working")]));
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · alpha",
+        "C:/p/alpha",
+        "working"
+    )]));
     // The fake node has no `orrery.heal` (an unanswered call is not logged): the restart's note, kept here.
     let heal: Arc<Mutex<Vec<Value>>> = Arc::default();
     let h = Arc::clone(&heal);
@@ -268,16 +313,27 @@ fn an_older_service_shows_a_lasting_chip_with_restart_now() {
     let mut app = start(&node);
     app.wait_for("text:/Restoring/").unwrap();
     snapshot(&node, "t-01");
-    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3)).unwrap();
-    app.wait_for("text:Service is older · waiting for 1 agent").unwrap();
+    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3))
+        .unwrap();
+    app.wait_for("text:Service is older · waiting for 1 agent")
+        .unwrap();
     // Still there well past the footer line's few seconds.
     app.wait(Duration::from_secs(7)).unwrap();
-    assert!(app.shows("Service is older · waiting for 1 agent"), "the chip went while the service is still older");
-    assert!(heal.lock().unwrap().is_empty(), "it restarted without waiting");
+    assert!(
+        app.shows("Service is older · waiting for 1 agent"),
+        "the chip went while the service is still older"
+    );
+    assert!(
+        heal.lock().unwrap().is_empty(),
+        "it restarted without waiting"
+    );
     app.press("label:Restart now").unwrap();
     let end = std::time::Instant::now() + Duration::from_secs(3);
     while !heal.lock().unwrap().iter().any(|d| d["op"] == "read") {
-        assert!(std::time::Instant::now() < end, "Restart now did not start the restart");
+        assert!(
+            std::time::Instant::now() < end,
+            "Restart now did not start the restart"
+        );
         app.wait(Duration::from_millis(50)).unwrap();
     }
 }
@@ -297,13 +353,16 @@ fn a_start_updates_an_extension_and_says_which() {
     files_has_an_update(&node);
     let held: Arc<Mutex<Option<HostCall>>> = Arc::default();
     let h = Arc::clone(&held);
-    node.channel.handle("orrery.install", move |call| *h.lock().unwrap() = Some(call));
+    node.channel.handle("orrery.install", move |call| {
+        *h.lock().unwrap() = Some(call)
+    });
     let mut app = start(&node);
     app.wait_for("text:Updating Files 0.2.1…").unwrap();
     let call = held.lock().unwrap().take().expect("the install was asked");
     assert_eq!(call.data()["id"], "files");
     call.resolve(json!({ "text": "done" }));
-    app.wait_for_gone("text:/Updating/", Duration::from_secs(3)).unwrap();
+    app.wait_for_gone("text:/Updating/", Duration::from_secs(3))
+        .unwrap();
 }
 
 /// `[updates] extensions = false`: nothing is installed at a start.
@@ -323,6 +382,9 @@ fn with_extension_updates_off_a_start_installs_nothing() {
     });
     let mut app = start(&node);
     app.wait(Duration::from_millis(1500)).unwrap();
-    assert!(!*asked.lock().unwrap(), "an extension was updated with the setting off");
+    assert!(
+        !*asked.lock().unwrap(),
+        "an extension was updated with the setting off"
+    );
     assert!(!app.shows("Updating Files 0.2.1…"));
 }

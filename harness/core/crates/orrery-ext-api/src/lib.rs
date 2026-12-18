@@ -99,11 +99,11 @@ pub use intercept::{
 };
 pub use ledger::Ledger;
 pub use manifest::{
-    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionListing,
-    ExtensionManifest, Grants, Kinds, LauncherAnswers, AnswerKeys, LauncherDecl, ManifestError, OLDEST_API_MAJOR, PlacementDecl,
-    ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
-    ActionDecl, ActionWhen, APP_MENUS, MenuDecl, PaneDecl, PaneOnce, SurfaceDecl, ViewDecl, ViewHeight, ViewLang, ViewPlace,
-    removed_ui_key,
+    APP_MENUS, ActionDecl, ActionWhen, AnswerKeys, ApiVersion, ClientDecl, ClientGrant, ClientRole,
+    ElementDecl, ExtensionListing, ExtensionManifest, Grants, Kinds, LauncherAnswers, LauncherDecl,
+    ManifestError, MenuDecl, OLDEST_API_MAJOR, PaneDecl, PaneOnce, PlacementDecl, ProcessSpec,
+    Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot, SurfaceDecl, ViewDecl,
+    ViewHeight, ViewLang, ViewPlace, removed_ui_key,
 };
 pub use sink::SurfaceBuilders;
 pub use tool::{NativeExtension, ToolDef};

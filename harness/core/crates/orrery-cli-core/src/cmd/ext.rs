@@ -1559,7 +1559,10 @@ fn from_dir(dir: &Path) -> (ExtensionManifest, Option<Origin>) {
     // The author's own folder: a grant that could never be installed fails here first.
     let bad = manifest.grant_problems();
     if !bad.is_empty() {
-        let lines: Vec<String> = bad.iter().map(|g| format!("{}: {g}", file.display())).collect();
+        let lines: Vec<String> = bad
+            .iter()
+            .map(|g| format!("{}: {g}", file.display()))
+            .collect();
         fail(Exit::Usage, lines.join("\n"));
     }
     // Absolute: a host joins the extension's own relative paths onto this
@@ -2040,12 +2043,22 @@ fn check(cli: &Cli, dir: &Path) -> ! {
             eprintln!("{}", style::quiet(n));
         }
         if found.problems.is_empty() {
-            println!("ok: {} checks clean", found.id.as_deref().unwrap_or("the extension"));
+            println!(
+                "ok: {} checks clean",
+                found.id.as_deref().unwrap_or("the extension")
+            );
         } else {
-            println!("{} problem(s): fix each, then run `orrery ext check` again", found.problems.len());
+            println!(
+                "{} problem(s): fix each, then run `orrery ext check` again",
+                found.problems.len()
+            );
         }
     }
-    if found.problems.is_empty() { Exit::Ok.exit() } else { Exit::TaskFailed.exit() }
+    if found.problems.is_empty() {
+        Exit::Ok.exit()
+    } else {
+        Exit::TaskFailed.exit()
+    }
 }
 
 /// The checks behind `ext check`, apart from printing so a test reads them.
@@ -2098,7 +2111,11 @@ mod check {
             .problems
             .extend(m.grant_problems().iter().map(|g| format!("{shown}: {g}")));
         if m.listing.title.is_some() || m.listing.description.is_some() {
-            let title = m.listing.title.clone().unwrap_or_else(|| m.name.to_string());
+            let title = m
+                .listing
+                .title
+                .clone()
+                .unwrap_or_else(|| m.name.to_string());
             let description = m.listing.description.clone().unwrap_or_default();
             found.problems.extend(
                 orrery_ext_api::manifest::listing_problems(&title, &description)
@@ -2109,7 +2126,10 @@ mod check {
         // Every file it names is a plain file inside the folder, and a pack keeps it.
         let node = m.runtime == RuntimeKind::Node
             || m.langs.values().any(|l| l.runtime == RuntimeKind::Node)
-            || m.process.iter().chain(m.langs.values().filter_map(|l| l.process.as_ref())).any(|p| super::pack::is_node(&p.command));
+            || m.process
+                .iter()
+                .chain(m.langs.values().filter_map(|l| l.process.as_ref()))
+                .any(|p| super::pack::is_node(&p.command));
         let named = m.package_files();
         let leave = super::pack::Leave::new(&m, node);
         found.problems.extend(leave.refused(&named, root));
@@ -2192,7 +2212,10 @@ mod pack {
             .map_err(|e| e.to_string())?;
         let bad = m.grant_problems();
         if !bad.is_empty() {
-            let lines: Vec<String> = bad.iter().map(|g| format!("{}: {g}", file.display())).collect();
+            let lines: Vec<String> = bad
+                .iter()
+                .map(|g| format!("{}: {g}", file.display()))
+                .collect();
             return Err(lines.join("\n"));
         }
 
@@ -2212,7 +2235,12 @@ mod pack {
                     ));
                 }
             };
-            (name, m.process.clone(), None, m.runtime == RuntimeKind::Node)
+            (
+                name,
+                m.process.clone(),
+                None,
+                m.runtime == RuntimeKind::Node,
+            )
         } else {
             let (name, l) = m
                 .lang(lang)
@@ -2345,7 +2373,11 @@ mod pack {
     const COUNT_CAP: usize = 100_000;
 
     fn count(n: usize) -> String {
-        if n >= COUNT_CAP { format!("{COUNT_CAP}+") } else { n.to_string() }
+        if n >= COUNT_CAP {
+            format!("{COUNT_CAP}+")
+        } else {
+            n.to_string()
+        }
     }
 
     /// What a pack leaves out of the folder: `[pack] exclude`, and `node_modules` for an
@@ -2368,7 +2400,8 @@ mod pack {
             if let Some(p) = self.filter.excludes(rel) {
                 return Some(Why::Pattern(p));
             }
-            (self.node_modules && rel.rsplit('/').next() == Some("node_modules")).then_some(Why::NodeModules)
+            (self.node_modules && rel.rsplit('/').next() == Some("node_modules"))
+                .then_some(Why::NodeModules)
         }
 
         /// Why `rel` or a folder above it is left out.
@@ -2447,7 +2480,11 @@ mod pack {
                 let name = e.file_name();
                 let rel = relative(base, &path);
                 if let Some(why) = self.leave.why(&rel) {
-                    let n = if kind.is_dir() { count_files(&path, COUNT_CAP) } else { 1 };
+                    let n = if kind.is_dir() {
+                        count_files(&path, COUNT_CAP)
+                    } else {
+                        1
+                    };
                     match why {
                         Why::Pattern(_) => self.left_excluded += n,
                         Why::NodeModules => self.left_node += n,
@@ -2458,7 +2495,9 @@ mod pack {
                     let at_root = dir == base;
                     if name == ".git"
                         || (self.compiled && at_root && name == "target")
-                        || self.skip.is_some_and(|s| std::fs::canonicalize(&path).is_ok_and(|p| p == s))
+                        || self
+                            .skip
+                            .is_some_and(|s| std::fs::canonicalize(&path).is_ok_and(|p| p == s))
                     {
                         continue;
                     }
@@ -2486,7 +2525,9 @@ mod pack {
         let mut n = 0;
         let mut stack = vec![dir.to_path_buf()];
         while let Some(d) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            let Ok(entries) = std::fs::read_dir(&d) else {
+                continue;
+            };
             for e in entries.flatten() {
                 match e.file_type() {
                     Ok(k) if k.is_dir() => stack.push(e.path()),
@@ -3090,9 +3131,17 @@ channel = "pipe"
     /// A views-only folder with a `node_modules` (the editor's types) and a log beside the view.
     fn views_only(extra: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("orrery.toml"), format!("{VIEWS_ONLY}{extra}")).unwrap();
+        std::fs::write(
+            dir.path().join("orrery.toml"),
+            format!("{VIEWS_ONLY}{extra}"),
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.path().join("views")).unwrap();
-        std::fs::write(dir.path().join("views/notes.tsx"), "export default () => null;").unwrap();
+        std::fs::write(
+            dir.path().join("views/notes.tsx"),
+            "export default () => null;",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("views/debug.log"), "log").unwrap();
         std::fs::create_dir_all(dir.path().join("node_modules/@types/x")).unwrap();
         std::fs::write(dir.path().join("node_modules/@types/x/index.d.ts"), "").unwrap();
@@ -3108,7 +3157,9 @@ channel = "pipe"
         let names = pack::names_in(&std::fs::read(&done.path).unwrap());
         assert_eq!(names, ["orrery.toml", "views/debug.log", "views/notes.tsx"]);
         assert!(
-            done.notes.iter().any(|n| n == "left out node_modules (no Node program): 2 files"),
+            done.notes
+                .iter()
+                .any(|n| n == "left out node_modules (no Node program): 2 files"),
             "{:?}",
             done.notes
         );
@@ -3122,7 +3173,10 @@ channel = "pipe"
         let out = tempfile::tempdir().unwrap();
         let done = pack::run(dir.path(), Some("node"), None, out.path()).unwrap();
         let names = pack::names_in(&std::fs::read(&done.path).unwrap());
-        assert!(names.contains(&"node_modules/sdk/index.js".to_owned()), "{names:?}");
+        assert!(
+            names.contains(&"node_modules/sdk/index.js".to_owned()),
+            "{names:?}"
+        );
     }
 
     #[test]
@@ -3132,7 +3186,13 @@ channel = "pipe"
         let done = pack::run(dir.path(), None, None, out.path()).unwrap();
         let names = pack::names_in(&std::fs::read(&done.path).unwrap());
         assert_eq!(names, ["orrery.toml", "views/notes.tsx"]);
-        assert!(done.notes.iter().any(|n| n == "left out by [pack] exclude: 1 files"), "{:?}", done.notes);
+        assert!(
+            done.notes
+                .iter()
+                .any(|n| n == "left out by [pack] exclude: 1 files"),
+            "{:?}",
+            done.notes
+        );
     }
 
     #[test]
@@ -3145,7 +3205,10 @@ channel = "pipe"
                 && err.contains("narrow the pattern"),
             "{err}"
         );
-        assert!(std::fs::read_dir(out.path()).unwrap().next().is_none(), "nothing written");
+        assert!(
+            std::fs::read_dir(out.path()).unwrap().next().is_none(),
+            "nothing written"
+        );
     }
 
     #[test]
@@ -3153,10 +3216,24 @@ channel = "pipe"
         let dir = views_only("\n[requires]\nread = [\"~/notes\"]\nwrite = [\"$WORKSPACE/../x\"]\n");
         let out = tempfile::tempdir().unwrap();
         let err = pack::run(dir.path(), None, None, out.path()).unwrap_err();
-        assert!(err.contains("grant `~/notes` in [requires] read") && err.contains("$WORKSPACE/notes/**"), "{err}");
+        assert!(
+            err.contains("grant `~/notes` in [requires] read")
+                && err.contains("$WORKSPACE/notes/**"),
+            "{err}"
+        );
         let found = check::run(dir.path());
-        assert_eq!(found.problems.len(), 2, "every problem, not the first: {:?}", found.problems);
-        assert!(found.problems[1].contains("grant `$WORKSPACE/../x` in [requires] write: it names `..`"), "{:?}", found.problems);
+        assert_eq!(
+            found.problems.len(),
+            2,
+            "every problem, not the first: {:?}",
+            found.problems
+        );
+        assert!(
+            found.problems[1]
+                .contains("grant `$WORKSPACE/../x` in [requires] write: it names `..`"),
+            "{:?}",
+            found.problems
+        );
     }
 
     #[test]
@@ -3165,28 +3242,50 @@ channel = "pipe"
         let found = check::run(dir.path());
         assert_eq!(found.problems, Vec::<String>::new());
         assert_eq!(found.id.as_deref(), Some("notes"));
-        assert!(found.notes.iter().any(|n| n.starts_with("1 view(s) not compiled here")), "{:?}", found.notes);
+        assert!(
+            found
+                .notes
+                .iter()
+                .any(|n| n.starts_with("1 view(s) not compiled here")),
+            "{:?}",
+            found.notes
+        );
     }
 
     #[test]
     fn check_lists_every_missing_or_left_out_file_with_its_fix() {
-        let dir = views_only("[pane.board]\nentry = \"node_modules/board.tsx\"\ntitle = \"Board\"\n");
+        let dir =
+            views_only("[pane.board]\nentry = \"node_modules/board.tsx\"\ntitle = \"Board\"\n");
         std::fs::remove_file(dir.path().join("views/notes.tsx")).unwrap();
         let found = check::run(dir.path());
         let all = found.problems.join("\n");
-        assert!(all.contains("[surface.notes] entry names `views/notes.tsx`, which is not in"), "{all}");
-        assert!(all.contains("`node_modules/board.tsx` ([pane.board] entry) is inside node_modules"), "{all}");
+        assert!(
+            all.contains("[surface.notes] entry names `views/notes.tsx`, which is not in"),
+            "{all}"
+        );
+        assert!(
+            all.contains("`node_modules/board.tsx` ([pane.board] entry) is inside node_modules"),
+            "{all}"
+        );
     }
 
     #[test]
     fn check_stops_at_a_manifest_that_does_not_parse() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("orrery.toml"), "[extension]\napi = \"orrery-ext/2\"\n").unwrap();
+        std::fs::write(
+            dir.path().join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\n",
+        )
+        .unwrap();
         let found = check::run(dir.path());
         assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
         assert!(found.id.is_none());
         let none = check::run(&dir.path().join("missing"));
-        assert!(none.problems[0].contains("could not be read"), "{:?}", none.problems);
+        assert!(
+            none.problems[0].contains("could not be read"),
+            "{:?}",
+            none.problems
+        );
     }
 
     #[cfg(unix)]
@@ -3195,12 +3294,21 @@ channel = "pipe"
         let dir = views_only("");
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret"), "s").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret"), dir.path().join("views/secret")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("secret"),
+            dir.path().join("views/secret"),
+        )
+        .unwrap();
         std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
         let out = tempfile::tempdir().unwrap();
         let done = pack::run(dir.path(), None, None, out.path()).unwrap();
         let names = pack::names_in(&std::fs::read(&done.path).unwrap());
-        assert!(!names.iter().any(|n| n.contains("secret") || n.starts_with("linked")), "{names:?}");
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.contains("secret") || n.starts_with("linked")),
+            "{names:?}"
+        );
     }
 
     #[test]

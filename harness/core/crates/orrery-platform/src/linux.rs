@@ -95,13 +95,24 @@ impl Desktop for Linux {
             .find_map(|f| std::fs::read_to_string(f).ok())
     }
     /// `zenity`, GNOME's dialog program; a trailing `/` makes `--filename` a folder to start in.
-    fn pick_command(folders: bool, title: &str, start: Option<&std::path::Path>) -> Option<(String, Vec<String>)> {
-        let mut args = vec!["--file-selection".to_owned(), "--title".to_owned(), title.to_owned()];
+    fn pick_command(
+        folders: bool,
+        title: &str,
+        start: Option<&std::path::Path>,
+    ) -> Option<(String, Vec<String>)> {
+        let mut args = vec![
+            "--file-selection".to_owned(),
+            "--title".to_owned(),
+            title.to_owned(),
+        ];
         if folders {
             args.push("--directory".to_owned());
         }
         if let Some(start) = start {
-            args.extend(["--filename".to_owned(), format!("{}/", start.to_string_lossy().trim_end_matches('/'))]);
+            args.extend([
+                "--filename".to_owned(),
+                format!("{}/", start.to_string_lossy().trim_end_matches('/')),
+            ]);
         }
         Some(("zenity".to_owned(), args))
     }

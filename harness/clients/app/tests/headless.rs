@@ -335,30 +335,54 @@ fn the_chrome_draws_the_boards_colours() {
     let bar = buf[at(1, "rrery")].bg;
     // The brand: the mark in the accent as the wordmark's O, then the `beta` badge in the attention colour.
     assert_eq!(buf[at(1, "◉rrery")].fg, accent, "the mark");
-    assert!(near(buf[at(1, "beta")].fg, [0xd9, 0xa4, 0x41]), "{:?}", buf[at(1, "beta")].fg);
+    assert!(
+        near(buf[at(1, "beta")].fg, [0xd9, 0xa4, 0x41]),
+        "{:?}",
+        buf[at(1, "beta")].fg
+    );
     assert!(near(bar, [0x1d, 0x1e, 0x20]), "the bar: {bar:?}");
     assert_eq!(buf[at(27, "new agent")].bg, bar);
     let button = buf[at(1, "Extensions")].bg;
-    assert!(near(button, [0x23, 0x24, 0x27]), "a secondary button: {button:?}");
+    assert!(
+        near(button, [0x23, 0x24, 0x27]),
+        "a secondary button: {button:?}"
+    );
     // The body: --ink on --term-bg.
     let body = &buf[at(2, "claude · shop")];
-    assert_eq!((body.fg, body.bg), (Color::Rgb(0xde, 0xe0, 0xe2), Color::Rgb(0x0d, 0x0e, 0x10)));
+    assert_eq!(
+        (body.fg, body.bg),
+        (Color::Rgb(0xde, 0xe0, 0xe2), Color::Rgb(0x0d, 0x0e, 0x10))
+    );
     // `.tabon`: the shown tab's name in the accent, with its ✕; `.ac`: the key in the key bar.
     assert_eq!(buf[at(1, "claude · shop")].fg, accent, "the shown tab");
     assert!(lines[1].contains("claude · shop ✕ ▕"), "{}", lines[1]);
     // The shown tab is a box: on the accent's tint (lifted as the bar is), its top edge on the row above and
     // its right edge after its ✕, both in the accent.
     let tint = buf[at(1, "claude · shop")].bg;
-    assert!(near(tint, [0x3c, 0x2c, 0x4e]), "the shown tab's tint: {tint:?}");
+    assert!(
+        near(tint, [0x3c, 0x2c, 0x4e]),
+        "the shown tab's tint: {tint:?}"
+    );
     let (x, _) = at(1, "1 ● claude");
     assert_eq!(buf[(x, 0)].symbol(), "▁", "{}", lines[0]);
     assert_eq!(buf[(x, 0)].fg, accent, "its top edge");
     assert_eq!(buf[at(1, "▕")].fg, accent, "its right edge");
-    assert!(lines[0].trim().chars().all(|c| c == '▁'), "only the edge on the first row: {}", lines[0]);
-    assert_eq!(buf[at(27, "t new agent")].fg, accent, "a key of the key bar");
+    assert!(
+        lines[0].trim().chars().all(|c| c == '▁'),
+        "only the edge on the first row: {}",
+        lines[0]
+    );
+    assert_eq!(
+        buf[at(27, "t new agent")].fg,
+        accent,
+        "a key of the key bar"
+    );
     // `.bg-lv`: the tab's state on its tint, --sem-live on the boards' teal (a tint keeps its hue).
     let state = &buf[at(2, "running")];
-    assert_eq!((state.fg, state.bg), (Color::Rgb(0x3f, 0xb6, 0xc4), Color::Rgb(0x16, 0x2c, 0x30)));
+    assert_eq!(
+        (state.fg, state.bg),
+        (Color::Rgb(0x3f, 0xb6, 0xc4), Color::Rgb(0x16, 0x2c, 0x30))
+    );
 }
 
 #[test]
@@ -457,12 +481,23 @@ fn new_agent_lists_the_launchers_that_come_with_orrery() {
     use orrery_app::extensions::{launchers, shipped_in};
     let shipped = tempfile::tempdir().unwrap();
     launcher(shipped.path(), "claude-code", "Claude Code", "");
-    launcher(shipped.path(), "codex", "Codex", "\"orrery-no-such-program-xyz\"");
+    launcher(
+        shipped.path(),
+        "codex",
+        "Codex",
+        "\"orrery-no-such-program-xyz\"",
+    );
     let list = launchers(&[], &shipped_in(shipped.path()));
-    let titles: Vec<_> = list.iter().map(|l| (l["title"].clone(), l["found"].clone(), l["shipped"].clone())).collect();
+    let titles: Vec<_> = list
+        .iter()
+        .map(|l| (l["title"].clone(), l["found"].clone(), l["shipped"].clone()))
+        .collect();
     assert_eq!(
         titles,
-        vec![(json!("Claude Code"), json!(true), json!(true)), (json!("Codex"), json!(false), json!(true))]
+        vec![
+            (json!("Claude Code"), json!(true), json!(true)),
+            (json!("Codex"), json!(false), json!(true))
+        ]
     );
 
     // An installed (or linked) extension of the same id wins over the shipped one.
@@ -470,7 +505,10 @@ fn new_agent_lists_the_launchers_that_come_with_orrery() {
     launcher(mine.path(), "codex", "My Codex", "");
     let both = launchers(&shipped_in(mine.path()), &shipped_in(shipped.path()));
     assert_eq!(both.len(), 2, "{both:#?}");
-    assert!(both.iter().any(|l| l["title"] == "My Codex" && l["shipped"] == false));
+    assert!(
+        both.iter()
+            .any(|l| l["title"] == "My Codex" && l["shipped"] == false)
+    );
     assert!(both.iter().all(|l| l["title"] != "Codex"));
 
     // New agent shows them with nothing installed: found first, the missing one with its link, then any command.
@@ -478,8 +516,10 @@ fn new_agent_lists_the_launchers_that_come_with_orrery() {
     fake_node(&channel, json!([]), "", false);
     channel.handle("orrery.launchers", move |call| call.resolve(json!(list)));
     let mut app = shell(channel, 120.0, 28.0);
-    app.wait_for("text:/Claude Code +found on this computer/").unwrap();
-    app.wait_for("text:/Codex +not installed · https:.*example.test.codex/").unwrap();
+    app.wait_for("text:/Claude Code +found on this computer/")
+        .unwrap();
+    app.wait_for("text:/Codex +not installed · https:.*example.test.codex/")
+        .unwrap();
     app.wait_for("text:/Other command/").unwrap();
 }
 
@@ -492,16 +532,24 @@ fn new_agent_lists_the_launchers_that_come_with_orrery() {
 fn typing_reaches_the_agents_terminal() {
     for start in [false, true] {
         let channel = HostChannel::new();
-        let running = if start { json!([]) } else { serde_json::from_str(ONE_AGENT).unwrap() };
+        let running = if start {
+            json!([])
+        } else {
+            serde_json::from_str(ONE_AGENT).unwrap()
+        };
         fake_node(&channel, running, "prompt> ", false);
         let typed = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = Arc::clone(&typed);
         channel.handle("orrery.input", move |call| {
-            log.lock().unwrap().push(call.data()["text"].as_str().unwrap_or_default().to_owned());
+            log.lock()
+                .unwrap()
+                .push(call.data()["text"].as_str().unwrap_or_default().to_owned());
         });
         let keys = Arc::new(Mutex::new(Vec::<bool>::new()));
         let log = Arc::clone(&keys);
-        channel.handle("orrery.keysToAgent", move |call| log.lock().unwrap().push(call.data()["on"] == true));
+        channel.handle("orrery.keysToAgent", move |call| {
+            log.lock().unwrap().push(call.data()["on"] == true)
+        });
         let events = channel.clone();
         let mut options = AppOptions::default();
         options.host = channel;
@@ -512,44 +560,72 @@ fn typing_reaches_the_agents_terminal() {
         let text = |term: &Terminal<TestBackend>| {
             let buf = term.backend().buffer();
             (0..28u16)
-                .map(|y| (0..120u16).map(|x| buf[(x, y)].symbol().to_owned()).collect::<String>())
+                .map(|y| {
+                    (0..120u16)
+                        .map(|x| buf[(x, y)].symbol().to_owned())
+                        .collect::<String>()
+                })
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        let until = |view: &mut AppView, term: &mut Terminal<TestBackend>, done: &dyn Fn(&str) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                term.draw(|f| view.render(f, f.area())).unwrap();
-                if done(&text(term)) || Instant::now() > deadline {
-                    return done(&text(term));
+        let until =
+            |view: &mut AppView, term: &mut Terminal<TestBackend>, done: &dyn Fn(&str) -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                loop {
+                    term.draw(|f| view.render(f, f.area())).unwrap();
+                    if done(&text(term)) || Instant::now() > deadline {
+                        return done(&text(term));
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
                 }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        };
+            };
         if start {
-            assert!(until(&mut view, &mut term, &|t| t.contains("found on this computer")), "{}", text(&term));
+            assert!(
+                until(&mut view, &mut term, &|t| t
+                    .contains("found on this computer")),
+                "{}",
+                text(&term)
+            );
             view.handle(nsh_platform_tui::Input::Key {
                 key: "Enter".into(),
                 modifiers: nsh_platform_tui::Modifiers::default(),
                 release: false,
             });
         }
-        assert!(until(&mut view, &mut term, &|t| t.contains("prompt>")), "start={start}\n{}", text(&term));
+        assert!(
+            until(&mut view, &mut term, &|t| t.contains("prompt>")),
+            "start={start}\n{}",
+            text(&term)
+        );
         let on = || keys.lock().unwrap().last().copied();
-        assert!(until(&mut view, &mut term, &|_| on() == Some(true)), "start={start}: keysToAgent {:?}", keys.lock().unwrap());
+        assert!(
+            until(&mut view, &mut term, &|_| on() == Some(true)),
+            "start={start}: keysToAgent {:?}",
+            keys.lock().unwrap()
+        );
         let terminal = if start { "t-02" } else { "t-01" };
         let send = |text: &str, paste: bool| {
             let _ = events.send("typed", json!({ "text": text, "paste": paste }));
         };
         let count = || typed.lock().unwrap().len();
         send("ls\r", false);
-        assert!(until(&mut view, &mut term, &|_| count() >= 1), "start={start}: nothing typed");
+        assert!(
+            until(&mut view, &mut term, &|_| count() >= 1),
+            "start={start}: nothing typed"
+        );
         // The program asks for application cursor keys and bracketed paste.
-        let _ = events.send("terminal.output", json!({ "terminal": terminal, "seq": 2, "text": "\x1b[?1h\x1b[?2004h" }));
+        let _ = events.send(
+            "terminal.output",
+            json!({ "terminal": terminal, "seq": 2, "text": "\x1b[?1h\x1b[?2004h" }),
+        );
         until(&mut view, &mut term, &|_| false);
         send("\x1b[A", false);
         send("a\rb", true);
-        assert!(until(&mut view, &mut term, &|_| count() >= 3), "start={start}: {:?}", typed.lock().unwrap());
+        assert!(
+            until(&mut view, &mut term, &|_| count() >= 3),
+            "start={start}: {:?}",
+            typed.lock().unwrap()
+        );
         view.stop();
         assert_eq!(
             *typed.lock().unwrap(),
@@ -565,15 +641,31 @@ fn typing_reaches_the_agents_terminal() {
 fn a_blocks_badges_draw_the_boards_tints() {
     use ratatui_core::style::Color;
     for (state, text, detail, fg, bg) in [
-        ("refused", "Refused", json!({ "why": "it may not run gh", "fix": "add gh" }), [0xd9, 0xa4, 0x41], [0x32, 0x29, 0x19]),
-        ("stopped", "This view stopped", json!("it panicked"), [0xe0, 0x6c, 0x7a], [0x33, 0x1f, 0x23]),
+        (
+            "refused",
+            "Refused",
+            json!({ "why": "it may not run gh", "fix": "add gh" }),
+            [0xd9, 0xa4, 0x41],
+            [0x32, 0x29, 0x19],
+        ),
+        (
+            "stopped",
+            "This view stopped",
+            json!("it panicked"),
+            [0xe0, 0x6c, 0x7a],
+            [0x33, 0x1f, 0x23],
+        ),
     ] {
         let views = json!([{
             "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
             "place": "pane.right", "dev": false, "state": state, "detail": detail,
         }]);
         let (lines, buf) = frame_cells(120, 28, ColorDepth::TrueColor, text, views);
-        let (y, l) = lines.iter().enumerate().find(|(_, l)| l.contains(text)).unwrap_or_else(|| panic!("{state}: {lines:#?}"));
+        let (y, l) = lines
+            .iter()
+            .enumerate()
+            .find(|(_, l)| l.contains(text))
+            .unwrap_or_else(|| panic!("{state}: {lines:#?}"));
         let cell = &buf[(l[..l.find(text).unwrap()].chars().count() as u16, y as u16)];
         let rgb = |[r, g, b]: [u8; 3]| Color::Rgb(r, g, b);
         assert_eq!((cell.fg, cell.bg), (rgb(fg), rgb(bg)), "{state}");
@@ -594,12 +686,32 @@ fn the_greys_are_the_boards() {
         let byte = s.find(text).unwrap_or_else(|| panic!("{text} not in {s}"));
         (s[..byte].chars().count() as u16, y as u16)
     };
-    assert_eq!(buf[at(2, "this computer")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text");
-    assert_eq!(buf[at(27, "new agent")].fg, Color::Rgb(0x8a, 0x8b, 0x8c), "muted text on a bar");
+    assert_eq!(
+        buf[at(2, "this computer")].fg,
+        Color::Rgb(0x8a, 0x8b, 0x8c),
+        "muted text"
+    );
+    assert_eq!(
+        buf[at(27, "new agent")].fg,
+        Color::Rgb(0x8a, 0x8b, 0x8c),
+        "muted text on a bar"
+    );
     // An edge of a tab that is not shown is `--ink-4` too (here the only tab is shown: its edge is the accent's).
-    assert_eq!(buf[at(1, "▕")].fg, Color::Rgb(0xc3, 0x9a, 0xfc), "the shown tab's edge");
-    let edge = lines.iter().position(|l| l.contains('│')).unwrap_or_else(|| panic!("{lines:#?}"));
-    assert_eq!(buf[at(edge + 1, "│")].fg, Color::Rgb(0x68, 0x69, 0x6b), "a block's edge: {}", lines[edge + 1]);
+    assert_eq!(
+        buf[at(1, "▕")].fg,
+        Color::Rgb(0xc3, 0x9a, 0xfc),
+        "the shown tab's edge"
+    );
+    let edge = lines
+        .iter()
+        .position(|l| l.contains('│'))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    assert_eq!(
+        buf[at(edge + 1, "│")].fg,
+        Color::Rgb(0x68, 0x69, 0x6b),
+        "a block's edge: {}",
+        lines[edge + 1]
+    );
 }
 
 /// The tints a person reaches by using the shell, on the boards' colours: the layout bar (`.bg-ac`), the
@@ -609,17 +721,25 @@ fn the_shells_tints_draw_the_boards_colours() {
     use nsh_platform_tui::{Input, Modifiers};
     use ratatui_core::style::Color;
     let channel = HostChannel::new();
-    fake_node(&channel, serde_json::from_str(ONE_AGENT).unwrap(), "  12 passed\r\n", false);
+    fake_node(
+        &channel,
+        serde_json::from_str(ONE_AGENT).unwrap(),
+        "  12 passed\r\n",
+        false,
+    );
     channel.handle("orrery.views", |call| {
         call.resolve(json!([{
             "key": "changes:panel", "ext": "changes", "surface": "panel", "title": "Changes",
             "place": "pane.right", "dev": false, "state": "ready", "detail": null,
         }]))
     });
-    channel.handle("orrery.layout", |call| call.resolve(json!({ "file": "config-ade.toml" })));
+    channel.handle("orrery.layout", |call| {
+        call.resolve(json!({ "file": "config-ade.toml" }))
+    });
     let events = channel.clone();
     let mut options = AppOptions::default();
-    options.capabilities = orrery_app::tui::capabilities(|k| (k == "WT_SESSION").then(|| "1".to_owned()));
+    options.capabilities =
+        orrery_app::tui::capabilities(|k| (k == "WT_SESSION").then(|| "1".to_owned()));
     options.host = channel;
     let mut view = AppView::new(options);
     let mut term = Terminal::new(TestBackend::new(120, 28)).unwrap();
@@ -632,7 +752,9 @@ fn the_shells_tints_draw_the_boards_colours() {
             let mut buf = term.backend().buffer().clone();
             orrery_app::tui::graphite(&mut buf, &[]);
             for y in 0..28u16 {
-                let line: String = (0..120u16).map(|x| buf[(x, y)].symbol().to_owned()).collect();
+                let line: String = (0..120u16)
+                    .map(|x| buf[(x, y)].symbol().to_owned())
+                    .collect();
                 if let Some(byte) = line.find(text) {
                     let c = &buf[(line[..byte].chars().count() as u16, y)];
                     return Some((c.fg, c.bg));
@@ -651,10 +773,26 @@ fn the_shells_tints_draw_the_boards_colours() {
     let rgb = |n: u32| Color::Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8);
     cell(&mut view, "12 passed");
     leader("l");
-    assert_eq!(cell(&mut view, "Layout "), Some((rgb(0xc39afc), rgb(0x2c1c3e))), "the layout bar");
-    view.handle(Input::Key { key: "Enter".into(), modifiers: Modifiers::default(), release: false });
-    assert_eq!(cell(&mut view, "✓ Layout saved"), Some((rgb(0x57c98a), rgb(0x192c24))), "the notice");
+    assert_eq!(
+        cell(&mut view, "Layout "),
+        Some((rgb(0xc39afc), rgb(0x2c1c3e))),
+        "the layout bar"
+    );
+    view.handle(Input::Key {
+        key: "Enter".into(),
+        modifiers: Modifiers::default(),
+        release: false,
+    });
+    assert_eq!(
+        cell(&mut view, "✓ Layout saved"),
+        Some((rgb(0x57c98a), rgb(0x192c24))),
+        "the notice"
+    );
     leader("e");
-    assert_eq!(cell(&mut view, " All "), Some((rgb(0xdee0e2), rgb(0x20172c))), "the filter shown");
+    assert_eq!(
+        cell(&mut view, " All "),
+        Some((rgb(0xdee0e2), rgb(0x20172c))),
+        "the filter shown"
+    );
     view.stop();
 }

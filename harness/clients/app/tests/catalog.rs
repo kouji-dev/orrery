@@ -99,12 +99,12 @@ fn bundle_mounting(entry: &str) -> Bundle {
     chunks.push(Chunk::source("orrery", orrery));
     let caps = nsh_engine::parse_capabilities(r#"{ "host": ["orrery.*"] }"#).unwrap();
     Bundle::source(entry.to_owned())
-    .with_chunks(chunks)
-    .with_policy(Policy {
-        harden: true,
-        declared: Some(caps.clone()),
-        granted: Some(caps),
-    })
+        .with_chunks(chunks)
+        .with_policy(Policy {
+            harden: true,
+            declared: Some(caps.clone()),
+            granted: Some(caps),
+        })
 }
 
 /// A host that attaches `t1` and sends `state` at once; every request a tab sends is recorded.
@@ -494,8 +494,11 @@ fn on_the_desktop_at_lists_the_folders_files_and_enter_inserts_one() {
     assert_eq!(first_sent(&files)["folder"], json!("C:/p/shop"));
     // Escape, which the focused field takes, closes it and keeps the text.
     app.press_key("Escape").unwrap();
-    app.wait_for_gone("text:Files in the agent's folder", Duration::from_millis(1500))
-        .unwrap();
+    app.wait_for_gone(
+        "text:Files in the agent's folder",
+        Duration::from_millis(1500),
+    )
+    .unwrap();
     app.wait_for("text:/^@$/").unwrap();
 
     // Typed, it filters; Enter inserts the path instead of sending.
@@ -505,17 +508,24 @@ fn on_the_desktop_at_lists_the_folders_files_and_enter_inserts_one() {
         .unwrap();
     app.submit("text:/look at @lib/").unwrap();
     app.wait_for("text:/look at @src.lib.rs /").unwrap();
-    assert!(sent.lock().unwrap().is_empty(), "Enter on a pick sent a turn");
+    assert!(
+        sent.lock().unwrap().is_empty(),
+        "Enter on a pick sent a turn"
+    );
 
     // The arrows move the pick: down twice and up once is the second file.
-    app.type_text("text:/look at @src.lib.rs /", "see @").unwrap();
+    app.type_text("text:/look at @src.lib.rs /", "see @")
+        .unwrap();
     app.wait_for("text:README.md").unwrap();
     app.press_key("Down").unwrap();
     app.press_key("Down").unwrap();
     app.press_key("Up").unwrap();
     app.submit("text:/see @$/").unwrap();
     app.wait_for("text:/see @src.lib.rs /").unwrap();
-    assert!(sent.lock().unwrap().is_empty(), "Enter on a pick sent a turn");
+    assert!(
+        sent.lock().unwrap().is_empty(),
+        "Enter on a pick sent a turn"
+    );
 }
 
 /// The Review view's shared `queue`, as the host hands it to the shell, with two comments for `agent`.
@@ -549,7 +559,8 @@ fn headless_review(shared: Value) -> (Headless, Arc<Mutex<Vec<Value>>>, Arc<Mute
 #[test]
 fn on_the_desktop_the_review_card_shows_the_queue_kept_for_this_tab() {
     let (mut app, _, _) = headless_review(json!([review_queue("t1")]));
-    app.wait_for("text:/Review · 2 comments in 1 file/").unwrap();
+    app.wait_for("text:/Review · 2 comments in 1 file/")
+        .unwrap();
     app.wait_for("text:src/a.rs").unwrap();
     app.wait_for("text:L2").unwrap();
     app.wait_for("text:L12-19").unwrap();
@@ -563,8 +574,10 @@ fn on_the_desktop_a_later_view_shared_event_updates_the_card() {
     let (mut app, _, _) = headless_review(json!([]));
     app.wait_for("text:/three crates/").unwrap();
     assert!(!on_screen(&app, "Review ·"), "a card with no queue");
-    app.send_host_event("view.shared", review_queue("t1")).unwrap();
-    app.wait_for("text:/Review · 2 comments in 1 file/").unwrap();
+    app.send_host_event("view.shared", review_queue("t1"))
+        .unwrap();
+    app.wait_for("text:/Review · 2 comments in 1 file/")
+        .unwrap();
     let mut one = review_queue("t1");
     one["value"]["t1"]["comments"].as_array_mut().unwrap().pop();
     app.send_host_event("view.shared", one).unwrap();
@@ -588,7 +601,11 @@ fn on_the_desktop_send_review_sends_the_views_message_as_one_turn_then_discards(
     );
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(sent.lock().unwrap().len(), 1, "more than the one turn");
-    assert_eq!(commands.lock().unwrap().len(), 1, "more than the one discard");
+    assert_eq!(
+        commands.lock().unwrap().len(),
+        1,
+        "more than the one discard"
+    );
 }
 
 #[test]
@@ -611,9 +628,13 @@ fn on_the_desktop_another_agents_queue_draws_no_card() {
     std::thread::sleep(Duration::from_millis(300));
     app.wait_for_gone("text:/Review ·/", Duration::from_millis(300))
         .unwrap();
-    assert!(!on_screen(&app, "why two?"), "a card for another agent's queue");
+    assert!(
+        !on_screen(&app, "why two?"),
+        "a card for another agent's queue"
+    );
     // The same pipe draws it once the queue names this tab: the absence above was not a dead wire.
-    app.send_host_event("view.shared", review_queue("t1")).unwrap();
+    app.send_host_event("view.shared", review_queue("t1"))
+        .unwrap();
     app.wait_for("text:/Review · 2 comments/").unwrap();
 }
 

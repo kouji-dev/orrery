@@ -21,7 +21,10 @@ fn take_out(list: &mut Vec<Value>, name: &str) -> Option<Value> {
     Some(list.remove(i))
 }
 fn put(list: &mut Vec<Value>, v: Value, before: &Value) {
-    let at = before.as_str().and_then(|b| list.iter().position(|x| x["name"] == b)).unwrap_or(list.len());
+    let at = before
+        .as_str()
+        .and_then(|b| list.iter().position(|x| x["name"] == b))
+        .unwrap_or(list.len());
     list.insert(at, v);
 }
 
@@ -29,10 +32,22 @@ impl Store {
     /// Answers the seven calls on `node`'s channel over `folders` and `sessions`.
     pub fn new(node: &Node, folders: Value, sessions: Value) -> Self {
         let store = Store {
-            state: Arc::new(Mutex::new((folders.as_array().unwrap().clone(), sessions.as_array().unwrap().clone()))),
+            state: Arc::new(Mutex::new((
+                folders.as_array().unwrap().clone(),
+                sessions.as_array().unwrap().clone(),
+            ))),
             log: Arc::default(),
         };
-        for name in ["sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen"] {
+        for name in [
+            "sessions",
+            "sessionSave",
+            "sessionRemove",
+            "sessionMove",
+            "folderSave",
+            "folderRemove",
+            "folderMove",
+            "folderOpen",
+        ] {
             let me = store.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let d = call.data().clone();
@@ -51,16 +66,23 @@ impl Store {
                 let s = d["session"].clone();
                 let new = s["name"].as_str().unwrap_or_default();
                 if d["was"] != new && sessions.iter().any(|x| x["name"] == new) {
-                    return Err(refused(&format!("A session named {new} exists already"), "Type another name."));
+                    return Err(refused(
+                        &format!("A session named {new} exists already"),
+                        "Type another name.",
+                    ));
                 }
-                match d["was"].as_str().and_then(|w| sessions.iter().position(|x| x["name"] == w)) {
+                match d["was"]
+                    .as_str()
+                    .and_then(|w| sessions.iter().position(|x| x["name"] == w))
+                {
                     Some(i) => sessions[i] = s,
                     None => sessions.push(s),
                 }
             }
             "sessionRemove" => drop(take_out(sessions, d["name"].as_str().unwrap_or_default())),
             "sessionMove" => {
-                let mut s = take_out(sessions, d["name"].as_str().unwrap_or_default()).ok_or("no such session")?;
+                let mut s = take_out(sessions, d["name"].as_str().unwrap_or_default())
+                    .ok_or("no such session")?;
                 match d["folder"].as_str() {
                     Some(f) => s["folder"] = json!(f),
                     None => drop(s.as_object_mut().unwrap().remove("folder")),
@@ -70,7 +92,10 @@ impl Store {
             "folderSave" => {
                 let new = d["name"].as_str().unwrap_or_default().to_owned();
                 if d["was"] != new.as_str() && folders.iter().any(|x| x["name"] == new) {
-                    return Err(refused(&format!("A folder named {new} exists already"), "Type another name."));
+                    return Err(refused(
+                        &format!("A folder named {new} exists already"),
+                        "Type another name.",
+                    ));
                 }
                 match d["was"].as_str() {
                     Some(was) => {
@@ -101,17 +126,26 @@ impl Store {
                 }
             }
             "folderMove" => {
-                let f = take_out(folders, d["name"].as_str().unwrap_or_default()).ok_or("no such folder")?;
+                let f = take_out(folders, d["name"].as_str().unwrap_or_default())
+                    .ok_or("no such folder")?;
                 put(folders, f, &d["before"]);
             }
             _ => {}
         }
-        Ok(json!({ "folders": folders, "sessions": sessions, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+        Ok(
+            json!({ "folders": folders, "sessions": sessions, "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }),
+        )
     }
 
     /// The data of every `name` call, in order.
     pub fn calls(&self, name: &str) -> Vec<Value> {
-        self.log.lock().unwrap().iter().filter(|(n, _)| n == name).map(|(_, d)| d.clone()).collect()
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, d)| d.clone())
+            .collect()
     }
 
     /// Waits for a `name` call `pred` takes; the test fails when none comes.
@@ -122,13 +156,20 @@ impl Store {
             }
             app.wait(std::time::Duration::from_millis(50)).unwrap();
         }
-        panic!("no matching `{name}`; the store heard: {:?}", self.log.lock().unwrap());
+        panic!(
+            "no matching `{name}`; the store heard: {:?}",
+            self.log.lock().unwrap()
+        );
     }
 
     /// Lets the shell run a while, then checks no `name` call came.
     pub fn never(&self, app: &mut Headless, name: &str) {
         app.wait(std::time::Duration::from_millis(400)).unwrap();
-        assert!(self.calls(name).is_empty(), "`{name}` must not have come: {:?}", self.calls(name));
+        assert!(
+            self.calls(name).is_empty(),
+            "`{name}` must not have come: {:?}",
+            self.calls(name)
+        );
     }
 }
 
@@ -176,7 +217,10 @@ pub struct HostFile {
 impl HostFile {
     pub fn new(node: &Node, toml: &str) -> Self {
         let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("orrery-desktop-hostfile-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "orrery-desktop-hostfile-{}-{n}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config-ade.toml"), toml).unwrap();
         let me = Self { dir };
@@ -188,14 +232,25 @@ impl HostFile {
     pub fn serve(&self, node: &Node) {
         let (file, workspace) = (self.dir.join("config-ade.toml"), self.dir.join("workspace"));
         for name in [
-            "sessions", "sessionSave", "sessionRemove", "sessionMove", "folderSave", "folderRemove", "folderMove", "folderOpen",
+            "sessions",
+            "sessionSave",
+            "sessionRemove",
+            "sessionMove",
+            "folderSave",
+            "folderRemove",
+            "folderMove",
+            "folderOpen",
         ] {
             let (file, workspace) = (file.clone(), workspace.clone());
-            node.on(name, move |d| orrery_app::sessions::answer(&file, &workspace, name, d));
+            node.on(name, move |d| {
+                orrery_app::sessions::answer(&file, &workspace, name, d)
+            });
         }
         for name in ["tabs", "tabsSave"] {
             let (file, workspace) = (file.clone(), workspace.clone());
-            node.on(name, move |d| orrery_app::sessions::tabs(&file, &workspace, name, d));
+            node.on(name, move |d| {
+                orrery_app::sessions::tabs(&file, &workspace, name, d)
+            });
         }
     }
 

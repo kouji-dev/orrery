@@ -51,7 +51,11 @@ fn main() -> ExitCode {
         node_later: false,
     });
     // `_runtime` lives until the app ends: the node's connection runs on it.
-    let orrery_app::Started { core, config, runtime: _runtime } = match started {
+    let orrery_app::Started {
+        core,
+        config,
+        runtime: _runtime,
+    } = match started {
         Ok(started) => started,
         Err(why) => return fail(&why),
     };

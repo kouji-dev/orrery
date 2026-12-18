@@ -27,11 +27,7 @@
 //!   tab attached after a segment started draws its messages loose.
 
 use parking_lot::Mutex;
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use futures_util::FutureExt as _;
 use orrery_bind::BindCtx;

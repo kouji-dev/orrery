@@ -542,7 +542,11 @@ mod host {
             _ => {}
         }
         // `run_action` answers by the action's id, as `run` does by its name.
-        let name = if name == crate::ACTION { arg(0) } else { name.to_owned() };
+        let name = if name == crate::ACTION {
+            arg(0)
+        } else {
+            name.to_owned()
+        };
         crate::testing::RUN
             .with(|r| r.borrow().get(&name).cloned())
             .unwrap_or_else(none)
@@ -658,11 +662,15 @@ fn read_state(text: &str) -> Result<State, String> {
             _ => {}
         }
     }
-    let Value::Object(mut o) = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? else {
+    let Value::Object(mut o) = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())?
+    else {
         return Err("not an object".to_owned());
     };
     // The view's own values stay as they were sent, nulls included.
-    let own: Vec<(&str, Value)> = ["settings", "props"].into_iter().filter_map(|k| Some((k, o.remove(k)?))).collect();
+    let own: Vec<(&str, Value)> = ["settings", "props"]
+        .into_iter()
+        .filter_map(|k| Some((k, o.remove(k)?)))
+        .collect();
     let mut v = Value::Object(o);
     no_nulls(&mut v);
     for (k, x) in own {
@@ -746,7 +754,9 @@ use reserved::{ACTION, ANSWER, DESCRIBE, SET_SETTING};
 /// Limit: a view that runs its own described command with [`run_action`] waits for itself: the call fails after 30 s.
 pub fn command_with(action: &Action) -> Outcome<()> {
     let descriptor = serde_json::to_string(action).unwrap_or_default();
-    host::run(DESCRIBE, &[action.id.clone(), descriptor]).parse::<Value>().map(|_| ())
+    host::run(DESCRIBE, &[action.id.clone(), descriptor])
+        .parse::<Value>()
+        .map(|_| ())
 }
 
 /// Answer the described command's call `e` carries (its `command:<id>` event) with the handler's result, or the
@@ -888,12 +898,30 @@ mod tests {
     /// Audit 2026-12-17 P2: every view reads whether it is shown, as `desk.self.shown()` does in TypeScript.
     #[test]
     fn a_view_reads_whether_it_is_shown_as_the_typescript_sdk_does() {
-        let shown = |props: Value| State { props, ..State::default() }.shown();
-        assert!(!shown(json!({})), "an ADE that says nothing: not shown outside a pane");
-        assert!(shown(json!({ "__pane": { "shown": true } })), "…and a pane as its pane says");
+        let shown = |props: Value| {
+            State {
+                props,
+                ..State::default()
+            }
+            .shown()
+        };
+        assert!(
+            !shown(json!({})),
+            "an ADE that says nothing: not shown outside a pane"
+        );
+        assert!(
+            shown(json!({ "__pane": { "shown": true } })),
+            "…and a pane as its pane says"
+        );
         assert!(shown(json!({ "__shown": true })) && !shown(json!({ "__shown": false })));
-        assert!(!shown(json!({ "__shown": false, "__pane": { "shown": true } })), "a minimized window hides a pane in front");
-        assert!(!shown(json!({ "__shown": true, "__pane": { "shown": false } })), "a pane's hidden tab");
+        assert!(
+            !shown(json!({ "__shown": false, "__pane": { "shown": true } })),
+            "a minimized window hides a pane in front"
+        );
+        assert!(
+            !shown(json!({ "__shown": true, "__pane": { "shown": false } })),
+            "a pane's hidden tab"
+        );
     }
 
     #[test]
@@ -959,11 +987,29 @@ mod tests {
         )
         .unwrap();
         let f = s.focused.expect("the focused session");
-        assert_eq!((f.cwd.as_str(), f.run, f.branch.as_deref()), ("/w", None, Some("main")));
-        assert_eq!((s.agents.len(), s.agents[1].name.as_str(), s.agents[1].id.as_str()), (2, "stopped", ""));
+        assert_eq!(
+            (f.cwd.as_str(), f.run, f.branch.as_deref()),
+            ("/w", None, Some("main"))
+        );
+        assert_eq!(
+            (
+                s.agents.len(),
+                s.agents[1].name.as_str(),
+                s.agents[1].id.as_str()
+            ),
+            (2, "stopped", "")
+        );
         assert_eq!(s.tabs[0].title, "readme.md");
-        assert!(s.settings["list"].is_null() && s.props.as_object().unwrap().contains_key("path"), "its own values, as sent");
-        assert!(read_state("not json").is_err() && read_state(r#"{"focused":{"id":7}}"#).unwrap_err().contains("expected a string"));
+        assert!(
+            s.settings["list"].is_null() && s.props.as_object().unwrap().contains_key("path"),
+            "its own values, as sent"
+        );
+        assert!(
+            read_state("not json").is_err()
+                && read_state(r#"{"focused":{"id":7}}"#)
+                    .unwrap_err()
+                    .contains("expected a string")
+        );
     }
 
     #[test]
@@ -1027,11 +1073,23 @@ mod tests {
         assert!(sent.get("returns").is_none(), "no returns, no key");
         assert_eq!(command_with(&action), Outcome::Ok(()));
         testing::answer_run("review.comment", &json!({ "id": "c1" }));
-        assert_eq!(run_action("review.comment", &json!({ "path": "a.rs" })), Outcome::Ok(json!({ "id": "c1" })));
-        let call = Event::new("command:review.comment", r#"{ "input": { "path": "a.rs" }, "caller": { "kind": "agent" }, "call": "call-1" }"#);
+        assert_eq!(
+            run_action("review.comment", &json!({ "path": "a.rs" })),
+            Outcome::Ok(json!({ "id": "c1" }))
+        );
+        let call = Event::new(
+            "command:review.comment",
+            r#"{ "input": { "path": "a.rs" }, "caller": { "kind": "agent" }, "call": "call-1" }"#,
+        );
         answer(&call, Ok(json!({ "id": "c2" })));
         answer(&Event::new("command:x", "[]"), Ok(Value::Null));
-        assert_eq!(testing::answered(), vec![("call-1".to_owned(), json!({ "ok": true, "value": { "id": "c2" } }))]);
+        assert_eq!(
+            testing::answered(),
+            vec![(
+                "call-1".to_owned(),
+                json!({ "ok": true, "value": { "id": "c2" } })
+            )]
+        );
         testing::reset();
     }
 
@@ -1048,11 +1106,15 @@ mod tests {
 
     #[test]
     fn an_agent_carries_its_run_and_branch() {
-        let s: State =
-            serde_json::from_str(r#"{"focused":{"id":"t1","run":"claude","branch":"main"},"agents":[{"run":null}]}"#)
-                .unwrap();
+        let s: State = serde_json::from_str(
+            r#"{"focused":{"id":"t1","run":"claude","branch":"main"},"agents":[{"run":null}]}"#,
+        )
+        .unwrap();
         let f = s.focused.unwrap();
-        assert_eq!((f.run.as_deref(), f.branch.as_deref()), (Some("claude"), Some("main")));
+        assert_eq!(
+            (f.run.as_deref(), f.branch.as_deref()),
+            (Some("claude"), Some("main"))
+        );
         assert_eq!(s.agents[0].branch, None);
     }
 

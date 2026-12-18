@@ -39,7 +39,8 @@ pub fn start_dir(value: &str) -> Option<PathBuf> {
     let v = value.trim();
     let path = match v.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-            <orrery_platform::Os as orrery_platform::Paths>::home()?.join(rest.trim_start_matches(['/', '\\']))
+            <orrery_platform::Os as orrery_platform::Paths>::home()?
+                .join(rest.trim_start_matches(['/', '\\']))
         }
         _ => PathBuf::from(v),
     };
@@ -61,38 +62,54 @@ pub fn shown(path: &Path) -> String {
 }
 
 #[cfg(windows)]
-fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Option<PathBuf>, String> {
+fn show(
+    folders: bool,
+    title: Option<&str>,
+    start: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     use nsh_platform_windows::windows::{
         Win32::{
             Foundation::ERROR_CANCELLED,
             System::Com::{
-                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-                CoUninitialize,
+                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+                CoTaskMemFree, CoUninitialize,
             },
             UI::{
                 Shell::{
-                    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
-                    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+                    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
+                    IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
                 },
                 WindowsAndMessaging::GetForegroundWindow,
             },
         },
         core::{HRESULT, HSTRING},
     };
-    let failed = |e: nsh_platform_windows::windows::core::Error| format!("The dialog did not open ({}): type the path", e.message());
+    let failed = |e: nsh_platform_windows::windows::core::Error| {
+        format!("The dialog did not open ({}): type the path", e.message())
+    };
     // SAFETY: COM initialized for this thread, which owns the dialog until it returns; the strings outlive the calls
     // that read them; the name the shell allocated is freed once copied.
     unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().map_err(failed)?;
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .map_err(failed)?;
         let result = (|| {
-            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            let options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | if folders { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let options = dialog.GetOptions()?
+                | FOS_FORCEFILESYSTEM
+                | if folders {
+                    FOS_PICKFOLDERS
+                } else {
+                    FOS_FILEMUSTEXIST
+                };
             dialog.SetOptions(options)?;
             if let Some(title) = title {
                 dialog.SetTitle(&HSTRING::from(title))?;
             }
             if let Some(folder) = start {
-                let item: Result<IShellItem, _> = SHCreateItemFromParsingName(&HSTRING::from(folder.as_os_str()), None);
+                let item: Result<IShellItem, _> =
+                    SHCreateItemFromParsingName(&HSTRING::from(folder.as_os_str()), None);
                 if let Ok(item) = item {
                     dialog.SetFolder(&item)?;
                 }
@@ -114,9 +131,17 @@ fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Opti
 }
 
 #[cfg(not(windows))]
-fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Option<PathBuf>, String> {
+fn show(
+    folders: bool,
+    title: Option<&str>,
+    start: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     use orrery_platform::{Desktop, Os};
-    let title = title.unwrap_or(if folders { "Choose a folder" } else { "Choose a file" });
+    let title = title.unwrap_or(if folders {
+        "Choose a folder"
+    } else {
+        "Choose a file"
+    });
     let Some((program, args)) = Os::pick_command(folders, title, start) else {
         return Err("This system has no picker in Orrery yet: type the path".to_owned());
     };
@@ -124,13 +149,28 @@ fn show(folders: bool, title: Option<&str>, start: Option<&Path>) -> Result<Opti
         .args(&args)
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|e| format!("The dialog did not open (`{program}`: {e}): {}", Os::PICK_MISSING))?;
-    picked(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr), Os::PICK_CANCELLED)
+        .map_err(|e| {
+            format!(
+                "The dialog did not open (`{program}`: {e}): {}",
+                Os::PICK_MISSING
+            )
+        })?;
+    picked(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+        Os::PICK_CANCELLED,
+    )
 }
 
 /// What the dialog's program answered: the path it printed, none when the person cancelled, else what it said.
 #[cfg_attr(windows, allow(dead_code))]
-fn picked(ok: bool, stdout: &str, stderr: &str, cancelled: &str) -> Result<Option<PathBuf>, String> {
+fn picked(
+    ok: bool,
+    stdout: &str,
+    stderr: &str,
+    cancelled: &str,
+) -> Result<Option<PathBuf>, String> {
     let path = stdout.trim_end_matches(['\r', '\n']);
     if ok && !path.is_empty() {
         return Ok(Some(PathBuf::from(path)));
@@ -139,7 +179,10 @@ fn picked(ok: bool, stdout: &str, stderr: &str, cancelled: &str) -> Result<Optio
     if said.is_empty() || (!cancelled.is_empty() && said.contains(cancelled)) {
         return Ok(None);
     }
-    Err(format!("The dialog did not open ({}): type the path", said.lines().last().unwrap_or(said)))
+    Err(format!(
+        "The dialog did not open ({}): type the path",
+        said.lines().last().unwrap_or(said)
+    ))
 }
 
 #[cfg(test)]
@@ -148,12 +191,21 @@ mod tests {
 
     #[test]
     fn the_dialogs_program_answers_a_path_a_cancel_or_why_not() {
-        assert_eq!(picked(true, "/Users/me/api/\n", "", "-128"), Ok(Some(PathBuf::from("/Users/me/api/"))));
+        assert_eq!(
+            picked(true, "/Users/me/api/\n", "", "-128"),
+            Ok(Some(PathBuf::from("/Users/me/api/")))
+        );
         // Cancel: AppleScript says -128, zenity says nothing.
-        assert_eq!(picked(false, "", "execution error: User canceled. (-128)", "-128"), Ok(None));
+        assert_eq!(
+            picked(false, "", "execution error: User canceled. (-128)", "-128"),
+            Ok(None)
+        );
         assert_eq!(picked(false, "", "", ""), Ok(None));
         let why = picked(false, "", "Gtk-WARNING\ncannot open display", "").unwrap_err();
-        assert!(why.contains("cannot open display") && why.ends_with("type the path"), "{why}");
+        assert!(
+            why.contains("cannot open display") && why.ends_with("type the path"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -170,6 +222,9 @@ mod tests {
         assert_eq!(start_dir(&exe.to_string_lossy()).as_deref(), exe.parent());
         assert_eq!(start_dir(""), None);
         assert_eq!(start_dir("relative/dir"), None);
-        assert_eq!(start_dir(&dir.join("no-such-folder-here").to_string_lossy()), None);
+        assert_eq!(
+            start_dir(&dir.join("no-such-folder-here").to_string_lossy()),
+            None
+        );
     }
 }

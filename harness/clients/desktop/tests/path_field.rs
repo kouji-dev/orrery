@@ -29,7 +29,8 @@ fn a_folder_picked_fills_directory_and_create_starts_there() {
     assert_eq!(asked["kind"], "folder");
     // An empty field gives no start: the dialog opens where the system says.
     assert!(asked["start"].is_null());
-    app.wait_for("text:Opens your shell in C:/p/picked").unwrap();
+    app.wait_for("text:Opens your shell in C:/p/picked")
+        .unwrap();
     app.press("text:Create").unwrap();
     let open = node.wait_call(&mut app, "request:terminal.open", |_| true);
     assert_eq!(open["cwd"], "C:/p/picked");
@@ -66,7 +67,10 @@ fn settings_command_picks_a_file() {
     app.wait_for("text:ADD A SHELL").unwrap();
     app.type_text("label:Shell name", "zsh").unwrap();
     app.press(FILE).unwrap();
-    assert_eq!(node.wait_call(&mut app, "pickPath", |_| true)["kind"], "file");
+    assert_eq!(
+        node.wait_call(&mut app, "pickPath", |_| true)["kind"],
+        "file"
+    );
     app.wait_for("text:C:/tools/zsh.exe").unwrap();
     app.press("text:Add >> nth=0").unwrap();
     let saved = node.wait_call(&mut app, "shellSave", |_| true);
@@ -88,7 +92,10 @@ fn a_session_on_another_machine_has_the_button_off() {
         ]),
     );
     // Its tab is open (restored); the session's menu is the tab's context menu.
-    node.answer("tabs", json!({ "tabs": [{ "panes": ["api"], "shown": true }], "dropped": [] }));
+    node.answer(
+        "tabs",
+        json!({ "tabs": [{ "panes": ["api"], "shown": true }], "dropped": [] }),
+    );
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab api").unwrap();
     app.right_click("label:Tab api").unwrap();

@@ -206,13 +206,22 @@ impl Sampler {
     /// terminals.
     pub fn read_tree(&mut self, roots: &[u32]) -> Vec<Proc> {
         let system = self.system.get_or_insert_with(System::new);
-        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
         let all: Vec<Proc> = system.processes().values().map(proc_of).collect();
         let mut tree: Vec<Pid> = roots
             .iter()
             .filter(|r| all.iter().any(|p| p.pid == **r))
             .copied()
-            .chain(roots.iter().flat_map(|&r| descendants(&all, r)).map(|p| p.pid))
+            .chain(
+                roots
+                    .iter()
+                    .flat_map(|&r| descendants(&all, r))
+                    .map(|p| p.pid),
+            )
             .map(Pid::from_u32)
             .collect();
         tree.sort_unstable();
@@ -222,7 +231,10 @@ impl Sampler {
             false,
             ProcessRefreshKind::nothing().with_cpu().with_memory(),
         );
-        tree.iter().filter_map(|pid| system.process(*pid)).map(proc_of).collect()
+        tree.iter()
+            .filter_map(|pid| system.process(*pid))
+            .map(proc_of)
+            .collect()
     }
 }
 
@@ -271,7 +283,11 @@ mod tests {
     #[test]
     fn a_tree_read_measures_only_the_roots_and_their_descendants() {
         let me = std::process::id();
-        let (prog, args): (&str, &[&str]) = if cfg!(windows) { ("ping", &["-n", "3", "127.0.0.1"]) } else { ("sleep", &["2"]) };
+        let (prog, args): (&str, &[&str]) = if cfg!(windows) {
+            ("ping", &["-n", "3", "127.0.0.1"])
+        } else {
+            ("sleep", &["2"])
+        };
         let mut child = std::process::Command::new(prog)
             .args(args)
             .stdout(std::process::Stdio::null())
@@ -284,12 +300,22 @@ mod tests {
         let pids: HashSet<u32> = got.iter().map(|p| p.pid).collect();
         assert!(pids.contains(&me), "the root itself");
         assert!(pids.contains(&child.id()), "a descendant");
-        assert!(!pids.contains(&u32::MAX), "a root that is not running is left out");
-        let under: HashSet<u32> = descendants(&got, me).iter().map(|p| p.pid).chain([me]).collect();
+        assert!(
+            !pids.contains(&u32::MAX),
+            "a root that is not running is left out"
+        );
+        let under: HashSet<u32> = descendants(&got, me)
+            .iter()
+            .map(|p| p.pid)
+            .chain([me])
+            .collect();
         assert_eq!(pids, under, "nothing outside the tree");
         let mut machine = System::new();
         machine.refresh_processes(ProcessesToUpdate::All, true);
-        assert!(got.len() < machine.processes().len(), "not every process on the machine");
+        assert!(
+            got.len() < machine.processes().len(),
+            "not every process on the machine"
+        );
     }
 
     #[test]

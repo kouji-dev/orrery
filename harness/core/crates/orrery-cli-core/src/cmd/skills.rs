@@ -50,15 +50,18 @@ pub fn dispatch(cli: &Cli, command: &SkillsCommand) -> ! {
 
 /// The home the agent CLIs keep their folders in.
 fn home() -> PathBuf {
-    <orrery_platform::Os as orrery_platform::Paths>::home()
-        .unwrap_or_else(|| crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE"))
+    <orrery_platform::Os as orrery_platform::Paths>::home().unwrap_or_else(|| {
+        crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE")
+    })
 }
 
 /// `~/.orrery/config.toml` (`ORRERY_HOME` when set), where `skills.install` is written.
 fn config_file() -> PathBuf {
     orrery_config::layer::user_dir()
         .map(|d| d.join(orrery_config::CONFIG_FILE))
-        .unwrap_or_else(|| crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE"))
+        .unwrap_or_else(|| {
+            crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE")
+        })
 }
 
 /// The agents `--agent` names, each known and on this machine; refused with the fix otherwise.
@@ -96,8 +99,14 @@ fn cannot_ask(command: &str) -> ! {
         &style::Report::failure(format!(
             "`orrery skills {command}` asks which agents, and nobody can answer here"
         ))
-        .step("every agent CLI found", format!("orrery skills {command} --yes"))
-        .step("only some", format!("orrery skills {command} --agent claude --agent codex")),
+        .step(
+            "every agent CLI found",
+            format!("orrery skills {command} --yes"),
+        )
+        .step(
+            "only some",
+            format!("orrery skills {command} --agent claude --agent codex"),
+        ),
     )
 }
 
@@ -128,7 +137,10 @@ fn install(cli: &Cli, ids: &[String], yes: bool) -> ! {
     } else if found.is_empty() {
         found.clone()
     } else {
-        eprintln!("{}", style::strong("Install Orrery's skill for which agents?"));
+        eprintln!(
+            "{}",
+            style::strong("Install Orrery's skill for which agents?")
+        );
         for (n, a) in found.iter().enumerate() {
             eprintln!("  {}  {}", style::id(&(n + 1).to_string()), a.title);
         }
@@ -215,11 +227,17 @@ fn uninstall(cli: &Cli, ids: &[String], yes: bool) -> ! {
         cannot_ask("uninstall")
     } else {
         if installed.is_empty() {
-            eprintln!("{}", style::quiet("Orrery's skill is not installed anywhere"));
+            eprintln!(
+                "{}",
+                style::quiet("Orrery's skill is not installed anywhere")
+            );
             Exit::Ok.exit();
         }
         let titles: Vec<_> = installed.iter().map(|a| a.title).collect();
-        let go = ask(&format!("Remove Orrery's skill from {}? [y/N] ", titles.join(", ")));
+        let go = ask(&format!(
+            "Remove Orrery's skill from {}? [y/N] ",
+            titles.join(", ")
+        ));
         if !(go.eq_ignore_ascii_case("y") || go.eq_ignore_ascii_case("yes")) {
             eprintln!("{}", style::quiet("nothing removed"));
             Exit::Ok.exit();
@@ -240,7 +258,10 @@ fn uninstall(cli: &Cli, ids: &[String], yes: bool) -> ! {
         };
         match skills_install::read(&config) {
             Ok(Some(SkillsInstall::All)) => Some(left(
-                agents::found(&home).iter().map(|a| a.id.to_owned()).collect(),
+                agents::found(&home)
+                    .iter()
+                    .map(|a| a.id.to_owned())
+                    .collect(),
             )),
             Ok(Some(SkillsInstall::Agents(have))) => Some(left(have)),
             _ => None,
@@ -290,10 +311,7 @@ fn run(
     let mut code = Exit::Ok;
     for agent in chosen {
         match act(agent, home) {
-            Ok(out) if json => println!(
-                "{}",
-                serde_json::to_value(&out).unwrap_or_default()
-            ),
+            Ok(out) if json => println!("{}", serde_json::to_value(&out).unwrap_or_default()),
             Ok(out) => {
                 let what = if out.changed.is_empty() {
                     style::quiet("already up to date")

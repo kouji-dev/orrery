@@ -472,7 +472,10 @@ const EXT_SETTLE: Duration = Duration::from_millis(500);
 /// receiver then never wakes and the loop polls every [`EXT_POLL`].
 fn extensions_watch(
     installed: &Path,
-) -> (Option<notify::RecommendedWatcher>, tokio::sync::mpsc::Receiver<()>) {
+) -> (
+    Option<notify::RecommendedWatcher>,
+    tokio::sync::mpsc::Receiver<()>,
+) {
     use notify::Watcher as _;
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {

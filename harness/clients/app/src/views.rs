@@ -117,7 +117,10 @@ pub struct Rules {
 }
 
 /// The terminal's rules.
-pub const TERMINAL: Rules = Rules { reask_grown_requires: true, reload_on_theme: false };
+pub const TERMINAL: Rules = Rules {
+    reask_grown_requires: true,
+    reload_on_theme: false,
+};
 
 #[cfg(test)]
 thread_local! {
@@ -230,8 +233,21 @@ pub(crate) fn rescan<A: Surface>(
                 .unwrap_or_else(|| crate::extensions::title_case(surface));
             if let Some(pos) = list.iter().position(|v| v.key == key) {
                 let mut view = list.remove(pos);
-                (view.place, view.order, view.title, view.shows, view.height, view.hidden) =
-                    (at.place, at.order, title, decl.shows.as_str(), at.height, at.hidden);
+                (
+                    view.place,
+                    view.order,
+                    view.title,
+                    view.shows,
+                    view.height,
+                    view.hidden,
+                ) = (
+                    at.place,
+                    at.order,
+                    title,
+                    decl.shows.as_str(),
+                    at.height,
+                    at.hidden,
+                );
                 view.icon.clone_from(&decl.icon);
                 if installed_again {
                     view.refresh(ext, &decl.entry);
@@ -247,8 +263,21 @@ pub(crate) fn rescan<A: Surface>(
                 }
             };
             let mut view = View::fresh(key, ext, surface, &decl.entry, (channel, params, app));
-            (view.title, view.place, view.order, view.shows, view.height, view.hidden) =
-                (title, at.place, at.order, decl.shows.as_str(), at.height, at.hidden);
+            (
+                view.title,
+                view.place,
+                view.order,
+                view.shows,
+                view.height,
+                view.hidden,
+            ) = (
+                title,
+                at.place,
+                at.order,
+                decl.shows.as_str(),
+                at.height,
+                at.hidden,
+            );
             view.icon.clone_from(&decl.icon);
             view.rebuild = rebuild(ext, decl);
             view.requires = requires.clone();
@@ -297,14 +326,21 @@ pub(crate) fn rescan<A: Surface>(
         };
         let web = ext.manifest.web_schemes().to_vec();
         // The call is the client's; the copy's policy (`bundles::pane_view`) is what lets its VM reach it.
-        if let Some(serve) = crate::window::pass::SERVE_LOCAL.get().filter(|_| web.iter().any(|s| s == "file")) {
+        if let Some(serve) = crate::window::pass::SERVE_LOCAL
+            .get()
+            .filter(|_| web.iter().any(|s| s == "file"))
+        {
             let serve = serve.clone();
             channel.handle("orrery.serveLocal", move |call| serve(call));
         }
         let mut view = View::fresh(key, ext, pane, &decl.entry, (channel, params, app));
         // Only the desktop opens panes: its list gives every view a height, a copy none.
-        (view.title, view.place, view.height, view.web) =
-            (decl.title.clone(), PANE_PLACE.to_owned(), Some(String::new()), web);
+        (view.title, view.place, view.height, view.web) = (
+            decl.title.clone(),
+            PANE_PLACE.to_owned(),
+            Some(String::new()),
+            web,
+        );
         next.push(view);
     }
     for (why, n) in refused {
@@ -423,7 +459,12 @@ impl Views {
             true,
             |key, decl| {
                 let (place, order) = config.place(key, decl.place.as_str());
-                Placed { place, order, height: None, hidden: Some(config.hidden(key)) }
+                Placed {
+                    place,
+                    order,
+                    height: None,
+                    hidden: Some(config.hidden(key)),
+                }
             },
             |key, ext, surface| {
                 let channel = HostChannel::new();
@@ -513,7 +554,13 @@ impl Views {
 
 impl<A: Surface> View<A> {
     /// A new view of `ext` on its surface, not loaded yet: the rescan fills in where it goes.
-    fn fresh(key: String, ext: &crate::extensions::Installed, surface: &str, entry: &str, (channel, params, app): Opened<A>) -> Self {
+    fn fresh(
+        key: String,
+        ext: &crate::extensions::Installed,
+        surface: &str,
+        entry: &str,
+        (channel, params, app): Opened<A>,
+    ) -> Self {
         Self {
             key,
             ext: ext.id.clone(),
@@ -551,14 +598,22 @@ impl<A: Surface> View<A> {
     /// place, so the new one shows without restarting the app. Its state in the old one is lost.
     fn refresh(&mut self, ext: &crate::extensions::Installed, entry: &str) {
         if let Some(now) = moved(&self.dir, &self.entry, self.stamp, ext, entry) {
-            (self.dir, self.entry, self.dev, self.stamp) = (ext.dir.clone(), entry.to_owned(), ext.dev, now);
+            (self.dir, self.entry, self.dev, self.stamp) =
+                (ext.dir.clone(), entry.to_owned(), ext.dev, now);
             self.loaded = false;
         }
     }
 
     /// Its block is drawn (true) or not: told to the view when it changed.
     pub fn set_shown(&mut self, core: &Core, shown: bool) {
-        tell_shown(core, &self.channel, &self.key, self.wasm.as_ref(), &mut self.told, shown);
+        tell_shown(
+            core,
+            &self.channel,
+            &self.key,
+            self.wasm.as_ref(),
+            &mut self.told,
+            shown,
+        );
     }
 
     /// A linked view whose `[requires]` is no longer what the person allowed:
@@ -651,10 +706,7 @@ pub fn serve(core: &Core) {
     core.shell.handle("orrery.consent", move |call| {
         if let Some(key) = call.data()["key"].as_str() {
             let allow = call.data()["allow"] == true;
-            c.shared
-                .lock()
-                .consent
-                .push((key.to_owned(), allow));
+            c.shared.lock().consent.push((key.to_owned(), allow));
         }
         call.resolve(Value::Null);
     });
@@ -688,7 +740,10 @@ pub fn serve(core: &Core) {
         let mut props = call.data()["props"].clone();
         let mut s = c.registry.lock();
         // The shell's props replace the view's; whether it is shown is the host's, and stays.
-        if let (Some(p), Some(shown)) = (props.as_object_mut(), s.props.get(&key).and_then(|was| was.get(SHOWN))) {
+        if let (Some(p), Some(shown)) = (
+            props.as_object_mut(),
+            s.props.get(&key).and_then(|was| was.get(SHOWN)),
+        ) {
             p.insert(SHOWN.to_owned(), shown.clone());
         }
         if let Some(channel) = s.channels.get(&key) {
@@ -801,29 +856,50 @@ mod tests {
     /// with the desktop's look.
     #[test]
     fn both_clients_rescan_through_one_fn_each_with_its_own_rules() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let home = tempfile::tempdir().unwrap();
         orrery_config::ade::trust_in_process(home.path());
-        let dir = home.path().join(orrery_config::layer::CONFIG_DIR).join("extensions").join("fx");
+        let dir = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("fx");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("orrery.toml"),
             "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"pane.right\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("panel.tsx"), "export default function V() { return null; }\n").unwrap();
+        std::fs::write(
+            dir.join("panel.tsx"),
+            "export default function V() { return null; }\n",
+        )
+        .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let config = AdeConfig { leader: String::new(), file: Default::default() };
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
         let last = || RESCANNED_WITH.with(std::cell::Cell::get);
 
         let mut terminal = Views::new(TerminalCapabilities::default());
         terminal.rescan(&core, &config);
-        assert_eq!(last(), Some(TERMINAL), "the terminal's rescan is the one rescan");
+        assert_eq!(
+            last(),
+            Some(TERMINAL),
+            "the terminal's rescan is the one rescan"
+        );
         // The machine's own installed extensions are listed too: only ours is looked at.
         assert!(terminal.list.iter().any(|v| v.ext == "fx"));
         RESCANNED_WITH.with(|r| r.set(None));
         let _window = Pass::new(&mut Closed, &core, &config, &Look::cells());
-        assert_eq!(last(), Some(WINDOW), "the window's rescan is the one rescan");
+        assert_eq!(
+            last(),
+            Some(WINDOW),
+            "the window's rescan is the one rescan"
+        );
         assert!(TERMINAL.reask_grown_requires && !TERMINAL.reload_on_theme);
         assert!(!WINDOW.reask_grown_requires && WINDOW.reload_on_theme);
 
@@ -836,15 +912,27 @@ mod tests {
                 rules,
                 &Value::Null,
                 false,
-                |_, _| Placed { place: "pane.right".into(), order: 0, height: None, hidden: None },
+                |_, _| Placed {
+                    place: "pane.right".into(),
+                    order: 0,
+                    height: None,
+                    hidden: None,
+                },
                 |key, ext, surface| {
                     let channel = HostChannel::new();
                     core.serve_view(&channel, key, ext, surface);
                     Ok((channel, serde_json::Map::new(), Fake))
                 },
             );
-            let view = list.iter_mut().find(|v| v.ext == "fx").expect("fx is listed");
-            assert_eq!(view.requires.is_null(), !rules.reask_grown_requires, "{rules:?}: the consent is kept to ask again");
+            let view = list
+                .iter_mut()
+                .find(|v| v.ext == "fx")
+                .expect("fx is listed");
+            assert_eq!(
+                view.requires.is_null(),
+                !rules.reask_grown_requires,
+                "{rules:?}: the consent is kept to ask again"
+            );
             view.load(&core, rules);
             assert_eq!(view.status, Status::Ready, "{rules:?}");
             assert_eq!(

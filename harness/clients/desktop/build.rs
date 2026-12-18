@@ -14,7 +14,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile("packaging/windows/orrery.rc", embed_resource::NONE)
             .manifest_optional()
-            .unwrap_or_else(|e| panic!("the exe's icon does not compile ({e}): install the Windows SDK (rc.exe)"));
+            .unwrap_or_else(|e| {
+                panic!("the exe's icon does not compile ({e}): install the Windows SDK (rc.exe)")
+            });
     }
     let sets = [nsh_base::registry().into()];
     let modules = compile::modules(Path::new("ui"), &sets)

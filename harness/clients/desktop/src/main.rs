@@ -69,11 +69,18 @@ fn main() -> ExitCode {
     // The node's address, or why not, comes in the log after these lines.
     let home = args.home.clone().or_else(orrery_config::layer::user_dir);
     if let Some(path) = orrery_app::log::default_path(home.as_deref()) {
-        let start = orrery_app::log::start_lines("orrery-desktop", env!("CARGO_PKG_VERSION"), home.as_deref());
+        let start = orrery_app::log::start_lines(
+            "orrery-desktop",
+            env!("CARGO_PKG_VERSION"),
+            home.as_deref(),
+        );
         orrery_app::log::init(path, start);
     }
     match &login_path {
-        Some(path) => orrery_app::log::info("app", &format!("PATH is your login shell's: {}", path.to_string_lossy())),
+        Some(path) => orrery_app::log::info(
+            "app",
+            &format!("PATH is your login shell's: {}", path.to_string_lossy()),
+        ),
         None if cfg!(windows) => {}
         None => orrery_app::log::warn(
             "app",

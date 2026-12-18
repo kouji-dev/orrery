@@ -42,7 +42,12 @@ fn both_changes() -> (Node, Headless) {
     node.answer(
         "views",
         json!([
-            with("changes-rs:panel", "Changes (Rust)", "pane.right", "repository"),
+            with(
+                "changes-rs:panel",
+                "Changes (Rust)",
+                "pane.right",
+                "repository"
+            ),
             with("changes:panel", "Changes", "pane.right", "repository"),
             with("files:tree", "Files", "pane.left", "agent"),
         ]),
@@ -61,8 +66,14 @@ fn a_changed_file_from_files_opens_in_the_changes_view_that_shows_it() {
     // The running session is a tab under its folder `home` (decisions 0167, 0179).
     app.wait_for("label:Changes (Rust)").unwrap();
     app.send_host_event("view.shared", json!({ "ext": "files", "key": "changes", "value": { "path": "C:/p/pay/notes.md", "at": 1 } })).unwrap();
-    let asked = node.wait_call(&mut app, "viewProps", |d| d["props"]["path"] == "C:/p/pay/notes.md");
-    assert_eq!(asked["key"], "changes:panel", "the file went to {}", asked["key"]);
+    let asked = node.wait_call(&mut app, "viewProps", |d| {
+        d["props"]["path"] == "C:/p/pay/notes.md"
+    });
+    assert_eq!(
+        asked["key"], "changes:panel",
+        "the file went to {}",
+        asked["key"]
+    );
 }
 
 // ── The Files extension's views, headless with the desktop's params ───────────────────────────────────────────────
@@ -174,7 +185,10 @@ fn shop() -> Arc<Mutex<Disk>> {
     let docs = format!(r"{ROOT}\docs");
     Arc::new(Mutex::new(Disk {
         dirs: vec![
-            (ROOT.to_owned(), entries(&[("b.ts", false), ("docs", true), ("src", true)])),
+            (
+                ROOT.to_owned(),
+                entries(&[("b.ts", false), ("docs", true), ("src", true)]),
+            ),
             (src, entries(&[("a.ts", false)])),
             (docs, entries(&[("readme.md", false)])),
         ],
@@ -184,7 +198,13 @@ fn shop() -> Arc<Mutex<Disk>> {
 }
 
 fn colour(app: &Headless, selector: &str) -> String {
-    format!("{:?}", app.screen().span_style(selector).unwrap_or_else(|e| panic!("{selector}: {e}")).color)
+    format!(
+        "{:?}",
+        app.screen()
+            .span_style(selector)
+            .unwrap_or_else(|e| panic!("{selector}: {e}"))
+            .color
+    )
 }
 
 /// A folder opened shows what it holds (read when it opens).
@@ -207,7 +227,11 @@ fn a_file_written_into_an_open_folder_appears() {
     app.press("text:src").unwrap();
     app.wait_for("text:a.ts").unwrap();
     disk.lock().unwrap().dirs[1].1 = entries(&[("a.ts", false), ("new.ts", false)]);
-    app.send_host_event("view.changed", json!({ "watch": "w-1", "path": "C:/p/shop/src/new.ts" })).unwrap();
+    app.send_host_event(
+        "view.changed",
+        json!({ "watch": "w-1", "path": "C:/p/shop/src/new.ts" }),
+    )
+    .unwrap();
     app.wait_for("text:new.ts").unwrap();
 }
 
@@ -221,17 +245,36 @@ fn a_changed_file_and_the_folders_above_it_are_coloured() {
     app.press("text:src").unwrap();
     app.wait_for("text:a.ts").unwrap();
     app.wait_for("text:M").unwrap();
-    assert_ne!(colour(&app, "text:a.ts"), colour(&app, "text:b.ts"), "a changed file is drawn as an unchanged one");
-    assert_ne!(colour(&app, "text:src"), colour(&app, "text:docs"), "a folder holding a change is drawn as one that holds none");
+    assert_ne!(
+        colour(&app, "text:a.ts"),
+        colour(&app, "text:b.ts"),
+        "a changed file is drawn as an unchanged one"
+    );
+    assert_ne!(
+        colour(&app, "text:src"),
+        colour(&app, "text:docs"),
+        "a folder holding a change is drawn as one that holds none"
+    );
     // Folded too: the folder's colour comes from git, not from what the tree has listed.
     app.press("text:src").unwrap();
-    app.wait_for_gone("text:a.ts", Duration::from_secs(2)).unwrap();
-    assert_ne!(colour(&app, "text:src"), colour(&app, "text:docs"), "a folded folder holding a change is drawn as one that holds none");
+    app.wait_for_gone("text:a.ts", Duration::from_secs(2))
+        .unwrap();
+    assert_ne!(
+        colour(&app, "text:src"),
+        colour(&app, "text:docs"),
+        "a folded folder holding a change is drawn as one that holds none"
+    );
 }
 
 /// What the view asked the shell (`orrery.app` calls) with `op`.
 fn asked(disk: &Arc<Mutex<Disk>>, op: &str) -> Vec<Value> {
-    disk.lock().unwrap().calls.iter().filter(|c| c["app"]["op"] == op).map(|c| c["app"].clone()).collect()
+    disk.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["app"]["op"] == op)
+        .map(|c| c["app"].clone())
+        .collect()
 }
 
 /// `src` opened, so `a.ts` (changed) and `b.ts` (unchanged) are rows.
@@ -251,11 +294,18 @@ fn a_single_press_on_a_changed_file_opens_changes_on_it() {
     let (disk, mut app) = tree_with_src_open();
     app.press("text:a.ts").unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
-    assert!(asked(&disk, "setShared").iter().all(|c| c["key"] != "changes"), "Changes opened before a second press could come");
+    assert!(
+        asked(&disk, "setShared")
+            .iter()
+            .all(|c| c["key"] != "changes"),
+        "Changes opened before a second press could come"
+    );
     app.wait(Duration::from_millis(500)).unwrap();
     let path = format!(r"{ROOT}\src\a.ts");
     assert!(
-        asked(&disk, "setShared").iter().any(|c| c["key"] == "changes" && c["value"]["path"] == path.as_str()),
+        asked(&disk, "setShared")
+            .iter()
+            .any(|c| c["key"] == "changes" && c["value"]["path"] == path.as_str()),
         "{:?}",
         asked(&disk, "setShared")
     );
@@ -282,21 +332,44 @@ fn a_double_press_opens_the_file_in_the_files_pane() {
     app.wait(Duration::from_millis(800)).unwrap();
     let path = format!(r"{ROOT}\src\a.ts");
     let opens = asked(&disk, "tabs");
-    let open = opens.iter().find(|c| c["ask"] == "openItem").unwrap_or_else(|| panic!("no openItem: {opens:?}"));
+    let open = opens
+        .iter()
+        .find(|c| c["ask"] == "openItem")
+        .unwrap_or_else(|| panic!("no openItem: {opens:?}"));
     assert_eq!(open["args"]["kind"], "files:editor");
     assert_eq!(open["args"]["once"], "tab");
     let item = &open["args"]["item"];
-    assert_eq!(json!([item["id"], item["title"], item["props"]["path"], item["props"]["root"]]), json!([path, "a.ts", path, ROOT]));
+    assert_eq!(
+        json!([
+            item["id"],
+            item["title"],
+            item["props"]["path"],
+            item["props"]["root"]
+        ]),
+        json!([path, "a.ts", path, ROOT])
+    );
     assert!(item.get("icon").is_none(), "{item}");
-    assert!(asked(&disk, "openTab").is_empty(), "a file tab of its own was asked for");
-    assert!(asked(&disk, "setShared").iter().all(|c| c["key"] != "changes"), "the first press flashed Changes");
+    assert!(
+        asked(&disk, "openTab").is_empty(),
+        "a file tab of its own was asked for"
+    );
+    assert!(
+        asked(&disk, "setShared")
+            .iter()
+            .all(|c| c["key"] != "changes"),
+        "the first press flashed Changes"
+    );
 }
 
 /// The panel's foot says what a press does.
 #[test]
 fn the_foot_says_what_a_press_does() {
     let (_disk, app) = tree_with_src_open();
-    assert!(app.shows("click: changes · double-click: open"), "{}", app.screen().texts().join(" | "));
+    assert!(
+        app.shows("click: changes · double-click: open"),
+        "{}",
+        app.screen().texts().join(" | ")
+    );
 }
 
 /// A file opened in the File tab: its text in the Editor, with its language's colours (Rust here).
@@ -304,12 +377,29 @@ fn the_foot_says_what_a_press_does() {
 fn a_file_opened_in_the_file_tab_shows_its_text() {
     let disk = shop();
     let path = format!(r"{ROOT}\src\main.rs");
-    disk.lock().unwrap().files.push((path.clone(), "fn main() {\n    let x = 1;\n}\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    disk.lock()
+        .unwrap()
+        .files
+        .push((path.clone(), "fn main() {\n    let x = 1;\n}\n".to_owned()));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&path, Some(ROOT)),
+    );
     app.wait_for("text:/main\\.rs/").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
-    let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
-    assert!(reads.iter().any(|c| c["path"] == path.as_str()), "the file was never read: {reads:?}");
+    let reads: Vec<Value> = disk
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["t"] == "view.read")
+        .cloned()
+        .collect();
+    assert!(
+        reads.iter().any(|c| c["path"] == path.as_str()),
+        "the file was never read: {reads:?}"
+    );
     let shown = app.screen().texts().join(" | ");
     // shortcut: headless gives the Editor's lines as whole spans, one colour each, so the syntax colours cannot be
     // checked here; the window's (nsh-platform-windows) drawing of `language` is what to check.
@@ -322,13 +412,23 @@ fn a_file_opened_in_the_file_tab_shows_its_text() {
 fn a_markdown_file_opens_in_the_file_tab() {
     let disk = shop();
     let path = format!(r"{ROOT}\docs\readme.md");
-    disk.lock().unwrap().files.push((path.clone(), "# Title\n\nSome *text*, a [link](https://x.y) and ![a picture](p.png).\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    disk.lock().unwrap().files.push((
+        path.clone(),
+        "# Title\n\nSome *text*, a [link](https://x.y) and ![a picture](p.png).\n".to_owned(),
+    ));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&path, Some(ROOT)),
+    );
     // Its name is on the pane's strip, the app's (decision 0184 §3): the view shows the text.
     app.wait_for("text:/Title/").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
     let shown = app.screen().texts().join(" | ");
-    assert!(!shown.contains("could not read") && !shown.contains("✗"), "{shown}");
+    assert!(
+        !shown.contains("could not read") && !shown.contains("✗"),
+        "{shown}"
+    );
 }
 
 /// The outline at the preview's left (board \`files-markdown-outline\`): a row a heading, a tick at rest, opening under
@@ -337,22 +437,42 @@ fn a_markdown_file_opens_in_the_file_tab() {
 fn a_markdown_files_outline_lists_its_headings_and_opens_under_the_pointer() {
     let disk = shop();
     let path = format!(r"{ROOT}\docs\outline.md");
-    disk.lock().unwrap().files.push((path.clone(), "# Guide\n\ntext\n\n## Goals\n\ntext\n\n### Limits\n\ntext\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    disk.lock().unwrap().files.push((
+        path.clone(),
+        "# Guide\n\ntext\n\n## Goals\n\ntext\n\n### Limits\n\ntext\n".to_owned(),
+    ));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&path, Some(ROOT)),
+    );
     app.wait_for("label:Goals").unwrap();
     let closed = rect(&app, "label:Goals");
     assert!(closed.h <= 9.0, "resting, a row is a tick: {closed:?}");
     app.hover("label:Goals").unwrap();
     app.wait(Duration::from_millis(900)).unwrap();
     let open = rect(&app, "label:Goals");
-    assert!(open.h >= 25.0 && open.w > closed.w + 100.0, "open, a row holds its name: {open:?} from {closed:?}");
+    assert!(
+        open.h >= 25.0 && open.w > closed.w + 100.0,
+        "open, a row holds its name: {open:?} from {closed:?}"
+    );
 
     let one = format!(r"{ROOT}\docs\one.md");
-    disk.lock().unwrap().files.push((one.clone(), "# Alone\n\ntext\n".to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&one, Some(ROOT)));
+    disk.lock()
+        .unwrap()
+        .files
+        .push((one.clone(), "# Alone\n\ntext\n".to_owned()));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&one, Some(ROOT)),
+    );
     app.wait_for("text:/Alone/").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
-    assert!(!app.screen().matches("label:Alone").unwrap(), "one heading: nothing to navigate");
+    assert!(
+        !app.screen().matches("label:Alone").unwrap(),
+        "one heading: nothing to navigate"
+    );
 }
 
 /// A tab restored after a restart is opened with its path only (`[[tabs]] file`): it takes the folder of the running
@@ -362,7 +482,10 @@ fn a_markdown_files_outline_lists_its_headings_and_opens_under_the_pointer() {
 fn a_restored_file_tab_takes_its_sessions_folder() {
     let disk = shop();
     let path = format!(r"{ROOT}\docs\readme.md");
-    disk.lock().unwrap().files.push((path.clone(), "# Title\n".to_owned()));
+    disk.lock()
+        .unwrap()
+        .files
+        .push((path.clone(), "# Title\n".to_owned()));
     let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, None));
     app.wait_for("text:Source").unwrap();
     app.press("text:Source").unwrap();
@@ -378,12 +501,27 @@ fn a_restored_file_tab_takes_its_sessions_folder() {
 fn common_languages_are_highlighted() {
     let samples: &[(&str, &str, &str, &str)] = &[
         ("a.ts", "export const alpha = 'beta';\n", "export", "'beta'"),
-        ("a.tsx", "export const alpha = <div>beta</div>;\n", "export", "alpha"),
-        ("a.js", "function gamma() { return 42; }\n", "function", "42"),
+        (
+            "a.tsx",
+            "export const alpha = <div>beta</div>;\n",
+            "export",
+            "alpha",
+        ),
+        (
+            "a.js",
+            "function gamma() { return 42; }\n",
+            "function",
+            "42",
+        ),
         ("a.json", "{ \"key\": 12 }\n", "\"key\"", "12"),
         ("a.rs", "fn main() {}\n", "fn", "main"),
         ("a.toml", "name = \"orrery\"\n", "name", "\"orrery\""),
-        ("a.md", "# Heading\n\nplain words\n", "Heading", "plain words"),
+        (
+            "a.md",
+            "# Heading\n\nplain words\n",
+            "Heading",
+            "plain words",
+        ),
         ("a.py", "def delta():\n    return 7\n", "def", "delta"),
         ("a.html", "<div class=\"x\">hi</div>\n", "class", "\"x\""),
         ("a.css", ".box { color: red; }\n", "color", "red"),
@@ -394,8 +532,15 @@ fn common_languages_are_highlighted() {
     for (name, text, a, b) in samples {
         let disk = shop();
         let path = format!(r"{ROOT}\src\{name}");
-        disk.lock().unwrap().files.push((path.clone(), (*text).to_owned()));
-        let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+        disk.lock()
+            .unwrap()
+            .files
+            .push((path.clone(), (*text).to_owned()));
+        let mut app = files_view(
+            "views/file.tsx",
+            Arc::clone(&disk),
+            pane_props(&path, Some(ROOT)),
+        );
         // A Markdown file opens on its preview (decision 0168): its source is one press away.
         if name.ends_with(".md") {
             app.wait_for("text:Source").unwrap();
@@ -412,7 +557,15 @@ fn common_languages_are_highlighted() {
             }
         }
         if !differ {
-            plain.push(format!("{name}: {a} {:?} / {b} {:?}", app.screen().span_style(&format!("text:{a}")).map(|s| s.color), app.screen().span_style(&format!("text:{b}")).map(|s| s.color)));
+            plain.push(format!(
+                "{name}: {a} {:?} / {b} {:?}",
+                app.screen()
+                    .span_style(&format!("text:{a}"))
+                    .map(|s| s.color),
+                app.screen()
+                    .span_style(&format!("text:{b}"))
+                    .map(|s| s.color)
+            ));
         }
     }
     assert!(plain.is_empty(), "drawn without syntax colours: {plain:?}");
@@ -429,9 +582,13 @@ fn the_filter_narrows_the_tree_to_the_matching_files() {
     let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
     app.wait_for("text:b.ts").unwrap();
     app.type_text("label:Filter files", "rdme").unwrap();
-    app.wait_for_gone("text:b.ts", Duration::from_secs(2)).unwrap();
+    app.wait_for_gone("text:b.ts", Duration::from_secs(2))
+        .unwrap();
     let shown = app.screen().texts().join("");
-    assert!(shown.contains("readme.md") && shown.contains("docs"), "{shown}");
+    assert!(
+        shown.contains("readme.md") && shown.contains("docs"),
+        "{shown}"
+    );
     assert!(!shown.contains("a.ts"), "{shown}");
     // Nothing matches: the empty state, and Clear filter brings the tree back.
     app.clear("label:Filter files").unwrap();
@@ -448,7 +605,14 @@ fn a_file_dragged_onto_a_folder_moves_into_it() {
     let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
     app.wait_for("text:b.ts").unwrap();
     let (f, t) = (rect(&app, "text:b.ts"), rect(&app, "text:docs"));
-    app.drag("text:b.ts", nsh_core::geometry::point(Points(t.x - f.x + 4.0), Points(t.y - f.y + t.h / 2.0 - f.h / 2.0))).unwrap();
+    app.drag(
+        "text:b.ts",
+        nsh_core::geometry::point(
+            Points(t.x - f.x + 4.0),
+            Points(t.y - f.y + t.h / 2.0 - f.h / 2.0),
+        ),
+    )
+    .unwrap();
     let from = format!(r"{ROOT}\b.ts");
     let to = format!(r"{ROOT}\docs\b.ts");
     let mut runs = Vec::new();
@@ -459,7 +623,11 @@ fn a_file_dragged_onto_a_folder_moves_into_it() {
         }
         app.wait(Duration::from_millis(100)).unwrap();
     }
-    assert_eq!(runs.first().map(|r| r["args"].clone()), Some(json!([from, to])), "{runs:?}");
+    assert_eq!(
+        runs.first().map(|r| r["args"].clone()),
+        Some(json!([from, to])),
+        "{runs:?}"
+    );
     assert_eq!(runs[0]["name"], "fs.rename");
     app.wait_for("text:Undo").unwrap();
 }
@@ -472,11 +640,25 @@ const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+
 fn an_image_opens_as_a_picture() {
     let disk = shop();
     let path = format!(r"{ROOT}\logo.png");
-    disk.lock().unwrap().images.push((path.clone(), PNG.to_owned()));
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    disk.lock()
+        .unwrap()
+        .images
+        .push((path.clone(), PNG.to_owned()));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&path, Some(ROOT)),
+    );
     app.wait_for("id:file-image").unwrap();
     app.wait_for("text:/ B/").unwrap();
-    let reads: Vec<Value> = disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.read").cloned().collect();
+    let reads: Vec<Value> = disk
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| c["t"] == "view.read")
+        .cloned()
+        .collect();
     assert!(reads.is_empty(), "an image was read as text: {reads:?}");
 }
 
@@ -490,11 +672,22 @@ fn autosave_delay_writes_once() {
         d.files.push((path.clone(), "fn main() {}\n".to_owned()));
         d.settings = json!({ "autosave": "delay" });
     }
-    let mut app = files_view("views/file.tsx", Arc::clone(&disk), pane_props(&path, Some(ROOT)));
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane_props(&path, Some(ROOT)),
+    );
     app.wait_for("label:Text of main.rs").unwrap();
     app.type_text("label:Text of main.rs", "x").unwrap();
     app.wait(Duration::from_millis(400)).unwrap();
-    let writes = |disk: &Arc<Mutex<Disk>>| disk.lock().unwrap().calls.iter().filter(|c| c["t"] == "view.write" && c["path"] == path.as_str()).count();
+    let writes = |disk: &Arc<Mutex<Disk>>| {
+        disk.lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|c| c["t"] == "view.write" && c["path"] == path.as_str())
+            .count()
+    };
     assert_eq!(writes(&disk), 0, "saved before the delay");
     app.wait(Duration::from_millis(1500)).unwrap();
     assert_eq!(writes(&disk), 1);
@@ -508,18 +701,34 @@ fn autosave_delay_writes_once() {
 fn a_long_folder_scrolls_in_the_pane() {
     let names: Vec<String> = (0..80).map(|i| format!("file-{i:03}.ts")).collect();
     let list: Vec<(&str, bool)> = names.iter().map(|n| (n.as_str(), false)).collect();
-    let disk = Arc::new(Mutex::new(Disk { dirs: vec![(ROOT.to_owned(), entries(&list))], ..Disk::default() }));
+    let disk = Arc::new(Mutex::new(Disk {
+        dirs: vec![(ROOT.to_owned(), entries(&list))],
+        ..Disk::default()
+    }));
     let mut app = files_view("views/tree.tsx", Arc::clone(&disk), json!({}));
     app.wait_for("text:file-000.ts").unwrap();
     let list = app
         .screen()
         .layout_nodes()
         .into_iter()
-        .find(|n| n.scroll.as_ref().and_then(|s| s.content_size).is_some_and(|c| c.height > n.bounds.size.height))
+        .find(|n| {
+            n.scroll
+                .as_ref()
+                .and_then(|s| s.content_size)
+                .is_some_and(|c| c.height > n.bounds.size.height)
+        })
         .expect("the tree scrolls: its rows run past it");
-    assert!(list.bounds.origin.y.0 + list.bounds.size.height.0 <= 600.5, "the tree runs past the pane: {:?}", list.bounds);
+    assert!(
+        list.bounds.origin.y.0 + list.bounds.size.height.0 <= 600.5,
+        "the tree runs past the pane: {:?}",
+        list.bounds
+    );
     for _ in 0..30 {
-        app.wheel(&format!("view:{}", list.id), nsh_core::geometry::point(Points(0.0), Points(400.0))).unwrap();
+        app.wheel(
+            &format!("view:{}", list.id),
+            nsh_core::geometry::point(Points(0.0), Points(400.0)),
+        )
+        .unwrap();
         app.wait(std::time::Duration::from_millis(30)).unwrap();
     }
     app.wait_for("text:file-079.ts").unwrap();

@@ -37,7 +37,8 @@ pub fn config_file() -> Option<PathBuf> {
     orrery_config::layer::user_dir().map(|d| d.join(orrery_config::CONFIG_FILE))
 }
 
-const NO_HOME: &str = "no home directory: set HOME (USERPROFILE on Windows), then start Orrery again";
+const NO_HOME: &str =
+    "no home directory: set HOME (USERPROFILE on Windows), then start Orrery again";
 
 /// Serves `orrery.skills` on the shell's channel, and installs at once what the key names and lacks.
 pub fn serve(core: &Core) {
@@ -48,9 +49,9 @@ pub fn serve(core: &Core) {
             .spawn(move || at_start(&h, &c))
             .ok();
     }
-    core.shell
-        .clone()
-        .handle("orrery.skills", move |call| answer(call, home.clone(), config.clone()));
+    core.shell.clone().handle("orrery.skills", move |call| {
+        answer(call, home.clone(), config.clone())
+    });
 }
 
 /// A start (decision 0189 §8): what `skills.install` names and has no skill yet is installed; said in the log.
@@ -63,7 +64,9 @@ pub fn at_start(home: &Path, config: &Path) {
         }
         Err(why) => orrery_app::log::warn(
             "skills",
-            &format!("Orrery's skill was not installed at start: {why}. Settings › Skill shows each agent and installs again"),
+            &format!(
+                "Orrery's skill was not installed at start: {why}. Settings › Skill shows each agent and installs again"
+            ),
         ),
     }
 }
@@ -93,7 +96,11 @@ fn failure(id: &str, title: &str, why: impl Into<String>) -> Value {
 pub fn handle(data: &Value, home: &Path, config: &Path) -> Result<Value, String> {
     let ids: Vec<String> = data["ids"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     let op = data["op"].as_str().unwrap_or("status");
     let mut failed = Vec::new();
@@ -115,7 +122,11 @@ pub fn handle(data: &Value, home: &Path, config: &Path) -> Result<Value, String>
             ));
         }
     };
-    let act: fn(&'static Agent, &Path) -> Result<Outcome, String> = if op == "remove" { agents::uninstall } else { agents::install };
+    let act: fn(&'static Agent, &Path) -> Result<Outcome, String> = if op == "remove" {
+        agents::uninstall
+    } else {
+        agents::install
+    };
     // The key keeps only what was done: an agent whose files were refused is not remembered as installed.
     let mut done = Vec::new();
     for agent in &chosen {
@@ -161,11 +172,22 @@ fn named(ids: &[String], home: &Path, failed: &mut Vec<Value>) -> Vec<&'static A
     ids.iter()
         .filter_map(|id| match agents::agent(id) {
             None => {
-                failed.push(failure(id, id, format!("Orrery does not write its skill for `{id}`: pick one listed here")));
+                failed.push(failure(
+                    id,
+                    id,
+                    format!("Orrery does not write its skill for `{id}`: pick one listed here"),
+                ));
                 None
             }
             Some(a) if !a.found(home) => {
-                failed.push(failure(a.id, a.title, format!("{} is not on this computer: install it and start it once, then try again", a.title)));
+                failed.push(failure(
+                    a.id,
+                    a.title,
+                    format!(
+                        "{} is not on this computer: install it and start it once, then try again",
+                        a.title
+                    ),
+                ));
                 None
             }
             Some(a) => Some(a),
@@ -176,7 +198,13 @@ fn named(ids: &[String], home: &Path, failed: &mut Vec<Value>) -> Vec<&'static A
 /// `skills.install` after `op`, as `orrery skills` writes it: install for all is `"all"`; for some, they are
 /// added; remove takes them out (of all found, when it was `"all"`); remove for all and Not now are `"off"`.
 /// Not now never replaces an answer already given; update changes nothing.
-fn remember(config: &Path, op: &str, all: bool, chosen: &[&'static Agent], home: &Path) -> Result<(), String> {
+fn remember(
+    config: &Path,
+    op: &str,
+    all: bool,
+    chosen: &[&'static Agent],
+    home: &Path,
+) -> Result<(), String> {
     let now = skills_install::read(config)?;
     let ids = || chosen.iter().map(|a| a.id.to_owned());
     let next = match (op, now) {
@@ -190,11 +218,17 @@ fn remember(config: &Path, op: &str, all: bool, chosen: &[&'static Agent], home:
         ("install", _) => Some(SkillsInstall::Agents(ids().collect())),
         ("remove", _) if all => Some(SkillsInstall::Off),
         ("remove", Some(SkillsInstall::All)) => Some(SkillsInstall::Agents(
-            agents::found(home).iter().map(|a| a.id.to_owned()).filter(|id| !chosen.iter().any(|a| a.id == id)).collect(),
+            agents::found(home)
+                .iter()
+                .map(|a| a.id.to_owned())
+                .filter(|id| !chosen.iter().any(|a| a.id == id))
+                .collect(),
         )),
-        ("remove", Some(SkillsInstall::Agents(have))) => {
-            Some(SkillsInstall::Agents(have.into_iter().filter(|id| !chosen.iter().any(|a| a.id == id)).collect()))
-        }
+        ("remove", Some(SkillsInstall::Agents(have))) => Some(SkillsInstall::Agents(
+            have.into_iter()
+                .filter(|id| !chosen.iter().any(|a| a.id == id))
+                .collect(),
+        )),
         ("off", None) => Some(SkillsInstall::Off),
         _ => None,
     };
@@ -227,7 +261,11 @@ mod tests {
         fn new(agents: &[&str]) -> Self {
             use std::sync::atomic::{AtomicU32, Ordering};
             static N: AtomicU32 = AtomicU32::new(0);
-            let dir = std::env::temp_dir().join(format!("orrery-desktop-skills-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+            let dir = std::env::temp_dir().join(format!(
+                "orrery-desktop-skills-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ));
             let _ = std::fs::remove_dir_all(&dir);
             for a in agents {
                 std::fs::create_dir_all(dir.join(a)).unwrap();
@@ -238,7 +276,11 @@ mod tests {
             self.0.join("orrery-config.toml")
         }
         fn call(&self, op: &str, ids: &[&str]) -> Value {
-            let data = if ids.is_empty() { json!({ "op": op }) } else { json!({ "op": op, "ids": ids }) };
+            let data = if ids.is_empty() {
+                json!({ "op": op })
+            } else {
+                json!({ "op": op, "ids": ids })
+            };
             handle(&data, &self.0, &self.config()).unwrap()
         }
     }
@@ -249,17 +291,40 @@ mod tests {
     }
 
     fn states(v: &Value) -> Vec<(String, String)> {
-        v["agents"].as_array().unwrap().iter().map(|a| (a["id"].as_str().unwrap().to_owned(), a["state"].as_str().unwrap().to_owned())).collect()
+        v["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["id"].as_str().unwrap().to_owned(),
+                    a["state"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
     }
 
     #[test]
     fn status_lists_only_the_agents_found_and_no_key_until_asked() {
         let s = Scratch::new(&[".claude", ".gemini"]);
         let v = s.call("status", &[]);
-        assert_eq!(v["key"], Value::Null, "nobody was asked: the first start asks");
-        assert_eq!(states(&v), [("claude".into(), "not-installed".into()), ("gemini".into(), "not-installed".into())]);
+        assert_eq!(
+            v["key"],
+            Value::Null,
+            "nobody was asked: the first start asks"
+        );
+        assert_eq!(
+            states(&v),
+            [
+                ("claude".into(), "not-installed".into()),
+                ("gemini".into(), "not-installed".into())
+            ]
+        );
         assert_eq!(v["agents"][0]["place"], "~/.claude/skills/orrery");
-        assert!(!s.0.join(".claude/skills").exists(), "status writes nothing");
+        assert!(
+            !s.0.join(".claude/skills").exists(),
+            "status writes nothing"
+        );
     }
 
     #[test]
@@ -271,7 +336,11 @@ mod tests {
         assert!(states(&v).iter().all(|(_, st)| st == "installed"), "{v}");
         assert!(s.0.join(".claude/skills/orrery/SKILL.md").is_file());
         assert!(s.0.join(".agents/skills/orrery/SKILL.md").is_file());
-        assert!(std::fs::read_to_string(s.0.join(".codex/AGENTS.md")).unwrap().contains(agents::START));
+        assert!(
+            std::fs::read_to_string(s.0.join(".codex/AGENTS.md"))
+                .unwrap()
+                .contains(agents::START)
+        );
     }
 
     #[test]
@@ -290,11 +359,23 @@ mod tests {
         let s = Scratch::new(&[".claude", ".gemini"]);
         let v = s.call("install", &["gemini"]);
         assert_eq!(v["key"], json!(["gemini"]));
-        assert_eq!(states(&v), [("claude".into(), "not-installed".into()), ("gemini".into(), "installed".into())]);
+        assert_eq!(
+            states(&v),
+            [
+                ("claude".into(), "not-installed".into()),
+                ("gemini".into(), "installed".into())
+            ]
+        );
         let v = s.call("remove", &["gemini"]);
         assert_eq!(v["key"], json!([]));
-        assert!(states(&v).iter().all(|(_, st)| st == "not-installed"), "{v}");
-        assert!(!s.0.join(".gemini/GEMINI.md").exists(), "a file install made is gone with it");
+        assert!(
+            states(&v).iter().all(|(_, st)| st == "not-installed"),
+            "{v}"
+        );
+        assert!(
+            !s.0.join(".gemini/GEMINI.md").exists(),
+            "a file install made is gone with it"
+        );
     }
 
     #[test]
@@ -310,19 +391,38 @@ mod tests {
         let v = s.call("install", &["codex", "nope", "claude"]);
         let failed = v["failed"].as_array().unwrap();
         assert_eq!(failed.len(), 2, "{v}");
-        assert!(failed[0]["why"].as_str().unwrap().contains("not on this computer: install it"));
-        assert!(failed[1]["why"].as_str().unwrap().contains("pick one listed here"));
+        assert!(
+            failed[0]["why"]
+                .as_str()
+                .unwrap()
+                .contains("not on this computer: install it")
+        );
+        assert!(
+            failed[1]["why"]
+                .as_str()
+                .unwrap()
+                .contains("pick one listed here")
+        );
         assert_eq!(states(&v), [("claude".into(), "installed".into())]);
     }
 
     #[test]
     fn damaged_markers_show_their_problem_and_fail_the_install() {
         let s = Scratch::new(&[".claude"]);
-        std::fs::write(s.0.join(".claude/CLAUDE.md"), format!("mine\n{}\n", agents::START)).unwrap();
+        std::fs::write(
+            s.0.join(".claude/CLAUDE.md"),
+            format!("mine\n{}\n", agents::START),
+        )
+        .unwrap();
         let v = s.call("install", &["claude"]);
         assert_eq!(v["failed"][0]["id"], "claude");
         assert_eq!(v["agents"][0]["state"], "damaged");
-        assert!(v["agents"][0]["problem"].as_str().unwrap().contains("Delete the leftover marker"));
+        assert!(
+            v["agents"][0]["problem"]
+                .as_str()
+                .unwrap()
+                .contains("Delete the leftover marker")
+        );
     }
 
     #[test]
@@ -332,7 +432,13 @@ mod tests {
         std::fs::remove_file(s.0.join(".claude/skills/orrery/SKILL.md")).unwrap();
         assert_eq!(states(&s.call("status", &[]))[0].1, "update-available");
         let v = s.call("update", &[]);
-        assert_eq!(states(&v), [("claude".into(), "installed".into()), ("gemini".into(), "not-installed".into())]);
+        assert_eq!(
+            states(&v),
+            [
+                ("claude".into(), "installed".into()),
+                ("gemini".into(), "not-installed".into())
+            ]
+        );
         assert_eq!(v["key"], json!(["claude"]));
     }
 

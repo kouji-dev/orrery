@@ -26,8 +26,16 @@ const ROOT: &str = "C:/p/pay";
 
 /// A file's patch as `git diff HEAD -M -- <path>` prints it: one added line, `changed_<file stem>`.
 fn patch(path: &str) -> String {
-    let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or_default();
-    format!("diff --git a/{path} b/{path}\nindex 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n@@ -1 +1,2 @@\n keep\n+changed_{stem}\n")
+    let stem = path
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .split('.')
+        .next()
+        .unwrap_or_default();
+    format!(
+        "diff --git a/{path} b/{path}\nindex 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n@@ -1 +1,2 @@\n keep\n+changed_{stem}\n"
+    )
 }
 
 fn start(repo: Arc<Mutex<Repo>>) -> Headless {
@@ -85,17 +93,32 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
 }
 
 fn repo(numstat: &str) -> Arc<Mutex<Repo>> {
-    Arc::new(Mutex::new(Repo { numstat: numstat.to_owned(), ..Repo::default() }))
+    Arc::new(Mutex::new(Repo {
+        numstat: numstat.to_owned(),
+        ..Repo::default()
+    }))
 }
 
 /// The paths of every patch read (`… -- <paths>`), in order.
 fn patch_reads(repo: &Arc<Mutex<Repo>>) -> Vec<Vec<String>> {
     let repo = repo.lock().unwrap();
-    repo.execs.iter().filter_map(|a| a.iter().position(|x| x == "--").map(|i| a[i + 1..].to_vec())).collect()
+    repo.execs
+        .iter()
+        .filter_map(|a| {
+            a.iter()
+                .position(|x| x == "--")
+                .map(|i| a[i + 1..].to_vec())
+        })
+        .collect()
 }
 
 fn list_reads(repo: &Arc<Mutex<Repo>>) -> usize {
-    repo.lock().unwrap().execs.iter().filter(|a| a.iter().any(|x| x == "--numstat")).count()
+    repo.lock()
+        .unwrap()
+        .execs
+        .iter()
+        .filter(|a| a.iter().any(|x| x == "--numstat"))
+        .count()
 }
 
 /// Waits until a text on screen contains `part` (the diff's lines are spans: their exact split is the DiffView's).
@@ -118,11 +141,19 @@ fn the_list_shows_every_changed_file_with_its_counts_and_only_the_shown_files_pa
     app.wait_for("text:a.ts").unwrap();
     // A row's counts are one text.
     for t in ["b.ts", "c.ts", "+5 −2", "+3", "−4"] {
-        assert!(app.screen().texts().iter().any(|x| x.trim() == t), "{t} on screen: {:?}", app.screen().texts());
+        assert!(
+            app.screen().texts().iter().any(|x| x.trim() == t),
+            "{t} on screen: {:?}",
+            app.screen().texts()
+        );
     }
     wait_containing(&mut app, "changed_a");
     app.wait(Duration::from_millis(300)).unwrap();
-    assert_eq!(patch_reads(&repo), vec![vec!["src/a.ts".to_owned()]], "only the shown file's patch");
+    assert_eq!(
+        patch_reads(&repo),
+        vec![vec!["src/a.ts".to_owned()]],
+        "only the shown file's patch"
+    );
     assert_eq!(list_reads(&repo), 1);
 }
 
@@ -141,14 +172,23 @@ fn another_file_reads_one_patch_the_first_again_none_and_r_reads_the_list_and_th
     app.press("text:a.ts").unwrap();
     wait_containing(&mut app, "changed_a");
     app.wait(Duration::from_millis(300)).unwrap();
-    assert_eq!(patch_reads(&repo).len(), 2, "a.ts came from the cache: {:?}", patch_reads(&repo));
+    assert_eq!(
+        patch_reads(&repo).len(),
+        2,
+        "a.ts came from the cache: {:?}",
+        patch_reads(&repo)
+    );
 
     app.press_key("r").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
     wait_containing(&mut app, "changed_a");
     assert_eq!(list_reads(&repo), 2, "r reads the list again");
     let reads = patch_reads(&repo);
-    assert_eq!(reads.len(), 3, "r reads the shown file's patch again: {reads:?}");
+    assert_eq!(
+        reads.len(),
+        3,
+        "r reads the shown file's patch again: {reads:?}"
+    );
     assert_eq!(reads[2], vec!["src/a.ts".to_owned()]);
 }
 
@@ -159,10 +199,14 @@ fn a_failed_patch_read_says_why_and_the_fix_and_read_again_shows_the_diff() {
     let mut app = start(Arc::clone(&repo));
     app.wait_for("text:fatal: bad object 2222222").unwrap();
     // git's own failure: the fix is failure()'s generic one in review.ts.
-    app.wait_for("text:Fix what git says, then press r.").unwrap();
+    app.wait_for("text:Fix what git says, then press r.")
+        .unwrap();
     app.press("text:Try again").unwrap();
     wait_containing(&mut app, "changed_a");
-    assert!(!app.shows("fatal: bad object 2222222"), "the notice is gone");
+    assert!(
+        !app.shows("fatal: bad object 2222222"),
+        "the notice is gone"
+    );
     assert_eq!(patch_reads(&repo).len(), 2);
 }
 
@@ -172,7 +216,13 @@ fn many_changed_files_draw_fast_read_one_patch_and_make_nothing_while_idle() {
     let n = 300;
     let mut numstat = String::new();
     for i in 0..n {
-        numstat.push_str(&format!("{}\t{}\tsrc/area{}/part{}/file{i}.ts\0", i % 9 + 1, i % 4, i % 12, i % 5));
+        numstat.push_str(&format!(
+            "{}\t{}\tsrc/area{}/part{}/file{i}.ts\0",
+            i % 9 + 1,
+            i % 4,
+            i % 12,
+            i % 5
+        ));
     }
     let repo = repo(&numstat);
     let started = Instant::now();
@@ -184,12 +234,24 @@ fn many_changed_files_draw_fast_read_one_patch_and_make_nothing_while_idle() {
     assert!(patch_reads(&repo).len() <= 1, "{:?}", patch_reads(&repo));
     // The windowed list measures its rows and fills its overscan after the first draw: let it settle.
     app.wait(Duration::from_millis(1500)).unwrap();
-    let before = app.screen().layout_nodes().iter().map(|v| v.id).max().unwrap_or(0);
+    let before = app
+        .screen()
+        .layout_nodes()
+        .iter()
+        .map(|v| v.id)
+        .max()
+        .unwrap_or(0);
     app.wait(Duration::from_secs(3)).unwrap();
     let nodes = app.screen().layout_nodes();
     let after = nodes.iter().map(|v| v.id).max().unwrap_or(0);
-    eprintln!("{n} files: drawn in {drawn:?}, {} views on screen, {after} made in all ({before} before idle)", nodes.len());
-    assert!(after <= before, "views made while idle: {before} -> {after}");
+    eprintln!(
+        "{n} files: drawn in {drawn:?}, {} views on screen, {after} made in all ({before} before idle)",
+        nodes.len()
+    );
+    assert!(
+        after <= before,
+        "views made while idle: {before} -> {after}"
+    );
     assert!(app.shows("file0.ts"), "the view stopped");
 }
 
@@ -206,6 +268,7 @@ fn a_binary_file_reads_no_patch_and_says_there_are_no_lines() {
 fn an_empty_range_says_no_changes() {
     let repo = repo("");
     let mut app = start(Arc::clone(&repo));
-    app.wait_for("text:No changes since the last commit.").unwrap();
+    app.wait_for("text:No changes since the last commit.")
+        .unwrap();
     assert!(patch_reads(&repo).is_empty());
 }

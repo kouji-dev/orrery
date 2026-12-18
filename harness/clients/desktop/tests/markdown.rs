@@ -4,7 +4,9 @@
 
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 
-use nsh_core::{EventKind, EventPayload, MouseButton, MouseEvent, NodeId, Points, Size, geometry::point};
+use nsh_core::{
+    EventKind, EventPayload, MouseButton, MouseEvent, NodeId, Points, Size, geometry::point,
+};
 use nsh_engine::{EngineConfig, HostChannel};
 use nsh_testing::Headless;
 use serde_json::{Value, json};
@@ -36,12 +38,15 @@ fn file_view(path: &str, text: &str) -> Headless {
             }
             "view.image" => call.reply(Err(json!({ "error": "could not read it" }).to_string())),
             "view.watch" => call.resolve(json!({ "watch": "w-1" })),
-            "view.exec" => call.resolve(json!({ "code": 1, "stdout": "", "stderr": "", "truncated": false })),
+            "view.exec" => {
+                call.resolve(json!({ "code": 1, "stdout": "", "stderr": "", "truncated": false }))
+            }
             _ => call.resolve(Value::Null),
         }
     });
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files");
-    let bundle = orrery_app::bundles::view(&dir, "views/file.tsx").expect("the Files view compiles");
+    let bundle =
+        orrery_app::bundles::view(&dir, "views/file.tsx").expect("the Files view compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
@@ -73,8 +78,19 @@ fn long_doc() -> String {
 }
 
 fn top(app: &Headless, selector: &str) -> f32 {
-    let id = app.screen().id(selector).unwrap_or_else(|e| panic!("{selector}: {e}"));
-    app.screen().layout_nodes().into_iter().find(|n| n.id == id).unwrap_or_else(|| panic!("{selector} is not laid out")).bounds.origin.y.0
+    let id = app
+        .screen()
+        .id(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"));
+    app.screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.id == id)
+        .unwrap_or_else(|| panic!("{selector} is not laid out"))
+        .bounds
+        .origin
+        .y
+        .0
 }
 
 /// Headings in the old ADE's sizes (28 and 20, medium), inline code in the mono font, the code block's language
@@ -101,13 +117,29 @@ fn the_preview_scrolls_with_the_wheel() {
         .layout_nodes()
         .into_iter()
         .filter(|n| !n.hidden && !n.scroll.as_ref().is_some_and(|s| s.horizontal))
-        .filter(|n| n.scroll.as_ref().and_then(|s| s.content_size).is_some_and(|c| c.height.0 > n.bounds.size.height.0 + 100.0))
+        .filter(|n| {
+            n.scroll
+                .as_ref()
+                .and_then(|s| s.content_size)
+                .is_some_and(|c| c.height.0 > n.bounds.size.height.0 + 100.0)
+        })
         .collect();
-    let frame = scrolls.first().unwrap_or_else(|| panic!("no scroll view taller inside than out")).clone();
-    assert!(frame.bounds.size.height.0 <= 600.0, "the preview is {:?} tall: it grew to its document", frame.bounds.size);
+    let frame = scrolls
+        .first()
+        .unwrap_or_else(|| panic!("no scroll view taller inside than out"))
+        .clone();
+    assert!(
+        frame.bounds.size.height.0 <= 600.0,
+        "the preview is {:?} tall: it grew to its document",
+        frame.bounds.size
+    );
     let before = top(&app, "text:Retry design");
     // The wheel goes to the innermost scroll view under the pointer, as the window's does.
-    app.wheel("text:Paragraph 001: some words to read.", point(Points(0.0), Points(300.0))).unwrap();
+    app.wheel(
+        "text:Paragraph 001: some words to read.",
+        point(Points(0.0), Points(300.0)),
+    )
+    .unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     assert_eq!(top(&app, "text:Retry design"), before - 300.0);
 }
@@ -116,7 +148,11 @@ fn the_preview_scrolls_with_the_wheel() {
 #[test]
 fn the_preview_keeps_its_place_through_source() {
     let mut app = preview(&long_doc());
-    app.wheel("text:Paragraph 001: some words to read.", point(Points(0.0), Points(500.0))).unwrap();
+    app.wheel(
+        "text:Paragraph 001: some words to read.",
+        point(Points(0.0), Points(500.0)),
+    )
+    .unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     let kept = top(&app, "text:Paragraph 020: some words to read.");
     app.press("text:Source").unwrap();
@@ -132,14 +168,22 @@ fn raw_html_is_text_and_front_matter_is_a_card() {
     let app = preview("---\ntitle: Retry\n---\n\n# Body\n\n<b>bold?</b>\n");
     let shown = app.screen().texts().join(" | ");
     assert!(shown.contains("<b>bold?</b>"), "{shown}");
-    assert!(shown.contains("yaml") && shown.contains("title: Retry"), "{shown}");
+    assert!(
+        shown.contains("yaml") && shown.contains("title: Retry"),
+        "{shown}"
+    );
 }
 
 /// An empty file shows the empty state, not a blank page.
 #[test]
 fn an_empty_file_says_there_is_nothing_to_preview() {
     let app = preview("");
-    assert!(app.screen().texts().iter().any(|t| t.contains("Nothing to preview")));
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("Nothing to preview"))
+    );
 }
 
 /// Preview alone: the page keys scroll it, though the hidden Editor keeps the focus; Home goes back to the top.
@@ -150,7 +194,10 @@ fn the_page_keys_scroll_the_preview_shown_alone() {
     app.press_key("pagedown").unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     let paged = top(&app, "text:Retry design");
-    assert!(paged < before - 200.0, "pagedown moved it from {before} to {paged}");
+    assert!(
+        paged < before - 200.0,
+        "pagedown moved it from {before} to {paged}"
+    );
     app.press_key("down").unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
     assert!(top(&app, "text:Retry design") < paged, "down moved it");
@@ -178,7 +225,10 @@ fn with_source_beside_it_the_keys_are_the_editors() {
     app.press_key("pagedown").unwrap();
     app.wait(Duration::from_millis(200)).unwrap();
     let shown = app.screen().texts().join(" | ");
-    assert!(shown.contains("Ln ") && !shown.contains("Ln 1,"), "the caret did not move: {shown}");
+    assert!(
+        shown.contains("Ln ") && !shown.contains("Ln 1,"),
+        "the caret did not move: {shown}"
+    );
     assert_eq!(top(&app, "text:Retry design"), before, "the preview moved");
 }
 
@@ -186,10 +236,18 @@ fn with_source_beside_it_the_keys_are_the_editors() {
 /// text, never a broken box.
 #[test]
 fn a_local_image_shows_and_a_missing_one_is_its_alt_text() {
-    let mut app = preview("# Pics\n\n![A chart](./img/chart.png)\n\n![Gone picture](img/gone.png)\n");
+    let mut app =
+        preview("# Pics\n\n![A chart](./img/chart.png)\n\n![Gone picture](img/gone.png)\n");
     app.wait_for("text:Gone picture").unwrap();
-    assert_eq!(app.screen().count("id:md-image").unwrap(), 1, "one Image: the local png");
-    assert!(!app.screen().texts().contains(&"A chart"), "the shown image's alt text is drawn too");
+    assert_eq!(
+        app.screen().count("id:md-image").unwrap(),
+        1,
+        "one Image: the local png"
+    );
+    assert!(
+        !app.screen().texts().contains(&"A chart"),
+        "the shown image's alt text is drawn too"
+    );
 }
 
 // ── The middle button's autoscroll ──────────────────────────────────────────
@@ -202,20 +260,58 @@ const LEFT: Option<MouseButton> = Some(MouseButton::Left);
 
 /// The middle of the view `selector` names, in the root's points.
 fn middle_of(app: &Headless, selector: &str) -> (f32, f32) {
-    let id = app.screen().id(selector).unwrap_or_else(|e| panic!("{selector}: {e}"));
-    let b = app.screen().layout_nodes().into_iter().find(|n| n.id == id).unwrap_or_else(|| panic!("{selector} is not laid out")).bounds;
-    (b.origin.x.0 + b.size.width.0 / 2.0, b.origin.y.0 + b.size.height.0 / 2.0)
+    let id = app
+        .screen()
+        .id(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"));
+    let b = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.id == id)
+        .unwrap_or_else(|| panic!("{selector} is not laid out"))
+        .bounds;
+    (
+        b.origin.x.0 + b.size.width.0 / 2.0,
+        b.origin.y.0 + b.size.height.0 / 2.0,
+    )
 }
 
 fn left_of(app: &Headless, selector: &str) -> f32 {
-    let id = app.screen().id(selector).unwrap_or_else(|e| panic!("{selector}: {e}"));
-    app.screen().layout_nodes().into_iter().find(|n| n.id == id).unwrap_or_else(|| panic!("{selector} is not laid out")).bounds.origin.x.0
+    let id = app
+        .screen()
+        .id(selector)
+        .unwrap_or_else(|e| panic!("{selector}: {e}"));
+    app.screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.id == id)
+        .unwrap_or_else(|| panic!("{selector} is not laid out"))
+        .bounds
+        .origin
+        .x
+        .0
 }
 
 /// The mouse at `at` over the view `over` and every view around it: `kind`, the button `held`, the one `released`.
-fn mouse(app: &mut Headless, over: &str, kind: EventKind, at: (f32, f32), held: Option<MouseButton>, released: Option<MouseButton>) {
-    let id = app.screen().id(over).unwrap_or_else(|e| panic!("{over}: {e}"));
-    let parents: HashMap<NodeId, NodeId> = app.screen().layout_nodes().into_iter().map(|n| (n.id, n.parent)).collect();
+fn mouse(
+    app: &mut Headless,
+    over: &str,
+    kind: EventKind,
+    at: (f32, f32),
+    held: Option<MouseButton>,
+    released: Option<MouseButton>,
+) {
+    let id = app
+        .screen()
+        .id(over)
+        .unwrap_or_else(|e| panic!("{over}: {e}"));
+    let parents: HashMap<NodeId, NodeId> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .map(|n| (n.id, n.parent))
+        .collect();
     let mut chain = vec![id];
     while let Some(&p) = parents.get(chain.last().unwrap()) {
         if chain.contains(&p) {
@@ -223,10 +319,17 @@ fn mouse(app: &mut Headless, over: &str, kind: EventKind, at: (f32, f32), held: 
         }
         chain.push(p);
     }
-    let mut e = MouseEvent::new(point(Points(at.0), Points(at.1)), point(Points(at.0), Points(at.1)), Default::default(), held);
+    let mut e = MouseEvent::new(
+        point(Points(at.0), Points(at.1)),
+        point(Points(at.0), Points(at.1)),
+        Default::default(),
+        held,
+    );
     e.button = released;
     for v in chain {
-        app.engine().control().dispatch_event(v, kind, EventPayload::Mouse(e));
+        app.engine()
+            .control()
+            .dispatch_event(v, kind, EventPayload::Mouse(e));
     }
     app.settle();
 }
@@ -246,19 +349,47 @@ fn a_middle_hold_scrolls_the_page_down_and_back() {
     let (x, y) = middle_of(&app, PARA);
     mouse(&mut app, PARA, EventKind::MouseMove, (x, y), MIDDLE, None);
     assert!(running(&app), "the hold did not start the autoscroll");
-    mouse(&mut app, PARA, EventKind::MouseMove, (x, y + 150.0), MIDDLE, None);
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseMove,
+        (x, y + 150.0),
+        MIDDLE,
+        None,
+    );
     app.wait(Duration::from_millis(250)).unwrap();
     let down = top(&app, "text:Retry design");
-    assert!(down < before - 50.0, "it did not scroll down: {before} -> {down}");
-    mouse(&mut app, PARA, EventKind::MouseMove, (x, y - 150.0), MIDDLE, None);
+    assert!(
+        down < before - 50.0,
+        "it did not scroll down: {before} -> {down}"
+    );
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseMove,
+        (x, y - 150.0),
+        MIDDLE,
+        None,
+    );
     app.wait(Duration::from_millis(150)).unwrap();
     let back = top(&app, "text:Retry design");
     assert!(back > down, "it did not scroll back up: {down} -> {back}");
-    mouse(&mut app, PARA, EventKind::MouseUp, (x, y - 150.0), None, MIDDLE);
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseUp,
+        (x, y - 150.0),
+        None,
+        MIDDLE,
+    );
     assert!(!running(&app), "the release did not end it");
     let ended = top(&app, "text:Retry design");
     app.wait(Duration::from_millis(150)).unwrap();
-    assert_eq!(top(&app, "text:Retry design"), ended, "it kept scrolling after the release");
+    assert_eq!(
+        top(&app, "text:Retry design"),
+        ended,
+        "it kept scrolling after the release"
+    );
 }
 
 /// A click (released where it went down) stays on: the pointer moved away scrolls the page; the next press ends it,
@@ -271,13 +402,41 @@ fn a_middle_click_scrolls_on_move_and_ends_on_the_next_press() {
     mouse(&mut app, PARA, EventKind::MouseUp, (x, y), None, MIDDLE);
     assert!(running(&app), "the click did not start the autoscroll");
     app.wait(Duration::from_millis(100)).unwrap();
-    assert_eq!(top(&app, "text:Retry design"), before, "it moved with the pointer where it was clicked");
-    mouse(&mut app, PARA, EventKind::MouseMove, (x, y + 150.0), None, None);
+    assert_eq!(
+        top(&app, "text:Retry design"),
+        before,
+        "it moved with the pointer where it was clicked"
+    );
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseMove,
+        (x, y + 150.0),
+        None,
+        None,
+    );
     app.wait(Duration::from_millis(250)).unwrap();
-    assert!(top(&app, "text:Retry design") < before - 50.0, "the move did not scroll it");
-    mouse(&mut app, PARA, EventKind::MouseMove, (x, y + 150.0), LEFT, None);
+    assert!(
+        top(&app, "text:Retry design") < before - 50.0,
+        "the move did not scroll it"
+    );
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseMove,
+        (x, y + 150.0),
+        LEFT,
+        None,
+    );
     assert!(!running(&app), "a press did not end it");
-    mouse(&mut app, PARA, EventKind::MouseUp, (x, y + 150.0), None, LEFT);
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseUp,
+        (x, y + 150.0),
+        None,
+        LEFT,
+    );
     assert!(!running(&app), "the press's release started it again");
     mouse(&mut app, PARA, EventKind::MouseUp, (x, y), None, MIDDLE);
     assert!(running(&app));
@@ -303,9 +462,20 @@ fn over_a_wide_table_sideways_moves_the_table_not_the_page() {
     let (page, table) = (top(&app, "text:Wide"), left_of(&app, TABLE));
     let (x, y) = middle_of(&app, TABLE);
     mouse(&mut app, TABLE, EventKind::MouseUp, (x, y), None, MIDDLE);
-    mouse(&mut app, TABLE, EventKind::MouseMove, (x + 200.0, y), None, None);
+    mouse(
+        &mut app,
+        TABLE,
+        EventKind::MouseMove,
+        (x + 200.0, y),
+        None,
+        None,
+    );
     app.wait(Duration::from_millis(250)).unwrap();
-    assert!(left_of(&app, TABLE) < table - 50.0, "the table did not move sideways: {table} -> {}", left_of(&app, TABLE));
+    assert!(
+        left_of(&app, TABLE) < table - 50.0,
+        "the table did not move sideways: {table} -> {}",
+        left_of(&app, TABLE)
+    );
     assert_eq!(top(&app, "text:Wide"), page, "the page moved");
     app.press_key("escape").unwrap();
 }
@@ -317,8 +487,22 @@ fn the_left_button_does_not_autoscroll() {
     let before = top(&app, "text:Retry design");
     let (x, y) = middle_of(&app, PARA);
     mouse(&mut app, PARA, EventKind::MouseMove, (x, y), LEFT, None);
-    mouse(&mut app, PARA, EventKind::MouseMove, (x, y + 150.0), LEFT, None);
-    mouse(&mut app, PARA, EventKind::MouseUp, (x, y + 150.0), None, LEFT);
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseMove,
+        (x, y + 150.0),
+        LEFT,
+        None,
+    );
+    mouse(
+        &mut app,
+        PARA,
+        EventKind::MouseUp,
+        (x, y + 150.0),
+        None,
+        LEFT,
+    );
     app.wait(Duration::from_millis(150)).unwrap();
     assert!(!running(&app));
     assert_eq!(top(&app, "text:Retry design"), before);
