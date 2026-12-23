@@ -185,10 +185,12 @@ orrery-tools = { version = "0.1.0", path = "harness/core/crates/orrery-tools" }
 orrery-oauth = { version = "0.5.0", path = "harness/core/crates/orrery-oauth" }
 resvg = { version = "0.48.1", default-features = false }
 
-# Dev builds: small debuginfo (faster links, smaller shared target), deps
+# Dev builds: no debuginfo (faster links, a much smaller shared target), deps
 # optimised once and then cached, build scripts and proc-macros fast to run.
+# A panic's backtrace then names functions with no file or line: for a debugger
+# or line numbers, build once with CARGO_PROFILE_DEV_DEBUG=line-tables-only.
 [profile.dev]
-debug = "line-tables-only"
+debug = false
 
 [profile.dev.package."*"]
 opt-level = 1
