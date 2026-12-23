@@ -1124,6 +1124,34 @@ mod tests {
         );
     }
 
+    /// A node reached after the shell sent the sessions' folders is told them, and the views refused for a folder
+    /// load again (the Mac report at 0.30.20: every stopped session's folder refused until the sessions changed).
+    #[tokio::test]
+    async fn a_node_reached_later_is_told_the_folders_the_shell_sent() {
+        let core = crate::host::Core::new(tokio::runtime::Handle::current(), std::env::temp_dir());
+        let (node, fake) =
+            fake_node(|_| Some(serde_json::json!({ "ok": true, "value": {} }))).await;
+        core.tell_folders(&node).await;
+        assert!(
+            fake.lock().is_empty(),
+            "nothing sent by the shell yet: nothing told"
+        );
+        core.shared.lock().folders = Some(
+            serde_json::json!({ "t": "sessions.folders", "from": "desktop", "folders": ["/w/shop"] }),
+        );
+        core.tell_folders(&node).await;
+        assert_eq!(*fake.lock(), ["sessions.folders"]);
+        assert!(
+            core.shared.lock().folders_told,
+            "the views refused outside load again"
+        );
+        // As the desktop's start takes a node: told first, then the app's node.
+        assert!(core.node.lock().is_none());
+        core.take_node(node).await;
+        assert_eq!(*fake.lock(), ["sessions.folders", "sessions.folders"]);
+        assert!(core.node.lock().is_some());
+    }
+
     /// A fake node over lines: the hello, then each request answered by `answer` (`None`: no reply); the `t` of
     /// every request it received comes back when the app side hangs up.
     async fn fake_node(

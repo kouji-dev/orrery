@@ -105,6 +105,9 @@ pub struct Shared {
     /// A node took the sessions' folders (`sessions.folders`, decision 0177): the views refused `outside` load again,
     /// so a pane restored before that post (Files at start) reads a stopped session's folder (audit A21).
     pub folders_told: bool,
+    /// The shell's last `sessions.folders` request for this computer's node, kept so every node the app reaches is
+    /// told it before a view asks ([`Core::tell_folders`]). Bounded: one request, replaced by the next.
+    pub folders: Option<Value>,
     /// The direct chords the shell listens for now (`orrery.chords`), as `[keys.bind]` spells them: the window
     /// catches these before the focused view or terminal hears them. Empty while a screen has the keys.
     pub chords: Vec<String>,
@@ -213,6 +216,9 @@ impl ViewRegistry {
     }
 }
 
+/// The app's action that reloads the extensions ([`Core::reload_extensions`]), as `orrery command` names it.
+pub const RELOAD_ACTION: &str = "orrery.extensions.reload";
+
 /// How long a described action's call waits for its view to load and answer.
 const ACTION_ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -279,23 +285,36 @@ pub struct Exts {
 }
 
 impl Exts {
-    fn read(workspace: &std::path::Path) -> Self {
+    /// Every extension with views, turned off or not ([`crate::extensions::with_views`]), from this read: no disk.
+    /// For a caller that runs often or on the UI thread (a menu opened, the Loaded switch): the scan it replaces
+    /// took 9 ms for 15 extensions in a release build, over half a frame.
+    pub fn with_views(&self) -> Vec<crate::extensions::Installed> {
         let copy = |i: &crate::extensions::Installed| crate::extensions::Installed {
             id: i.id.clone(),
             dir: i.dir.clone(),
             dev: i.dev,
             manifest: i.manifest.clone(),
         };
+        let mut views: Vec<_> = self.scanned.iter().map(copy).collect();
+        crate::extensions::add_shipped_views(&mut views, self.shipped.iter().map(copy).collect());
+        views
+    }
+
+    fn read(workspace: &std::path::Path) -> Self {
         let (scanned, broken) = crate::extensions::scan(workspace);
         let shipped = crate::extensions::shipped();
-        let mut views: Vec<_> = scanned.iter().map(copy).collect();
-        crate::extensions::add_shipped_views(&mut views, shipped.iter().map(copy).collect());
-        Self {
+        let mut read = Self {
             scanned,
             broken,
             shipped,
-            views,
-        }
+            views: Vec::new(),
+        };
+        let mut views = read.with_views();
+        // Turned off with Loaded (`[extensions.<id>] enabled = false`): no view and no pane, at start and live alike.
+        let off = crate::enabled::turned_off(workspace);
+        views.retain(|i| !off.contains(&i.id));
+        read.views = views;
+        read
     }
 }
 
@@ -332,10 +351,73 @@ impl Core {
         self.installed.get(&(), (), || self.read_installed())
     }
 
+    /// Tells `node` the folders the shell last sent (`sessions.folders`), before it is the app's node and a view asks
+    /// it for a file. A node only knows what it was told: one reached after the shell sent them (a slow start, a node
+    /// replaced after an update or started again) knew none, and refused every stopped session's folder until the
+    /// sessions changed. An older node that does not take the request answers so; nothing changes there.
+    pub async fn tell_folders(&self, node: &Node) {
+        let Some(request) = self.shared.lock().folders.clone() else {
+            return;
+        };
+        let _ = folders_told(&self.shared, node.request(request).await);
+    }
+
+    /// Makes `node` the app's node, told the sessions' folders first ([`Self::tell_folders`]): in this order, so no
+    /// view can ask it for a file before it knows them. The one way a client that reaches its node after its window
+    /// opened (the desktop's start, a node replaced) sets it.
+    pub async fn take_node(&self, node: Node) {
+        self.tell_folders(&node).await;
+        *self.node.lock() = Some(node);
+    }
+
     /// The installed extensions read from disk again, kept for every reader after; off the UI thread where it can.
     pub fn refresh_installed(&self) -> Arc<Exts> {
         crate::extensions::forget_detected();
         self.installed.put((), (), self.read_installed())
+    }
+
+    /// The one reload of extensions every entry point uses (an install, a removal, the Loaded switch,
+    /// [`RELOAD_ACTION`]): read from disk again, then [`Self::rescan_views`]. Off the UI thread: it reads the disk.
+    /// The number of installed extensions (the person's and the workspace's).
+    pub fn reload_extensions(&self) -> usize {
+        let exts = self.refresh_installed();
+        self.rescan_views();
+        // The JSON surfaces follow too (sent as `surfaces`): the shell asks for them only when the views changed,
+        // so a surfaces-only extension never started.
+        self.surfaces.sync(self);
+        exts.scanned.len()
+    }
+
+    /// Every client's views are listed again at its next pass, from the list as last read: a view whose files moved
+    /// loads again, a new one opens, a gone or turned-off one closes. The loop is woken for it.
+    fn rescan_views(&self) {
+        self.shared.lock().rescan = true;
+        let _ = self.shell.send("extensions.changed", json!({}));
+    }
+
+    /// Adds [`RELOAD_ACTION`] to the app's actions: [`Self::reload_extensions`] for an agent or `orrery command`,
+    /// after an install made outside the window. Answers `{ extensions }`.
+    pub(crate) fn serve_reload(&self) {
+        let core = self.clone();
+        let handler: HostAction = Arc::new(move |_input, _caller, reply| {
+            let core = core.clone();
+            // Off the caller's thread: it reads the disk.
+            std::thread::spawn(move || {
+                reply(Ok(json!({ "extensions": core.reload_extensions() })));
+            });
+        });
+        let descriptor = json!({
+            "title": "Reload extensions",
+            "description": "Reads the installed extensions again and shows their views in every session, without a restart.",
+            "exposed": true,
+            "returns": { "extensions": "number" },
+        });
+        if let Err(e) = self.host_action(RELOAD_ACTION, &descriptor, handler) {
+            crate::log::warn(
+                "host",
+                &format!("`{RELOAD_ACTION}` is not offered to agents: {e}"),
+            );
+        }
     }
 
     /// The described actions are known from the manifests, before any view loads (decision 0186 §6), wherever the
@@ -642,6 +724,8 @@ impl Core {
                 }
                 Some("terminal.detach") => core.detach(&terminal, core.node(), reply_to(call)),
                 Some("sessions.folders") => {
+                    // Kept first, node or not: the next node reached is told them (`tell_folders`).
+                    core.shared.lock().folders = Some(request.clone());
                     let shared = Arc::clone(&core.shared);
                     core.forward(call, request, move |r| folders_told(&shared, r));
                 }
@@ -729,6 +813,10 @@ impl Core {
             // and every later reader gets it.
             std::thread::spawn(move || {
                 let exts = core.refresh_installed();
+                // Installed, updated or removed outside the window (`orrery install` in a session): the views follow
+                // too. A rescan loads again only the views whose files moved, so asking every time costs a look at
+                // each held view's folder, and an update at the same version is not missed.
+                core.rescan_views();
                 call.resolve(json!({
                     "installed": exts.scanned.iter().map(crate::extensions::describe).collect::<Vec<_>>(),
                     // Shipped views that need a consent before they run (Welcome offers them; `offered`).
@@ -762,8 +850,7 @@ impl Core {
                     );
                 });
                 // Read here, off the UI thread; the views' rescan takes this list.
-                core.refresh_installed();
-                core.shared.lock().rescan = true;
+                core.reload_extensions();
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
@@ -780,8 +867,7 @@ impl Core {
                     argv.push("--purge-config");
                 }
                 let result = run_harness(&argv);
-                core.refresh_installed();
-                core.shared.lock().rescan = true;
+                core.reload_extensions();
                 call.reply(result.map(|text| json!({ "text": text })));
             });
         });
@@ -1029,6 +1115,7 @@ impl Core {
                     }),
             );
         });
+        self.serve_reload();
         crate::layout::serve(self);
         crate::config_watch::serve(self);
         crate::views::serve(self);
@@ -1120,6 +1207,8 @@ impl Core {
         let key = key.to_owned();
         let core = self.clone();
         let (ext, surface, kind) = (ext.to_owned(), surface.to_owned(), t.to_owned());
+        // A program's call is small: kept to say, on a refusal, whether only its folder was the reason.
+        let exec = (t == "view.exec").then(|| request.clone());
         let path = request["path"]
             .as_str()
             .map(|p| match request["cwd"].as_str() {
@@ -1138,16 +1227,13 @@ impl Core {
             Err(e @ CallError::Refused { .. }) => {
                 // Refused only because no running session's folder holds the path: said in the person's words,
                 // and marked `outside`, so the shell tries the view again once a session starts there.
-                let e = match &path {
-                    Some(p)
-                        if core
-                            .manifest_of(&ext)
-                            .is_ok_and(|m| outside_workspaces(&m, &surface, &kind, p)) =>
-                    {
-                        outside_refusal(p)
-                    }
-                    _ => e,
-                };
+                let manifest = core.manifest_of(&ext).ok();
+                let outside = manifest.as_ref().and_then(|m| match (&path, &exec) {
+                    (Some(p), _) => outside_workspaces(m, &surface, &kind, p).then(|| p.clone()),
+                    (None, Some(asked)) => exec_outside(m, &surface, asked),
+                    _ => None,
+                });
+                let e = outside.map_or(e, |p| outside_refusal(&p));
                 registry
                     .lock()
                     .refused
@@ -1623,10 +1709,7 @@ impl Core {
             },
             "actions.run" => {
                 let session = frame["session"].as_str().unwrap_or_default();
-                let shown = local_terminals(&self.shared.lock().tabs)
-                    .iter()
-                    .any(|t| t == session);
-                if !shown {
+                if !run_allowed(id, session, &local_terminals(&self.shared.lock().tabs)) {
                     return done(Err(refusal(
                         format!("no session `{session}` in this Orrery window"),
                         "run it from a terminal of a session the window shows (it sets ORRERY_SESSION), or pass `--session <id>` of one".to_owned(),
@@ -1883,6 +1966,47 @@ fn outside_workspaces(
         },
     )
     .is_ok()
+}
+
+/// As [`outside_workspaces`], for a program (`view.exec`): the folder it would run in, when the extension may run
+/// that program and only the folder was the reason (no running session works there). The node checks the program,
+/// then the folder (`orrery_transport::view`); the same two checks here, with the folder itself as the workspace.
+/// Without this a view that runs a program first (Changes) stayed refused until the app was restarted.
+fn exec_outside(
+    manifest: &orrery_ext_api::ExtensionManifest,
+    surface: &str,
+    asked: &Value,
+) -> Option<PathBuf> {
+    use orrery_policy::{ViewAccess, ViewCall, check_view_call, view::check_exec_cwd};
+    let cwd = PathBuf::from(asked["cwd"].as_str()?);
+    let args: Vec<String> = asked["args"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str().map(str::to_owned))
+        .collect();
+    let access = ViewAccess::Spawn {
+        cmd: asked["cmd"].as_str()?,
+        args: &args,
+    };
+    let may_run = check_view_call(
+        manifest,
+        &ViewCall {
+            surface,
+            access,
+            workspaces: &[],
+        },
+    )
+    .is_ok();
+    (may_run && check_exec_cwd(manifest, Some(&cwd), std::slice::from_ref(&cwd)).is_ok())
+        .then_some(cwd)
+}
+
+/// Whether a run asked through the node may go ahead: it names a session this window's tabs show. The reload is the
+/// app's own and no session's, so `orrery install` from any terminal of this machine reaches it (found in the real
+/// window: a terminal outside every session was refused, and the views waited for a restart).
+fn run_allowed(action: &str, session: &str, shown: &[String]) -> bool {
+    action == RELOAD_ACTION || shown.iter().any(|t| t == session)
 }
 
 /// The refusal [`outside_workspaces`] finds, in the person's words: what holds no file, and what to do.
@@ -3155,6 +3279,78 @@ mod tests {
         assert!(!core.actions().iter().any(|a| a.action.id == "memo.jot"));
     }
 
+    /// A trusted workspace holding `board`, a surfaces-only extension, written after the core starts.
+    fn surfaces_only(ws: &std::path::Path) {
+        let dir = ws
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions")
+            .join("board");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"board\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.board]\npath = \"./board.json\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("board.json"),
+            r#"{"version":"1.0","createSurface":{"surfaceId":"board","catalogId":"https://getorrery.dev/a2ui/catalog/v1.json","components":[]}}"#,
+        )
+        .unwrap();
+    }
+
+    fn listed(core: &Core, ext: &str) -> bool {
+        core.surfaces
+            .list()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["ext"] == ext)
+    }
+
+    /// A surfaces-only extension installed while the app runs starts at the reload, not at the next views change.
+    #[test]
+    fn a_reload_starts_a_surfaces_only_extension() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(ws.path());
+        let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
+        core.surfaces.set_state_dir(ws.path().join("state"));
+        core.surfaces.sync(&core);
+        assert!(!listed(&core, "board"));
+        surfaces_only(ws.path());
+        core.reload_extensions();
+        assert!(listed(&core, "board"), "{:#}", core.surfaces.list());
+    }
+
+    /// A turned-off extension's surfaces stop, as its views do.
+    #[test]
+    fn a_turned_off_extension_has_no_surfaces() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(ws.path());
+        surfaces_only(ws.path());
+        let core = Core::new(rt.handle().clone(), ws.path().to_path_buf());
+        core.surfaces.set_state_dir(ws.path().join("state"));
+        core.surfaces.sync(&core);
+        assert!(listed(&core, "board"), "on: listed");
+        std::fs::write(
+            ws.path()
+                .join(orrery_config::layer::CONFIG_DIR)
+                .join(orrery_config::CONFIG_FILE),
+            "[extensions.board]\nenabled = false\n",
+        )
+        .unwrap();
+        core.refresh_installed();
+        core.surfaces.sync(&core);
+        assert!(!listed(&core, "board"), "{:#}", core.surfaces.list());
+    }
+
     #[test]
     fn the_answer_to_the_node_keeps_a_refusal_or_an_error() {
         use super::action_answer;
@@ -3202,6 +3398,55 @@ mod tests {
         assert!(super::app_state(&s)["desk"].is_null());
         s.desk = serde_json::json!({ "folder": "f1", "tab": "t1", "panes": [] });
         assert_eq!(super::app_state(&s)["desk"]["tab"], "t1");
+    }
+
+    /// `orrery command run` names a session the window shows; the reload alone needs none.
+    #[test]
+    fn a_run_names_a_shown_session_except_the_reload() {
+        let shown = ["t-01".to_owned()];
+        assert!(super::run_allowed("files.open", "t-01", &shown));
+        assert!(!super::run_allowed("files.open", "t-02", &shown));
+        assert!(!super::run_allowed("files.open", "", &shown));
+        assert!(super::run_allowed(super::RELOAD_ACTION, "", &shown));
+        assert!(super::run_allowed(super::RELOAD_ACTION, "", &[]));
+    }
+
+    /// The Mac report at 0.30.20: Changes runs git first, was refused for its folder and never tried again. A program
+    /// the extension may run, refused only for where it runs, is marked like a read; any other refusal is not.
+    #[test]
+    fn a_program_refused_only_for_its_folder_is_told_apart() {
+        let dir = if cfg!(windows) {
+            "C:/else/repo"
+        } else {
+            "/else/repo"
+        };
+        let git = manifest("spawn = [\"git\"]");
+        let ask = |cmd: &str, cwd: &str| json!({ "t": "view.exec", "cmd": cmd, "args": ["status"], "cwd": cwd });
+        assert_eq!(
+            super::exec_outside(&git, "panel", &ask("git", dir)),
+            Some(std::path::PathBuf::from(dir)),
+            "only the folder was the reason"
+        );
+        assert_eq!(
+            super::exec_outside(&git, "panel", &ask("rm", dir)),
+            None,
+            "a program it may not run"
+        );
+        assert_eq!(
+            super::exec_outside(&git, "tree", &ask("git", dir)),
+            None,
+            "an undeclared surface"
+        );
+        assert_eq!(
+            super::exec_outside(&git, "panel", &ask("git", "repo")),
+            None,
+            "a folder that is not absolute"
+        );
+        assert_eq!(
+            super::exec_outside(&git, "panel", &json!({ "t": "view.exec", "cmd": "git" })),
+            None,
+            "no folder given: the folder was not the reason"
+        );
     }
 
     #[test]

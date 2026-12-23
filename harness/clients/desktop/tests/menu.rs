@@ -164,7 +164,7 @@ fn esc_a_press_outside_and_the_hosts_close_each_close_it() {
     app.wait_for_gone(&item("Rename"), GONE).unwrap();
 }
 
-/// Home and End go to the first and last item, the arrows move between them, and Enter picks the one reached (Edit session opens its dialog, Delete session asks first).
+/// Home and End go to the first and last item, the arrows move between them, and Enter picks the one reached (Edit session opens its dialog; Delete session of a stopped one deletes at once, with Undo).
 #[test]
 fn home_end_arrows_and_enter_pick() {
     let node = Node::new();
@@ -180,13 +180,12 @@ fn home_end_arrows_and_enter_pick() {
     app.wait_for("text:Edit session").unwrap();
     app.press_key("escape").unwrap();
     app.wait_for_gone("text:Edit session", GONE).unwrap();
-    // End: Delete session… (it asks first, decision 0167).
+    // End: Delete session… (`tf` is stopped: deleted at once with Undo, UX A16; a running one asks, `menus.rs`).
     app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
     app.press_key("end").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:Delete session tf?").unwrap();
-    app.press("text:/^Delete$/").unwrap();
+    app.wait_for("text:Deleted session tf").unwrap();
     store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "tf" }));
 }
 

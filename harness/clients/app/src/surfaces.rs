@@ -202,10 +202,22 @@ impl Runner {
         Some(orrery_mods::state_file(&dir, Path::new(cwd), &m.ext, &m.id))
     }
 
-    /// Read the installed extensions again: new or changed surfaces start,
-    /// gone ones stop, the rest keep running. Answers the list.
+    /// Follow the installed extensions as last read ([`Core::installed`]): new or changed surfaces start,
+    /// gone or turned-off ones stop, the rest keep running. Answers the list.
     pub fn sync(self: &Arc<Self>, core: &Core) -> Value {
-        let (list, _) = crate::extensions::scan(&core.workspace);
+        let exts = core.installed();
+        // The person's and the workspace's, less the turned-off ones (which `views` already dropped).
+        let list: Vec<_> = exts
+            .scanned
+            .iter()
+            .filter(|i| exts.views.iter().any(|v| v.id == i.id))
+            .map(|i| crate::extensions::Installed {
+                id: i.id.clone(),
+                dir: i.dir.clone(),
+                dev: i.dev,
+                manifest: i.manifest.clone(),
+            })
+            .collect();
         self.sync_from(core, &list)
     }
 

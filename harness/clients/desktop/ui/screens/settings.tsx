@@ -6,6 +6,7 @@ import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Se
 import { call, explain, params } from "app/orrery.js";
 import { hideView, region, save as saveLayout, showView } from "app/layout.js";
 import { hiddenViews, machines, say, screen, sizes, views } from "app/state.js";
+import { copyOnSelect } from "app/terminal.js";
 import { chordFromEvent, COMMANDS, PRESET_LABEL, type Preset } from "../keys.js";
 import { chords, keyConfig, loadKeys } from "../keybind.js";
 import { launchers, loadLaunchers } from "../bits.js";
@@ -299,7 +300,10 @@ function Terminals() {
     ].join("\n");
   return (
     <View>
-      <SetRow first label="System shell" config="[terminal] shell" hint="What your computer opens. Sessions run it while no shell is the default.">
+      <SetRow first label="Copy on select" config="[terminal] copy-on-select" hint="A selection is copied when you let go of it, and Copied is said. Off: Ctrl+C or a right click copies it.">
+        <OnOff on={copyOnSelect()} label={copyOnSelect() ? "On" : "Off"} onChange={(on) => write(["terminal", "copy-on-select"], String(on), (w) => (failed.set(w), w || copyOnSelect.set(on)))} />
+      </SetRow>
+      <SetRow label="System shell" config="[terminal] shell" hint="What your computer opens. Sessions run it while no shell is the default.">
         {defaultShell() === null ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" size="sm" onPress={() => run(setDefaultShell(null))} />}
       </SetRow>
       {shells().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No shell configured: sessions run the system shell</Muted> : null}

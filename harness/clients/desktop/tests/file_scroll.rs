@@ -29,6 +29,22 @@ fn files_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files")
 }
 
+/// The Files pane's own props (`__pane`, decision 0184): its items are the open files, `shown` the one in front.
+/// Each item is `(path, at, line)`; `files_changes.rs`'s `pane_props`, for more than one file.
+fn pane_props(items: &[(&str, u32, Option<u32>)], shown: &str) -> Value {
+    let items: Vec<Value> = items
+        .iter()
+        .map(|(path, at, line)| {
+            let mut props = json!({ "path": path, "root": ROOT, "at": at });
+            if let Some(l) = line {
+                props["line"] = json!(l);
+            }
+            json!({ "id": path, "title": path.rsplit(['\\', '/']).next().unwrap_or(path), "props": props })
+        })
+        .collect();
+    json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": items, "item": shown, "shown": true } })
+}
+
 /// The File tab as the desktop window loads it, `a.ts` (300 rows) open, `b.ts` on disk; `file_comments.rs`'s helper.
 fn file_tab() -> Headless {
     let a: String = (1..=300).map(|i| format!("row {i:03}\n")).collect();
@@ -49,8 +65,8 @@ fn file_tab() -> Headless {
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": { "open": { "path": A, "root": ROOT, "at": 1 } } })),
-            "props" => call.resolve(json!({})),
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
+            "props" => call.resolve(pane_props(&[(A, 1, None)], A)),
             _ => call.resolve(Value::Null),
         }
     });
@@ -89,12 +105,18 @@ fn file_tab() -> Headless {
 
 /// Show `path` in the tab, as the tree or Search does (`at` new each time; `line` from 1).
 fn open(app: &mut Headless, path: &str, at: u32, line: Option<u32>) {
-    let mut value = json!({ "path": path, "root": ROOT, "at": at });
-    if let Some(l) = line {
-        value["line"] = json!(l);
-    }
-    // A view hears its own shared values on `shared` (`view.shared` is what the shell hears).
-    app.send_host_event("shared", json!({ "key": "open", "value": value }))
+    // The pane holds the three files, `path` in front: a view hears its pane changed on `tab.props`.
+    let items: Vec<(&str, u32, Option<u32>)> = [A, B, MD]
+        .into_iter()
+        .map(|p| {
+            if p == path {
+                (p, at, line)
+            } else {
+                (p, 1, None)
+            }
+        })
+        .collect();
+    app.send_host_event("tab.props", pane_props(&items, path))
         .unwrap();
 }
 

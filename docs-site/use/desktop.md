@@ -648,7 +648,7 @@ mouse-aware TUI) gets it in the session's terminal, as in Windows Terminal:
 - **A click** of the left button (pressed and let go in the same cell), sent when it is let go, and the right
   button's press and release together; the right button opens no menu there.
 - **A drag selects text,** as in a terminal whose program reads no mouse: `ctrl+c` or a right click copies it, and
-  typing or the next press takes the selection away (that press is not sent to the program). The program hears nothing of the drag.
+  typing or the next press takes the selection away (that press is not sent to the program). `esc` takes it away too, and is not sent either. The program hears nothing of the drag.
 - **Alt held at the press:** the drag is the program's, when it asks for it (`?1002`): a split's edge in tmux, a
   selection in vim.
 - **Every move**, for hover, only when the program asks for that (`?1003`). A move inside the same cell sends nothing.
@@ -749,7 +749,8 @@ when the session gets the keys, `ESC [O` when it loses them). A bell marks the s
 The caret blinks (every 530 ms) while the session has the keys, and stays lit while its program writes; out of
 focus it is a hollow block. A program picks its shape and whether it blinks (`CSI n q`).
 
-**Copy and paste**, as in Windows Terminal: drag to select, then `ctrl+c` copies it (with nothing selected, `ctrl+c`
+**Copy and paste**, as in Windows Terminal: drag to select, and the selection is copied when you let go (the footer
+says Copied); `ctrl+c` copies it too (with nothing selected, `ctrl+c`
 interrupts the program); `ctrl+v` pastes; a right click copies the selection, or pastes when nothing is
 selected. A clipboard holding only an image pastes the saved image's path. When a program copies itself (Claude Code does, with the terminal's clipboard
 sequence, OSC 52), the text lands on this computer's clipboard.
@@ -760,6 +761,10 @@ sequence, OSC 52), the text lands on this computer's clipboard.
   `ctrl+←` moves by a word only where the program binds it.
 - **A key bound to a command wins:** under the VS Code preset `ctrl+enter` is Commit, not a new line,
   unless `[keys] terminal` lists `commit`.
+- **Copy on select** overwrites the clipboard at every selection. Turn it off in Settings › Terminals, or with
+  `copy-on-select = false` under `[terminal]` in `config-ade.toml`: `ctrl+c` and a right click still copy.
+- **A `shift`+drag selection is copied once it rests** for a third of a second, not at the release: a pause in the
+  drag copies what is marked so far, and the end copies again.
 - **Selecting with `shift`+arrow** is the program's, not the window's: select with the mouse to copy.
 - **A program that reads the mouse** (Claude Code, vim with `mouse=a`) gets the click and the right click; a drag
   selects text, and `alt` held gives the drag to the program.
@@ -1040,6 +1045,16 @@ new version beside it as `↑ 1.3.0`) and **Remove** (a bin). An installed row a
 A shipped view that asks for `[requires]` does not open until it is installed. Its row here installs it with the same
 consent as Welcome's **Views that need your OK**: the same question, one at a time.
 
+**What reloads live,** in every session at once, with no restart: one reload reads the installed extensions again and
+opens, loads again or closes their views and panes.
+
+- **Install, Update, Remove** here.
+- **The Loaded switch:** turned off, the extension's views and panes close; turned on, they come back.
+- **Refresh**, and opening Add-ons: when what is installed changed since the views were last listed (an install made
+  outside the window), they follow too.
+- **The CLI:** `orrery install`, an update or `orrery remove` typed in a session asks the running app to reload. By
+  hand, or from an agent: `orrery command run orrery.extensions.reload` (it answers how many are installed).
+
 | Key | Does |
 |---|---|
 | `↑` `↓` | Move the cursor |
@@ -1062,6 +1077,12 @@ Limits:
 - **One at a time.** A batch of ten waits for each; a failure does not stop the others.
 - **An updated view shows at once,** with no restart: it loads again in place. What it held (a scroll position, an
   open file, typed text) is lost, as when it first opens.
+- **A reloaded view loses its state** (install, update, the switch turned on again): it starts as when it first opens.
+- **Turned off hides its views and panes** in this app; an open pane of it closes. Its row stays, switch off.
+- **Refresh sees a changed extension, not changed files:** an update in place at the same version, with the same
+  manifest, shows after an Update here or the CLI's reload, not after Refresh.
+- **Newer versions are checked only at start:** the **Updates** filter counts what the list said then; **Refresh**
+  reads the list again.
 - **Built-ins are not removed or updated here:** turn one off with its **Loaded** switch; it updates with Orrery.
 - **No list** (offline, nothing cached): the screen says so and keeps the installed extensions; install from a source
   with `orrery install github:<owner>/<repo>` or a folder. A list that failed to refresh keeps its copy, says how old.
@@ -1074,14 +1095,16 @@ Limits:
 
 ## Updates
 
-The app looks for a new version when it starts and every 6 hours. What it does with one is
+The app looks for a new version when it starts and every hour. What it does with one is
 [`[updates] mode`](../reference/config-keys.md#config-adetoml) in `config-ade.toml`, also in **Settings → Updates**:
 
 | `mode` | What happens |
 |---|---|
 | `notify` (default) | **Update to x.y.z** appears in the top bar. Press it to see what it brings and install it. |
 | `auto` | It installs when found. |
-| `off` | It never looks. |
+| `off` | It looks only when you press **Check now**. |
+
+A changed `mode` or `channel` applies at the next check, with no restart: the app reads `[updates]` again each time.
 
 Installing closes the window, runs the installer and opens the app again. Your agents keep running through the update:
 what happens to the node that holds them is [`[updates] service`](../reference/config-keys.md#config-adetoml). The
@@ -1110,14 +1133,19 @@ Each choice is one switch of words: press one, or focus it and use left and righ
 
 ### Updates and what changed
 
-- **The check:** at start, then every 6 hours. A check that fails is tried again after 5 minutes, then 15, then
-  waits for the next 6-hour one.
+- **The check:** at start, then every hour. A check that fails is tried again after 5 minutes, then 15, then
+  waits for the next hourly one. The hour is counted on the clock: a computer that slept past it checks within 5
+  minutes of waking. The log (`logs/desktop.log` in the Orrery home) says each version found, each failed check with
+  its fix, at start why no check runs (a copy the installer did not put there), and once, when a check is skipped
+  for `mode = "off"`. Limits: a mode turned on while off is seen at the next hourly turn, not at once; press
+  **Check now** to look sooner.
 - **The popup** at the bottom centre of the window shows when an update is out: *Orrery x.y.z is out*, with
   **What's new** (opens What's new on that update), **Later** and **Update now**. While it installs it shows
   **Downloading Orrery x.y.z…** with the percent and a bar, then **Restarting to finish the update…**; a failed
   install says why, with **Try again**. With `mode = "auto"` it opens already downloading.
 - **One install, three places:** the popup's **Update now**, What's new's and the Settings card's **Install and
-  restart** run the same install, and all three and the chip show the same progress.
+  restart** run the same install, and all three and the chip show the same progress. One install runs at a time: a
+  second press, or the automatic install, while one runs does nothing, so the update downloads once.
 - **Between quitting and opening again** nothing shows: the installer runs in the background, then opens Orrery
   (a few seconds; longer on a slow disk). Limits: there is no progress to watch, so do not start Orrery by hand
   meanwhile; the installers of 0.30.16 and 0.30.17 showed their own progress window, and an update to one of them
@@ -1146,6 +1174,8 @@ Each choice is one switch of words: press one, or focus it and use left and righ
 - A feed that names a newer version with no download for this system (macOS may lag) makes **Check now** say
   *No build of x.y.z for this system yet.* instead of *up to date*.
 - `mode = "off"` never looks by itself; **Check now** still does.
+- A release can take up to an hour to show in an app left open (up to 5 minutes more after the computer sleeps);
+  **Check now** or a restart sees it at once. Each check is one small request to GitHub (under 1 MB).
 - With `service = "restart"`, a restarted session loses its screen and scrollback; it comes back with its agent's
   resume command, so the conversation goes on. A plain shell starts fresh in its folder, and a program left running
   in it ends. A launcher that can only continue the last conversation in a folder may pick another session's.

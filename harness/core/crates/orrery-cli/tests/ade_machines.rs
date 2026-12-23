@@ -263,7 +263,7 @@ fn view_call_reaches_the_lsp_process() {
     copy_dir(&common::shipped().join("lsp"), &lsp);
     let manifest = std::fs::read_to_string(lsp.join("orrery.toml")).unwrap();
     assert!(
-        manifest.contains("calls = [\"diagnostics\", \"hover\"]"),
+        manifest.contains("calls = [\"diagnostics\", \"hover\""),
         "{manifest}"
     );
     assert!(
@@ -329,14 +329,15 @@ fn view_call_reaches_the_lsp_process() {
         "the lsp process read the file and answered: {answered}"
     );
 
-    send(call("v2", "definition", &dir.path().join("notes.txt")));
+    // Every tool of lsp is one of its calls now; a method it does not list is still refused.
+    send(call("v2", "rename", &dir.path().join("notes.txt")));
     let refused = reply(&lines, "v2");
     assert!(
         refused["refused"]["fix"]
             .as_str()
             .unwrap_or_default()
             .contains("[provides] calls"),
-        "definition is a tool, not one of its calls: {refused}"
+        "rename is not one of its calls: {refused}"
     );
 
     let outside = tempfile::tempdir().unwrap();

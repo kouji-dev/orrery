@@ -152,13 +152,13 @@ fn a_shell_in_a_repository_shows_changes_only() {
 }
 
 #[test]
-fn an_agent_session_shows_files_changes_and_review_and_its_chip() {
+fn an_agent_session_shows_files_changes_and_review_and_where_it_is() {
     let (_node, mut app) = agent_session();
     app.wait_for("label:Files").unwrap();
     app.wait_for("label:Changes").unwrap();
     app.wait_for("label:Review").unwrap();
-    // The chip: the launcher's title and its state; the branch configured.
-    app.wait_for("text:/^Claude Code · running$/").unwrap();
+    // No chip for the agent (its mark is on the switcher and the tab); the directory and the branch configured.
+    assert!(!app.screen().shows("Claude Code · running"));
     app.wait_for("text:C:/p/pay · agent/stripe-retry").unwrap();
 }
 

@@ -761,6 +761,171 @@ mod tests {
         assert_eq!(tick(true), first + 1, "the new version loads in place");
     }
 
+    /// The workspace's extension folder (its `.orrery/extensions`, trusted) and a writer of `fx`'s files beside it,
+    /// unpacked there as `orrery install` does before it moves them in. The real home's extensions are only counted
+    /// around: every check is on `fx`.
+    fn fx_fixture() -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        impl Fn(&str) -> std::path::PathBuf,
+    ) {
+        let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
+        let root = home
+            .path()
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions");
+        std::fs::create_dir_all(&root).unwrap();
+        let base = home.path().to_path_buf();
+        let unpack = move |body: &str| {
+            let dir = base.join("unpacked");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("orrery.toml"),
+                "[extension]\napi = \"orrery-ext/2\"\nid = \"fx\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\nplace = \"pane.right\"\n",
+            )
+            .unwrap();
+            std::fs::write(dir.join("panel.tsx"), body).unwrap();
+            dir
+        };
+        (home, root, unpack)
+    }
+
+    /// The one reload ([`Core::reload_extensions`]) every entry point uses, over the real host and disk: an
+    /// extension moved in shows its view, a same-version update loads it again once, the Loaded switch closes it and
+    /// brings it back, a removal takes it away. No rescan asked by hand, no restart.
+    #[test]
+    fn one_reload_shows_updates_switches_and_removes_a_view() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (home, root, unpack) = fx_fixture();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
+        let look = Look::cells();
+        let loads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut sys = Counting(loads.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        let mut tick = || {
+            assert!(pass.tick(&mut sys, &core, &config, &look));
+            (loads.get(), pass.views().iter().any(|v| v.ext == "fx"))
+        };
+        let (before, shown) = tick();
+        assert!(!shown, "not installed yet");
+        // (a) Installed: moved into the folder, then the reload.
+        std::fs::rename(
+            unpack("export default function V() { return null; }\n"),
+            root.join("fx"),
+        )
+        .unwrap();
+        assert_eq!(tick(), (before, false), "nothing before the reload");
+        core.reload_extensions();
+        let (first, shown) = tick();
+        assert!(shown && first == before + 1, "the new view loaded");
+        assert_eq!(tick(), (first, true), "and only once");
+        // (b) Updated at the same version: loads again once.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let again = unpack("export default function V() { return undefined; }\n");
+        std::fs::rename(root.join("fx"), home.path().join("old")).unwrap();
+        std::fs::rename(again, root.join("fx")).unwrap();
+        core.reload_extensions();
+        assert_eq!(tick(), (first + 1, true), "the update loads in place");
+        assert_eq!(tick(), (first + 1, true), "once");
+        // (d) Turned off with Loaded, then on: closed, then back.
+        let local = home.path().join(orrery_config::layer::CONFIG_DIR);
+        crate::enabled::set(&local, home.path(), "fx", false, true).unwrap();
+        core.reload_extensions();
+        assert!(!tick().1, "turned off: its view closed");
+        assert!(
+            !core.installed().views.iter().any(|i| i.id == "fx"),
+            "and no pane of it is offered"
+        );
+        crate::enabled::set(&local, home.path(), "fx", true, true).unwrap();
+        core.reload_extensions();
+        let (on, shown) = tick();
+        assert!(shown && on == first + 2, "turned on: back and loaded");
+        // (c) Removed: gone.
+        std::fs::remove_dir_all(root.join("fx")).unwrap();
+        core.reload_extensions();
+        assert!(!tick().1, "the removed view is gone");
+    }
+
+    /// `orrery.extensions.reload`, run as an agent's `orrery command` runs it (the host's action path), is the same
+    /// reload: an extension moved in shows its view, and the answer counts the installed extensions.
+    #[test]
+    fn the_reload_action_shows_an_extension_installed_outside_the_window() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (home, root, unpack) = fx_fixture();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        core.serve_reload();
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
+        let look = Look::cells();
+        let loads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut sys = Counting(loads.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        let before = loads.get();
+        std::fs::rename(
+            unpack("export default function V() { return null; }\n"),
+            root.join("fx"),
+        )
+        .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        core.run_action(
+            crate::host::RELOAD_ACTION,
+            Value::Null,
+            json!({ "kind": "agent" }),
+            Box::new(move |r| tx.send(r).unwrap()),
+        );
+        let answer = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert!(
+            answer["extensions"].as_u64().is_some_and(|n| n >= 1),
+            "{answer}"
+        );
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(loads.get(), before + 1, "its view loaded");
+        assert!(pass.views().iter().any(|v| v.ext == "fx"));
+    }
+
+    /// Wave 2 (performance): a menu opened took the list from disk each time (9 ms for 15 extensions in release, on
+    /// the UI thread). It now takes the list as last read: an extension whose folder is gone is still there until a
+    /// reload, which proves no scan ran.
+    #[test]
+    fn a_menu_opened_reads_no_manifest_again() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (home, root, unpack) = fx_fixture();
+        std::fs::rename(
+            unpack("export default function V() { return null; }\n"),
+            root.join("fx"),
+        )
+        .unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        assert!(core.installed().with_views().iter().any(|i| i.id == "fx"));
+        std::fs::remove_dir_all(root.join("fx")).unwrap();
+        assert!(
+            core.installed().with_views().iter().any(|i| i.id == "fx"),
+            "the list was read from disk again"
+        );
+        assert_eq!(core.reload_extensions(), core.installed().scanned.len());
+        assert!(
+            !core.installed().with_views().iter().any(|i| i.id == "fx"),
+            "a reload reads it again"
+        );
+    }
+
     /// Audit 2026-12-17 P5: opening or closing a pane read every installed manifest from disk again. Now only an
     /// install or a removal does; a pane opened takes the list as last read, and a closed copy's registrations go.
     #[test]

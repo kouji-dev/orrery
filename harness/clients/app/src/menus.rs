@@ -15,7 +15,9 @@
 //! `enabled` is read from the person's and the workspace's `config.toml` only (not a managed or an org layer); a
 //! published menu's items are checked only when its view publishes it, so a name nobody publishes shows nowhere.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::collections::HashSet;
+#[cfg(test)]
+use std::path::PathBuf;
 
 use orrery_ext_api::{
     action::{ActionDescriptor, FieldKind},
@@ -242,48 +244,14 @@ pub fn app_menus() -> Vec<(String, Vec<Field>)> {
         .collect()
 }
 
-/// The extensions turned off by `[extensions.<id>] enabled` in the person's then the workspace's `config.toml` (the
-/// later one wins).
-#[must_use]
-pub fn turned_off(files: &[PathBuf]) -> HashSet<String> {
-    let mut off = HashSet::new();
-    for file in files {
-        let Some(t) = std::fs::read_to_string(file)
-            .ok()
-            .and_then(|s| s.parse::<toml::Table>().ok())
-        else {
-            continue;
-        };
-        for (id, v) in t
-            .get("extensions")
-            .and_then(toml::Value::as_table)
-            .into_iter()
-            .flatten()
-        {
-            match v.get("enabled").and_then(toml::Value::as_bool) {
-                Some(false) => off.insert(id.clone()),
-                Some(true) => off.remove(id),
-                None => false,
-            };
-        }
-    }
-    off
-}
-
-fn config_files(core: &Core) -> Vec<PathBuf> {
-    let user = orrery_config::layer::user_dir().map(|d| d.join(orrery_config::CONFIG_FILE));
-    let ws = core
-        .workspace
-        .join(orrery_config::layer::CONFIG_DIR)
-        .join(orrery_config::CONFIG_FILE);
-    user.into_iter().chain(std::iter::once(ws)).collect()
-}
-
 /// What is installed now, and what is turned off.
 fn read(core: &Core) -> (Vec<Installed>, HashSet<String>) {
     (
-        crate::extensions::with_views(&core.workspace),
-        turned_off(&config_files(core)),
+        // As last read (`Core::installed`): a menu opened reads no manifest again.
+        core.installed().with_views(),
+        crate::enabled::turned_off(&core.workspace)
+            .into_iter()
+            .collect(),
     )
 }
 
@@ -528,7 +496,9 @@ mod tests {
         )
         .unwrap();
         std::fs::write(&ws, "[extensions.git]\nenabled = true\n").unwrap();
-        let off = turned_off(&[user, ws]);
+        let off: HashSet<String> = crate::enabled::turned_off_in(&[user, ws])
+            .into_iter()
+            .collect();
         assert_eq!(
             off,
             HashSet::from(["pr".to_owned()]),

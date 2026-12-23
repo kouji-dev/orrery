@@ -13,6 +13,22 @@ use serde_json::{Value, json};
 
 const ROOT: &str = r"C:\p\shop";
 
+/// The Files pane's own props (`__pane`, decision 0184): its items are the open files, `shown` the one in front.
+/// Each item is `(path, at, line)`; `files_changes.rs`'s `pane_props`, for more than one file.
+fn pane_props(items: &[(&str, u32, Option<u32>)], shown: &str) -> Value {
+    let items: Vec<Value> = items
+        .iter()
+        .map(|(path, at, line)| {
+            let mut props = json!({ "path": path, "root": ROOT, "at": at });
+            if let Some(l) = line {
+                props["line"] = json!(l);
+            }
+            json!({ "id": path, "title": path.rsplit(['\\', '/']).next().unwrap_or(path), "props": props })
+        })
+        .collect();
+    json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": items, "item": shown, "shown": true } })
+}
+
 /// The File view showing `path` (holding `text`), its host answering as a node would.
 fn file_view(path: &str, text: &str) -> Headless {
     let channel = HostChannel::new();
@@ -21,10 +37,10 @@ fn file_view(path: &str, text: &str) -> Headless {
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
     let tab = json!({ "terminal": "t-01", "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
-    let shared = json!({ "open": { "path": path, "root": ROOT, "at": 1 } });
+    let props = pane_props(&[(path, 1, None)], path);
     channel.handle("orrery.app", move |call| match call.data()["op"].as_str().unwrap_or_default() {
-        "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": shared })),
-        "props" => call.resolve(json!({})),
+        "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
+        "props" => call.resolve(props.clone()),
         _ => call.resolve(Value::Null),
     });
     let (file, body) = (path.to_owned(), text.to_owned());

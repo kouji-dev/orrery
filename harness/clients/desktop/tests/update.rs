@@ -336,11 +336,43 @@ fn a_changelog_that_is_garbage_is_refused() {
 #[test]
 fn a_failed_automatic_check_looks_again_sooner() {
     use std::time::Duration;
-    assert_eq!(next_wait(0), Duration::from_secs(6 * 3600));
+    assert_eq!(next_wait(0), Duration::from_secs(3600));
     assert_eq!(next_wait(1), Duration::from_secs(5 * 60));
     assert_eq!(next_wait(2), Duration::from_secs(15 * 60));
-    assert_eq!(next_wait(3), Duration::from_secs(6 * 3600));
-    assert_eq!(next_wait(40), Duration::from_secs(6 * 3600));
+    assert_eq!(next_wait(3), Duration::from_secs(3600));
+    assert_eq!(next_wait(40), Duration::from_secs(3600));
+}
+
+#[test]
+fn an_app_open_all_day_sees_a_release_of_the_same_day() {
+    // 0.30.18 opened at 10:17 UTC, 0.30.20 out at 19:06: the next automatic check comes within the hour.
+    let (opened, released) = (10 * 3600 + 17 * 60, 19 * 3600 + 6 * 60);
+    let mut check = opened;
+    while check < released {
+        check += next_wait(0).as_secs();
+    }
+    assert!(
+        check - released <= 3600,
+        "seen {} min after the release",
+        (check - released) / 60
+    );
+}
+
+#[test]
+fn the_wait_counts_the_wall_clock_so_a_computer_that_slept_checks_on_waking() {
+    use std::time::{Duration, SystemTime};
+    let since = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let hour = Duration::from_secs(3600);
+    assert_eq!(left(since, since, hour), Some(hour));
+    assert_eq!(
+        left(since, since + Duration::from_secs(600), hour),
+        Some(Duration::from_secs(3000))
+    );
+    // Asleep for 8 hours: the wait is over at once.
+    assert_eq!(left(since, since + 8 * hour, hour), None);
+    assert_eq!(left(since, since + hour, hour), None);
+    // A clock set back counts as no time gone.
+    assert_eq!(left(since, since - hour, hour), Some(hour));
 }
 
 #[test]

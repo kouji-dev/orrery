@@ -23,6 +23,9 @@ Options:
       --workspace <PATH>
           The project root. Defaults to the first folder holding `.git`, walking up from the current directory, else the current directory
 
+      --purge-config
+          Also delete its `[extensions.<name>]` table from your user `config.toml`. Without it the table is kept, so installing it again picks its settings back up
+
       --system-prompt <TEXT>
           Replace the base system prompt, for this run
 

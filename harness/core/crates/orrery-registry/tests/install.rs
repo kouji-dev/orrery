@@ -397,6 +397,79 @@ fn an_upgrade_is_swapped_in_whole() {
     assert!(names.iter().all(|n| !n.starts_with('.')), "{names:?}");
 }
 
+/// Hooks whose client fixtures cannot run: a required client fails the install.
+struct ProbeFails;
+
+impl orrery_registry::PackageHooks for ProbeFails {
+    fn post_install(&self, _: &str, _: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn probe_clients(
+        &self,
+        _: &orrery_ext_api::ExtensionManifest,
+        _: &std::path::Path,
+    ) -> Result<std::collections::BTreeMap<String, orrery_ext_api::elements::Proof>, String> {
+        Err("the probe broke".into())
+    }
+}
+
+/// A failed upgrade puts the previous version back: never none installed.
+#[test]
+fn a_failed_upgrade_keeps_the_previous_version() {
+    let mut fixture = common::Fixture::new();
+    fixture.publish("buildgraph", "1.2.0", "read = [\"./**\"]", &["read(./**)"]);
+    let opts = InstallOptions::to(Target::User).allowing_everything();
+    fixture
+        .installer()
+        .install(&Source::from_str("buildgraph@1.2.0").unwrap(), &opts)
+        .unwrap();
+
+    // 1.3.0 ships a client with fixtures, so the probe runs and fails.
+    let dir = common::write_package(
+        &fixture.packages().join("1.3.0"),
+        "buildgraph",
+        "1.3.0",
+        "read = [\"./**\"]",
+    );
+    let manifest = dir.join("orrery.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    text.push_str(
+        "\n[[provides.clients]]\nid = \"bg\"\nrole = \"human\"\nentry = \"bg\"\nfixtures = \"fixtures\"\n\n[grants]\nclient = [\"draw\"]\n",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::write(dir.join("bg"), "").unwrap();
+    std::fs::create_dir_all(dir.join("fixtures")).unwrap();
+    common::mirror(&fixture.mirror_root(), "buildgraph", &dir);
+    let entry = common::entry_for(
+        &fixture.signer,
+        &dir,
+        "buildgraph",
+        "1.3.0",
+        &["read(./**)"],
+    );
+    fixture.index.extensions.push(entry);
+
+    let failed = orrery_registry::Installer {
+        hooks: &ProbeFails,
+        ..fixture.installer()
+    }
+    .install(&Source::from_str("buildgraph@1.3.0").unwrap(), &opts);
+    assert!(
+        matches!(&failed, Err(RegistryError::Rejected { .. })),
+        "{failed:?}"
+    );
+    let dest = fixture.layout.dir_for(Target::User, "buildgraph");
+    let kept = std::fs::read_to_string(dest.join("orrery.toml")).unwrap();
+    assert!(kept.contains("version = \"1.2.0\""), "{kept}");
+    let names: Vec<String> = std::fs::read_dir(dest.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().all(|n| !n.starts_with('.')), "{names:?}");
+}
+
 #[test]
 fn a_package_whose_manifest_over_asks_never_lands() {
     let mut fixture = common::Fixture::new();

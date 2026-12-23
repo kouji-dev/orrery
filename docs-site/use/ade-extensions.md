@@ -436,10 +436,11 @@ asks first.
   badge. Every other installed extension, Orrery's own included, has the switch.
 - **It is Orrery's agent that reads it.** A running Orrery agent drops a turned-off extension's tools within
   seconds; one turned on again loads in Orrery agents started from now on (or after `/extensions reload`). Other
-  agents (Claude Code, Codex…) never load Orrery's extensions, and the desktop's own views and New agent's launchers
-  do not read the key: they stay until the extension is removed.
-- **Only the home's file is written.** A workspace's `.orrery/config.toml` that says `enabled = false` still wins:
-  turning one on then says which file to edit. A managed or organisation layer's key is not looked at; `orrery ext
+  agents (Claude Code, Codex…) never load Orrery's extensions. The app's own views, panes, surfaces and menu items
+  follow the switch at once, in every session; New agent's launchers do not read the key.
+- **Only the home's file is written.** A trusted workspace's `.orrery/config.toml` that says `enabled = false` still
+  wins: turning one on then says which file to edit. A folder that is not trusted (`orrery trust grant`) turns
+  nothing on or off: its file is not read. A managed or organisation layer's key is not looked at; `orrery ext
   list` says which file turns one off.
 - **The older list form** (`extensions = ["git"]`) is not rewritten: the switch says to write `[extensions.<id>]`
   tables first.

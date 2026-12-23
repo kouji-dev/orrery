@@ -229,7 +229,7 @@ Then `orrery install <id>` updates one, and `orrery ext list` shows each version
 
 - **Only what came from Orrery's releases.** A folder install, a link, an extension turned off and a run with `[registry] extensionSources` are left alone. So are other authors' extensions.
 - **Only forward.** An extension newer than this `orrery` is left as it is, so two Orrery versions on one machine do not keep replacing each other's copies.
-- **Swapped in whole.** The new copy lands beside the old one and replaces it last; a crash midway leaves the old one working.
+- **Swapped in whole.** The new copy lands beside the old one and replaces it last; a crash midway leaves the old one working, and an update refused after the swap (a client failing its fixtures, a receipt that cannot be written) puts the old one back. A crash after the swap leaves a hidden `.<id>.old-<pid>` folder beside it, safe to delete.
 - **It grants nothing new.** What the new version newly asks for stays off until `orrery install <id>` asks you.
 - **A failure does not stop the start.** It opens with what is there, warns with the commands, and tries again in an hour. Offline, one try can take up to 20 seconds.
 - **Another `orrery` running on Windows** holds its programs, so the update fails and tries again later.

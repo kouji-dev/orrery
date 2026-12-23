@@ -64,6 +64,9 @@ export function runAdded(r: Run) {
  */
 function watchAdded() {
   let keys: string | null = null;
+  const read = () => call<{ items: Added[] }>("menuItems").then((r) => setAdded(r?.items ?? []), () => undefined);
+  // An install, a removal or the Loaded switch of a menu-only extension changes no view key: the host says so.
+  on("extensions.changed", () => void read());
   effect(() => {
     const vs = views();
     const exts = [...new Set(vs.map((v) => v.ext))];
@@ -71,7 +74,7 @@ function watchAdded() {
     const k = vs.map((v) => v.key).sort().join(" ");
     if (k === keys) return;
     keys = k;
-    call<{ items: Added[] }>("menuItems").then((r) => setAdded(r?.items ?? []), () => undefined);
+    void read();
   });
 }
 

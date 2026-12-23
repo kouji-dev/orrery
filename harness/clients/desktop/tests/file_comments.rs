@@ -49,7 +49,7 @@ struct Disk {
 
 /// The view `entry` of Files as the desktop window loads it (`window` and `desktop` set), a session running in
 /// `ROOT`, its host answered from `disk` (`files_changes.rs`'s helper, trimmed to what a file tab reads).
-fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
+fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     let channel = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("window".into(), json!(true));
@@ -61,8 +61,8 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, shared: Value) -> Headless {
         let d = call.data().clone();
         calls.lock().unwrap().calls.push(json!({ "app": d }));
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": shared })),
-            "props" => call.resolve(json!({})),
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
+            "props" => call.resolve(props.clone()),
             _ => call.resolve(Value::Null),
         }
     });
@@ -108,7 +108,8 @@ fn file_tab(name: &str, text: &str) -> (Arc<Mutex<Disk>>, Headless) {
     let app = files_view(
         "views/file.tsx",
         Arc::clone(&disk),
-        json!({ "open": { "path": path, "root": ROOT, "at": 1 } }),
+        // The Files pane's own props (`__pane`, decision 0184): its one item is the file, shown.
+        json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": [{ "id": path, "title": name, "props": { "path": path, "root": ROOT, "at": 1 } }], "item": path, "shown": true } }),
     );
     (disk, app)
 }

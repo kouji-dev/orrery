@@ -75,6 +75,7 @@
 //! # The desktop's sessions in folders (decision 0164)
 //! [terminal]
 //! shell = "pwsh"                # a [[shells]] name; unset: the system's shell
+//! copy-on-select = false        # the desktop: a selection let go is copied at once (unset: true)
 //!
 //! [[shells]]
 //! name = "pwsh"                 # unique
@@ -342,6 +343,13 @@ pub struct Terminal {
     /// A `[[shells]]` name; the system's shell when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
+    /// The desktop: a terminal's selection is copied when it is let go. On when unset.
+    #[serde(
+        default,
+        rename = "copy-on-select",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub copy_on_select: Option<bool>,
 }
 
 /// `[[shells]]`.
@@ -1053,7 +1061,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell and copy-on-select, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -1090,6 +1098,10 @@ impl AdeConfig {
         self.welcome.version = closer.welcome.version.or(self.welcome.version.take());
         self.welcome.sessions = closer.welcome.sessions.or(self.welcome.sessions);
         self.terminal.shell = closer.terminal.shell.or(self.terminal.shell.take());
+        self.terminal.copy_on_select = closer
+            .terminal
+            .copy_on_select
+            .or(self.terminal.copy_on_select);
         let (d, c) = (&mut self.new_session, closer.new_session);
         d.run = c.run.or(d.run.take());
         d.branch = c.branch.or(d.branch.take());

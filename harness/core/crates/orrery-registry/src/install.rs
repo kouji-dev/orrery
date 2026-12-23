@@ -525,6 +525,12 @@ impl Installer<'_> {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| RegistryError::io(parent, &e))?;
         }
+        // The previous version is kept aside until every later step succeeded,
+        // so a failed upgrade puts it back instead of leaving none installed.
+        let mut rollback = Rollback {
+            dest: dest.clone(),
+            old: None,
+        };
         if !options.link {
             // Copied beside the old one and swapped in last: a crash midway
             // leaves the old copy working, never a half-copied one.
@@ -542,12 +548,15 @@ impl Installer<'_> {
                     let _ = std::fs::rename(&old, &dest);
                     return Err(RegistryError::io(&dest, &e));
                 }
-                let _ = remove_path(&old);
+                rollback.old = Some(old);
             } else {
                 std::fs::rename(&new, &dest).map_err(|e| RegistryError::io(&dest, &e))?;
             }
         } else if present {
-            remove_path(&dest)?;
+            let old = beside(&dest, "old");
+            let _ = remove_path(&old);
+            std::fs::rename(&dest, &old).map_err(|e| RegistryError::io(&dest, &e))?;
+            rollback.old = Some(old);
         }
         if options.link {
             let Source::Path { path } = source else {
@@ -710,6 +719,11 @@ impl Installer<'_> {
             std::fs::create_dir_all(parent).map_err(|e| RegistryError::io(parent, &e))?;
         }
         std::fs::write(&receipt, record.to_toml()).map_err(|e| RegistryError::io(&receipt, &e))?;
+
+        // Every step succeeded: the previous version can go.
+        if let Some(old) = rollback.old.take() {
+            let _ = remove_path(&old);
+        }
 
         Ok(InstallRecord {
             ext,
@@ -1109,6 +1123,22 @@ pub fn is_remote(index_url: &str) -> bool {
 }
 
 /// A sibling of `dest` for an install in flight: `.<name>.<what>-<pid>`.
+/// Puts the previous version back at `dest` when dropped still holding it:
+/// every early return after the swap restores it without its own cleanup.
+struct Rollback {
+    dest: PathBuf,
+    old: Option<PathBuf>,
+}
+
+impl Drop for Rollback {
+    fn drop(&mut self) {
+        if let Some(old) = self.old.take() {
+            let _ = remove_path(&self.dest);
+            let _ = std::fs::rename(&old, &self.dest);
+        }
+    }
+}
+
 fn beside(dest: &Path, what: &str) -> PathBuf {
     let name = dest
         .file_name()

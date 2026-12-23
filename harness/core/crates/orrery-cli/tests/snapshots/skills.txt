@@ -1,11 +1,15 @@
-Inspect the skills the discovery pass found
+Inspect the skills the discovery pass found, and install Orrery's own skill for the agent CLIs on this machine
 
 Usage: orrery skills [OPTIONS] <COMMAND>
 
 Commands:
-  list  List discovered skills, with what each one's scripts may do
-  show  Show one skill's front matter and body
-  help  Print this message or the help of the given subcommand(s)
+  list       List discovered skills, with what each one's scripts may do
+  show       Show one skill's front matter and body
+  install    Install Orrery's skill, and a short marked block in the instructions file, for the agent CLIs on this machine (decision 0189). Asks which unless `--agent` or `--yes` says
+  update     Write the current text of Orrery's skill where it is installed
+  status     Whether Orrery's skill is installed in each agent CLI found. `--json` for a script
+  uninstall  Remove exactly what `install` wrote
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
       --profile <NAME>

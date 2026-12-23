@@ -94,6 +94,10 @@ fn answer(call: &Value) -> Value {
         )
     };
     match call["ask"].as_str() {
+        // The app's own action, run by `orrery install` / `remove` / `ext dev` from any terminal.
+        Some("actions.run") if id == "orrery.extensions.reload" => {
+            json!({ "ok": true, "value": { "extensions": 3 } })
+        }
         Some("actions.list") => json!({ "ok": true, "value": { "actions": exposed } }),
         Some("actions.show") => found.map_or_else(unknown, |a| json!({ "ok": true, "value": a })),
         Some("actions.run") if call["session"] != "t-01" => refused(
@@ -150,7 +154,9 @@ impl Window {
                         let _ = writeln!(w, "{a}");
                         let _ = w.flush();
                     }
-                } else if tx.send(v).is_err() {
+                }
+                // Calls are passed on too, answered already: a test reads what the window was asked.
+                if tx.send(v).is_err() {
                     return;
                 }
             }
@@ -376,4 +382,99 @@ fn list_show_and_run_reach_the_window_through_the_node() {
         err(&nobody)
     );
     drop(window);
+}
+
+/// A view-only package: nothing to start, so `--yes` installs it with no question.
+fn view_package(work: &Path, id: &str) -> String {
+    let pkg = work.join(id);
+    std::fs::create_dir_all(pkg.join("views")).expect("the package directory");
+    std::fs::write(pkg.join("views/panel.tsx"), "export default () => null;\n").expect("the view");
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        format!(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"{id}\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n\
+             [surface.panel]\nentry = \"views/panel.tsx\"\nplace = \"pane.right\"\ntitle = \"Notes\"\n"
+        ),
+    )
+    .expect("the manifest");
+    pkg.display().to_string()
+}
+
+const RELOADED: &str = "reloaded in the open Orrery window";
+
+/// `orrery install`, `remove` and `ext dev` tell the open window to reload its extensions, through the node,
+/// as `orrery command run orrery.extensions.reload` would; the command's exit and stdout are unchanged.
+#[test]
+fn install_remove_and_ext_dev_tell_the_open_window_to_reload() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let window = Window::open(dir.path(), home.path());
+    window.serve();
+    let id = node_id(dir.path(), home.path());
+    let pkg = view_package(dir.path(), "jotter");
+    let cmd = |args: &[&str]| orrery_env(dir.path(), home.path(), args, &[("ORRERY_NODE_ID", &id)]);
+    let asked = || {
+        let call = window.next(|m| m["t"] == "actions.call");
+        assert_eq!(call["ask"], "actions.run", "{call}");
+        assert_eq!(call["action"], "orrery.extensions.reload", "{call}");
+        assert_eq!(call["input"], json!({}), "{call}");
+    };
+
+    let installed = cmd(&["install", &pkg, "--yes"]);
+    assert_eq!(installed.status.code(), Some(0), "{}", err(&installed));
+    assert!(err(&installed).contains(RELOADED), "{}", err(&installed));
+    asked();
+
+    let removed = cmd(&["remove", "jotter"]);
+    assert_eq!(removed.status.code(), Some(0), "{}", err(&removed));
+    assert!(err(&removed).contains(RELOADED), "{}", err(&removed));
+    asked();
+
+    let linked = cmd(&["ext", "dev", "-y", &pkg]);
+    assert_eq!(linked.status.code(), Some(0), "{}", err(&linked));
+    assert!(err(&linked).contains(RELOADED), "{}", err(&linked));
+    asked();
+
+    // `--json`: the window is still told; stderr stays JSON lines.
+    let unlinked = cmd(&["ext", "dev", "--off", "jotter", "--json"]);
+    assert_eq!(unlinked.status.code(), Some(0), "{}", err(&unlinked));
+    assert!(!err(&unlinked).contains(RELOADED), "{}", err(&unlinked));
+    asked();
+
+    // A failed install tells nobody.
+    let failed = cmd(&[
+        "install",
+        &dir.path().join("nothing-here").display().to_string(),
+        "--yes",
+    ]);
+    assert_ne!(failed.status.code(), Some(0));
+    assert!(!err(&failed).contains(RELOADED), "{}", err(&failed));
+    drop(window);
+}
+
+/// No node, or a node with no window: the install works as before, silent about the app.
+#[test]
+fn with_no_node_or_no_window_an_install_says_nothing_of_the_app() {
+    let (dir, home) = (workspace(), home_with(""));
+    let pkg = view_package(dir.path(), "jotter");
+    let alone = orrery(dir.path(), home.path(), &["install", &pkg, "--yes"]);
+    assert_eq!(alone.status.code(), Some(0), "{}", err(&alone));
+    assert!(!err(&alone).contains(RELOADED), "{}", err(&alone));
+
+    let _down = Down(dir.path(), home.path());
+    let _node = Window::open(dir.path(), home.path());
+    let id = node_id(dir.path(), home.path());
+    let started = Instant::now();
+    let again = orrery_env(
+        dir.path(),
+        home.path(),
+        &["remove", "jotter"],
+        &[("ORRERY_NODE_ID", &id)],
+    );
+    assert_eq!(again.status.code(), Some(0), "{}", err(&again));
+    assert!(!err(&again).contains(RELOADED), "{}", err(&again));
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "never left waiting"
+    );
 }

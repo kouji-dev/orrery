@@ -165,6 +165,41 @@ fn a_failing_action_says_why() {
     app.wait_for("text:/got no answer in 30 s/").unwrap();
 }
 
+/// An extension removed (or installed, or turned off) changes no view: the host's `extensions.changed` makes the shell
+/// read the items again, so the removed extension's item leaves the menu without a restart.
+#[test]
+fn a_removed_extensions_item_leaves_on_extensions_changed() {
+    let node = Node::new();
+    let installed = orrery_app::extensions::shipped_in(&Path::new(FIXTURES).join("named-menus"));
+    let first = json!(orrery_app::menus::items(
+        &installed,
+        &HashSet::new(),
+        &orrery_app::menus::app_menus()
+    ));
+    let answer = Arc::new(Mutex::new(first));
+    let a = Arc::clone(&answer);
+    node.channel.handle("orrery.menuItems", move |call| {
+        call.resolve(a.lock().unwrap().clone())
+    });
+    let _store = sessions(&node);
+    let mut app = start_desktop(&node);
+    api_tab_menu(&mut app);
+    app.wait_for(&item("Show its branches")).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(&item("Close tab"), std::time::Duration::from_secs(2))
+        .unwrap();
+    // `pr` removed: the host lists no item now, and says the extensions changed.
+    *answer.lock().unwrap() = json!({ "items": [] });
+    let _ = node.channel.send("extensions.changed", json!({}));
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    app.right_click("label:Tab api").unwrap();
+    app.wait_for(&item("Close tab")).unwrap();
+    assert!(
+        app.screen().id(&item("Show its branches")).is_err(),
+        "the removed extension's item is still offered"
+    );
+}
+
 /// Sixteen added items in a 400-point window: the menu stops 16 points short of the window's height and scrolls.
 #[test]
 fn a_long_menu_scrolls() {

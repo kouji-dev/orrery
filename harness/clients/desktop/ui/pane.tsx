@@ -1,15 +1,15 @@
 // A pane (board `design/desktop/desktop.dc.html`, `play-stop`, `pane-menu`, `agent-session`, `repo-shell`): its card
-// with its header (the switcher, what runs, where, what a waiting agent asked, the views that apply, Start / Continue
+// with its header (the switcher, where, what a waiting agent asked, the views that apply, Start / Continue
 // / Stop, its menu, its close), the stopped placeholder, and its view panel on the right, one view at a time. The
 // layout (`main.tsx`) gives each pane its box and draws a running session's terminal in it.
 import { Text, View } from "nsh";
-import { AgentIcon, Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
+import { Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
 import { explain, post } from "app/orrery.js";
-import { LOCAL, active, alive, popup as popupKey, say, statusWord, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
+import { LOCAL, active, popup as popupKey, say, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
 import { Actions } from "./ext-pane.js";
 import { isChanges, shortDir, viewIcon } from "./arrange.js";
-import { Dot, copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
+import { copyPath, popup, shellActs } from "./bits.js";
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
@@ -72,20 +72,6 @@ function ViewButton(p: { view: ViewInfo; on: boolean; status: boolean; onPress: 
   );
 }
 const Rule = () => <View style={{ width: 1, height: 16, marginHorizontal: 2, backgroundColor: ds.hair, flexShrink: 0 }} />;
-
-/** The agent's chip (only when the session runs one): its launcher's mark, its title, its model, its state. */
-function AgentChip(p: { t: () => Tab; run: () => string }) {
-  loadLaunchers();
-  const l = () => launchers().find((x) => x.id === p.run());
-  const words = () => [l()?.title ?? p.run(), p.t().model, statusWord(p.t().status())].filter(Boolean).join(" · ");
-  return (
-    <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 7, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
-      <Dot status={p.t().status()} />
-      <AgentIcon brand={p.run()} label={l()?.title ?? p.run()} dim={!alive(p.t().status())} glyph={l()?.glyph ?? "·"} color={l()?.color ?? undefined} size={14} />
-      <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{words()}</Text>
-    </View>
-  );
-}
 
 /** The switcher's button (`.ss-sw`): the session's mark and name, a chevron; a press opens the switcher under it. */
 function SwitchButton(p: { pane: () => Pane; open: () => boolean; onPress: (e?: any) => void }) {
@@ -157,7 +143,7 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
   popup(items, (id) => (id.startsWith("view:") ? openView(id.slice(5)) : acts[id]?.()), e, { w: 24, h: 24 });
 }
 
-/** A pane's header: the switcher, what runs, where, the note; the views; Start / Continue / Stop; …; ✕. */
+/** A pane's header: the switcher, where, the note; the views; Start / Continue / Stop; …; ✕. */
 function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void }) {
   const t = p.t;
   const name = () => p.pane().session;
@@ -182,7 +168,6 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       {/* The name and where it is give way first: the buttons never sit over them in a narrow pane. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0, overflow: "hidden" }}>
         <SwitchButton pane={p.pane} open={() => switcherOn(p.pane().id)} onPress={p.openSw} />
-        {runOf(t()) ? <AgentChip t={t} run={() => runOf(t())!} /> : null}
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
         {noteOf(t()) ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>

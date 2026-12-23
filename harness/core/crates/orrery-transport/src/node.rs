@@ -1068,10 +1068,21 @@ impl Sessions {
                     .get("from")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("client");
-                self.folders
-                    .lock()
-                    .expect("folders")
-                    .insert(from.to_owned(), folders);
+                // Bounded: `from` is the sender's own word, so without a limit a local program could grow the map (or
+                // one list) for the node's whole life. A known client's list is always replaced.
+                let mut told = self.folders.lock().expect("folders");
+                if folders.len() > MAX_FOLDERS
+                    || (!told.contains_key(from) && told.len() >= MAX_FOLDER_CLIENTS)
+                {
+                    return Some(Reply::err(
+                        req_id,
+                        format!(
+                            "sessions.folders takes at most {MAX_FOLDERS} folders from at most {MAX_FOLDER_CLIENTS} clients: send fewer folders, or restart the node (`orrery node down`, then `orrery node up`) to forget clients that are gone"
+                        ),
+                    ));
+                }
+                told.insert(from.to_owned(), folders);
+                drop(told);
                 Some(Reply::ok(
                     req_id,
                     serde_json::json!({ "folders": kept, "skipped": skipped }),
@@ -1340,6 +1351,9 @@ pub const SESSIONS_END: &str = "sessions.end";
 /// replaces what `from` sent before). They count as workspaces for a view's
 /// `[requires] read` / `write = ["workspace"]`, as a terminal's folder does.
 pub const SESSIONS_FOLDERS: &str = "sessions.folders";
+/// The most folders one client's [`SESSIONS_FOLDERS`] may name, and the most clients the node keeps a list for.
+const MAX_FOLDERS: usize = 4096;
+const MAX_FOLDER_CLIENTS: usize = 16;
 
 /// The node-level request a client asks first (decision 0180): which build
 /// the node is and every request it answers, `{ build, requests }`. A node
@@ -1568,6 +1582,37 @@ mod tests {
             .await
             .expect("answered");
         assert!(!none.ok, "no list is refused with what to send");
+        // Bounded (security wave): a 17th client, or a list past the limit, is refused; a known client still replaces.
+        let from = |who: String, n: usize| {
+            let folders: Vec<_> = (0..n).map(|i| root.join(format!("f{i}"))).collect();
+            serde_json::json!({ "t": SESSIONS_FOLDERS, "id": "3", "from": who, "folders": folders })
+        };
+        for i in 1..MAX_FOLDER_CLIENTS {
+            assert!(
+                table
+                    .table_request(&from(format!("c{i}"), 1))
+                    .await
+                    .expect("answered")
+                    .ok
+            );
+        }
+        let extra = table
+            .table_request(&from("one-more".to_owned(), 1))
+            .await
+            .expect("answered");
+        assert!(!extra.ok, "a 17th client is refused");
+        let big = table
+            .table_request(&from("desktop".to_owned(), MAX_FOLDERS + 1))
+            .await
+            .expect("answered");
+        assert!(!big.ok, "a list past the limit is refused");
+        assert!(
+            table
+                .table_request(&from("desktop".to_owned(), 2))
+                .await
+                .expect("answered")
+                .ok
+        );
     }
 
     struct NoTerminals;
@@ -1637,8 +1682,9 @@ mod tests {
             .await
             .expect("answered");
         assert_eq!(
-            (run.ok, run.req_id.as_deref(), run.value),
-            (true, Some("r1"), Some(serde_json::json!({ "done": true })))
+            (run.ok, run.req_id.as_deref(), run.value.clone()),
+            (true, Some("r1"), Some(serde_json::json!({ "done": true }))),
+            "{run:?}"
         );
     }
 

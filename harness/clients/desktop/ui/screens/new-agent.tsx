@@ -9,7 +9,7 @@ import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } f
 import { newPrompt } from "app/wiring.js";
 import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
 import { startSession } from "../lifecycle.js";
-import { PathField } from "../path-field.js";
+import { FieldButton, PathField } from "../path-field.js";
 import { openSession, shownFolder, splitPane, swapPane } from "../tabs.js";
 import { landIn } from "../switcher.js";
 import {
@@ -436,7 +436,10 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
         </View>
         <View style={half}>
           {label("Folder")}
-          {folderPick}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>{folderPick}</View>
+            <FieldButton icon="plus" label="New folder" tip="New folder: type its name" onPress={() => folder.set(NEW_FOLDER)} />
+          </View>
           {folder() === NEW_FOLDER ? <Field value={newFolderName()} onChange={({ value }: any) => newFolderName.set(value)} placeholder="New folder’s name" autoFocus /> : null}
         </View>
       </View>

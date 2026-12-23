@@ -105,7 +105,8 @@ function FolderEmpty() {
 function App() {
   // Each machine's node is told the folders of the sessions held on it, so a view reads a stopped session's folder
   // as it reads a running one's (the node's `sessions.folders`). An older node refuses the request: nothing changes there.
-  // shortcut: sent when the sessions or a machine's state change, so a node restarted under a running app has none until then.
+  // Sent when the sessions or a machine's state change. This computer's node is told again by the host each time it is
+  // reached (`Core::tell_folders`): the request is kept there, also when it is sent before there is a node.
   effect(() => {
     for (const m of machines()) {
       if (m.state !== "connected") continue;

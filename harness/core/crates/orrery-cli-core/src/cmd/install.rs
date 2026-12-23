@@ -102,7 +102,7 @@ pub fn install(
             style::quiet("in"),
             style::path(&file.display().to_string())
         );
-        Exit::Ok.exit();
+        reload_and_exit(cli);
     }
     let layout = layout(cli);
     let managed = managed_registry();
@@ -301,10 +301,33 @@ pub fn install(
             );
             report.eprint();
             // Degraded is not a failure: the rest of the extension works.
-            Exit::Ok.exit()
+            reload_and_exit(cli)
         }
-        _ => Exit::Ok.exit(),
+        _ => reload_and_exit(cli),
     }
+}
+
+/// The end of every command that changed what is installed: the open Orrery window is told to
+/// reload its extensions (best effort, [`crate::cmd::command::tell_app_to_reload`]), then exit 0.
+/// One quiet stderr line when it did; nothing with `--json`, whose stderr lines are JSON.
+fn reload_and_exit(cli: &Cli) -> ! {
+    use crate::cmd::command::{Reloaded, tell_app_to_reload};
+    let told = tell_app_to_reload();
+    if !cli.json {
+        match told {
+            Reloaded::Done(_) => {
+                eprintln!("{}", style::quiet("reloaded in the open Orrery window"))
+            }
+            Reloaded::Stale => eprintln!(
+                "{}",
+                style::quiet(
+                    "the open Orrery window was not told: this terminal's node is gone. Press Refresh in Add-ons, or run this from a new terminal"
+                )
+            ),
+            Reloaded::NoWindow | Reloaded::NoNode => {}
+        }
+    }
+    Exit::Ok.exit()
 }
 
 /// Run `f` with an installer over this machine's fetchers: GitHub, npm and
@@ -837,7 +860,7 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>, purge_config: bool) ->
                     })
                 );
             }
-            Exit::Ok.exit()
+            reload_and_exit(cli)
         }
         // Installed at two layers is a question, not a preference: it names
         // both and refuses rather than guessing.
@@ -949,7 +972,7 @@ pub fn dev_rebuild(cli: &Cli, id: &str) -> ! {
         );
     }
     build_rust_views(&behind(&dest), &manifest, true);
-    Exit::Ok.exit()
+    reload_and_exit(cli)
 }
 
 /// The folder a link points at: cargo resolves a crate's `path = "../…"` dependencies from where it is run, so a
@@ -984,7 +1007,7 @@ pub fn dev_unlink(cli: &Cli, id: &str) -> ! {
                 style::path(&path.display().to_string())
             );
             println!("{}", style::quiet("its folder is left as it was"));
-            Exit::Ok.exit()
+            reload_and_exit(cli)
         }
         Err(e) => fail(Exit::Usage, e),
     }
@@ -1059,7 +1082,7 @@ fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
             "the folder is not deleted; `orrery install {name}` turns it back on"
         ))
     );
-    Exit::Ok.exit()
+    reload_and_exit(cli)
 }
 
 /// The user-layer folder of one of ours (decision 0069 §5), when it is there.

@@ -172,6 +172,9 @@ impl Relay {
                 return None;
             }
             tokio::select! {
+                // The answer first: a window that answers and closes at once has both ready, and an unbiased
+                // select then reported "closed" for a call that was answered (seen 3 runs in 4 in the test).
+                biased;
                 got = rx => got.ok(),
                 () = push.closed() => None,
             }

@@ -144,7 +144,12 @@ fn read(roots: &[PathBuf]) -> (Vec<Installed>, Vec<Broken>) {
                 continue;
             }
         };
-        let mut entries: Vec<_> = entries.flatten().collect();
+        // A dot name is never an extension: an install in flight (`.<id>.new-<pid>`) or a leftover
+        // (`.<id>.old-<pid>`), as core's walk skips them (orrery-config `discover.rs`, `FsWalk`).
+        let mut entries: Vec<_> = entries
+            .flatten()
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .collect();
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             let dir = entry.path();
@@ -607,6 +612,25 @@ mod tests {
         );
         // Not "not found": an error of another kind is an error, never "no extension here".
         assert!(super::there(std::path::Path::new("bad\0name")).is_err());
+    }
+
+    #[test]
+    fn a_half_written_install_is_not_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in [".x.new-1", "x"] {
+            std::fs::create_dir(tmp.path().join(name)).unwrap();
+            std::fs::write(
+                tmp.path().join(name).join("orrery.toml"),
+                "api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"x\"\nversion = \"0.1.0\"\n",
+            )
+            .unwrap();
+        }
+        let (found, broken) = super::read(&[tmp.path().to_path_buf()]);
+        assert_eq!(
+            found.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["x"]
+        );
+        assert!(broken.is_empty());
     }
 
     /// An extension `id` whose manifest adds `rest` (its launchers).

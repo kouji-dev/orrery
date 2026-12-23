@@ -3,6 +3,7 @@
 import * as nsh from "nsh";
 import { computed, effect, signal, untracked, windowSize, type Signal } from "nsh";
 import { call, explain, on, post } from "app/orrery.js";
+import { copyOnSelect } from "app/terminal.js";
 import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
 import { buttonsFor, copyKey, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
@@ -37,12 +38,14 @@ export function setMode(m: "agent" | "ide", save = true) {
     call("setting", { key: ["layout", "mode"], value: m }).catch((e) => say(`✗ The mode is shown but not saved: ${explain(e)}. Set [layout] mode in config-ade.toml by hand.`));
 }
 /**
- * `[layout] mode`, read at start: `agent` opens in Agent mode; unset or `ide`, IDE mode. And `[layout] motion`.
+ * `[layout] mode`, read at start: `agent` opens in Agent mode; unset or `ide`, IDE mode. And `[layout] motion` and
+ * `[terminal] copy-on-select`.
  * `sync` (the file changed while open, `config-sync.ts`): the file's word wins both ways, unset is the default again.
  */
 export const loadMode = (sync = false) =>
-  call<{ layout?: { mode?: string; motion?: string } }>("about").then(
+  call<{ layout?: { mode?: string; motion?: string }; terminal?: { copyOnSelect?: boolean } }>("about").then(
     (a) => {
+      copyOnSelect.set(a?.terminal?.copyOnSelect ?? true);
       const m = a?.layout?.motion;
       if (m === "on" || m === "off") motionSetting.set(m);
       else if (sync) motionSetting.set("system");

@@ -282,6 +282,13 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
                 "`{value}` is not on or off for [feedback] errors: true or false"
             )),
         },
+        ["terminal", "copy-on-select"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!(
+                "`{value}` is not on or off for [terminal] copy-on-select: true or false"
+            )),
+        },
         ["log", "trace"] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
@@ -373,6 +380,7 @@ pub fn serve(core: &crate::host::Core) {
                 "mode": file.layout.mode.unwrap_or_default(),
                 "motion": file.layout.motion.unwrap_or_default(),
             },
+            "terminal": { "copyOnSelect": file.terminal.copy_on_select.unwrap_or(true) },
             "updates": {
                 "mode": file.updates.mode.unwrap_or_default(),
                 "channel": file.updates.channel.unwrap_or_default(),
@@ -798,6 +806,17 @@ other = 1
             setting(&["layout", "motion"], "slow")
                 .unwrap_err()
                 .contains("system, on or off")
+        );
+        assert_eq!(
+            setting(&["terminal", "copy-on-select"], "false")
+                .unwrap()
+                .as_bool(),
+            Some(false)
+        );
+        assert!(
+            setting(&["terminal", "copy-on-select"], "maybe")
+                .unwrap_err()
+                .contains("true or false")
         );
         // Anything else is the person's to write by hand: a screen cannot reach it.
         assert!(

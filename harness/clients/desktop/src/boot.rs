@@ -155,7 +155,8 @@ impl Boot {
             match reached {
                 Ok(n) => {
                     let older = n.older;
-                    *me.core.node.lock() = Some(n);
+                    // Told the sessions' folders before it is the app's node: a node replaced after an update knew none.
+                    me.core.take_node(n).await;
                     let_views_go(&me.core);
                     tell(Phase::Ready { older });
                 }

@@ -10,6 +10,8 @@ Commands:
   login        Sign in to Orrery Cloud with a device code, to reach your other machines through the relay (`orrery attach <machine>/<session>`)
   logout       Forget this terminal's Orrery Cloud sign-in
   machines     The machines on your account, and whether each is online. `--json` for a script
+  machine      The other computers the ADE reaches over SSH: `[machines.<name>]` in `config-ade.toml` (decision 0146 §5)
+  ade          The ADE's saved setup. `orrery --ade` opens the ADE itself
   sessions     The sessions on your machines, from Orrery Cloud. `--json` for a script
   handoff      Move a session to another machine on your Orrery Cloud account, with its uncommitted work (platform decision 0014). Prints each step; `--json` prints them as lines and the move last
   node         This machine's node: the long-running kernel that holds its sessions
@@ -31,7 +33,8 @@ Commands:
   providers    The model providers: what this build can talk to, what is set up, and setting one up
   models       List every model the providers you set up serve, in one list
   profile      The profiles the layers define; `default` is always one (decision 0060)
-  skills       Inspect the skills the discovery pass found
+  skills       Inspect the skills the discovery pass found, and install Orrery's own skill for the agent CLIs on this machine
+  command      The app's and its extensions' exposed actions: list, show and run them from a session's terminal (decision 0188)
   workflow     Check and run declared workflows
   eval         Run, compare and replay evaluation suites
   ledger       Query the decision ledger: what was asked, what was decided, and which rule decided it
@@ -91,6 +94,12 @@ Options:
 
   -i, --prompt-interactive <PROMPT>
           Open the interactive session and send this as its first message, like typing it and pressing enter
+
+      --ade
+          Open the ADE, the agent workspace, in this terminal (decision 0146 §6)
+
+      --window
+          With `--ade`: open it in a window instead of this terminal
 
   -h, --help
           Print help (see a summary with '-h')

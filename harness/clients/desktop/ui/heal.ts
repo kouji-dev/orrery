@@ -12,6 +12,7 @@ import { canContinue, keepFound, startSession, stateOf } from "./lifecycle.js";
 import { continueArgs } from "./spawn.js";
 import { boot, hostBoot, noBoot, nodeOlder } from "./boot.js";
 import { updateState } from "./update.js";
+import { OUTDATED, oldWords } from "./boot-lines.js";
 import { askLine, failedLine, footer, merge, plan, waitLine, type Note, type Seen } from "./heal-lines.js";
 
 /** A restart or a finish runs: nothing else starts one. */
@@ -41,16 +42,39 @@ const read = () => call<Note | null>("heal", { op: "read" }).then((n) => (n && A
 /** This computer's sessions as the heal sees them (never another machine's; the dock's terminals are no session). */
 const seen = (): Seen[] => sessions().filter((s) => (s.machine ?? LOCAL) === LOCAL).map((s) => ({ name: s.name, state: stateOf(s.name), cont: false }));
 
-/** The next boot frame that ends a replace: ready on a node of this build, or failed. */
+/** How long a replace may take before the window says so (a host that ignores the ask sends no frame at all). */
+const REPLACE_MS = 60000;
+/** The next boot frame that ends a replace (any but loading), or `{ phase: "timeout" }` after `REPLACE_MS`. */
 const settled = () =>
   new Promise<any>((done) => {
+    const timer = setTimeout(() => (off(), done({ phase: "timeout" })), REPLACE_MS);
     const off = on("boot", (h) => {
-      if ((h?.phase === "ready" && !h.older) || h?.phase === "failed") {
+      if (h && h.phase !== "loading") {
+        clearTimeout(timer);
         off();
         done(h);
       }
     });
   });
+
+const AGAIN = "Try again: Commands › Restart service.";
+/** The footer line for a replace that did not end on a node of this build, with its fix; `null` when it did. */
+function notReplaced(h: any): string | null {
+  switch (h?.phase) {
+    case "ready":
+      return h.older ? failedLine("the service is still older than the app.", AGAIN) : null;
+    case "failed":
+      return failedLine(String(h.what ?? ""), String(h.fix ?? ""));
+    case "outdated":
+      return failedLine(OUTDATED.what, OUTDATED.fix);
+    case "old":
+      return failedLine(oldWords(h.sessions ?? null).what, AGAIN);
+    default:
+      return failedLine(`no answer in ${REPLACE_MS / 1000} s.`, AGAIN);
+  }
+}
+/** The last replace did not take: the window stops restarting on its own (Restart now still does). */
+let gaveUp = false;
 
 /** Starts `s` again: on its last conversation when `cont` and its launcher can, else fresh. Answers whether it continued. */
 async function relaunch(s: Session, cont: boolean): Promise<boolean> {
@@ -104,8 +128,8 @@ async function restart(now = false) {
       const kept = await read();
       const end = settled();
       await call("bootRetry");
-      const h = await end;
-      if (h?.phase === "failed") return say(failedLine(String(h.what ?? ""), String(h.fix ?? "")));
+      const line = notReplaced(await end);
+      if ((gaveUp = !!line)) return say(line!);
       if (kept) await finish(kept);
       return;
     }
@@ -125,12 +149,14 @@ async function restart(now = false) {
     wrote = true;
     dropLocalTabs();
     const end = settled();
-    const asked = call("bootReplace").then(
+    // An older Orrery's service left by the last replace waits for `bootRestart`; the host takes `bootReplace` only
+    // while its node is ready and older.
+    const asked = call(hostBoot()?.phase === "old" ? "bootRestart" : "bootReplace").then(
       () => null,
       (e) => ({ phase: "failed", what: explain(e), fix: "" }),
     );
-    const h = await Promise.race([end, asked.then((f) => f ?? end)]);
-    if (h?.phase === "failed") return say(failedLine(String(h.what ?? ""), String(h.fix ?? "")));
+    const line = notReplaced(await Promise.race([end, asked.then((f) => f ?? end)]));
+    if ((gaveUp = !!line)) return say(line!);
     await finish(note);
   } catch (e) {
     say(`✗ The service was not restarted: ${explain(e)}`);
@@ -187,7 +213,7 @@ export function watchHeal() {
     if (h?.phase !== "ready") return;
     if (!h.older) return untracked(() => void checkNote(h.seq));
     settle(true);
-    if (!loaded()) return;
+    if (!loaded() || gaveUp) return;
     const mode = service();
     if (mode === null) return;
     if (mode === "ask") {

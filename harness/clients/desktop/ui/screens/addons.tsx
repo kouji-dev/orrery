@@ -380,7 +380,7 @@ export function Addons() {
             {onlyBuiltins() ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>{"Only what comes with Orrery. Filter All, or orrery install <source>."}</Muted> : null}
             {switched() ? (
               <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>
-                Saved in your config.toml. Orrery agents drop a turned-off extension's tools within seconds and load one turned on when they start; other agents and this app's views are not changed.
+                Saved in your config.toml. Orrery agents drop a turned-off extension's tools within seconds and load one turned on when they start; this app's views and panes follow at once; other agents are not changed.
               </Muted>
             ) : null}
           </View>

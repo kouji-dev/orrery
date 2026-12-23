@@ -305,6 +305,27 @@ fn new_folder_is_typed_in_place_and_made_first() {
     );
 }
 
+/// The button beside Folder opens the name field with no trip through the list; it is the Directory button's size.
+#[test]
+fn the_new_folder_button_opens_the_name_field() {
+    let node = Node::new();
+    let (mut app, store) = dialog(&node, json!({ "folders": [{ "name": "infra" }] }));
+    let size = |sel: &str| {
+        let r = rect(&app, sel);
+        (r.w.round(), r.h.round())
+    };
+    assert_eq!(size("label:New folder"), (28.0, 28.0));
+    // The Directory button is the field's height, as this one.
+    assert_eq!(size("label:Choose a folder…"), (28.0, 28.0));
+    app.press("label:New folder").unwrap();
+    app.type_text("text:New folder’s name", "payments").unwrap();
+    app.press("text:Create").unwrap();
+    assert_eq!(
+        store.wait(&mut app, "folderSave", |_| true)["name"],
+        "payments"
+    );
+}
+
 /// A repository at `C:/p/shop` on `main`, with `fix/login`; a worktree added at once.
 fn shop_repo(node: &Node) {
     node.on("git", |d: &Value| {

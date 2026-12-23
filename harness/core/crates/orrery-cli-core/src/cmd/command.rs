@@ -93,6 +93,69 @@ pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
     Exit::Ok.exit()
 }
 
+/// What [`tell_app_to_reload`] found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Reloaded {
+    /// The window reloaded; it now has this many extensions.
+    Done(u64),
+    /// The node answered, but no window reloaded: none open, or one without the action.
+    NoWindow,
+    /// No node named, or it could not be reached.
+    NoNode,
+    /// This terminal belongs to an Orrery session (`ORRERY_NODE_ID`) whose node is gone or stopped: the window the
+    /// person is looking at was not told, so it is said, with the fix.
+    Stale,
+}
+
+/// The app's action that reads the extension folders again (`orrery-app`).
+const RELOAD_ACTION: &str = "orrery.extensions.reload";
+
+/// The ask [`tell_app_to_reload`] posts: the reload, for `session`'s window when there is one.
+fn reload_request(node: &str, session: Option<&str>) -> Value {
+    let mut request =
+        json!({ "t": "actions.run", "action": RELOAD_ACTION, "input": {}, "node": node });
+    if let Some(session) = session {
+        request["session"] = json!(session);
+    }
+    request
+}
+
+/// The node's answer to [`reload_request`]: a 200 with `{ "extensions": n }` is a reload.
+fn reload_answer(status: u16, body: &str) -> Reloaded {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v["extensions"].as_u64())
+        .filter(|_| status == 200)
+        .map_or(Reloaded::NoWindow, Reloaded::Done)
+}
+
+/// Ask the open Orrery window to read the extension folders again, after `orrery install`,
+/// `remove` or `ext dev` changed them. Best effort, never an error: no node, a node that does
+/// not answer, no window, an older node or window all leave the next start to pick it up.
+///
+/// The app's own Add-ons runs `orrery install` too, so it reloads twice there: harmless, accepted.
+pub(crate) fn tell_app_to_reload() -> Reloaded {
+    let Ok(node) = cluster::resolve_node(None) else {
+        return no_node(std::env::var(cluster::NODE_ID_ENV).ok().as_deref());
+    };
+    let session = cluster::resolve_session(None).ok();
+    let request = reload_request(&node.id, session.as_deref());
+    match post(&node.file.http, &request, Duration::from_secs(3)) {
+        Ok((status, body)) => reload_answer(status, &body),
+        Err(_) => Reloaded::NoNode,
+    }
+}
+
+/// No node was found: silent in a plain terminal (no app to tell), said in a session's terminal, whose
+/// `ORRERY_NODE_ID` (`named`) promised one.
+fn no_node(named: Option<&str>) -> Reloaded {
+    if named.is_some_and(|n| !n.trim().is_empty()) {
+        Reloaded::Stale
+    } else {
+        Reloaded::NoNode
+    }
+}
+
 /// `--input`: a JSON object; absent, `{}`.
 fn parse_input(given: Option<&str>) -> Result<Value, String> {
     let Some(text) = given else {
@@ -209,8 +272,40 @@ fn post(base: &str, body: &Value, wait: Duration) -> std::io::Result<(u16, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{list_text, parse_input, show_text};
+    use super::{Reloaded, list_text, parse_input, reload_answer, reload_request, show_text};
     use serde_json::json;
+
+    #[test]
+    fn the_reload_ask_names_the_action_and_the_session_when_there_is_one() {
+        assert_eq!(
+            reload_request("n1", Some("t-01")),
+            json!({ "t": "actions.run", "action": "orrery.extensions.reload", "input": {},
+                    "node": "n1", "session": "t-01" })
+        );
+        assert!(reload_request("n1", None).get("session").is_none());
+    }
+
+    /// A plain terminal with no node says nothing; a session's terminal whose node is gone says the window was
+    /// not told.
+    #[test]
+    fn a_sessions_terminal_whose_node_is_gone_is_said() {
+        assert_eq!(super::no_node(None), Reloaded::NoNode);
+        assert_eq!(super::no_node(Some("  ")), Reloaded::NoNode);
+        assert_eq!(super::no_node(Some("UsfHj6ry23d1")), Reloaded::Stale);
+    }
+
+    #[test]
+    fn only_a_200_with_a_count_is_a_reload() {
+        assert_eq!(reload_answer(200, r#"{"extensions":7}"#), Reloaded::Done(7));
+        // No window, an old node or window, a body that is not the answer: nothing reloaded.
+        assert_eq!(
+            reload_answer(409, r#"{"extensions":7}"#),
+            Reloaded::NoWindow
+        );
+        assert_eq!(reload_answer(404, ""), Reloaded::NoWindow);
+        assert_eq!(reload_answer(200, "null"), Reloaded::NoWindow);
+        assert_eq!(reload_answer(200, "not json"), Reloaded::NoWindow);
+    }
 
     #[test]
     fn the_input_is_a_json_object_or_refused_with_the_fix() {

@@ -338,6 +338,80 @@ fn an_older_service_shows_a_lasting_chip_with_restart_now() {
     }
 }
 
+/// A replace that ends on an Orrery too old for the app (after an app update): the footer says so with its fix, and
+/// the heal lets go, so a second Restart asks the host to replace again instead of doing nothing.
+#[test]
+fn a_replace_that_ends_outdated_says_so_and_restart_works_again() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "ready", "older": true, "seq": 1 }));
+    let (folders, list) = homed(json!([{ "name": "claude · alpha", "run": "claude" }]));
+    node.channel.handle("orrery.sessions", move |call| {
+        call.resolve(json!({ "folders": folders.clone(), "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · alpha",
+        "C:/p/alpha",
+        "working"
+    )]));
+    // The note on disk, as the host keeps it: written, read back, cleared.
+    let note: Arc<Mutex<Value>> = Arc::new(Mutex::new(Value::Null));
+    let n = Arc::clone(&note);
+    node.channel.handle("orrery.heal", move |call| {
+        let d = call.data().clone();
+        let mut kept = n.lock().unwrap();
+        match d["op"].as_str() {
+            Some("write") => *kept = d["note"].clone(),
+            Some("clear") => *kept = Value::Null,
+            _ => {}
+        }
+        call.resolve(kept.clone());
+    });
+    let replaces: Arc<Mutex<u32>> = Arc::default();
+    let r = Arc::clone(&replaces);
+    node.channel.handle("orrery.bootReplace", move |call| {
+        *r.lock().unwrap() += 1;
+        call.resolve(Value::Null);
+    });
+    let waits = |app: &mut Headless, n: u32, what: &str| {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while *replaces.lock().unwrap() < n {
+            assert!(std::time::Instant::now() < end, "{what}");
+            app.wait(Duration::from_millis(50)).unwrap();
+        }
+    };
+    let mut app = start(&node);
+    app.wait_for("text:/Restoring/").unwrap();
+    snapshot(&node, "t-01");
+    // The restoring cover is over the chip until it goes.
+    app.wait_for_gone("text:/Restoring/", Duration::from_secs(3))
+        .unwrap();
+    app.wait_for("text:Service is older · waiting for 1 agent")
+        .unwrap();
+    // The session's pane settles over the strip for a moment after the restore: press once the chip is clear.
+    let end = std::time::Instant::now() + Duration::from_secs(8);
+    while app.press("label:Restart now").is_err() {
+        assert!(
+            std::time::Instant::now() < end,
+            "Restart now stayed covered"
+        );
+        app.wait(Duration::from_millis(200)).unwrap();
+    }
+    waits(&mut app, 1, "Restart now did not ask for a replace");
+    // The host's start ends on an `orrery` too old for this app.
+    let _ = node
+        .channel
+        .send("boot", json!({ "phase": "outdated", "seq": 2 }));
+    app.wait_for("text:/Orrery needs an update to start/")
+        .unwrap();
+    // Restart asked again (the palette's `restart-service`, here as the dev line that runs it): the heal is no
+    // longer stuck.
+    let _ = node
+        .channel
+        .send("dev.run", json!({ "line": "restart-service" }));
+    waits(&mut app, 2, "a second Restart did nothing");
+}
+
 /// One extension installed at 0.2.0 that the list has at 0.2.1, asking for nothing new.
 fn files_has_an_update(node: &Node) {
     node.answer("extensions", json!({ "installed": [{ "id": "files", "title": "Files", "description": "", "version": "0.2.0", "requires": [{ "aspect": "read", "scope": true }] }], "broken": [] }));

@@ -191,6 +191,12 @@ export function dragStep(s: DragState, e: { kind: "down" | "move" | "up"; cell: 
 }
 
 /**
+ * A selection let go (`[terminal] copy-on-select`): whether it is copied, and whether Copied is said. Nothing for no
+ * text or the setting off; the same text again (the same selection reported twice) is copied and not said again.
+ */
+export const copyAtRelease = (text: string, on: boolean, last: string): { copy: boolean; say: boolean } => ({ copy: on && !!text, say: on && !!text && text !== last });
+
+/**
  * The text between two cells of a terminal's screen, both included, `a` before `b`: `lines` is the terminal's whole
  * text, whose last `rows` lines are the screen. Each row's trailing blanks are cut.
  * shortcut: a column is a character, so a row with wide characters (CJK, emoji) is off by them.

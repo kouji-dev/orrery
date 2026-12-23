@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, copyAtRelease, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -397,4 +397,12 @@ test("output: the short cuts keep what the full scans give, a sequence cut acros
   assert.equal(seen[9][4], `\x1b[2;${DIM_INK}mb\x1b[22;39mc`);
   assert.deepEqual([seen[10][4], seen[10][5], st.carry, ft.carry], ["no escape", "no escape", "", ""]);
   assert.deepEqual([m.mouse, m.sgr], [false, true]);
+});
+
+test("a selection let go is copied and said once; nothing when it is empty or the setting is off", () => {
+  assert.deepEqual(copyAtRelease("word", true, ""), { copy: true, say: true });
+  // The same selection reported again: copied, not said twice.
+  assert.deepEqual(copyAtRelease("word", true, "word"), { copy: true, say: false });
+  assert.deepEqual(copyAtRelease("", true, ""), { copy: false, say: false });
+  assert.deepEqual(copyAtRelease("word", false, ""), { copy: false, say: false });
 });

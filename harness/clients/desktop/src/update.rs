@@ -13,9 +13,10 @@
 //! `"restart"` or `"ask"`, read from the file at each event).
 //! `op: "changelog"` answers `{ current, releases: [{ tag, date, summary, commits: [{ type, scope?, msg }] }] }`,
 //! newest first, from `changelog.json` on `orrery-releases` (kept 10 minutes), in every mode and build.
-//! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every 6
-//! hours (a failed automatic check looks again after 5, then 15 minutes), `auto` also installs what it finds, `off`
-//! checks only when asked.
+//! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every hour
+//! of wall-clock time (a failed automatic check looks again after 5, then 15 minutes), `auto` also installs what it
+//! finds, `off` checks only when asked. `[updates]` (mode, channel) is read again at each check: a change applies at
+//! the next one, no restart. One install runs at a time. An automatic check that finds a version, fails or cannot run says so in the log.
 //!
 //! Limits: only a copy the installer put there updates (Windows: `uninstall.exe`
 //! beside the exe; macOS: an `.app` outside a disk image); the download is held
@@ -28,14 +29,17 @@ use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
 use base64::Engine as _;
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
-use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode, UpdateService};
+use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode, UpdateService, Updates};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -59,7 +63,11 @@ pub const SETUP_ARGS: [&str; 2] = ["/S", "/R"];
 pub const UNINSTALLER: &str = "uninstall.exe";
 /// Automatic installs of one version stop after this many: the installer ran, yet the same version is offered.
 pub const MAX_AUTO: u32 = 3;
-const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Between automatic checks. An app left open all day must see a release of the same day: at 6 hours, 0.30.20
+/// (out at 19:06 UTC) stayed unseen by a 0.30.18 opened at 10:17 until a restart.
+pub const EVERY: Duration = Duration::from_secs(60 * 60);
+/// The longest one sleep of the wait: the wait is counted on the wall clock, so time the computer slept counts.
+const NAP: Duration = Duration::from_secs(5 * 60);
 /// What the app and the site show as "what changed": one entry per release, newest first.
 pub const CHANGELOG: &str =
     "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/changelog.json";
@@ -343,7 +351,14 @@ impl Checked {
     }
 }
 
-/// How long the automatic check waits after `failures` failed in a row: 5 minutes, then 15, then the usual 6 hours.
+/// How long is still to wait of `wait` begun at `since`, by the wall clock at `now`: `None` once it is over. A clock
+/// set back counts as no time gone.
+pub fn left(since: SystemTime, now: SystemTime, wait: Duration) -> Option<Duration> {
+    let gone = now.duration_since(since).unwrap_or_default();
+    wait.checked_sub(gone).filter(|d| !d.is_zero())
+}
+
+/// How long the automatic check waits after `failures` failed in a row: 5 minutes, then 15, then the usual hour.
 pub fn next_wait(failures: u32) -> Duration {
     match failures {
         1 => Duration::from_secs(5 * 60),
@@ -446,8 +461,10 @@ struct Updater {
     /// Automatic checks failed in a row; a manual check starts again from 0.
     failures: Arc<Mutex<u32>>,
     log: Arc<Mutex<Option<(Instant, Value)>>>,
-    feed: String,
-    auto: bool,
+    /// The feed of a channel ([`feed`]; a test's own server).
+    feed: Arc<dyn Fn(UpdateChannel) -> String + Send + Sync>,
+    /// Held while one install runs: a second click, or the automatic install racing one, returns at once.
+    installing: Arc<AtomicBool>,
     key: Option<String>,
     target: Option<PathBuf>,
     /// Why this copy does not update itself (see [`not_installed_message`]).
@@ -456,14 +473,9 @@ struct Updater {
     sessions: Arc<Mutex<u64>>,
 }
 
-/// Serves `orrery.update` on the shell's channel and, unless `[updates] mode = "off"`, checks on start and every 6
-/// hours. Call before the window runs.
+/// Serves `orrery.update` on the shell's channel and checks on start and every [`EVERY`], skipping a check while
+/// `[updates] mode = "off"` (read again at each check). Call before the window runs.
 pub fn serve(core: &Core) {
-    // A config that does not read is the app's own start error; updates then take the defaults.
-    let updates = AdeConfig::load(Some(&core.workspace))
-        .map(|c| c.updates)
-        .unwrap_or_default();
-    let mode = updates.mode.unwrap_or_default();
     let exe = std::env::current_exe().ok();
     let u = Updater {
         core: core.clone(),
@@ -471,8 +483,8 @@ pub fn serve(core: &Core) {
         checked: Arc::default(),
         failures: Arc::default(),
         log: Arc::default(),
-        feed: feed(updates.channel.unwrap_or_default()),
-        auto: mode == UpdateMode::Auto,
+        feed: Arc::new(feed),
+        installing: Arc::default(),
         key: platform_key(std::env::consts::OS, std::env::consts::ARCH),
         not_installed: exe.as_deref().map_or(NOT_INSTALLED, |e| {
             not_installed_message(e, std::env::consts::OS)
@@ -513,12 +525,21 @@ pub fn serve(core: &Core) {
             )),
         }
     });
-    if mode != UpdateMode::Off && u.target.is_some() {
+    if u.target.is_none() {
+        orrery_app::log::warn(
+            "update",
+            &format!("no automatic check: {}", u.not_installed),
+        );
+    } else {
         std::thread::spawn(move || {
+            let mut off = false;
             loop {
-                u.check(false);
-                let failures = *u.failures.lock();
-                std::thread::sleep(next_wait(failures));
+                u.auto_check(&mut off);
+                let wait = next_wait(*u.failures.lock());
+                let since = SystemTime::now();
+                while let Some(rest) = left(since, SystemTime::now(), wait) {
+                    std::thread::sleep(rest.min(NAP));
+                }
             }
         });
     }
@@ -532,11 +553,34 @@ impl Updater {
         self.checked.lock().stamp(state)
     }
 
-    /// `[updates] service` as the file says now; a file that does not read gives the default.
-    fn service(&self) -> UpdateService {
+    /// `[updates]` as the file says now, so a changed setting applies at the next check with no restart; a file
+    /// that does not read (the app's own start error) gives the defaults.
+    fn updates(&self) -> Updates {
         AdeConfig::load(Some(&self.core.workspace))
-            .map(|c| c.updates.service.unwrap_or_default())
+            .map(|c| c.updates)
             .unwrap_or_default()
+    }
+
+    /// `[updates] service` as the file says now.
+    fn service(&self) -> UpdateService {
+        self.updates().service.unwrap_or_default()
+    }
+
+    /// One automatic check with `[updates]` read now: skipped while the mode is off, said once in the log until
+    /// the mode changes (`off` keeps whether it was said).
+    fn auto_check(&self, off: &mut bool) {
+        let updates = self.updates();
+        if updates.mode.unwrap_or_default() == UpdateMode::Off {
+            if !std::mem::replace(off, true) {
+                orrery_app::log::info(
+                    "update",
+                    "no automatic check: `[updates] mode = \"off\"` in config-ade.toml (Settings, Updates, Check now still looks)",
+                );
+            }
+            return;
+        }
+        *off = false;
+        self.check_with(&updates, false);
     }
 
     /// The terminals whose program still runs in the local node: what an update continues. 0 when no node answers.
@@ -582,6 +626,10 @@ impl Updater {
     }
 
     fn check(&self, asked: bool) {
+        self.check_with(&self.updates(), asked);
+    }
+
+    fn check_with(&self, updates: &Updates, asked: bool) {
         if matches!(
             *self.state.lock(),
             State::Downloading(..) | State::Ready(..)
@@ -594,7 +642,8 @@ impl Updater {
             }
             return;
         };
-        let found = find(&self.core.rt, &self.feed, env!("CARGO_PKG_VERSION"), key);
+        let feed = (self.feed)(updates.channel.unwrap_or_default());
+        let found = find(&self.core.rt, &feed, env!("CARGO_PKG_VERSION"), key);
         {
             let mut failures = self.failures.lock();
             *failures = if asked || found.is_ok() {
@@ -612,18 +661,31 @@ impl Updater {
         self.checked.lock().record(said, now());
         match found {
             Ok(Found::Current) => self.set(State::None),
-            Ok(Found::Lagging(_)) => self.set(State::None),
+            Ok(Found::Lagging(version)) => {
+                orrery_app::log::info("update", &lagging_message(&version));
+                self.set(State::None)
+            }
             Ok(Found::Offer(offer)) => {
+                orrery_app::log::info(
+                    "update",
+                    &format!(
+                        "version {} is out (this is {}): the top bar offers it",
+                        offer.version,
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                );
                 *self.sessions.lock() = self.running_sessions();
                 self.set(State::Available(offer.clone()));
-                if self.auto && self.auto_turn(&offer.version) {
+                if updates.mode.unwrap_or_default() == UpdateMode::Auto
+                    && self.auto_turn(&offer.version)
+                {
                     self.install();
                 }
             }
             Err(why) if asked => self.set(State::Failed(why)),
             // The state stays (an offer found before still stands); `checkError` says why, and the retry comes sooner.
             Err(why) => {
-                orrery_app::log::info("update", &format!("the automatic check failed: {why}"));
+                orrery_app::log::warn("update", &format!("the automatic check failed: {why}"));
                 self.send();
             }
         }
@@ -642,35 +704,43 @@ impl Updater {
     }
 
     fn install(&self) {
+        if self.installing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // Once the setup runs the app is quitting: the gate stays shut so nothing starts a second one.
+        if !self.install_held() {
+            self.installing.store(false, Ordering::Release);
+        }
+    }
+
+    /// [`Self::install`] with the gate held: whether the setup was started.
+    fn install_held(&self) -> bool {
         let current = self.state.lock().clone();
         let (offer, file) = match current {
             State::Available(offer) => match self.download(&offer) {
                 Ok(file) => (offer, file),
-                Err(why) => return self.set(State::Failed(why)),
+                Err(why) => return self.fail(why),
             },
             // The download is still there: a temp folder cleaned since then means fetching it again.
             State::Ready(offer, file) if file.is_file() => (offer, file),
             State::Ready(offer, _) => match self.download(&offer) {
                 Ok(file) => (offer, file),
-                Err(why) => return self.set(State::Failed(why)),
+                Err(why) => return self.fail(why),
             },
             State::Failed(_) | State::None => {
                 self.check(true);
-                if matches!(*self.state.lock(), State::Available(_)) {
-                    self.install();
-                }
-                return;
+                return matches!(*self.state.lock(), State::Available(_)) && self.install_held();
             }
-            State::Downloading(..) => return,
+            State::Downloading(..) => return false,
         };
         let Some(target) = &self.target else {
-            return self.set(State::Failed(NOT_INSTALLED.to_owned()));
+            return self.fail(NOT_INSTALLED.to_owned());
         };
         // shortcut: the file can still change between this read and the setup starting (same user only), until it is
         // run from a folder only this process can write.
         if let Err(why) = verify_saved(&file, &offer, PUBKEY) {
             let _ = std::fs::remove_file(&file);
-            return self.set(State::Failed(why));
+            return self.fail(why);
         }
         // What the new version says of itself, for its What's new: read once by it, then deleted.
         let _ = std::fs::write(
@@ -678,12 +748,18 @@ impl Updater {
             json!({ "version": offer.version, "notes": offer.notes }).to_string(),
         );
         match apply(&file, target) {
-            Ok(()) => self.quit(),
-            Err(why) => self.set(State::Failed(format!(
-                "version {} did not install: {why}",
-                offer.version
-            ))),
+            Ok(()) => {
+                self.quit();
+                true
+            }
+            Err(why) => self.fail(format!("version {} did not install: {why}", offer.version)),
         }
+    }
+
+    /// [`State::Failed`] with `why`: no setup started.
+    fn fail(&self, why: String) -> bool {
+        self.set(State::Failed(why));
+        false
     }
 
     fn download(&self, offer: &Offer) -> Result<PathBuf, String> {
@@ -998,6 +1074,27 @@ mod tests {
         );
     }
 
+    /// The shape `latest.json` had for 0.30.20 (a skipped 0.30.19, both systems, `pub_date`).
+    const FEED_0_30_20: &str = r#"{"version":"0.30.20","notes":"- A view's button shows its state.","pub_date":"2026-12-18T19:06:43.276Z","platforms":{"windows-x86_64":{"signature":"c2ln","url":"https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.20/Orrery_0.30.20_x64-setup.exe"},"darwin-aarch64":{"signature":"c2ln","url":"https://github.com/kouji-dev/orrery-releases/releases/download/v0.30.20/Orrery_0.30.20_aarch64.app.tar.gz"}}}"#;
+
+    #[test]
+    fn a_newer_version_in_the_feed_becomes_the_available_state_the_card_shows() {
+        for key in ["windows-x86_64", "darwin-aarch64"] {
+            let Found::Offer(o) = offer(FEED_0_30_20, "0.30.18", key).unwrap() else {
+                panic!("0.30.20 is newer than 0.30.18 on {key}");
+            };
+            let e = Checked::default().stamp(event(&State::Available(o)));
+            assert_eq!(e["state"], "available");
+            assert_eq!(e["version"], "0.30.20");
+            assert_eq!(e["notes"], "- A view's button shows its state.");
+            assert_eq!(e["current"], env!("CARGO_PKG_VERSION"));
+        }
+        assert_eq!(
+            offer(FEED_0_30_20, "0.30.20", "windows-x86_64").unwrap(),
+            Found::Current
+        );
+    }
+
     #[test]
     fn the_relaunch_waits_for_the_old_pid_for_30_seconds_then_opens_the_app() {
         assert!(RELAUNCH.contains("kill -0 \"$1\""));
@@ -1011,5 +1108,161 @@ mod tests {
         let list = json!({ "terminals": [{ "exit": null }, { "exit": 0 }, { "exit": null }] });
         assert_eq!(running_in(&list), 2);
         assert_eq!(running_in(&json!({})), 0);
+    }
+
+    /// A feed server on localhost: `/stable.json` and `/beta.json` answer `feed` (`BASE` replaced by its address),
+    /// `/setup.exe` answers after `slow`. Answers the address and every path asked, in order.
+    fn server(feed: &str, slow: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let feed = feed.replace("BASE", &base);
+        let asked = Arc::<Mutex<Vec<String>>>::default();
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (feed, seen) = (feed.clone(), seen.clone());
+                std::thread::spawn(move || {
+                    let mut lines = BufReader::new(&stream).lines();
+                    let first = lines.next().and_then(Result::ok).unwrap_or_default();
+                    for line in lines.by_ref() {
+                        if line.map_or(true, |l| l.is_empty()) {
+                            break;
+                        }
+                    }
+                    let path = first.split(' ').nth(1).unwrap_or_default().to_owned();
+                    seen.lock().push(path.clone());
+                    let body = if path == "/setup.exe" {
+                        std::thread::sleep(slow);
+                        "setup bytes".to_owned()
+                    } else {
+                        feed
+                    };
+                    let _ = (&stream).write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    );
+                });
+            }
+        });
+        (base, asked)
+    }
+
+    /// An installed-looking updater over `workspace` (trusted in this process) whose feeds are `base`'s.
+    fn updater(rt: &tokio::runtime::Runtime, workspace: &Path, base: String) -> Updater {
+        orrery_config::ade::trust_in_process(workspace);
+        Updater {
+            core: Core::new(rt.handle().clone(), workspace.to_path_buf()),
+            state: Arc::default(),
+            checked: Arc::default(),
+            failures: Arc::default(),
+            log: Arc::default(),
+            feed: Arc::new(move |c| {
+                let name = if c == UpdateChannel::Beta {
+                    "beta"
+                } else {
+                    "stable"
+                };
+                format!("{base}/{name}.json")
+            }),
+            installing: Arc::default(),
+            key: Some("windows-x86_64".to_owned()),
+            target: Some(workspace.to_path_buf()),
+            not_installed: NOT_INSTALLED,
+            sessions: Arc::default(),
+        }
+    }
+
+    fn workspace(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("orrery-update-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".orrery")).unwrap();
+        dir
+    }
+
+    fn write_updates(workspace: &Path, updates: &str) {
+        std::fs::write(
+            orrery_config::ade::workspace_path(workspace),
+            format!("[updates]\n{updates}\n"),
+        )
+        .unwrap();
+    }
+
+    const NEWER: &str = r#"{"version":"99.0.0","platforms":{"windows-x86_64":{"url":"BASE/setup.exe","signature":"c2ln"}}}"#;
+
+    #[test]
+    fn a_mode_turned_on_after_start_applies_at_the_next_check_with_no_restart() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ws = workspace("mode");
+        let (base, asked) = server(NEWER, Duration::ZERO);
+        let u = updater(&rt, &ws, base);
+        let mut off = false;
+        write_updates(&ws, "mode = \"off\"");
+        u.auto_check(&mut off);
+        assert!(off, "the skip is said once");
+        assert!(asked.lock().is_empty(), "no check while off");
+        assert!(matches!(*u.state.lock(), State::None));
+
+        write_updates(&ws, "mode = \"notify\"");
+        u.auto_check(&mut off);
+        assert!(!off);
+        assert_eq!(*asked.lock(), ["/stable.json"]);
+        assert!(matches!(&*u.state.lock(), State::Available(o) if o.version == "99.0.0"));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_channel_changed_after_start_asks_the_other_feed_at_the_next_check() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ws = workspace("channel");
+        let (base, asked) = server(NEWER, Duration::ZERO);
+        let u = updater(&rt, &ws, base);
+        let mut off = false;
+        write_updates(&ws, "mode = \"notify\"\nchannel = \"stable\"");
+        u.auto_check(&mut off);
+        *u.state.lock() = State::None;
+        write_updates(&ws, "mode = \"notify\"\nchannel = \"beta\"");
+        u.auto_check(&mut off);
+        assert_eq!(*asked.lock(), ["/stable.json", "/beta.json"]);
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn two_installs_at_once_download_once() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ws = workspace("install");
+        // The feed offers nothing newer: a late second install that checks again downloads nothing either.
+        let current = r#"{"version":"0.0.1","platforms":{}}"#;
+        let (base, asked) = server(current, Duration::from_millis(500));
+        let u = updater(&rt, &ws, base.clone());
+        *u.state.lock() = State::Available(Offer {
+            version: "99.0.0".to_owned(),
+            notes: None,
+            asset: Asset {
+                url: format!("{base}/setup.exe"),
+                signature: "c2ln".to_owned(),
+            },
+        });
+        let go = Arc::new(std::sync::Barrier::new(2));
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                let (u, go) = (u.clone(), go.clone());
+                std::thread::spawn(move || {
+                    go.wait();
+                    u.install();
+                })
+            })
+            .collect();
+        for t in both {
+            t.join().unwrap();
+        }
+        let setups = asked.lock().iter().filter(|p| *p == "/setup.exe").count();
+        assert_eq!(setups, 1, "asked: {:?}", asked.lock());
+        // The bad signature failed the one install, and the gate is open again for the next.
+        assert!(matches!(*u.state.lock(), State::Failed(_)));
+        assert!(!u.installing.load(Ordering::Acquire));
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

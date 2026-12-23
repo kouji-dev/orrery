@@ -3,7 +3,8 @@
 //! when turned back on (the table too when nothing else is left in it). Comments and every other key are kept.
 //!
 //! Whoever reads config reads it: an Orrery agent drops a turned-off extension's tools within seconds and loads one
-//! turned on again when it starts. This app's own views and New agent's launchers do not read `enabled`.
+//! turned on again when it starts. This app's views and panes follow it at once: every listing of them leaves out
+//! what [`turned_off`] names, and the switch reloads them. New agent's launchers do not read `enabled`.
 
 use std::path::{Path, PathBuf};
 
@@ -27,11 +28,10 @@ pub fn serve(core: &crate::host::Core) {
                 "Send it as a boolean",
             ));
         };
-        let known = crate::extensions::scan(&c.workspace)
-            .0
-            .iter()
-            .any(|i| i.id == id)
-            || crate::extensions::shipped().iter().any(|i| i.id == id)
+        // As last read (`Core::installed`): the switch runs on the UI thread and scans no folder.
+        let exts = c.installed();
+        let known = exts.scanned.iter().any(|i| i.id == id)
+            || exts.shipped.iter().any(|i| i.id == id)
             || orrery_config::layer::is_ours(&id);
         let result = orrery_config::layer::user_dir()
             .ok_or_else(|| {
@@ -43,11 +43,60 @@ pub fn serve(core: &crate::host::Core) {
             .and_then(|home| set(&home, &c.workspace, &id, on, known));
         match result {
             Ok(file) => {
+                // The views and panes follow at once; off the UI thread, it reads the disk.
+                let c = c.clone();
+                std::thread::spawn(move || {
+                    c.reload_extensions();
+                });
                 call.resolve(json!({ "id": id, "enabled": on, "file": file.display().to_string() }))
             }
             Err(why) => call.reject(why),
         }
     });
+}
+
+/// The files that say what is turned off, the closer one last: the home's `config.toml`, then the workspace's
+/// `.orrery/config.toml` when the workspace is trusted. An untrusted folder's file is not read: a cloned repository
+/// could otherwise switch the person's extensions off (or back on) unasked, which the harness never allows either.
+pub fn config_files(workspace: &Path) -> Vec<std::path::PathBuf> {
+    let home = orrery_config::layer::user_dir().map(|h| h.join(orrery_config::CONFIG_FILE));
+    let local = orrery_config::ade::workspace_trusted(workspace).then(|| {
+        workspace
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join(orrery_config::CONFIG_FILE)
+    });
+    home.into_iter().chain(local).collect()
+}
+
+/// The ids turned off for this app, as [`set`] writes them: `[extensions.<id>] enabled` in [`config_files`], the
+/// later file winning. A file that does not read turns nothing off. The one reader: views, surfaces and menus.
+pub fn turned_off(workspace: &Path) -> Vec<String> {
+    turned_off_in(&config_files(workspace))
+}
+
+/// [`turned_off`] over `files`, in order.
+pub fn turned_off_in(files: &[std::path::PathBuf]) -> Vec<String> {
+    let mut on = std::collections::BTreeMap::new();
+    for path in files {
+        let Some(table) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| t.parse::<toml::Table>().ok())
+        else {
+            continue;
+        };
+        let Some(all) = table.get("extensions").and_then(toml::Value::as_table) else {
+            continue;
+        };
+        for (id, t) in all {
+            if let Some(b) = t.get("enabled").and_then(toml::Value::as_bool) {
+                on.insert(id.clone(), b);
+            }
+        }
+    }
+    on.into_iter()
+        .filter(|(_, b)| !b)
+        .map(|(id, _)| id)
+        .collect()
 }
 
 /// Turns `id` on or off in `<home>/config.toml`; the file written. `known`: it is installed or comes with Orrery.
@@ -243,5 +292,25 @@ mod tests {
         let e = set(&home, &ws, "git", false, true).unwrap_err();
         assert!(e.contains("older list"), "{e}");
         assert_eq!(read(&home), "extensions = [\"git\"]\n");
+    }
+}
+
+#[cfg(test)]
+mod trust_tests {
+    /// Security wave: a cloned, untrusted folder's `.orrery/config.toml` turns nothing off; a trusted one does.
+    #[test]
+    fn an_untrusted_workspace_turns_nothing_off() {
+        let ws = tempfile::tempdir().unwrap();
+        let dir = ws.path().join(orrery_config::layer::CONFIG_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(orrery_config::CONFIG_FILE),
+            "[extensions.fx-sec]\nenabled = false\n",
+        )
+        .unwrap();
+        let off = |ws: &std::path::Path| super::turned_off(ws).iter().any(|i| i == "fx-sec");
+        assert!(!off(ws.path()), "an untrusted folder's file was read");
+        orrery_config::ade::trust_in_process(ws.path());
+        assert!(off(ws.path()), "a trusted folder's file is read");
     }
 }

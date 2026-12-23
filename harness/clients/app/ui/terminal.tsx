@@ -10,7 +10,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { alive, CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, colourReplies, colourState, dragStep, faint, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, faint, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
@@ -19,6 +19,8 @@ function modes(tab: Tab, text: string) {
 }
 /** Rises when a program changes what its mouse reads: the host is told again (`keysToAgent`). */
 export const modesRev = signal(0);
+/** `[terminal] copy-on-select` (the desktop reads it: `shell.ts`): a selection let go is copied at once. */
+export const copyOnSelect = signal(true);
 
 /** A window's terminal colours now: the old ADE's palette for the look shown, on what the terminal sits on. */
 const windowLook = (): TermColours => ({
@@ -341,6 +343,7 @@ export function AgentTerminal(p: {
   };
   const pressDown = (e: any) => {
     selected = "";
+    lastCopied = "";
     downEvent = e;
     for (const k of step("down", e)) send(k, e);
   };
@@ -350,7 +353,7 @@ export function AgentTerminal(p: {
     if (!s) return;
     Promise.resolve(term?.text?.()).then(
       // Blank cells alone stay marked, as in any terminal; there is nothing to copy then.
-      (text: unknown) => (selected = textBetween(String(text ?? "").split("\n"), grid.rows, ...ordered(s))),
+      (text: unknown) => copyLetGo((selected = textBetween(String(text ?? "").split("\n"), grid.rows, ...ordered(s)))),
       clearSel,
     );
   };
@@ -529,6 +532,26 @@ export function AgentTerminal(p: {
   // Ctrl+C interrupts.
   let selected = "";
   const clip = () => (nsh as any).Clipboard;
+  // `[terminal] copy-on-select`: a selection let go is copied at once and said, as most terminals do. It stays
+  // drawn and `selected`, so Ctrl+C and a right click still copy it.
+  let lastCopied = "";
+  const copyLetGo = (text: string) => {
+    const does = copyAtRelease(text, !!params.window && untracked(copyOnSelect), lastCopied);
+    if (!does.copy) return;
+    copy(text);
+    if (does.say) say("✓ Copied");
+    lastCopied = text;
+  };
+  // shortcut: nsh reports its selection as it changes and no release, so it is copied once it rests 300 ms; a
+  // pause in a drag copies what is marked so far. Upgrade when nsh reports the end of a selection.
+  let resting: any = null;
+  cleanup(() => clearTimeout(resting));
+  const selectionChanged = (text: string) => {
+    selected = text;
+    clearTimeout(resting);
+    if (!text) return void (lastCopied = "");
+    resting = setTimeout(() => copyLetGo(selected), 300);
+  };
   function copy(text: string) {
     Promise.resolve(clip()?.writeText(text)).catch((e: unknown) => say(`✗ Not copied: ${explain(e)}`));
   }
@@ -550,8 +573,13 @@ export function AgentTerminal(p: {
     // so a "needs you" holds and the size is not taken back.
     if (/^\x1b\[(?:\d+;\d+R|0n|\?62;22c)$/.test(data)) return void typeTo(tab.machine, tab.terminal, data);
     if (params.window && data === "\x03" && copySelection()) return;
-    // Typing ends the app's own selection (`dragSel`), as it ends nsh's.
-    if (untracked(dragSel)) (clearSel(), (selected = ""));
+    // Typing ends the app's own selection (`dragSel`), as it ends nsh's. Esc only takes it away, as it does nsh's
+    // (a Shift+drag's): the program does not hear it, or it would stop an agent's turn.
+    if (untracked(dragSel)) {
+      clearSel();
+      selected = "";
+      if (data === "\x1b") return;
+    }
     // Ctrl+V pastes, as in Windows Terminal (nsh's Terminal sends it as SYN).
     if (params.window && data === "\x16") return void pasteClipboard();
     if (desktop && data && data === untracked(findBytes)) return openFind(tab);
@@ -573,7 +601,7 @@ export function AgentTerminal(p: {
       {...(params.window
         ? {
             selectable: true,
-            onSelectionChange: (e: any) => (selected = String(e?.text ?? "")),
+            onSelectionChange: (e: any) => selectionChanged(String(e?.text ?? "")),
             onContextMenu: () => copySelection() || (pasteClipboard(), true),
           }
         : {})}
@@ -588,6 +616,8 @@ export function AgentTerminal(p: {
         width: size().w,
         height: size().h,
         opacity: p.visible() ? 1 : 0,
+        // The accent, as the app's own drag selection (`selShown`): the system's highlight is another colour.
+        selectionColor: palette.ac,
       }}
     >
     <Terminal

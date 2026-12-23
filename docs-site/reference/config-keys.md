@@ -455,6 +455,7 @@ session = "0b6c1f2e"
 
 [terminal]
 shell = "pwsh"
+copy-on-select = false   # the desktop: a selection let go is not copied by itself (unset: true)
 
 [[shells]]
 name = "pwsh"

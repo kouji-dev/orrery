@@ -1,5 +1,5 @@
 //! The agents' real marks and Orrery's Monogram (the kit's `AgentIcon` with a `brand`, and `Logo`): a session
-//! running Claude Code shows its mark, not its text glyph, in its tab of the strip, the pane's chip and the New session card;
+//! running Claude Code shows its mark, not its text glyph, in its tab of the strip, the pane's switcher and the New session card;
 //! a launcher with no known mark keeps its glyph; the top bar has the Logo. Against the fake node.
 
 mod common;
@@ -42,10 +42,10 @@ fn open() -> (Node, nsh_testing::Headless) {
 }
 
 #[test]
-fn claude_code_shows_its_mark_in_its_tab_and_the_pane_chip_not_its_glyph() {
+fn claude_code_shows_its_mark_in_its_tab_and_the_pane_switcher_not_its_glyph() {
     let (_node, mut app) = open();
     app.wait_for("label:Pane stripe-retry").unwrap();
-    // The pane's chip draws the mark, named for a screen reader.
+    // The pane's switcher draws the mark, named for a screen reader.
     app.wait_for("label:Pane stripe-retry >> label:Claude Code")
         .unwrap();
     // Its tab in the strip under the top bar draws it too (the sidebar lists folders only, no marks).
