@@ -1,5 +1,8 @@
 # Plan 53 · One product on Native Shell: the app, views, terminals
 
+**Ended by decision [0195](../decisions/0195-the-desktop-app-replaces-orrery-ade.md) (2026-12-23):** `orrery --ade`, its window and `conpty/ade*.py` are
+removed; the library they ran on is what Orrery Desktop uses. What follows is the record of the build.
+
 **Status.** Written 2026-11-22. Waves 0–3 built and tested 2026-11-22; F2 done (Ink retired, decision 0154). Notes on each step.
 **Tested.** Rust: policy, ext-api, proto 396; node terminals 5; transport 75; config, registry, xtask 319;
 cli-core 234; cli `ext` 38; ratatui and cells 394 (no snapshot changed by ratatui 0.30); app 18 headless and unit.

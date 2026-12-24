@@ -20,7 +20,7 @@ fn mode(app: &mut nsh_testing::Headless) -> (WindowMode, bool) {
 fn maximize_turns_to_restore_and_back_and_minimize_minimizes() {
     let node = Node::new();
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait_for("label:Minimize").unwrap();
     // The board's caption buttons: 36 wide, the top bar's 32 less its rule.
     for b in ["label:Minimize", "label:Maximize", "label:Close"] {
@@ -46,7 +46,7 @@ fn close_and_alt_f4_ask_while_sessions_keep_running() {
         agent("t-02", "claude · api", "C:/p/api", "needs-you"),
     ]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press("label:Close").unwrap();
     app.wait_for("text:Close the window · 2 sessions keep running")
         .unwrap();
@@ -89,7 +89,7 @@ fn the_windows_close_is_heard_after_the_boot_screen_hands_over() {
     }
     app.wait_for_gone("text:/sessions…$/", std::time::Duration::from_secs(3))
         .unwrap();
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press_window_close("main").unwrap();
     app.wait_for("text:Close the window · 2 sessions keep running")
         .unwrap();
@@ -100,7 +100,7 @@ fn the_windows_close_is_heard_after_the_boot_screen_hands_over() {
 fn close_with_nothing_running_quits() {
     let node = Node::new();
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press("label:Close").unwrap();
     node.wait_call(&mut app, "quit", |_| true);
 }
@@ -131,6 +131,6 @@ fn at_its_minimum_size_the_close_button_is_in_the_window() {
 fn off_windows_the_system_keeps_its_buttons() {
     let node = Node::new();
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait_for_gone("label:Minimize", GONE).unwrap();
 }

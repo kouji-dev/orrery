@@ -129,7 +129,7 @@ fn the_wheel_scrolls_add_ons() {
         .collect();
     node.answer("browse", json!(list));
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Ext 39").unwrap();
     let last = rect(&app, "text:Ext 39");
@@ -149,8 +149,8 @@ fn the_wheel_scrolls_the_commands_palette() {
         "running"
     )]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
-    app.press("text:Commands").unwrap();
+    ready(&mut app);
+    commands(&mut app);
     app.wait_for("text:Type a command").unwrap();
     app.wait_for("text:Machines").unwrap();
     // The palette is 460 points at most: its list overflows it, so the wheel has room to move it.
@@ -190,7 +190,7 @@ fn the_wheel_scrolls_whats_new_and_not_the_rail_behind() {
         json!({ "current": "0.30.11", "releases": rels }),
     );
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press("label:What's new").unwrap();
     app.press("text:/^Load older releases/").unwrap();
     app.wait_for("text:/^v0.30.5$/").unwrap();

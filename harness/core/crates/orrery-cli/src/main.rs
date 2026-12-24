@@ -93,10 +93,6 @@ fn main() {
             "`-i` opens the interactive session, so it takes no command: `orrery -i \"<prompt>\"`, or `orrery run -p \"<prompt>\"` for one turn without a TUI",
         );
     }
-    // `orrery --ade`: the ADE, its own program (decision 0146 §6).
-    if cli.ade {
-        cmd::ade::dispatch(&cli);
-    }
     // The first run sets up `~/.orrery/` and installs the defaults (decision
     // 0103); a client only for bare `orrery` drawing for a person.
     // It resolves the layers once, and that resolution is handed down.

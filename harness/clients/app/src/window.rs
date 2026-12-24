@@ -1,5 +1,4 @@
-//! `orrery --ade --window` (decisions 0141 §1, 0152): the same shell in a
-//! native window, on each desktop's own backend.
+//! The desktop's window (decisions 0141 §1, 0152, 0163), on each system's own backend.
 //!
 //! On Windows the app runs its own message loop: the shell is the top-level
 //! view, each extension's view a child window placed over the block the
@@ -19,74 +18,27 @@ use crate::layout::AdeConfig;
 pub mod pass;
 #[path = "tray.rs"]
 pub mod tray;
-#[cfg_attr(not(windows), allow(dead_code))]
-#[path = "update.rs"]
-pub mod update;
 
-/// A cell of the shell's layout in points: `CW` and `CH` in `ui/state.ts`,
-/// which lays the window out in cells of this size.
-pub const CELL: (u32, u32) = (8, 16);
-
-/// The window's monospace font, sized so one glyph is exactly a cell wide
-/// (`CELL.0` points; the shell sets the line height to `CELL.1`): the first
-/// of Cascadia Mono and Consolas installed, from their advance widths
-/// (1200 and 1126 of 2048 units). `None`: neither, the system's default.
-pub fn font(installed: impl Fn(&str) -> bool) -> Option<serde_json::Value> {
-    [
-        ("Cascadia Mono", "CascadiaMono.ttf", 1200.0),
-        ("Consolas", "consola.ttf", 1126.0),
-    ]
-    .into_iter()
-    .find(|(_, file, _)| installed(file))
-    .map(|(family, _, advance)| {
-        let size = f64::from(CELL.0) * 2048.0 / advance;
-        serde_json::json!({ "family": family, "size": size })
-    })
-}
-
-/// Whether `file` is in the system's or the user's font folder (Windows).
-pub fn font_installed(file: &str) -> bool {
-    let system = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts"));
-    let user = std::env::var_os("LOCALAPPDATA")
-        .map(|l| std::path::PathBuf::from(l).join(r"Microsoft\Windows\Fonts"));
-    [system, user]
-        .into_iter()
-        .flatten()
-        .any(|d| d.join(file).is_file())
-}
-
-/// A block (in `unit`s: cells, or points on the desktop) as a child window's rectangle in pixels at `dpi`.
-pub fn pixels(b: &Block, unit: (u32, u32), dpi: u32) -> (i32, i32, i32, i32) {
-    let px = |n: u16, size: u32| (u32::from(n) * size * dpi / 96) as i32;
-    (
-        px(b.x, unit.0),
-        px(b.y, unit.1),
-        px(b.w, unit.0),
-        px(b.h, unit.1),
-    )
+/// A block (in points) as a child window's rectangle in pixels at `dpi`.
+pub fn pixels(b: &Block, dpi: u32) -> (i32, i32, i32, i32) {
+    let px = |n: u16| (u32::from(n) * dpi / 96) as i32;
+    (px(b.x), px(b.y), px(b.w), px(b.h))
 }
 
 /// The shell's bundle, made when the window opens and again when [`Look::stamp`] moves.
 pub type ShellSource = std::sync::Arc<dyn Fn() -> Result<nsh_engine::Bundle, String> + Send + Sync>;
 
-/// What differs between the cell-drawn window and the desktop client (decision 0163): the same runner,
-/// views, tray and keys for both.
+/// What the program that opens the window gives it.
 #[derive(Clone)]
 pub struct Look {
     pub title: String,
     /// The taskbar groups a client's windows by it.
     pub app_id: String,
-    /// One unit of a block in points: a cell, or one point on the desktop.
-    pub unit: (u32, u32),
-    /// The views get `params.desktop`: the components' desktop drawing, no cell font.
-    pub desktop: bool,
     /// The window's first size in points; the backend's own when `None`.
     pub size: Option<(i32, i32)>,
     pub shell: ShellSource,
     /// When the shell's sources last changed (`--dev`): the shell loads again when it moves.
     pub stamp: Option<std::sync::Arc<dyn Fn() -> Option<std::time::SystemTime> + Send + Sync>>,
-    /// What this program is started with again after an update, and from its shortcut.
-    pub restart: Vec<String>,
     /// `--dev`: a file whose lines reach the shell as `dev.run` events, then it is deleted. A state of the
     /// window is reached with no key and no click, so a check never takes the person's keyboard.
     pub commands: Option<std::path::PathBuf>,
@@ -96,26 +48,18 @@ pub struct Look {
 }
 
 impl Look {
-    /// `orrery --ade --window`: the shell laid out in cells (decision 0152).
-    pub fn cells() -> Self {
+    /// A window titled Orrery running `shell`, everything else the backend's own.
+    pub fn new(app_id: &str, shell: ShellSource) -> Self {
         Self {
             title: "Orrery".to_owned(),
-            app_id: "dev.getorrery.ade".to_owned(),
-            unit: CELL,
-            desktop: false,
+            app_id: app_id.to_owned(),
             size: None,
-            shell: std::sync::Arc::new(|| Ok(crate::bundles::shell())),
+            shell,
             stamp: None,
-            restart: vec!["--window".to_owned()],
             commands: None,
             icon: None,
         }
     }
-}
-
-/// `orrery --ade --window`.
-pub fn run(core: &Core, config: &AdeConfig) -> std::process::ExitCode {
-    run_as(core, config, Look::cells())
 }
 
 /// A rectangle in pixels: x, y, width, height.
@@ -225,41 +169,7 @@ pub fn idle_wait_ms(seen: bool) -> u32 {
     if seen { 50 } else { 500 }
 }
 
-/// A value looked at again once `every` has passed, its last answer until then (the Start-menu shortcut's stat).
-#[cfg_attr(not(windows), allow(dead_code))]
-pub struct Every<T> {
-    value: T,
-    at: std::time::Instant,
-    every: std::time::Duration,
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-impl<T> Every<T> {
-    pub fn new(value: T, now: std::time::Instant, every: std::time::Duration) -> Self {
-        Self {
-            value,
-            at: now,
-            every,
-        }
-    }
-
-    /// The value, `look()` again when `every` has passed since the last look.
-    pub fn get(&mut self, now: std::time::Instant, look: impl FnOnce() -> T) -> &T {
-        if now.duration_since(self.at) >= self.every {
-            self.value = look();
-            self.at = now;
-        }
-        &self.value
-    }
-
-    /// Looked at now, whatever the time (the person just changed it).
-    pub fn set(&mut self, value: T, now: std::time::Instant) {
-        self.value = value;
-        self.at = now;
-    }
-}
-
-/// The window, as `look` says: the cell-drawn one, or the desktop client's.
+/// The window, as `look` says.
 #[cfg(windows)]
 pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::ExitCode {
     win::detach_console();
@@ -279,7 +189,7 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
             }
         });
     if let Err(e) = ui {
-        eprintln!("orrery --ade --window: could not start the window's thread: {e}");
+        eprintln!("orrery-desktop: could not start the window's thread: {e}");
         return std::process::ExitCode::FAILURE;
     }
     std::process::exit(ended.recv().unwrap_or(1))
@@ -653,14 +563,14 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn run_as(_core: &Core, _config: &AdeConfig, _look: Look) -> std::process::ExitCode {
-    eprintln!("orrery-app: no window on this system; run `orrery --ade` without --window");
+    eprintln!("orrery-desktop: no window on this system: run `orrery` in a terminal");
     std::process::ExitCode::FAILURE
 }
 
 #[cfg(windows)]
 mod win {
     use parking_lot::Mutex;
-    use std::{path::PathBuf, rc::Rc, sync::Arc};
+    use std::{rc::Rc, sync::Arc};
 
     use nsh_engine::HostChannel;
     use nsh_platform_windows::{
@@ -673,7 +583,6 @@ mod win {
                     SetWindowRgn,
                 },
                 System::{
-                    Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile},
                     Ole::OleInitialize,
                 },
                 UI::{
@@ -685,19 +594,17 @@ mod win {
                         GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
                         VK_SHIFT,
                     },
-                    Shell::{IShellLinkW, ShellLink},
                     WindowsAndMessaging::{
                         DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
                         IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
                         PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
-                        SW_SHOW, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                        SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                         SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_APP,
                         WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN,
                         WM_SYSKEYDOWN,
                     },
                 },
             },
-            core::{HSTRING, Interface as _},
         },
     };
     use serde_json::{Value, json};
@@ -706,7 +613,7 @@ mod win {
     use crate::{
         host::Core,
         layout::AdeConfig,
-        window::tray::{self, Update},
+        window::tray,
     };
 
     #[link(name = "kernel32")]
@@ -716,7 +623,7 @@ mod win {
     }
 
     /// Started from the Start menu, the console is this app's alone: it goes.
-    /// From a terminal (`orrery --ade --window`) it is shared and stays.
+    /// From a terminal it is shared and stays.
     pub fn detach_console() {
         let mut ids = [0u32; 2];
         // SAFETY: a buffer of the length given.
@@ -828,41 +735,6 @@ mod win {
                 let _ = DestroyWindow(self.hwnd());
             }
         }
-    }
-
-    /// `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk`.
-    fn shortcut_path() -> Option<PathBuf> {
-        let appdata = std::env::var_os("APPDATA")?;
-        Some(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk"))
-    }
-
-    /// A per-user Start-menu shortcut to this program, `--window`, chosen
-    /// from the tray (never made unasked).
-    fn make_shortcut(path: &std::path::Path, args: &[String]) -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let home = std::env::var_os("USERPROFILE").unwrap_or_default();
-        // SAFETY: COM calls on this thread's apartment (OleInitialize above).
-        unsafe {
-            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
-                .map_err(|e| e.to_string())?;
-            link.SetPath(&HSTRING::from(exe.as_os_str()))
-                .map_err(|e| e.to_string())?;
-            link.SetArguments(&HSTRING::from(args.join(" ")))
-                .map_err(|e| e.to_string())?;
-            link.SetWorkingDirectory(&HSTRING::from(home))
-                .map_err(|e| e.to_string())?;
-            link.SetDescription(&HSTRING::from(
-                "Orrery: agent CLIs in tabs, extensions' views beside them",
-            ))
-            .map_err(|e| e.to_string())?;
-            // The console this program starts with flashes minimized, then goes.
-            link.SetShowCmd(SW_SHOWMINNOACTIVE)
-                .map_err(|e| e.to_string())?;
-            let file: IPersistFile = link.cast().map_err(|e| e.to_string())?;
-            file.Save(&HSTRING::from(path.as_os_str()), true)
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
     }
 
     fn bring_forward(hwnd: HWND) {
@@ -1041,29 +913,9 @@ mod win {
                 sink.lock().push(id.to_owned());
             }
         });
-        let exe = std::env::current_exe().ok();
-        let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
-        let install_dir = exe
-            .as_deref()
-            .and_then(|e| crate::window::update::installed_dir(e, profile.as_deref()));
-        let mut update = if install_dir.is_some() {
-            Update::Offered
-        } else {
-            Update::NotOffered
-        };
-        let mut installer: Option<std::process::Child> = None;
-        let shortcut = shortcut_path();
-        let missing = || shortcut.as_deref().is_some_and(|p| !p.exists());
-        // A stat of the Start-menu folder once a minute, not every pass.
-        let gone = missing();
-        let mut shortcut_missing = super::Every::new(
-            gone,
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(60),
-        );
-        let mut menu = tray::menu(&Value::Null, gone, update, look.desktop);
-        // What the tray menu was last made from: made again only when one of them moves.
-        let mut menu_of: (Value, bool, Update) = (Value::Null, gone, update);
+        let mut menu = tray::menu(&Value::Null);
+        // The tabs the tray menu was last made from: made again only when they move.
+        let mut menu_of = Value::Null;
         tray_channel.set_params(menu.as_object().cloned().unwrap_or_default());
         let tray_view = AppView::new(
             Some(main),
@@ -1095,7 +947,6 @@ mod win {
             }
         };
 
-        let mut restart = false;
         let leader = crate::layout::parse_leader(&config.leader);
         if leader.is_none() {
             log::warn!(
@@ -1176,7 +1027,7 @@ mod win {
             // The tabs, cloned only when they moved since the menu was made.
             let tabs = {
                 let s = core.shared.lock();
-                (s.tabs != menu_of.0).then(|| s.tabs.clone())
+                (s.tabs != menu_of).then(|| s.tabs.clone())
             };
             // The tray: what was chosen, then what it shows.
             let chosen = std::mem::take(&mut *picks.lock());
@@ -1184,67 +1035,18 @@ mod win {
                 match id.as_str() {
                     "open" => bring_forward(main),
                     "quit" => unsafe { PostQuitMessage(0) },
-                    "shortcut" => {
-                        if let Some(path) = &shortcut
-                            && let Err(why) = make_shortcut(path, &look.restart)
-                        {
-                            fatal_error(&format!(
-                                "The Start-menu shortcut could not be made ({why}): {} is where it goes",
-                                path.display()
-                            ));
-                        }
-                        // Made (or not): the tray says so now, not in a minute.
-                        shortcut_missing.set(missing(), std::time::Instant::now());
-                    }
-                    "update" => {
-                        if let Some(dir) = &install_dir {
-                            match crate::window::update::start(dir) {
-                                Ok(child) => {
-                                    installer = Some(child);
-                                    update = Update::Running;
-                                }
-                                Err(e) => fatal_error(&format!(
-                                    "The installer did not start ({e}): run `irm {} | iex` in PowerShell",
-                                    crate::window::update::INSTALLER
-                                )),
-                            }
-                        }
-                    }
-                    "restart" => {
-                        restart = true;
-                        unsafe { PostQuitMessage(0) };
-                    }
                     tab => {
                         // The desktop's session, by name: its tab opened, started when it is not running.
                         if let Some(name) = tab.strip_prefix("session:") {
                             bring_forward(main);
                             let _ = core.shell.send("session.show", json!({ "name": name }));
-                        } else if let Some(n) = tab.strip_prefix("tab:") {
-                            bring_forward(main);
-                            // The shell's own leader keys: 1–9 picks a tab.
-                            let _ = core.shell.send("leader", json!({ "key": n }));
                         }
                     }
                 }
             }
-            if let Some(child) = &mut installer
-                && let Ok(Some(status)) = child.try_wait()
-            {
-                update = if status.success() {
-                    Update::Installed
-                } else {
-                    Update::Failed
-                };
-                installer = None;
-            }
-            let gone = *shortcut_missing.get(std::time::Instant::now(), missing);
-            if tabs.is_some() || gone != menu_of.1 || update != menu_of.2 {
-                if let Some(t) = tabs {
-                    menu_of.0 = t;
-                }
-                menu_of.1 = gone;
-                menu_of.2 = update;
-                let next = tray::menu(&menu_of.0, gone, update, look.desktop);
+            if let Some(tabs) = tabs {
+                let next = tray::menu(&tabs);
+                menu_of = tabs;
                 if next != menu {
                     let _ = tray_channel.send("tray", next.clone());
                     menu = next;
@@ -1263,18 +1065,6 @@ mod win {
             t.stop();
         }
         shell.stop();
-        if restart && let Some(exe) = exe {
-            let started = std::process::Command::new(exe)
-                .args(&look.restart)
-                .arg("--workspace")
-                .arg(&core.workspace)
-                .spawn();
-            if let Err(e) = started {
-                fatal_error(&format!(
-                    "Orrery did not start again ({e}): open it from the Start menu"
-                ));
-            }
-        }
         0
     }
 }
@@ -1284,32 +1074,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_hidden_window_waits_longer_and_the_shortcut_is_looked_at_once_a_minute() {
+    fn a_hidden_window_waits_longer() {
         assert_eq!((idle_wait_ms(true), idle_wait_ms(false)), (50, 500));
-        let (t0, minute) = (
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(60),
-        );
-        let looks = std::cell::Cell::new(0);
-        let look = || {
-            looks.set(looks.get() + 1);
-            true
-        };
-        let mut gone = Every::new(false, t0, minute);
-        assert!(
-            !*gone.get(t0 + std::time::Duration::from_secs(59), look),
-            "the last answer, no look"
-        );
-        assert_eq!(looks.get(), 0);
-        assert!(*gone.get(t0 + minute, look), "a minute on: looked at again");
-        assert!(*gone.get(t0 + minute + std::time::Duration::from_secs(1), look));
-        assert_eq!(looks.get(), 1);
-        gone.set(false, t0 + minute);
-        assert!(!*gone.get(t0 + minute, look), "set now: kept");
     }
 
     #[test]
-    fn a_block_in_cells_is_its_rectangle_in_pixels() {
+    fn a_block_in_points_is_its_rectangle_in_pixels() {
         let b = Block {
             key: "changes:panel".into(),
             x: 10,
@@ -1317,11 +1087,9 @@ mod tests {
             w: 20,
             h: 5,
         };
-        assert_eq!(pixels(&b, CELL, 96), (80, 48, 160, 80));
-        // 150 %: the shell's cells are points, the child window's pixels.
-        assert_eq!(pixels(&b, CELL, 144), (120, 72, 240, 120));
-        // The desktop client's blocks are points already.
-        assert_eq!(pixels(&b, (1, 1), 144), (15, 4, 30, 7));
+        assert_eq!(pixels(&b, 96), (10, 3, 20, 5));
+        // 150 %: the shell's points, the child window's pixels.
+        assert_eq!(pixels(&b, 144), (15, 4, 30, 7));
     }
 
     #[test]
@@ -1345,17 +1113,6 @@ mod tests {
         // Beside it or touching its edge: nothing.
         assert_eq!(hole((300, 0, 100, 400), frame), None);
         assert_eq!(hole((0, 150, 500, 20), frame), None);
-    }
-
-    #[test]
-    fn the_font_is_one_cell_wide() {
-        let cascadia = font(|f| f == "CascadiaMono.ttf").unwrap();
-        assert_eq!(cascadia["family"], "Cascadia Mono");
-        let size = cascadia["size"].as_f64().unwrap();
-        assert!((size * 1200.0 / 2048.0 - 8.0).abs() < 1e-9);
-        let consolas = font(|f| f == "consola.ttf").unwrap();
-        assert_eq!(consolas["family"], "Consolas");
-        assert!(font(|_| false).is_none());
     }
 
     #[test]

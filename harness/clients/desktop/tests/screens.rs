@@ -19,7 +19,7 @@ const COMMANDS: &str = "text:Type a command";
 
 /// The shell is up; with no session open the first run offers New session, which these tests close.
 fn ready(app: &mut nsh_testing::Headless) {
-    app.wait_for("text:Commands").unwrap();
+    common::ready(app);
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();
@@ -32,8 +32,8 @@ fn commands_filters_as_you_type_and_enter_runs_the_one_picked() {
     let node = Node::new();
     one_agent(&node);
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
-    app.press("text:Commands").unwrap();
+    ready(&mut app);
+    commands(&mut app);
     app.wait_for(COMMANDS).unwrap();
     app.wait_for("text:Machines").unwrap();
     app.type_text(COMMANDS, "ext").unwrap();
@@ -149,7 +149,7 @@ fn settings_is_a_dialog_the_backdrop_and_esc_close() {
         "the dialog starts at {}: it fills the window",
         nav.x
     );
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press_key("escape").unwrap();
     app.wait_for_gone("text:[keys] leader", GONE).unwrap();
 
@@ -277,8 +277,8 @@ fn the_layout_dialog_saves_a_view_moved_to_another_pane() {
         ]),
     );
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
-    app.press("text:Commands").unwrap();
+    ready(&mut app);
+    commands(&mut app);
     app.type_text(COMMANDS, "layout").unwrap();
     app.wait_for("text:Layout: move the blocks beside the tab")
         .unwrap();
@@ -308,7 +308,7 @@ fn esc_closes_settings_over_an_open_sessions_terminal() {
     let node = Node::new();
     one_agent(&node);
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.wait_for("text:[keys] leader").unwrap();
     // The terminal is a real control: the shell's catcher takes the keys from it while the dialog is open.
@@ -327,7 +327,7 @@ fn closing_the_window_says_how_many_sessions_keep_running() {
         agent("t-02", "claude · api", "C:/p/api", "needs-you"),
     ]));
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.send_host_event("leader", json!({ "key": "q" }))
         .unwrap();
     app.wait_for("text:Close the window · 2 sessions keep running")
@@ -438,7 +438,7 @@ fn send_feedback_off_opens_a_mail_with_the_version_and_system_only() {
     }
     // The same mail from Commands.
     app.press_key("escape").unwrap();
-    app.press("text:Commands").unwrap();
+    commands(&mut app);
     app.wait_for(COMMANDS).unwrap();
     app.type_text(COMMANDS, "feedback").unwrap();
     app.press_key("enter").unwrap();
@@ -493,7 +493,7 @@ fn commands_open_the_log_file_and_say_where_it_is_or_why_not() {
         });
         let mut app = start(&node);
         ready(&mut app);
-        app.press("text:Commands").unwrap();
+        commands(&mut app);
         app.wait_for(COMMANDS).unwrap();
         app.type_text(COMMANDS, "log").unwrap();
         app.wait_for("text:Open the log file").unwrap();

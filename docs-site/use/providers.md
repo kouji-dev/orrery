@@ -223,7 +223,7 @@ model = "sonnet"                  # an alias Claude Code offers: /model lists th
 - **Not supported by Anthropic.** Anthropic's legal page does not address wrapping `claude -p`. A `claude` update can break this route, and Anthropic can change how this use is billed or whether it is allowed. Nothing has been verified on a real subscription yet: every check so far ran against a local mock.
 - **Narrow terminals.** At 40 columns an error line is cut before its fix, as for every provider. Run `orrery run -p` or widen the terminal to read it.
 - **No fallback.** The wire is what Anthropic's own SDK speaks, not a documented contract. A change fails the turn, naming the version found.
-- **Installed by name only.** It is on no list: not `/extensions`, `orrery ext browse` or the ADE's Add-ons. It installs at this Orrery's version.
+- **Installed by name only.** It is on no list: not `/extensions`, `orrery ext browse` or Orrery Desktop's Add-ons. It installs at this Orrery's version.
 - **A longer wait for models.** Listing them starts `claude` three times, so this provider gets 30 seconds where a server gets 4. A `claude` that hangs holds `/model` open that long.
 - **Sign-in keys.** `/providers claude-code` shows `claude auth login` and rechecks every 5 seconds: each check starts `claude` two or three times, for about a second each. Enter checks at once and Esc stops. The screen has no copy key yet: select the command with your terminal.
 - **`orrery providers add claude-code`** refuses with the command as its fix when not logged in, and writes the table when logged in. `--no-verify` writes it unchecked.

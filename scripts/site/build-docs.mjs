@@ -262,6 +262,14 @@ ${toc}
 }
 
 /** Build the docs. Throws, having written nothing, when any page or link is wrong. */
+/** Published pages that are gone, and the page that took over: old links (the old ADE's among them) still land. */
+const MOVED = [
+  ['use/ade', 'use/desktop'],
+  ['use/ade-window', 'use/desktop'],
+  ['use/ade-extensions', 'use/desktop-extensions'],
+  ['ade/move-to-orrery', 'use/desktop'],
+];
+
 export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo, 'landing', 'docs') } = {}) {
   const problems = [];
   const pages = collect(src, problems);
@@ -318,6 +326,12 @@ ${pager}`;
     }));
   });
 
+  for (const [from, to] of MOVED) {
+    if (!pages.some((p) => p.url === `/docs/${to}/` || p.url === `/docs/${to}`)) continue;
+    fs.mkdirSync(path.join(out, from), { recursive: true });
+    fs.writeFileSync(path.join(out, from, 'index.html'), `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8" /><title>Moved</title><meta name="robots" content="noindex" /><meta http-equiv="refresh" content="0; url=/docs/${to}/" /></head><body><p>This page moved to <a href="/docs/${to}/">/docs/${to}/</a>.</p></body></html>\n`);
+  }
+
   const home = SECTIONS.map((s) => {
     const items = pages.filter((p) => p.section === s);
     return items.length ? `<section><h2 id="${s.slug}">${esc(s.title)}</h2><ul>${items.map((p) =>
@@ -327,7 +341,7 @@ ${pager}`;
     title: 'Orrery docs', canonical: '/docs/',
     description: 'How to install, use, extend and automate Orrery, the harness you shape, and its desktop app.',
     sidebarHtml: sidebar(pages, null),
-    main: `<div class="dhead"><h1 class="h1">Orrery docs</h1></div>\n<div class="prose docs-index">\n<p>Orrery is a harness you install and shape at every level. Start with <a href="${pages[0]?.url ?? '/docs/'}">${esc(pages[0]?.title ?? '')}</a>.</p>\n${home}</div>`,
+    main: `<div class="dhead"><h1 class="h1">Orrery docs</h1></div>\n<div class="prose docs-index">\n<p>Orrery Desktop runs every agent in one window; its harness, in beta, is yours to shape at every level. Start with <a href="${pages[0]?.url ?? '/docs/'}">${esc(pages[0]?.title ?? '')}</a>.</p>\n${home}</div>`,
   }));
 
   const search = pages.map((p) => ({

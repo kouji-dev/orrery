@@ -10,11 +10,10 @@ use nsh_engine::{Bundle, HostChannel};
 use serde_json::{Value, json};
 
 use super::{Look, Rect};
-use super::{font, font_installed};
 use crate::{
     host::{Core, Screen},
     layout::AdeConfig,
-    views::{Placed, Rules, Status, View},
+    views::{Placed, Status, View},
 };
 use std::sync::Arc;
 
@@ -36,7 +35,7 @@ pub trait Sys {
     fn seen(&self) -> bool;
 }
 
-/// One view's surface: a child of the window running the view's bundle (or, in the terminal, its `AppView`).
+/// One view's surface: a child of the window running the view's bundle.
 pub trait Surface {
     /// Runs this bundle; why not, when it cannot start (the window's always can: a VM's errors come later).
     fn load(&mut self, view: Bundle) -> Result<(), String>;
@@ -54,13 +53,6 @@ pub trait Surface {
     fn close(self);
 }
 
-/// The window's rules for its views: no consent asked again (the desktop has no screen for it yet), the look in the
-/// params as a view loads.
-pub(crate) const WINDOW: Rules = Rules {
-    reask_grown_requires: false,
-    reload_on_theme: true,
-};
-
 /// The client's `orrery.serveLocal` (the desktop's loopback file server, decision 0181), served to a pane copy whose
 /// extension lists `file` under `[requires] web`. A client that sets none gives no copy the call.
 pub type ServeLocal = std::sync::Arc<dyn Fn(nsh_engine::HostCall) + Send + Sync>;
@@ -71,35 +63,26 @@ pub fn serve_local(handler: ServeLocal) {
     let _ = SERVE_LOCAL.set(handler);
 }
 
-/// The window's views, through both clients' rescan ([`crate::views::rescan`]): its own placement (a sidebar on the
-/// desktop, the heights) and its surfaces, each view's params saying it runs in a window.
+/// The window's views ([`crate::views::rescan`]): where each goes, its height and its surface.
 fn rescan<S: Sys>(
     list: &mut Vec<View<S::Surface>>,
     sys: &mut S,
     core: &Core,
     config: &AdeConfig,
-    look: &Look,
     wanted: &Value,
     installed_again: bool,
 ) -> Value {
     crate::views::rescan(
         list,
         core,
-        WINDOW,
         wanted,
         installed_again,
         |key, decl| {
-            // Only the desktop has a sidebar: elsewhere a sidebar view is at `pane.left` (decision 0191 §7).
-            let (place, order) = if look.desktop {
-                config.place_with_sidebar(key, decl.place.as_str())
-            } else {
-                config.place(key, decl.place.as_str())
-            };
+            let (place, order) = config.place(key, decl.place.as_str());
             Placed {
                 place,
                 order,
                 height: Some(config.height(key, decl.height).to_string()),
-                hidden: None,
             }
         },
         |key, ext, surface| {
@@ -107,12 +90,7 @@ fn rescan<S: Sys>(
             // As the shell's: a view's text takes the window's colour and font from these.
             let mut params = serde_json::Map::new();
             params.insert("window".into(), json!(true));
-            params.insert("desktop".into(), json!(look.desktop));
-            if !look.desktop
-                && let Some(font) = font(font_installed)
-            {
-                params.insert("font".into(), font);
-            }
+            params.insert("desktop".into(), json!(true));
             channel.set_params(params.clone());
             core.serve_view(&channel, key, ext, surface);
             let app = sys.surface(&channel)?;
@@ -147,10 +125,8 @@ pub struct Pass<S: Sys> {
 impl<S: Sys> Pass<S> {
     /// The views found and given their surfaces; nothing loaded yet.
     pub fn new(sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> Self {
-        // Only the desktop's shell draws panes and answers the `tabs` op (decision 0184).
-        core.shared.lock().desktop = look.desktop;
         let mut views = Vec::new();
-        let kinds = rescan(&mut views, sys, core, config, look, &Value::Null, false);
+        let kinds = rescan(&mut views, sys, core, config, &Value::Null, false);
         Self {
             views,
             announced: Value::Null,
@@ -216,7 +192,6 @@ impl<S: Sys> Pass<S> {
                 sys,
                 core,
                 config,
-                look,
                 panes,
                 rescan_asked,
             );
@@ -267,15 +242,15 @@ impl<S: Sys> Pass<S> {
                 || reload.contains(&view.key)
                 || (folders_told && refused_outside(&view.status))
             {
-                view.load(core, WINDOW);
+                view.load(core);
             }
-            // A linked view reloads on save (shortcut: polled each pass of the loop, like
-            // the terminal's every 500 ms; a file watcher if folders get large).
+            // A linked view reloads on save (shortcut: polled each pass of the loop, every
+            // 500 ms; a file watcher if folders get large).
             if view.dev && poll {
                 let now = crate::views::stamp(&view.dir, &view.entry);
                 if now.is_some() && now != view.stamp {
                     view.stamp = now;
-                    view.load(core, WINDOW);
+                    view.load(core);
                 }
             }
             if let Some(build) = view.rebuild.as_mut().and_then(|r| r.tick()) {
@@ -314,14 +289,14 @@ impl<S: Sys> Pass<S> {
 
         // Each view over its block; a view with none is hidden.
         let dpi = sys.scale();
-        self.frame = popup.as_ref().map(|p| super::pixels(p, look.unit, dpi));
+        self.frame = popup.as_ref().map(|p| super::pixels(p, dpi));
         let popup_key = popup.as_ref().map(|p| p.key.as_str());
         if popup_key.is_none() {
             self.raised = None;
         }
         let menu_px: Vec<super::Rect> = menus
             .iter()
-            .map(|m| super::pixels(m, look.unit, dpi))
+            .map(|m| super::pixels(m, dpi))
             .collect();
         let seen = sys.seen();
         for view in &mut self.views {
@@ -334,7 +309,7 @@ impl<S: Sys> Pass<S> {
                         Status::Ready | Status::Stale(_) | Status::Building
                     )
                 })
-                .map(|b| super::pixels(b, look.unit, dpi));
+                .map(|b| super::pixels(b, dpi));
             if at != view.shown {
                 view.app.place(at);
                 view.shown = at;
@@ -465,6 +440,10 @@ fn refused_outside(status: &Status) -> bool {
 mod tests {
     use super::*;
 
+    fn look() -> Look {
+        Look::new("test", Arc::new(|| Err("no shell here".to_owned())))
+    }
+
     /// Audit A21: only a refusal for want of a session's folder is tried again after `sessions.folders`.
     #[test]
     fn only_an_outside_refusal_is_tried_again_once_the_folders_are_told() {
@@ -497,7 +476,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let look = Look::cells();
+        let look = look();
         assert!(core.shared.lock().views.is_null());
         let mut sys = Closed;
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
@@ -581,8 +560,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let mut look = Look::cells();
-        look.desktop = true;
+        let look = look();
         let window = std::rc::Rc::new(std::cell::Cell::new(true));
         let mut sys = Seen(window.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
@@ -642,8 +620,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let mut look = Look::cells();
-        look.desktop = true;
+        let look = look();
         let mut sys = Counting(std::rc::Rc::default());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         assert!(pass.tick(&mut sys, &core, &config, &look));
@@ -739,7 +716,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let look = Look::cells();
+        let look = look();
         let loads = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut sys = Counting(loads.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
@@ -805,7 +782,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let look = Look::cells();
+        let look = look();
         let loads = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut sys = Counting(loads.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
@@ -867,7 +844,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let look = Look::cells();
+        let look = look();
         let loads = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut sys = Counting(loads.clone());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
@@ -956,8 +933,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        let mut look = Look::cells();
-        look.desktop = true;
+        let look = look();
         let mut sys = Counting(std::rc::Rc::default());
         let mut pass = Pass::new(&mut sys, &core, &config, &look);
         // The manifest is gone from disk: a pane opened now still gets its copy, from the list as read.
@@ -987,7 +963,7 @@ mod tests {
     /// A view placed in the sidebar (decision 0191): the desktop gets its place and height, the person's `[layout]`
     /// moves and sizes it, and a client with no sidebar gets it at `pane.left`.
     #[test]
-    fn a_sidebar_view_is_listed_with_its_place_and_height_and_falls_back_to_the_left_pane() {
+    fn a_sidebar_view_is_listed_with_its_place_and_height() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
@@ -1010,9 +986,8 @@ mod tests {
         )
         .unwrap();
         let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
-        let listed = |config: &AdeConfig, desktop: bool| {
-            let mut look = Look::cells();
-            look.desktop = desktop;
+        let listed = |config: &AdeConfig| {
+            let look = look();
             let mut sys = Counting(std::rc::Rc::default());
             let mut pass = Pass::new(&mut sys, &core, config, &look);
             assert!(pass.tick(&mut sys, &core, config, &look));
@@ -1032,7 +1007,7 @@ mod tests {
             leader: String::new(),
             file: Default::default(),
         };
-        assert_eq!(listed(&plain, true), ("sidebar.top".into(), "140px".into()));
+        assert_eq!(listed(&plain), ("sidebar.top".into(), "140px".into()));
         let moved = AdeConfig {
             leader: String::new(),
             file: orrery_config::ade::AdeConfig::parse(
@@ -1042,13 +1017,8 @@ mod tests {
             .unwrap(),
         };
         assert_eq!(
-            listed(&moved, true),
+            listed(&moved),
             ("sidebar.bottom".into(), "30%".into())
-        );
-        assert_eq!(
-            listed(&plain, false).0,
-            "pane.left",
-            "no sidebar: the left pane"
         );
     }
 }

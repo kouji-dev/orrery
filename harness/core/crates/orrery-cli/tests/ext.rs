@@ -1456,7 +1456,7 @@ fn browse_takes_ours_from_extension_sources() {
     );
 }
 
-// ── Plan 53 stream B: `orrery ext dev` (decision 0147), `--ade` (0146 §6) ──
+// ── Plan 53 stream B: `orrery ext dev` (decision 0147) ──
 
 /// A view-only package (decision 0142): nothing to start, so `--yes` installs it.
 fn view_package(work: &std::path::Path, id: &str) -> std::path::PathBuf {
@@ -1620,54 +1620,6 @@ fn ext_dev_refuses_over_a_copy_and_without_a_manifest() {
     );
     assert_eq!(none.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&none.stderr).contains("orrery ext dev ./my-extension"));
-}
-
-/// Decision 0146 §6: `--ade` looks for `orrery-app` beside `orrery`, and
-/// without it says how to get it. Run from a link of the binary in a folder
-/// with no app, so an `orrery-app` built into the shared target does not answer.
-#[test]
-fn ade_without_the_app_says_how_to_get_it() {
-    let dir = tempfile::tempdir().expect("a folder with no app");
-    let exe = dir
-        .path()
-        .join(format!("orrery{}", std::env::consts::EXE_SUFFIX));
-    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_orrery"));
-    if std::fs::hard_link(bin, &exe).is_err() {
-        std::fs::copy(bin, &exe).expect("a copy of orrery");
-    }
-    let home = tempfile::tempdir().expect("a sandboxed home");
-    let ade = |args: &[&str]| {
-        std::process::Command::new(&exe)
-            .args(args)
-            .env_remove("ORRERY_HOME")
-            .env("NO_COLOR", "1")
-            .env("HOME", home.path())
-            .env("USERPROFILE", home.path())
-            .env("ProgramData", home.path().join("ProgramData"))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("orrery runs")
-    };
-    let out = ade(&["--ade"]);
-    assert_eq!(out.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("the ADE is not installed") && stderr.contains("orrery-app"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("cargo build -p orrery-app"),
-        "the fix: {stderr}"
-    );
-    assert!(
-        String::from_utf8_lossy(&ade(&["--ade", "ext", "list"]).stderr)
-            .contains("takes no command")
-    );
-    assert_eq!(
-        ade(&["--window"]).status.code(),
-        Some(2),
-        "--window needs --ade"
-    );
 }
 
 /// `orrery ext check` lists every problem of a folder with its fix and exits 1, installs nothing,

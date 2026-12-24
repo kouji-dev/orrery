@@ -1,9 +1,6 @@
 // What a program's colours (SGR) become before nsh's Terminal reads them. Pure, no import: `sgr.test.ts` runs it
 // under node.
 
-/** `--ink-3` as a program's foreground: nsh draws a neutral grey as its secondary text. */
-const MUTED_FG = "\x1b[38;2;138;139;140m";
-export type FaintState = { on: boolean; fg: string; grey: boolean; carry: string };
 /** An escape cut by the chunk's end: it waits for its rest. */
 function carried(st: { carry: string }, text: string): string {
   text = st.carry + text;
@@ -11,45 +8,6 @@ function carried(st: { carry: string }, text: string): string {
   st.carry = cut ? cut[0] : "";
   return cut ? text.slice(0, cut.index) : text;
 }
-/**
- * nsh 0.6.1's Terminal draws faint text (SGR 2: a placeholder, a hint) at full strength in a terminal. There
- * the faint text of a neutral colour gets the muted grey as its colour, and its own colour back when faint
- * ends. A window takes `windowColours` instead.
- *
- * shortcut: `38:2::r:g:b` (colons) is not read as a colour, and faint text in a colour stays as bright as
- * nsh draws it; upgrade when nsh draws SGR 2.
- */
-export function faint(st: FaintState, text: string): string {
-  // Every output chunk of every terminal comes here: one with no escape and nothing carried is left as it is.
-  if (!st.carry && !text.includes("\x1b")) return text;
-  if (text.includes("\x1bc")) Object.assign(st, { on: false, fg: "39", grey: false });
-  text = carried(st, text);
-  return text.replace(/\x1b\[([0-9;]*)m/g, (seq: string, body: string) => {
-    const ps = body === "" ? ["0"] : body.split(";");
-    for (let i = 0; i < ps.length; i++) {
-      const n = Number(ps[i] || 0);
-      if (n === 0) Object.assign(st, { on: false, fg: "39" });
-      else if (n === 2) st.on = true;
-      else if (n === 22) st.on = false;
-      else if (n === 39 || (n >= 30 && n <= 37) || (n >= 90 && n <= 97)) st.fg = String(n);
-      else if (n === 38 || n === 48 || n === 58) {
-        // `38;5;n` or `38;2;r;g;b`: the colour's own numbers are not codes.
-        const take = ps[i + 1] === "5" ? 3 : ps[i + 1] === "2" ? 5 : 1;
-        if (n === 38) st.fg = ps.slice(i, i + take).join(";");
-        i += take - 1;
-      }
-    }
-    const neutral = st.fg === "39" || st.fg === "37" || st.fg === "97";
-    if (st.on && neutral) {
-      st.grey = true;
-      return seq + MUTED_FG;
-    }
-    if (!st.grey) return seq;
-    st.grey = false;
-    return `${seq}\x1b[${st.fg}m`;
-  });
-}
-
 /** The caret's shape, blinking unless `steady` (DECSCUSR's even codes). */
 export type Caret = "block" | "bar" | "under" | "block steady" | "bar steady" | "under steady";
 /** How long the caret is on, then off, while it blinks (xterm's and Windows Terminal's 530 ms). */
@@ -309,7 +267,7 @@ const rgb = (code: 38 | 48, [r, g, b]: Rgb) => `${code};2;${r};${g};${b}`;
  * background (Windows Terminal's dim), and the underline colour is dropped.
  */
 export function windowColours(st: ColourState, text: string, c: TermColours): string {
-  // As `faint`: a chunk with no escape and nothing carried is left as it is.
+  // Every output chunk of every terminal comes here: one with no escape and nothing carried is left as it is.
   if (!st.carry && !text.includes("\x1b")) return text;
   if (text.includes("\x1bc")) Object.assign(st, colourState(), { carry: st.carry });
   text = carried(st, text);

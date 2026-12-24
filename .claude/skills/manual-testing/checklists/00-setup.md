@@ -49,7 +49,7 @@ bare `orrery` / `attach` / `replay`, or by hand:
   (a removal sticks; `install ratatui` puts it back).
 
 The Ink client is retired (decision 0154): `--ui ink` says it is not
-installed. The same session in the ADE is `orrery --ade`.
+installed. The same session in the desktop app: `pnpm desktop:dev`.
 
 ## 4 · A scratch workspace
 

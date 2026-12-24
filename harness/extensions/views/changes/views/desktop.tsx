@@ -5,7 +5,7 @@
 // tab; a binary file, a large diff and a failure each say so. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first). No
 // staging, commit or conflict handling: those are the terminal's or the agent's. Opened on a file (from Files: `props().path`), that file is picked once listed.
 
-import { notify, props } from "@getorrery/app";
+import { notify, props, setStored, stored } from "@getorrery/app";
 import {
   Button,
   cleanup,
@@ -29,6 +29,7 @@ import {
   palette,
   Seg,
   signal,
+  Splitter,
   strongest,
   Text,
   TreeRow,
@@ -47,6 +48,8 @@ import {
   discardAsk,
   GIT,
   grouped,
+  LIST_MIN,
+  listWidth,
   loadHeadSides,
   mergedChanges,
   nextItem,
@@ -292,13 +295,33 @@ export default function DesktopChanges() {
     pressed = undefined;
     if (!own) untracked(showPick);
   });
+  // The list's width: what this drawing dragged it to, else the one kept across restarts (`stored("listWidth")`), fitted
+  // to the room there is now. Only the list's style reads it, so a move lays the panes out and makes no row again.
+  const room = signal(0);
+  const dragged = signal<number | undefined>(undefined);
+  const width = () => listWidth(dragged() ?? stored("listWidth"), room());
+  // shortcut: a drag the system cancels sends no end, so the next one starts from its width; reset it here if the kit's Splitter gains a start.
+  let from: number | undefined;
+  const resize = (dx: number) => {
+    from ??= width();
+    const w = Math.round(listWidth(Math.max(LIST_MIN, from + dx), room()));
+    if (w !== width()) dragged.set(w);
+  };
+  const resized = () => {
+    const moved = from !== undefined && width() !== from;
+    from = undefined;
+    if (moved)
+      void setStored("listWidth", width()).then((r) => {
+        if (!r.ok) notify(`The list keeps this width until Changes closes, but it was not saved: ${"refused" in r ? `${r.refused.why}. ${r.refused.fix}` : r.error}`);
+      });
+  };
   // Made once, the list included: nsh runs a child expression again whenever a signal it reads changes, and a list
   // made there is made anew. The `List` makes only the rows near the viewport and recycles them as it scrolls: a cell
   // is built again only when its entry's kind changes; otherwise its row reads the new entry through getters.
   const listPane = (
     <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
-      {/* `.ss-clist`: 360 wide, the list beside the diff; never over 40 % of a small dialog, so the diff keeps its room. */}
-      <View style={{ width: 360, maxWidth: "40%", flexShrink: 0, flexDirection: "column", borderRightWidth: 1, borderColor: ds.hair }}>
+      {/* `.ss-clist`: the list beside the diff, as wide as the border between them was dragged (`listWidth`). */}
+      <View style={{ width: width(), flexShrink: 0, flexDirection: "column" }}>
         {head()}
         <List
           ref={(r: any) => void r?.measure?.().then(() => ((lst = r), untracked(showPick)), () => {})}
@@ -310,11 +333,15 @@ export default function DesktopChanges() {
           }}
         </List>
       </View>
+      <Splitter vertical onDrag={resize} onEnd={resized} />
       {diff()}
     </View>
   );
   return (
-    <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.panel }}>
+    <View
+      onLayout={(e: { bounds?: { size?: { width: number } } }) => room.set(e?.bounds?.size?.width ?? room())}
+      style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.panel }}
+    >
       {notices()}
       {fill() === "loading" ? (
         <View style={{ flexGrow: 1, flexBasis: 0, paddingHorizontal: 12, paddingVertical: 8 }}>

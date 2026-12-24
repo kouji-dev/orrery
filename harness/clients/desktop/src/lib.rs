@@ -138,17 +138,10 @@ pub fn dev_commands() -> PathBuf {
         .join("do.txt")
 }
 
-/// The window as the desktop client opens it: blocks in points, the views drawing their desktop form, and
-/// with `dev` the shell compiled from that checkout and loaded again when it is saved.
+/// The window as the desktop client opens it: with `dev`, the shell compiled from that checkout and loaded again when it is saved.
 pub fn look(dev: Option<PathBuf>) -> Look {
-    let cells = Look::cells();
     let base = Look {
-        // Its own id while the cell-drawn window (`dev.getorrery.ade`) still ships: two taskbar groups.
-        app_id: "dev.getorrery.desktop".to_owned(),
-        unit: (1, 1),
-        desktop: true,
         size: Some((1280, 800)),
-        restart: Vec::new(),
         // The installer writes it beside the app; a dev window (copied to %TEMP%) takes the repo's.
         icon: std::env::current_exe()
             .ok()
@@ -161,13 +154,10 @@ pub fn look(dev: Option<PathBuf>) -> Look {
                     })
                     .filter(|ico| ico.is_file())
             }),
-        ..cells
+        ..Look::new("dev.getorrery.desktop", Arc::new(|| Ok(shell())))
     };
     match dev {
-        None => Look {
-            shell: Arc::new(|| Ok(shell())),
-            ..base
-        },
+        None => base,
         Some(repo) => {
             // The views' kit too, from the checkout (the shell's own is compiled from it below).
             orrery_app::bundles::dev_ui(repo.join("harness/clients/app/ui"));
@@ -176,7 +166,6 @@ pub fn look(dev: Option<PathBuf>) -> Look {
                 title: "Orrery (dev)".to_owned(),
                 shell: Arc::new(move || shell_from(&from)),
                 stamp: Some(Arc::new(move || stamp(&at))),
-                restart: vec!["--dev".to_owned(), repo.to_string_lossy().into_owned()],
                 commands: Some(dev_commands()),
                 ..base
             }

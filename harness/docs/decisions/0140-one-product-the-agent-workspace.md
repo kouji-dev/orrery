@@ -1,6 +1,6 @@
 # 0140 · One product: Orrery is the agent workspace you assemble
 
-**Status.** accepted · 2026-11-22 (the user, in session: "one product", "take decisions based on what we discussed")
+**Status.** accepted · 2026-11-22 (the user, in session: "one product", "take decisions based on what we discussed"); "two ways in" amended by [0195](0195-the-desktop-app-replaces-orrery-ade.md)
 **Date.** 2026-11-22
 **Amends.** decision [0001](0001-harness-creator-target.md) (the target: the harness creator becomes Orrery's own
 agent inside the product); [`vision.md`](../vision.md) §1; platform decision

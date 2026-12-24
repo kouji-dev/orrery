@@ -52,7 +52,7 @@ fn ide(node: &Node, views: Value) -> Headless {
     )]));
     node.answer("views", views);
     let mut app = start_desktop(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait_for_gone("text:Agent mode", GONE).unwrap();
     app
 }
@@ -67,7 +67,7 @@ fn the_rails_splitter_widens_the_rail_saves_its_size_and_clamps() {
         "running"
     )]));
     let mut app = start_desktop(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     let grip = splitter(&app, 254.0, 400.0, 746.0);
     assert_eq!(rect(&app, &grip).x, 252.0);
 

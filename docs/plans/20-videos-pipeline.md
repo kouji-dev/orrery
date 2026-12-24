@@ -363,9 +363,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [ ] `resume-command` · use/sessions.md · Switch to another session of this workspace with `/resume` · to render
 - [ ] `consent-shell` · use/permissions.md · Answer a consent prompt for a shell command · to render
 - [ ] `code-highlight` · use/tui.md · Read a highlighted code block in an answer · to render
-- [ ] `ade-tabs` · use/ade.md · Open the ADE, start an agent in a tab, switch tabs with the leader · to render: `orrery --ade` draws in the terminal, so VHS records it; needs the app (plan 53 C) in the staged build and a fixture command as the agent
-- [ ] `ade-files` · use/ade-extensions.md · Open the Files tree beside an agent, expand a folder and read a file in its tab · to render: needs `files` installed in the take's world (`orrery install harness/extensions/views/files`) and a fixture command as the agent
-- [ ] `ade-review` · use/ade-extensions.md · Review an agent's diff a hunk at a time, comment, and send the comments to the agent · to render: needs `agent.send` (plan 53 F5, the shell's half) in the staged build and a temp repo with a change
+- [ ] `ade-files` · use/desktop-extensions.md · Open the Files tree beside an agent, expand a folder and read a file in its tab · to render: needs `files` installed in the take's world (`orrery install harness/extensions/views/files`) and a fixture command as the agent
+- [ ] `ade-review` · use/desktop-extensions.md · Review an agent's diff a hunk at a time, comment, and send the comments to the agent · to render: needs `agent.send` (plan 53 F5, the shell's half) in the staged build and a temp repo with a change
 
 **Extend**
 
@@ -406,35 +405,33 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   config table holds the `source` an install writes (open questions), so `/agents` is not a command.
 - `agent-ui-show` (extend/placements.md, the agent's route): the model decides whether to search for `ui.show`.
 - `ui-ink` (extend/clients.md, `orrery --ui ink`): Ink must be in the staged build, with Node.
-- `ade-editor`, `ade-git-graph`, `ade-search` (use/ade-extensions.md): wait for `ade-files` and `ade-review` to prove
+- `ade-editor`, `ade-git-graph`, `ade-search` (use/desktop-extensions.md): wait for `ade-files` and `ade-review` to prove
   a take's world with views installed; each is a tab that reads once, so one clip of the pair shows the pattern.
-- `ade-machines` (use/ade.md, Machines: one machine over SSH and one through the relay): the ADE is not
+- `ade-machines` (use/desktop.md, Machines: one machine over SSH and one through the relay): the ADE is not
   recordable yet, and it needs a second machine in the recorded world.
-- `ade-performance` (use/ade-extensions.md, the line over the key bar and its popup; pane tabs with it): waits
+- `ade-performance` (use/desktop-extensions.md, the line over the key bar and its popup; pane tabs with it): waits
   for the same world with views installed, and for Performance in it (it starts only once installed).
-- `ade-worktrees` (use/ade-extensions.md): needs `agent.new` (plan 53 F5, the shell's half) in the staged build.
-- `ade-pull-requests` (use/ade-extensions.md): needs `gh` signed in to a real GitHub repository, which a take cannot
+- `ade-worktrees` (use/desktop-extensions.md): needs `agent.new` (plan 53 F5, the shell's half) in the staged build.
+- `ade-pull-requests` (use/desktop-extensions.md): needs `gh` signed in to a real GitHub repository, which a take cannot
   do.
-- `ade-window` (use/ade-window.md, `orrery --ade --window`): not recordable yet; the pipeline records the terminal
-  and the site, not a desktop window.
 - `desktop-extension-panes` (use/desktop.md, the Files pane; extend/views.md, Panes): not recordable yet (the
   desktop app): a file as a sub-tab with its icon, ctrl+w, the unsaved question.
-- `ade-file-tabs` (use/ade-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,
+- `ade-file-tabs` (use/desktop-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,
   back and forward; blame, history, local history, the Markdown preview), `ade-changes` (stage, commit, push,
   branches, stashes, a hunk), `ade-search-replace`, `ade-pull-request-create`, `ade-worktree-new`,
-  `ade-project-add`: the terminal ADE records them; they wait for the world with views installed, as `ade-files`
+  `ade-project-add`: they wait for the world with views installed, as `ade-files`
   does. `ade-pull-request-create` also needs `gh` signed in, which a take cannot do.
-- `ade-backlog` (use/backlog.md), in the terminal ADE: waits for the same world.
-- `ade-code-intelligence` (use/ade-extensions.md, Editor and language servers: hover, go to definition, references,
-  outline, project symbols, diagnostics): the terminal ADE records it; waits for the world with `lsp` installed and
+- `ade-backlog` (use/backlog.md): waits for the same world.
+- `ade-code-intelligence` (use/desktop-extensions.md, Editor and language servers: hover, go to definition, references,
+  outline, project symbols, diagnostics): waits for the world with `lsp` installed and
   a language server on its `PATH` (rust-analyzer or typescript-language-server), as `ade-files` does.
-- `ade-review-queue` (use/ade-extensions.md, Review and the feedback queue: comments on two agents, Feedback, OK
+- `ade-review-queue` (use/desktop-extensions.md, Review and the feedback queue: comments on two agents, Feedback, OK
   sends each its own): waits for `ade-review`'s world with two agents in it.
 
 **Not recordable yet** (the surface or the service is missing from the pipeline)
 
-- The desktop ADE (`docs-site/ade/`): recording the app is phase 3's open step. The terminal ADE
-  (`orrery --ade`, `use/ade.md`) is recordable: its rows are above.
+- The desktop ADE (`docs-site/ade/`): recording the app is phase 3's open step. The `ade-*`
+  topics above drew in the terminal app, removed by harness decision 0195: they wait for the desktop app to be recordable.
 - The desktop app (`orrery-desktop`, use/desktop.md), each a topic of its own once the pipeline records a window:
   `desktop-agent-mode` (the rail, the session, the panes), `desktop-needs-you` (the bell and its queue),
   `desktop-go-to`, `desktop-terminals` (plain terminals and a split), `desktop-notifications`, `desktop-update`

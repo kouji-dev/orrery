@@ -1,6 +1,6 @@
 # 0155 · The ADE runs JSON surfaces through the node
 
-**Status.** accepted · 2026-11-22 (built in [plan 53](../plans/53-one-product-on-native-shell.md) F6; decided in session under the
+**Status.** accepted · 2026-11-22; amended by [0195](0195-the-desktop-app-replaces-orrery-ade.md) (not drawn by Orrery Desktop) (built in [plan 53](../plans/53-one-product-on-native-shell.md) F6; decided in session under the
 user's instruction to take the decisions)
 **Date.** 2026-11-22
 **Amends.** decision [0124](0124-mods-a-surface-is-one-json-file.md) §6 (who fetches and reads a feed), §11 (`[requires]`

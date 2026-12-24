@@ -1,12 +1,10 @@
 // Machines (decision 0146 §5, design: machines, machine-add, machine-lost):
 // every computer the app runs agents on, reached over the person's own SSH.
 // A machine is a label on a tab; its agents sit in the same tab bar.
-import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { cleanup, keymap, signal } from "nsh";
 import { ask, call, explain } from "./orrery.js";
-import { C, CH, CW, LOCAL, active, badge, clip, cols, machineLabel, machines, say, screen, shape, statusBg, statusColor, statusWord, tabs, where, type MachineInfo, type Tab } from "./state.js";
-import { Buttons, Gap, Panel, addTab } from "./panels.js";
-import { Badge, Button, clamp } from "./sdk/ui.js";
+import { active, clip, machineLabel, machines, say, screen, tabs, where, type MachineInfo, type Tab } from "./state.js";
+import { addTab } from "./panels.js";
 
 export function clock(ms?: number | null): string {
   if (!ms) return "";
@@ -78,23 +76,6 @@ export function open(m: MachineInfo) {
   screen.set("new-agent");
 }
 
-/** ` Machines    every computer Orrery runs agents on        + Add a machine `, then the rule. */
-function MachinesHeader() {
-  return (
-    <View>
-      <View style={{ height: CH, flexDirection: "row", width: cols() * CW }}>
-        <Text style={{ fontWeight: "700" }}> Machines</Text>
-        <Text style={{ ...clamp(1), flexGrow: 1, color: C.d }}>
-          {cols() >= 80 ? "    every computer Orrery runs agents on" : ""}
-        </Text>
-        <Button text="+ Add a machine" kind="primary" onPress={() => screen.set("machine-add")} />
-        <Gap />
-      </View>
-      <Text style={{ color: C.dd }}>{"─".repeat(cols())}</Text>
-    </View>
-  );
-}
-
 /** Reads the list again now, then every 30 s while the screen is open (decision 0161): call in a component. */
 export function pollMachines() {
   let timer: number | undefined;
@@ -118,120 +99,12 @@ export function removeMachine(m: MachineInfo): Promise<void> {
   );
 }
 
-export function Machines() {
-  const pick = signal(0);
-  const failed = signal<string | null>(null);
-  const chosen = () => machines()[pick()];
-  pollMachines();
-  const remove = (m: MachineInfo) => {
-    if (m.local) return;
-    failed.set(null);
-    removeMachine(m).then(
-      () => pick.set(0),
-      (e) => failed.set(String(e)),
-    );
-  };
-  const stop = keymap.bind(
-    {
-      up: () => pick.update((i) => Math.max(0, i - 1)),
-      down: () => pick.update((i) => Math.min(machines().length - 1, i + 1)),
-      enter: () => chosen() && open(chosen()!),
-      a: () => screen.set("machine-add"),
-      r: () => chosen() && !chosen()!.local && !chosen()!.unused && reconnect(chosen()!.name),
-      x: () => chosen() && remove(chosen()!),
-      escape: () => screen.set(null),
-    },
-    // No input here; the hidden agent terminal may still hold the focus.
-    { when: "always" },
-  );
-  cleanup(stop);
-  const count = (m: MachineInfo) => {
-    const n = agentsOn(m.name).length;
-    return n === 1 ? "1 agent" : `${n} agents`;
-  };
-  return (
-    <View style={{ flexGrow: 1 }}>
-      <MachinesHeader />
-      <Each of={machines()}>
-        {(m: () => MachineInfo, i: () => number) => {
-          const on = () => pick() === i();
-          return (
-            <View>
-              <View style={{ height: CH, flexDirection: "row", width: cols() * CW, backgroundColor: on() ? C.sel : undefined }}>
-                <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
-                  {on() ? " ▌ " : "   "}
-                </Text>
-                <Text onPress={() => pick.set(i())} style={{ ...clamp(1), fontWeight: "700" }}>
-                  {clip(machineLabel(m().name), 17).padEnd(18)}
-                </Text>
-                <Text style={{ ...clamp(1), color: C.d }}>
-                  {route(m(), Math.max(5, Math.min(30, cols() - 50))).padEnd(Math.max(5, Math.min(30, cols() - 50)) + 1)}
-                </Text>
-                {m().unused ? null : <Badge {...badge(m())} />}
-                <Text style={{ ...clamp(1), flexGrow: 1, color: m().unused ? C.d : C.d2 }}>
-                  {m().unused ? "unused: reached through the relay" : `   ${m().state === "offline" || m().state === "lost" ? clock(m().since) : count(m())}`}
-                </Text>
-                {on() && !m().local ? (
-                  <View style={{ height: CH, flexDirection: "row" }}>
-                    {m().unused ? null : m().state === "connected" ? (
-                      <Button text="Open" kind="primary" onPress={() => open(m())} />
-                    ) : (
-                      <Button text="Reconnect" onPress={() => reconnect(m().name)} />
-                    )}
-                    <Gap />
-                    {m().how === "relay" ? null : <Button text="Remove" onPress={() => remove(m())} />}
-                    <Gap />
-                  </View>
-                ) : null}
-              </View>
-              {m().unused ? (
-                <Text style={{ ...clamp(1), color: C.d }}>{`      remove it: orrery machine remove ${m().name}`}</Text>
-              ) : null}
-              {on() ? (
-                <Each of={agentsOn(m().name)}>
-                  {(t: () => Tab) => (
-                    <Text style={{ ...clamp(1) }}>
-                      <Text style={{ color: C.d }}>{`      ${tabs().indexOf(t()) + 1} `}</Text>
-                      <Text style={{ color: statusColor(t().status()) }}>{shape(t().status())}</Text>
-                      {` ${clip(t().name, 18).padEnd(20)}`}
-                      <Text style={{ color: statusColor(t().status()), backgroundColor: statusBg(t().status()) }}>
-                        {` ${shape(t().status())} ${statusWord(t().status())} `}
-                      </Text>
-                    </Text>
-                  )}
-                </Each>
-              ) : null}
-              {on() && m().error && m().state !== "connected" ? (
-                <Text style={{ ...clamp(2), color: C.d }}>{`        ${clip(String(m().error), cols() * 2 - 10)}`}</Text>
-              ) : null}
-            </View>
-          );
-        }}
-      </Each>
-      {failed() ? <Text style={{ ...clamp(3), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
-      {machines().length === 1 ? (
-        <Text style={{ color: C.d }}>{"   Run agents on another computer: Add a machine, with the address you give ssh."}</Text>
-      ) : null}
-    </View>
-  );
-}
-
 export type Step =
   | { s: "form" }
   | { s: "checking" }
   | { s: "missing"; os: string; install: string }
   | { s: "installing"; os: string }
   | { s: "failed"; error: string; fix: string; joined?: boolean };
-
-/** A step of the check: `  ✓ Connected over SSH`, its mark in its colour. */
-function Check(p: { mark: string; color?: string; text: string }) {
-  return (
-    <View style={{ height: CH, flexDirection: "row" }}>
-      <Text style={{ color: p.color }}>{`  ${p.mark} `}</Text>
-      <Text>{p.text}</Text>
-    </View>
-  );
-}
 
 /**
  * Add a machine: a name and the address ssh takes. Orrery checks the other
@@ -280,70 +153,4 @@ export function machineForm() {
     stopEsc();
   });
   return { name, address, step, back, connect, install };
-}
-
-export function AddMachine() {
-  const { name, address, step, back, connect, install } = machineForm();
-  const st = () => step();
-  return (
-    <View style={{ flexGrow: 1 }}>
-      <MachinesHeader />
-      <Panel title="Add a machine" hint="esc" width={64}>
-        <Text style={{ color: C.d }}> Name</Text>
-        <Input value={name()} onChange={({ value }: any) => name.set(value)} placeholder="devbox" accessibilityLabel="Name" autoFocus />
-        <Text style={{ color: C.d }}> SSH address</Text>
-        <Input value={address()} onChange={({ value }: any) => address.set(value)} onSubmit={connect} placeholder="me@devbox.example" accessibilityLabel="SSH address" />
-        <Text style={{ color: C.d }}> Uses your ssh config and keys. Orrery stores no password.</Text>
-        {st().s === "checking" ? <Text style={{ color: C.d }}>  ⠋ Connecting over SSH…</Text> : null}
-        {st().s === "installing" ? <Text style={{ color: C.d }}>{`  ⠋ Installing Orrery on ${name()}…`}</Text> : null}
-        {st().s === "missing" || st().s === "installing" ? (
-          <View>
-            <Check mark="✓" color={C.ok} text="Connected over SSH" />
-            <Check mark="✓" color={C.ok} text={String((st() as any).os)} />
-            <Check mark="◆" color={C.at} text="Orrery is not installed there" />
-          </View>
-        ) : null}
-        {st().s === "missing" ? (
-          <View>
-            <Text>{` Install it on ${name() || "that machine"}? It runs there:`}</Text>
-            <Text style={{ ...clamp(2), color: C.d }}>{`  ${(st() as any).install}`}</Text>
-          </View>
-        ) : null}
-        {st().s === "failed" ? (
-          <View>
-            <View style={{ height: CH, flexDirection: "row" }}>
-              <Text> </Text>
-              <Badge text={(st() as any).joined ? "✗ Joined to a relay" : "✗ Could not connect"} fg={C.er} bg={C.bgErP} />
-            </View>
-            <Text style={{ ...clamp(3), color: C.d }}>{` ${(st() as any).error}`}</Text>
-            {(st() as any).fix ? <Text style={{ ...clamp(2) }}>{` ${(st() as any).fix}`}</Text> : null}
-          </View>
-        ) : null}
-        <Buttons>
-          <Button text="Cancel" onPress={back} />
-          <Gap />
-          {st().s === "missing" ? (
-            <Button text="Install and connect" kind="primary" onPress={install} />
-          ) : (
-            <Button text={st().s === "failed" ? "Try again" : "Connect"} kind="primary" onPress={connect} />
-          )}
-          <Gap />
-        </Buttons>
-      </Panel>
-    </View>
-  );
-}
-
-/** The machines in the key bar, as many as fit `width`: `● this computer  ● devbox  ○ gpu-box`. */
-export function machineDots(width: number): { on: boolean; name: string }[] {
-  const out: { on: boolean; name: string }[] = [];
-  let used = 0;
-  for (const m of machines()) {
-    if (m.unused) continue;
-    const name = machineLabel(m.name);
-    used += [...name].length + 4;
-    if (used > width) break;
-    out.push({ on: m.local || m.state === "connected", name });
-  }
-  return out.length ? out : [{ on: true, name: machineLabel(LOCAL) }];
 }

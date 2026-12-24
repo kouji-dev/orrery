@@ -6,7 +6,7 @@ order: 3
 
 # Add-ons
 
-> **This ADE is frozen at its last release.** Its successor is `orrery --ade`: see [Moving to orrery --ade](move-to-orrery.md).
+> **This is the old ADE, frozen at its last release.** An installed one updates itself to [Orrery Desktop](../use/desktop.md).
 
 The ADE's **Add-ons** page (formerly "Extensions") has two parts that never mix.
 
@@ -32,6 +32,6 @@ The ADE shows the change once the harness has made it.
 
 ## Limits
 
-- **Read-only for now.** Install, update, remove and load are disabled in the ADE until the harness gives it a request for them (plan 43, W3.5). The buttons say where to go instead.
+- **Read-only for now.** Install, update, remove and load are disabled in the ADE until the harness gives it a request for them. The buttons say where to go instead.
 - Extensions need the harness: with none installed, or offline, the list is empty or comes from the last answer, and says so.
 - IDE add-ons are not extensions: an extension never appears in IDE add-ons, and an IDE add-on never installs through `orrery ext`.

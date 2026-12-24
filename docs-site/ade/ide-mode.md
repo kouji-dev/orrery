@@ -6,7 +6,7 @@ order: 2
 
 # IDE mode
 
-> **This ADE is frozen at its last release.** Its successor is `orrery --ade`: see [Moving to orrery --ade](move-to-orrery.md).
+> **This is the old ADE, frozen at its last release.** An installed one updates itself to [Orrery Desktop](../use/desktop.md).
 
 **IDE mode runs any CLI agent in a terminal, on a worktree**: Claude Code, Codex, pi, or `orrery` itself. Each one is a session in the sidebar, with its own branch, its terminal and an editor beside it.
 

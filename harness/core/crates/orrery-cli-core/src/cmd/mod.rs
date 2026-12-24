@@ -4,7 +4,6 @@
 pub mod acp;
 pub mod acp_commands;
 pub mod acp_install;
-pub mod ade;
 pub mod ade_import;
 pub mod attach;
 pub mod client;

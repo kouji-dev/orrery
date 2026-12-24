@@ -5,7 +5,8 @@
      card by card. site-nav.js marks them ([data-sm-el], then [data-sm-in]) with an IntersectionObserver, so it
      works however the page is scrolled: the window, the canvas scrolling a board drawn at full height, a phone;
    - the page glow and the hero art drift slower than the page, and a feature's picture floats against its copy
-     (parallax: scroll-driven animations, only where the page itself scrolls, html[data-scrolls]).
+     (parallax: scroll-driven animations, only where the page itself scrolls, html[data-scrolls]). The float stays
+     under the gap to the next block, and is off on a phone, where a picture would cover the next heading.
    Rules:
    - Keyframes move `translate` / `scale` / `opacity`, never `transform`, so hover lifts and the pages' own
      transforms still apply. Elements that already animate are not targeted.
@@ -32,8 +33,8 @@
   @supports (animation-timeline: scroll()) {
     @keyframes sm-drift { to { translate: 0 var(--sm-drift, 360px); } }
     @keyframes sm-glow { to { translate: 0 420px; opacity: .35; } }
-    @keyframes sm-float { from { translate: 0 56px; } to { translate: 0 -56px; } }
-    [data-scrolls] main .feature > figure { animation: sm-float linear both; animation-timeline: view(); animation-range: cover 0% cover 100%; }
+    @keyframes sm-float { from { translate: 0 14px; } to { translate: 0 -14px; } }
+    @media (min-width: 821px) { [data-scrolls] main .feature > figure { animation: sm-float linear both; animation-timeline: view(); animation-range: cover 0% cover 100%; } }
     [data-scrolls] .lp-glow { animation: sm-glow linear both; animation-timeline: scroll(nearest); animation-range: 0 1200px; }
     [data-scrolls] .isoh .oi-iso-stage { --sm-drift: 140px; animation: sm-drift linear both; animation-timeline: scroll(nearest); animation-range: 0 1000px; }
   }

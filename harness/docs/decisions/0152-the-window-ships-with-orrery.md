@@ -1,6 +1,6 @@
 # 0152 · The window ships with `orrery`: one app binary, the harness's installer, a tray
 
-**Status.** accepted · 2026-11-22 (decided while building [plan 53](../plans/53-one-product-on-native-shell.md) F4;
+**Status.** superseded by [0195](0195-the-desktop-app-replaces-orrery-ade.md); was accepted · 2026-11-22 (decided while building [plan 53](../plans/53-one-product-on-native-shell.md) F4;
 waits for the user's review)
 **Date.** 2026-11-22
 **Amends.** decision [0141](0141-one-client-on-native-shell.md) (its open question: same binary or a second

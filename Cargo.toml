@@ -17,7 +17,7 @@ members = [
   "harness/clients/ratatui", "harness/clients/json",
   "harness/clients/ported", "harness/clients/cells",
   "harness/clients/anim",
-  # The app, `orrery --ade` (plan 53 stream C), on Native Shell. Not a default
+  # The library Orrery Desktop runs on (node, views, catalog), on Native Shell. Not a default
   # member: it needs Rust 1.97 and is built by name.
   "harness/clients/app",
   # The desktop client (plan 58): the same node, extensions and components as the app, in a window of its own.

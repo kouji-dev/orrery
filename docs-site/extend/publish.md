@@ -179,7 +179,7 @@ Orrery's own entries carry a `release`; `cargo xtask list-entries` writes it.
 - **Several extensions in one repository** install by `#id` (`github:you/tools#jira`); there is no picker yet.
 - **Hidden means unlisted, not secret.** `[extension] hidden = true` keeps an extension out of the list and every browser; anyone reading the release's assets sees it. The list check refuses to list one.
 - **`crate:` is gone.** It is no longer an install source or a `source` in an entry; crates.io keeps only the SDK crates.
-- **No `orrery publish`.** It was removed with the signed public index (decision 0097). Open the pull request yourself.
+- **No `orrery publish`.** It was removed with the signed public index. Open the pull request yourself.
 - **One bad entry fails the whole list.** The list is read as one file, so a bad `kinds`, a bad date or a repeated `id` makes every bare-name install fail until the entry is fixed or removed. The pull-request check catches it first.
 - **`kinds` is a fixed set.** A new kind value needs an Orrery release that knows it: an older build refuses the whole list over it. A build from before these fields ignores them.
 - **Dates are checked for shape only.** `YYYY-MM-DD` with a month of 01-12 and a day of 01-31; `2026-02-31` passes.

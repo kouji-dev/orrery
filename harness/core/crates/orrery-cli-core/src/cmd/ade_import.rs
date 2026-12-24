@@ -439,8 +439,7 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
         println!("{}", style::quiet(&format!("in {}", config.display())));
         println!(
             "{}",
-            Report::success("open them from the ADE")
-                .step("open the ADE", "orrery --ade")
+            Report::success("open them in Orrery Desktop")
                 .render()
                 .trim_end()
         );

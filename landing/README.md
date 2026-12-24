@@ -1,17 +1,17 @@
 # Orrery landing site
 
-Zero-dependency static site implementing the Orrery site designs (Home, Desktop, Compare, Docs, Changelog)
+Zero-dependency static site implementing the Orrery site designs (Home, Harness, Compare, Docs, Changelog)
 designs from the Claude Design handoff. The only build step is
 copying the shared design system into `css/` (see "Design system").
 
 | File | Purpose |
 |---|---|
-| `index.html` | Home, the **Landing-01** design (desktop and phone are one responsive page, breakpoint 820 px). Page CSS is inline; tokens and `.o-*` come from `css/`. |
-| `home.js` | Home interactions: install tabs, the isometric hero (the levels cycle, picks, tilt, the fit to the width), the levels picker. Level data is in `home.data.js`, generated from the mockup. |
+| `index.html` | Home: **Orrery Desktop** (section `desktop` of `design/landing/landing.dc.html`), then the harness (beta, with its install box) and Orrery Cloud (coming soon). `#harness` and `#install` stay on it, so links to the old home still land. Its screenshots, `img/desktop-*.png`, are shot at 2x from the `ds-ade-prototype` of `design/desktop/desktop.dc.html` (hero, session and browser with `layout="folders"`, 1440 x 640); shoot them again when that board changes. |
+| `harness.html` | The Orrery harness (beta), the **Landing-01** design (section `home`): desktop and phone are one responsive page, breakpoint 820 px. Page CSS is inline; tokens and `.o-*` come from `css/`. |
+| `home.js` | Used by `index.html` (install tabs) and `harness.html`: install tabs, the isometric hero (the levels cycle, picks, tilt, the fit to the width), the levels picker. Level data is in `home.data.js`, generated from the mockup. |
 | `compare.html` · `compare.js` | **Landing-07** Compare. `compare.js` renders the table from `compare.data.js` (generated from the mockup): five columns wide, Orrery beside one rival when narrow. |
 | `extensions/` | **Landing-03/03b** gallery (`index.html`) and **Landing-04/04b** one extension (`extension/?id=<id>`); one responsive page each, breakpoint 820 px. `extensions.mjs` fetches [`extensions.json`](https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json) from `kouji-dev/orrery-releases` in the browser and draws every state (loading, empty, no match, fetch failed, unknown id); `extensions.css` holds the page chrome and both boards. On localhost only, `?index=<url>` reads another file instead; the fixtures live outside the deployed tree in `scripts/site/fixtures/extensions/` (`empty`, `one`, `several`, `many`, `extensions-stats`): `pnpm dlx serve --cors -l 4401 scripts/site/fixtures/extensions`, then `?index=http://localhost:4401/several.json`. The optional `extensions-stats.json` beside the list adds download counts; without it no numbers show. Check: `node --test scripts/site/extensions.test.mjs`. |
-| `desktop.html` | **Landing-08** Orrery Desktop (section `desktop` of `design/landing/landing.dc.html`). Its screenshots, `img/desktop-*.png`, are shot at 2x from `design/desktop/desktop.dc.html` (sections `agent-session`, `group`, `changes-dialog`, `needs-you-answer`); shoot them again when that board changes. |
-| `ade.html` | The old ADE page's address: redirects to `/desktop.html`, keeping the hash, so old links work. Not in the sitemap. |
+| `desktop.html` · `ade.html` | Old addresses: redirect to `/`, keeping the hash, so old links work. Not in the sitemap. |
 | `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. `brand/shader/streaks.jpg` is the overlay texture of the home hero's tags and layers, the Design canvas's own file (same as `design/brand/shader/`). |
 | `dl-button.js` · `platform.js` | `<orrery-download>`: Orrery Desktop's split download button. Its default is the visitor's platform (`platform.js`, tested by `scripts/site/platform.test.mjs`), the others are in its list. A Mac default appears by itself with the first `.dmg` in a release. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
@@ -22,7 +22,7 @@ copying the shared design system into `css/` (see "Design system").
 | `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, and every docs page (read from `docs-site/`, so no build is needed first), with `lastmod` from git. |
 | `install.sh` | The harness installer (`curl -fsSL https://getorrery.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
 | `install.ps1` | The same for Windows (`irm https://getorrery.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
-| `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
+| `og.png` | 1200x630 Open Graph card, rendered from `design/landing/og.html` (`pnpm design`, then a 1200 x 630 screenshot of `/landing/og.html`). |
 | `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css` (layout and skin) and `docs/docs.js` (search, drawer, scrollspy). |
 
 ## Docs

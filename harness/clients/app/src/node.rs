@@ -1070,7 +1070,7 @@ fn ws_url(given: &str) -> Result<String, String> {
     })
 }
 
-/// The harness: `ORRERY_HARNESS_BIN` (what `orrery --ade` passes), else
+/// The harness: `ORRERY_HARNESS_BIN` (what `pnpm desktop:dev` passes), else
 /// `orrery` beside this binary, else the one on `PATH`.
 pub fn harness_bin() -> PathBuf {
     if let Some(bin) = std::env::var_os("ORRERY_HARNESS_BIN").filter(|b| !b.is_empty()) {

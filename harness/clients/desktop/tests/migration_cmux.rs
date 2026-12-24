@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{GONE, Node, SETTINGS, bar_icon, sources, start};
+use common::{GONE, Node, SETTINGS, bar_icon, commands, ready, sources, start};
 use nsh_core::Checked;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
@@ -41,7 +41,7 @@ fn checked(app: &Headless, selector: &str) -> Option<Checked> {
 fn page(node: &Node, old_ade: &str, cmux: &str) -> Headless {
     node.answer("migrationSources", sources(old_ade, cmux));
     let mut app = start(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.wait_for("text:Migrations").unwrap();
     app.press("text:Migrations").unwrap();
@@ -237,7 +237,7 @@ fn the_palette_opens_the_cmux_import() {
     app.wait_for(TITLE).unwrap();
     app.press("text:Not now").unwrap();
     app.wait_for_gone(TITLE, GONE).unwrap();
-    app.press("text:Commands").unwrap();
+    commands(&mut app);
     app.press("text:Import from cmux…").unwrap();
     app.wait_for(TITLE).unwrap();
 }

@@ -45,7 +45,7 @@ export const CRATES = [
   // The binary's two libraries: their `CARGO_PKG_VERSION` is what `orrery` reports.
   { name: 'orrery-cli-core', toml: 'harness/core/crates/orrery-cli-core/Cargo.toml' },
   { name: 'orrery-node', toml: 'harness/core/crates/orrery-node/Cargo.toml' },
-  // The ADE (`orrery --ade`), in the Windows archive: its title bar prints this version.
+  // Orrery Desktop links this crate, so it keeps the harness version.
   { name: 'orrery-app', toml: 'harness/clients/app/Cargo.toml' },
 ];
 

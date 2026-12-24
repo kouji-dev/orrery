@@ -1,6 +1,6 @@
 # `@getorrery/app`
 
-What a view of the Orrery ADE (`orrery --ade`) imports (harness decisions
+What a view of Orrery Desktop imports (harness decisions
 [0142](../../docs/decisions/0142-an-extension-view-draws-and-runs-its-logic.md) and
 [0143](../../docs/decisions/0143-the-client-runtime-getorrery-app.md)):
 

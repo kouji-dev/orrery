@@ -786,7 +786,7 @@ const FOOTER: &str = "label:Send feedback";
 
 fn up(node: &Node) -> nsh_testing::Headless {
     let mut app = start(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait(Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();
@@ -946,7 +946,7 @@ fn commands_and_settings_open_the_same_dialog() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = up(&node);
-    app.press("text:Commands").unwrap();
+    commands(&mut app);
     app.wait_for("text:Type a command").unwrap();
     app.type_text("text:Type a command", "feedback").unwrap();
     app.press_key("enter").unwrap();

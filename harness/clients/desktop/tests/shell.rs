@@ -3,6 +3,9 @@
 
 use std::sync::{Arc, Mutex};
 
+mod common;
+
+use common::ready;
 use nsh_core::{Points, Size};
 use nsh_engine::{Bundle, EngineConfig, HostChannel};
 use nsh_testing::Headless;
@@ -103,7 +106,7 @@ fn the_shell_draws_what_the_node_holds() {
     // The sidebar lists folders only (0179): `home` with its one session; the session's tab is in the strip.
     app.wait_for("id:rail >> text:home").unwrap();
     app.wait_for("label:Tab claude · shop").unwrap();
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
 }
 
 #[test]

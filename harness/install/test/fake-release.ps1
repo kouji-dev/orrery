@@ -9,9 +9,11 @@
 # runs `orrery install relay` and, if that fails, says so with orrery kept;
 # reinstall over it, which leaves $HOME\.orrery\extensions alone (HOME is a temp
 # dir); a pinned version that differs is refused; a tampered archive is refused
-# and nothing installed. With orrery-app.exe in -BinDir the archive carries it,
-# and the install makes the Start-menu shortcut (decision 0152 section 6), in a
-# fake APPDATA: the person's own Start menu is never written.
+# and nothing installed. The archive carries orrery alone, even with an
+# orrery-app.exe in -BinDir. An older install's orrery-app.exe and its Start-menu
+# shortcut (in a fake APPDATA: the person's own Start menu is never written) are
+# removed; a shortcut of the same name that runs another program stays; a
+# leftover exe in use is a warning and the install still succeeds.
 # The user PATH is restored afterwards.
 param(
     [Parameter(Mandatory)] [string]$BinDir,
@@ -44,10 +46,13 @@ function Invoke-Installer([hashtable]$vars) {
 
 try {
     Copy-Item (Join-Path $BinDir 'orrery.exe') $stage
-    $withApp = Test-Path (Join-Path $BinDir 'orrery-app.exe')
-    if ($withApp) { Copy-Item (Join-Path $BinDir 'orrery-app.exe') $stage }
     $name = "orrery-$Version-$target.zip"
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $rel $name)
+    # A stray orrery-app.exe in -BinDir is not staged: the archive holds orrery alone.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipCheck = [IO.Compression.ZipFile]::OpenRead((Join-Path $rel $name))
+    try { $entries = @($zipCheck.Entries.FullName) } finally { $zipCheck.Dispose() }
+    if (($entries -join ',') -ne 'orrery.exe') { Fail "the archive holds $($entries -join ', '), not orrery alone" }
     # An extension zip beside it, as package-extensions writes: summed, never installed.
     Set-Content -Path (Join-Path $rel "git-$Version-$target-rust.zip") -Value 'zip'
     $port = Get-Random -Minimum 20000 -Maximum 40000
@@ -70,17 +75,46 @@ try {
     if ((Get-Content -Raw (Join-Path $rel 'SHA256SUMS')) -notmatch "git-$Version-$target-rust\.zip") { Fail 'the extension zip is not in SHA256SUMS' }
     if (Test-Path (Join-Path $dir 'extensions')) { Fail "an older install's extensions left beside orrery.exe" }
     Pass 'binary only; the old extensions\ beside it removed'
+    if (Test-Path (Join-Path $dir 'orrery-app.exe')) { Fail 'a clean install left orrery-app.exe' }
+    Pass 'binary only: no orrery-app.exe installed'
+
+    # An older install's leftovers: its orrery-app.exe and its shortcut to that exe are removed.
     $lnk = Join-Path $fakeHome 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk'
-    if ($withApp) {
-        if (-not (Test-Path $lnk)) { Write-Output $r.log; Fail 'no Start-menu shortcut beside an installed orrery-app.exe' }
-        $made = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-        if ($made.TargetPath -ne (Join-Path $dir 'orrery-app.exe') -or $made.Arguments -ne '--window') { Fail "the shortcut runs $($made.TargetPath) $($made.Arguments)" }
-        Pass 'the Start-menu shortcut runs orrery-app.exe --window'
-    } elseif (Test-Path $lnk) {
-        Fail 'a shortcut was made without orrery-app.exe'
-    } else {
-        Pass 'no orrery-app.exe in the archive: no shortcut'
+    function New-Shortcut([string]$path, [string]$target) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+        $s = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+        $s.TargetPath = $target
+        $s.Save()
     }
+    $dirOld = Join-Path $work 'bin3'
+    New-Item -ItemType Directory -Force -Path $dirOld | Out-Null
+    Set-Content -Path (Join-Path $dirOld 'orrery-app.exe') -Value 'old'
+    New-Shortcut $lnk (Join-Path $dirOld 'orrery-app.exe')
+    $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dirOld })
+    if ($r.code -ne 0) { Write-Output $r.log; Fail 'install over an older orrery-app.exe' }
+    if (Test-Path (Join-Path $dirOld 'orrery-app.exe')) { Fail 'the leftover orrery-app.exe stayed' }
+    if (Test-Path $lnk) { Fail 'the shortcut to the leftover orrery-app.exe stayed' }
+    Pass 'an older orrery-app.exe and its shortcut removed'
+
+    # A shortcut of the same name that runs another program is not ours: it stays.
+    New-Shortcut $lnk (Join-Path $fakeHome 'elsewhere.exe')
+    $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = (Join-Path $work 'bin7') })
+    if ($r.code -ne 0) { Write-Output $r.log; Fail 'install beside a shortcut to another program' }
+    if (-not (Test-Path $lnk)) { Fail 'a shortcut to another program was removed' }
+    Pass 'a same-named shortcut to another program stays'
+    Remove-Item -Force $lnk
+
+    # A leftover orrery-app.exe in use (a running old ADE) is a warning, never a failed install.
+    $dirLocked = Join-Path $work 'bin8'
+    New-Item -ItemType Directory -Force -Path $dirLocked | Out-Null
+    $locked = Join-Path $dirLocked 'orrery-app.exe'
+    Set-Content -Path $locked -Value 'old'
+    $hold = [IO.File]::Open($locked, 'Open', 'Read', 'None')
+    try { $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dirLocked }) } finally { $hold.Dispose() }
+    if ($r.code -ne 0) { Write-Output $r.log; Fail 'a leftover in use failed the install' }
+    if ($r.log -notmatch 'in use') { Write-Output $r.log; Fail 'no warning for a leftover in use' }
+    if (-not (Test-Path $locked)) { Fail 'the leftover in use was removed' }
+    Pass 'a leftover orrery-app.exe in use: a warning, the install succeeds'
 
     # `orrery install relay` lands with plan 46 wave 2: until then it fails, and
     # the installer must say so with orrery already in place.

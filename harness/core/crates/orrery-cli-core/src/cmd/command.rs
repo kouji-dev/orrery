@@ -107,7 +107,7 @@ pub(crate) enum Reloaded {
     Stale,
 }
 
-/// The app's action that reads the extension folders again (`orrery-app`).
+/// The app's action that reads the extension folders again (Orrery Desktop).
 const RELOAD_ACTION: &str = "orrery.extensions.reload";
 
 /// The ask [`tell_app_to_reload`] posts: the reload, for `session`'s window when there is one.

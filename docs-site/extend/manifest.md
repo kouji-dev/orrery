@@ -36,7 +36,7 @@ image    = "docs/card.png"
 | `name` | Yes | The extension id: the namespace of every tool it provides. |
 | `version` | Yes | Its own semver version. |
 | `runtime` | Yes | `native`, `wasm` (not runnable yet: skipped with "no host"), `node`, `python`, `process` or `none`. `none` starts no process: see [Declared extensions](#declared-extensions-runtime-none). Another name is looked up among the runtimes an extension registered. |
-| `hidden` | No | `true` keeps it out of every list: `/extensions`, `orrery ext browse`, the gallery, the ADE and suggestions. It is installed only by naming it (`orrery install relay`). Default `false`. Unlisted, not secret. |
+| `hidden` | No | `true` keeps it out of every list: `/extensions`, `orrery ext browse`, the gallery, Orrery Desktop and suggestions. It is installed only by naming it (`orrery install relay`). Default `false`. Unlisted, not secret. |
 | `resident` | No | `true` keeps its process running for the whole session, so it is never parked. Default `false`. `[extensions.<id>] resident` in config overrides it. Costs one process while the session lasts ([Show things: placements](placements.md#limits)). |
 
 An older spelling, with `api` and `runtime` at the top level and `id` instead of `name` under `[extension]`, is also accepted.
@@ -102,7 +102,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
-- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`: an agent CLI the ADE's New agent offers ([Launchers](launchers.md)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`: an agent CLI New session in Orrery Desktop offers ([Launchers](launchers.md)).
 
 And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 
@@ -122,7 +122,7 @@ path = "./pr_board.json"
   fix, is shown as a notice, and draws its reason in its place. `orrery ui preview ./orrery.toml
   --name <id>` checks it the same way and prints its reach card.
 
-Or a view: a JSX module the [ADE](../use/ade.md) draws, with its own logic ([Views](views.md)):
+Or a view: a JSX module [Orrery Desktop](../use/desktop.md) draws, with its own logic ([Views](views.md)):
 
 ```toml
 [surface.panel]
@@ -281,7 +281,6 @@ Limits:
 - `when` is fixed. An item cannot grey out from live state.
 - An item whose extension is turned off shows greyed with "stopped", and says how to start it when chosen.
 - Items are read from the installed manifests when a menu opens, never from a running extension.
-- The terminal ADE has no context menus. Items on `app.tab` appear in its Commands list (`ctrl+space :`) for the tab shown; items on the other menus do not appear there.
 
 ## What `orrery-ext/2` removed
 
@@ -405,7 +404,7 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - `[surface.<id>]` is checked at load (the id, the path); the file itself when the session starts, not by `orrery ext test`: use `orrery ui preview`. A refused file is drawn as its refusal, in its place.
 - A mod file is read once, at session start. A change to it shows in the next session.
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
-- A pane, a button or a menu item is the desktop app's: the terminal ADE ignores `[action.<id>]` and refuses to open a pane (it points at `openTab`). An app from before panes ignores both tables and shows nothing.
+- A pane, a button or a menu item is Orrery Desktop's. An app from before panes ignores both tables and shows nothing.
 - A pane's `entry` is JSX only for now; Rust and `.wasm` panes are refused. Each open pane runs its own copy of the view: memory grows with the panes open.
 - A button's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
 - On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.

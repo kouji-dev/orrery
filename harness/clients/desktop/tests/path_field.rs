@@ -55,7 +55,7 @@ fn settings_command_picks_a_file() {
     let node = Node::new();
     node.answer("pickPath", json!({ "path": "C:/tools/zsh.exe" }));
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();

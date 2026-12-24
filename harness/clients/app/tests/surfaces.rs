@@ -5,16 +5,13 @@
 
 use std::{
     path::Path,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use nsh_engine::HostChannel;
-use nsh_platform_tui::{AppOptions, AppView, Input, Modifiers, MouseButton, MouseInput, MouseKind};
 use orrery_app::{extensions::Installed, host::Core, node::Node};
 use orrery_ext_api::ExtensionManifest;
 use orrery_transport::view::{CallFuture, Fetch, ViewFailure, Views};
-use ratatui_core::{backend::TestBackend, terminal::Terminal};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 
@@ -315,167 +312,4 @@ fn a_press_runs_a_host_event_and_a_file_that_is_refused_lists_why() {
     // An agent CLI's `done` is `turn.end`; nothing here listens, and nothing breaks.
     core.surfaces.agent_state(&core, "done");
     drop(rt);
-}
-
-/// Presses `text`'s first cell on screen.
-fn click(view: &mut AppView, lines: &[String], text: &str) {
-    let (row, col) = lines
-        .iter()
-        .enumerate()
-        .find_map(|(y, r)| r.find(text).map(|x| (y, r[..x].chars().count())))
-        .unwrap_or_else(|| panic!("`{text}` is not drawn: {lines:#?}"));
-    for kind in [
-        MouseKind::Down(MouseButton::Left),
-        MouseKind::Up(MouseButton::Left),
-    ] {
-        let mut m = MouseInput::default();
-        m.kind = kind;
-        m.column = u16::try_from(col).unwrap();
-        m.row = u16::try_from(row).unwrap();
-        let _ = view.handle(Input::Mouse(m));
-    }
-}
-
-/// The shell with one agent and one JSON surface beside it, drawn at 120 × 30:
-/// the surface is the shell's own (no block for the host, never the keys), a
-/// press reaches the host, and the next key is the shell's.
-#[test]
-fn a_json_surface_is_drawn_by_the_shell_and_never_takes_the_keys() {
-    let channel = HostChannel::new();
-    let mut params = serde_json::Map::new();
-    params.insert("cwd".into(), json!("C:/p/shop"));
-    params.insert("leader".into(), json!("ctrl+space"));
-    params.insert(
-        "sizes".into(),
-        json!({ "right": 39, "left": 32, "below": 10 }),
-    );
-    params.insert("mono".into(), json!(false));
-    params.insert("window".into(), json!(false));
-    channel.set_params(params);
-    let posts = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
-    channel.handle("orrery.request", |call| {
-        match call.data()["t"].as_str().unwrap_or_default() {
-            "terminal.list" => call.resolve(json!({ "terminals": [{ "terminal": "t-01", "name": "claude · shop", "command": "claude", "cwd": "C:/p/shop", "state": "running" }] })),
-            _ => call.resolve(json!({})),
-        }
-    });
-    channel.handle("orrery.views", |call| call.resolve(json!([])));
-    // Bound by the host as it binds every JSON surface.
-    let dir = tempfile::tempdir().unwrap();
-    let file = json!({ "a2ui": surface(json!([
-        { "id": "root", "component": "Column", "children": ["note", "refresh"] },
-        { "id": "note", "component": "Text", "text": "the board" },
-        { "id": "refresh", "component": "Button", "child": "l",
-          "action": { "event": { "name": "feed.refresh", "context": {} } } },
-        { "id": "l", "component": "Text", "text": "Refresh" }
-    ])) });
-    std::fs::write(dir.path().join("board.json"), file.to_string()).unwrap();
-    let node = orrery_app::session::json_surface(dir.path(), "board.json").unwrap()["node"].clone();
-    let list = json!([{ "key": "ci:board", "ext": "ci", "surface": "board", "title": "CI", "place": "pane.right",
-        "order": 0, "hidden": false, "dev": false, "kind": "json", "state": "ready",
-        "detail": { "node": node, "refused": null, "problems": ["feed `status`: `ci` may not read `.ci/status.json`. add the path to [requires] read"] } }]);
-    channel.handle("orrery.surfaces", move |call| call.resolve(list.clone()));
-    for name in [
-        "orrery.surface.press",
-        "orrery.blocks",
-        "orrery.viewFocus",
-        "orrery.input",
-    ] {
-        let log = Arc::clone(&posts);
-        channel.handle(name, move |call| {
-            log.lock()
-                .unwrap()
-                .push((name.to_owned(), call.data().clone()));
-            call.resolve(Value::Null);
-        });
-    }
-    let events = channel.clone();
-    let mut options = AppOptions::default();
-    options.host = channel;
-    let mut view = AppView::new(options);
-    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
-    term.draw(|f| view.render(f, f.area())).unwrap();
-    view.load(orrery_app::bundles::shell()).unwrap();
-    let mut until = |view: &mut AppView, what: &dyn Fn(&[String]) -> bool| -> Vec<String> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            term.draw(|f| view.render(f, f.area())).unwrap();
-            let buf = term.backend().buffer().clone();
-            let lines: Vec<String> = (0..30)
-                .map(|y| (0..120).map(|x| buf[(x, y)].symbol().to_owned()).collect())
-                .collect();
-            if what(&lines) {
-                return lines;
-            }
-            assert!(Instant::now() < deadline, "{lines:#?}");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
-    let posted = |name: &str| -> Vec<Value> {
-        posts
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .collect()
-    };
-    let lines = until(&mut view, &|l| l.iter().any(|r| r.contains("the board")));
-    // A refused feed says why and the fix under the surface.
-    assert!(
-        lines.iter().any(|r| r.contains("may not read")),
-        "{lines:#?}"
-    );
-    click(&mut view, &lines, "Refresh");
-    until(&mut view, &|_| !posted("orrery.surface.press").is_empty());
-    let press = &posted("orrery.surface.press")[0];
-    assert_eq!(
-        (press["key"].as_str(), press["action"].as_str()),
-        (Some("ci:board"), Some("refresh"))
-    );
-    // A press on what uses nothing, and on its header, gives it no keys either.
-    click(&mut view, &lines, "the board");
-    click(&mut view, &lines, " CI ");
-    until(&mut view, &|_| true);
-    assert!(
-        posted("orrery.viewFocus")
-            .iter()
-            .all(|v| v["key"] != "ci:board"),
-        "{:?}",
-        posted("orrery.viewFocus")
-    );
-    assert!(
-        posted("orrery.blocks")
-            .iter()
-            .all(|b| !b.to_string().contains("ci:board")),
-        "the host draws nothing there, so it never routes keys there: {:?}",
-        posted("orrery.blocks")
-    );
-    // The keys are the shell's: a surface's `prompt.send` asks, and Enter answers it.
-    events
-        .send(
-            "surface.send",
-            json!({ "ext": "ci", "text": "Review PR #1." }),
-        )
-        .unwrap();
-    until(&mut view, &|l| {
-        l.iter().any(|r| r.contains("Send to claude · shop?"))
-    });
-    let handled = view.handle(Input::Key {
-        key: "Enter".into(),
-        modifiers: Modifiers::default(),
-        release: false,
-    });
-    assert!(
-        matches!(handled, nsh_platform_tui::Handled::Yes),
-        "{handled:?}"
-    );
-    until(&mut view, &|_| {
-        posted("orrery.input").iter().any(|v| {
-            v["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("Review PR #1."))
-        })
-    });
-    view.stop();
 }

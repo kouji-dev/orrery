@@ -2,16 +2,12 @@
 publish = false
 name = "orrery-app"
 version = "0.5.0"
-description = "The Orrery app (`orrery --ade`): agent CLIs in tabs and extensions' views beside them, on Native Shell."
+description = "Orrery Desktop's engine: agent CLIs in tabs and extensions' views beside them, on Native Shell."
 edition.workspace = true
 # Native Shell 0.6 needs 1.97 (decision 0141 §4).
 rust-version = "1.97"
 license.workspace = true
 repository.workspace = true
-
-[[bin]]
-name = "orrery-app"
-path = "src/main.rs"
 
 [dependencies]
 notify = { workspace = true }
@@ -21,12 +17,6 @@ nsh-base = { workspace = true }
 nsh-engine = { workspace = true }
 # Views are compiled at run time with the JSX compiler alone (no rolldown).
 nsh-bundler = { workspace = true }
-nsh-platform-tui = { workspace = true, features = ["js"] }
-# The versions nsh-platform-tui 0.6.1 draws with: the app owns the terminal
-# and composes the shell and every view in one frame.
-ratatui-core = { workspace = true }
-ratatui-crossterm = { workspace = true }
-crossterm = { workspace = true }
 orrery-config = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-registry = { path = "../../core/crates/orrery-registry" }
@@ -46,7 +36,6 @@ futures-util = { workspace = true, features = ["sink"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }
-clap = { workspace = true, features = ["env"] }
 toml = { workspace = true }
 # `orrery_config::ade::set` takes its values (layout mode, machines).
 toml_edit = { workspace = true }
@@ -56,7 +45,7 @@ orrery-host-wasm = { path = "../../core/crates/orrery-host-wasm" }
 wasmtime = { workspace = true }
 wasmtime-wasi = { workspace = true }
 
-# `--window` (decision 0141 §1): each desktop's own backend.
+# The window (decision 0141 §1): each system's own backend.
 [target.'cfg(windows)'.dependencies]
 nsh-platform-windows = { workspace = true, features = ["js", "term"] }
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -76,4 +65,7 @@ nsh-core = { workspace = true }
 
 [dev-dependencies]
 nsh-testing = { workspace = true }
+# The catalog's terminal drawing, held to ratatui's snapshots (`tests/catalog.rs`).
+nsh-platform-tui = { workspace = true, features = ["js"] }
+ratatui-core = { workspace = true }
 tempfile = { workspace = true }

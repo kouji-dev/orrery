@@ -1,5 +1,5 @@
-// The shell's logic, with no drawing: what the node holds as tabs, the views and their asks, the commands and
-// the leader's keys. The terminal's shell (`main.tsx`) and the desktop client's (decision 0163 §2) both run it.
+// The desktop shell's logic, with no drawing: what the node holds as tabs, the views and their asks, the commands
+// and the leader's keys (decision 0163 §2).
 import * as nsh from "nsh";
 import { effect, signal, untracked, type Signal } from "nsh";
 import { call, explain, on, params, post, refusal, request, typeTo } from "./orrery.js";
@@ -13,7 +13,6 @@ import {
   hiddenViews,
   hostViews,
   jsonViews,
-  layoutMode,
   newFolder,
   newSaved,
   leaderPending,
@@ -36,8 +35,7 @@ import { addTab, askToSend, closeTab, named, openAgent, quit, renaming, trackFoc
 import { checkMigration } from "./migrate.js";
 import { playCue } from "./cue.js";
 import { trackMachines } from "./machines.js";
-import { cyclePane, enterLayout, showView, syncHidden, toggleViews } from "./layout.js";
-import { forProgram } from "./terminal.js";
+import { cyclePane, showView, syncHidden, toggleViews } from "./layout.js";
 
 export type Answer = { ok: true; value?: unknown } | { ok: false; refused?: { why: string; fix: string }; error?: string };
 /** What `shell.can <what>` answers true for: `agent.new.prompt` is `agent.new <folder> <prompt>`. */
@@ -123,29 +121,28 @@ export function leaderKey(k: string, runCommand: (what: string) => void) {
 /** Starts the shell's logic, once. `size`: the columns and rows a new agent's terminal gets. */
 export function wire(size: () => { cols: number; rows: number }): Wired {
   // OS notifications (`[notifications]` of config-ade.toml): the host says what to show (`notify.show`), nsh
-  // shows it, and a press goes back to the host, which goes to that agent. In a window only.
-  if (params.window)
-    import("nsh").then((m) => {
-      type Shown = { id: string; title: string; body?: string; silent?: boolean };
-      const n = (m as unknown as { Notifications?: { show(o: Shown): Promise<unknown>; on(e: "press", f: (o: { id: string }) => void): unknown } }).Notifications;
-      if (!n) return;
-      // A refusal is said once (it used to be swallowed: no notification ever showed, and nothing said why).
-      let said = false;
-      const told = (e: unknown) => {
-        if (!said) say(`✗ Notifications do not show: ${explain(e)}`);
-        said = true;
-      };
-      on("notify.show", (o) => {
-        void n.show({ id: String(o?.id ?? ""), title: String(o?.title ?? ""), body: o?.body ? String(o.body) : undefined, silent: o?.silent === true }).catch(told);
-        // `[notifications] cue`: Orrery's own sound, the toast silent.
-        if (o?.cue) playCue(String(o.cue), Number(o.volume ?? 70));
-      });
-      try {
-        n.on("press", ({ id }) => void call("notifyPress", { id }).catch(() => undefined));
-      } catch (e) {
-        told(e);
-      }
+  // shows it, and a press goes back to the host, which goes to that agent.
+  import("nsh").then((m) => {
+    type Shown = { id: string; title: string; body?: string; silent?: boolean };
+    const n = (m as unknown as { Notifications?: { show(o: Shown): Promise<unknown>; on(e: "press", f: (o: { id: string }) => void): unknown } }).Notifications;
+    if (!n) return;
+    // A refusal is said once (it used to be swallowed: no notification ever showed, and nothing said why).
+    let said = false;
+    const told = (e: unknown) => {
+      if (!said) say(`✗ Notifications do not show: ${explain(e)}`);
+      said = true;
+    };
+    on("notify.show", (o) => {
+      void n.show({ id: String(o?.id ?? ""), title: String(o?.title ?? ""), body: o?.body ? String(o.body) : undefined, silent: o?.silent === true }).catch(told);
+      // `[notifications] cue`: Orrery's own sound, the toast silent.
+      if (o?.cue) playCue(String(o.cue), Number(o.volume ?? 70));
     });
+    try {
+      n.on("press", ({ id }) => void call("notifyPress", { id }).catch(() => undefined));
+    } catch (e) {
+      told(e);
+    }
+  });
   const closing = signal(0);
 
   // The old ADE's projects and agents: asked once, before anything else (decision 0159 §1).
@@ -217,15 +214,8 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       post("viewFocus", { key: null });
     }
   });
-  // `esc`, or a press outside the popup, in the terminal client.
+  // A press outside the popup (the host saw it).
   on("popup.close", () => closePopup());
-  // What the person typed with the agent's tab shown, from the terminal client (see `keysToAgent`).
-  on("typed", (f) => {
-    const t = current();
-    if (t?.kind !== "agent") return;
-    typeTo(t.machine, t.terminal, forProgram(t, String(f?.text ?? ""), f?.paste === true));
-    if (t.status() === "needs-you") (t.status.set(t.last ?? "running"), t.ask?.set(null));
-  });
   trackMachines(on);
   on("node.lost", () => say("✗ The node went away: agents keep running there; start it with `orrery node up`, then reopen the app."));
   // A shell that starts again (a dev reload) asks for the commands the views declared as they loaded.
@@ -246,7 +236,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     if (ask.op === "command") extCommands.update((l) => [...l.filter((c) => !(c.key === a.key && c.name === ask.name)), { key: a.key, ext: a.ext, name: ask.name }]);
     if (ask.op === "openTab") answer(a, openView(`${a.ext}:${ask.surface}`, ask.props));
     // A view's tabs call (decision 0184 §5; the host checked the kind and pane are the caller's): `{ ask: "tabs", what,
-    // args }`, or the op as the view sent it. The desktop's panes act; the terminal has none.
+    // args }`, or the op as the view sent it: the panes act.
     const tabsAsk = a?.ask === "tabs" ? { what: a.what, args: a.args } : ask.op === "tabs" ? { what: ask.ask, args: ask.args } : null;
     if (tabsAsk) {
       const hook = desktopCommands.tabs;
@@ -319,9 +309,9 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     viewFocus.set(back);
     post("viewFocus", { key: back });
   };
-  // A screen or layout mode takes the whole body: the popup closes.
+  // A screen takes the whole body: the popup closes.
   effect(() => {
-    if (screen() || layoutMode()) untracked(closePopup);
+    if (screen()) untracked(closePopup);
   });
 
   /**
@@ -493,22 +483,13 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         return screen.set("extensions");
       case "machines":
         return screen.set("machines");
-      // The desktop client's screen (plan 58); the terminal says where the same keys are.
-      // Go to a file, an agent, a view or a command, by name (the desktop client's; plan 58).
       case "goto":
-        return params.desktop ? screen.set("goto") : say("Go to is in the desktop app; here, ctrl+space : lists the commands.");
-      // The desktop's first-run screen and the notes of the update just installed, opened again.
+      // The first-run screen and the notes of the update just installed, opened again.
       case "welcome":
       case "whats-new":
-        return params.desktop ? screen.set(what) : say("Welcome and What's new are in the desktop app.");
       case "settings":
-        return params.desktop ? screen.set("settings") : say("Settings are the keys of config-ade.toml: `orrery ade config --help` lists them.");
-      case "layout": {
-        // The desktop arranges its panes in a dialog; the terminal's layout mode moves blocks with the keys.
-        if (params.desktop) return screen.set("layout");
-        const why = enterLayout();
-        return why ? say(why) : undefined;
-      }
+      case "layout":
+        return screen.set(what);
       case "views":
         return toggleViews(viewsHidden);
       case "pane.next":
@@ -520,28 +501,25 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         return screen.set(what);
       case "quit":
         return quit(true);
-      // The desktop edits the name in place (its rail row or its tab); the terminal asks in a panel.
+      // The name is edited in place (its rail row or its tab).
       case "rename": {
         const t = current();
         if (!t || t.kind === "view") return say("Rename works on an agent: show its tab first.");
-        renaming.set(t);
-        return params.desktop ? undefined : screen.set("rename");
+        return renaming.set(t);
       }
       // The desktop's Terminal dock is gone (a session is a terminal); kept so an old chord says what to do.
       case "terminal":
       case "terminal-new":
       case "terminal-split":
-        return say(params.desktop ? "Each session is a terminal: start a shell with New session (the leader, then t)." : "Plain terminals are in the desktop app; here, open another terminal window beside Orrery.");
+        return say("Each session is a terminal: start a shell with New session (the leader, then t).");
       // Stop every running agent, then open them again: the desktop's top bar (its `pause.ts` sets the hook).
       case "pause":
       case "run-all": {
-        const hook = desktopCommands.pause;
-        return hook ? hook(what) : say("Pause and Run all are in the desktop app; here, stop an agent with ctrl+space w.");
+        return desktopCommands.pause?.(what);
       }
       // Restart an older service now, its sessions continued (decision 0180; the desktop's `heal.ts` sets the hook).
       case "restart-service": {
-        const hook = desktopCommands.restartService;
-        return hook ? hook() : say("Restart service is in the desktop app; here, stop the service with `orrery node down`.");
+        return desktopCommands.restartService?.();
       }
     }
   };

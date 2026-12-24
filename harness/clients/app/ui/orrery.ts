@@ -50,18 +50,6 @@ export function typeTo(machine: string, terminal: string, text: string): void {
   else post("machineInput", { machine, terminal, text });
 }
 
-/** Hears `terminal.output`, `terminal.exit` or `view.changed` for one id; returns the stop. */
-export function subscribe(
-  kind: "terminal.output" | "terminal.exit" | "terminal.state" | "view.changed",
-  id: string,
-  cb: (frame: any) => void,
-): () => void {
-  const field = kind === "view.changed" ? "watch" : "terminal";
-  return host.on(kind, (frame: any) => {
-    if (frame && frame[field] === id) cb(frame);
-  });
-}
-
 /** One of the app's own calls (`launchers`, `extensions`, `browse`, `install`, `views`). */
 export function call<T = unknown>(name: string, args?: unknown): Promise<T> {
   return host.call(`orrery.${name}`, args ?? null) as Promise<T>;

@@ -93,7 +93,7 @@ A skill of your own named `create-mod` replaces Orrery's.
 | Place | Where |
 |---|---|
 | `inline` | In the thread, in order. |
-| `pane.left`, `pane.right` | A column beside the thread. Several mods in one pane are tabs named after each one: F6 into the pane, then ← → switch (or F6 again, in the Rust TUI); in the chat, a click or ← → on the tabs. A whole pane hides for the session: `ctrl+p` in the TUI, `Right pane · 2` under the input in the ADE and Cloud web. On a phone (Cloud web), each mod is a chip above the input that opens as a sheet; attached lines draw as on a desktop. |
+| `pane.left`, `pane.right` | A column beside the thread. Several mods in one pane are tabs named after each one: F6 into the pane, then ← → switch (or F6 again, in the Rust TUI); in the chat, a click or ← → on the tabs. A whole pane hides for the session: `ctrl+p` in the TUI, `Right pane · 2` under the input in Cloud web. On a phone (Cloud web), each mod is a chip above the input that opens as a sheet; attached lines draw as on a desktop. |
 | `band` | Rows above the input, stacked in install order, each labelled with its mod, at most 3 rows each. |
 | `footer` | One status segment. |
 | `after.tool` | Under each finished tool row its `match` names, filled from that row's `/site`. The row is drawn as always. |
@@ -175,29 +175,10 @@ above. `cooldown` is seconds before it fires again. A rule never sends a prompt 
 only) and never decides a tool call: allowing and refusing stay with `[permissions]` and
 interceptors.
 
-## Beside an agent in the ADE
+## In Orrery Desktop
 
-The [ADE](../use/ade.md) (`orrery --ade`) draws a mod's surface in a block beside the agent, with
-the same catalog as an Orrery tab, and runs its feeds and rules itself:
-
-- **Where:** `pane.left` and `pane.right` are side blocks; `band`, `footer` and `inline` go
-  `below`. `[layout]` in `config-ade.toml` moves or hides it by `<extension>:<surface>`
-  (`pr-board:board`), as it does a view. `after.tool` and `after.message` are not drawn there.
-- **Feeds go through the node** of the machine the focused agent runs on, so a mod works on
-  another machine too. A `file` feed is read with the extension's `[requires] read` (write
-  `read = ["$WORKSPACE/.ci/**"]`) and read again when the node says the file changed. An `http`
-  feed is fetched by the node, which checks its host against `[requires] net`
-  (`net = ["api.github.com"]`) and the address rules above. A refusal is the feed's `error`, and
-  the block draws it under the surface with the fix.
-- **State** is kept in the same file a session keeps it in, so the ADE and `orrery` in the same
-  folder share it.
-- **Rules** run with the same limits: the host's events only, never `prompt.send`, never a
-  verdict on a tool call. `feed.updated` and `file.changed` fire from the feeds; `turn.start` and
-  `turn.end` when the focused agent CLI starts working and is done.
-- **A press** runs the host's events. `prompt.stage` fills an Orrery tab's input, or is said on
-  the status row; `prompt.send` asks you before it types into the agent, as a view's
-  `agent.send` does.
-- **The keys stay yours:** a press on a mod, used or not, never takes the keys from the agent.
+[Orrery Desktop](../use/desktop.md) does not draw a mod beside a session. A mod shows in an `orrery` session and in
+the chat. To show something beside any agent in the app, write a [view](views.md).
 
 ## Reach
 
@@ -246,24 +227,7 @@ prompts       sends prompts to the agent, labelled as its own
 - **Staged text arrives once per stage;** a client that attaches later puts the last one in its
   input.
 - **At most `limits.rulesPerExtension` rules** (32) across one extension's mods.
-- **In the ADE beside an agent:**
-  - `[requires] net` is needed there for an `http` feed, though a session fetches without it:
-    the node checks every fetch as it checks a view's calls. Declare the hosts the file names.
-  - A feed that sends a credential (`${/creds/…}`) is refused there for now: it runs in an
-    Orrery tab.
-  - `/settings` is your `~/.orrery/config.toml` `[extensions.<id>]` only, not the workspace's.
-  - `/host` holds the focused tab (`session.id`, `session.title`), `machine` and `cwd`: no cost,
-    git or turns. `tool.after` never fires, as an agent CLI does not report its tool calls; an
-    agent's state, replayed when the ADE attaches, can fire `turn.end` again (use `cooldown`).
-  - Feeds follow the focused tab: a new folder or machine reads them again. With no tab, this
-    computer and the ADE's folder. A hidden block still fetches; `surface.close` pauses it.
-  - A file whose feed is missing is looked at every 2 s until it appears.
-  - A press on an action of the extension's own process is refused with the fix: it reaches
-    the process in an Orrery tab only. Links (`openUrl`) do not open yet.
-  - State for another machine's folder is kept on this computer.
-  - The mod file is read when the ADE starts and again when its views change (an install): an
-    edit shows then, and only a changed mod starts again.
-- **`@getorrery/chat`** (Cloud web, the ADE) draws every place, as the TUI does. A pane of tabs
+- **`@getorrery/chat`** (Cloud web) draws every place, as the TUI does. A pane of tabs
   switches by a click or ← → on its tabs, and remembers the pick for that chat only. An attached
   line is one line, its mod's badge first, cut rather than wrapped; under a folded tool card the
   lines of its rows show under the card's head. Its `/site/took` is timed by the chat: a call

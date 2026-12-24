@@ -166,18 +166,6 @@ pub fn plan(
             executable: true,
         }],
     }];
-    // The ADE (`orrery --ade`, decision 0152) rides in the same archive, beside
-    // `orrery`, where `orrery --ade` looks for it. Built only where the release
-    // builds it (Windows today): absent elsewhere, the archive is unchanged.
-    let app = release.join(format!("orrery-app{exe}"));
-    if app.exists() {
-        assets[0].entries.push(Entry {
-            path: format!("orrery-app{exe}"),
-            body: Body::File(app),
-            executable: true,
-        });
-    }
-
     let stage = need(release.join("extensions"))?;
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&stage)
         .map_err(|e| format!("could not read {}: {e}", stage.display()))?
@@ -617,21 +605,15 @@ mod tests {
         assert_eq!(&tar[1024 + 100..1024 + 107], b"0000755");
     }
 
-    /// Decision 0152: the ADE rides in `orrery`'s archive when the release built it.
+    /// The archive carries `orrery` alone: a stray `orrery-app.exe` in the release folder is not packaged.
     #[test]
-    fn the_ade_rides_beside_orrery_when_built() {
+    fn the_archive_carries_orrery_alone() {
         let (tmp, relay) = fake_release(true);
         let release = tmp.path().join("release");
         let target = "x86_64-pc-windows-msvc";
-        let without = plan(&release, &relay, "0.2.1", target).unwrap();
-        assert_eq!(
-            without[0].entries.len(),
-            1,
-            "no app built: the archive is unchanged"
-        );
         std::fs::write(release.join("orrery-app.exe"), "app").unwrap();
         let with = plan(&release, &relay, "0.2.1", target).unwrap();
         let paths: Vec<&str> = with[0].entries.iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(paths, ["orrery.exe", "orrery-app.exe"]);
+        assert_eq!(paths, ["orrery.exe"]);
     }
 }

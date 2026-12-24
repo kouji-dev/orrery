@@ -26,12 +26,13 @@ file as the folder has it, with its markers). A press on a row picks it; **Open 
 Files (a deleted file has none to open). A right click (or `shift+f10` on the picked file; the arrows walk it) opens the row’s menu: **Open diff**, **Open file** · **Rename…** ·
 **Open in default app**, **Show in file manager** · **Discard changes**, **Delete** (both ask first). All but Open diff and
 Discard changes are off for a deleted file; the two that leave the app work on this computer only. Discard changes puts
-the file back as the last commit has it, staged edits too (a new file is deleted). The list is 360 wide, never over 40 %
-of the dialog. The dialog reads again by itself when the folder changes. The Changes button on a pane shows the file count (`desk.self.status`): a ring while git reads past 300 ms, the count in the error colour when the read failed (why, as its tooltip).
+the file back as the last commit has it, staged edits too (a new file is deleted). The list is 360 wide, at most 40 %
+of the dialog, until the border between it and the diff is dragged: that width is kept across restarts. The dialog reads again by itself when the folder changes. The Changes button on a pane shows the file count (`desk.self.status`): a ring while git reads past 300 ms, the count in the error colour when the read failed (why, as its tooltip).
 
 **Limits** of the desktop dialog:
 
 - **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused, and in a repository with no commit yet git refuses it (there is no last commit).
+- **The list's width** goes from 240 points to what leaves the diff 320, and shrinks with the dialog (the width dragged comes back with the room). It is kept in the app's state (`state/views/changes.json`, `listWidth`), not in `config.toml`: a view may write only listed words there. The border is dragged with the pointer only.
 - **Refresh only reads.** It runs git again and never changes a file.
 - **A partly staged file is one row.** The diff is against the last commit, so staged and unstaged edits are not told apart; its `+a −b` are the two counts added, so a line edited twice counts twice.
 - **A repository with no commit yet** has no last commit: every file is new, so each shows all lines added.

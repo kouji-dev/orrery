@@ -1,5 +1,8 @@
 # Plan 53 F4 · The old ADE's last update: the text it shows
 
+**Out of date (2026-12-23).** `orrery --ade` is removed (harness decision [0195](../../harness/docs/decisions/0195-the-desktop-app-replaces-orrery-ade.md)):
+the old ADE should point to Orrery Desktop, https://getorrery.dev/#install. The words below are not to be shipped as they are.
+
 **For `kouji-dev/orrery-ade`.** Platform decision [0040](../decisions/0040-the-ade-is-the-orrery-app.md) §3: when the
 app ships its window, the ADE's last update tells people to install the orrery app, and its download page says the
 same. This note holds the words; the change itself is made in that repository, in its last release, by its own

@@ -95,7 +95,7 @@ intercept = ["tool.before:*"]
 
 Replay all three phases with no model: one `--provider fixture:` per pass, as its README shows.
 
-The pass itself stays core's (decision 0008, decision 0078): the driver only adds input between turns, and core runs every pass, checks every call and holds the budget.
+The pass itself stays core's: the driver only adds input between turns, and core runs every pass, checks every call and holds the budget.
 
 ### Limits
 

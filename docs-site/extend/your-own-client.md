@@ -30,7 +30,7 @@ orrery --ui acme-client
 | `orrery.toml` | `[[provides.clients]]`: the executable, and `draws` listing the library's elements plus your kind. |
 | `README.md` | How to build, install and add a component. |
 
-The Ink library (`--from ink`) is retired (decision 0154): `orrery client new --from ink` is refused. Build on ratatui, or draw your piece as a [view](views.md) in the ADE (`orrery --ade`), in JSX with no client of your own.
+The Ink library (`--from ink`) is retired: `orrery client new --from ink` is refused. Build on ratatui, or draw your piece as a [view](views.md) in Orrery Desktop, in JSX with no client of your own.
 
 ## Add a component
 
@@ -98,7 +98,7 @@ While a placed surface has the keys (`F6`) and is typing into a `TextField` or a
 ## Limits
 
 - **A rebuild per upgrade.** A client needs a Rust toolchain and a rebuild on each Orrery upgrade you take: the library is compiled in.
-- **Your component draws only in your client.** A Gantt chart in ratatui does not draw in the ADE or Cloud web; they draw the fallback.
+- **Your component draws only in your client.** A Gantt chart in ratatui does not draw in Cloud web, which draws the fallback.
 - **Composed when built, never loaded.** No component is loaded at runtime; adding one means rebuilding.
 - **Full screen maps styles.** In the full screen a named colour is drawn as the theme's (red, green, yellow, blue, magenta, cyan, gray), an RGB colour as given, with bold, dim, italic and underline; mono drops the colours.
 - **Nested width.** In the full screen a component inside a placed structure is drawn at its pane's width (or the thread's); inside a `box` or a `row` it is narrower than that, so its lines wrap. Draw it at the top of the structure, or keep lines short.

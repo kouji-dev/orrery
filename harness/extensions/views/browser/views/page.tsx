@@ -14,7 +14,7 @@
 // this pane's, for the run (12 pages); no downloads, no developer tools, no find in page. http and https addresses load
 // here, and a file or folder of this computer: the app serves its folder on loopback (`orrery.serveLocal`) and the bar
 // shows its `file:///…` address; another scheme typed in the bar is refused with the reason. Where the app has no web
-// view (Linux, `orrery --ade` in a terminal) the pane says so in the page's place.
+// view the pane says so in the page's place.
 import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
 import { desk, notify, openUrl, setShared, shared } from "@getorrery/app";

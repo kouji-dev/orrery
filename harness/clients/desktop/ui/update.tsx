@@ -55,7 +55,7 @@ export function watchUpdates() {
   if (watching) return;
   watching = true;
   on("update", (u) => take((u as Update) ?? { state: "none" }));
-  // A host with no updater (the terminal ADE's window) refuses the call: then there is nothing to show.
+  // A host with no updater (a test) refuses the call: then there is nothing to show.
   call<Update>("update", { op: "state" }).then(
     (u) => {
       if (!u) return;

@@ -1,6 +1,6 @@
 // The desktop's direct chords (`[keys] preset` and `[keys.bind]` of config-ade.toml), beside the leader: the presets
 // as data and how a chord is chosen, with no import, so `keys.test.ts` runs it under node. `keybind.ts` binds them.
-// The terminal ADE has the leader alone; the host checks a bind before it writes it.
+// The host checks a bind before it writes it.
 
 export type Preset = "orrery" | "vscode" | "intellij" | "mac";
 /** What a chord runs, in Settings' order (`[keys.bind]`'s keys; the host's `KEY_COMMANDS`). */

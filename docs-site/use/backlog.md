@@ -6,7 +6,7 @@ order: 6.85
 
 # Backlog
 
-The `backlog` extension is a tab in [the ADE](ade.md): a short list of tickets for the folder of the agent you are
+The `backlog` extension is a tab in [Orrery Desktop](desktop.md): a short list of tickets for the folder of the agent you are
 looking at, each **To do**, **Doing** or **Done**, with tags, and any of them sent to that agent as its prompt.
 
 ```bash
@@ -33,10 +33,7 @@ The tab shows one state at a time, with how many tickets each holds and the file
 | `c` | Copies it (its title, then its notes) to the clipboard |
 | `r` | Reads the file again |
 
-In the terminal a ticket's tags follow its title (`Fix login  #ui  #bug`); there is no tag filter or ticket page
-there.
-
-On [the desktop](desktop.md) the states are tabs, each card shows its tags, and a row of every tag (with its count)
+The states are tabs, each card shows its tags, and a row of every tag (with its count)
 sits above the tabs: press a tag to show only its tickets, several to show tickets holding any of them, **Clear** to
 show all. The filter is the tab's own: it is not saved and starts empty.
 
@@ -50,7 +47,7 @@ Pressing a ticket (or `enter`) opens its page in place of the board; **Back** or
 - **Send to *session*** (the session it is typed into, by name), **Start in a new session**, **Copy prompt** and
   **Delete** (asked first).
 
-**Add ticket** and `e` open a dialog with the title, the notes and the tags. The other keys are the terminal's.
+**Add ticket** and `e` open a dialog with the title, the notes and the tags.
 
 **Send to *session*** (`s`) types the ticket (its title, then its notes) into the session the tab belongs to (the
 focused agent, else the last one focused) and presses Enter. The app asks first: *backlog wants to type this into
@@ -113,7 +110,6 @@ from before tags reads as is). A field the tab does not know is kept when it sav
 - **No sync between machines**: the file is local; commit and pull it to share it.
 - **Last write wins** when two windows edit the same ticket at the same moment (see below).
 - **Tags are free text**: no colours, no list of allowed tags, no rename across tickets; a typo is a new tag.
-- **The terminal has no tag filter and no ticket page**: tags show on the row and are typed in the form.
 - **One list per folder**, the agent's. Agents in two worktrees of one repository have two lists, unless the file
   is committed and pulled.
 - **Start sends to the tab's session only**: the focused agent, else the last focused. It does not open a new
@@ -121,12 +117,11 @@ from before tags reads as is). A field the tab does not know is kept when it sav
 - **Start in a new session types the ticket only after you say yes**, once the agent is created; on an older app it
   is on the clipboard, to paste. The ticket moves to Doing when New session opens, even if you then close it without
   creating.
-- **It types into whatever runs there.** A shell is caught on the desktop only (a session made from Run is an
-  agent); in the terminal ADE, or a CLI typed into a desktop shell, the ticket is typed as is. Send it while the
+- **It types into whatever runs there.** A shell is caught (a session made from Run is an agent); a CLI you typed
+  into a shell gets the ticket as it is. Send it while the
   agent waits for input: typed mid-turn, it queues or interrupts as that agent decides.
 - **Doing means sent, not read**: the ticket moves once the app typed it, whatever the agent then does with it.
-- **Copy prompt in the terminal ADE** uses Orrery's own clipboard, so it pastes inside Orrery only; when the copy
-  fails, the notice says to copy the text by hand.
+- **When the copy fails**, the notice says to copy the text by hand.
 - **Two windows saving at the same moment**: each save reads the file again first, so a change made elsewhere is
   kept; two at the same instant, the last wins.
 - **A file that is not valid JSON** is not overwritten: the tab says so, and to fix or delete it.

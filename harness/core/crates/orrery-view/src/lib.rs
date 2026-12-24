@@ -522,8 +522,8 @@ mod host {
     use super::RawOutcome;
     fn none() -> RawOutcome {
         RawOutcome::Error(
-            "orrery-view reaches the ADE only in a WebAssembly build: build with `--target wasm32-wasip2` and run it \
-             with `orrery --ade`."
+            "orrery-view reaches Orrery Desktop only in a WebAssembly build: build with `--target wasm32-wasip2` and run it \
+             in Orrery Desktop."
                 .into(),
         )
     }
@@ -886,7 +886,7 @@ pub fn notify(text: &str) {
     host::notify(text)
 }
 
-/// A line in the ADE's log for this view (`orrery --ade` with `ORRERY_LOG`).
+/// A line in Orrery Desktop's log for this view (with `ORRERY_LOG`).
 pub fn log(text: &str) {
     host::log(text)
 }

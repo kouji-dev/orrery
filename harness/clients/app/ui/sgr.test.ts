@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, copyAtRelease, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, faint, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, copyAtRelease, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -132,12 +132,6 @@ test("window caret blink: off hides it with the keys only; steady, unfocused and
   assert.equal(caretStyle("bar steady", true, "#fff", off).opacity, 1);
   assert.deepEqual(caretStyle("under steady", true, "#fff", off), { borderBottomWidth: 2, borderColor: "#fff", opacity: 1 });
   assert.equal(reads, 2);
-});
-
-test("terminal: faint neutral text goes grey and comes back, across chunks", () => {
-  const st = { on: false, fg: "39", grey: false, carry: "" };
-  assert.equal(faint(st, "a\x1b[2"), "a");
-  assert.equal(faint(st, "mb\x1b[22mc"), "\x1b[2m\x1b[38;2;138;139;140mb\x1b[22m\x1b[39mc");
 });
 
 test("mouse: the modes a program sets, the last one said winning; a change says so once", () => {
@@ -365,14 +359,13 @@ test("output: a chunk with none of the sequences is not scanned for them, and co
   const plain = "PS C:\\code> cargo build\r\n   Compiling orrery v0.30.0\r\n";
   const m: Modes = {};
   const st = colourState();
-  const ft = { on: false, fg: "39", grey: false, carry: "" };
   let out: unknown[] = [];
   const n = scans(() => {
-    out = [trackModes(m, plain), caretShape(plain, "bar"), clipboardWrites(plain), colourReplies(plain, DARK), windowColours(st, plain, DARK), faint(ft, plain)];
+    out = [trackModes(m, plain), caretShape(plain, "bar"), clipboardWrites(plain), colourReplies(plain, DARK), windowColours(st, plain, DARK)];
   });
   assert.equal(n, 0);
-  assert.deepEqual(out, [false, "bar", [], [], plain, plain]);
-  assert.deepEqual([m.mouse, m.motion, st, ft], [false, 0, colourState(), { on: false, fg: "39", grey: false, carry: "" }]);
+  assert.deepEqual(out, [false, "bar", [], [], plain]);
+  assert.deepEqual([m.mouse, m.motion, st], [false, 0, colourState()]);
 });
 
 test("output: the short cuts keep what the full scans give, a sequence cut across two chunks included", () => {
@@ -380,22 +373,20 @@ test("output: the short cuts keep what the full scans give, a sequence cut acros
   const chunks = ["\x1b[?1000h\x1b[?1006h", "plain", "\x1b[6 q", "x", "\x1b]52;c;aGk=\x07", "y", "\x1b]11;?\x07", "z", "a\x1b[2", "mb\x1b[22mc", "no escape", "\x1b[?1000l", "end"];
   const m: Modes = {};
   const st = colourState();
-  const ft = { on: false, fg: "39", grey: false, carry: "" };
   let caret: Caret = "block";
   const seen = chunks.map((c) => {
     const changed = trackModes(m, c);
     caret = caretShape(c, caret);
-    return [changed, caret, clipboardWrites(c), colourReplies(c, DARK), windowColours(st, c, DARK), faint(ft, c)];
+    return [changed, caret, clipboardWrites(c), colourReplies(c, DARK), windowColours(st, c, DARK)];
   });
   assert.deepEqual(seen.map((r) => r[0]), [true, false, false, false, false, false, false, false, false, false, false, true, false]);
   assert.deepEqual(seen.map((r) => r[1]), ["block", "block", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady", "bar steady"]);
   assert.deepEqual(seen[4][2], ["hi"]);
   assert.deepEqual(seen[6][3], ["\x1b]11;rgb:1212/1313/1515\x07"]);
-  // The faint cut across "a\x1b[2" and "mb…": held, then rewritten whole, in both rewrites.
-  assert.deepEqual([seen[8][4], seen[8][5]], ["a", "a"]);
-  assert.equal(seen[9][5], "\x1b[2m\x1b[38;2;138;139;140mb\x1b[22m\x1b[39mc");
+  // The faint cut across "a\x1b[2" and "mb…": held, then rewritten whole.
+  assert.equal(seen[8][4], "a");
   assert.equal(seen[9][4], `\x1b[2;${DIM_INK}mb\x1b[22;39mc`);
-  assert.deepEqual([seen[10][4], seen[10][5], st.carry, ft.carry], ["no escape", "no escape", "", ""]);
+  assert.deepEqual([seen[10][4], st.carry], ["no escape", ""]);
   assert.deepEqual([m.mouse, m.sgr], [false, true]);
 });
 

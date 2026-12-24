@@ -1,19 +1,19 @@
 ---
-title: The desktop app
+title: Orrery Desktop
 section: Use
 order: 6.7
 ---
 
-# The desktop app
+# Orrery Desktop
 
-Orrery's desktop app (`orrery-desktop`) manages terminals. A **session** is a terminal: it runs your shell, or an
+Orrery Desktop is the app that runs every agent in one window. A **session** is a terminal: it runs your shell, or an
 agent's CLI if you pick one. Sessions sit in **folders** you name, and keep running when the window is closed. It
-runs on the same node, extensions and `config-ade.toml` as [the ADE](ade.md) (`orrery --ade`), which keeps its own
-list of projects and agents.
+runs on Windows 10 and 11 and on macOS (Apple silicon). Its setup is one file, `config-ade.toml`
+([every key](../reference/config-keys.md#config-adetoml)).
 
 It replaces the old ADE (the `orrery-ade` app): an installed old ADE updates to it by itself.
 
-Released since 0.30.1. From a checkout it runs with `pnpm desktop:dev`
+From a checkout it runs with `pnpm desktop:dev`
 ([manual testing](https://github.com/kouji-dev/orrery/blob/main/harness/docs/manual-testing.md)).
 
 ## Install
@@ -36,7 +36,7 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 
 | Part | What it holds |
 |---|---|
-| Top bar | The mode (**Agent** or **IDE**), previous and next session, Commands, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). |
+| Top bar | The mode (**Agent** or **IDE**), previous and next session, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). |
 | Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
 | Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
 | Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
@@ -48,8 +48,7 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 - **Agent mode** shows one agent, large. The side and bottom panes open from the agent's action bar.
 - The mode you pick is saved as `[layout] mode` (`"ide"` or `"agent"`) in `config-ade.toml`, and the next start
   opens in it.
-- A border between two panes drags. Released, the sizes are saved as [layout mode](ade.md) saves them
-  (`[layout.size]`).
+- A border between two panes drags. Released, the sizes are saved in `[layout.size]`.
 
 ### Starting
 
@@ -296,7 +295,7 @@ says to restart that folder's sessions, since the running ones started without t
   folder's tabs and groups and the tab it showed last (`[[tabs]]`, `shown` once per folder); a view's tab is not.
 - **Many tabs:** in both strips they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
   wide, the top bar first gives its strip the room of **Previous** / **Next** and the words of
-  **Commands** and the mode switch (their keys and Commands still reach them), then shows only the tabs that fit.
+  the mode switch (their keys and Commands still reach them), then shows only the tabs that fit.
   The wheel over the strip moves along them, the shown tab is always in view, and **⌄ N** at the strip's end (N: how
   many are not drawn) lists every tab, the shown one checked: a press shows it.
 
@@ -329,7 +328,7 @@ says to restart that folder's sessions, since the running ones started without t
 ### A web page beside a session
 
 A pane can show a web page: the app your agent is building, its docs, a pull request. The web pane is the **Browser**
-extension, shipped with the app: its pane and its globe are the extension's, and it is listed on the Extensions screen.
+extension: install it from Extensions. Its pane and its globe are the extension's.
 
 - **Open one:** the globe on a session's header (the extension's `browser.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
@@ -392,7 +391,6 @@ extension, shipped with the app: its pane and its globe are the extension's, and
 - While the next page loads, the last one is dimmed and takes no press.
 - No downloads, no developer tools, no find in page, no zoom.
 - Views (Files, Changes) keep showing the last session you were on while a web pane has the focus.
-- Linux: not available yet; the pane shows a placeholder. Not in the terminal ADE (`orrery --ade`).
 
 ### Start, Stop, Continue
 
@@ -442,7 +440,6 @@ written with forward slashes (`C:/p/shop`). Typing still works the same. A picke
   as that machine reads it.
 - Cancel changes nothing. A picked path is absolute: a `~` or `{repo}` you typed is replaced.
 - Windows only for now: on macOS the button says the path must be typed.
-- The terminal client (`orrery --ade`) has no picker: type the path there.
 
 ### Sections in the sidebar
 
@@ -469,7 +466,6 @@ Limits:
 - **A section is as narrow as the sidebar.** It is hidden with the sidebar, and not drawn in the icons-only rail or a window too narrow for the rail; its view keeps running, as any hidden view does.
 - **The Layout dialog cannot move a view into the sidebar:** write `[layout]` by hand. A hand edit to `[layout]` takes a restart.
 - **A view that has not drawn yet** shows an empty section.
-- **The terminal ADE has no sidebar:** it shows these views at `pane.left`.
 
 ### Views on a session
 
@@ -505,10 +501,6 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
 - **Changes** lists files as a tree (**Settings › Changes** or the switch in the dialog makes it a flat list:
   `[extensions.changes] list`) with each file's diff beside it. It only shows the changes: staging, commits and
   pushes are the terminal's or the agent's. A row's right-click menu has **Discard changes**, which asks first.
-- **Create pull request…** (the terminal ADE's Changes panel; the desktop dialog has no ⋯ menu) drafts a pull request from the branch's commits (title, description, the
-  branch to merge into, draft or not) and creates it with the GitHub CLI; then it shows the new number and opens it
-  on GitHub. A branch not on GitHub is pushed first, after a yes; a branch that has an open pull request shows that
-  one instead. See [Changes](ade-extensions.md) for what it needs.
 - Each pane of a group has its own buttons and panel.
 
 ### With the window closed
@@ -528,8 +520,7 @@ another client**; type in it and it takes this window's size.
 The tray icon's tooltip counts the running sessions and those that need you. Its menu lists the sessions whose
 terminal is open, shells and agents alike, each with its state: the ones that need you first, then the running
 ones, then those whose program ended. Choosing one brings the window forward on that session, its tab opened. Under
-the list: **Open Orrery**, **Add Orrery ADE to the Start menu** (while the shortcut is missing), the update, and
-**Quit Orrery**. A press on the icon opens the window.
+the list: **Open Orrery**, then **Quit Orrery**. A press on the icon opens the window.
 
 **Limits:**
 
@@ -559,7 +550,7 @@ at the pointer, and above it or to its left when there is no room below or to th
 | a letter | the next item that starts with it |
 | `Esc` | close the submenu, then the menu |
 
-**Items from extensions.** An extension can add items to the menus of a session, a folder, a session's tab, a pane's view tab, the tab overflow and the caret ([the names](../extend/manifest.md#menu)). They sit at the bottom, under a rule, in their own group, icon then text, in the order the extensions are listed, and never replace one of the app's. A menu with many scrolls when it is taller than the window. An item whose extension is turned off is dimmed and says "stopped"; choosing it says how to start the extension in Add-ons. The terminal ADE has no context menus: items on a session's tab appear in its Commands list; the others do not appear there.
+**Items from extensions.** An extension can add items to the menus of a session, a folder, a session's tab, a pane's view tab, the tab overflow and the caret ([the names](../extend/manifest.md#menu)). They sit at the bottom, under a rule, in their own group, icon then text, in the order the extensions are listed, and never replace one of the app's. A menu with many scrolls when it is taller than the window. An item whose extension is turned off is dimmed and says "stopped"; choosing it says how to start the extension in Add-ons.
 
 A press outside, a press on a view, or another app taking the focus closes it, nothing chosen. A submenu also
 opens when the pointer rests on its item. A dropdown (a Pick in a dialog or a screen) opens the same menu under
@@ -574,7 +565,15 @@ A view lives in the left, the right or the bottom pane. To move it:
 - **drag** its tab onto another pane's tab row;
 - the **Layout** command (`ctrl+space l`): every view with its place, for the keyboard.
 
-Each change is saved at once to `[layout]` in `config-ade.toml`, as the terminal's layout mode writes it.
+Each change is saved at once to `[layout]` in `config-ade.toml`.
+
+**Limits:**
+
+- **A hidden view keeps running.** Bring it back with **Show <view>** in Commands, or with `ctrl+space g`, which
+  shows every hidden view again.
+- **A workspace file wins:** a `[layout]` in the folder's `.orrery/config-ade.toml` is over yours, so a change is
+  written there when it has one.
+- **Which view a pane shows is not kept:** a new start shows the first one in the layout's order.
 
 ### Orrery's own agent
 
@@ -618,8 +617,7 @@ The prompt's own dialog stays in the terminal and still takes its keys there.
 - **Another machine** answers the same way while it is connected; lost or reconnecting, the answer fails and says
   to answer in the conversation.
 - **No button on the system notification:** its body carries the prompt's words; pressing it opens the session.
-- **The desktop app only:** the terminal ADE has no Needs you list. No key answers from the list: it has no
-  selected row.
+- **No key answers from the list:** it has no selected row.
 - **A press can open a tab:** a waiting session with no pane open gets one, as from Go to; closing it again does not
   stop the session.
 
@@ -787,7 +785,7 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 
 While review comments wait to be sent, the top bar shows the **Review queue** with their count, across every agent.
 A press opens Review, where **Feedback** lists them and **OK** sends each agent its own
-([The ADE's own extensions](ade-extensions.md#review-and-the-feedback-queue)). With nothing queued the button is not
+([Orrery Desktop's extensions](desktop-extensions.md#review-and-the-feedback-queue)). With nothing queued the button is not
 there. **Send feedback** in the bottom strip is something else: a note or a bug report to the Orrery team.
 
 - **Limits:** the chip shows its icon and count only; its name is in its tooltip and what a screen reader says.
@@ -808,7 +806,20 @@ folders. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it t
 
 ### Keys
 
-Every command has a key after the leader (`ctrl+space ?` lists them). **Settings → Keys** can add direct chords:
+Every command has a key after the leader (`ctrl+space ?` lists them). The main ones:
+
+| After `ctrl+space` | Does |
+|---|---|
+| `t` · `w` | New session · close what is shown |
+| `1`-`9` · `n` `p` | Go to that tab · next and previous tab |
+| `:` · `?` | Commands · every key |
+| `e` · `m` · `l` | Extensions · Machines · Layout |
+| `g` | Show or hide the views |
+| `]` `[` | Next and previous view of the pane |
+| `q` | Quit |
+| `ctrl+space` again | Sends `ctrl+space` to the agent |
+
+**Settings → Keys** can add direct chords:
 
 - a **preset**: Orrery (the leader only, the default), VS Code (`ctrl+p` Go to, `ctrl+shift+p` Commands, ...),
   IntelliJ, or on a Mac only, **Mac** (VS Code's with `⌘` where it has `ctrl`: `⌘P`, `⇧⌘P`, `⌘1`-`⌘9`; close stays
@@ -960,13 +971,13 @@ Limits:
 - **A worktree whose directory is gone stays behind**, named with the reason, and so does an agent with no CLI
   recorded.
 - **Only the usual place is read.** A database elsewhere: `orrery ade import --from <orrery.db>` brings it into
-  the terminal ADE's lists, which the desktop takes in only at its own first start.
+  `[[projects]]` and `[[agents]]` in `config-ade.toml`, which the app takes in only at its own first start.
 - **A session needs its agent's launcher to start.** Imported without it, it stays stopped and says to install the
   launcher (Extensions) or its CLI; once installed, the same session starts with no edit.
 - **With the old ADE open**, what it has not written to disk yet is not seen: close it first.
 - **A folder's name decides where sessions go:** a folder of yours with the same name as an old project gets its
   sessions, even if you made it for something else.
-- **The answer is shared with `orrery --ade`:** once you import or say no in either, neither asks again.
+- **You are asked once:** after you import or say no, a start does not ask again. Settings › Migrations still can.
 - **Three things the old ADE had are left out:** a language server in the editor (hover, go to definition,
   references, Go to symbol), the grid of every agent in Agent mode, and the settings for auto-approve, tool trust
   and a budget cap (an agent's CLI asks and limits in its own way).
@@ -1007,10 +1018,61 @@ Limits:
 | Screen | Opens from | What it does |
 |---|---|---|
 | New session | **New session**, **+**, `ctrl+space t` | A shell or an agent, its folder, directory and branch. |
-| Commands | The top bar, `ctrl+space :` | Every command, by name. Type to filter; `enter` runs the picked row. |
+| Commands | `ctrl+space :` | Every command, by name. Type to filter; `enter` runs the picked row. |
 | Add-ons | The top bar, `ctrl+space e` | Install, update and remove extensions, in their two groups (Workspace, Orrery agent), one or several at a time. Install shows what it may reach first; **Remove** asks first, closes its views and keeps its settings in `config.toml` unless you tick otherwise. See [Add-ons](#add-ons). |
-| Machines | The top bar | The computers your agents run on. |
+| Machines | The top bar, `ctrl+space m` | The computers your agents run on. See [Machines](#machines). |
 | Settings | The top bar | One dialog, its pages in this order: **Keys** (the leader and direct chords, and which a terminal keeps), **Appearance** (theme, motion), **Terminals** (the shells and the default one), **New session** (what it starts on: Run, model, effort, branch template, worktrees folder), **Changes** (the Changes dialog's list, tree or flat; says to install Changes while it is not), **Layout** (pane sizes), **Views** (hidden views, Files' autosave), **Updates**, **Notifications**, **Machines** and **About** (where your setup lives). Each row names its key in `config-ade.toml` (or `config.toml` for an extension's): writing the key by hand does the same. |
+
+### Machines
+
+The top bar's **Machines** (`ctrl+space m`) lists this computer and every other one your agents run on, each with how
+it is reached (`local`, `ssh <address>`, `relay <the relay's name>`), its state (`● connected`, `◌ reconnecting`,
+`○ offline`) and its agents. **Open** goes to one of its agents, or to New session there when it has none;
+**Reconnect** tries a lost one at once.
+
+There are two ways to reach a machine, one per machine:
+
+| | SSH | The relay |
+|---|---|---|
+| Use it when | the machine's agents need not be seen anywhere else | its agents are to be seen in every Orrery you sign in, the web and the phone |
+| You do | **Add a machine** here, or `orrery machine add <name> <address>` | on that machine: `orrery node join <relay>`, once; here: `orrery login <relay>`, once |
+| It needs | an SSH server there that takes your key | a relay you can both reach; nothing open on the machine |
+| Who sees the traffic | the two computers | the relay can read it |
+
+**Add a machine** (`a`) takes a name and the address you give `ssh` (`me@devbox.example`, or a `Host` from your SSH
+config). It uses your own SSH setup and stores no password:
+
+- **SSH fails:** you see SSH's own error and what to check. **Try again** runs it again.
+- **Orrery is not there:** you see the system and the install command. It runs over SSH only after you press
+  **Install and connect**.
+- **Orrery answers:** the machine is written to `config-ade.toml` as `[machines.<name>] ssh = "<address>"`, and the
+  app connects.
+
+New session then has a **Machine** field while another machine is connected. An agent runs on its machine, not in the
+app: a lost connection does not stop it, and the app tries again after 1, 2, 5, 10, then 30 seconds.
+
+**Remove** deletes `[machines.<name>]`. A relayed machine has no Remove here: run `orrery node leave` on that machine.
+
+**Limits:**
+
+- **SSH keys only:** SSH runs with `BatchMode=yes`, so it never asks for a password or a passphrase. Load your key
+  with `ssh-add`, and accept a new host key once with `ssh <address>` in a shell.
+- **`orrery` must be on the other machine's `PATH`** for a non-interactive SSH session. An install that only adds it
+  in a login profile is not found.
+- **Each connection is three SSH runs**, so a slow handshake is felt three times. A lost one is tried eight times,
+  then reads offline until **Reconnect**.
+- **The install command is guessed** from `uname -sm`; a machine without `uname` is taken for Windows.
+- **A machine joined to a relay is not added over SSH:** it is refused with the two ways out (sign in here, or
+  `orrery node leave` there). One that is in both lists shows once, as relayed; its SSH entry reads `unused`, with
+  the command that removes it.
+- **Remove is refused while that machine has running agents:** close their tabs first.
+- **Launchers are looked for on this computer.** For another machine, New session offers every launcher, found or
+  not, and you type the folder there.
+- **A machine you write by hand** in `config-ade.toml` while the app runs is reached the next time it opens.
+- **The relay's list is read** at start, when Machines opens and every 30 seconds while it is open. Without a
+  sign-in only SSH machines are listed, with no message. A relayed machine next to you still goes through the relay.
+- **Not checked across two real computers:** both ways were tested with Linux containers, not over a real network or
+  to a Mac.
 
 ### Add-ons
 
@@ -1219,8 +1281,8 @@ cue of Orrery's is picked.
 
 **Limits:**
 
-- **Windows needs the Start-menu shortcut** for a toast to show the app's name and icon; the tray's **Add Orrery ADE
-  to the Start menu** makes it.
+- **Windows needs the Start-menu shortcut** for a toast to show the app's name and icon. The installer makes it;
+  run it again when the shortcut is gone.
 - **Focus Assist (Do not disturb) hides them**, and so does turning Orrery's notifications off in Windows' settings:
   the app cannot tell.
 - **A dev build shows as its AppUserModelID**, not as Orrery.
@@ -1237,7 +1299,6 @@ cue of Orrery's is picked.
   notification then uses the defaults (System, 70) and the log says what to write. Settings refuses them before
   writing.
 - **`sound` only matters with a notification:** `when = "never"`, or `needs-you` / `done` off, plays nothing.
-- **The terminal ADE (`orrery --ade`) plays no cue:** it shows no notifications.
 
 ## Send feedback
 
@@ -1294,7 +1355,6 @@ prints `{ "sent": true }` once the service took it.
 - **What you see is what goes:** characters that would not show (control codes, terminal escapes, direction
   overrides, zero-width marks) appear written out, as `\u{1b}`; the message itself is sent as the agent wrote it.
 - **The message is never logged;** only why a send failed is.
-- **Only the desktop app** offers it: `orrery --ade` does not list it.
 
 ### Error reports
 
@@ -1372,7 +1432,6 @@ The switch applies at once, without a restart; the file is read at start too. Tu
 - **It costs while on:** each event opens the file; a busy terminal makes the window slower. Off, it costs nothing
   but one check an event.
 - **Events and calls only, not their answers,** and only the window's: the views' own channels are not traced.
-- **The desktop app only:** `orrery --ade` keeps no log, so its trace writes nothing.
 
 **Limits:**
 
@@ -1382,8 +1441,7 @@ The switch applies at once, without a restart; the file is read at start too. Tu
   long session can grow it past 2 MiB until the next start.
 - **A view that keeps failing** (a call it repeats) writes a line each time.
 - **A warning from a library Orrery is built on** is written once a run, however often it repeats.
-- **The desktop app only:** `orrery --ade` writes no log, and its Commands has no such entry. Deleted while the app
-  runs, the file starts again, with its first lines, at the next event or **Open the log file**.
+- **Deleted while the app runs**, the file starts again, with its first lines, at the next event or **Open the log file**.
 
 ## Slow checkouts on Windows
 
@@ -1407,7 +1465,14 @@ PowerShell opened as administrator.
 orrery-desktop [--home <dir>] [--node <url>] [--workspace <dir>] [--token <token>]
 ```
 
-The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for working on the app itself.
+| Option | Variable | What it does |
+|---|---|---|
+| `--home <dir>` | `ORRERY_HOME` | The Orrery home to use instead of `~/.orrery`. |
+| `--node <url>` | `ORRERY_NODE` | The node to connect to. By default this machine's, started when none runs. |
+| `--workspace <dir>` | `ORRERY_WORKSPACE` | The folder sessions start in. By default the current one. |
+| `--token <token>` | `ORRERY_NODE_TOKEN` | The token another machine's node issued (`orrery node token`). |
+
+`--dev <checkout>` is for working on the app itself.
 
 ## Limits
 
@@ -1448,7 +1513,11 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   from Files, the first after a read) is scrolled to and its folders opened, and they stay open; the scroll bar can shift slightly while the taller rows (a conflict, the merge box) are first
   measured; the merge message keeps its text but not its focus when scrolled out and back. A file's diff is read
   only when the file is picked.
-- **Windows and macOS only.** On Linux use `orrery --ade`.
+- **Windows and macOS only.** On Linux there is no desktop build: use the harness, `orrery`, in a terminal
+  ([Install](../start/install.md)).
+- **Views cost memory:** each runs in its own sandbox of up to 256 MB. Most take a few MB; a Rust view about 20 MB.
+  A view that fails shows its error in its own block, and the sessions keep working.
+- **A restart of the node ends the programs in its terminals.**
 - **A session's tab does not show its directory:** it is in the pane's header once the session shows. Ports and a program's notifications are not shown yet.
 - **Sidebar sections are an extension's views:** see [their limits](#sections-in-the-sidebar). They are hidden by the icons-only rail.
 - **The compact sidebar has no drag and no rename in place:** widen it first. A window too narrow for the rail
@@ -1497,8 +1566,8 @@ The same as [`orrery-app`](../reference/cli.md)'s. `--dev <checkout>` is for wor
   cut (the directory first), never drawn under the view. Performance cuts its frame time, then its process count.
 - **Performance's dialog is 720 by 480** (smaller in a smaller window) and is a snapshot: **Refresh** or `r` reads
   again. Its bars compare each process with the heaviest one shown, not with the whole computer.
-- **`[layout] left` is ignored** by the desktop app: nothing sits left of the centre but the rail.
-- **The first start imports once:** each project of the ADE becomes a folder and each saved agent a session.
+- **`[layout] left` is ignored** by the app: nothing sits left of the centre but the rail.
+- **The first start imports once:** each project of the old ADE becomes a folder and each saved agent a session.
   After that the two lists are separate.
 - **Stop all agents** (Commands; the top bar has no button for it) stops the sessions that run an agent, not plain
   shells.

@@ -30,7 +30,7 @@ The same way a user's does: by installing them. The build only builds; nothing i
 | `pnpm orrery:build` | `orrery` and every shipped extension (debug), staged in `<target>/debug/extensions` |
 | `pnpm orrery:build:release` | the same, release profile (slower, closer to a release) |
 | `pnpm orrery:where` | the dev home, the target folder, and whether each binary is built |
-| `pnpm ade:try` | the ADE by hand: builds what is missing, copies `orrery`, `orrery-app` and the shipped extensions aside, links the launcher, the Changes (JSX and Rust), Files and Performance views into the dev home, and opens `orrery --ade` in this checkout (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Window` opens the window, `-Clean` stops the dev node and removes the copies |
+| `pnpm ade:try` | gets the dev home ready for the desktop app: builds what is missing, copies `orrery` and the shipped extensions aside, and links the launcher, the Changes, Files and Performance views (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Clean` stops the dev node and removes the copies. Then `pnpm desktop:dev` |
 | `pnpm desktop:dev` | the desktop client (plan 58): builds `orrery-desktop`, runs a copy of it with `--dev <this checkout>` on the dev home and its node, and its window ("Orrery (dev)") loads the shell again when a file under `harness/clients/desktop/ui` or `harness/clients/app/ui` is saved |
 
 `pnpm ade:try` limits: PowerShell 7 (`pwsh`); the Rust views (Changes in Rust, Performance) need `rustup target add wasm32-wasip2`; it honours
@@ -114,7 +114,7 @@ the fix:
 
 ## The old ADE on the dev build
 
-The ADE built here is `orrery --ade`: `pnpm ade:try` (see Build). This section is for the old ADE (`orrery-ade`,
+The app built here is Orrery Desktop: `pnpm desktop:dev` (see Build). This section is for the old ADE (`orrery-ade`,
 frozen). In `orrery-ade`, before `pnpm dev`:
 
 ```powershell

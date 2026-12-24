@@ -230,9 +230,9 @@ fn from_manifest(manifest: &ExtensionManifest, file: &Path, name: &str) -> Resul
     let ext = manifest.name.to_string();
     if manifest.views.contains_key(name) {
         return Err(Report::failure(format!(
-            "`{ext}.{name}` is a view (`entry`), which the ADE draws, not a JSON surface"
+            "`{ext}.{name}` is a view (`entry`), which Orrery Desktop draws, not a JSON surface"
         ))
-        .step("see it in the ADE", "orrery --ade"));
+        .note("see it in Orrery Desktop"));
     }
     let Some(decl) = manifest.surfaces.get(name) else {
         return Err(Report::failure(format!(

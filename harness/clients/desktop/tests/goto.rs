@@ -92,7 +92,7 @@ fn enter_on_a_folder_shows_the_folder() {
 fn the_greater_than_prefix_lists_commands_only() {
     let (_node, mut app) = opened();
     app.type_text(GOTO, ">ext").unwrap();
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait_for("text:Extensions").unwrap();
     app.wait_for_gone("text:Sessions", GONE).unwrap();
     app.press_key("enter").unwrap();

@@ -84,8 +84,7 @@ function Install-Orrery {
         $dir = if ($env:ORRERY_INSTALL_DIR) { $env:ORRERY_INSTALL_DIR } else { Join-Path $HOME '.orrery\bin' }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
-        # The ADE (`orrery --ade`) rides beside orrery.exe when the archive has it.
-        $bins = @('orrery.exe') + @('orrery-app.exe' | Where-Object { Test-Path (Join-Path $x $_) })
+        $bins = @('orrery.exe')
         foreach ($bin in $bins) {
             $dest = Join-Path $dir $bin
             if (Test-Path $dest) {
@@ -131,21 +130,29 @@ function Install-Orrery {
         }
         if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
 
-        # The window's Start-menu shortcut (decision 0152 section 6): per-user, the
-        # same file the tray makes for an install older than this. Never fatal.
+        # Orrery Desktop replaces the old ADE window: an older install's orrery-app.exe goes, and so does its
+        # Start-menu shortcut, but only when that shortcut runs this exe (another program's shortcut of the same
+        # name stays). A file in use is a warning, never a failed install.
         $app = Join-Path $dir 'orrery-app.exe'
-        if ((Test-Path $app) -and $env:APPDATA) {
+        if ($env:APPDATA) {
             $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Orrery ADE.lnk'
+            if (Test-Path $lnk) {
+                try {
+                    if ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq $app) {
+                        Remove-Item -Force $lnk
+                        Say "removed the old Orrery ADE Start-menu shortcut ($lnk)"
+                    }
+                } catch {
+                    Say "warning: could not check or remove $lnk ($($_.Exception.Message)): delete it by hand if it starts the old ADE"
+                }
+            }
+        }
+        if (Test-Path $app) {
             try {
-                New-Item -ItemType Directory -Force -Path (Split-Path $lnk) | Out-Null
-                $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-                $shortcut.TargetPath = $app
-                $shortcut.Arguments = '--window'
-                $shortcut.WorkingDirectory = $env:USERPROFILE
-                $shortcut.Save()
-                Say "added Orrery ADE to the Start menu (delete $lnk to remove it)"
+                Remove-Item -Force $app
+                Say "removed the old $app"
             } catch {
-                Say "the Start-menu shortcut was not made ($($_.Exception.Message)): the ADE's tray can add it, or run $app --window"
+                Say "warning: $app is in use and was not removed ($($_.Exception.Message)): quit the old ADE, then delete it"
             }
         }
 

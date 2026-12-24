@@ -23,7 +23,7 @@ mod feedback;
 mod pick;
 mod update;
 
-/// The options of `orrery --ade`, and `--dev`.
+/// The options of the desktop app.
 #[derive(Parser)]
 #[command(
     name = "orrery-desktop",
@@ -56,7 +56,7 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
     if !cfg!(any(windows, target_os = "macos")) {
-        eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery --ade`");
+        eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery` in a terminal");
         return ExitCode::FAILURE;
     }
     // Before anything else, and before any thread: the PATH a terminal has (an app opened from the Finder gets the
@@ -96,8 +96,6 @@ fn main() -> ExitCode {
         node: args.node,
         workspace: args.workspace,
         token: args.token,
-        window: true,
-        desktop: true,
         dev: args.dev.is_some(),
         version: Some(env!("CARGO_PKG_VERSION").to_owned()),
         // The window first: the node is reached behind its boot screen (`boot.rs`).

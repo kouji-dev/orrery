@@ -65,7 +65,7 @@ fn none(app: &mut nsh_testing::Headless, log: &Log, name: &str) {
 /// Settings open on `page` (its nav entry: the first of its name, Keys lists chords named alike).
 fn settings_page(node: &Node, page: &str, shows: &str) -> nsh_testing::Headless {
     let mut app = start(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     // No session open: the first run offers New session; it is not what these tests are about.
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     if app.shows("Create") {

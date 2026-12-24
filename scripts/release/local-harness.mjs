@@ -75,7 +75,7 @@ export function toWslPath(path) {
 /** The release body, as the workflow wrote it. */
 export function releaseNotes(tag, commits) {
   const bt = '`';
-  return `Orrery harness ${tag.replace(/^harness-/, '')}: the ${bt}orrery${bt} CLI, ${bt}orrery-relay${bt} and, on Windows, the ADE (${bt}orrery-app${bt}, ${bt}orrery --ade${bt}).
+  return `Orrery harness ${tag.replace(/^harness-/, '')}: the ${bt}orrery${bt} CLI and ${bt}orrery-relay${bt}.
 
 Install: ${bt}curl -fsSL https://getorrery.dev/install.sh | sh${bt}
 (Windows: ${bt}irm https://getorrery.dev/install.ps1 | iex${bt}).
@@ -360,13 +360,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const buildWindows = async () => {
       if (done(outWindows)) return console.log('Windows: already built from this commit');
       const env = buildEnv({ worktree: WORKTREE, epoch, jobs: o.jobs, target: WINDOWS });
-      await run('cargo', ['xtask', 'dev-extensions', '--shipped', '--no-install', '--profile', 'release', '--target', WINDOWS, '--features', 'orrery-cli/k8s', '--package', 'orrery-relay', '--package', 'orrery-app', '--locked'], { env });
+      await run('cargo', ['xtask', 'dev-extensions', '--shipped', '--no-install', '--profile', 'release', '--target', WINDOWS, '--features', 'orrery-cli/k8s', '--package', 'orrery-relay', '--locked'], { env });
       // A build under test never touches the installed Orrery's home.
       const smoke = { env: { ORRERY_HOME: join(BUILD, 'orrery-home') } };
       await run(join(TARGET_DIR, WINDOWS, 'release', 'orrery.exe'), ['--version'], smoke);
       await run(join(TARGET_DIR, WINDOWS, 'release', 'orrery-relay.exe'), ['--version'], smoke);
-      // The ADE ships beside orrery.exe on Windows (decision 0152 §5); --help opens nothing.
-      await run(join(TARGET_DIR, WINDOWS, 'release', 'orrery-app.exe'), ['--help'], smoke);
       rmSync(outWindows, { recursive: true, force: true });
       await run('cargo', ['xtask', 'package-extensions', '--version', version, '--target', WINDOWS, '--out', outWindows], { env });
       writeFileSync(join(outWindows, '.done'), tree);

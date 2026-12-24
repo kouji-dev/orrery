@@ -10,7 +10,7 @@ shipped with Orrery.
   popup.
 - **The popup** (`[surface.processes]`, place `popup`, title "Processes"): a summary
   (`Orrery uses 4% of the CPU and 1.2 GB of memory · 6 processes`), then every process grouped by parent:
-  `orrery --ade` with its views (a frame's time) and its extensions' processes under it, each agent with the
+  `Orrery Desktop` with its views (a frame's time) and its extensions' processes under it, each agent with the
   processes it started, then the agents on other machines (`on <machine>`). Columns: name, kind, PID, CPU
   (`1.3%`), memory (`346 MB`, `1.2 GB`, 1024-based), a frame (`6.0 ms`).
 

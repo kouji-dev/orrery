@@ -209,7 +209,7 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
       binary is those two calls.
 - [x] The terminal shell's logic is apart from its drawing (`ui/wiring.ts`, `ui/terminal.tsx`); the desktop shell
       imports it. The terminal's 19 headless frames unchanged.
-- [ ] `orrery --ade --window` starts `orrery-desktop` found beside `orrery` (Open 2).
+- [x] Dropped: `orrery --ade --window` is removed (decision [0195](../decisions/0195-the-desktop-app-replaces-orrery-ade.md)).
 - [x] `Block` and the shell's `orrery.blocks` post carry points on the desktop (`Look.unit`); the terminal keeps
       cells.
 - [x] The desktop shell on the real node: tabs from `terminal.list`, an agent's terminal in points, saved agents,
@@ -289,14 +289,14 @@ Each wave ends with its docs pages, its board marked built, and its tests. One r
       and `channel`, the update chip (`desktop/src/update.rs`, `desktop/ui/update.tsx`).
 - [x] What's new: the notes the updater saved before installing, shown once (`[welcome] version`).
 - [ ] Updates proved against a real release.
-- [ ] The old ADE's last release points to the new installer; `install.ps1` stops shipping `orrery-app.exe`'s
-      Start-menu shortcut.
+- [x] `install.ps1` ships no `orrery-app.exe` and removes an older one with its Start-menu shortcut (decision 0195).
+- [ ] The old ADE's last release points to the new installer.
 - [x] The catalog's desktop drawing (`app/ui/catalog/desktop.tsx`).
 - [x] The catalog's desktop cases run (`tests/catalog.rs`: consent, the composer, a tool row and a question).
 - [ ] Every ratatui conformance scenario drawn on the desktop too (the terminal's 69 are; the desktop has 3).
 - [x] First run with the starter set by name (Welcome, `[welcome] seen`).
 - [ ] Import from the old ADE (0159) checked on a real old install.
-- [x] `docs-site/use/desktop.md` written; `ade-window.md` and `ade.md` point to it.
+- [x] `docs-site/use/desktop.md` written; `ade-window.md` and `ade.md` are removed (decision 0195).
 - [ ] `docs-site/ade/` points to it; the install pages.
 
 ### Wave 6 · Git and editor depth

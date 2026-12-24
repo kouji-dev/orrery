@@ -219,7 +219,7 @@ screenReader = true    # default false
 - In screen-reader mode a turn reaches scrollback in order: its prompt as soon as it starts, then each state, the answer, then `done · Ns`. A state that begins and ends between two screen updates (a turn faster than one frame) is not said.
 - Screen-reader mode has no fullscreen layout: no side panes, no placed bands, no scrollbar or mouse.
 - Not verified with every screen reader and terminal pair. One that reads the whole screen on every change still hears the live region.
-- `@getorrery/chat`, Cloud web and the ADE follow the system's reduced-motion setting (`prefers-reduced-motion`) and their own accessibility, not these keys.
+- `@getorrery/chat` and Cloud web follow the system's reduced-motion setting (`prefers-reduced-motion`) and their own accessibility, not these keys.
 
 ## Down a pipe
 

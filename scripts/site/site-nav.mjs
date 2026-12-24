@@ -9,8 +9,8 @@
 //
 // build-docs.mjs imports siteNav() for the docs pages.
 //
-// The version badge is the harness's (`.js-harness-ver`, filled by version.js
-// from harness-latest.json); the desktop app's version stays on its download buttons.
+// The version badge is Orrery Desktop's (`.js-ver`, filled by version.js); the
+// harness's (`.js-harness-ver`) is on its own page and in the docs.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,12 +20,12 @@ import { part } from '../design/bundle-source.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LANDING = path.join(ROOT, 'landing');
 const REPO_URL = 'https://github.com/kouji-dev/orrery-releases';
-/** What the badge says before version.js has read harness-latest.json. */
-export const HARNESS_VERSION = 'v0.2.2';
+/** What the badge says before version.js has read the latest release. */
+export const DESKTOP_VERSION = 'v0.30.20';
 
 const LINKS = [
-  ['harness', 'Harness', '/#harness'],
-  ['desktop', 'Desktop', '/desktop.html'],
+  ['desktop', 'Desktop', '/'],
+  ['harness', 'Harness<span class="sn-soon">beta</span>', '/harness.html'],
   ['docs', 'Docs', '/docs/'],
   ['extensions', 'Extensions', '/extensions/'],
   ['compare', 'Compare', '/compare.html'],
@@ -36,16 +36,16 @@ const ext = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke=
 const burger = '<svg class="sn-burger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>';
 const close = '<svg class="sn-x" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
 
-/** The header for `page` (one of LINKS' keys, `home` or `404`), as the boards draw it. */
+/** The header for `page` (one of LINKS' keys, or `404`), as the boards draw it. */
 export function siteNav(page) {
   const links = LINKS.map(([key, label, href]) =>
     key === page ? `<a href="${href}" class="on" aria-current="page">${label}</a>` : `<a href="${href}">${label}</a>`,
   ).join('');
   return `<orr-site-nav page="${page}">
 <div class="sn-in">
-<a class="sn-brand" href="/" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">${HARNESS_VERSION}</span></span></a>
+<a class="sn-brand" href="/" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-ver js-ver">${DESKTOP_VERSION}</span></span></a>
 <nav class="sn-links" aria-label="Site">${links}<a aria-disabled="true">Cloud<span class="sn-soon">soon</span></a><a class="sn-menu-only" href="${REPO_URL}" rel="noopener">GitHub ↗</a></nav>
-<div class="sn-r"><a class="sn-gh" href="${REPO_URL}" rel="noopener">${ext}GitHub</a><a class="sn-install" href="/#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false">${burger}${close}</button></div>
+<div class="sn-r"><a class="sn-gh" href="${REPO_URL}" rel="noopener">${ext}GitHub</a><a class="sn-install" href="/#download">Download</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false">${burger}${close}</button></div>
 </div>
 </orr-site-nav>`;
 }
@@ -54,8 +54,8 @@ export function siteNav(page) {
 export const SITE_NAV_HEAD = '<style>a[aria-disabled="true"]{cursor:default}</style>\n<link rel="stylesheet" href="/css/site-nav.css">\n<script src="/site-nav.js" defer></script>';
 
 const PAGES = {
-  'index.html': 'home',
-  'desktop.html': 'desktop',
+  'index.html': 'desktop',
+  'harness.html': 'harness',
   'compare.html': 'compare',
   'changelog.html': 'changelog',
   'extensions/index.html': 'extensions',
@@ -76,9 +76,6 @@ export function withSiteNav(html, page) {
   if (!s.includes('/site-nav.js')) s = s.replace('</head>', SITE_NAV_HEAD + '\n</head>');
   // Cloud is not open yet: its links go nowhere, and the cursor says so.
   if (!s.includes('a[aria-disabled')) s = s.replace('</head>', '<style>a[aria-disabled="true"]{cursor:default}</style>\n</head>');
-  // The footer's brand badge too: the harness's version, not the desktop app's.
-  s = s.replace(/o-badge o-badge--neutral js-ver" style="font-family:var\(--font-mono\)">v[0-9.]+/g,
-    `o-badge o-badge--neutral js-harness-ver" style="font-family:var(--font-mono)">${HARNESS_VERSION}`);
   return s.replace(/\n/g, nl);
 }
 

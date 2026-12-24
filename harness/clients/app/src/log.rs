@@ -1,7 +1,7 @@
 //! The desktop's log file, for a bug report: `<ORRERY_HOME>/logs/desktop.log`, beside the harness's `orrery.log`.
 //! One line per event: UTC time, level, area (`app`, `host`, `view:<key>`, `node`, `update`, `panic`), message.
 //!
-//! Nothing is written until [`init`] gives a path: `orrery --ade`, the tests and Headless write nothing. Logged:
+//! Nothing is written until [`init`] gives a path: the tests and Headless write nothing. Logged:
 //! failures and state changes with their reasons; never terminal text, keys, file contents, prompts or tokens
 //! (a secret that slips into a message is masked and the home folder written `~`: see [`mask`]).
 //!

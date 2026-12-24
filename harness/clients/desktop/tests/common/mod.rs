@@ -594,3 +594,14 @@ pub const BELL: &str = "Needs you";
 pub const NEXT: &str = "Next session";
 pub const PREVIOUS: &str = "Previous session";
 pub const SIDEBAR: &str = "Sidebar";
+
+/// The shell is up: the top bar's Settings icon is drawn (it is always there, whatever the screen).
+pub fn ready(app: &mut Headless) {
+    app.wait_for("label:Settings").unwrap();
+}
+
+/// Opens the Commands palette by its route, the leader then `:` (the app's wiring runs it).
+pub fn commands(app: &mut Headless) {
+    app.send_host_event("leader", json!({ "key": null })).unwrap();
+    app.send_host_event("leader", json!({ "key": ":" })).unwrap();
+}

@@ -9,10 +9,10 @@ of the same parts. What stays fixed for every harness is the boundary: the invar
 
 Sources of truth, in order: `harness/docs/vision.md`, then `harness/docs/decisions/`, then
 `harness/docs/architecture.md` where no decision amends it. The platform (harness, ADE, relay,
-Cloud, phone) keeps its own in `docs/`, under the same rules. **One install, two ways in**
-([decision 0140](harness/docs/decisions/0140-one-product-the-agent-workspace.md)): `orrery` runs the harness,
-`orrery --ade` runs the ADE, built here on Native Shell ([plan 53](harness/docs/plans/53-one-product-on-native-shell.md)).
-The old ADE in `kouji-dev/orrery-ade` is frozen ([platform 0040](docs/decisions/0040-the-ade-is-the-orrery-app.md)).
+Cloud, phone) keeps its own in `docs/`, under the same rules. **Two products**
+([decision 0195](harness/docs/decisions/0195-the-desktop-app-replaces-orrery-ade.md)): **Orrery Desktop** is the app (any agent
+CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) and `orrery` is the harness, in the terminal.
+"The ADE" below means Orrery Desktop. The old ADE in `kouji-dev/orrery-ade` is frozen ([platform 0040](docs/decisions/0040-the-ade-is-the-orrery-app.md)).
 
 ## Ideals
 
@@ -41,7 +41,7 @@ The old ADE in `kouji-dev/orrery-ade` is frozen ([platform 0040](docs/decisions/
   - new component types only in a person's own client;
   - one fallback order everywhere.
 - **One client on Native Shell** ([decision 0141](harness/docs/decisions/0141-one-client-on-native-shell.md)): the
-  ADE (`harness/clients/app`) is written in JSX, as extensions' views are; every agent CLI it knows comes from a
+  desktop app (`harness/clients/desktop`, on the library `harness/clients/app`) is written in JSX, as extensions' views are; every agent CLI it knows comes from a
   launcher extension ([0148](harness/docs/decisions/0148-every-agent-cli-comes-from-an-extension.md)); its setup is
   `config-ade.toml` ([0146](harness/docs/decisions/0146-the-app-shell-tabs-layout-keys-machines.md)).
   `@getorrery/chat` is frozen (fixes only).

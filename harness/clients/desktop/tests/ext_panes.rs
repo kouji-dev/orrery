@@ -102,7 +102,6 @@ fn rig(names: &[&str], tabs: Value) -> Rig {
         .unwrap();
     let ws = Workspace::new();
     let core = Core::new(rt.handle().clone(), ws.0.clone());
-    core.shared.lock().desktop = true;
 
     let node = Node::new();
     let list: Vec<Value> = names
@@ -691,8 +690,7 @@ fn a_manifests_action_is_known_to_the_desktop_before_any_view_loads() {
         leader: String::new(),
         file: Default::default(),
     };
-    let mut look = Look::cells();
-    look.desktop = true;
+    let look = Look::new("test", Arc::new(|| Err("no shell here".to_owned())));
     let mut sys = Closed;
     let mut pass = Pass::new(&mut sys, &core, &config, &look);
     assert!(pass.tick(&mut sys, &core, &config, &look));

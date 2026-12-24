@@ -246,7 +246,7 @@ pub fn rows(p: &Processes, folded: &HashSet<String>) -> Vec<Row> {
         Some(APP.into()),
         app_kids,
         open,
-        "orrery --ade",
+        "Orrery Desktop",
         cols(
             "app",
             Some(a.pid),
@@ -541,7 +541,7 @@ pub(crate) mod tests {
         assert_eq!(
             names,
             [
-                "orrery --ade",
+                "Orrery Desktop",
                 "Files",
                 "Changes",
                 "Changes (Rust)",
@@ -562,7 +562,7 @@ pub(crate) mod tests {
             r[0].text,
             format!(
                 "{:<23}{:<13}{:>7}{:>8}{:>10}{:>10}",
-                "orrery --ade", "app", "24608", "1.3%", "210 MB", "6.0 ms"
+                "Orrery Desktop", "app", "24608", "1.3%", "210 MB", "6.0 ms"
             )
         );
         assert_eq!(
@@ -589,7 +589,7 @@ pub(crate) mod tests {
         );
         assert_eq!(r[9].group, None);
         // The desktop's cells: the same values, unpadded.
-        assert_eq!(r[0].cols, ["orrery --ade", "app", "24608", "1.3%", "210 MB", "6.0 ms"]);
+        assert_eq!(r[0].cols, ["Orrery Desktop", "app", "24608", "1.3%", "210 MB", "6.0 ms"]);
         assert_eq!(r[1].cols, ["Files", "extension", "", "", "", "0.5 ms"]);
         assert_eq!(r[9].cols, ["codex · api", "agent on devbox", "", "", "", ""]);
         assert_eq!(

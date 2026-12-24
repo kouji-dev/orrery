@@ -230,7 +230,7 @@ Chart kinds: `bars`, `columns`, `stacked`, `line`, `area`, `scatter`, `sparkline
 
 - One client draws the screen. A placement is drawn by the client in use, with that client's own elements. An extension is never a second client.
 - A third-party client that has not added panes and the band shows no panes and no band. Its manifest stays valid, so nothing refuses it, and its author learns it from the conformance fixtures.
-- The ADE does not draw placements yet.
+- Orrery Desktop does not draw placements beside a session.
 - A pane can look like something it is not. The owner label always shows, and `input`, `consent` and `trust` cannot be imitated in place.
 - A raster is capped at 64 × 32 cells, and it is coarse in a terminal.
 - An image shows only where the terminal has a graphics protocol: PNG on Kitty, any format on iTerm2. Elsewhere, such as over SSH or in tmux without passthrough, it shows its `alt`. An image is at most 5 MB once decoded.

@@ -93,7 +93,7 @@ impl std::fmt::Debug for Relay {
 fn no_window() -> Failure {
     Failure::Refused(Refused::new(
         "no Orrery window is open on this node, and the app's actions live in its window",
-        "open Orrery (the desktop app, or `orrery --ade`), then run it again",
+        "open Orrery Desktop, then run it again",
     ))
 }
 

@@ -1,6 +1,6 @@
 # 0141 · One client, on Native Shell
 
-**Status.** accepted · 2026-11-22 (the user, in session: "using Native Shell to be cross-platform", "one UI library")
+**Status.** accepted · 2026-11-22 (the user, in session: "using Native Shell to be cross-platform", "one UI library"); its terminal surface ended by [0195](0195-the-desktop-app-replaces-orrery-ade.md)
 **Date.** 2026-11-22
 **Amends.** supersedes decision [0096](0096-ink-moves-with-ratatui.md) (Ink moves with ratatui); amends decision
 [0101](0101-the-ade-and-the-chat-manage-extensions-as-the-harness-does.md) (`@getorrery/chat` moves with them),

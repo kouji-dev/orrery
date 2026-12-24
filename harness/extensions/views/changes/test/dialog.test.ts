@@ -2,7 +2,7 @@
 // read and written. The drawing is checked headless in the desktop's tests.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDouble, type Double } from "@getorrery/app/testing";
-import { deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, mergedChanges, nextItem, sums, tooLarge, type FileChange } from "../views/changes";
+import { deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, listWidth, mergedChanges, nextItem, sums, tooLarge, type FileChange } from "../views/changes";
 import { diffLayout, listForm } from "../views/controller";
 
 const k = vi.hoisted(() => {
@@ -21,6 +21,19 @@ const f = (path: string, kind: FileChange["kind"] = "modified", added = 1, delet
 describe("a group's line counts", () => {
   it("sums a group's lines, a binary file counting none", () => {
     expect(sums([f("a", "modified", 3, 1), { path: "b.png", kind: "modified", added: null, deleted: null }, f("c", "added", 4, 0)])).toEqual({ add: 7, del: 1 });
+  });
+});
+
+describe("the list's width", () => {
+  it("is 360 or 40 % until one is picked, and for a kept value that is not a width", () => {
+    for (const bad of [undefined, null, "400", Number.NaN, Infinity, -5, 10]) expect(listWidth(bad, 1100)).toBe(360);
+    expect(listWidth(undefined, 700)).toBe(280);
+  });
+  it("fits a picked width to the room, and gives it back when there is room again", () => {
+    expect(listWidth(600, 1100)).toBe(600);
+    expect(listWidth(600, 800)).toBe(480);
+    expect(listWidth(600, 500)).toBe(240);
+    expect(listWidth(600, 0)).toBe(600);
   });
 });
 

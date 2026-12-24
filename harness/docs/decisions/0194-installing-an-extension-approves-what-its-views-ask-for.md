@@ -1,6 +1,6 @@
 # 0194 · Installing an extension approves what its views ask for
 
-**Status.** accepted
+**Status.** accepted; §5 ended by [0195](0195-the-desktop-app-replaces-orrery-ade.md)
 **Date.** 2026-12-18
 **Amends.** supersedes proposed decision [0193](0193-a-views-grants-are-capped-by-what-was-approved.md) (rejected).
 Restates decision [0143](0143-the-client-runtime-getorrery-app.md) §3: a view call is checked against its

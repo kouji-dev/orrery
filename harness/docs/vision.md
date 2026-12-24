@@ -29,9 +29,10 @@ Recorded as [decision 0001](decisions/0001-harness-creator-target.md). It
 supersedes the line in `architecture.md` §4.6 and §7 that the loop's shape is
 fixed.
 
-*Amended by [decision 0140](decisions/0140-one-product-the-agent-workspace.md):* one install, two ways in.
-`orrery` runs the harness this section describes; `orrery --ade` runs the ADE, an app that runs any agent CLI in
-tabs on any machine, with the harness one of its agents. Everything the ADE shows beyond its shell is an extension.
+*Amended by [decision 0140](decisions/0140-one-product-the-agent-workspace.md) and
+[0195](decisions/0195-the-desktop-app-replaces-orrery-ade.md):* two products. `orrery` runs the harness this section
+describes, in the terminal. Orrery Desktop is the app: it runs any agent CLI in sessions on any machine, with the
+harness one of its agents. Everything it shows beyond its shell is an extension.
 
 ## 2 · Every level, and where it stands
 
@@ -139,7 +140,7 @@ decision that says so (see the rules in [`decisions/`](decisions/README.md)).
     [0037](decisions/0037-a-client-is-an-extension.md) §7: a client draws the
     chrome; only an extension that is not a client is limited to Tier 2.*
     *Amended by [0146](decisions/0146-the-app-shell-tabs-layout-keys-machines.md): in
-    the ADE, the shell (bars, dialogs, prompts, an agent's terminal) is the host's;
+    Orrery Desktop, the shell (bars, dialogs, prompts, an agent's terminal) is the host's;
     the blocks beside a tab are the person's, filled by extensions' views
     ([0142](decisions/0142-an-extension-view-draws-and-runs-its-logic.md)), which
     never draw a prompt, a secret field or a terminal.*
@@ -297,7 +298,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0137](decisions/0137-terminal-clients-resume-colour-and-motion.md) | `/resume` switches a running client's session; the input's history is kept per workspace (500 lines); fenced code is coloured by one tokenizer shared by `cells` and `cells-ts`; `ui.motion = "reduced"` and `ui.screenReader = true` turn motion off; `orrery ext new` scaffolds an extension | accepted · 2026-11-13 | decisions 0006, 0094 (amends) |
 | [0138](decisions/0138-the-host-bounds-what-an-extension-can-make-it-hold.md) | A line read from an extension has a cap; queues toward and from an extension are bounded and make the sender wait; a streamed body is read at the reader's pace; an extension's process has no console of its own on Windows; the host runs four worker threads | accepted · 2026-11-13 | decisions 0066, 0131 (amends) |
 | [0139](decisions/0139-a-provider-is-sent-what-is-new.md) | The kernel keeps what it knows of a conversation between passes and reads only the rows written since; a provider's process that declares `request_delta` is sent only the new messages, and answers `-32012` when it does not hold the rest; the Rust SDK does it for the author; `orrery run -p` keeps no replay ring | accepted · 2026-11-13 | decisions 0006, 0066 (amends) |
-| [0140](decisions/0140-one-product-the-agent-workspace.md) | One install, two ways in: `orrery` runs the harness, `orrery --ade` runs the ADE (agents in tabs, any CLI, any machine, the harness one of its agents); built in only the shell, agent tabs, prompts, extensions and machines; a bare first run; the ADE rebuilt here as extensions | accepted · 2026-11-22 | decision 0001, §1 |
+| [0140](decisions/0140-one-product-the-agent-workspace.md) | One install, two ways in: `orrery` runs the harness, `orrery --ade` runs the ADE (agents in tabs, any CLI, any machine, the harness one of its agents); built in only the shell, agent tabs, prompts, extensions and machines; a bare first run; the ADE rebuilt here as extensions | accepted · 2026-11-22; `--ade` removed by 0195 | decision 0001, §1 |
 | [0141](decisions/0141-one-client-on-native-shell.md) | One client on Native Shell (`harness/clients/app`), its UI in JSX like an extension's; nsh pinned; Rust 1.97.0; Ink and `@getorrery/chat` frozen; no kouji-ui in it; fixtures stay the contract | accepted · 2026-11-22 | supersedes 0096; amends 0101, 0093, 0091 rule 1 |
 | [0142](decisions/0142-an-extension-view-draws-and-runs-its-logic.md) | `[surface.<id>] entry` is a JSX view that draws and runs its own logic, in its own QuickJS VM with only the `host` capability; places `pane.left`, `pane.right`, `below`, `tab`; never draws prompts, secrets, terminals or another's block | accepted · 2026-11-22 | decisions 0085, 0091 rule 2, 0124 §1, 0083 |
 | [0143](decisions/0143-the-client-runtime-getorrery-app.md) | `@getorrery/app`: state, commands, machine calls (`view.exec`, `.read`, `.write`, `.list`, `.watch` on the focused agent's node, checked against `[requires]`), `call`, `shared`; `@getorrery/app/ui` | accepted · 2026-11-22 | nothing |
@@ -309,7 +310,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0149](decisions/0149-one-extension-per-agent-product.md) | One extension per agent product: `claude-code` and `gemini` carry their launcher beside their provider and list in both groups; `codex`, `pi`, `orrery` stay launcher-only | accepted · 2026-11-22 | decision 0148 §2 |
 | [0150](decisions/0150-what-building-the-ade-settled.md) | Building wave 1: views in their own table; `extensions.json` carries `groups`; commands, keys and clients count as Orrery agent; a view imports relative files and `@getorrery/app` only; JSX reaches the node over its host channel; linked folders checked every 500 ms; the window draws views later | accepted · 2026-11-22 | decisions 0141 §2, 0142, 0144, 0147 §2 |
 | [0151](decisions/0151-view-calls-and-agent-state.md) | A view calls its extension's process: `view.call`, methods declared in `[provides] calls`, sent as `tool/call`, refused with the fix when undeclared or process-less; a launcher's `state` (`bell`, `osc`, `hooks`) says how its agent's state is read; `orrery node notify` from hooks, `ORRERY_TERMINAL`, states `working`/`done`, the `terminal.state` frame | accepted · 2026-11-22 | decisions 0143 §5, 0145 §5, 0148 §5 |
-| [0152](decisions/0152-the-window-ships-with-orrery.md) | The window ships with `orrery`: one app binary `orrery-app` beside it, `--window` for the window; views as child windows and a tray on Windows; updates by the harness's installer, no `nsh-updater`; `orrery-app.exe` in the Windows archive; the "Orrery ADE" Start-menu shortcut | accepted · 2026-11-22 | decisions 0141 (open question, Limits), 0150 §7 |
+| [0152](decisions/0152-the-window-ships-with-orrery.md) | The window ships with `orrery`: one app binary `orrery-app` beside it, `--window` for the window; views as child windows and a tray on Windows; updates by the harness's installer, no `nsh-updater`; `orrery-app.exe` in the Windows archive; the "Orrery ADE" Start-menu shortcut | superseded by 0195 | decisions 0141 (open question, Limits), 0150 §7 |
 | [0153](decisions/0153-a-view-types-into-an-agent-only-after-yes.md) | A view's `agent.send` types into an agent only after the person presses Send in a panel the ADE draws; Cancel refuses; "Always for <extension>" holds until the ADE closes, never saved | accepted · 2026-11-22 | decisions 0143 §1, 0145 §3 |
 | [0154](decisions/0154-ink-is-retired.md) | Ink is retired: no longer a first-party client, not tested or shipped by the release, its code removed from the tree (kept in git history); `client new --from ink` gone; the ADE and ratatui draw what it drew | accepted · 2026-11-22 | decisions 0141 §6, 0096, 0093 §1 |
 | [0155](decisions/0155-the-ade-runs-json-surfaces-through-the-node.md) | The ADE runs JSON surfaces' feeds through the node (`view.read`/`view.watch`, new `view.fetch` checked against `[requires] net`), and their rules and presses with 0124's limits from one shared crate; a JSON surface never takes the keys; a mod `path` leaving its folder is refused | accepted · 2026-11-22 | decisions 0124 §6 §11, 0143 §3 |
@@ -352,6 +353,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0192](decisions/0192-the-web-pane-is-the-browser-extension.md) | The web pane's extension is `browser` (pane `browser:page`, actions `browser.<name>`); `web` stays the tool that fetches a page for the model. Amends 0184 §9. |
 | [0193](decisions/0193-a-views-grants-are-capped-by-what-was-approved.md) | Rejected, superseded by 0194. A view call is allowed only when its grant is in both the live `[requires]` and the person's approval (`[extensions.<id>] granted` in their own `config.toml`); no record approves nothing. Audit S2. |
 | [0194](decisions/0194-installing-an-extension-approves-what-its-views-ask-for.md) | Installing or updating an extension approves what its views ask for: a view's grants are its installed `orrery.toml`'s `[requires]`, never capped by `[extensions.<id>] granted`; a view still never writes `~/.orrery` or any `.orrery/extensions`. Supersedes 0193. |
+| [0195](decisions/0195-the-desktop-app-replaces-orrery-ade.md) | `orrery --ade` and its window are removed: Orrery Desktop is the app, `orrery` is the harness in the terminal. `harness/clients/app` stays as the library the desktop runs on; `config-ade.toml` and `orrery ade import` keep their names; the installer removes an older `orrery-app.exe` and its shortcut. Linux has no app until the desktop is built for it. |
 
 ## 6 · Open questions
 

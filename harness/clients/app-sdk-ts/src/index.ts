@@ -1,5 +1,5 @@
 // `@getorrery/app`: what a view (harness decision 0142) calls, in the four groups of decision 0143.
-// The bridge itself is built into the app (`orrery --ade`); this package forwards to it, so a view
+// The bridge itself is built into Orrery Desktop; this package forwards to it, so a view
 // imports the same names in the app and in a test (where `@getorrery/app/testing` installs a double).
 // The names are the extension API: invariant 10 (stable by rule) applies from their first release.
 
@@ -475,7 +475,7 @@ function bridge(): AppBridge {
   const b = (globalThis as Holder)[KEY];
   if (!b) {
     throw new Error(
-      "@getorrery/app runs inside the Orrery ADE (`orrery --ade`). In a test, install the double first: " +
+      "@getorrery/app runs inside Orrery Desktop. In a test, install the double first: " +
         "`createDouble().install()` from @getorrery/app/testing.",
     );
   }

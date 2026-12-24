@@ -72,8 +72,6 @@ export interface Tab {
   motion?: number;
   /** Each mouse mode as last set (`?1000`, `?1002`, `?1003`). */
   mouseModes?: Record<string, boolean | undefined>;
-  /** Faint text being rewritten for a terminal (`faint` in main.tsx). */
-  faint?: { on: boolean; fg: string; grey: boolean; carry: string };
 }
 
 /** A plain terminal's name on the node starts with this: it runs the person's shell and is never an agent. */
@@ -156,8 +154,6 @@ export const leaderPending = signal(false);
 export const notice = signal<string | null>(null);
 /** The block that has the keys (a click on it), or the agent. */
 export const viewFocus = signal<string | null>(null);
-/** Under 100 columns a side view is an inner tab of the agent's tab. */
-export const innerTab = signal<string>("terminal");
 /** This computer and every machine (`[machines.<name>]`). */
 export const machines = signal<MachineInfo[]>([{ name: LOCAL, ssh: null, local: true, state: "connected" }]);
 /** New agent's Folder, preset by a view's `run("agent.new", [folder])`. */
@@ -178,9 +174,7 @@ export interface SavedAgent {
 export const newSaved = signal<SavedAgent | null>(null);
 /** New agent's Where, preset by the Machines screen's Open. */
 export const where = signal<string>(LOCAL);
-/** Layout mode (decision 0146 §2): on, the view it moves, the views hidden for now. */
-export const layoutMode = signal(false);
-export const layoutPick = signal<string | null>(null);
+/** The views hidden for now (decision 0146 §2). */
 export const hiddenViews = signal<string[]>([]);
 /** The view each pane shows, by region (decision 0160 §3): not configuration, it lasts while the app runs. */
 export const paneShown = signal<Record<string, string>>({});
@@ -195,14 +189,6 @@ export const mono = params.mono === true;
 export const cols = computed(() => Math.max(20, Math.floor(windowSize().width / CW)));
 export const rows = computed(() => Math.max(8, Math.floor(windowSize().height / CH)));
 export const current = computed<Tab | undefined>(() => tabs()[active()]);
-export function machineOf(name: string): MachineInfo | undefined {
-  return machines().find((m) => m.name === name);
-}
-/** A tab's machine is not connected (lost, reconnecting, offline). */
-export function away(t: Tab | undefined): boolean {
-  if (!t || t.machine === LOCAL) return false;
-  return machineOf(t.machine)?.state !== "connected";
-}
 
 /** The board's colours (`./sdk/ui.js`'s `palette`, which every view shares). */
 export const GRAPHITE = palette;
@@ -231,21 +217,12 @@ export function shape(s: Status): string {
 export function statusColor(s: Status): string | undefined {
   return s === "working" || s === "running" ? C.lv : s === "needs-you" ? C.at : s === "done" ? C.ok : C.d;
 }
-export function statusBg(s: Status): string | undefined {
-  return s === "working" || s === "running" ? C.bgLv : s === "needs-you" ? C.bgAt : s === "done" ? C.bgOk : C.chip;
-}
 export function statusWord(s: Status): string {
   return s === "needs-you" ? "needs you" : s;
 }
 /** A button's label: in brackets without colour (the screens' mono rule). */
 export function label(text: string): string {
   return mono ? `[${text}]` : text;
-}
-/** `left`, then `right` flush with the end of `width` cells. */
-export function spread(left: string, right: string, width: number): string {
-  const gap = width - [...left].length - [...right].length;
-  if (gap < 1) return (left + " " + right).slice(0, Math.max(0, width));
-  return left + " ".repeat(gap) + right;
 }
 export function clip(text: string, width: number): string {
   const chars = [...text];
@@ -255,9 +232,6 @@ export function clip(text: string, width: number): string {
 export function base(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;
-}
-export function home(path: string): string {
-  return path.replace(/\\/g, "/");
 }
 
 let nextNotice = 0;

@@ -67,7 +67,7 @@ fn sent(app: &mut nsh_testing::Headless, log: &Log, name: &str) -> Value {
 
 fn terminals(node: &Node) -> nsh_testing::Headless {
     let mut app = start(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();

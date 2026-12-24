@@ -70,8 +70,7 @@ and `.stack/bin/orrery… machines` here lists both. `orrery attach <machine>/<s
 - **`--lan` is refused** with `--container`, `--fake-cloud` and `--real-hetzner`, and for an address that is not
   this computer's. With `--tls` the development certificate names that address too: give the other computer
   `.stack/tls/ca.pem` and `[cloud] tls_ca = "<its path>"` in its `config.toml`.
-- **A container as the second computer** (`harness/core/crates/orrery-cli/tests/conpty/relay_docker.py`,
-  `ade_machines.py`): `up --tls --advertise orrery-relay.localhost` keeps the two servers on loopback and tells
+- **A container as the second computer** (`harness/core/crates/orrery-cli/tests/conpty/relay_docker.py`): `up --tls --advertise orrery-relay.localhost` keeps the two servers on loopback and tells
   clients that name, which is this computer here and, in a container started with `--add-host
   orrery-relay.localhost:host-gateway`, this computer's address on the container's own network. No firewall is
   asked and nothing listens on your network.
@@ -82,7 +81,7 @@ and `.stack/bin/orrery… machines` here lists both. `orrery attach <machine>/<s
   then failed on "a node is already running".
 - **Approval is by this script** (`approve <CODE>`), as the web app's Approve does; the web app
   (`pnpm -C cloud/web dev:stack`) is not needed.
-- **The ADE (`orrery --ade`) does not use the relay**: it reaches another computer over SSH
+- **Orrery Desktop does not need the relay**: it also reaches another computer over SSH
   (`orrery machine add`). This is for `orrery machines`, `orrery sessions` and `orrery attach`.
 
 ## Host node: results (30 / 30 pass)

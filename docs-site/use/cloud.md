@@ -6,7 +6,7 @@ order: 7
 
 # Orrery Cloud and your machines
 
-Orrery Cloud lists your machines and their sessions on every screen: the web, the ADE, the phone and `orrery machines`. A change on one shows on the others within about a second.
+Orrery Cloud lists your machines and their sessions on every screen: the web, Orrery Desktop, the phone and `orrery machines`. A change on one shows on the others within about a second.
 
 ## Hosts, machines, sessions
 
@@ -26,8 +26,8 @@ The Machines page groups machines by host. Power controls name the machines they
 orrery node join https://<relay>        # device code, then approve in the browser
 ```
 
-A joined machine lists itself in every ADE signed in to the same relay (`orrery login <relay>`), with its agents
-as tabs; its row there reads `relay <the relay's name>` ([Machines](ade.md#machines)). A joined machine is not also
+A joined machine lists itself in every Orrery Desktop signed in to the same relay (`orrery login <relay>`), with its
+agents; its row there reads `relay <the relay's name>` ([Machines](desktop.md#machines)). A joined machine is not also
 added over SSH. `orrery node leave` on the machine forgets the enrolment.
 
 A computer is joined once. Joining again with a valid enrolment changes nothing:
@@ -83,6 +83,6 @@ A session on an offline machine is still readable. Open it and choose:
 - **Move to…**: any online machine of yours, instances and computers alike. It carries the uncommitted work, as in `orrery handoff <session> --to <machine>`.
 - **Start Orrery on \<machine\>** (your own computer that is off): Cloud shows the command to run there. Cloud cannot wake it.
 
-## In the ADE
+## In the old ADE
 
-See [Agent mode](../ade/agent-mode.md#orrery-cloud-in-the-ade).
+See [Agent mode](../ade/agent-mode.md#orrery-cloud-in-the-ade), for the frozen app Orrery Desktop replaces.

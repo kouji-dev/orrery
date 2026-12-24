@@ -40,18 +40,8 @@ impl AdeConfig {
         })
     }
 
-    /// Where `key` (`changes:panel`) goes in a client with no sidebar (the terminal): as [`Self::place_with_sidebar`],
-    /// a sidebar section at `pane.left` instead (decision 0191 §7, the fallback order of decision 0091).
+    /// Where `key` (`changes:panel`) goes: the person's layout first, then the manifest's `place`, and its order among its neighbours.
     pub fn place(&self, key: &str, manifest: &str) -> (String, usize) {
-        let (place, i) = self.place_with_sidebar(key, manifest);
-        if place.starts_with("sidebar.") {
-            return ("pane.left".to_owned(), i);
-        }
-        (place, i)
-    }
-
-    /// Where `key` goes: the person's layout first, then the manifest's `place`, and its order among its neighbours.
-    pub fn place_with_sidebar(&self, key: &str, manifest: &str) -> (String, usize) {
         let l = &self.file.layout;
         for (place, list) in [
             ("pane.right", &l.right),
@@ -913,7 +903,7 @@ motion = \"fast\"
     }
 
     #[test]
-    fn a_sidebar_view_is_placed_and_sized_by_the_layout_first_and_falls_back_to_the_left_pane() {
+    fn a_sidebar_view_is_placed_and_sized_by_the_layout_first() {
         let file = ade::AdeConfig::parse(
             "[layout]\nsidebar-bottom = [\"files:tree\"]\nleft = [\"prs:list\"]\n[layout.height]\n\"backlog:list\" = \"240px\"\n",
             "t",
@@ -923,25 +913,19 @@ motion = \"fast\"
             leader: String::new(),
             file,
         };
-        // The desktop: the manifest's place, or the layout's move to or from the sidebar.
+        // The manifest's place, or the layout's move to or from the sidebar.
         assert_eq!(
-            c.place_with_sidebar("backlog:list", "sidebar.top"),
+            c.place("backlog:list", "sidebar.top"),
             ("sidebar.top".into(), usize::MAX)
         );
         assert_eq!(
-            c.place_with_sidebar("files:tree", "pane.left"),
+            c.place("files:tree", "pane.left"),
             ("sidebar.bottom".into(), 0)
         );
         assert_eq!(
-            c.place_with_sidebar("prs:list", "sidebar.top"),
+            c.place("prs:list", "sidebar.top"),
             ("pane.left".into(), 0)
         );
-        // The terminal has no sidebar: the left pane (decision 0191 §7).
-        assert_eq!(
-            c.place("backlog:list", "sidebar.top"),
-            ("pane.left".into(), usize::MAX)
-        );
-        assert_eq!(c.place("files:tree", "pane.left"), ("pane.left".into(), 0));
         // The height: the layout's, the manifest's, then a quarter.
         assert_eq!(
             c.height("backlog:list", Some(ViewHeight::Percent(30))),

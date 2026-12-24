@@ -27,7 +27,7 @@ pub struct Block {
     pub h: u16,
 }
 
-/// What the shell laid out for the views, as the window's and the terminal's loops read it on every pass (every
+/// What the shell laid out for the views, as the window's loop reads it on every pass (every
 /// 50 ms while seen). It sits behind one `Arc` in [`Shared::screen`]: a pass takes the `Arc` (no copy) and a pass
 /// that finds the same one (`Arc::ptr_eq`) has nothing new. A write goes through `Arc::make_mut`, which gives a new
 /// one while a pass holds the old: no write can be missed, since there is no other way in (audit 2026-12-17 P10).
@@ -44,7 +44,7 @@ pub struct Screen {
     /// The view block keys go to, or the shell.
     pub view_focus: Option<String>,
     /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id }]`.
-    /// The window's pass makes a view copy for each; the terminal reads none.
+    /// The window's pass makes a view copy for each.
     pub panes: Value,
 }
 
@@ -56,21 +56,6 @@ impl Shared {
 }
 
 /// What the shell, the views and the node's frames share.
-/// The shown agent's terminal on screen (cells) and its program's mouse mode.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AgentBox {
-    pub x: u16,
-    pub y: u16,
-    pub w: u16,
-    pub h: u16,
-    /// It asked for mouse reports (`?1000`, `?1002`, `?1003`).
-    pub mouse: bool,
-    /// In SGR (`?1006`), else xterm's first encoding.
-    pub sgr: bool,
-    /// The moves it asked for: 0 none (`?1000`), 1 with a button held (`?1002`), 2 every move (`?1003`).
-    pub motion: u8,
-}
-
 #[derive(Default)]
 pub struct Shared {
     /// The focused tab, as the shell posted it: `{ terminal, cwd, machine, name }`.
@@ -78,27 +63,15 @@ pub struct Shared {
     /// Every tab, for the views' `tabs()`.
     pub tabs: Value,
     /// The desktop's tabs as its shell posted them with `orrery.focus` (decision 0184 §4): `{ folders, tabs, panes,
-    /// sessions, folder, tab }`, passed to the views as `desk`; null from any other shell.
+    /// sessions, folder, tab }`, passed to the views as `desk`.
     pub desk: Value,
-    /// The desktop app's window runs this host: its shell draws panes and answers the `tabs` op.
-    pub desktop: bool,
     /// What each tab's needs-you asks, by its id (`{ "t-01": "Claude needs your permission to use Bash" }`): for a
     /// notification's body only, never told to the views (decision 0173 §7).
     pub ask_texts: Value,
     /// `{ colour }`, for the views' `theme()`.
     pub theme: Value,
-    /// Where the shell put the views, read by both clients' loops on every pass: see [`Screen`].
+    /// Where the shell put the views, read by the window's loop on every pass: see [`Screen`].
     pub screen: Arc<Screen>,
-    /// The body's first row and its height, in cells: what a popup dims.
-    pub body: (u16, u16),
-    /// Each part's last draw time in milliseconds ("shell", each view's key, "frame"), for `processes()`.
-    pub draw_ms: HashMap<String, f32>,
-    /// The agent's terminal is shown and has the keys: the terminal client
-    /// encodes them and sends them as `typed` (nsh's Terminal takes none there).
-    pub keys_to_agent: bool,
-    /// Where the shown agent's terminal is, in cells, and whether its program
-    /// reads the mouse: a press there is the agent's, never the shell's.
-    pub agent_box: Option<AgentBox>,
     pub quit: bool,
     /// Views to load again (the shell's Reload).
     pub reload: Vec<String>,
@@ -116,8 +89,6 @@ pub struct Shared {
     /// The window loads no view yet: the node is still being reached (the desktop's boot screen). A view asks the
     /// node as it loads, and before the node is there it would only hear "not connected".
     pub hold_views: bool,
-    /// Answers to a linked view's consent asked again (view key, allowed).
-    pub consent: Vec<(String, bool)>,
     /// Every machine as the shell lists them (`orrery.focus`), for a view's `machines()`.
     pub machines: Value,
     /// The views as the shell lists them (`views` event, `orrery.views`).
@@ -776,7 +747,7 @@ impl Core {
                 core.forward_to(node, reply_to(call), request, |r| r);
             });
         });
-        // The window's mouse on a terminal whose program reads it, encoded as the terminal client's is (`mouse_text`).
+        // The window's mouse on a terminal whose program reads it, encoded as xterm does (`mouse_text`).
         ch.handle("orrery.mouse", |call| {
             let text = mouse_text(call.data());
             call.resolve(text.map_or(Value::Null, Value::from));
@@ -944,9 +915,7 @@ impl Core {
                 .map(|a| a.iter().filter_map(block).collect())
                 .unwrap_or_default();
             let d = call.data();
-            let n = |k: &str| u16::try_from(d["body"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
             let mut s = core.shared.lock();
-            s.body = (n("y"), n("h"));
             let screen = s.screen_mut();
             screen.blocks = blocks;
             screen.popup = block(&d["popup"]);
@@ -1005,22 +974,6 @@ impl Core {
         ch.handle("orrery.viewFocus", move |call| {
             core.shared.lock().screen_mut().view_focus =
                 call.data()["key"].as_str().map(str::to_owned);
-        });
-        let core = self.clone();
-        ch.handle("orrery.keysToAgent", move |call| {
-            let d = call.data();
-            let mut s = core.shared.lock();
-            s.keys_to_agent = d["on"] == true;
-            let n = |k: &str| u16::try_from(d["box"][k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
-            s.agent_box = d["box"].is_object().then(|| AgentBox {
-                x: n("x"),
-                y: n("y"),
-                w: n("w"),
-                h: n("h"),
-                mouse: d["mouse"] == true,
-                sgr: d["sgr"] == true,
-                motion: u8::try_from(d["motion"].as_u64().unwrap_or(0)).unwrap_or(0),
-            });
         });
         let core = self.clone();
         ch.handle("orrery.reload", move |call| {
@@ -1345,16 +1298,7 @@ impl Core {
             }
             // Decision 0184: the desktop's shell opens, moves and closes panes; the caller only reaches its own kinds.
             "tabs" => {
-                let (desktop, desk) = {
-                    let s = self.shared.lock();
-                    (s.desktop, s.desk.clone())
-                };
-                if !desktop {
-                    return reply(Err(refusal(
-                        "panes are the desktop app's".to_owned(),
-                        "here, open the view as a tab with openTab".to_owned(),
-                    )));
-                }
+                let desk = self.shared.lock().desk.clone();
                 let ask = d["ask"].as_str().unwrap_or_default().to_owned();
                 let args = d["args"].clone();
                 let checked = self.manifest_of(e).and_then(|m| {
@@ -1548,8 +1492,8 @@ impl Core {
     }
 
     /// A view's `processes()` (decision 0160 §8, §9): refused unless its extension declares
-    /// `[requires] read = ["processes"]`; else the node's answer, with the app's and the views' frame
-    /// times and the agents on other machines added.
+    /// `[requires] read = ["processes"]`; else the node's answer, with the views and
+    /// the agents on other machines added. `frame` (a draw's milliseconds) is 0: a window's backend reports none.
     fn processes(&self, ext: &str, reply: Reply) {
         let manifest = match self.manifest_of(ext) {
             Ok(m) => m,
@@ -1558,9 +1502,8 @@ impl Core {
         if let Err(r) = orrery_policy::view::check_processes(&manifest) {
             return reply(Err(refused_by(r)));
         }
-        let (views, remote, frame) = {
+        let (views, remote) = {
             let s = self.shared.lock();
-            let ms = |k: &str| s.draw_ms.get(k).copied().unwrap_or(0.0);
             let views: Vec<Value> = s
                 .views
                 .as_array()
@@ -1568,7 +1511,7 @@ impl Core {
                 .flatten()
                 .map(|v| {
                     let key = v["key"].as_str().unwrap_or_default();
-                    json!({ "key": key, "ext": v["ext"], "title": v["title"], "frame": ms(key) })
+                    json!({ "key": key, "ext": v["ext"], "title": v["title"], "frame": 0.0 })
                 })
                 .collect();
             // Agents on another machine are named, not measured (their numbers are that machine's).
@@ -1580,12 +1523,12 @@ impl Core {
                 .filter(|t| t["kind"] == "agent" && t["machine"] != crate::machines::LOCAL)
                 .map(|t| json!({ "name": t["name"], "machine": t["machine"] }))
                 .collect();
-            (views, remote, ms("frame"))
+            (views, remote)
         };
         let request = json!({ "t": "node.processes", "app": std::process::id() });
         self.forward_to(self.node(), reply, request, move |r| {
             r.map(|mut v| {
-                v["app"]["frame"] = json!(frame);
+                v["app"]["frame"] = json!(0.0);
                 v["views"] = json!(views);
                 v["remote"] = json!(remote);
                 v
@@ -2476,50 +2419,48 @@ fn clipboard_png() -> Result<Option<Vec<u8>>, String> {
     Err("Pasting an image works on Windows for now: save the image and drag the file onto the session".into())
 }
 
-/// A window's mouse event on a terminal, as its program reads it: the terminal client's encoder
-/// (`tui::mouse_report`) on `{ kind, button, col, row, shift, alt, ctrl, sgr, motion }`, the cell counted from 0.
-/// `kind`: `down`, `up`, `drag`, `move`, `wheelUp`, `wheelDown`, `wheelLeft` or `wheelRight`. `None`: nothing to send
-/// (a move the program did not ask for, or an event it cannot read).
+/// A window's mouse event on a terminal, as xterm reports it to a program that asked (SGR `?1006`, else the first
+/// encoding): `{ kind, button, col, row, shift, alt, ctrl, sgr, motion }`, the cell counted from 0. `kind`: `down`,
+/// `up`, `drag`, `move`, `wheelUp`, `wheelDown`, `wheelLeft` or `wheelRight`; `motion`: the moves it asked for (0
+/// none, `?1000`; 1 with a button held, `?1002`; 2 all, `?1003`). `None`: nothing to send (a move the program did
+/// not ask for, or an event it cannot read).
+///
+/// shortcut: the first encoding is sent as text, right up to column and row 95; past that its bytes are UTF-8 (as
+/// `?1005` would send). Upgrade if a CLI without SGR needs wider.
 pub fn mouse_text(d: &Value) -> Option<String> {
-    use crossterm::event::{KeyModifiers as K, MouseButton as B, MouseEvent, MouseEventKind as M};
     let button = match d["button"].as_str() {
-        Some("right") => B::Right,
-        Some("middle") => B::Middle,
-        _ => B::Left,
+        Some("right") => 2u32,
+        Some("middle") => 1,
+        _ => 0,
     };
-    let kind = match d["kind"].as_str()? {
-        "down" => M::Down(button),
-        "up" => M::Up(button),
-        "drag" => M::Drag(button),
-        "move" => M::Moved,
-        "wheelUp" => M::ScrollUp,
-        "wheelDown" => M::ScrollDown,
-        "wheelLeft" => M::ScrollLeft,
-        "wheelRight" => M::ScrollRight,
+    let (sgr, motion) = (d["sgr"] == true, d["motion"].as_u64().unwrap_or(0));
+    let kind = d["kind"].as_str()?;
+    let mut code = match kind {
+        "down" => button,
+        "up" if sgr => button,
+        "up" => 3,
+        // A move is a press with 32 added (3: no button), sent only as far as the program asked.
+        "drag" if motion >= 1 => button + 32,
+        "move" if motion >= 2 => 3 + 32,
+        "wheelUp" => 64,
+        "wheelDown" => 65,
+        "wheelLeft" => 66,
+        "wheelRight" => 67,
         _ => return None,
     };
-    let mut modifiers = K::NONE;
-    for (key, m) in [("shift", K::SHIFT), ("alt", K::ALT), ("ctrl", K::CONTROL)] {
+    for (key, add) in [("shift", 4), ("alt", 8), ("ctrl", 16)] {
         if d[key] == true {
-            modifiers |= m;
+            code += add;
         }
     }
-    let n = |k: &str| u16::try_from(d[k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX);
-    let at = MouseEvent {
-        kind,
-        column: n("col"),
-        row: n("row"),
-        modifiers,
-    };
-    let b = AgentBox {
-        w: u16::MAX,
-        h: u16::MAX,
-        mouse: true,
-        sgr: d["sgr"] == true,
-        motion: u8::try_from(d["motion"].as_u64().unwrap_or(0)).unwrap_or(0),
-        ..AgentBox::default()
-    };
-    crate::tui::mouse_report(&at, b)
+    let at = |k: &str| u32::from(u16::try_from(d[k].as_u64().unwrap_or(0)).unwrap_or(u16::MAX)) + 1;
+    let (x, y) = (at("col"), at("row"));
+    if sgr {
+        let end = if kind == "up" { 'm' } else { 'M' };
+        return Some(format!("\x1b[<{code};{x};{y}{end}"));
+    }
+    let byte = |n: u32| char::from_u32(n + 32);
+    Some(format!("\x1b[M{}{}{}", byte(code)?, byte(x)?, byte(y)?))
 }
 
 #[cfg(test)]
@@ -2633,7 +2574,6 @@ mod tests {
         );
         {
             let mut s = core.shared.lock();
-            s.desktop = true;
             s.desk = json!({ "panes": [{ "id": "p2", "kind": "files:editor" }] });
             core.registry.lock().commands =
                 vec![json!({ "key": "review:panel", "ext": "review", "name": "review.comment" })];
@@ -3543,7 +3483,7 @@ mod tests {
         assert!(!dir.exists(), "nothing written for a refused paste");
     }
 
-    /// The window's events encode as the terminal client's: SGR from cell 1,1; moves only as far as asked.
+    /// The window's events encode as xterm's: SGR from cell 1,1; moves only as far as asked.
     #[test]
     fn a_window_mouse_event_is_encoded_as_the_terminal_clients() {
         let ev = |kind: &str, motion: u8| json!({ "kind": kind, "button": "left", "col": 4, "row": 2, "sgr": true, "motion": motion });

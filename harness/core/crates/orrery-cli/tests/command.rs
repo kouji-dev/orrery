@@ -6,7 +6,7 @@
 //! node --stdio` speaking the relay (`actions.serve`, `actions.call`,
 //! `actions.answer`) for a fixture extension `notes` with one exposed action
 //! (`notes.note`) and one that is not (`notes.wipe`). The real app's side
-//! (only exposed actions, the session check) is `orrery-app`'s
+//! (only exposed actions, the session check) is Orrery Desktop's
 //! `orrery_command_reaches_the_app_through_the_node`, over a real node table.
 
 mod common;

@@ -1,7 +1,7 @@
 // The top bar (board: `design/ade/ade.dc.html`, the window's first row): the brand over the rail, the mode's
-// counts (Agent mode) or the open tabs (IDE mode), previous and next session, Commands, the mode, the screens.
+// counts (Agent mode) or the open tabs (IDE mode), previous and next session, Go to, the mode, the screens.
 import { cleanup, computed, effect, signal, untracked, Text, View } from "nsh";
-import { Icon, IconButton, Kbd, Logo, MenuHost, deskTab, deskTabLine, ds, focusRing, fs, keyText, lookName, palette, radius, setLook, type IconName, tip } from "@getorrery/app/ui";
+import { Icon, IconButton, Logo, MenuHost, deskTab, deskTabLine, ds, focusRing, fs, keyText, lookName, palette, radius, setLook, type IconName, tip } from "@getorrery/app/ui";
 import { StateMark } from "app/catalog/state-mark.js";
 import { call, explain, on, params } from "app/orrery.js";
 import { machines, say } from "app/state.js";
@@ -100,14 +100,13 @@ function ModeSeg() {
 /** A folder tab is at least 96 points; past that it takes the width its name needs, and only shrinks (ellipsis) when the tabs do not fit. */
 const TAB_MIN = 96;
 const MORE_W = 44;
-/** Under this much bar right of the sidebar, Commands gives its words to the tab strip. */
+/** Under this much bar right of the sidebar, the restart chip keeps its button and drops its words (the tooltip keeps them). */
 const tight = computed(() => narrow() || W() - railShownW() < 1000);
-/** The bar's width beside the strip, as last measured with every control shown (a start guess: 1280's). */
-const besideStrip = signal(787);
-/** IDE mode, the tabs at their minimum do not fit beside every control: previous, next, Go to and the words of
- *  Commands and the mode switch give their room to the strip. Measured with them shown only, so it never flickers. */
+/** The bar's width beside the strip, as last measured with every control shown (a start guess: 1280's, 787, less the Commands box it no longer has). */
+const besideStrip = signal(637);
+/** IDE mode, the tabs at their minimum do not fit beside every control: previous, next, Go to and the mode switch's words
+ *  give their room to the strip. Measured with them shown only, so it never flickers. */
 const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_MIN);
-const compact = () => tight() || squeeze();
 
 /** A folder's mark (`.ss-ftab`'s dot): its sessions' strongest, done and exited included (UX A7); stopped shows none. */
 const folderRun = (name: string) => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => markOf(s.name)));
@@ -270,7 +269,7 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
         </View>
       )}
 
-      {/* Previous and next session, then Commands. */}
+      {/* Previous and next session, and Go to. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, flexShrink: 0 }}>
         {/* Squeezed, the tabs get their room: previous, next and Go to stay on their keys and in Commands. */}
         {squeeze() ? null : (
@@ -283,19 +282,6 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
             <BarIcon name="enter" label="Go to" tip={`Go to a session, a folder or a file · ${chords().goto ? keyText(chords().goto) : `${params.leader} f`}`} w={27} h={24} onPress={() => p.run("goto")} />
           </Group>
         )}
-        <View
-          tooltip={tip("Commands")}
-          accessibilityLabel="Commands"
-          onPress={() => p.run("commands")}
-          hoverStyle={{ borderColor: ds.hair2 }}
-          focusVisibleStyle={focusRing()}
-          style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 8, paddingRight: 6, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, cursor: "pointer", flexShrink: 0 }}
-        >
-          <Icon name="search" size={13} tone="d" />
-          {/* The tabs come first: with little room beside a wide sidebar, Commands is its icon (the tooltip names it). */}
-          {compact() ? null : <Text style={{ fontSize: 13, color: palette.d }}>Commands</Text>}
-          {compact() ? null : <Kbd k={`${params.leader} :`} />}
-        </View>
       </View>
 
       <View style={{ height: TOP - 1, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, borderLeftWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>

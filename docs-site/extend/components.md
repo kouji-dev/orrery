@@ -107,7 +107,7 @@ its own event; the key reaches it in that action's `context`, and nowhere else:
 
 **Limits:** the key crosses the attach connection inside the press, as a typed message does, so it is as
 protected as that connection; a secret typed in one attached client is not
-in another; and the host's own setup flows still use their form (decision 0127's open question).
+in another; and the host's own setup flows still use their form.
 
 ### The agent's `ui.show`
 
@@ -149,8 +149,8 @@ orrery ui preview ./pr_board.json --data preview.json --fixture catalog-board.js
 
 ## In a view: `If`, `Each` and `Markdown`
 
-A [view](views.md) (a TSX module the ADE draws) has two control components of nsh, its UI library, that it
-uses **without an import**: the ADE's compiler provides them as globals, as nsh's own TSX does. Nothing else is
+A [view](views.md) (a TSX module Orrery Desktop draws) has two control components of nsh, its UI library, that it
+uses **without an import**: the app's compiler provides them as globals, as nsh's own TSX does. Nothing else is
 global: `Show`, `For`, `Switch` and `Match` do not exist (nsh's `Switch` is a toggle, Orrery's is `Toggle`); every
 other name comes from `@getorrery/app/ui`.
 

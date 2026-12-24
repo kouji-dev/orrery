@@ -31,7 +31,7 @@ fn three(node: &Node) -> nsh_testing::Headless {
 
 /// Runs a command of the palette by its title.
 fn command(app: &mut nsh_testing::Headless, title: &str) {
-    app.press("text:Commands").unwrap();
+    commands(app);
     app.wait_for("text:Type a command").unwrap();
     app.type_text("text:Type a command", title).unwrap();
     app.wait_for(&format!("text:{title}")).unwrap();

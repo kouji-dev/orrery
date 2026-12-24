@@ -248,7 +248,7 @@ screen it touches, check:
 - at **80 and 40 columns** (resize the window), and without colour
   (`$env:NO_COLOR = 1`, or `$env:ORRERY_THEME = "mono"`);
 - no flicker, no jump, no lost scroll position;
-- the same in the app (`orrery --ade`) when the change reaches the catalog.
+- the same in the app (`pnpm desktop:dev`) when the change reaches the catalog.
 
 The keys, overlays and themes are [`docs-site/use/tui.md`](../../docs-site/use/tui.md);
 the checklist is `clients-ratatui.md` in the `manual-testing` skill.

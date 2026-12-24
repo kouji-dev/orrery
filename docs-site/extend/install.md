@@ -166,7 +166,7 @@ Acting on several asks once: one question lists each extension and what it asks 
 
 ### Attaching: `/extensions reload`
 
-Installing does not change the running session. What you install or update (from the list, `orrery install` in another terminal, the ADE or Cloud, or a hand edit of `config.toml`) reaches it when you type:
+Installing does not change the running session. What you install or update (from the list, `orrery install` in another terminal, Orrery Desktop or Cloud, or a hand edit of `config.toml`) reaches it when you type:
 
 ```
 /extensions reload
@@ -291,7 +291,7 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 - **The first-run line uses text marks.** A braille ring, `✓` and `✗`, or `[loading]`, `[done]` and `[error]` with no colour: the image mark needs a client, and none is installed yet. Below 60 columns it drops the step, and it is cut rather than wrapped on a terminal narrower than the line.
 - **Ctrl+C during the first run.** It takes effect at once before an extension is being placed, and after that extension otherwise. When stderr is not a terminal it is the ordinary Ctrl+C, and an install killed while placing can leave a partial folder: delete it from `~/.orrery/extensions` and run `orrery` again.
 - **Built-ins match the running Orrery.** One of Orrery's own never installs at another version; update Orrery to update it. Installs from harness-v0.2.x keep unpacked extensions beside the old `orrery` until you reinstall.
-- A first run that installs the defaults is specified (decision 0103) and lands in the same release as the zips.
+- A first run that installs the defaults is specified and lands in the same release as the zips.
 
 - **Orrery's list is not signed and not reviewed.** It is trusted because only maintainers push to `kouji-dev/orrery-releases` `main`, and it is read over HTTPS. A listed extension is as trusted as its source: read the grants before you say yes.
 - **A bare name from the list is unpinned.** It installs the entry's source; nothing checks a hash. A git source on a branch or tag can change under the same name.

@@ -6,7 +6,7 @@ order: 2
 
 # `serve`, the node and `attach`
 
-A kernel can run without a client, and any number of clients can attach to it: a second terminal, the ADE, a script.
+A kernel can run without a client, and any number of clients can attach to it: a second terminal, an editor, a script.
 
 ## `orrery serve`
 

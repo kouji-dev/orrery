@@ -9,8 +9,9 @@ use orrery_transport::node::{NodeSession, RepoInfo};
 use serde::{Deserialize, Serialize};
 
 use crate::args::Cli;
-use crate::exit::{Exit, fail};
+use crate::exit::{Exit, fail, fail_with};
 use crate::session::{Session, Setup};
+use crate::style::Report;
 
 /// What builds and keeps a node's sessions, as `orrery acp` uses it.
 #[async_trait::async_trait]
@@ -105,6 +106,35 @@ pub fn node_dir() -> PathBuf {
                 "no home directory: a node keeps its key under ~/.orrery/node (set HOME or USERPROFILE)",
             )
         })
+}
+
+/// This machine's running node, started first (`orrery node up`, run from
+/// `exe`) when none runs. Writes nothing to stdout: `orrery node --stdio`
+/// carries its protocol there.
+pub fn node_or_start(exe: &Path) -> NodeFile {
+    let dir = node_dir();
+    if let Some(node) = running(&dir) {
+        return node;
+    }
+    let up = std::process::Command::new(exe)
+        .args(["node", "up"])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match (up, running(&dir)) {
+        (Ok(_), Some(node)) => node,
+        (up, _) => {
+            let why = match up {
+                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                Err(e) => e.to_string(),
+            };
+            fail_with(
+                Exit::Usage,
+                &Report::failure("`orrery node --stdio` needs this machine's node, and it did not start")
+                    .note(why)
+                    .step("start it and see why", "orrery node up"),
+            )
+        }
+    }
 }
 
 /// What a running node writes about itself, for `status`, `attach` and `down`.

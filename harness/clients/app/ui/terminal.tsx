@@ -3,21 +3,21 @@
 import * as nsh from "nsh";
 import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Terminal } from "nsh/base";
-import { ask, call, explain, on, params, typeTo } from "./orrery.js";
+import { ask, call, explain, on, typeTo } from "./orrery.js";
 import { attachTerminal, type Elsewhere } from "./attach.js";
 
 /** The terminals, by tab id, drawn at another client's size: their pane says so. */
 export const sizedElsewhere = signal<Record<string, boolean>>({});
-import { alive, CH, CW, askFrom, fromNode, layoutMode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { alive, CH, CW, askFrom, fromNode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, faint, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
 function modes(tab: Tab, text: string) {
   if (trackModes(tab, text)) modesRev.update((n) => n + 1);
 }
-/** Rises when a program changes what its mouse reads: the host is told again (`keysToAgent`). */
+/** Rises when a program changes what its mouse reads: the terminal reads its modes again. */
 export const modesRev = signal(0);
 /** `[terminal] copy-on-select` (the desktop reads it: `shell.ts`): a selection let go is copied at once. */
 export const copyOnSelect = signal(true);
@@ -34,7 +34,7 @@ const fitted = new Map<string, number>();
 /** `look` with its font size moved to one nsh's Terminal keeps on its cells: a window's only. */
 function gridLook(look: Record<string, unknown> | undefined): Record<string, unknown> {
   const size = Number(look?.fontSize);
-  if (!params.window || !look || !(size > 0)) return look ?? {};
+  if (!look || !(size > 0)) return look ?? {};
   const family = String(look.fontFamily ?? "monospace");
   const key = `${size} ${family}`;
   if (!fitted.has(key)) {
@@ -93,7 +93,7 @@ export const windowKeys: [string, string][] = [
   ),
 ];
 
-/** What the terminal client typed, as this tab's program reads it. */
+/** Text pasted or typed for the person, as this tab's program reads it. */
 export function forProgram(tab: Pick<Tab, "paste" | "appCursor">, text: string, paste: boolean): string {
   if (paste) return tab.paste ? `\x1b[200~${text}\x1b[201~` : text;
   return tab.appCursor ? text.replace(/\x1b\[([ABCDHF])/g, "\x1bO$1") : text;
@@ -154,7 +154,6 @@ export function AgentTerminal(p: {
     {
       reset: () => {
         colours = colourState();
-        tab.faint = undefined;
         shape.set("block");
         // The snapshot sets again the modes still on; `modes` then tells the host of a mouse mode gone.
         Object.assign(tab, { paste: undefined, appCursor: undefined, sgr: undefined, mouseModes: {}, focus: undefined });
@@ -163,16 +162,13 @@ export function AgentTerminal(p: {
       },
       output: (raw) => {
         modes(tab, raw);
-        if (params.window) {
-          for (const t of clipboardWrites(raw)) copy(t);
-          // nsh's emulator answers the cursor and device queries (CSI 6n, 5n, c) itself, not the colour ones.
-          for (const r of colourReplies(raw, windowLook())) typeTo(tab.machine, tab.terminal, r);
-          reportsFocus.set(!!(tab as Modes).focus);
-        }
-        if (params.window) (shape.set(caretShape(raw, shape())), untracked(wants) && caretWake());
-        const text = params.window
-          ? windowColours(colours, raw, windowLook())
-          : faint((tab.faint ??= { on: false, fg: "39", grey: false, carry: "" }), raw);
+        for (const t of clipboardWrites(raw)) copy(t);
+        // nsh's emulator answers the cursor and device queries (CSI 6n, 5n, c) itself, not the colour ones.
+        for (const r of colourReplies(raw, windowLook())) typeTo(tab.machine, tab.terminal, r);
+        reportsFocus.set(!!(tab as Modes).focus);
+        shape.set(caretShape(raw, shape()));
+        if (untracked(wants)) caretWake();
+        const text = windowColours(colours, raw, windowLook());
         laid ? write(text) : early.push(text);
       },
       state: report,
@@ -204,11 +200,11 @@ export function AgentTerminal(p: {
     return { w: Math.min(w, (by.pty.cols * w) / by.mine.cols), h: Math.min(h, (by.pty.rows * h) / by.mine.rows) };
   };
   // The keys come back to the agent whenever nothing else holds them: no view
-  // focused, no screen (New agent, Extensions…) and not laying out.
+  // focused, no screen (New agent, Extensions…) and nothing else open.
   // nsh drops a focus request for what is not laid out yet (a terminal just
   // mounted, or shown again) or outside the open panel's scope, so it is asked
   // again after the next layouts.
-  const wants = () => p.visible() && (p.focused?.() ?? true) && !viewFocus() && !screen() && !layoutMode() && findOpen() !== id;
+  const wants = () => p.visible() && (p.focused?.() ?? true) && !viewFocus() && !screen() && findOpen() !== id;
   const focusSoon = () => {
     for (const ms of [0, 50, 200]) setTimeout(() => wants() && term?.focus(), ms);
   };
@@ -220,7 +216,7 @@ export function AgentTerminal(p: {
   // nothing; then only a change is sent, so never the same report twice in a row.
   let focusTold: boolean | null = null;
   effect(() => {
-    if (!params.window || !reportsFocus()) return void (focusTold = null);
+    if (!reportsFocus()) return void (focusTold = null);
     const has = wants() && windowActive();
     if (focusTold !== null && has !== focusTold) typeTo(tab.machine, tab.terminal, has ? "\x1b[I" : "\x1b[O");
     focusTold = has;
@@ -229,7 +225,7 @@ export function AgentTerminal(p: {
   // shortcut: bound while it should have the keys (`wants`), not while its hidden field has the focus (nsh reports
   // no focus); drop the caret keys when nsh is 0.8 or later (it binds them itself).
   effect(() => {
-    if (!params.window || !wants()) return;
+    if (!wants()) return;
     const binds: Record<string, () => void> = {};
     const taken = windowChords();
     for (const [keys, bytes] of windowKeys) if (!taken.includes(keys)) binds[keys] = () => typed(bytes);
@@ -237,7 +233,7 @@ export function AgentTerminal(p: {
   });
   // A window's mouse, while the program reads it: nsh's Terminal reports none (a press only focuses it, the wheel
   // scrolls its scrollback, a drag selects), so a layer over it takes the pointer and sends the program's reports
-  // (the terminal client catches the mouse before nsh: `tui.rs`). Shift held: the layer lets go, the drag selects.
+  // (`mouse_report` in host.rs). Shift held: the layer lets go, the drag selects.
   let grid = { cols: 0, rows: 0 };
   const lineHeight = Number(p.look?.lineHeight ?? 18);
   const shift = signal(false);
@@ -299,7 +295,7 @@ export function AgentTerminal(p: {
     open(url).catch((e: unknown) => say(`✗ ${url} did not open: ${explain(e)}. Copy it into your browser`));
   };
   const linkLayer = () => {
-    const l = params.window && (modesRev(), !tab.mouse) ? link() : null;
+    const l = (modesRev(), !tab.mouse) ? link() : null;
     return l && p.visible() ? (
       <View
         testID={`link:${id}`}
@@ -359,7 +355,7 @@ export function AgentTerminal(p: {
   };
   // Under the mouse layer, so it takes no press: the first row from its cell, the rows between whole, the last to its cell.
   const selShown = () => {
-    const s = params.window && p.visible() && (modesRev(), tab.mouse) ? dragSel() : null;
+    const s = p.visible() && (modesRev(), tab.mouse) ? dragSel() : null;
     if (!s || !grid.cols) return null;
     const [a, b] = ordered(s);
     const { w, h } = size();
@@ -377,7 +373,7 @@ export function AgentTerminal(p: {
     );
   };
   const mouseLayer = () =>
-    params.window && (modesRev(), tab.mouse) && !shift() ? (
+    (modesRev(), tab.mouse) && !shift() ? (
       <View
         testID={`mouse:${id}`}
         focusable={false}
@@ -536,7 +532,7 @@ export function AgentTerminal(p: {
   // drawn and `selected`, so Ctrl+C and a right click still copy it.
   let lastCopied = "";
   const copyLetGo = (text: string) => {
-    const does = copyAtRelease(text, !!params.window && untracked(copyOnSelect), lastCopied);
+    const does = copyAtRelease(text, untracked(copyOnSelect), lastCopied);
     if (!does.copy) return;
     copy(text);
     if (does.say) say("✓ Copied");
@@ -572,7 +568,7 @@ export function AgentTerminal(p: {
     // nsh's emulator's own answers (cursor position, status, device) come through `onData` too: they are no typing,
     // so a "needs you" holds and the size is not taken back.
     if (/^\x1b\[(?:\d+;\d+R|0n|\?62;22c)$/.test(data)) return void typeTo(tab.machine, tab.terminal, data);
-    if (params.window && data === "\x03" && copySelection()) return;
+    if (data === "\x03" && copySelection()) return;
     // Typing ends the app's own selection (`dragSel`), as it ends nsh's. Esc only takes it away, as it does nsh's
     // (a Shift+drag's): the program does not hear it, or it would stop an agent's turn.
     if (untracked(dragSel)) {
@@ -581,7 +577,7 @@ export function AgentTerminal(p: {
       if (data === "\x1b") return;
     }
     // Ctrl+V pastes, as in Windows Terminal (nsh's Terminal sends it as SYN).
-    if (params.window && data === "\x16") return void pasteClipboard();
+    if (data === "\x16") return void pasteClipboard();
     if (desktop && data && data === untracked(findBytes)) return openFind(tab);
     if (desktop && data === "\x1b[200~\x1b[201~") return pasteImage();
     if (p.onInput?.(data)) return;
@@ -598,13 +594,9 @@ export function AgentTerminal(p: {
     <View
       // The window's selection and right click: nsh reports both to the outermost selectable view around the text
       // (its Terminal's own root takes neither prop), so this box is that view.
-      {...(params.window
-        ? {
-            selectable: true,
-            onSelectionChange: (e: any) => selectionChanged(String(e?.text ?? "")),
-            onContextMenu: () => copySelection() || (pasteClipboard(), true),
-          }
-        : {})}
+      selectable
+      onSelectionChange={(e: any) => selectionChanged(String(e?.text ?? ""))}
+      onContextMenu={() => copySelection() || (pasteClipboard(), true)}
       // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
       // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was
       // resized on every change of tab and every panel opened: a full redraw each time for a CLI like
@@ -623,7 +615,7 @@ export function AgentTerminal(p: {
     <Terminal
       // Shift let go over the terminal: the mouse layer comes back.
       // Ctrl (cmd) held over a link: `linkLayer` underlines it.
-      {...(params.window ? { onMouseMove: (e: any) => (shiftNow(!!e.modifiers?.shift, !!e.pressedButton), hoverLink(e)) } : {})}
+      onMouseMove={(e: any) => (shiftNow(!!e.modifiers?.shift, !!e.pressedButton), hoverLink(e))}
       ref={(r: any) => {
         term = r;
         if (wants()) focusSoon();
@@ -641,11 +633,8 @@ export function AgentTerminal(p: {
       }}
       onBell={() => p.tab().status.set("needs-you")}
       accessibilityLabel={p.tab().name}
-      // A terminal's row is one cell (16 points); nsh's default of 18 left the last rows of the box unused and
-      // the program's rows three lower than the box (a click landed on the wrong row). A window keeps nsh's.
-      {...(params.window ? {} : { lineHeight: CH })}
       // `lookName()` first: the palette changes in place with the look, so the caret follows it.
-      cursorStyle={params.window && lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}
+      cursorStyle={lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}
       {...gridLook(p.look)}
       style={{ width: size().w, height: size().h }}
     />

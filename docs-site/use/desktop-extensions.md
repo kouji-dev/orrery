@@ -1,28 +1,38 @@
 ---
-title: The ADE's own extensions
+title: Orrery Desktop's extensions
 section: Use
-order: 6.55
+order: 6.8
 ---
 
-# The ADE's own extensions
+# Orrery Desktop's extensions
 
-The features of the older desktop ADE come back to [the ADE](ade.md) as Workspace extensions ("Works with every
-agent"): each is a view that runs on the machine of the agent you are looking at, asks only for what it uses, and
-can be left out. Performance is new: what Orrery costs on this computer. It comes with Orrery and runs without an
-install; the others are installed one by one. [Backlog](backlog.md) has a page of its own.
+What you see beside a session in [Orrery Desktop](desktop.md) comes from extensions. A **view** shows something (the
+files, the changes, the pull requests). A **launcher** starts an agent (Claude Code, Codex). Each asks only for what
+it uses, and each can be left out. These are the ones Orrery ships.
+
+## The launchers
+
+Claude Code, Codex, GitHub Copilot, Cursor, Pi, Gemini and Orrery's own agent. They come with the app, so an agent
+starts before anything is installed. [Launchers](../extend/launchers.md) says what each one does, and how to write one.
+
+## The views
 
 | Extension | Where | What you get | Asks for |
 |---|---|---|---|
-| `files` | Left of the agent, and a tab | The agent's folder as a tree with each file's git status; new, rename, delete, copy a path, show in the file manager; files opened in tabs, edited and saved, with find, go to a line, a file's changes, blame, its history, local history and a Markdown preview | read and write the agent's folders, run `git` |
-| `changes` (an example) | Right of the agent | Staged and unstaged files; stage, unstage and discard a file or a hunk; commit, amend, push, pull, fetch; branches and stashes | read and write the agent's folders, run `git` and `gh` |
-| `review` | A tab | The agent's diff a hunk at a time, a comment per hunk (on the desktop, per line), queued per agent and sent to each as one message | run `git` |
+| `files` | Left of the session, and a tab | The session's folder as a tree with each file's git status; new, rename, delete, move, copy a path, show in the file manager; files opened in tabs, edited and saved, with find, go to a line, a file's changes, blame, its history, local history and a Markdown preview | read and write the session's folders, run `git` |
+| `changes` | A dialog, from the pane's button | Every file changed since the last commit, with its diff; open, rename, delete or discard one | read and write the session's folders, run `git` and `gh` |
+| `review` | A tab | The agent's diff, a comment on any line, queued per agent and sent to each as one message | run `git` |
 | `lsp` (its Editor) | A tab | A file of the agent's folder edited and saved, with your language server's diagnostics, hover, go to definition, references, the file's outline and the project's symbols | read and write the agent's folders, run language servers |
-| `git-graph` | A tab | Local branches, what each tracks, and the history of every branch as a graph; on the desktop, a commit's details, files and diffs, two commits compared, a filter, and a commit menu (copy, branch, checkout, cherry-pick, revert, reset) | run `git` |
+| `git-graph` | A tab | The history of every branch as a graph, with each branch and what it tracks; a commit's details, files and diffs, two commits compared, a filter, and a commit menu (copy, branch, checkout, cherry-pick, revert, reset) | run `git` |
 | `pull-requests` | A tab | The repository's pull requests, filtered, with their checks, review and reviewers; one opened, checked out or created | run `gh` and `git` |
 | `search` | A tab | A text in every file of the folder, or only the files a glob names, with the line of each match; replaced on a line, in a file or everywhere | run `rg`, else `git`; read and write the agent's folders |
 | `worktrees` | A tab | The repository's worktrees; a new one for a new branch from a base, lock, prune, and New agent opened in one | run `git` |
-| `performance` | A line over the key bar, and a popup | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process grouped by parent | read the list of Orrery's processes |
+| `performance` | The bottom strip, and a dialog | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process in a table | read the list of Orrery's processes |
 | `backlog` | A tab | The folder's tickets, to do, doing and done, with tags, and an agent started on one ([Backlog](backlog.md)) | read and write the folder's `.orrery/backlog.json` |
+| `browser` | A pane | A web page or a file of this computer beside a session ([A web page beside a session](desktop.md#a-web-page-beside-a-session)) | web pages, files and your browser |
+
+Performance comes with the app. The others install from **Extensions**, one by one, or with
+`orrery install <id>`. Each is released on its own, so a view updates when its own version moves, not with Orrery's.
 
 From a checkout of Orrery, install one with its folder, or link it while you change it:
 
@@ -30,11 +40,6 @@ From a checkout of Orrery, install one with its folder, or link it while you cha
 orrery install harness/extensions/views/files
 orrery ext dev harness/extensions/views/review     # reloads when you save
 ```
-
-Without a checkout, the views come from the extension list: `files`, `changes`, `review`, `git-graph`,
-`pull-requests`, `search`, `worktrees` and `backlog` are each released on their own, with their own version, and the
-desktop app's extensions panel installs them from there (as `orrery install <id>` does). A view updates when its
-own version moves, not with Orrery's.
 
 While one installs, its row says the step it is on (downloading, verifying, installing) and the progress dialog
 shows a thin bar with the steps listed, then ✓ installed or the reason it failed. Welcome's list does the same. Several
@@ -49,12 +54,8 @@ Limits:
   seconds counting after 3 s. An install from a folder has no download step.
 - Installing needs the network and GitHub (60 unauthenticated requests an hour; `gh auth login` raises it).
 
-A view placed as a tab opens from the command list (`ctrl+space :`); move any of them with `[layout]` in
-`config-ade.toml` ([The ADE](ade.md#config-adetoml)). A tab view works on the agent you looked at last, else the
-first one. A view an extension places in [the desktop's sidebar](desktop.md#sections-in-the-sidebar) shows at
-`pane.left` here.
-
-In [the desktop app](desktop.md) the same views draw with buttons, icons and menus; the keys below work there too.
+A tab view opens from its button on the pane's header, or from Commands (`ctrl+space :`). To move a view, see
+[Arranging the panes](desktop.md#arranging-the-panes). A view works on the session you looked at last.
 
 ## Keys
 
@@ -63,44 +64,42 @@ A view's keys work while its block has the focus; every other key stays the agen
 
 | Extension | Keys |
 |---|---|
-| `files` (tree) | `↑` `↓` move, `→` `←` open and close a folder, `enter` opens a file in the File tab, `r` reads every open folder and git's status again. On the selected row: `n` a new file, `shift+n` a new folder (in the selected folder, or beside the selected file), `f2` renames, `delete` deletes (asks first), `y` copies its path, `o` shows it in the file manager, `c` closes every folder. Typing a name: `enter` saves it, `esc` cancels. On the desktop a right click opens the same as a menu. |
+| `files` (tree) | `↑` `↓` move, `→` `←` open and close a folder, `enter` opens a file in the File tab, `r` reads every open folder and git's status again. On the selected row: `n` a new file, `shift+n` a new folder (in the selected folder, or beside the selected file), `f2` renames, `delete` deletes (asks first), `y` copies its path, `o` shows it in the file manager, `c` closes every folder. Typing a name: `enter` saves it, `esc` cancels. A right click opens the same as a menu. |
 | `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks: `enter` save, `alt+d` don't save, `esc` cancel), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
-| `changes` | `↑` `↓` (or `[` `]`) move, `s` stages or unstages the file, `shift+s` stages all, `shift+u` unstages all, `x` discards the file's unstaged change (asks), `shift+x` discards everything (asks), `c` commits, `a` amends, `shift+c` commits and pushes, `p` pushes, `shift+p` pulls, `f` fetches, `t` tree or flat, `enter` opens the file or folds the folder, `r` reads again. `d` shows the file's diff: `[` `]` move from hunk to hunk, `h` stages or unstages the hunk, `x` discards it (asks). `b` lists the branches: `enter` switches, `n` makes one. `z` lists the stashes: `z` stashes every change, `enter` applies, `shift+d` drops (asks). `esc` goes back to the list. On the desktop: `↑` `↓` pick the next and the previous file, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
-| `review` | `n` `p` next and previous hunk (across files), `c` comment on this hunk (`enter` keeps it, `escape` drops the edit), `x` removes it, `s` sends this agent's comments, `f` opens Feedback, `r` reads the diff again. In Feedback: `j` `k` pick a comment, `x` removes it, `d` discards its agent's (asks: `y` discards, `n` or `esc` cancels), `o` writes that agent's note, `enter` sends each agent its own, `esc` closes. On the desktop: `↑` `↓` pick the next and the previous file, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
-| `lsp` (Editor) | Type a path and `enter` to open it; `ctrl+s` saves; `ctrl+o` opens another; `escape` goes back from the path. `ctrl+k` then `i` the hover at the caret, `f12` (or ctrl and a click) the definition, `shift+f12` the references, `ctrl+shift+o` the file's outline, `ctrl+t` the project's symbols; in a list `↑` `↓` move and `enter` goes (on the desktop, a click); `esc` closes the hover, then the list. |
-| `git-graph` | `r` reads again. On the desktop: `↑` `↓` (or a press) pick a commit and show its details and files; a press on a file shows its diff; `ctrl` and a press on a second commit compares the two; a right click, or `shift+f10` on the picked commit, opens the commit's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it); `esc` clears the comparison, then closes the details. |
-| `pull-requests` | `↑` `↓` move, `enter` opens one, `escape` back to the list, `r` reads again, `f` filters (all, mine, review requested), `c` a new pull request. In one opened: `o` opens it on GitHub, `k` checks it out (asks: in the terminal `w` in a new worktree, `y` here, `n` or `esc` cancels). |
-| `search` | Type and `enter`; `/` types a new search; `alt+c` `alt+w` `alt+r` same case, whole words, regular expression; `i` and `x` type the files to include and to leave out; `↑` `↓` move through the matches; `enter` opens the match's file at its line; `r` searches again; `esc` stops a search that runs. `shift+r` types the replacement, then `s` replaces on the selected line, `f` in its file, `shift+a` in every file (asks, with the count). |
-| `worktrees` | `↑` `↓` move, `enter` opens New agent in the selected worktree, `n` makes a worktree for a new branch (type its name, pick its base, `enter`), `l` locks or unlocks the selected one, `p` prunes the ones whose folder is gone (asks), `r` reads again. |
-| `performance` | On the line: a click, or `enter`, opens the popup. In the popup: `↑` `↓` move, `enter` folds or unfolds the group, `r` reads again, `esc` closes. |
-| `backlog` | `←` `→` the state shown, `↑` `↓` move, `a` adds, `e` edits, `[` `]` move it back or on, `d` deletes (asks), `s` starts an agent on it, `r` reads again; on the desktop `enter` opens the ticket's page, `esc` returns. |
+| `changes` | `↑` `↓` pick the previous and the next file, `t` tree or flat, `r` reads again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
+| `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). In Feedback, `enter` sends each agent its own comments and `esc` closes. |
+| `lsp` (Editor) | Type a path and `enter` to open it; `ctrl+s` saves; `ctrl+o` opens another; `escape` goes back from the path. `ctrl+k` then `i` the hover at the caret, `f12` (or ctrl and a click) the definition, `shift+f12` the references, `ctrl+shift+o` the file's outline, `ctrl+t` the project's symbols; in a list a click goes; `esc` closes the hover, then the list. |
+| `git-graph` | `r` reads again, `↑` `↓` (or a press) pick a commit and show its details and files; a press on a file shows its diff; `ctrl` and a press on a second commit compares the two; a right click, or `shift+f10` on the picked commit, opens the commit's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it); `esc` clears the comparison, then closes the details. |
+| `pull-requests` | `↑` `↓` move, `enter` opens one, `escape` back to the list, `r` reads again, `f` filters (all, mine, review requested), `c` a new pull request. In one opened: `o` opens it on GitHub, `k` checks it out (asks where). |
+| `search` | Type and `enter`; `↑` `↓` move through the matches, `enter` opens the match's file at its line, `r` searches again, `esc` stops a search that runs. |
+| `worktrees` | `↑` `↓` move, `enter` goes to the agent that works in the selected worktree, `a` starts one there, `n` makes a worktree for a new branch, `l` locks or unlocks the selected one, `p` prunes the ones whose folder is gone (asks), `r` reads again. |
+| `performance` | A press on the figures opens the dialog. There: a press on a group folds or unfolds it, a press on a column's header sorts by it, `r` reads again, `esc` closes. |
+| `backlog` | `←` `→` the state shown, `↑` `↓` move, `enter` opens the ticket's page and `esc` returns, `a` adds, `e` edits, `[` `]` move it back or on, `d` deletes (asks), `s` starts an agent on it, `o` opens New session for it, `c` copies it, `r` reads again. |
 
 ## What each one shows
 
-- **Files** reads one folder at a time, as you open it, and leaves `.git` out. A folder shows `▸` closed and `▾`
-  open; a folder not read yet holds `…`, an empty one `(empty)`. Files the agent writes appear by themselves.
-  A file git sees as changed ends with its letter: `M` modified (amber), `A` added and `?` untracked (green), `D`
-  deleted and `U` in conflict (red), `R` renamed (blue). A folder that holds a change, at any depth, ends with an
-  amber `●`; everything inside an untracked folder is `?`. Without colour the letters and `●` say the same.
-  - **On the desktop** the name itself takes its git colour: modified and renamed blue, added green, untracked and
-    deleted grey (deleted struck through), in conflict amber; what git ignores is dimmed. A changed file ends with
-    its `+`/`−` line counts and its letter. Every folder above a change takes the strongest state of what it holds
-    (conflict, then modified, added, deleted, renamed, untracked) and the number of changed files inside, folded or
-    not. A folder being read shows `Loading…` and grey bars; one that could not be read says why, with **Try again**;
-    an empty one says `Empty folder`. The foot says what a press does: **one press** on a changed file opens
-    Changes on it (on any other file it only selects); a **double press** on any file opens it in a tab of its
-    own; a press on a folder folds or unfolds it. `enter` opens the selected file, `space` opens its changes. The
-    right press menu: Open, Open changes, New file, New folder, Rename, Delete, Copy path, Show in file manager,
-    Refresh, Collapse all.
-  - **Filter (desktop):** the row above the tree. `/` gives it the keys; `esc` clears it, a second `esc` gives the
+- **Files** reads one folder at a time, as you open it, and leaves `.git` out. Files the agent writes appear by
+  themselves.
+  - **Git colours:** modified and renamed names are blue, added green, untracked and deleted grey (deleted struck
+    through), in conflict amber; what git ignores is dimmed. A changed file ends with its `+`/`−` line counts and
+    its letter (`M`, `A`, `?`, `D`, `U`, `R`). Every folder above a change takes the strongest state of what it
+    holds (conflict, then modified, added, deleted, renamed, untracked) and the number of changed files inside, folded
+    or not.
+  - **While it reads** a folder shows `Loading…` and grey bars. One that could not be read says why, with **Try
+    again**; an empty one says `Empty folder`.
+  - **A press:** one press on a changed file opens Changes on it (on any other file it only selects); a double press
+    on any file opens it in a tab of its own; a press on a folder folds or unfolds it. `enter` opens the selected
+    file, `space` opens its changes.
+  - **The menu** (a right press): Open, Open changes, New file, New folder, Rename, Delete, Copy path, Show in file
+    manager, Refresh, Collapse all.
     keys back to the tree. It keeps the files whose path holds the typed letters in order (`rdme` finds
     `docs/readme.md`), with their folders opened and the letters marked, from the whole folder, opened or not, as
     git lists it (what `.gitignore` names is left out). At most 500 show, then "N more: type more to narrow". Nothing
     matches: "No file matches" and **Clear filter**.
-  - **Drag to move (desktop):** drag a file or a folder onto a folder: it moves there. A file's row means its
+  - **Drag to move:** drag a file or a folder onto a folder: it moves there. A file's row means its
     folder; below the rows, the agent's folder itself. The folder aimed at is outlined, a closed one opens after
     600 ms under the pointer, and `esc` cancels. A note says what moved where, with **Undo** for 10 seconds.
-  - **Images (desktop):** a png, jpg, jpeg, gif, webp or svg opens in its tab as the picture, fitted to the tab and
+  - **Images:** a png, jpg, jpeg, gif, webp or svg opens in its tab as the picture, fitted to the tab and
     never drawn larger than its own size, with its pixel size and file size in the header. No editor.
   - **Autosave:** `[extensions.files] autosave` in `config.toml`: `"off"` (the default; only `ctrl+s`), `"focus"`
     (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). It says nothing when
@@ -110,7 +109,7 @@ A view's keys work while its block has the focus; every other key stays the agen
     a name row opens under the header, and says why a name cannot be (empty, a `/`, `< > : " | ? *`, or already
     there). A new file opens in its tab. A delete asks first and names what goes: a folder goes with all it holds.
   - **The File tab** holds every file you open, a tab each, `●` on one with unsaved edits. Above the text: the
-    folder down to the file (`shop › src › a.ts`) and, on the desktop, the caret's place (`Ln 12, Col 4`).
+    folder down to the file (`shop › src › a.ts`) and the caret's place (`Ln 12, Col 4`).
     `· modified` shows until `ctrl+s` saves it, with the line endings and the final newline it was read with;
     `ctrl+shift+s` saves every tab and says how many saved. A change on disk is read again by itself while nothing
     is edited; with edits it is never read over them: a notice says the file changed, and **Keep mine** (`ctrl+s`)
@@ -130,15 +129,15 @@ A view's keys work while its block has the focus; every other key stays the agen
     (`2 changes · +3 -2 · change 1 of 2`); `f7` goes to the next change and `shift+f7` to the previous, around the
     ends. `f8`, or a click on **File** in the header, shows the file to edit; `f8` again comes back. A file git
     says is deleted shows its changes only, every row removed.
-  - **Markdown preview** (`alt+p`, or **Source · Preview · Both** in the desktop header): the file drawn as
+  - **Markdown preview** (`alt+p`, or **Source · Preview · Both** in the header): the file drawn as
     Markdown beside the text, or alone. It follows your typing. An image beside the file (`![logo](./img/logo.png)`,
     a path relative to the file, an absolute path or a `file:` URL) is shown at its own size, never wider than the
     column; one that cannot be shown is its alt text.
-  - **Outline** (desktop, in Preview and Both): a column of ticks at the left centre of the preview, one per
+  - **Outline** (in Preview and Both): a column of ticks at the left centre of the preview, one per
     heading, shorter and set in for a sub-heading, the brightest the one you are reading. Point at it and it
     opens into the list of headings, sub-headings indented under theirs; press one and the preview scrolls to
     it. It closes when the pointer leaves, or on `esc`.
-    On the desktop it is drawn as the earlier Orrery ADE drew it: a reading column 760 points wide, centred;
+    The preview is a reading column 760 points wide, centred;
     headings in their sizes (h5 and h6 in capitals); inline code in the accent on a chip; code blocks in a card
     with their language above and syntax colours; quotes with an accent bar; tables in a bordered box; task lists
     with their boxes; front matter as a small `yaml` card. The wheel and the scroll bar move it, and it keeps its
@@ -147,10 +146,10 @@ A view's keys work while its block has the focus; every other key stays the agen
     and move, or click it and move; the page goes the way the pointer is from where you started, faster the
     farther, and a wide table or code block you started on goes sideways too. A small round mark shows where you
     started. Releasing a hold, any press, `esc` or the pointer leaving the preview stops it.
-  - **Comment on a file**, as the earlier Orrery ADE took one. The comment joins Review's list for the session
+  - **Comment on a file.** The comment joins Review's list for the session
     running in the file's folder, and goes with Review's others when you press **Send** there.
     - In the preview: select text in a block; **Comment** shows at the end of the selection. Press it.
-    - In the source, on the desktop: point beside the line numbers and a **+** shows on that line. Press it, drag
+    - In the source: point beside the line numbers and a **+** shows on that line. Press it, drag
       over more lines if you want (they tint as you go), release.
     - From the keyboard: `alt+m` comments on the caret's line or the selected lines, or on the preview's
       selection while it shows.
@@ -165,58 +164,30 @@ A view's keys work while its block has the focus; every other key stays the agen
     `.orrery/history/`, listed by date and size. Picked, it shows as History does.
   - **Restore this version** (History and Local history) asks first, then keeps the tab's text in local history,
     unsaved edits too, and writes the version over the file: nothing is lost by a restore.
-- **Changes** lists the staged files, then the unstaged ones, each with its `+8 -3`, as a tree of folders or a flat
-  list (`t`). The header names the branch, how far it is from its remote (`↑2 ↓1`) and the file count. A rename
-  reads `old → new`. It reads again by itself when the folder changes.
-  - **Commit** asks for a message; **Amend** for a new one, empty keeps the last. A commit with nothing staged, or
-    no message, says what to do. **Push** of a branch that tracks no remote asks to push it and track it
-    (`--set-upstream`). **Pull** fast-forwards only: a branch that went its own way is never merged for you.
-  - **Discard** throws away a file's unstaged change; for a file git does not track it deletes the file, and says
-    so first. A staged change is never discarded: unstage it first.
-  - **A file's diff** (`d`) shows one hunk at a time; a hunk is staged, unstaged or discarded alone.
-  - **Branches** (`b`) lists local and remote branches; switching and a new branch run git's own. **Stashes** (`z`)
-    stash every change with a message, apply one, or drop one.
-  - **On the desktop** a file's name takes its state's colour (M blue, A or a new file green, D struck through, U the
-    conflict colour) and a folder's is never coloured; what git says is on the row's right (`+added −removed` and its letter). A press on a row only picks it (a double press too: **Open in a tab**, over its change,
-    opens the file), a right click on a row (or `shift+f10` on the picked one) opens its menu (**Open diff**, **Open file**, **Rename…**, **Open in
-    default app**, **Show in file manager**, **Discard changes**, **Delete**; the last two ask first; for a deleted
-    file only Open diff and Discard changes; the two that leave the app are refused for a session on another
-    machine), the picked file's change shows beside the list (**Unified** or **Side by side**, remembered in `[extensions.changes] diff`). The list is 360
-    points wide, never over 40 % of the dialog. The desktop dialog only shows the changes: no commit box, no
-    stage buttons, no **Stage all** / **Unstage all**, no per-hunk **Stage** or **Discard**. Stage, commit, pull and
-    push from the session or its terminal.
-  - **Discard changes** (the desktop's row menu) puts the file back as the last commit has it, staged edits
-    included: a new file is deleted, a renamed one comes back under its old name. It cannot be undone, so it asks
-    first; a conflicted file is refused (resolve it, or abort the merge, in a terminal).
-  - **Create pull request…** (the dialog's **⋯**, on the desktop) drafts one from the branch's commits: one commit
-    gives its subject and body, more give the branch's name and their subjects. Pick the branch to merge into
-    (the repository's default first) and draft or not, then **Create pull request** runs `gh pr create` and shows
-    the new number with **Open on GitHub**. A branch not on GitHub, or with commits GitHub lacks, is pushed first,
-    after a yes; a branch that has an open pull request shows that one instead of the form.  - While a merge or a rebase is half done, discard, stash and switching are off and the reason shows.
-  - **Conflicts** (on the desktop): while a merge, a rebase or a cherry-pick has stopped, a **Conflicts** section sits
-    above Staged with the count and what stopped (`Merging main into feat/x`, `Rebasing feat/x · 2 of 5`), each
-    file with its kind (both modified, deleted by us or them, added by both). A picked file shows its conflicts one
-    by one (diff3's base too, when the file has it), each with **Ours**, **Theirs** and **Both**, which write the
-    file; **Take ours** and **Take theirs** take a whole side (`git checkout --ours` / `--theirs`; a side that
-    deleted the file removes it). **Mark resolved** stages the file (`git add`) and refuses while a marker is left,
-    with how many. **Open in a tab** edits it by hand. **Continue** runs once no file is unmerged (a merge takes a
-    message; empty keeps git's), **Abort** asks first. In a session that runs an agent, **Resolve with the agent**
-    types a prompt into its terminal, after the app asks you: the operation, the files, and to continue, never to
-    abort or push. A shell session has no such button.
-  - **Merge main into this branch** and **Rebase onto main** (the dialog's **⋯**; the repository's default branch by
-    name) fetch it first, then run git with diff3 markers; a stop on conflicts lands in Conflicts. A merge runs over
-    uncommitted changes (git refuses what it would overwrite, and says which files); a rebase needs a clean tree and
-    says to commit or stash first. Neither stashes for you.
-  - **Branches** (the branch chip) also renames a branch in place, deletes one (asks; a branch with commits no
-    other branch has asks a second time) and sets its upstream: **Publish** pushes one not on the remote and tracks
-    it, **Track origin/x** tracks its namesake, **Stop tracking** unsets it. The checked-out branch cannot be
-    deleted: switch first.
+- **Changes** shows every file changed since the last commit, and its diff. It only shows them: stage, commit,
+  pull, push and conflicts are done by the agent, or in a terminal.
+  - **The list** is a tree of folders or a flat list (**Tree / Flat**, or `t`), with the file count and `+a −b` over
+    it. A name takes its state's colour (M blue, A or a new file green, D struck through, U the conflict colour) and
+    ends with its `+added −removed` and its letter. A rename reads `old → new`. A file both staged and unstaged is one
+    row.
+  - **The diff** of the picked file shows beside the list, **Unified** or **Side by side** (remembered in
+    `[extensions.changes] diff`). **Open in a tab** opens the file in Files. Drag the border between the list and the
+    diff to size the list; the width is kept across restarts.
+  - **The menu** (a right click, or `shift+f10` on the picked file): **Open diff**, **Open file**, **Rename…**, **Open
+    in default app**, **Show in file manager**, **Discard changes**, **Delete**. The last two ask first. A deleted file
+    has only Open diff and Discard changes. The two that leave the app are refused for a session on another machine.
+  - **Discard changes** puts the file back as the last commit has it, staged edits included: a new file is deleted, a
+    renamed one comes back under its old name. It cannot be undone. A conflicted file is refused: resolve it, or abort
+    the merge, in a terminal.
+  - **It reads again by itself** when the folder changes; **Refresh** (`r`) reads by hand.
+  - **An agent** can do more through the app's actions: stage, commit, push, pull, branches and stashes
+    ([What agents can do in the app](../automate/agents-in-the-app.md)).
 - **Review** compares the agent's folder with its last commit (`git diff HEAD`): staged and unstaged together.
   A file git does not track yet is reviewed as a new file, against empty (`git diff --no-index`, which writes
-  nothing to the index): every line is added and takes a comment like any other. On the desktop it is listed after
+  nothing to the index): every line is added and takes a comment like any other. It is listed after
   the changed files with a **new** mark. Comments wait in a queue, per agent, until you
   send them ([Review and the feedback queue](#review-and-the-feedback-queue)). Review writes no file.
-  In Orrery Desktop the file list is read from git's counts alone, and a file's diff when the file is shown
+  The file list is read from git's counts alone, and a file's diff when the file is shown
   ("Reading the file's diff…"), kept until `r`, ↻ or another folder. A read that fails says so with **Try again**.
   **Unified** or **Side by side** is remembered in `[extensions.review] diff` (`unified` or `split`), as Changes
   keeps its own.
@@ -227,7 +198,7 @@ A view's keys work while its block has the focus; every other key stays the agen
   ([What agents can do in the app](../automate/agents-in-the-app.md)); sending stays yours.
   Limits: only the rows in view are drawn, so a row that scrolls out loses hover and focus (the list scrolls
   to the shown file when it changes other than by a press); a huge diff is read and drawn whole; "moved" on the Review card shows only for files whose diff was
-  read; in the terminal, Review still reads the whole diff at once. Only the first 20 new files are reviewed (one
+  read. Only the first 20 new files are reviewed (one
   git call each); the rest are named under the list, so add them (`git add -N`) or review in smaller steps. A new
   file's `+` count is not shown in the list (git's counts skip untracked files), and a new binary file says so only
   once it is shown. Changes and Review keep their layout apart (one key each): switching one leaves the other.
@@ -241,9 +212,8 @@ A view's keys work while its block has the focus; every other key stays the agen
   disk since you opened it (the agent edited it too), nothing is written and it asks; `ctrl+s` again overwrites,
   `ctrl+o` reopens it. `ctrl+o` with an unsaved edit asks first too. A file that changes on disk while you have
   no edit reads again by itself.
-- **Git graph** marks the checked-out branch `*` and shows `→ origin/main (ahead 1)`, or `(gone)` for an upstream
-  that was deleted. The history is git's own graph lines: `*` a commit, `|` `/` `\` the branches between. On the
-  desktop each lane has a colour and each commit's branches and tags are badges.
+- **Git graph** marks the checked-out branch and shows what each branch tracks: `→ origin/main (ahead 1)`, or
+  `(gone)` for an upstream that was deleted. Each lane has a colour, and each commit's branches and tags are badges.
   - **A commit picked** shows its message, author, date, full hash (with a copy button) and its parents (a press
     picks one), the files it changed with their letter and `+added −removed`, and, for a file pressed, its diff
     (**Unified** or **Side by side**, remembered in `[extensions.git-graph] diff`, `unified` or `split`). A merge shows
@@ -255,7 +225,7 @@ A view's keys work while its block has the focus; every other key stays the agen
     here… (a name git refuses or one taken is said before anything runs), Checkout (detached HEAD)…, Cherry-pick…,
     Revert…, Reset to here…. Every command that writes asks first. Reset offers Soft, Mixed and Hard and names what
     each loses; Hard over uncommitted changes asks a second time, with the count. A failed command shows git's own
-    message and what to do (a conflict: resolve it in Changes or abort it in a terminal).
+    message and what to do (a conflict: resolve or abort it in a terminal).
   - **Filter:** the field at the top keeps the commits whose subject or author holds the text, or whose hash starts
     with it.
 - **Pull requests** sums the checks up in a word and a glyph: `✗ 1 failing`, `● 2 running`, `✓ 5 passed`, and
@@ -282,16 +252,15 @@ A view's keys work while its block has the focus; every other key stays the agen
   `search.open` (a path and a line: the file in the Files File tab), on the folder of the session that runs it.
 - **Worktrees** marks the main worktree `main`, a locked one `locked`, and one whose folder is gone `✗ folder
   gone`. A new worktree goes beside the main one, named after both: `shop` and `fix/login` make `shop-fix-login`,
-  from the base you pick (or the agent's current commit). The branch name is checked before git runs. On the
-  desktop each row also shows how far it is ahead of and behind its upstream and its changed files, and has
-  **Delete** (asks first; the branch stays). In both the terminal and the desktop the list reads again by itself when
+  from the base you pick (or the agent's current commit). The branch name is checked before git runs. Each row also
+  shows how far it is ahead of and behind its upstream and its changed files, and has
+  **Delete** (asks first; the branch stays). The list reads again by itself when
   a branch, HEAD or a worktree changes, while the tab is shown. An agent lists the worktrees and opens New agent in
   one with `worktrees.list` and `worktrees.open`; it cannot make, delete, lock or prune one.
-- **Performance** adds one line over the key bar: `◔ Performance  cpu 4%  memory 1.2 GB  6 processes  a frame 6 ms`, read again every 2 seconds. It counts the ADE, every agent on this computer with the processes it
-  started, and the extensions' processes. A click on the line opens a popup, centred over the dimmed workspace:
-  `orrery --ade` with its views (a frame's time each) and its extensions' processes under it, then each agent
-  with its children under it, then the agents on other machines (`on <machine>`). Columns: name, kind, PID, CPU,
-  memory, a frame.
+- **Performance** adds its figures to the bottom strip: `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms`, read again every 2 seconds. It counts the app, every agent on this computer with the processes it
+  started, and the extensions' processes. **details** (or a press on the figures) opens a dialog: the totals, then
+  every process under the one that started it, with its kind, PID, CPU and memory, then the agents on other machines
+  (`on <machine>`).
 
 Every state is a word or a shape as well as a colour, so all of it reads without colour.
 
@@ -299,10 +268,10 @@ Every state is a word or a shape as well as a colour, so all of it reads without
 
 Each view says what went wrong and what to do, in its own block:
 
-- **Not allowed**: the ADE's refusal as it is, naming the `[requires]` entry and the consent to accept again.
-- **No agent open**: "Open an agent to …" (the desktop app: **No session open**, "Open a session …").
+- **Not allowed**: the app's refusal as it is, naming the `[requires]` entry and the consent to accept again.
+- **No session open**: "Open a session …".
 - **Not a git repository**, **no commit yet**: said, with the command that fixes it.
-- **`gh` missing or signed out** (Pull requests, Open PR): the install page, then `gh auth login`.
+- **`gh` missing or signed out** (Pull requests): the install page, then `gh auth login`.
 - **`rg` missing** (Search): it uses `git grep` instead; outside a git repository it says to install ripgrep.
 - **A command this Orrery does not have** (a new folder, a rename, a delete, a reveal in Files): "This Orrery cannot
   … yet. Update Orrery, or do it in the agent's terminal."
@@ -313,14 +282,14 @@ Each view says what went wrong and what to do, in its own block:
 Review's comments are not sent one by one: they wait in a queue, per agent, until you send them. You can review
 one agent, switch to another and comment there, then send everything at once.
 
-- **A comment** goes on a hunk (`c`), or on the desktop on any line: a press on its number, or the **+** beside it.
-  A line comment keeps the line's text, quoted in the message so the agent finds it.
-- **This agent's comments** go with `s`. On the desktop the Review card lists them by file, with an optional
-  overall note, **Send review to <agent>** and **Discard**.
-- **Feedback** (`f`, the feedback button in Review's header, or **Feedback** in [the desktop app](desktop.md)'s top
-  bar, which counts the queued comments) lists every agent's comments, each agent with its count. Remove one, discard
+- **A comment** goes on any line: a press on its number, or the **+** beside it. It keeps the line's text, quoted in
+  the message so the agent finds it.
+- **This agent's comments** are on the Review card, by file, with an optional overall note, **Send review to <agent>**
+  and **Discard**.
+- **Feedback** (its button in Review's header, or **Review queue** in the top bar, which counts the queued comments)
+  lists every agent's comments, each agent with its count. Remove one, discard
   an agent's, or write an overall note for an agent. An agent that was closed or has exited is marked so.
-- **OK** (`enter`) sends each agent its own comments as one message, one agent after the other. For each, the ADE
+- **OK** (`enter`) sends each agent its own comments as one message, one agent after the other. For each, the app
   first asks you (which extension, which agent, the text): **Send** types it into that agent's terminal and presses
   enter.
 - **What is kept:** a "no", or an agent that is closed or exited, keeps that agent's comments in the queue, with the
@@ -347,18 +316,15 @@ comes last.
 
 - **At most 50 comments per message.** An agent with more gets its first 50; the rest stay queued for the next OK,
   and Feedback says how many.
-- **The queue lasts while the app runs.** It is never written to a file: closing the ADE (or the desktop app) loses
+- **The queue lasts while the app runs.** It is never written to a file: closing it loses
   every comment not sent. **Discard** asks first (Cancel keeps them); a restart does not ask. Send, or copy what you
   need, before you close the app.
 - **The queue holds an agent by its terminal.** An agent closed and opened again (a saved agent reopened) is a new
   one: its old comments show as closed and cannot be sent to it. Discard them, or write them again.
 - **The moved-line check compares the quoted text with the line at the same number** in the agent's diff now. A line
-  that moved and was replaced by the same text is not caught; a hunk's comment is never checked. In the terminal
-  only the agent you look at is checked; the desktop reads every queued agent's diff when Feedback opens.
-- **A hunk's comment follows the hunk's header:** when the agent changes the hunk, the comment stays queued and is
-  sent, but no longer shows on the hunk.
+  that moved and was replaced by the same text is not caught. Every queued agent's diff is read when Feedback opens.
 - **One question per agent.** Sending to three agents asks three times ("Always for review" skips the rest until
-  the ADE closes).
+  the app closes).
 - **The message is typed into the agent's terminal** as one paste, each comment on one line.
 
 ## Editor and language servers
@@ -386,10 +352,10 @@ language = "go"          # optional: the server's language id, default the exten
 
 What it shows:
 
-- **The status line** (the header on the desktop) names the server, and says `starting…`, `indexing: <what>…` or
+- **The status line** in the header names the server, and says `starting…`, `indexing: <what>…` or
   `not started`. While an answer is slow it is asked again each second, so a first start says so.
 - **Diagnostics** after each read and save: marked in the text, and one line under it (`2 errors · 1 warning ·
-  line 12: expected …`, or `No problems`). On the desktop they are listed under the text; a click goes to the line.
+  line 12: expected …`, or `No problems`). They are listed under the text; a click goes to the line.
 - **Hover** (`ctrl+k` `i`, or **Hover**): what the server says about the symbol at the caret, in a card.
 - **Go to definition** (`f12`, ctrl and a click, or **Definition**): in the same file the caret moves; in another
   file it opens in Files at its line. `No definition found at the caret.` when there is none.
@@ -417,7 +383,7 @@ what to install.
 
 ## Turning one off
 
-In the desktop app's **Add-ons**, each installed extension has a **Loaded** switch. Turning it off writes, in the
+In **Extensions**, each installed extension has a **Loaded** switch. Turning it off writes, in the
 Orrery home's `config.toml` (`ORRERY_HOME`, else `~/.orrery`):
 
 ```toml
@@ -449,34 +415,29 @@ asks first.
 
 ## Limits
 
-- **Add-ons in the desktop app** opens on the roles Orrery's own agent needs filled (session store, provider,
+- **The Extensions screen** opens on the roles Orrery's own agent needs filled (session store, provider,
   client): each card names the installed extension that fills it, or reads missing with the command that
   installs one; pressing a card narrows the list to that kind. The cards show only when the list of extensions
   could be read. The list can be narrowed by kind and by tag (when the list has tags) and sorted (installed
   first, name, recently updated, recently added). **Loaded** is a switch: see [Turning one off](#turning-one-off).
   One that comes with Orrery has no Remove. A linked folder's newer build of the same version reads
   **Update (newer build)**.
-
-- **Not in the release list yet.** They install from a checkout's folder; `orrery install files` by id comes with
-  a release that ships them. `changes` installs from `harness/extensions/views/changes`.
-- **Sending a review asks you first.** The ADE shows which extension, which agent and the text, and types
-  nothing until you press Send; "Always for review" holds until you close the ADE. Cancel keeps your comments.
+- **Sending a review asks you first.** The app shows which extension, which agent and the text, and types
+  nothing until you press Send; "Always for review" holds until you close the app. Cancel keeps your comments.
 - **Worktrees opens New agent with the folder filled in**; you still press Start.
-- **Review shows one hunk at a time**, which fits a 40-column tab; the whole file's diff is not drawn at once. A
-  binary file has no lines to show. A comment is on a hunk, not a line (on the desktop, on a line). Files not
-  tracked by git are named but not diffed: `git add -N <file>` puts them in the diff.
+- **A binary file has no lines to show** in Review.
 - **A sent review is typed into the agent's terminal** as one message, each comment on one line: a long review is
   one long paste. More in [Review and the feedback queue](#review-and-the-feedback-queue).
 - **The Editor is part of `lsp`** (one extension per product): installing it also gives Orrery's own agent hover,
   definitions, references and diagnostics as tools, and it is listed in both groups. It edits files that exist; it
   does not make new ones. More in [Editor and language servers](#editor-and-language-servers).
 - **The editor's check and its write are two calls**: a change landing between them is overwritten.
-- **File icons** (the desktop app): each file row in Files and Changes leads with its type's icon, 167 of them
+- **File icons**: each file row in Files and Changes leads with its type's icon, 167 of them
   (TypeScript, Rust, Java, Python, Go, `Cargo.toml`, `package.json`, `Dockerfile`, …; drawings from Material Icon
   Theme, MIT). The whole name is matched first, then the longest extension (`a.test.ts` before `.ts`). Limits: by
   name only, never by content, so a script with no extension gets the plain file; no patterns (`Dockerfile.dev` is
   plain); the icon says the type only, git state stays on the name's colour and letter; the set is fixed (no icon
-  themes, no setting to turn it off); the terminal ADE keeps its one character; diff headers, file tabs and the
+  themes, no setting to turn it off); diff headers, file tabs and the
   other views still show the plain file.
 - **Files and the editor show text only**: a file with a NUL in its first 8000 characters is called binary. A
   file is read whole, in one call; over 2 MB it opens read only, and over 4 MB the node does not read it.
@@ -498,20 +459,19 @@ asks first.
   or git) does not follow links either: files reached only through one are not in it.
 - **The filter searches git's list of the folder**: read when you first type, and again after a change the watch
   sees. A folder that is no git repository (or no `git`) is searched only in the folders opened so far, and the
-  filter says so. A list over 4 MiB (hundreds of thousands of paths) is cut, and the filter says so. The terminal's
-  tree has no filter.
+  sees. A folder that is no git repository (or no `git`) is searched only in the folders opened so far, and the
+  filter says so. A list over 4 MiB (hundreds of thousands of paths) is cut, and the filter says so.
 - **A drag moves inside the tree only**: not onto an agent's prompt, not out of the window. A drop never writes
   over an entry: a name the folder already holds is refused, with why, rather than asked about. A file open in a
   tab keeps its old path after a move: the tab says it is gone; open it again from the tree. Undo moves it back
   only while nothing has taken the old name.
 - **Images over 5 MiB are not shown**: the tab gives their size and "Too large to preview". A remote image comes
-  whole over the relay or SSH. On a screen scaled over 100% a small image is drawn at its pixel count in points. A
-  terminal shows an image as a binary file.
+  whole over the relay or SSH. On a screen scaled over 100% a small image is drawn at its pixel count in points.
 - **Autosave never writes** a file that is not UTF-8, one over 2 MB, an image, or one changed on disk since it was
   read: the tab shows the "changed on disk" notice instead, and you pick. It reads the file once before each write
   to know. Each autosave is a local history copy (the last 30 are kept). The setting is read when the File tab
   starts: reopen it after changing it; Settings · Views does not list it yet, so write it by hand. A pending
-  `"delay"` save is dropped if you close the File tab or the ADE within that second.
+  `"delay"` save is dropped if you close the File tab or the app within that second.
 - **Files changes only what is inside the agent's folder.** A path outside it is refused before anything runs.
   **Delete** moves the file or folder to this computer's Recycle Bin or Trash (**Move to trash**), where you restore it.
   Where it cannot (an agent on another machine, a network drive with no trash, a file too large for the Recycle
@@ -521,8 +481,8 @@ asks first.
 - **Files reads git's status once per change**: every change the watch sees, and `r`, runs `git status` over the
   whole repository (three `git` runs: where the folder sits in it, the status, the line counts). In a very large repository that
   is a second or more per change, and the marks arrive after the tree. Files never writes git's index.
-- **Files marks only what `git status` lists**: ignored files have no mark (dimmed on the desktop), a deleted file is no longer in the tree
-  (only its folder's `●` shows it; Changes lists it, and opens what was removed), and a renamed file's old path is not shown. Staged and unstaged are one letter:
+- **Files marks only what `git status` lists**: ignored files have no mark (they are dimmed), a deleted file is no longer in the tree
+  (its folder's count shows it; Changes lists it, and opens what was removed), and a renamed file's old path is not shown. Staged and unstaged are one letter:
   the unstaged change wins (`MD` shows `D`). Outside a git repository, or when `git` is missing or not allowed,
   there are no marks and no error; Changes says why git failed.
 - **Files opens in its own File tab, not in the editor.** Another view opens a file there with
@@ -530,7 +490,7 @@ asks first.
   its tree is closed (`ctrl+space g` shows the views again).
 - **The last writer wins**: `ctrl+s` after the "changed on disk" notice overwrites that change. Only the shown tab
   is watched: another tab is read again when it is shown, and asks then if it changed under your edits. Closing
-  the File tab, or the ADE, drops unsaved edits, and a notice names the files. A reload, a switch of tab and a
+  the File tab, or the app, drops unsaved edits, and a notice names the files. A reload, a switch of tab and a
   switch to Changes and back start the undo history again (the text is kept). A tab shown again keeps its caret,
   not its scroll. A file with both kinds of line ending is saved with CRLF throughout.
 - **A file's changes are against the last commit** (`HEAD`), staged or not. A file no commit holds yet, a folder
@@ -538,8 +498,8 @@ asks first.
   so. Changes is read only and shows the text as it is in the tab, saved or not. A commit made elsewhere is seen at
   the next save, change on disk or `ctrl+r`. An edit is its removed rows over its added rows: the words changed
   inside a row are not marked, and the header's count is what says which change you are on. A row longer than
-  the tab is cut with `…`. The File tab has no side-by-side form (Changes does, on the desktop), and no hunk is
-  reverted from it: use Changes.
+  the tab is cut with `…`. The File tab has no side-by-side form (Changes does), and no hunk is
+  reverted from it: edit the file, or discard it whole in Changes.
 - **JSON keys take their own colour in the file only**: in Changes and in a Markdown code block a key is
   coloured as any text value. A key whose `:` is on the next line, a key written without quotes (JSON5), and
   the keys of a file over 200 KB keep the value colour. The colours are fixed: no setting changes them.
@@ -558,7 +518,7 @@ asks first.
   is said, and the save stands.
 - **The Markdown outline is pointer only and reads `#` headings only**: no key opens it, and a title underlined
   with `===` or `---` or written as HTML is not listed. A file with fewer than two headings has none; past 40
-  headings only the first two levels are listed. It is not shown in Source, nor in the terminal. A heading far
+  headings only the first two levels are listed. It is not shown in Source. A heading far
   down a long file is reached in a few steps, as the preview lays the text out on the way. While open it covers
   the start of the lines behind it.
 - **The Markdown preview shows png, jpg, gif, webp and svg images up to 5 MB**, read on the agent's machine under
@@ -566,8 +526,8 @@ asks first.
   disagree, a larger one or another type shows its alt text. An svg is drawn as a picture: nothing in it runs. An
   HTML `<img>` shows its alt text. A web image (`https://`) shows only where the app lets views load it; else its
   alt text. Each image is read once while the file is open: close and open the file to see a changed one.
-- **A web or mail link (`http`, `https`, `mailto`) opens in the browser or the mail app**, on the desktop, once
-  you accepted Files' consent for it; in the terminal ADE it says to copy the address. A link to a file of the
+- **A web or mail link (`http`, `https`, `mailto`) opens in the browser or the mail app**, once
+  you accepted Files' consent for it. A link to a file of the
   session's folder opens that file in a tab; a `#` link and any other kind go nowhere.
 - **A Markdown file opens on its preview**, also when it has changes; **Source** and its changes are one press
   away. A file opened at a line (from Search, a diagnostic) opens on its text.
@@ -578,49 +538,29 @@ asks first.
   block, and the quote is one line of at most 160 characters. The selection is not tinted while the dialog is open.
 - **The preview's Comment needs the kit's Markdown to report a selection:** until it does, Comment never shows;
   `alt+m` in the source still works.
-- **The `+` is the desktop's only:** it sits in a narrow column of its own beside the line numbers. The wheel over
+- **The `+`** sits in a narrow column of its own beside the line numbers. The wheel over
   that column does not scroll the text, a drag does not scroll past the view's edge, and a release outside the
-  column drops the drag. The terminal ADE comments with `alt+m`.
-- **No comment card under the lines**, as the earlier ADE drew: the editor cannot draw between lines. A commented
+  column drops the drag.
+- **No comment card under the lines:** the editor cannot draw between lines. A commented
   line keeps a bar in the gutter and a commented block a mark in the preview's margin, while the view runs; a
   restart drops them. Change or drop a comment in Review.
 - **A wide table or code block scrolls sideways on its own**, its bar showing whenever it does not fit.
 - **The middle-button autoscroll starts at the first move of a hold**, not at the press (the window reports no
   middle press), and a click starts it at its release; moving no more than 12 points counts as a click. Sideways
   moves only the table or code block it started on: started elsewhere, it scrolls up and down only. A press that
-  ends it is not passed on (a link is not followed, no text is selected). The mark is the desktop's; the terminal
-  shows none.
+  ends it is not passed on (a link is not followed, no text is selected).
 - **The preview draws the first 256 KB** of a longer file, and says so; Source has all of it. It reads the whole
   text again on each edit, so a long file in **Both** costs some typing speed.
-- **Raw HTML in the Markdown shows as text** on the desktop (`<b>bold</b>` as written); nothing in it runs.
+- **Raw HTML in the Markdown shows as text** (`<b>bold</b>` as written); nothing in it runs.
 - **The page keys move the preview only while it shows alone** and no find or line row is open. In **Both** they
   are Source's: use the wheel or the scroll bar on the preview.
-- **Tables have no striped rows** and spacing between blocks is nsh's, close to but not exactly the earlier
-  ADE's.
-- **Changes stages a hunk from a patch** written to the repository's git folder: that is its `write`. A file over
-  1 MB has no diff drawn; open it with `enter`. Push is never forced. Conflicts, merge and rebase onto the default
-  branch, and branch rename, delete and upstream are the desktop dialog's: in the terminal's Changes they are git's
-  own, in a shell.
-- **Conflicts have no 3-way editor:** a hunk is Ours, Theirs or Both, or edited by hand in a tab. Markers nested
-  or out of order are not split (the file says so: take a side or edit it). A rename/rename or rename/delete
-  conflict shows as its files, with no view of its own; a submodule conflict shows as text. A side is cut past
-  20,000 characters (Open in a tab shows it all).
-- **In a rebase, ours is the branch being rebased onto** and theirs your commit: git's words, not swapped.
-- **What stopped is read from the git folder** (`MERGE_HEAD`, `rebase-merge/`, `CHERRY_PICK_HEAD`). A worktree's
-  git folder is outside the session's folder and may be refused: Conflicts then names the operation without its
-  branches or step. A rebase stopped on `edit`, with no conflict, shows no Conflicts section.
-- **Merge and rebase onto the default branch** use `origin`'s default (else `main`, then `master`); a fork's
-  `upstream` is not offered, and a fetch that fails (offline) stops it. Resolve with the agent needs the app's yes
-  each time (or Always, until the app closes); a session that has exited refuses it.
-- **Create pull request needs the GitHub CLI** (`gh`, signed in with `gh auth login`) on the session's machine;
-  without it the dialog says what to install or run. GitHub only, and its base is a branch of `origin` (a fork's
-  `upstream` is not offered). No template, reviewers, labels or assignees: add them on GitHub. It is in the desktop's
-  Changes only (the terminal's has none). A Pull requests tab already open shows the new one on
-  its next read (`r`).
+- **Tables have no striped rows.**
+- **Changes draws no diff** for a file over 1 MB or a binary one: open it in a tab.
+- **Changes compares with the last commit only:** staged and unstaged edits are not told apart, and a line edited
+  twice counts twice. A repository with no commit yet shows every file as new.
+- **The Changes list** is 240 points wide at least, the diff keeps 320, and the border moves with the pointer only.
 - **Git graph reads the last 200 commits** of every branch, and again when a branch, HEAD or a tag moves (it watches
-  the git folder while shown, in the terminal too); `r` reads at once. On the desktop **Load more**
-  under the list reads 200 more each time. Long subjects wrap at 40 columns. In a terminal a commit cannot be
-  picked: details, diffs, compare, the menu and the filter are the desktop's.
+  the git folder while shown); `r` reads at once. **Load more** under the list reads 200 more each time.
 - **The filter looks only in the commits read** (load more to search further back) and in their subjects, not their
   bodies; while it is on, the graph's lines between commits are hidden.
 - **A diff is not drawn** for a binary file or one over 4 MB. A rename shows `old → new`. Compare puts the older of
@@ -632,8 +572,8 @@ asks first.
   commit.
 - **Pull requests lists 30** of the repository `gh` finds for the folder, per filter. Create's base is a branch of
   `origin`; a fork's `upstream` is not offered. There is no merge, no review and no comment here: open it on
-  GitHub (`o`). `o` and Open PR open the browser of the machine the agent runs on. The list reads again when a
-  branch moves, in the terminal too.
+  GitHub (`o`), in the browser of the machine the agent runs on. The list reads again when a
+  branch moves.
 - **Check out in a new worktree** needs a branch name `gh` can make there: a branch already checked out in another
   worktree is refused by `gh`, and the worktree it made stays (remove it in Worktrees). The folder goes beside the
   main checkout, not where New session's worktrees setting points. New session opens there; starting it is yours.
@@ -645,22 +585,17 @@ asks first.
   holds the text. It has no undo: commit first, or use Local history.
 - **`search.find` answers at most 500 lines** and only reads; it runs on the focused session's machine, so a
   session on another machine is refused. `search.open` needs Files open, as a press on a match does.
-- **Worktrees makes a new branch** from the base picked, beside the main worktree. Delete is on the desktop only
+- **Worktrees makes a new branch** from the base picked, beside the main worktree. Delete is git's own
   (`git worktree remove`); git refuses a worktree with changes, or a locked one. Prune forgets only worktrees whose
   folder is gone.
-- **Performance in [the desktop app](desktop.md)** draws its popup as a table with no selected row: the arrow
-  keys move a selection you cannot see until `enter` folds its group; a click works. A read that fails (no answer in
-  30 seconds, or refused) shows on the line as one red-marked line with its reason, cut to fit, and **Try again**; the
-  line also tries again by itself every 2 seconds.
+- **A Performance read that fails** (no answer in 30 seconds, or refused) shows its reason in one line, with **Try
+  again**; it also tries again by itself every 2 seconds.
 - **Performance measures this computer only.** An agent on another machine is named, not measured or counted.
   CPU is 0 on the first read (it is measured between two). A view has no CPU or memory of its own, only a frame's
   time, so a view slow outside drawing does not show. A process that detaches from its agent is not listed. The
-  popup is a snapshot: `r` reads again. The line reads the process list every 2 seconds, shown or hidden (tens of
-  milliseconds each), and takes one row from the agent's terminal. In a window (`--window`) a frame's time is 0.
-  It cannot end a process yet: no host command does that (stop an agent from its tab). The line and the popup's
-  table fit from 80 columns up. Narrower, the table's rows wrap, and the line drops its
-  process count and frame time first, then its memory (at 40 columns: `◔ Performance  cpu 9% …  [details ›]`); all of it shows from about 52 columns.
-- **Performance must be installed to run**: it asks to read the list of Orrery's processes, which names every
+  dialog is a snapshot: `r` reads again. The strip reads the process list every 2 seconds, shown or hidden (tens of
+  milliseconds each). It cannot end a process: stop an agent from its tab.
+- **Performance runs once you accept its question**: it asks to read the list of Orrery's processes, which names every
   command an agent runs, so it does not start before you accept that.
 - **Every read is a round trip** to the agent's machine; a tab view reads when its agent's folder changes or on
   `r`, Files and the editor also when a file changes.

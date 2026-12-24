@@ -6360,8 +6360,6 @@ version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
- "clap",
- "crossterm",
  "dispatch2",
  "futures-util",
  "log",
@@ -6388,7 +6386,6 @@ dependencies = [
  "orrery-view",
  "parking_lot",
  "ratatui-core",
- "ratatui-crossterm",
  "serde",
  "serde_json",
  "tempfile",

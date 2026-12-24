@@ -821,7 +821,7 @@ mod tests {
         assert_eq!(t.last().map(String::as_str), Some(HINT.trim_start()));
         // The header is outside the scroll: it stays.
         let scroll = a.iter().position(|e| e.kind == "Scroll").unwrap();
-        assert!(at("Process") < t.iter().position(|x| x == "orrery --ade").unwrap());
+        assert!(at("Process") < t.iter().position(|x| x == "Orrery Desktop").unwrap());
         assert!(a.iter().position(|e| e.on.first().is_some_and(|(_, h)| h == "sort:pid")).unwrap() < scroll);
     }
 

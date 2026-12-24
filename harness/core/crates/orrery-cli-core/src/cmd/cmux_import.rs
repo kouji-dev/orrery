@@ -763,8 +763,7 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
             .step("bring them over", "orrery ade import --source cmux")
     } else {
         println!("{}", style::quiet(&format!("in {}", config.display())));
-        Report::success("open them in the desktop's sidebar")
-            .step("or the terminal ADE", "orrery --ade")
+        Report::success("open them in Orrery Desktop's sidebar")
     };
     println!("{}", next.render().trim_end());
 }

@@ -94,7 +94,7 @@ interface app {
     shared: func(key: string) -> option<string>;
     set-shared: func(key: string, value: string);
     notify: func(text: string);
-    /// A line in the ADE's log for this view (`orrery --ade` with `ORRERY_LOG`), for the author.
+    /// A line in Orrery Desktop's log for this view (with `ORRERY_LOG`), for the author.
     log: func(text: string);
 }
 

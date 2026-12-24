@@ -1391,7 +1391,7 @@ fn manifest_file(roots: &[PathBuf], ext: &str) -> Result<PathBuf, String> {
 
 /// `orrery node --stdio`: one connection on stdin and stdout, carried to
 /// this machine's node (decision 0146 §5, for SSH), started first when none
-/// runs (as `orrery --ade` does), so `ssh host orrery node --stdio` needs
+/// runs, so `ssh host orrery node --stdio` needs
 /// nothing else. Its terminals live in the node, so they outlive this process
 /// and the SSH session.
 ///
@@ -1417,7 +1417,7 @@ pub fn stdio(machine: Option<&str>) -> ! {
             format!("Orrery could not find its own program: {e}"),
         )
     });
-    let node = orrery_cli_core::cmd::ade::node_or_start(&exe, "`orrery node --stdio`");
+    let node = orrery_cli_core::cmd::cluster::node_or_start(&exe);
     let name = node.pipe.trim_start_matches("pipe:").to_owned();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

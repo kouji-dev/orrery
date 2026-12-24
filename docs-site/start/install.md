@@ -6,22 +6,43 @@ order: 1
 
 # Install
 
-Orrery has two parts you can install on their own:
+Orrery is three products. Most people start with Orrery Desktop.
 
-- **`orrery`**, the command-line harness: the TUI, one-shot runs, the node.
-- **The ADE**, the desktop app. Its Agent mode runs `orrery` sessions; its IDE mode runs any CLI agent. It is frozen
-  at its last release: its successor is `orrery --ade` ([moving over](../ade/move-to-orrery.md)).
+| Product | What it is | Get it | Runs on |
+|---|---|---|---|
+| **Orrery Desktop** | Every agent in one window: Claude Code, Codex, Orrery's own and more | [Download](https://github.com/kouji-dev/orrery-releases/releases/latest), or from [getorrery.dev](https://getorrery.dev) | Windows 10 and 11, macOS on Apple silicon |
+| **The Orrery harness** (beta) | `orrery`, an agent in your terminal that you can shape at every level | [The installer](#install-the-harness) below | Windows, macOS on Apple silicon, Linux |
+| **Orrery Cloud** | Your machines and sessions on every screen | Coming soon | |
 
-You only need the ADE if you want the desktop app. Everything in these docs works with `orrery` alone.
+Orrery Desktop brings its own copy of the harness, so you need only one of them. On Linux there is no Orrery Desktop
+yet: use the harness.
 
-| What | Comes with | Opens with |
-|---|---|---|
-| `orrery`, the harness | the installer below | `orrery` |
-| The ADE in this terminal | the installer below on Windows (`orrery-app.exe` beside `orrery.exe`); on Linux and macOS not yet: `cargo build -p orrery-app` in a checkout | `orrery --ade` |
-| The ADE in a window (Windows) | the installer below | `orrery --ade --window`, or **Orrery ADE** in the Start menu ([The ADE in a window](../use/ade-window.md)) |
-| The old desktop ADE (frozen) | its own download, below | **Orrery** in the Start menu |
+## Install Orrery Desktop
 
-## Install `orrery`
+1. Open the [latest release](https://github.com/kouji-dev/orrery-releases/releases/latest).
+2. On Windows, run `Orrery_<version>_x64-setup.exe`. It installs for your user, with no administrator rights.
+3. On a Mac, open `Orrery_<version>_aarch64.dmg` and drag Orrery to Applications.
+
+Then open **Orrery**. [Orrery Desktop](../use/desktop.md) shows the window and the first start. It
+[updates itself](../use/desktop.md#updates).
+
+### Open it on a Mac
+
+Orrery is not notarized by Apple yet, so macOS refuses it the first time.
+
+1. Open Orrery. macOS says it cannot verify it, or that it is damaged. Close that.
+2. In Terminal: `xattr -dr com.apple.quarantine /Applications/Orrery.app`, or use System Settings → Privacy & Security → **Open Anyway**.
+3. Open Orrery again.
+
+**Limits**
+
+- **No Linux build and no Intel Mac build.** On Linux, use the harness.
+- **An installed old ADE updates itself to Orrery Desktop.** Your projects and agents come over with one question at the first start ([Coming from another app](../use/desktop.md#coming-from-another-app)).
+- **An old ADE installed for all users (0.1.x or 0.2.0, in `C:\Program Files\Orrery`) cannot update itself.** If it keeps asking for administrator rights, uninstall "Orrery" 0.1.x or 0.2.0 in **Settings → Apps**, then install Orrery Desktop.
+
+## Install the harness
+
+The harness is in beta: commands, settings and the extension API can still change between versions.
 
 On Linux, macOS (Apple silicon, M1 and newer) or Git Bash:
 
@@ -35,7 +56,7 @@ On Windows, in PowerShell:
 irm https://getorrery.dev/install.ps1 | iex
 ```
 
-The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine, **the `orrery` binary, and on Windows `orrery-app.exe` (the ADE) beside it**, and **checks its sha256 before it writes anything**.
+The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the `orrery` binary for your machine, and **checks its sha256 before it writes anything**.
 
 It installs `orrery` to:
 
@@ -43,6 +64,8 @@ It installs `orrery` to:
 - `~\.orrery\bin` on Windows, added to your user `PATH`.
 
 Run the installer again to upgrade the binary in place. The next `orrery` updates Orrery's own extensions to match: see [updates](../extend/install.md#orrerys-own-extensions-follow-it).
+
+On Windows, an upgrade removes the `orrery-app.exe` an older version installed, and its Start-menu shortcut.
 
 ### Installer settings
 
@@ -79,39 +102,11 @@ orrery providers
 - **`ORRERY_WITH_RELAY` needs the network and a release that carries the relay.** If `orrery install relay` fails, the installer says so and the `orrery` binary stays installed. The relay no longer lands on `PATH`: it is an extension.
 - **Linux builds are the static musl ones.**
 - **No Intel Mac build.** The installer says so and stops. To know which Mac you have: Apple menu → About This Mac shows `Chip: Apple M…` on Apple silicon and `Processor: Intel` on Intel.
-- **macOS builds are not notarized yet.** `curl | sh` is not stopped by Gatekeeper; an archive downloaded in a browser is, until you clear it (see [Open the ADE on a Mac](#open-the-ade-on-a-mac)).
+- **macOS builds are not notarized yet.** `curl | sh` is not stopped by Gatekeeper; an archive downloaded in a browser is, until you clear it (see [Open it on a Mac](#open-it-on-a-mac)).
 - **A memory limit is not enforced on macOS,** which has no such ceiling: it is reported as unenforced.
 - **On Linux and macOS, a node or `serve` socket lives in `/tmp/orrery-<uid>/`,** a folder only you can enter. If something else already holds that name, `orrery` refuses it and says to remove it. A socket left by a crash is cleared at the next start.
 - **A very long `TMPDIR` falls back to `/tmp`** for private sockets; if that fails too, the error says to set a shorter one.
 - Extensions left unpacked by harness-v0.2.x beside the old `orrery` are ignored by the new one; the first run installs from the release.
-
-
-## Install the ADE
-
-Download it from the [ADE page](https://getorrery.dev/ade.html), whose button defaults to your platform, or from the [latest release](https://github.com/kouji-dev/orrery-releases/releases/latest): `-setup.exe` or `.msi` on Windows. A macOS build (`.dmg`, Apple silicon) is not published yet; the button offers it from the first release that has one.
-
-The ADE does not ship `orrery`. The first time you open Agent mode without it, the ADE offers to install it into `~/.orrery/bin`, from the same release files and checksums as the scripts above. See [Agent mode](../ade/agent-mode.md).
-
-### Open the ADE on a Mac
-
-Once a macOS build is published: it is not notarized until Orrery has an Apple Developer account, so macOS refuses it the first time.
-
-1. Open the `.dmg` and drag Orrery to Applications.
-2. Open Orrery. macOS says it cannot verify it, or that it is damaged. Close that.
-3. In Terminal: `xattr -dr com.apple.quarantine /Applications/Orrery.app`, or use System Settings → Privacy & Security → **Open Anyway**.
-4. Open Orrery again.
-
-### ADE updates
-
-The ADE installs its updates for you, into `%LOCALAPPDATA%\Programs\Orrery`, without asking for administrator rights, then starts again. Its program file is `orrery-ade.exe`; the Desktop and Start-menu shortcuts and the agent hooks point at it.
-
-**Limits**
-
-- **Automatic installs stop after 3 tries of one version.** If an update installs but the same version is still offered when the ADE comes back, the ADE stops installing it at startup. It opens normally, and the update notice still offers **Install**. The installer's log is `%TEMP%\orrery-updater.log`.
-- **An install for all users from 0.1.x or 0.2.0 (`C:\Program Files\Orrery`) cannot update itself.** The update package is per-user, so the old copy restarted itself, found the same update and asked for administrator rights again. From 0.25.1, once you allow that prompt, the update disables the old copy, so it cannot restart, and uninstalls it. If you refuse the prompt each time, the old copy keeps asking: uninstall "Orrery" (version 0.1.x or 0.2.0) from **Settings → Apps**.
-- **Updating from 0.24.x to 0.25.0, the ADE did not start again by itself.** Open Orrery from the Start menu. From 0.25.1 the installer starts it.
-- **A taskbar pin you made before 0.25.0 no longer opens the ADE.** Pin Orrery again.
-- The step that runs after an install logs to `%TEMP%\orrery-after-install.log`. All of this is Windows-only; macOS is not published yet.
 
 ## Next
 

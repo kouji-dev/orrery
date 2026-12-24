@@ -1,11 +1,8 @@
 // The extensions screen (decision 0144, design: extensions, extension-consent,
 // extensions-installed): one list in two groups with their fixed sentences,
 // and the consent to an install drawn by the app, never by the extension.
-import { cleanup, keymap, signal, Text, View, type Signal } from "nsh";
+import { type Signal } from "nsh";
 import { call, explain } from "./orrery.js";
-import { C, CH, CW, clip, cols, mono, screen, say } from "./state.js";
-import { Buttons, Gap, Panel } from "./panels.js";
-import { Badge, Button, Kbd, Loading, clamp, desktop } from "./sdk/ui.js";
 
 /** Decision 0144 §2, word for word. */
 export const WORKSPACE = "Works with every agent";
@@ -123,7 +120,7 @@ export function rolesOf(rows: Row[]): Role[] {
   });
 }
 
-/** What stays on whatever the switch says (the host refuses it too, `enabled.rs`): the terminal client. */
+/** What stays on whatever the switch says (the host refuses it too, `enabled.rs`): the terminal client (`orrery`). */
 export const STAYS_ON = ["ratatui"];
 /** Whether a row gets the Loaded switch: installed, its state known, and not one that stays on. */
 export function switchable(r: Row): boolean {
@@ -216,189 +213,4 @@ export function grouped(all: Row[], f: ExtFilter): { r: Row; group: "workspace" 
     // An old list without `groups` (decision 0150 §3).
     ...keep.filter((r) => !r.workspace && !r.agent).map((r) => ({ r, group: "other" as const })),
   ];
-}
-
-export function Extensions() {
-  const rows = signal<Row[] | null>(null);
-  const failed = signal<string | null>(null);
-  const filter = signal<"all" | "workspace" | "agent" | "installed">("all");
-  const pick = signal(0);
-  const consent = signal<Row | null>(null);
-  const busy = signal(false);
-  const load = () => loadExtensions(rows, failed);
-  load();
-  const visible = () => grouped(rows() ?? [], filter());
-  const FILTERS = ["all", "workspace", "agent", "installed"] as const;
-  const step = (by: number) => {
-    filter.set(FILTERS[(FILTERS.indexOf(filter()) + by + FILTERS.length) % FILTERS.length]);
-    pick.set(0);
-  };
-  const offer = (r: Row | undefined) => {
-    if (r && (!r.installed || r.update)) consent.set(r);
-  };
-  const install = (r: Row) => {
-    busy.set(true);
-    call("install", { id: r.id }).then(
-      () => {
-        busy.set(false);
-        consent.set(null);
-        say(`✓ ${r.title} installed.`);
-        load();
-      },
-      (e) => {
-        busy.set(false);
-        failed.set(explain(e));
-      },
-    );
-  };
-  const stop = keymap.bind(
-    {
-      up: () => pick.update((i) => Math.max(0, i - 1)),
-      down: () => pick.update((i) => Math.min(visible().length - 1, i + 1)),
-      i: () => offer(visible()[pick()]?.r),
-      // The filter tabs' keys, as ratatui's list (decision 0146 §3).
-      tab: () => step(1),
-      "shift+tab": () => step(-1),
-      enter: () => (consent() ? install(consent()!) : undefined),
-      r: load,
-      escape: () => (consent() ? consent.set(null) : screen.set(null)),
-    },
-    { when: "notEditing" },
-  );
-  cleanup(stop);
-  const w = () => cols();
-  // The filter shown is tinted (`.sel`); without colour it is bold.
-  const tab = (id: "all" | "workspace" | "agent" | "installed", text: string) => (
-    <View style={{ height: CH, flexDirection: "row" }}>
-      <Text
-        onPress={() => filter.set(id)}
-        style={{ fontWeight: filter() === id ? "700" : "400", color: filter() === id ? undefined : C.d, backgroundColor: filter() === id ? C.sel : undefined }}
-      >
-        {` ${text} `}
-      </Text>
-      <Gap />
-    </View>
-  );
-  const groupLine = (name: string, sentence: string) => (
-    <View style={{ height: CH, flexDirection: "row" }}>
-      <Text> </Text>
-      <Kbd k={name} />
-      <Text style={{ ...clamp(1), color: C.d }}>{`  ${sentence}`}</Text>
-    </View>
-  );
-  const installedCount =() => (rows() ?? []).filter((r) => r.installed).length;
-  const updates = () => (rows() ?? []).filter((r) => r.update).length;
-  return (
-    <View style={{ flexGrow: 1 }}>
-      <View style={{ height: CH, flexDirection: "row" }}>
-        <Text style={{ fontWeight: "700" }}>{" Extensions    "}</Text>
-        {tab("all", "All")}
-        {tab("workspace", "Workspace")}
-        {tab("agent", "Orrery agent")}
-        {tab("installed", `Installed ${installedCount()}`)}
-        <Text style={{ color: C.d }}>{` Updates ${updates()} `}</Text>
-      </View>
-      <Text style={{ color: C.dd }}>{"─".repeat(w())}</Text>
-      {consent() ? (
-        <Panel title={`Install ${consent()!.title} ${consent()!.version}`} hint="esc" width={70}>
-          {/* Every group it is in, each with its fixed sentence (decisions 0144 §2, 0149 §2). */}
-          {consent()!.workspace ? groupLine("Workspace", WORKSPACE) : null}
-          {consent()!.agent ? groupLine("Orrery agent", AGENT) : null}
-          <Text style={{ color: C.d }}> It will be able to</Text>
-          {asksLines(consent()!.requires).length ? (
-            <Each of={asksLines(consent()!.requires)}>
-              {(line: () => [string, string]) => (
-                <View style={{ height: CH, flexDirection: "row" }}>
-                  <Text> </Text>
-                  <Badge text={line()[0]} fg={C.at} bg={C.bgAtP} />
-                  <Text style={{ ...clamp(1) }}>{`  ${line()[1]}`}</Text>
-                </View>
-              )}
-            </Each>
-          ) : (
-            <Text style={{ color: C.d }}>  what its orrery.toml asks for, listed again by the install</Text>
-          )}
-          <Text style={{ color: C.d }}> It cannot use anything else it did not ask for.</Text>
-          {consent()!.workspace ? <Text> It adds a view beside your agents.</Text> : null}
-          {failed() ? <Text style={{ ...clamp(3), color: C.er }}>{` ✗ ${failed()}`}</Text> : null}
-          <Buttons>
-            <Button text="Cancel" onPress={() => consent.set(null)} />
-            <Gap />
-            <Button text={busy() ? "Installing…" : "Allow and install"} kind="primary" onPress={() => install(consent()!)} />
-            <Gap />
-          </Buttons>
-        </Panel>
-      ) : rows() === null ? (
-        // The desktop's one loading piece (UX C20); the terminal keeps its line (its snapshots).
-        desktop ? <Loading text="Loading the list…" /> : <View style={{ height: CH, flexDirection: "row" }}>
-          <Text style={{ color: C.ac }}>   ⠋ </Text>
-          <Text style={{ color: C.d }}>Loading the list…</Text>
-        </View>
-      ) : (
-        <View>
-          {failed() ? (
-            <View>
-              <View style={{ height: CH, flexDirection: "row" }}>
-                <Text>   </Text>
-                <Badge text="✗ Could not reach the extensions list" fg={C.er} bg={C.bgEr} />
-              </View>
-              <Text style={{ ...clamp(2), color: C.d }}>{`   ${clip(failed()!, w() * 2 - 6)}`}</Text>
-              <View style={{ height: CH, flexDirection: "row" }}>
-                <Text style={{ color: C.d }}>   Installed extensions keep working. To install one from a folder:  </Text>
-                <Text style={{ color: C.ac, backgroundColor: C.chip }}>orrery install ./my-extension</Text>
-              </View>
-              <View style={{ height: CH, flexDirection: "row" }}>
-                <Text>   </Text>
-                <Button text="Try again" kind="primary" onPress={load} />
-              </View>
-            </View>
-          ) : null}
-          <Each of={visible()}>
-            {(item: () => { r: Row; group: "workspace" | "agent" | "other" }, i: () => number) => {
-              const on = () => pick() === i();
-              const r = () => item().r;
-              const room = () => Math.max(10, w() - 50);
-              return (
-                <View>
-                  {i() === 0 || visible()[i() - 1].group !== item().group ? (
-                    <View style={{ height: CH, flexDirection: "row" }}>
-                      <Text style={{ fontWeight: "700" }}>{item().group === "workspace" ? "   WORKSPACE" : item().group === "agent" ? "   ORRERY AGENT" : "   OTHER"}</Text>
-                      <Text style={{ ...clamp(1), color: C.d }}>{`   ${item().group === "workspace" ? WORKSPACE : item().group === "agent" ? AGENT : ""}`}</Text>
-                    </View>
-                  ) : null}
-                  <View style={{ height: CH, flexDirection: "row", width: w() * CW, backgroundColor: on() ? C.sel : undefined }}>
-                    <Text onPress={() => pick.set(i())} style={{ color: C.ac }}>
-                      {on() ? " ▌ " : "   "}
-                    </Text>
-                    <Text onPress={() => pick.set(i())} style={{ ...clamp(1), fontWeight: mono && !on() ? "400" : "700" }}>
-                      {clip(r().title, 19).padEnd(20)}
-                    </Text>
-                    <Text style={{ ...clamp(1), flexGrow: 1, color: C.d2 }}>
-                      {clip(r().description, room())}
-                    </Text>
-                    {r().dev ? <Text style={{ color: C.d }}>dev  </Text> : null}
-                    {r().adds ? <Kbd k={r().adds} /> : null}
-                    <Text>  </Text>
-                    {r().installed && !r().update ? (
-                      <Text style={{ color: C.d }}>installed</Text>
-                    ) : (
-                      <Button
-                        text={r().update ? "Update" : "Install"}
-                        kind={on() ? "primary" : "secondary"}
-                        onPress={() => {
-                          pick.set(i());
-                          offer(r());
-                        }}
-                      />
-                    )}
-                    <Gap />
-                  </View>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      )}
-    </View>
-  );
 }

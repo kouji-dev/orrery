@@ -25,7 +25,7 @@ afterEach(() => app?.uninstall());
 
 describe("without a bridge", () => {
   it("says where it runs and how to test", () => {
-    expect(() => agents()).toThrow(/orrery --ade.*createDouble\(\)\.install\(\)/s);
+    expect(() => agents()).toThrow(/Orrery Desktop.*createDouble\(\)\.install\(\)/s);
   });
 });
 

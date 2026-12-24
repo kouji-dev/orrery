@@ -1,5 +1,5 @@
-//! The Orrery app (`orrery --ade`, decisions 0140–0148) as a library: the
-//! binary `orrery-app` is `main.rs`; the headless tests drive the same parts.
+//! Orrery Desktop's engine (decisions 0140–0148, 0163): the host, the node's connection, extensions' views and the
+//! window. `orrery-desktop` is the program; the headless tests drive the same parts.
 
 pub mod attach;
 pub mod bundles;
@@ -21,7 +21,6 @@ pub mod session;
 pub mod sessions;
 pub mod stored;
 pub mod surfaces;
-pub mod tui;
 pub mod views;
 pub mod wasm_views;
 pub mod watches;
@@ -29,7 +28,7 @@ pub mod window;
 
 use std::path::{Path, PathBuf};
 
-/// What `orrery --ade` and the desktop client start with.
+/// What the desktop client starts with.
 #[derive(Default)]
 pub struct Start {
     /// The Orrery home (`ORRERY_HOME`).
@@ -40,17 +39,13 @@ pub struct Start {
     pub workspace: Option<PathBuf>,
     /// The token a node on another machine issued.
     pub token: Option<String>,
-    /// In a window (`params.window`): the cell-drawn window and the desktop client.
-    pub window: bool,
-    /// The desktop client (`params.desktop`, decision 0163): the components' desktop drawing, no cell font.
-    pub desktop: bool,
     /// Started with `--dev` (`params.dev`): the shell says so (the board's DEV mark).
     pub dev: bool,
-    /// The version the app shows (`params.version`, About). The desktop client has its own (the old ADE's line);
-    /// unset: this crate's, which the harness release stamps.
+    /// The version the app shows (`params.version`, About). The desktop client gives its own;
+    /// unset: this crate's.
     pub version: Option<String>,
     /// The node is not reached here: the caller does it once its window shows (the desktop's boot screen,
-    /// `node::reach`). Unset: reached before `start` returns, as `orrery --ade` always has.
+    /// `node::reach`). Unset: reached before `start` returns.
     pub node_later: bool,
 }
 
@@ -71,7 +66,7 @@ pub struct Started {
     pub runtime: tokio::runtime::Runtime,
 }
 
-/// Starts the app's parts (decision 0163 §2: one startup for both clients).
+/// Starts the app's parts (decision 0163 §2).
 ///
 /// # Errors
 ///
@@ -107,7 +102,7 @@ pub fn start(args: &Start) -> Result<Started, String> {
     let mut params = serde_json::Map::new();
     params.insert("cwd".into(), serde_json::json!(workspace.to_string_lossy()));
     params.insert("leader".into(), serde_json::json!(config.leader));
-    // The desktop's theme (`[look] theme`); the terminal ADE keeps graphite.
+    // The theme (`[look] theme`).
     params.insert(
         "theme".into(),
         serde_json::json!(config.file.look.theme.unwrap_or_default()),
@@ -117,30 +112,16 @@ pub fn start(args: &Start) -> Result<Started, String> {
         "sizes".into(),
         serde_json::json!({ "right": right, "left": left, "below": below }),
     );
-    params.insert(
-        "mono".into(),
-        serde_json::json!(
-            !args.desktop
-                && tui::capabilities(|k| std::env::var(k).ok()).colors
-                    == nsh_platform_tui::ColorDepth::Monochrome
-        ),
-    );
-    params.insert("window".into(), serde_json::json!(args.window));
-    params.insert("desktop".into(), serde_json::json!(args.desktop));
+    // The shared shell modules and the components' kit read these: a window, drawn as the desktop's.
+    params.insert("window".into(), serde_json::json!(true));
+    params.insert("desktop".into(), serde_json::json!(true));
     if args.dev {
         params.insert("dev".into(), serde_json::json!(true));
     }
-    // The release stamps this crate with the harness's version (`scripts/release/bump-harness.mjs`).
     if let Some(v) = &args.version {
         let _ = VERSION.set(v.clone());
     }
     params.insert("version".into(), serde_json::json!(version()));
-    if args.window
-        && !args.desktop
-        && let Some(font) = window::font(window::font_installed)
-    {
-        params.insert("font".into(), font);
-    }
 
     // The node first; without one the shell still opens and says what to do. The desktop reaches it after its
     // window opens (`node_later`), with the steps on its boot screen.

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{GONE, Node, SETTINGS, about, bar_icon, sources, start};
+use common::{GONE, Node, SETTINGS, about, bar_icon, ready, sources, start};
 use nsh_core::Checked;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
@@ -129,7 +129,7 @@ fn settings_opens_it_later_and_nothing_new_says_so() {
     node.answer("migrationPreview", json!({ "found": true, "file": "C:/old/orrery.db", "projects": 2, "worktrees": 4, "agents": [], "folders": [], "skipped": [] }));
     node.answer("migrationSources", sources("imported", "os"));
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.wait_for("text:Migrations").unwrap();
     app.press("text:Migrations").unwrap();
@@ -166,7 +166,7 @@ fn the_first_start_asks_even_when_welcome_is_due_then_welcomes() {
 fn about_has_no_import_row() {
     let node = Node::new();
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.press("text:About").unwrap();
     app.wait_for("text:Send feedback").unwrap();

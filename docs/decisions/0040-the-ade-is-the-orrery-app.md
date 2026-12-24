@@ -1,6 +1,6 @@
 # 0040 · The ADE is the orrery app
 
-**Status.** accepted · 2026-11-22 (the user, in session: "we will not be reusing the other repository")
+**Status.** accepted · 2026-11-22 (the user, in session: "we will not be reusing the other repository"); amended by harness decision [0195](../../harness/docs/decisions/0195-the-desktop-app-replaces-orrery-ade.md): the ADE is Orrery Desktop
 **Date.** 2026-11-22
 **Amends.** decision [0027](0027-repositories-and-builds.md) (repositories: the ADE's stops growing); decision
 [0011](0011-agent-mode-is-the-harness.md) and [0035](0035-agent-mode-draws-acp-agents.md) (agent mode: the app

@@ -11,7 +11,7 @@ Commands:
   logout       Forget this terminal's Orrery Cloud sign-in
   machines     The machines on your account, and whether each is online. `--json` for a script
   machine      The other computers the ADE reaches over SSH: `[machines.<name>]` in `config-ade.toml` (decision 0146 §5)
-  ade          The ADE's saved setup. `orrery --ade` opens the ADE itself
+  ade          The ADE's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over
   sessions     The sessions on your machines, from Orrery Cloud. `--json` for a script
   handoff      Move a session to another machine on your Orrery Cloud account, with its uncommitted work (platform decision 0014). Prints each step; `--json` prints them as lines and the move last
   node         This machine's node: the long-running kernel that holds its sessions
@@ -94,12 +94,6 @@ Options:
 
   -i, --prompt-interactive <PROMPT>
           Open the interactive session and send this as its first message, like typing it and pressing enter
-
-      --ade
-          Open the ADE, the agent workspace, in this terminal (decision 0146 §6)
-
-      --window
-          With `--ade`: open it in a window instead of this terminal
 
   -h, --help
           Print help (see a summary with '-h')

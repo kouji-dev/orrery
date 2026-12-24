@@ -32,11 +32,11 @@ The report it prints, and the README, give the commands for the language chosen:
 
 ### A view instead of a tool
 
-`orrery ext new <name> --view tsx` (or `--view rust`) writes an extension with one view for the ADE and no process: `orrery.toml` and `views/panel.tsx`. `orrery ext dev ./<name>` links it, and `orrery --ade` shows it. How a view is written: [Views](views.md).
+`orrery ext new <name> --view tsx` (or `--view rust`) writes an extension with one view for Orrery Desktop and no process: `orrery.toml` and `views/panel.tsx`. `orrery ext dev ./<name>` links it, and [Orrery Desktop](../use/desktop.md) shows it. How a view is written: [Views](views.md).
 
 ### Types for a view's editor
 
-A view imports `@getorrery/app` and `@getorrery/app/ui`. The ADE provides both when it loads the view, so **a view needs nothing installed to run**. Types only help your editor:
+A view imports `@getorrery/app` and `@getorrery/app/ui`. The app provides both when it loads the view, so **a view needs nothing installed to run**. Types only help your editor:
 
 - **From npm:** `pnpm add -D @getorrery/app` in the extension's folder gives the types of `@getorrery/app`, `@getorrery/app/ui` and `@getorrery/app/testing`. The package is for the editor and the tests only: `orrery ext pack` leaves `node_modules` out of an extension with no Node program.
 - **No types:** write the view as it is. The editor marks the two imports, and `If` and `Each`, as unknown; `orrery ext dev` still compiles and loads it, and a mistake shows in the view's block (`orrery ext check` does not compile views).
@@ -52,10 +52,10 @@ A view imports `@getorrery/app` and `@getorrery/app/ui`. The ADE provides both w
 - **Outside the checkout, with access to it:** `pnpm add -D link:<checkout>/harness/clients/app-sdk-ts`, and the same `tsconfig.json` with `<checkout>/harness/clients/app-sdk-ts/types/nsh.d.ts` in `include`.
 
 **Limits**
-- **The npm version follows harness releases:** an API newer than the published `@getorrery/app` is not in its types yet; the ADE you run may already have it.
+- **The npm version follows harness releases:** an API newer than the published `@getorrery/app` is not in its types yet; the app you run may already have it.
 - **The npm package has no JSX declarations for nsh:** the stand-in `types/nsh.d.ts` is in the checkout only, so outside it the editor may still mark JSX tags as unknown.
-- **The stand-in types are loose:** nsh's component props are `any`, so a wrong prop is caught only when the ADE compiles the view.
-- **A linked package follows the checkout,** not the ADE you run: after an Orrery update the two can disagree on a name until you pull.
+- **The stand-in types are loose:** nsh's component props are `any`, so a wrong prop is caught only when the app compiles the view.
+- **A linked package follows the checkout,** not the app you run: after an Orrery update the two can disagree on a name until you pull.
 
 ## 1. Declare it
 

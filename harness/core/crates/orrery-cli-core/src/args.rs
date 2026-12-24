@@ -132,14 +132,6 @@ pub struct Cli {
     #[arg(short = 'i', long, value_name = "PROMPT")]
     pub prompt_interactive: Option<String>,
 
-    /// Open the ADE, the agent workspace, in this terminal (decision 0146 §6)
-    #[arg(long)]
-    pub ade: bool,
-
-    /// With `--ade`: open it in a window instead of this terminal
-    #[arg(long, requires = "ade")]
-    pub window: bool,
-
     /// The command to run. With none, start an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -451,7 +443,7 @@ pub enum Command {
         #[command(subcommand)]
         command: MachineCommand,
     },
-    /// The ADE's saved setup. `orrery --ade` opens the ADE itself.
+    /// The ADE's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over.
     Ade {
         /// What to do.
         #[command(subcommand)]
@@ -1458,13 +1450,15 @@ mod tests {
         ));
     }
 
-    /// `orrery ade import` beside `orrery --ade`, which stays a flag.
+    /// `--ade` is refused (Orrery Desktop opens the ADE now); `orrery ade import` still parses.
     #[test]
-    fn ade_import_parses_beside_the_ade_flag() {
+    fn ade_flag_is_refused_and_ade_import_parses() {
         use clap::Parser;
+        assert!(super::Cli::try_parse_from(["orrery", "--ade"]).is_err());
+        assert!(super::Cli::try_parse_from(["orrery", "--window"]).is_err());
         let cli =
             super::Cli::try_parse_from(["orrery", "ade", "import", "--check", "--json"]).unwrap();
-        assert!(!cli.ade && cli.json);
+        assert!(cli.json);
         assert!(matches!(
             cli.command,
             Some(super::Command::Ade {
@@ -1489,7 +1483,6 @@ mod tests {
                 }
             })
         ));
-        assert!(super::Cli::try_parse_from(["orrery", "--ade"]).unwrap().ade);
         assert!(
             super::Cli::try_parse_from(["orrery", "ade", "import", "--check", "--skip"]).is_err()
         );

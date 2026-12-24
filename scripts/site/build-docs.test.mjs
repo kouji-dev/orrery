@@ -54,7 +54,7 @@ test('the page follows the Landing-02 layout: site bar, docs nav, article, index
   const out = tmp('layout-out');
   build({ src: dir, out });
   const a = fs.readFileSync(path.join(out, 'start', 'a', 'index.html'), 'utf8');
-  assert.match(a, /<orr-site-nav page="docs">[\s\S]*href="\/ade\.html"/, 'the site bar links the ADE page');
+  assert.match(a, /<orr-site-nav page="docs">[\s\S]*href="\/harness\.html"/, 'the site bar links the harness page');
   assert.match(a, /<a href="\/docs\/start\/a\/" class="on" aria-current="page">A<\/a>/, 'the sidebar marks the page');
   assert.match(a, /<aside class="toc"[\s\S]*href="#one"/, 'the index lists the headings');
   assert.match(a, /<div class="tbl"><table class="o-table">/, 'tables get the docs table');

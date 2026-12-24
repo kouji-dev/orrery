@@ -38,7 +38,7 @@ pub fn dispatch(name: &str, view: &str) -> ! {
             }
             report
                 .step("build and link it", format!("orrery ext dev ./{name}"))
-                .step("see it beside an agent", "orrery --ade")
+                .note("then open Orrery Desktop to see it beside an agent")
                 .eprint();
             Exit::Ok.exit()
         }
@@ -242,7 +242,7 @@ From the folder above this one:
 
 ```sh
 {test}orrery ext dev ./{name}   # builds what needs building, then links the folder
-orrery --ade               # the view is beside the agent, marked dev
+# then open Orrery Desktop: the view is beside the agent, marked dev
 ```
 
 A save reloads the view in place. `orrery ext dev --off {name}` takes the link away, never your files.

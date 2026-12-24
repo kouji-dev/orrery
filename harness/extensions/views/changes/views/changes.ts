@@ -856,3 +856,13 @@ export const HINTS = ["s stage/unstage · S all · U unstage all · x discard ·
 export const DIFF_HINTS = ["[ ] hunk · h stage/unstage hunk · x discard hunk", "esc back · r refresh"];
 export const BRANCH_HINTS = ["enter switch · n new branch · esc back"];
 export const STASH_HINTS = ["z stash all · enter apply · D drop · esc back"];
+
+/** The desktop dialog's file list: the least it is dragged to (its header stays whole), and what the diff keeps beside it. */
+export const LIST_MIN = 240;
+export const DIFF_MIN = 320;
+/** The list's width in `room` points: the width picked, fitted; none picked (or not one, as a damaged file may hold): 360, at most 40 % of the dialog. */
+export function listWidth(picked: unknown, room: number): number {
+  const all = room || Infinity; // 0: not laid out yet
+  if (typeof picked !== "number" || !Number.isFinite(picked) || picked < LIST_MIN) return Math.min(360, all * 0.4);
+  return Math.max(LIST_MIN, Math.min(picked, all - DIFF_MIN));
+}

@@ -27,7 +27,7 @@ fn with_keys(keys: Value) -> nsh_testing::Headless {
     node.answer("about", about);
     no_saved_tabs(&node);
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     node.wait_call(&mut app, "about", |_| true);
     app.wait(Duration::from_millis(200)).unwrap();
     app
@@ -146,7 +146,7 @@ fn a_config_edit_while_open_is_taken_without_a_restart() {
     node.answer("about", about());
     no_saved_tabs(&node);
     let mut app = start(&node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     node.wait_call(&mut app, "about", |_| true);
     app.wait(Duration::from_millis(200)).unwrap();
     app.send_host_event("chord", json!({ "chord": "ctrl+p" }))
@@ -425,7 +425,7 @@ fn the_window_takes_only_the_presets_chords_so_a_shells_keys_reach_the_terminal(
 fn find_in_terminal_is_a_command_of_the_palette() {
     let (_node, mut app, chords) =
         in_repo(json!({ "preset": "orrery", "bind": {} }), one_session());
-    app.press("text:Commands").unwrap();
+    commands(&mut app);
     app.wait_for("text:Type a command").unwrap();
     app.type_text("text:Type a command", "find in").unwrap();
     app.wait_for("text:Find in terminal").unwrap();

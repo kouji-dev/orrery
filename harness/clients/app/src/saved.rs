@@ -19,8 +19,6 @@ pub struct Saved {
     pub agents: Value,
     /// Agent name -> its session id.
     pub sessions: HashMap<String, String>,
-    /// Each launcher's glyph and its brand's colour, for the terminal's last colour pass (`tui::graphite`).
-    pub icons: Vec<(String, [u8; 3])>,
 }
 
 /// Both layers of `config-ade.toml`; nothing when they do not read (the app
@@ -67,17 +65,6 @@ pub fn read(workspace: &Path) -> Saved {
             .agents
             .iter()
             .filter_map(|a| Some((a.name.clone(), a.session.clone()?)))
-            .collect(),
-        icons: icons
-            .values()
-            .filter_map(|i| {
-                let hex = i["color"].as_str()?.strip_prefix('#')?;
-                let n = u32::from_str_radix(hex, 16).ok()?;
-                Some((
-                    i["glyph"].as_str()?.to_owned(),
-                    [(n >> 16) as u8, (n >> 8) as u8, n as u8],
-                ))
-            })
             .collect(),
     }
 }

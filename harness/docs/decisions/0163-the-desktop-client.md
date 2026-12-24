@@ -1,6 +1,6 @@
 # 0163 · The desktop client: its own binary and installer, on the app's extensions and components
 
-**Status.** accepted · 2026-12-02 (the user, in session: "yes desktop client"; "I need a binary for mac and windows
+**Status.** accepted · 2026-12-02 (the user, in session: "yes desktop client"; "I need a binary for mac and windows; amended by [0195](0195-the-desktop-app-replaces-orrery-ade.md) (one client now)
 and also manage instalation etc so its gonna be distributed like the curren orrery-ade"; on the cell-drawn window:
 "the design style like terminal, which is not what I want"; on reuse: "they will use the same crates for the
 desktop app")

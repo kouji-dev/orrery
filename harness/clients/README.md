@@ -13,9 +13,9 @@ infrastructure every renderer links, not a renderer, and filing it here forced
 | Folder | Crate / package | What it owns |
 |---|---|---|
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, the `orrery-ratatui` process from the shipped folder (plan 39 P6). |
-| `app/` | `orrery-app` | The app, `orrery --ade` (decision 0140): agent CLIs in tabs and extensions' views beside them, on Native Shell. Held to ratatui's catalog. |
+| `app/` | `orrery-app` | The library the desktop client runs on: the node, sessions, extensions' views, the catalog and `@getorrery/app/ui`, on Native Shell. No binary (decision 0195). Held to ratatui's catalog. |
 | `app-sdk-ts/` | `@getorrery/app` | What a view is written with: its state, commands and machine calls, the pinned Native Shell components, a test double. |
-| `desktop/` | `orrery-desktop` | The desktop client (decision 0163): the app's agents, extensions and components in a window of its own. |
+| `desktop/` | `orrery-desktop` | The desktop client (decision 0163): Orrery Desktop, the app: agents in sessions, extensions' views beside them. |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |
 | `sdk-ts/` | `@getorrery/client` | `AguiSession` + `SurfaceStore` in TS, on stock `@ag-ui/client`. |
 | `cells/` | `orrery-cells` | The design as cells (decision 0007): every element, pure, over a view model; the Rust terminal clients paint its rows. |

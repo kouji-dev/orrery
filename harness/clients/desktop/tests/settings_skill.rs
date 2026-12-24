@@ -50,7 +50,7 @@ fn open(node: &Node, home: &Path, config: &Path) -> Headless {
         orrery_desktop::skills::answer(call, Some(h.clone()), Some(c.clone()))
     });
     let mut app = start(node);
-    app.wait_for("text:Commands").unwrap();
+    ready(&mut app);
     app.wait(Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();

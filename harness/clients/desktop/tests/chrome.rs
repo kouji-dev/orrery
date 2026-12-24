@@ -337,3 +337,14 @@ fn the_bars_count_what_runs_and_what_waits() {
     app.wait_for("text:/^3 sessions/").unwrap();
     app.wait_for("text:/1 need you/").unwrap();
 }
+
+#[test]
+fn the_top_bar_has_no_commands_box_and_the_leader_colon_opens_the_palette() {
+    let node = Node::new();
+    node.terminals(json!([agent("t-01", "claude · shop", "C:/p/shop", "running")]));
+    let mut app = start(&node);
+    ready(&mut app);
+    app.wait_for_gone("text:Commands", GONE).unwrap();
+    commands(&mut app);
+    app.wait_for("text:Type a command").unwrap();
+}

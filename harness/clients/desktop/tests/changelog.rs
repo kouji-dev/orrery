@@ -10,7 +10,7 @@ use serde_json::json;
 
 /// The shell is up; with no session open the first run offers New session, which these tests close.
 fn ready(app: &mut nsh_testing::Headless) {
-    app.wait_for("text:Commands").unwrap();
+    common::ready(app);
     app.wait(std::time::Duration::from_millis(300)).unwrap();
     if app.shows("Create") {
         app.press_key("escape").unwrap();

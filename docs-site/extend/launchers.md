@@ -6,7 +6,7 @@ order: 18.6
 
 # Launchers
 
-The [ADE](../use/ade.md) knows no agent by itself. Every agent its New agent dialog offers comes from an extension
+[Orrery Desktop](../use/desktop.md) knows no agent by itself. Every agent its New agent dialog offers comes from an extension
 that declares a **launcher**: the command to run, how to tell it is installed, and where to install it. Orrery
 ships seven, and anyone can publish another.
 
@@ -40,7 +40,7 @@ runtime = "none"
 
 [listing]
 title       = "Aider"
-description = "Run Aider in a tab of the ADE, beside your other agents and their views."
+description = "Run Aider in a tab of Orrery Desktop, beside your other agents and their views."
 
 [[provides.launchers]]
 id      = "aider"
@@ -61,26 +61,26 @@ spawn = ["aider"]
 | `command` · `args` | What runs in the agent's terminal, in the folder the person picks. `command` is a program on `PATH` or a path inside the package. |
 | `detect` | A command run to tell whether the CLI is installed: exit code 0 means it is. Left out, the launcher is taken as installed. |
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
-| `state` | How the ADE learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
+| `state` | How the app learns what the agent is doing: `bell`, `osc` (the default) or `hooks`. See [State](#state). Any other word is refused at load. |
 | `resume` | How the CLI reopens a saved session: arguments added after `args`, `{session}` replaced by the session's id (`["--resume", "{session}"]`). See [Resume](#resume). Without `{session}` in it, it is refused at load. |
 | `continue` | The arguments, added after `args`, that pick up the CLI's last conversation in the directory (`["--continue"]`). Left out, the session has no Continue. See [Continue](#continue). |
 | `glyph` | Its icon where a list has no room for its title: one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
+| `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
+| `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
 
-**Real marks in the desktop app.** The desktop app (`orrery-desktop`) draws the agent's own logo instead of its
+**Real marks.** Orrery Desktop draws the agent's own logo instead of its
 `glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
 `opencode` (in the text's colour, dimmed when the session is not running or the CLI is not installed), and `orrery`
 (Orrery's Monogram). It does so in the session tabs, the pane's agent chip, the New session dialog's Run
 cards and the Welcome screen. Any other id, a launcher you write included, keeps its `glyph` on
-its `color`'s tint. The terminal ADE always draws the `glyph`.
-| `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
-| `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
+its `color`'s tint.
 
 `[requires] spawn` names the program: install shows it in the consent. Several `[[provides.launchers]]` may sit in
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
 every agent".
 
-Try one without publishing: `orrery ext dev ./aider`, then `ctrl+space t` in the ADE ([Views](views.md#link-it-see-it-reload)
+Try one without publishing: `orrery ext dev ./aider`, then `ctrl+space t` in the app ([Views](views.md#link-it-see-it-reload)
 has the dev loop).
 
 ## State
@@ -190,8 +190,7 @@ whose launcher has neither, shows no Continue.
 
 ## Model and effort
 
-A launcher may list the models and the effort levels its CLI takes. New agent then shows **Model** and **Effort**
-(in the terminal, two rows that `m` and `e` change), each starting at **default**: nothing is added, and the CLI
+A launcher may list the models and the effort levels its CLI takes. New agent then shows **Model** and **Effort**, each starting at **default**: nothing is added, and the CLI
 runs on its own default. A pick adds its arguments after `args` and before a saved agent's `resume`:
 
 ```toml
@@ -231,16 +230,15 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 
 ## Limits
 
-- **Cursor and GitHub Copilot report no state of their own.** Their launchers set no `hooks`, so the ADE reads
+- **Cursor and GitHub Copilot report no state of their own.** Their launchers set no `hooks`, so the app reads
   what their terminal says (`osc`): "needs you" shows only when the CLI rings or sets its title. Their `resume`
   arguments are the ones the CLIs document; neither CLI was installed where the launchers were written, so a
   resume that opens fresh is the CLI refusing the id, not the launcher.
 - **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
 - **`glyph` and `color` need the Orrery release that has them**: an older one refuses the manifest for an unknown
-  key. The icon is a character in the terminal and in the window; a terminal without colour shows it in the text's
-  colour, and one with 256 colours or fewer in the theme's nearest accent (orange as amber). Pick a character
-  most fonts have, and not one the ADE draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
+  key. Pick a character
+  most fonts have, and not one the app draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
 - **The real marks are fixed in the app**, keyed by launcher id. A launcher cannot ship its own logo: an id that is
   not in the list keeps its `glyph`, and a third-party launcher that reuses one of the ids (`pi`, say) gets that
   agent's logo. The marks are single-colour (only Claude Code keeps its brand colour) and are drawn as vectors, so
