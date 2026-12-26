@@ -149,3 +149,16 @@ fn nested_project_closest_wins() {
         .collect();
     assert_eq!(shadowed, vec!["apps", "workspace"], "nearest first");
 }
+
+#[test]
+fn an_empty_table_takes_nothing_away() {
+    let far = "[a.b]\nx = 1\n[a.c]\ny = 2\n";
+    for near in ["[a.b]\n", "[a]\nb = {}\n", "[a]\n", "a = {}\n"] {
+        for files in [[far, near, near], [near, far, near]] {
+            let files = files.map(|text| LayerFile::new(Layer::User, "x.toml", text));
+            let got = merge::merge(&files).expect("the merge succeeds");
+            let whole: toml::Value = toml::from_str(far).expect("toml");
+            assert_eq!(got.values.effective(), whole, "{near}");
+        }
+    }
+}

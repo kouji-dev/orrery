@@ -45,7 +45,8 @@ pub fn server_from_table(
         match table.get(field) {
             None => Ok(None),
             Some(Value::String(s)) => Ok(Some(s.clone())),
-            Some(other) => Err(bad(field, format!("must be a string, not `{other}`"))),
+            // Not the value: an address or a header can hold a key.
+            Some(_) => Err(bad(field, "must be a string".to_owned())),
         }
     };
     let flag = |field: &str| -> Result<bool, McpError> {
@@ -152,11 +153,8 @@ pub fn server_from_table(
                         http.headers.insert(header.clone(), value);
                     }
                 }
-                Some(other) => {
-                    return Err(bad(
-                        "headers",
-                        format!("must be a table of strings, not `{other}`"),
-                    ));
+                Some(_) => {
+                    return Err(bad("headers", "must be a table of strings".to_owned()));
                 }
             }
             TransportSpec::Http(http)
@@ -252,6 +250,8 @@ mod tests {
         for bad in [
             json!({ "url": "ftp://a?key=hidden" }),
             json!({ "url": "https://a", "headers": { "X": ["hidden"] } }),
+            json!({ "url": "https://a", "headers": "Bearer hidden" }),
+            json!({ "url": ["https://a?key=hidden"] }),
         ] {
             let err = parse(bad).unwrap_err().to_string();
             assert!(!err.contains("hidden"), "{err}");

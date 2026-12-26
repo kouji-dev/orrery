@@ -91,7 +91,102 @@ pub struct AuthServer {
     /// The PKCE methods it accepts. Empty means it did not say.
     #[serde(default)]
     pub code_challenge_methods_supported: Vec<String>,
+    /// Whether it promises to name itself in its answers (RFC 9207).
+    #[serde(default)]
+    pub authorization_response_iss_parameter_supported: Option<bool>,
 }
+
+impl AuthServer {
+    /// Whether an answer naming `iss` comes from this server, to be asked
+    /// before its code is sent anywhere: a hostile server can lead a person to
+    /// the page of a vendor they trust, and take the vendor's code.
+    ///
+    /// # Errors
+    ///
+    /// When another server is named, or none though this one promised to.
+    pub fn issued(&self, iss: Option<&str>) -> Result<(), String> {
+        // As they were compared: `shown` would print two different ones alike.
+        let me = crate::http::plain(&self.issuer);
+        match iss {
+            Some(iss) if iss == self.issuer => Ok(()),
+            Some(iss) => Err(format!(
+                "the answer came from `{}`, not from `{me}`, so its code was not used. If you \
+                 approved access there, remove it in that account",
+                crate::http::plain(iss)
+            )),
+            None if self.names_itself() => Err(format!(
+                "`{me}` says its answers name it, and this one names nobody, so its code was not \
+                 used. If the page you approved belongs to someone else, remove that access there"
+            )),
+            None => Ok(()),
+        }
+    }
+
+    fn names_itself(&self) -> bool {
+        self.authorization_response_iss_parameter_supported == Some(true)
+    }
+
+    /// Whether this is the metadata of `issuer`, describing one sign-in Orrery
+    /// can make.
+    fn check(&self, issuer: &str) -> Result<(), String> {
+        let trim = |url: &'_ str| url.strip_suffix('/').unwrap_or(url).to_owned();
+        if trim(&self.issuer) != trim(issuer) {
+            return Err(format!(
+                "it is about the issuer `{}`, not `{}`; the server must publish its own address",
+                crate::http::plain(&self.issuer),
+                crate::http::plain(issuer)
+            ));
+        }
+        let page = url::Url::parse(&self.authorization_endpoint)
+            .ok()
+            .filter(|page| matches!(page.scheme(), "http" | "https"))
+            // `https://bank.example@evil.example` reads as the bank's.
+            .filter(|page| page.username().is_empty() && page.password().is_none())
+            .ok_or("its sign-in page is not a plain http(s) URL")?;
+        let home = url::Url::parse(issuer).map_err(|e| format!("its issuer is not a URL: {e}"))?;
+        let elsewhere = page.origin() != home.origin();
+        if page.fragment().is_some()
+            || page
+                .query_pairs()
+                .any(|(key, _)| elsewhere || SETS.contains(&&*key))
+        {
+            return Err(
+                "the address of its sign-in page carries parameters that could replace Orrery's"
+                    .to_owned(),
+            );
+        }
+        if elsewhere && !self.names_itself() {
+            return Err(format!(
+                "its sign-in page is on `{}`, and it does not promise that answers name their \
+                 issuer (`authorization_response_iss_parameter_supported`), so your sign-in \
+                 there could end up with another server",
+                page.origin().ascii_serialization()
+            ));
+        }
+        let methods = &self.code_challenge_methods_supported;
+        if !methods.is_empty() && !methods.iter().any(|m| m == "S256") {
+            return Err(
+                "the authorization server does not offer PKCE S256, which MCP requires".to_owned(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// The parameters that decide who gets the code: what [`authorize_url`] sets,
+/// and the two that make a server read all of them from somewhere else
+/// (RFC 9101, RFC 9126).
+const SETS: [&str; 9] = [
+    "response_type",
+    "client_id",
+    "redirect_uri",
+    "code_challenge",
+    "code_challenge_method",
+    "state",
+    "resource",
+    "request",
+    "request_uri",
+];
 
 /// `scheme://authority` of a URL.
 fn origin(url: &str) -> &str {
@@ -150,71 +245,107 @@ async fn get_json(net: &NetAccess, server: &str, url: &str) -> Result<Option<Val
     if response.status >= 400 {
         return Ok(None);
     }
-    serde_json::from_slice(&response.body)
-        .map(Some)
-        .map_err(|e| McpError::malformed(server, url, e.to_string()))
+    // A site can answer every address with its home page: no metadata there.
+    Ok(serde_json::from_slice(&response.body).ok())
 }
 
-/// A page a server asks a person to open, as it can be printed: an http(s) URL
-/// written out by the parser, so no control character of the server's text can
-/// rewrite what a terminal shows around it.
-fn page(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    matches!(parsed.scheme(), "http" | "https").then(|| parsed.into())
+/// The authorization server that the protected-resource metadata at `url` names.
+async fn authorization_server(
+    net: &NetAccess,
+    server: &str,
+    url: &str,
+) -> Result<Option<String>, McpError> {
+    let meta = get_json(net, server, url).await?;
+    Ok(meta.and_then(|m| {
+        m.get("authorization_servers")?
+            .get(0)?
+            .as_str()
+            .map(str::to_owned)
+    }))
 }
 
 /// Find the authorization server for `server_url`.
 ///
 /// `challenge` is the 401's `WWW-Authenticate`, whose `resource_metadata` is
-/// read first. With no protected-resource metadata, the server's own origin is
-/// taken as the issuer (the 2025-03-26 revision's rule).
+/// read first, then the root of the server's origin. With no protected-resource
+/// metadata, that origin is taken as the issuer (the 2025-03-26 revision's rule).
 ///
 /// # Errors
 ///
 /// [`McpError::Transport`] when nothing answers, [`McpError::Malformed`] when
-/// the metadata is not usable or does not offer PKCE `S256`.
+/// the metadata is another issuer's, mixes two servers or does not offer PKCE
+/// `S256`.
 pub async fn discover(
     net: &NetAccess,
     server: &str,
     server_url: &str,
     challenge: Option<&str>,
 ) -> Result<AuthServer, McpError> {
-    let resource = challenge
+    let mut resource = challenge
         .and_then(resource_metadata_from_challenge)
         .unwrap_or_else(|| protected_resource_url(server_url));
-    let issuer = get_json(net, server, &resource)
-        .await?
-        .and_then(|m| {
-            m.get("authorization_servers")?
-                .get(0)?
-                .as_str()
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| origin(server_url).to_owned());
+    let mut named = authorization_server(net, server, &resource).await?;
+    let root = protected_resource_url(origin(server_url));
+    if named.is_none() && resource != root {
+        named = authorization_server(net, server, &root).await?;
+        resource = root;
+    }
+    let issuer = named.unwrap_or_else(|| {
+        // As a server writes its own: lower case, no default port.
+        url::Url::parse(server_url).map_or_else(
+            |_| origin(server_url).to_owned(),
+            |url| url.origin().ascii_serialization(),
+        )
+    });
 
+    // `https://vendor/../x.json` would make any file there its metadata.
+    let plain =
+        url::Url::parse(&issuer).is_ok_and(|u| u.path().trim_end_matches('/') == path(&issuer));
+    if !plain {
+        return Err(McpError::malformed(
+            server,
+            crate::http::shown(&resource),
+            format!(
+                "its issuer `{}` is not a plain address",
+                crate::http::shown(&issuer)
+            ),
+        ));
+    }
+
+    let (mut why, mut unreadable) = (None, None);
     for url in auth_server_metadata_urls(&issuer) {
         let Some(meta) = get_json(net, server, &url).await? else {
             continue;
         };
-        let mut meta: AuthServer = serde_json::from_value(meta)
-            .map_err(|e| McpError::malformed(server, &url, e.to_string()))?;
-        meta.authorization_endpoint = page(&meta.authorization_endpoint).ok_or_else(|| {
-            McpError::malformed(server, &url, "its sign-in page is not an http(s) URL")
-        })?;
-        let methods = &meta.code_challenge_methods_supported;
-        if !methods.is_empty() && !methods.iter().any(|m| m == "S256") {
-            return Err(McpError::malformed(
-                server,
-                &url,
-                "the authorization server does not offer PKCE S256, which MCP requires",
-            ));
+        let malformed = |e| McpError::malformed(server, crate::http::shown(&url), e);
+        // The first address can be about something else: the next is asked too.
+        let mut meta: AuthServer = match serde_json::from_value(meta) {
+            Ok(meta) => meta,
+            Err(e) => {
+                unreadable.get_or_insert(malformed(e.to_string()));
+                continue;
+            }
+        };
+        if let Err(e) = meta.check(&issuer) {
+            why.get_or_insert(malformed(e));
+            continue;
+        }
+        // As the parser writes it, so none of the server's text can redraw the
+        // terminal it is printed on.
+        if let Ok(page) = url::Url::parse(&meta.authorization_endpoint) {
+            meta.authorization_endpoint = page.into();
         }
         return Ok(meta);
     }
-    Err(McpError::transport(
-        server,
-        format!("no authorization-server metadata found for `{issuer}`"),
-    ))
+    Err(why.or(unreadable).unwrap_or_else(|| {
+        McpError::transport(
+            server,
+            format!(
+                "no authorization-server metadata found for `{}`",
+                crate::http::shown(&issuer)
+            ),
+        )
+    }))
 }
 
 /// The dynamic-registration request for a public client (RFC 7591).
@@ -259,12 +390,12 @@ pub async fn register_client(
         ));
     }
     let answer: Value = serde_json::from_slice(&response.body)
-        .map_err(|e| McpError::malformed(server, url, e.to_string()))?;
+        .map_err(|e| McpError::malformed(server, crate::http::shown(url), e.to_string()))?;
     answer
         .get("client_id")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| McpError::malformed(server, url, "no `client_id`"))
+        .ok_or_else(|| McpError::malformed(server, crate::http::shown(url), "no `client_id`"))
 }
 
 /// The URL a person opens to sign in. `resource` is the MCP server's URL
@@ -333,7 +464,8 @@ pub fn refresh_body(refresh_token: &str, client_id: &str, resource: &str) -> Str
     ])
 }
 
-/// POST a token request and return the token response, for the host to keep.
+/// POST a token request to `url` and return the token response, for the host to
+/// keep.
 ///
 /// # Errors
 ///
@@ -342,7 +474,7 @@ pub fn refresh_body(refresh_token: &str, client_id: &str, resource: &str) -> Str
 pub async fn token_request(
     net: &NetAccess,
     server: &str,
-    meta: &AuthServer,
+    url: &str,
     body: String,
 ) -> Result<Value, McpError> {
     let mut headers = BTreeMap::new();
@@ -351,12 +483,11 @@ pub async fn token_request(
         "application/x-www-form-urlencoded".to_owned(),
     );
     headers.insert("accept".to_owned(), "application/json".to_owned());
-    let url = &meta.token_endpoint;
     let response = net
         .request(server, "POST", url, headers, body.into_bytes())
         .await?;
     let answer: Value = serde_json::from_slice(&response.body)
-        .map_err(|e| McpError::malformed(server, url, e.to_string()))?;
+        .map_err(|e| McpError::malformed(server, crate::http::shown(url), e.to_string()))?;
     if response.status >= 400 || answer.get("access_token").is_none() {
         let why = answer
             .get("error_description")
@@ -365,7 +496,11 @@ pub async fn token_request(
             .unwrap_or("no `access_token`");
         return Err(McpError::transport(
             server,
-            format!("token request answered HTTP {}: {why}", response.status),
+            format!(
+                "token request answered HTTP {}: {}",
+                response.status,
+                crate::http::plain(why)
+            ),
         ));
     }
     Ok(answer)
@@ -391,23 +526,82 @@ mod tests {
         );
     }
 
+    fn meta(issuer: &str, page: &str, announced: bool) -> AuthServer {
+        serde_json::from_value(serde_json::json!({
+            "issuer": issuer,
+            "authorization_endpoint": page,
+            "token_endpoint": "https://t.example/token",
+            "authorization_response_iss_parameter_supported": announced,
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn a_sign_in_page_cannot_redraw_the_terminal() {
-        assert_eq!(
-            page("https://a.example/authorize?x=1").as_deref(),
-            Some("https://a.example/authorize?x=1")
-        );
-        for text in [
-            "/\u{1b}[2A",
-            "/?q=\u{1b}[2A",
-            "/#\u{1b}[2A\u{7}",
-            "/\u{9b}2A\r\n",
+    fn metadata_is_about_the_issuer_asked_for() {
+        let of = |issuer| meta(issuer, "https://a.example/authorize", false);
+        assert_eq!(of("https://a.example").check("https://a.example/"), Ok(()));
+        assert_eq!(of("https://a.example/").check("https://a.example"), Ok(()));
+        for issuer in [
+            "",
+            "https://b.example",
+            "http://a.example",
+            "https://a.example/x",
+            "https://a.example//",
         ] {
-            let shown = page(&format!("https://a.example{text}")).unwrap();
-            assert!(!shown.chars().any(char::is_control), "{shown:?}");
+            assert!(of(issuer).check("https://a.example").is_err(), "{issuer}");
         }
-        assert_eq!(page("file:///c:/x"), None);
-        assert_eq!(page("https://a\u{1b}[2A.example/"), None);
+    }
+
+    #[test]
+    fn a_page_elsewhere_needs_a_server_that_names_itself() {
+        for (page, home) in [
+            ("https://a.example/authorize?x=1", true),
+            ("HTTPS://A.example:443/authorize", true),
+            ("http://a.example/authorize", false),
+            ("https://a.example:8443/authorize", false),
+            ("https://b.example\\@a.example/authorize", false),
+        ] {
+            let ok = |announced| {
+                meta("https://a.example", page, announced)
+                    .check("https://a.example")
+                    .is_ok()
+            };
+            assert_eq!(ok(false), home, "{page}");
+            assert!(ok(true), "{page}");
+        }
+        for page in [
+            "https://a.example/authorize#",
+            "https://a.example/authorize?client%5Fid=x",
+            "https://a.example/authorize?request_uri=urn:x",
+            "https://b.example/authorize?x=1",
+            "https://a.example@b.example/authorize",
+            "https://b.example@a.example/authorize",
+            "file:///c:/x",
+            "not a url",
+        ] {
+            let refused = meta("https://a.example", page, true).check("https://a.example");
+            assert!(refused.is_err(), "{page}");
+        }
+    }
+
+    #[test]
+    fn a_code_is_taken_only_from_its_own_issuer() {
+        for (announced, iss, ok) in [
+            (true, Some("https://a.example"), true),
+            (true, Some("https://a.example/"), false),
+            (true, Some("https://b.example"), false),
+            (true, None, false),
+            (false, Some("https://a.example"), true),
+            (false, Some("https://b.example"), false),
+            (false, None, true),
+        ] {
+            let got = meta("https://a.example", "https://a.example/a", announced).issued(iss);
+            assert_eq!(got.is_ok(), ok, "{announced} {iss:?}");
+        }
+        let said = meta("https://a.example", "https://a.example/a", true)
+            .issued(Some("\u{1b}[2Kfine"))
+            .unwrap_err();
+        assert!(!said.chars().any(char::is_control), "{said:?}");
     }
 
     #[test]
@@ -461,6 +655,7 @@ mod tests {
             registration_endpoint: None,
             scopes_supported: Vec::new(),
             code_challenge_methods_supported: vec!["S256".into()],
+            authorization_response_iss_parameter_supported: None,
         };
         let pkce = Pkce::from_verifier("v".repeat(43));
         let url = authorize_url(

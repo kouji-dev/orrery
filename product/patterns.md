@@ -8,5 +8,9 @@ Each shared pattern, when to use it, and where it is used.
 - **When:** anything that sends a credential to an address a repo, a server or an extension can choose.
 - **How:** `orrery_mcp::oauth::address_of` for a whole address, `url::Url::origin` for scheme, host and port.
   Compare parsed addresses, never text. No match means nothing is sent.
+  What decides who answers there (`routes` in `cmd/mcp.rs`) is not a repo's to set for an address given outside it.
+  Read what each file wrote (`Provenanced::all`, `keys_under`), not the merged table, which can forget it.
+  A sign-in code belongs to the issuer that made it: `AuthServer::issued` is asked before the code goes anywhere.
 - **Used by:** MCP tokens (`token_grant`), MCP headers (`drop_strays` in `cmd/mcp.rs`), the MCP SSE endpoint
-  (`resolve_endpoint`), redirects (`same_origin_redirects` in `net.rs`).
+  (`resolve_endpoint`), redirects (`same_origin_redirects` in `net.rs`), MCP sign-in (`login` in
+  `orrery-harness/src/mcp.rs`).

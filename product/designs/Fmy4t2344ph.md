@@ -137,3 +137,5 @@ Revert the commit. Entries under the new names are ignored by the old code; peop
 - From the security review: a `Host` header is refused (another layer could add one to the person's server), the sign-in page is
   printed as the URL parser writes it (control characters could redraw the prompt), and config errors no longer print a query or a
   header's value. Checking who owns the sign-in page and the token endpoint is a separate item, Fmy4tq6gxz5.
+- From the final review: every address shown to a person or in an error is written by the URL parser, without query, name or password
+  (`shown`). A repo could write one that redrew the sign-in prompt as another address.

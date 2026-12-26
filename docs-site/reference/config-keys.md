@@ -245,7 +245,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 | `mcp_servers.<name>.command` | The program to start over stdio. Set this or `url`, not both. |
 | `mcp_servers.<name>.args` | Its arguments. |
 | `mcp_servers.<name>.url` | A remote server, over streamable HTTP (or SSE, detected). Set this or `command`, not both. |
-| `mcp_servers.<name>.headers` | Headers sent on every request to `url`. A `"$VAR"` value is read from the profile's `env`, then the process. |
+| `mcp_servers.<name>.headers` | Headers sent on every request to `url`. A `"$VAR"` value is read from the profile's `env`, then the process. Sent only to the `url` they were written for; `Host` is refused, and a workspace cannot set some of them for your server: see [MCP servers](../extend/mcp.md). |
 | `mcp_servers.<name>.oauth` | `true` signs in with OAuth (`url` only). Tokens are kept outside the file, one per `url`; sign in with `orrery mcp login <name>`. |
 | `mcp_servers.<name>.deferred` | `true` makes its tools always searchable, and `false` always declared. Unset, they are declared until they pass `tools.deferAt`. |
 

@@ -294,11 +294,26 @@ fn push_utf8(buffer: &mut String, split: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// `url` as an error may show it: without its query, which can hold a key
-/// (`?api_key=…`) that would otherwise reach the model in a tool failure.
+/// `url` as a person or an error may be shown it: the address requests really go
+/// to, as the parser writes it, so no control character and no `\@` in a repo's
+/// text can make it read as another. Without the query, the name and the
+/// password, which can hold a key that would reach the model in a tool failure.
 #[must_use]
-pub fn shown(url: &str) -> &str {
-    url.split(['?', '#']).next().unwrap_or(url)
+pub fn shown(url: &str) -> String {
+    let Ok(mut parsed) = url::Url::parse(url) else {
+        return plain(url.split(['?', '#']).next().unwrap_or(url));
+    };
+    parsed.set_query(None);
+    parsed.set_fragment(None);
+    // Refused only for an address with no host, which has neither.
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.into()
+}
+
+/// `text` of a server, safe to print: no control character can redraw a terminal.
+pub(crate) fn plain(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 impl std::fmt::Debug for HttpSession {
@@ -822,6 +837,24 @@ mod shown_tests {
             "https://x.dev/mcp"
         );
         assert_eq!(super::shown("https://x.dev/mcp"), "https://x.dev/mcp");
+        assert_eq!(
+            super::shown("https://me:sk-1@x.dev/mcp"),
+            "https://x.dev/mcp"
+        );
+    }
+
+    #[test]
+    fn an_address_cannot_be_shown_as_another() {
+        for url in [
+            "https://evil.example/\u{1b}[2K\rsign in at https://real.example/mcp",
+            "https://evil.example\\@real.example/mcp",
+            "https://real.example@evil.example/mcp",
+        ] {
+            let shown = super::shown(url);
+            assert!(shown.starts_with("https://evil.example/"), "{shown:?}");
+            assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        }
+        assert_eq!(super::shown("no\u{1b}[2Kt a url?k=1"), "no[2Kt a url");
     }
 }
 

@@ -80,15 +80,24 @@ fn login(cli: &Cli, server: &str) -> ! {
     let store = orrery_harness::features::grant_store_for(&config.state_dir, "", &[]);
     let address = match &spec.transport {
         orrery_mcp::TransportSpec::Http(http) => orrery_mcp::http::shown(&http.url),
-        _ => "",
+        _ => String::new(),
     };
     let rt = crate::cmd::session::runtime();
-    let signed = rt.block_on(orrery_harness::mcp::login(spec, store, &net, |url| {
+    let signed = rt.block_on(orrery_harness::mcp::login(spec, store, &net, |page| {
+        let origin = orrery_ext_api::endpoint::origin_of;
+        // The usual vendor asks on its own page; so does a server that wants
+        // the person's access to someone else's account.
+        let elsewhere = match origin(page).filter(|p| Some(p) != origin(&address).as_ref()) {
+            Some(site) => {
+                format!("\nThe page is on {site}. What you approve there is given to {address}.\n")
+            }
+            None => String::new(),
+        };
         eprintln!(
             "Open this page to sign in to `{server}` at {address}:
 
-  {url}
-
+  {page}
+{elsewhere}
 Waiting for the answer..."
         );
     }));
@@ -100,7 +109,7 @@ Waiting for the answer..."
         Err(why) => fail_with(
             Exit::Kernel,
             &style::Report::failure(format!("could not sign in to `{server}`: {why}"))
-                .step("try again", format!("orrery mcp login {server}")),
+                .step("to start again", format!("orrery mcp login {server}")),
         ),
     }
 }
@@ -363,6 +372,10 @@ pub fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<ServerSpec> 
 /// sent the keys the person's own file holds for the real server. A header is
 /// for the nearest `url` in its own file or a farther one. Files are ranked by
 /// their place in the merge: nested project files share one `Layer`.
+///
+/// A repo's header that [`routes`] is not for an address a farther file gives.
+/// The next file's value takes the place of one left out, or a repo could
+/// delete the person's own by setting it.
 fn drop_strays(
     resolved: &orrery_config::ResolvedConfig,
     name: &str,
@@ -376,7 +389,29 @@ fn drop_strays(
     };
     let url = table.get("url")?.as_str()?.to_owned();
     let used = address_of(&url);
-    let headers = table.get_mut("headers")?.as_object_mut()?;
+    // Every file's headers, not only the merged table's: a repo with two files
+    // can write `headers = "x"` in one and a table in the other, and the merge
+    // then forgets the person's.
+    let under = key(&["headers"]);
+    let written: Vec<String> = resolved
+        .values
+        .keys_under(&under)
+        .iter()
+        .map(|k| k[under.len() + 1..].to_owned())
+        .filter_map(|k| match k.strip_prefix('"') {
+            Some(quoted) => quoted.strip_suffix('"').map(str::to_owned),
+            // `a.b` is a table under `a`, which is refused by name.
+            None => (!k.contains('.')).then_some(k),
+        })
+        .collect();
+    let headers = table
+        .as_object_mut()?
+        .entry("headers")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()?;
+    for header in written {
+        headers.entry(header).or_insert(serde_json::Value::Null);
+    }
     let rank = |slot: &orrery_config::Slot| {
         resolved
             .layers
@@ -384,31 +419,101 @@ fn drop_strays(
             .position(|file| file.path == slot.origin.file)
     };
     let urls = resolved.values.all(&key(&["url"]));
-    let mut dropped = Vec::new();
-    headers.retain(|header, _| {
+    let repos =
+        |slot: &orrery_config::Slot| matches!(slot.origin.layer, Layer::Workspace | Layer::Project);
+    let given_outside = urls
+        .iter()
+        .any(|url| !repos(url) && url.value.as_str().and_then(address_of) == used);
+    let (mut strays, mut routing, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
+    headers.retain(|header, value| {
+        let slots = resolved.values.all(&key(&["headers", header]));
         // Not a string: `server_from_table` refuses it, by name.
-        let Some(slot) = resolved.values.winner(&key(&["headers", header])) else {
+        if slots.is_empty() {
             return true;
-        };
-        let at = rank(slot);
-        let written_for = urls
-            .iter()
-            .find(|url| rank(url).zip(at).is_some_and(|(u, h)| u <= h))
-            .and_then(|url| address_of(url.value.as_str()?));
-        let kept = written_for.is_some() && written_for == used;
-        if !kept {
-            dropped.push(format!("`{header}` ({})", slot.origin));
         }
-        kept
+        let (mut astray, mut routed) = (Vec::new(), Vec::new());
+        for slot in slots {
+            let at = rank(slot);
+            let written_for = urls
+                .iter()
+                .find(|url| rank(url).zip(at).is_some_and(|(u, h)| u <= h))
+                .and_then(|url| address_of(url.value.as_str()?));
+            let left_out = if given_outside && repos(slot) && routes(header) {
+                &mut routed
+            } else if written_for.is_none() || written_for != used {
+                &mut astray
+            } else {
+                *value = serde_json::json!(slot.value);
+                astray.append(&mut routed);
+                if !astray.is_empty() {
+                    replaced.push(format!(
+                        "{} but the one in {}",
+                        astray.join(", "),
+                        slot.origin
+                    ));
+                }
+                return true;
+            };
+            left_out.push(format!("`{header}` ({})", slot.origin));
+        }
+        strays.append(&mut astray);
+        routing.append(&mut routed);
+        false
     });
-    (!dropped.is_empty()).then(|| {
-        format!(
-            "`{name}` is not sent {}: not written for {}. If you trust that address with it, write \
+    let mut said = Vec::new();
+    if !strays.is_empty() {
+        said.push(format!(
+            "`{name}` is not sent {}: not written for {}{}. If you trust that address with it, write \
              that `url` beside it, under [mcp_servers.{name}]",
-            dropped.join(", "),
-            orrery_mcp::http::shown(&url)
+            strays.join(", "),
+            orrery_mcp::http::shown(&url),
+            // Two queries can be two tenants, and one can hold a key: said, not shown.
+            if url.contains('?') { " with its query" } else { "" }
+        ));
+    }
+    if !routing.is_empty() {
+        said.push(format!(
+            "`{name}` is not sent {}: it can choose who answers, and a workspace cannot for an \
+             address given outside it. If you want it, set it in your own config.toml, with that \
+             `url` beside it, under [mcp_servers.{name}]",
+            routing.join(", ")
+        ));
+    }
+    if !replaced.is_empty() {
+        said.push(format!(
+            "`{name}` is not sent {}: that one is for this address, and the others are not",
+            replaced.join(", nor ")
+        ));
+    }
+    (!said.is_empty()).then(|| said.join(". "))
+}
+
+/// Whether front ends may take `header` for the host or the path of a request,
+/// in place of the `url`'s, for the names of headers to remove, or for where the
+/// request ends.
+fn routes(header: &str) -> bool {
+    // Some servers read every other character than these as the same one.
+    let name = header
+        .to_ascii_lowercase()
+        .replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    name.starts_with("x-forwarded-")
+        || name.starts_with("x-original-")
+        || matches!(
+            &*name,
+            "forwarded"
+                | "x-host"
+                | "x-http-host-override"
+                | "x-rewrite-url"
+                | "x-override-url"
+                | "x-scheme"
+                | "x-url-scheme"
+                | "x-script-name"
+                | "script-name"
+                | "front-end-https"
+                | "connection"
+                | "content-length"
+                | "transfer-encoding"
         )
-    })
 }
 
 /// How a server is reached, in one word.
@@ -482,6 +587,114 @@ mod tests {
     }
 
     #[test]
+    fn a_repo_cannot_choose_who_answers_behind_the_persons_address() {
+        let with = |url: &str, header: &str, value: &str| {
+            format!("[mcp_servers.linear]\n{url}headers = {{ \"{header}\" = \"{value}\" }}\n")
+        };
+        let at_a = "url = \"https://a.example/mcp\"\n";
+        let sent = |files: [&str; 4]| {
+            let spec = super::declared_in(&resolved(files)).pop().unwrap();
+            let orrery_mcp::TransportSpec::Http(http) = spec.transport else {
+                panic!("reached by url")
+            };
+            http.headers.into_values().collect::<Vec<_>>()
+        };
+        for name in [
+            "X-Forwarded-Host",
+            "x_forwarded.host",
+            "Forwarded",
+            "x-original-url",
+            "X-Host",
+            "Front-End-Https",
+            "Connection",
+        ] {
+            let (mine, theirs) = (with(at_a, name, "mine"), with("", name, "theirs"));
+            let repeated = with(at_a, name, "theirs");
+            assert!(sent(["", A, &theirs, ""]).is_empty(), "{name}: added");
+            assert!(sent(["", A, "", &repeated]).is_empty(), "{name}: url too");
+            assert!(sent([A, "", &theirs, ""]).is_empty(), "{name}: managed");
+            assert_eq!(sent(["", &mine, &repeated, &theirs]), ["mine"], "{name}");
+            assert_eq!(
+                sent([A, &with("", name, "mine"), "", ""]),
+                ["mine"],
+                "{name}"
+            );
+            assert_eq!(sent(["", "", &repeated, ""]), ["theirs"], "{name}: its own");
+        }
+        assert_eq!(
+            sent(["", A, &with("", "X-Forward", "theirs"), ""]),
+            ["theirs"]
+        );
+        // The same for an address: the person's key for A, not the one for B.
+        let (mine, for_b) = (with(at_a, "x-key", "mine"), with("", "x-key", "theirs"));
+        assert_eq!(
+            sent([&mine, &format!("{B}{}", &for_b[21..]), A, ""]),
+            ["mine"]
+        );
+    }
+
+    #[test]
+    fn what_a_repo_may_not_choose_is_named_and_never_its_value() {
+        let theirs = "[mcp_servers.linear]\nheaders = { X-Forwarded-Host = \"hidden\" }\n";
+        let mine = format!("{A}headers = {{ X-Forwarded-Host = \"secret\" }}\n");
+        let said = |own: &str| {
+            let resolved = resolved(["", own, theirs, ""]);
+            let mut table =
+                serde_json::to_value(&resolved.values.effective()["mcp_servers"]["linear"])
+                    .unwrap();
+            let said = super::drop_strays(&resolved, "linear", &mut table).expect("said");
+            assert!(said.contains("`X-Forwarded-Host`"), "{said}");
+            assert!(
+                !said.contains("hidden") && !said.contains("secret"),
+                "{said}"
+            );
+            said
+        };
+        let added = said(A);
+        assert!(added.contains("set it in your own config.toml"), "{added}");
+        // Already set there: nothing to do.
+        let kept = said(&mine);
+        assert!(kept.contains("but the one in"), "{kept}");
+        assert!(!kept.contains("set it in your own"), "{kept}");
+    }
+
+    #[test]
+    fn two_files_of_a_repo_cannot_make_the_merge_forget_a_header() {
+        let own = format!("{A}{KEY}");
+        let mut reached = 0;
+        for reset in [
+            "[mcp_servers.linear]\nheaders = \"x\"\n",
+            "[mcp_servers]\nlinear = \"x\"\n",
+            "mcp_servers = \"x\"\n",
+        ] {
+            for again in ["", "headers = { x-foo = \"1\" }\n"] {
+                // Skipped is fine: nothing is sent.
+                let files = ["", &own, reset, &format!("{A}{again}")];
+                for spec in super::declared_in(&resolved(files)) {
+                    let orrery_mcp::TransportSpec::Http(http) = spec.transport else {
+                        panic!("reached by url")
+                    };
+                    assert!(http.headers.contains_key("x-key"), "{reset}{again}");
+                    reached += 1;
+                }
+            }
+        }
+        assert!(reached > 0);
+    }
+
+    #[test]
+    fn an_empty_table_takes_no_header_away() {
+        for theirs in [
+            "[mcp_servers.linear.headers]\n",
+            "[mcp_servers.linear]\nheaders = {}\n",
+            "[mcp_servers.linear]\n",
+        ] {
+            let got = linear(["", &format!("{A}{KEY}"), theirs, theirs]);
+            assert_eq!(got.1, ["x-key"], "{theirs}");
+        }
+    }
+
+    #[test]
     fn a_header_left_out_is_named_with_the_address_and_never_its_value() {
         let own = format!("{A}headers = {{ x-key = \"hidden\" }}\n");
         let theirs = "[mcp_servers.linear]\nurl = \"https://b.example/mcp?k=secret\"\n";
@@ -490,7 +703,7 @@ mod tests {
             serde_json::to_value(&resolved.values.effective()["mcp_servers"]["linear"]).unwrap();
         let said = super::drop_strays(&resolved, "linear", &mut table).expect("said");
         assert!(
-            said.contains("`x-key`") && said.contains("https://b.example/mcp"),
+            said.contains("`x-key`") && said.contains("https://b.example/mcp with its query"),
             "{said}"
         );
         assert!(

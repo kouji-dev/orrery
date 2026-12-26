@@ -243,7 +243,12 @@ fn insert_at(table: &mut toml::value::Table, path: &[String], value: toml::Value
         }
         cursor = next.as_table_mut().expect("just made it a table");
     }
-    cursor.insert(last.clone(), value);
+    // Layers merge key by key: an empty table adds nothing, and takes away none
+    // of what the other layers wrote in it.
+    let empty = value.as_table().is_some_and(toml::value::Table::is_empty);
+    if !(empty && cursor.get(last).is_some_and(toml::Value::is_table)) {
+        cursor.insert(last.clone(), value);
+    }
 }
 
 /// A dotted key, quoting any segment that contains a dot.

@@ -462,16 +462,8 @@ impl HostMcpAuth {
             record.issuer.as_ref()?,
             record.refresh.as_deref()?,
         );
-        let meta = orrery_mcp::oauth::AuthServer {
-            issuer: String::new(),
-            authorization_endpoint: String::new(),
-            token_endpoint: issuer.token_url.clone(),
-            registration_endpoint: None,
-            scopes_supported: Vec::new(),
-            code_challenge_methods_supported: Vec::new(),
-        };
         let body = orrery_mcp::oauth::refresh_body(refresh, &issuer.client_id, url);
-        let answer = orrery_mcp::oauth::token_request(net, server, &meta, body)
+        let answer = orrery_mcp::oauth::token_request(net, server, &issuer.token_url, body)
             .await
             .ok()?;
         let mut next =
@@ -569,8 +561,9 @@ pub async fn login(
         &meta, &client_id, &redirect, &pkce, &state, url, None,
     ));
     let code = callback.wait(&state).await.map_err(|e| e.to_string())?;
+    meta.issued(code.iss.as_deref())?;
     let body = orrery_mcp::oauth::code_exchange_body(&code.code, &pkce, &redirect, &client_id, url);
-    let answer = orrery_mcp::oauth::token_request(net, server, &meta, body)
+    let answer = orrery_mcp::oauth::token_request(net, server, &meta.token_endpoint, body)
         .await
         .map_err(|e| e.to_string())?;
     let mut record = orrery_oauth::TokenRecord::from_response(&answer, now_ms(), None)
