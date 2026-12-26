@@ -8,9 +8,8 @@ description: Look for new ideas for Orrery without stopping. Only when the user 
 2. Run `node .orrery/step.mjs ideator start`, then do the step it prints.
 
 Rules:
-- Another session, the builder, changes the product at the same time. You only look and suggest.
-- Study the code in .orrery/main/, which is a copy of the main branch. The rest of the folder may hold unfinished work.
-  Open it with the Read, Grep and Glob tools.
+- The builder works in another worktree. You only look and suggest.
+- Study the code in this folder with the Read, Grep and Glob tools.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - At D2, start the `ideator` subagent twice, as a user and as a UX designer. Give both the part to study
   and the output of `node .orrery/bucket.mjs list`. Answer D3 to D7 from their reports.

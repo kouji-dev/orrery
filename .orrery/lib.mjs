@@ -5,9 +5,11 @@ import { execFileSync } from 'node:child_process'
 export const dir = import.meta.dirname, root = dir + '/..'
 export const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r/g, '') : ''
 export const fail = m => { console.error(m); process.exit(1) }
+const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, encoding: 'utf8' }).trim()
+// The approved copies sit in this checkout's git folder
 export const FILE = { vision: root + '/product/vision.md', workflow: root + '/product/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals',
-  bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: dir + '/approved', main: dir + '/main' }
+  bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
@@ -32,13 +34,6 @@ export function resting(loop, s) {
   if (s.at === 'D1' && open >= (config.openIdeas ?? 20)) return `${open} ideas are already waiting`
 }
 
-export const git = (args, opt = {}) =>
-  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], ...opt }).trim()
-export function mainBranch() {
-  for (const b of [config.mainBranch, 'main', 'master'].filter(Boolean))
-    try { git(['rev-parse', '--verify', '-q', 'refs/heads/' + b]); return b } catch {}
-  throw Error('No main branch found. Set "mainBranch" in config.json.')
-}
 
 // workflow.md: "## Stage", then "### ID text" or "### ID ? question", then the arrows
 export const blocks = md => md.split(/^(?=#{2,3} )/m).filter(b => /^#{2,3} /.test(b))

@@ -11,6 +11,16 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.orrery/guard.mjs\""
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# .orrery/start.sh [builder|ideator|both|check]: checks the setup, keeps the computer awake and opens Claude Code
+# .orrery/start.sh [builder|ideator|check]: checks the setup, keeps the computer awake and opens Claude Code
+# To run both loops, give each its own git worktree
 cd "$(dirname "$0")/.."
 case "$(uname -s) $(pwd)" in "Linux /mnt/"[a-z]/*)
   echo "This is WSL, not Windows. Open Git Bash in this folder and run it again."; exit 1 ;;
@@ -19,21 +20,13 @@ if [ -z "$loop" ]; then
   echo "What do you want to run?"
   echo "  1  Builder: takes ideas from the bucket and builds them"
   echo "  2  Ideator: looks for new ideas"
-  echo "  3  Both: the ideator opens in a second window"
-  read -r -p "1, 2 or 3: " n
-  case "$n" in 1) loop=builder ;; 2) loop=ideator ;; 3) loop=both ;; esac
+  echo "To run both, start each one in its own git worktree."
+  read -r -p "1 or 2: " n
+  case "$n" in 1) loop=builder ;; 2) loop=ideator ;; esac
 fi
 [ "$loop" = check ] && { echo "Ready."; exit 0; }
 
-if [ "$loop" = both ]; then
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd.exe /c start "Orrery ideator" "$(cygpath -w "$BASH")" -l "$PWD/.orrery/start.sh" ideator ;;
-    Darwin) osascript -e "tell application \"Terminal\" to do script \"bash '$PWD/.orrery/start.sh' ideator\"" > /dev/null ;;
-    *) false ;;
-  esac || echo "Could not open a second window. Open one yourself and run: bash .orrery/start.sh ideator"
-  loop=builder
-fi
-case "$loop" in builder|ideator) ;; *) echo "Choose builder, ideator, both or check"; exit 1 ;; esac
+case "$loop" in builder|ideator) ;; *) echo "Choose builder, ideator or check"; exit 1 ;; esac
 
 # You started this yourself, so the vision and workflow as they are now count as approved
 node .orrery/step.mjs accept || exit 1

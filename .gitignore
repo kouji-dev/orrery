@@ -139,7 +139,6 @@ product/proposals/
 .orrery/stop-*
 .orrery/note-*
 .orrery/.lock
-.orrery/main/
 .orrery/backup-*
-.orrery/approved/
+.orrery/user-*
 .orrery/unapproved-*

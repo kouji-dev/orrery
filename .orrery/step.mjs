@@ -2,7 +2,7 @@
 // For you only: <builder|ideator> stop, and accept
 import fs from 'node:fs'
 import { execSync } from 'node:child_process'
-import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting, git, mainBranch } from './lib.mjs'
+import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting } from './lib.mjs'
 
 const [loop, cmd, why] = process.argv.slice(2)
 const FIRST = LOOPS[loop]
@@ -33,17 +33,10 @@ for (const f of ['vision', 'workflow']) {
 if (/WRITE YOUR/.test(read(FILE.vision))) fail('vision.md is still empty. Ask the user to write it.')
 
 const steps = parse(read(FILE.workflow))
-// The ideator studies the main branch in its own folder, never the builder's unfinished work
-function refreshMain() {
-  const main = mainBranch()
-  if (fs.existsSync(FILE.main)) git(['-C', FILE.main, 'checkout', '-q', '--detach', main])
-  else git(['worktree', 'add', '-q', '--detach', FILE.main, main])
-}
 const show = () => {
   const rest = resting(loop, s)
   if (rest) return console.log(`Resting: ${rest}. End your turn now. The half-hour pulse will wake you.`)
   if (read(noteFile(loop))) { console.log(read(noteFile(loop))); fs.rmSync(noteFile(loop)) }
-  if (s.at === 'D1') refreshMain()
   const n = steps[s.at]
   console.log(`Now at ${n.id} (${n.stage}): ${n.text}\n${n.detail}\n`
     + (n.skill ? `Load the ${n.skill} skill if it is not loaded yet.\n` : '')

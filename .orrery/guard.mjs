@@ -61,12 +61,23 @@ function approvals() {
 
 const mine = Object.keys(LOOPS).find(l => read(`${dir}/session-${l}`) === input.session_id)   // leave other sessions alone
 
+// The user wrote to this loop: for half an hour a locked file is asked about, not refused.
+// Automatic messages do not count. If one slips through, the worst case is a question that waits.
+const userFile = `${dir}/user-${mine}`
+if (input.hook_event_name === 'UserPromptSubmit') {
+  const automatic = /^\s*(Orrery \w+ pulse:|\/orrery-|Another Claude session|\[SYSTEM NOTIFICATION|<(task-notification|agent-message|system-reminder)\b)/
+  if (mine && !automatic.test(input.prompt ?? '')) fs.writeFileSync(userFile, '')
+  process.exit(0)
+}
+const userHere = mine && fs.existsSync(userFile) && Date.now() - fs.statSync(userFile).mtimeMs < 30 * 60000
+const alone = mine && !userHere
+
 // One guard at a time, in case two sessions are open
 const lock = dir + '/.lock'
 try {
   if (fs.existsSync(lock) && Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock)
   fs.mkdirSync(lock)
-  try { if (mine) restore(); approvals() } finally { fs.rmdirSync(lock) }
+  try { if (alone) restore(); approvals() } finally { fs.rmdirSync(lock) }
 } catch (e) { if (e.code !== 'EEXIST') block('Guard problem: ' + e.message) }
 
 
@@ -105,6 +116,7 @@ function lockedFile(p, cwd) {
   const full = slash(path.resolve(cwd, q)), low = full.toLowerCase()
   const inside = d => low === d.toLowerCase() || low.startsWith(d.toLowerCase() + '/')
   if (inside(home + '/.claude') && !/\/\.claude\/projects\/[^/]+\/memory(\/[^/]+\.md)?$/.test(low)) return full
+  if (inside(slash(path.resolve(FILE.approved)))) return full
   if (inside(here + '/.claude') || inside(here + '/.orrery')) return full.slice(here.length + 1)
   if (inside(here) && /^product\/(vision\.md|workflow\.md|approvals\.md|bucket\.jsonl|ideas\.md)$/.test(low.slice(here.length + 1)))
     return full.slice(here.length + 1)
@@ -115,12 +127,12 @@ const allowed = /^node \.orrery\/(step|bucket)\.mjs( ([\w.:-]+|"[^"$`\\]*"|'[^']
 const free = (allowed.test(cmd) && !/step\.mjs (accept|\w+ stop)/.test(cmd))
   || /^node ~\/\.claude\/scripts\/cargo-shared-target\.mjs( --check| --json)?$/.test(cmd)
 
-if (mine) {    // a loop runs alone and reads text written by strangers: always refuse, and by plain text
+if (alone) {    // a loop runs alone and reads text written by strangers: always refuse, and by plain text
   if (file && lockedFile(file, cwd))
     block('Locked. Use bucket.mjs for the bucket. For the vision or workflow, write a file in product/proposals/.')
   if (file && mine === 'ideator' && !/(^|\/)product\/proposals\/[^/]+\.md$/.test(file) && !/\/\.claude\/projects\/[^/]+\/memory\/[^/]+\.md$/.test(file))
     block('The ideator only looks and suggests. The builder changes the product.')
-  if (!free && /(vision|workflow|approvals)\.md|bucket\.jsonl|\.orrery|\.claude/i.test(slash(cmd).replace(/com\.kouji\.orrery/gi, 'app-data')))
+  if (!free && /(vision|workflow|approvals)\.md|bucket\.jsonl|orrery-approved|\.orrery|\.claude/i.test(slash(cmd).replace(/com\.kouji\.orrery/gi, 'app-data')))
     block('Locked for shell commands. Open these files with the Read tool, and use plain words in reasons.')
 } else {
   const hit = file ? lockedFile(file, cwd) : !free && cmd.split(/[\s"'`=<>|;&(),]+/).filter(Boolean)
