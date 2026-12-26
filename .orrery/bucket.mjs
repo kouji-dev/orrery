@@ -12,28 +12,29 @@ for (let a = process.argv.slice(2), i = 0; i < a.length; i++)
   a[i] === '--draft' ? opt.draft = true : a[i].startsWith('--') ? opt[a[i].slice(2)] = a[++i] : args.push(a[i])
 const [cmd, a, b, c] = args
 const urgent = i => ['crash', 'security'].includes(i.kind) ? 0 : 1
-const line = i => [i.id, i.time.slice(0, 16), i.status, i.valid && 'validated', 'P' + i.priority, i.kind, 'from ' + i.source, i.title,
+const line = i => [i.id, i.time.slice(0, 16), i.status, i.valid && 'validated', 'P' + i.priority, i.product, i.kind, 'from ' + i.source, i.title,
   i.detail, i.parent && 'part of ' + i.parent, i.after && 'after ' + i.after,
   i.reason && `(${i.answered.slice(0, 16)}: ${i.reason})`].filter(Boolean).join(' | ')
 
 // Write the validated ideas to product/ideas.md in the current branch. The user commits it.
 function publish() {
   const cell = t => String(t ?? '').replace(/\s+/g, ' ').replaceAll('|', '/')
-  const text = '# Validated ideas\n\nWritten by the ideator. Do not edit.\n\n| Added | Priority | Idea | Why it is worth it | Status |\n|---|---|---|---|---|\n'
+  const text = '# Validated ideas\n\nWritten by the ideator. Do not edit.\n\n| Added | Priority | Product | Idea | Why it is worth it | Status |\n|---|---|---|---|---|---|\n'
     + items().filter(i => i.valid).map(i =>
-      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status} |\n`).join('')
+      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status} |\n`).join('')
   fs.writeFileSync(root + '/product/ideas.md', text)
   console.log('Saved to product/ideas.md')
 }
 
 if (cmd === 'add') {
-  if (!a || !opt.source || !opt.kind) fail('Use: add "title" --source "GitHub issue 12" --kind feature --priority 2')
+  if (!a || !opt.source || !opt.kind || !opt.product)
+    fail('Use: add "title" --product desktop --source "GitHub issue 12" --kind feature --priority 2')
   const all = items(), has = id => all.some(i => i.id === id)
   const same = all.find(i => i.title.toLowerCase() === a.toLowerCase())
   if (same) fail('Already there: ' + line(same))
   for (const k of ['parent', 'after']) if (opt[k] && !has(opt[k])) fail('No item ' + opt[k])
   const id = 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4)
-  append(fileOf(opt.kind), { id, time: new Date(), title: a, detail: opt.detail, source: opt.source, kind: opt.kind,
+  append(fileOf(opt.kind), { id, time: new Date(), title: a, product: opt.product, detail: opt.detail, source: opt.source, kind: opt.kind,
     priority: Math.min(5, Math.max(1, Number(opt.priority) || 3)), parent: opt.parent, after: opt.after,
     status: 'draft' in opt ? 'draft' : 'new' })
   console.log('Added ' + id)
@@ -50,6 +51,12 @@ if (cmd === 'add') {
     ...(opt.priority && { priority: Number(opt.priority) }) })
   console.log(`${a} is now ${b}`)
   if (i.valid || (i.status === 'draft' && b === 'new')) publish()
+} else if (cmd === 'product') {
+  const i = items().find(i => i.id === a)
+  if (!i || !b) fail('Use: product ID "harness, desktop"')
+  append(fileOf(i.kind), { id: a, product: b })
+  console.log(`${a} is for ${b}`)
+  if (i.valid) publish()
 } else if (cmd === 'next') {
   const all = items(), built = id => ['built', 'released', 'done'].includes(all.find(i => i.id === id)?.status)
   const [n] = all.filter(i => i.status === 'new' && (!i.after || built(i.after)))
@@ -60,4 +67,4 @@ if (cmd === 'add') {
 } else if (cmd === 'scanned') {
   if (!a) console.log(lines(dir + '/scans.jsonl').map(s => `${s.time.slice(0, 16)} | ${s.part}`).join('\n') || 'Nothing yet')
   else append(dir + '/scans.jsonl', { time: new Date(), part: a })
-} else fail('Use: add, set, next, list or scanned')
+} else fail('Use: add, set, product, next, list or scanned')

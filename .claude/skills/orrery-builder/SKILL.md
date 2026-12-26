@@ -11,7 +11,9 @@ Rules:
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - The bucket holds every idea. Use it only through `node .orrery/bucket.mjs`:
   - `next` shows the item to work on. `list` or `list later` shows the others.
-  - `add "title" --source "GitHub issue 12" --kind feature --priority 2 --detail "more"`
+  - `add "title" --product desktop --source "GitHub issue 12" --kind feature --priority 2 --detail "more"`
+    Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
+    `product ID "harness"` corrects it.
     Kinds: crash, security, bug, feature, idea. Priority 1 is the highest, 5 the lowest.
     For a part of a bigger idea, add `--parent ID`, and `--after ID` if another part comes first.
   - `set ID status "reason"`. Statuses: new, doing, later, skipped, split, built, released, done.

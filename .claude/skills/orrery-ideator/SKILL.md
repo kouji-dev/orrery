@@ -15,7 +15,9 @@ Rules:
 - At D2, start the `ideator` subagent twice, as a user and as a UX designer. Give both the part to study
   and the output of `node .orrery/bucket.mjs list`. Answer D3 to D7 from their reports.
 - Add each idea as a draft. The builder ignores drafts:
-  `node .orrery/bucket.mjs add "title" --source "ideator" --kind idea --priority 3 --detail "who it helps, how, and every place concerned" --draft`
+  `node .orrery/bucket.mjs add "title" --product desktop --source "ideator" --kind idea --priority 3 --detail "who it helps, how, and every place concerned" --draft`
+  Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
+  `product ID "harness"` corrects it.
 - At D10, start the `validator` subagent with one draft. It must not see who had the idea or why you like it.
   Answer D11 to D16 from its report. You may disagree only with evidence.
 - Save the verdict with `node .orrery/bucket.mjs set ID status "reason"`:
