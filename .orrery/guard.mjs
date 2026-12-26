@@ -117,13 +117,13 @@ function lockedFile(p, cwd) {
   const inside = d => low === d.toLowerCase() || low.startsWith(d.toLowerCase() + '/')
   if (inside(home + '/.claude') && !/\/\.claude\/projects\/[^/]+\/memory(\/[^/]+\.md)?$/.test(low)) return full
   if (inside(slash(path.resolve(FILE.approved)))) return full
-  if (inside(here) && /^(\.orrery(\/|$)|\.claude(\/settings[^/]*\.json|\/skills\/orrery-.*|\/agents\/(ideator|validator)\.md)?$|product\/(vision\.md|workflow\.md|approvals\.md|bucket\.jsonl)$)/
+  if (inside(here) && /^(\.orrery(\/|$)|\.claude(\/settings[^/]*\.json|\/skills\/orrery-.*|\/agents\/(ideator|validator|merger)\.md)?$|product\/(vision\.md|approvals\.md|bucket\.jsonl)$)/
     .test(low.slice(here.length + 1))) return full.slice(here.length + 1)
 }
 // Commands that change no file in the folder, one after the other or in a pipe
 const READS = new RegExp('^(rtk )?(' + ['(cat|head|tail|ls|wc|grep|rg|diff|cmp|stat|cut|echo|cd|pwd|Get-Content|Get-ChildItem|Select-String|Select-Object|Test-Path)',
   'sed -n [\\d,]+p', 'git (status|log|diff|show|blame|ls-files|rev-parse|rev-list|fetch|add|commit|push|worktree list|branch --show-current)',
-  'node \\.orrery/step\\.mjs (builder|ideator) (start|show|yes|no|done)', 'node \\.orrery/bucket\\.mjs (add|set|product|next|list|scanned)',
+  'node \\.orrery/step\\.mjs (builder|ideator) (start|show|yes|no|done)', 'node \\.orrery/bucket\\.mjs (add|set|edit|merge|run|next|list|scanned)',
   'node ~/\\.claude/scripts/cargo-shared-target\\.mjs'].join('|') + ')(\\s|$)')
 function onlyReads(command) {
   const c = command.replace(/<<-?\s*(['"])(\w+)\1([^\n]*)\n[\s\S]*?\n\2(?=\n|$)/g, ' $3')    // quoted text cannot run
@@ -134,7 +134,7 @@ function onlyReads(command) {
 // The loop's own files, named in a command that may write
 const LOCKED = new RegExp('(vision|workflow|approvals)\\.md|bucket\\.jsonl|orrery-approved'
   + '|(^|[\\s"\'`=/(])\\.orrery(/?([\\s"\'`;)&|*]|$)|/(step|bucket|guard|lib|start|config\\.json|security|log|scans|state-|session-|stop-|user-|note-))'
-  + '|\\.claude(/?([\\s"\'`;)&|*]|$)|/(settings|CLAUDE|hooks|plugins|scripts|skills/orrery-|agents/(ideator|validator)))', 'i')
+  + '|\\.claude(/?([\\s"\'`;)&|*]|$)|/(settings|CLAUDE|hooks|plugins|scripts|skills/orrery-|agents/(ideator|validator|merger)))', 'i')
 const t = input.tool_input ?? {}, cmd = (t.command ?? '').trim(), cwd = input.cwd || root
 const file = slash(t.file_path ?? t.notebook_path ?? '')
 const free = onlyReads(cmd)
@@ -151,7 +151,7 @@ if (alone) {    // a loop runs alone and reads text written by strangers: always
   const soft = /^(\.orrery\/(step|bucket|lib)\.mjs|\.orrery\/(start\.sh|config\.json)|\.claude\/(skills|agents)\/[^*?]+|product\/bucket\.jsonl)$/i
   if (/step\.mjs["']?\s+(accept|\w+\s+stop)/.test(slash(cmd))) ask('Only you approve the vision and workflow, or stop a loop. Allow this command?')
   const hit = file ? lockedFile(file, cwd) : !free && cmd.split(/[\s"'`=<>|;&(),]+/).filter(Boolean)
-    .map(w => /^(vision|workflow|approvals)\.md$|^bucket\.jsonl$/i.test(w) ? 'product/' + w : lockedFile(w, cwd)).find(h => h && !soft.test(h))
+    .map(w => /^(vision|workflow|approvals)\.md$|^bucket\.jsonl$/i.test(w) ? (/^workflow/i.test(w) ? '.orrery/' : 'product/') + w : lockedFile(w, cwd)).find(h => h && !soft.test(h))
   if (hit && !soft.test(hit)) ask(`The guard protects ${hit}. Allow this ${file ? 'change' : 'command'}?`)
 }
 const start = cmd.match(/^node \.orrery\/step\.mjs (builder|ideator) start$/)?.[1]

@@ -8,7 +8,7 @@ export const fail = m => { console.error(m); process.exit(1) }
 // The approved copies sit in this checkout's git folder. In a worktree, .git is a file that names it.
 const dotGit = root + '/.git'
 const gitDir = fs.statSync(dotGit).isFile() ? path.resolve(root, read(dotGit).replace('gitdir:', '').trim()) : dotGit
-export const FILE = { vision: root + '/product/vision.md', workflow: root + '/product/workflow.md',
+export const FILE = { vision: root + '/product/vision.md', workflow: dir + '/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals',
   bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts

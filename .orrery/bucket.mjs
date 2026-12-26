@@ -2,7 +2,8 @@
 import fs from 'node:fs'
 import { dir, root, read, fail, FILE, items } from './lib.mjs'
 
-const STATUS = ['draft', 'new', 'doing', 'later', 'skipped', 'split', 'built', 'released', 'done']
+const STATUS = ['draft', 'new', 'doing', 'later', 'skipped', 'split', 'merged', 'built', 'released', 'done']
+const KINDS = ['crash', 'security', 'bug', 'improvement', 'enhancement', 'feature']
 const lines = f => read(f).split('\n').filter(Boolean).map(l => JSON.parse(l))
 const append = (f, o) => fs.appendFileSync(f, JSON.stringify(o) + '\n')
 // The bucket is in git and may be public. Security problems go to a file git ignores.
@@ -11,60 +12,87 @@ const args = [], opt = {}
 for (let a = process.argv.slice(2), i = 0; i < a.length; i++)
   a[i] === '--draft' ? opt.draft = true : a[i].startsWith('--') ? opt[a[i].slice(2)] = a[++i] : args.push(a[i])
 const [cmd, a, b, c] = args
+const all = items(), get = id => all.find(i => i.id === id) ?? fail('No item ' + id)
+if (opt.kind && !KINDS.includes(opt.kind)) fail('Kind must be one of: ' + KINDS.join(', '))
+const priority = p => Math.min(5, Math.max(1, Number(p) || 3))
 const urgent = i => ['crash', 'security'].includes(i.kind) ? 0 : 1
+// What an item waits for is finished, also when that was merged into another one
+const finished = id => { const i = all.find(i => i.id === id); return i?.into ? finished(i.into) : ['built', 'released', 'done'].includes(i?.status) }
+const runOf = i => i.run && `${i.run}: ${i.subject}${i.step ? `, ended at ${i.step}` : ''}`
 const line = i => [i.id, i.time.slice(0, 16), i.status, i.valid && 'validated', 'P' + i.priority, i.product, i.kind, 'from ' + i.source, i.title,
-  i.detail, i.parent && 'part of ' + i.parent, i.after && 'after ' + i.after,
+  i.detail, i.parent && 'part of ' + i.parent, i.into && 'merged into ' + i.into, i.after && 'after ' + i.after, runOf(i),
   i.reason && `(${i.answered.slice(0, 16)}: ${i.reason})`].filter(Boolean).join(' | ')
 
 // Write the validated ideas to product/ideas.md in the current branch. The user commits it.
 function publish() {
   const cell = t => String(t ?? '').replace(/\s+/g, ' ').replaceAll('|', '/')
-  const text = '# Validated ideas\n\nWritten by the ideator. Do not edit.\n\n| Added | Priority | Product | Idea | Why it is worth it | Status |\n|---|---|---|---|---|---|\n'
-    + items().filter(i => i.valid).map(i =>
-      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status} |\n`).join('')
+  const text = '# Validated ideas\n\nWritten by the loops. Do not edit.\n\n| Added | Priority | Product | Kind | Idea | Why it is worth it | Status | Run |\n|---|---|---|---|---|---|---|---|\n'
+    + items().filter(i => i.valid && i.kind !== 'security').map(i =>
+      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status} | ${cell(runOf(i))} |\n`).join('')
   fs.writeFileSync(root + '/product/ideas.md', text)
-  console.log('Saved to product/ideas.md')
 }
 
 if (cmd === 'add') {
   if (!a || !opt.source || !opt.kind || !opt.product)
     fail('Use: add "title" --product desktop --source "GitHub issue 12" --kind feature --priority 2')
-  const all = items(), has = id => all.some(i => i.id === id)
   const same = all.find(i => i.title.toLowerCase() === a.toLowerCase())
   if (same) fail('Already there: ' + line(same))
-  for (const k of ['parent', 'after']) if (opt[k] && !has(opt[k])) fail('No item ' + opt[k])
+  for (const k of ['parent', 'after']) if (opt[k]) get(opt[k])
   const id = 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4)
   append(fileOf(opt.kind), { id, time: new Date(), title: a, product: opt.product, detail: opt.detail, source: opt.source, kind: opt.kind,
-    priority: Math.min(5, Math.max(1, Number(opt.priority) || 3)), parent: opt.parent, after: opt.after,
-    status: 'draft' in opt ? 'draft' : 'new' })
+    priority: priority(opt.priority), parent: opt.parent, after: opt.after, status: 'draft' in opt ? 'draft' : 'new' })
   console.log('Added ' + id)
 } else if (cmd === 'set') {
-  const all = items(), i = all.find(i => i.id === a)
-  if (!i) fail('No item ' + a)
+  const i = get(a)
   if (!STATUS.includes(b)) fail('Status must be one of: ' + STATUS.join(', '))
   if (!c) fail('Give a reason')
-  const busy = all.find(x => x.status === 'doing' && x.id !== a)
-  if (b === 'doing' && busy) fail('One feature at a time. Finish this first: ' + line(busy))
+  if (b === 'doing') fail('Start a run: run "subject" ' + a)
+  if (b === 'merged') fail('Name what it goes into: merge ID ' + a + ' "reason"')
   if (b === 'split' && !all.some(x => x.parent === a)) fail('Add the parts first, with --parent ' + a)
-  append(fileOf(i.kind), { id: a, status: b, reason: c, answered: new Date(),
-    ...(i.status === 'draft' && b === 'new' && { valid: true }),
-    ...(opt.priority && { priority: Number(opt.priority) }) })
+  const at = i.status === 'doing' && JSON.parse(read(dir + '/state-builder.json') || '{}').at    // where it left the run
+  append(fileOf(i.kind), { id: a, status: b, reason: c, answered: new Date(), ...(at && { step: at }),
+    ...(i.status === 'draft' && b === 'new' && { valid: true }), ...(opt.priority && { priority: priority(opt.priority) }) })
   console.log(`${a} is now ${b}`)
-  if (i.valid || (i.status === 'draft' && b === 'new')) publish()
-} else if (cmd === 'product') {
-  const i = items().find(i => i.id === a)
-  if (!i || !b) fail('Use: product ID "harness, desktop"')
-  append(fileOf(i.kind), { id: a, product: b })
-  console.log(`${a} is for ${b}`)
-  if (i.valid) publish()
+} else if (cmd === 'edit') {
+  const i = get(a), change = Object.fromEntries(['product', 'kind', 'priority', 'title', 'detail'].filter(k => opt[k]).map(k => [k, opt[k]]))
+  if (!Object.keys(change).length) fail('Use: edit ID --product "harness, desktop" --kind bug --priority 2 --title "..." --detail "..."')
+  if (change.priority) change.priority = priority(change.priority)
+  if (change.kind && change.kind !== i.kind && [change.kind, i.kind].includes('security')) fail('Add it again with --kind security: this text is already in the public file, or must stay out of it')
+  append(fileOf(i.kind), { id: a, ...change })
+  console.log(a + ' is updated')
+} else if (cmd === 'merge') {
+  const from = args.slice(2, -1), why = args.at(-1), into = get(a)
+  if (!from.length || /^F[a-z0-9]{8,}$/.test(why)) fail('Use: merge INTO ID [ID ...] "reason"')
+  for (const id of from) {
+    if (id === a) fail('An item cannot go into itself')
+    if (!['draft', 'new', 'doing'].includes(get(id).status)) fail(`${id} is ${get(id).status}`)
+    if (get(id).kind === 'security' && into.kind !== 'security') fail('A security item stays on its own, so nothing private gets public')
+  }
+  if (!['draft', 'new', 'doing'].includes(into.status)) fail(`${a} is ${into.status}`)
+  for (const id of from) append(fileOf(get(id).kind), { id, status: 'merged', into: a, reason: why, answered: new Date() })
+  console.log(`${from.join(', ')} merged into ${a}. Put what must be kept in its text: edit ${a} --detail "..."`)
+} else if (cmd === 'run') {
+  const ids = args.slice(2)
+  if (!a || !ids.length) fail('Use: run "subject" ID [ID ...]')
+  const busy = all.filter(i => i.status === 'doing')
+  if (busy.length) fail('One run at a time. Finish this one first:\n' + busy.map(line).join('\n'))
+  if (ids.length > 5) fail('At most five items in a run')
+  if (ids.length > 1 && ids.some(id => get(id).kind === 'crash' || get(id).kind === 'security')) fail('A crash or a security problem runs alone')
+  for (const i of ids.map(get)) {
+    if (i.status !== 'new') fail(`${i.id} is ${i.status}`)
+    if (i.after && !finished(i.after) && !ids.includes(i.after)) fail(`${i.id} waits for ${i.after}`)
+  }
+  const run = 'run' + (Math.max(0, ...all.map(i => Number(i.run?.slice(3)) || 0)) + 1)
+  for (const i of ids.map(get)) append(fileOf(i.kind), { id: i.id, status: 'doing', run, subject: a, started: new Date(), step: null })
+  console.log(`${run} started with ${ids.length} item(s)`)
 } else if (cmd === 'next') {
-  const all = items(), built = id => ['built', 'released', 'done'].includes(all.find(i => i.id === id)?.status)
-  const [n] = all.filter(i => i.status === 'new' && (!i.after || built(i.after)))
+  const ready = all.filter(i => i.status === 'new' && (!i.after || finished(i.after)))
     .sort((x, y) => urgent(x) - urgent(y) || x.priority - y.priority || x.time.localeCompare(y.time))
-  console.log(n ? line(n) : 'Nothing to work on')
+  console.log(ready.slice(0, Number(a) || 1).map(line).join('\n') || 'Nothing to work on')
 } else if (cmd === 'list') {
-  console.log(items().filter(i => !a || i.status === a).map(line).join('\n') || 'Empty')
+  console.log(all.filter(i => !a || i.status === a).map(line).join('\n') || 'Empty')
 } else if (cmd === 'scanned') {
   if (!a) console.log(lines(dir + '/scans.jsonl').map(s => `${s.time.slice(0, 16)} | ${s.part}`).join('\n') || 'Nothing yet')
   else append(dir + '/scans.jsonl', { time: new Date(), part: a })
-} else fail('Use: add, set, product, next, list or scanned')
+} else fail('Use: add, set, edit, merge, run, next, list or scanned')
+if (['set', 'edit', 'merge', 'run'].includes(cmd)) publish()

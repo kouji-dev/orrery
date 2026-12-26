@@ -9,8 +9,8 @@ First add new GitHub issues, emails and requests, and set “later” items back
 - yes -> I2
 - no -> I1: Wait about half an hour. The ideator is looking for more
 
-### I2 Take the item with the highest priority
-Crashes and security first, then priority, then the oldest. Mark it as doing
+### I2 Pick a run
+One to five items that share a subject or the same code, the highest priority first. A crash or a security problem runs alone. Merge the ones that are really one, then start the run
 - next -> I3
 
 ### I3 ? Is it a crash or a security problem?
@@ -58,9 +58,9 @@ How could it integrate? Write a few ways and pick the strongest
 - yes -> I14
 - no -> V1: Mark it as later, then ask whether the vision should grow
 
-### I14 ? Is it small enough to build in one go?
+### I14 ? Is every item small enough to build in one go?
 - yes -> I15
-- no -> I1: Split it: add each part with this item as its parent, then mark it as split
+- no -> I15: Split the big ones: add each part with the item as its parent, and mark the item as split, which takes it out of the run
 
 ### I15 ? Can we build it now?
 Nothing it depends on is missing
@@ -146,7 +146,7 @@ Write the design file, then let a fresh agent attack it
 - next -> P12
 
 ### P12 ? Is it small enough for one change?
-- yes -> P13
+- yes -> P13: Divide it into at most three parts that share no file and can be built at the same time
 - no -> I1: Split it in the bucket, with this item as the parent
 
 ### P13 Set the targets
@@ -161,15 +161,15 @@ Tests to pass, performance limits, security checks, all measurable
 Skill: build-and-prove
 
 ### B1 Write the tests
-In the current branch. Never commit, merge, push or switch branches
+For each item its own tests, so each can be proven alone. In the current branch. Never commit, merge, push or switch branches
 - next -> B2
 
 ### B2 Implement
-The smallest change that follows the logic Orrery already uses
+One subagent per part, at most three at the same time, each with its own files. The smallest change that follows the logic Orrery already uses
 - next -> B3
 
-### B3 ? Do all the tests pass?
-The script runs them itself
+### B3 ? Does every item pass its own tests?
+One item after the other, never two test runs at once. The script runs its own check too
 - yes -> B4
 - no -> B2: Find the cause and fix it
 
@@ -199,14 +199,19 @@ Check the list from P10 and update patterns.md
 - yes -> B10
 - no -> B2: Apply it to the places that are left
 
-### B10 ? Does it solve the original problem?
-Use it as a user would, and compare with P3
-- yes -> B11
+### B10 ? Does it solve the original problems?
+Use each item as a user would, and compare with P3
+- yes -> B12
 - no -> P8: Choose another approach
 
 ### B11 Leave the work for review
-Commit and push nothing. The user reviews, commits and merges it. Mark it as built, which puts it in the release bucket
+Commit and push nothing. The user reviews, commits and merges it. Write the files of each item in the design file, then mark each item as built, which puts it in the release bucket
 - next -> R1
+
+### B12 ? Does everything work together?
+The merger, a fresh agent, reads all the changes as one and runs the whole test suites
+- yes -> B11
+- no -> B2: Fix what breaks between the items, or take the item that breaks the others out of the run
 
 ## Release
 
@@ -271,73 +276,34 @@ Write a proposal, which becomes a question in approvals.md
 
 ## Ideator
 
-### D1 Pick one part of Orrery
-A dialog, a screen or a command. Take one not looked at yet, or the one looked at longest ago
+### D1 Plan the round
+Every product, each with one or two ways to look that were not used last time
 - next -> D2
 
-### D2 Study it
-Two subagents: one as a user, one as a UX designer
+### D2 Send one scout per product
+Two scouts at a time, each with at most three helpers. They look for features, enhancements, improvements and bugs
 - next -> D3
 
-### D3 ? Is something missing here?
-For example a path or an option
-- yes -> D4: Write it down as a draft
-- no -> D4
+### D3 Write the drafts
+Merge the ones that say the same, also across products. Drop the ones without a story or evidence
+- next -> D4
 
-### D4 ? Would removing something make it easier?
-For example a path that gets in the way
-- yes -> D5: Write it down as a draft
-- no -> D5
+### D4 ? Is there a draft that has not been judged?
+- yes -> D5
+- no -> D7
 
-### D5 ? Is anything confusing, slow or broken?
-- yes -> D6: Write it down as a draft
-- no -> D6
+### D5 Let the validators judge
+Up to three at the same time, one draft each. They did not have the idea, and they judge it as the person who would use it
+- next -> D6
 
-### D6 ? Does it follow the same patterns as the rest of Orrery?
-Same design system, same behavior
-- yes -> D7
-- no -> D7: Write a draft to align it, with every place concerned
+### D6 Save each verdict
+New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. Later if only the current vision says no. Skipped otherwise, with the reason
+- next -> D4
 
-### D7 ? Would a new pattern found here help elsewhere?
-- yes -> D8: List every place it should be used, in the same draft
+### D7 ? Do several later ideas point the same way?
+- yes -> D8: Propose a change to the current vision
 - no -> D8
 
-### D8 ? Is there a draft that has not been judged?
-- yes -> D9
-- no -> D17: Nothing more to judge here
-
-### D9 Take the best draft
-- next -> D10
-
-### D10 Let the validator judge it
-A subagent that did not have the idea. It also checks the competition
-- next -> D11
-
-### D11 ? Is it really new?
-Not in Orrery, and not in the bucket
-- yes -> D12
-- no -> D8: Mark it as skipped, with the reason
-
-### D12 ? Does it make sense for users?
-- yes -> D13
-- no -> D8: Mark it as skipped, with the reason
-
-### D13 ? Can it work technically?
-- yes -> D14
-- no -> D8: Mark it as skipped, with the reason
-
-### D14 ? Does it fit the core vision?
-- yes -> D15
-- no -> D8: Mark it as skipped, with the reason
-
-### D15 ? Does it fit the current vision?
-- yes -> D16
-- no -> D8: Mark it as later. If several ideas point the same way, propose a vision change
-
-### D16 Validate it
-Mark it as new. The builder can now take it, and it is saved to ideas.md in the current branch
-- next -> D8
-
-### D17 Record this part as studied
-So the next round looks somewhere else
+### D8 Record the round
+Each product with the ways used, so the next round looks another way
 - next -> D1

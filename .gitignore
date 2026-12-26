@@ -75,13 +75,14 @@ dist-ext/
 
 # Orrery Harness runtime state (sessions.db, trust answers, installed extensions)
 **/.orrery/*
-# …except the scripts of the building loop (product/workflow.md)
+# …except the scripts of the building loop (.orrery/workflow.md)
 !/.orrery/start.sh
 !/.orrery/config.json
 !/.orrery/step.mjs
 !/.orrery/guard.mjs
 !/.orrery/bucket.mjs
 !/.orrery/lib.mjs
+!/.orrery/workflow.md
 
 # ── Junk that actually turned up while building the harness ──────────────
 # Cygwin/Git-Bash crash dumps (rtk shells them out; these reappeared repeatedly)

@@ -4,7 +4,7 @@ description: Design a feature before any code is written. Use for every pre-impl
 ---
 You decide how to build it. Write no product code. Load `find-patterns` at P3.
 
-Keep everything in product/designs/ID.md, where ID is the item in the bucket. Another agent must be able to build from it alone.
+Keep everything in product/designs/run3.md, named after the run in the bucket, with one section per item. Another agent must be able to build from it alone.
 
 ## The design file
 1. **Problem**: who, what, limits, and what done means.
