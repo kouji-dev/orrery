@@ -1,5 +1,5 @@
 // The panels over the tabs: Start an agent (first run and New agent), Stop and
-// Quit, Commands and Keys (design/ade-terminal: first-run, new-agent, close,
+// Quit, Commands and Keys (decision 0146: first-run, new-agent, close,
 // quit, commands, keys).
 import { effect, signal } from "nsh";
 import { lookName } from "./sdk/ui.js";
@@ -259,7 +259,7 @@ export const renaming = signal<Tab | null>(null);
 /**
  * A view's `agent.send` (decision 0153): nothing types into an agent until the
  * person says yes, in a panel the app draws. "Always" holds for that extension
- * until the ADE closes; it is never written anywhere.
+ * until the desktop app closes; it is never written anywhere.
  */
 type SendAsk = { ext: string; agent: string; text: string; go: () => void; no: () => void };
 export const pendingSend = signal<SendAsk | null>(null);

@@ -358,6 +358,14 @@ pub fn forget_machine(conn: &Connection, now: i64, machine_id: &str) -> rusqlite
         .optional()?;
     if let Some((account, _)) = &row {
         crate::events::machine(conn, account, machine_id, now)?;
+        // Its sessions go with it below: the audit log says their runs stopped.
+        let sessions: Vec<String> = conn
+            .prepare("SELECT session_id FROM machine_sessions WHERE machine_id = ?1")?
+            .query_map([machine_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for s in &sessions {
+            super::audit::run(conn, account, s, machine_id, "ended", now)?;
+        }
     }
     conn.execute(
         "UPDATE tokens SET revoked_at = ?1 WHERE machine_id = ?2 AND revoked_at IS NULL",

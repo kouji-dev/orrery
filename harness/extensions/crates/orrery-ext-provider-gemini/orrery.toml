@@ -8,7 +8,7 @@ version = "0.0.0"
 [provides]
 providers = ["gemini"]
 
-# The Gemini CLI in a tab of the ADE (decisions 0148, 0149). It runs the `gemini` program, asked
+# The Gemini CLI in a tab of the desktop app (decisions 0148, 0149). It runs the `gemini` program, asked
 # for below; the provider itself only calls the API.
 [[provides.launchers]]
 id      = "gemini"

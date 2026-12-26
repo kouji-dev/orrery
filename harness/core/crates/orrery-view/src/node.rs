@@ -70,7 +70,7 @@ impl Node {
     }
 }
 
-/// Any component by its nsh name. A name the ADE does not draw shows its text children and a note saying so.
+/// Any component by its nsh name. A name the desktop app does not draw shows its text children and a note saying so.
 pub fn el(kind: &str) -> Node {
     Node {
         kind: kind.into(),
@@ -112,7 +112,7 @@ components! {
 }
 
 /// A colour or font token for a style value, as the TypeScript kit names them (`"ok"`, `"er"`, `"d"`, `"panel"`,
-/// `"hair"`, `"mono"`, …): `.style(json!({ "color": token("ok") }))`. The ADE resolves it as it draws, so it
+/// `"hair"`, `"mono"`, …): `.style(json!({ "color": token("ok") }))`. The desktop app resolves it as it draws, so it
 /// follows light and dark; a colour token is no colour with `NO_COLOR`. An unknown name draws nothing and is logged
 /// with the names there are.
 pub fn token(name: &str) -> String {

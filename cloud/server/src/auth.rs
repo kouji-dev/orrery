@@ -2,7 +2,7 @@
 //!
 //! One `tokens` table holds three scopes:
 //! - `web`: the browser session, sent as the `orrery_session` cookie (or as a bearer);
-//! - `client`: a paired TUI, ADE or phone, sent as `Authorization: Bearer`;
+//! - `client`: a paired TUI, desktop app or phone, sent as `Authorization: Bearer`;
 //! - `node`: a paired machine, bound to one machine id. Only node tokens reach
 //!   `/api/v1/node/*`, and only node tokens ever receive decrypted secrets.
 //!
@@ -39,7 +39,7 @@ pub const WEB_SESSION_TTL: i64 = 30 * 24 * 3600;
 /// A client token lives this long after its last use (sliding).
 pub const CLIENT_TOKEN_TTL: i64 = 30 * 24 * 3600;
 /// What an expired token is told, whatever presented it.
-pub const TOKEN_EXPIRED: &str = "token expired (unused for 30 days): sign in again: `orrery login <relay>` in a terminal, Settings → Orrery Cloud in the ADE, the sign-in page in a browser";
+pub const TOKEN_EXPIRED: &str = "token expired (unused for 30 days): sign in again: `orrery login <relay>` in a terminal, Settings → Orrery Cloud in the desktop app, the sign-in page in a browser";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -101,6 +101,21 @@ pub fn issue_token(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![id, sha256_hex(&plain), account_id, scope.as_str(), machine_id, label, now, ttl.map(|t| now + t)],
     )?;
+    // Every way in ends here. A relay ticket is not a sign-in: it opens one socket for a minute.
+    if !(scope == Scope::Client && machine_id.is_some()) {
+        crate::routes::audit::record(
+            conn,
+            account_id,
+            now,
+            crate::routes::audit::Entry {
+                action: "sign_in",
+                by: Some(&id),
+                machine: machine_id,
+                detail: serde_json::json!({ "scope": scope.as_str(), "label": label }),
+                ..Default::default()
+            },
+        )?;
+    }
     Ok((id, plain))
 }
 
@@ -281,7 +296,7 @@ async fn resolve(parts: &Parts, state: &AppState) -> ApiResult<Principal> {
     Ok(p)
 }
 
-/// A person: a web session or a paired client (TUI, ADE, phone).
+/// A person: a web session or a paired client (TUI, desktop app, phone).
 pub struct User(pub Principal);
 
 /// A person in the browser. Approving a pairing needs this, not a client token.

@@ -2,45 +2,91 @@ name: node-image
 
 # The node image, ghcr.io/kouji-dev/orrery (deploy/node.Dockerfile): the
 # Helm chart's node, and what every session pod copies `orrery` from
-# (`node.k8s.orrery_image`, platform plan 13). Built on every change to the
-# harness; not pushed yet (`push: false` below): flip it once the image is
-# to be published, as cloud.yml does for orrery-cloud.
-# Cloud work is parked (platform decision 0027 §2): run by hand only.
+# (`node.k8s.orrery_image`, platform plan 13).
+# Built from an existing harness tag, scanned, smoked, then pushed when asked:
+# `:X.Y.Z`, `:<commit>` and `:latest`. The package is private until its owner
+# makes it public on GitHub: a cluster needs a pull secret until then.
+# By hand only (platform decision 0027 §2).
+#
+# Limits: linux/amd64 only; `:latest` follows the last push, an older tag included.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (harness-vX.Y.Z)"
+        required: true
+        type: string
+      push:
+        description: "Push to ghcr.io (off: build, scan and smoke only)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: write
+
+concurrency:
+  group: node-image
+  cancel-in-progress: false
 
 jobs:
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag }}
+      - id: meta
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^harness-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1; fi
+          {
+            echo "version=${TAG#harness-v}"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        if: false # no push yet
+        if: inputs.push
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Lint the Dockerfile
         run: docker build --check -f deploy/node.Dockerfile .
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      - name: Build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: deploy/node.Dockerfile
-          push: false
           load: true
+          # No layer cache: a cached apt layer would keep the packages a scan just refused.
           tags: |
-            ghcr.io/kouji-dev/orrery:${{ github.sha }}
+            ghcr.io/kouji-dev/orrery:${{ steps.meta.outputs.version }}
+            ghcr.io/kouji-dev/orrery:${{ steps.meta.outputs.commit }}
             ghcr.io/kouji-dev/orrery:latest
-          cache-from: type=gha,scope=orrery-node
-          cache-to: type=gha,mode=max,scope=orrery-node
+          labels: |
+            org.opencontainers.image.source=https://github.com/kouji-dev/orrery
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
       - name: Smoke the image
+        env:
+          IMAGE: ghcr.io/kouji-dev/orrery:${{ steps.meta.outputs.commit }}
         run: |
-          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} orrery --version
+          docker run --rm "$IMAGE" orrery --version
           # What a session pod's init step runs.
           # Decision 0069: our extensions live in the image user's ~/.orrery/extensions; the init step copies them beside orrery.
-          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} sh -c 'mkdir /tmp/opt && cp /usr/local/bin/orrery /tmp/opt/orrery && cp -R /home/orrery/.orrery/extensions /tmp/opt/extensions && /tmp/opt/orrery --version && ls /tmp/opt/extensions | grep -q . && git --version && tar --version | head -1'
+          docker run --rm "$IMAGE" sh -c 'mkdir /tmp/opt && cp /usr/local/bin/orrery /tmp/opt/orrery && cp -R /home/orrery/.orrery/extensions /tmp/opt/extensions && /tmp/opt/orrery --version && ls /tmp/opt/extensions | grep -q . && git --version && tar --version | head -1'
+      - name: Scan (a critical finding with a fix stops here)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7
+        with:
+          image: ghcr.io/kouji-dev/orrery:${{ steps.meta.outputs.commit }}
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      # What was scanned is what ships: the same image, not a second build.
+      - name: Push
+        if: inputs.push
+        run: docker push --all-tags ghcr.io/kouji-dev/orrery

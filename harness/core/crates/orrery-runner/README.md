@@ -31,7 +31,7 @@ and a test checks that the proposed file alone reproduces the detected manifest.
 | `detect` | bool, default `true` | `false`: this file is the whole truth; nothing detected is merged in |
 | `image` | string | Start from this image instead of `orrery-universal` |
 | `test` | string | The test command, run from the root |
-| `registries` | [string] | Hosts the installs reach (informative; for a later egress policy) |
+| `registries` | [string] | Hosts the installs reach (informative: the egress policy is the machine's, `session.network`) |
 | `[[toolchain]]` `tool`, `version`, `dir` | strings; `dir` default `.` | A `mise` tool and version for a directory |
 | `[[install]]` `dir`, `cmd` | strings; `dir` default `.` | One install per package root, `sh -lc` in `/work/<dir>` |
 | `[[service]]` `name`, `image`, `env` | strings, table | A sidecar in the session's network namespace: reachable on `127.0.0.1` |
@@ -139,13 +139,16 @@ gitoxide's blob diff; `.gitignore`d files and `.git/` are silent. Proposed (not 
 - **Disk** (`session.disk`, layer + workspace): applied as `StorageOpt size` where the driver
   accepts it, otherwise measured, not enforced (above). The measuring loop is the node's
   (decision 0009 §5).
-- **Network** (`session.network`): `open` (default) is the plain bridge. `none` makes the bridge
-  `internal` (no route out), but Docker does not publish ports from an internal network, so a
-  runner with `RunnerConfig::publish` (the node, which reaches `orrery serve` that way) refuses
-  `none` with the fix. TODO: reach `serve` without a published port (a pipe in `/work/.orrery/`),
-  then `none` works in the node. `trusted` and a host list are recorded on the `orrery.network`
-  label only — TODO: there is no egress filter yet (decision 0009 §6 step 3, a per-session proxy);
-  until then they behave as `open`.
+- **Network** (`session.network`): `open` (default) is the plain bridge. `trusted` and a host list
+  make it `internal` (no route out) and add the session's **egress gate** (`egress`), a container on
+  that network and on `orrery-egress`, which has a way out: an HTTP proxy that lets the listed hosts
+  through, and the published ports, passed on to the session (Docker publishes none from an internal
+  network). It is a sidecar named `orrery-egress`, so hibernate, resume, destroy and find take it
+  along. `RunnerConfig::gate` names the program that is it (the node's own `orrery node run`); without
+  one, or with a service of that name, the start is refused. `Runner::refused` reads the hosts it
+  turned away. `none` is refused by a runner that publishes ports (a node): a model must be reached.
+  The Kubernetes runner does not filter by name. What it covers and what it does not:
+  `docs/limits.md` §5.
 - Cache layer: after a successful `setup`, `docker commit` to `orrery-cache:<repo>-<lock>`; the next
   `start` with the same repo, lockfiles, toolchains, installs and base image starts from it and
   `setup` runs nothing. A setup that ran no step commits nothing. The commit has its own deadline

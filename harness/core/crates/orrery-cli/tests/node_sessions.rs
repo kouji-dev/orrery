@@ -1171,7 +1171,7 @@ fn before_its_run(frames: &[serde_json::Value]) {
     }
 }
 
-/// Found by the owner beside the ADE: a second client (Cloud web) showed
+/// Found by the owner beside the desktop app: a second client (Cloud web) showed
 /// only the agent's answers, never what was asked, and neither did a
 /// resumed session's history. Every prompt is on the stream as the
 /// person's message (decision 0053): a late joiner gets the ones before it,

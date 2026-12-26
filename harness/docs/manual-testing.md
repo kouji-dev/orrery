@@ -30,14 +30,14 @@ The same way a user's does: by installing them. The build only builds; nothing i
 | `pnpm orrery:build` | `orrery` and every shipped extension (debug), staged in `<target>/debug/extensions` |
 | `pnpm orrery:build:release` | the same, release profile (slower, closer to a release) |
 | `pnpm orrery:where` | the dev home, the target folder, and whether each binary is built |
-| `pnpm ade:try` | gets the dev home ready for the desktop app: builds what is missing, copies `orrery` and the shipped extensions aside, and links the launcher, the Changes, Files and Performance views (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Clean` stops the dev node and removes the copies. Then `pnpm desktop:dev` |
+| `pnpm desktop:try` | gets the dev home ready for the desktop app: builds what is missing, copies `orrery` and the shipped extensions aside, and links the launcher, the Changes, Files and Performance views (`-Scratch`: a throwaway git folder with one change; `-Workspace <folder>`: any folder). `-Build` rebuilds, `-Clean` stops the dev node and removes the copies. Then `pnpm desktop:dev` |
 | `pnpm desktop:dev` | the desktop client (plan 58): builds `orrery-desktop`, runs a copy of it with `--dev <this checkout>` on the dev home and its node, and its window ("Orrery (dev)") loads the shell again when a file under `harness/clients/desktop/ui` or `harness/clients/app/ui` is saved |
 
-`pnpm ade:try` limits: PowerShell 7 (`pwsh`); the Rust views (Changes in Rust, Performance) need `rustup target add wasm32-wasip2`; it honours
+`pnpm desktop:try` limits: PowerShell 7 (`pwsh`); the Rust views (Changes in Rust, Performance) need `rustup target add wasm32-wasip2`; it honours
 `NO_COLOR`, so a shell that sets it shows no colours; it builds where `CARGO_TARGET_DIR` points, else into the
 repository's `target/`.
 
-`pnpm desktop:dev` limits: it needs `pnpm ade:try -Build` once before (the dev node runs from that copy of `orrery`,
+`pnpm desktop:dev` limits: it needs `pnpm desktop:try -Build` once before (the dev node runs from that copy of `orrery`,
 with the views it links; without it the command says so); reload on Windows only (macOS opens the checkout's shell
 and never reloads); the sources are looked at twice a second; a reload starts the shell again, so an open dialog
 or a picked view is gone, while agents keep running in the node; a file that does not compile keeps the last good
@@ -112,35 +112,6 @@ the fix:
 
 `--link` uses a folder in place instead of copying it.
 
-## The old ADE on the dev build
-
-The app built here is Orrery Desktop: `pnpm desktop:dev` (see Build). This section is for the old ADE (`orrery-ade`,
-frozen). In `orrery-ade`, before `pnpm dev`:
-
-```powershell
-$env:ORRERY_HOME = "$HOME\.orrery-dev"
-$env:ORRERY_HARNESS_BIN = "<target>\debug\orrery.exe"     # pnpm orrery:where prints it
-```
-
-Run `pnpm orrery:dev` once first, so the dev home has its `extensionSources`.
-
-### The old ADE on this checkout's packages
-
-The ADE draws with `@getorrery/chat`, `@getorrery/ui` and the rest. To run it on this checkout's
-copies rather than the published ones, link them, from here:
-
-```bash
-pnpm ade:link ../orrery-ade                 # build and pack all 9, link them, pnpm install there
-pnpm ade:link ../orrery-ade --only chat     # after a change: repack only these
-pnpm ade:link ../orrery-ade --undo          # back to the published versions
-```
-
-Each package is built and packed as a release would ship it, into the ADE's
-`.orrery-dev/packages/`, and the ADE's `pnpm-workspace.yaml` gets an `# ade:link` `overrides` block
-pointing at the packs. Each pack is named after its content (`getorrery-chat-0.3.6-<8 hex>.tgz`), so a
-rebuilt one is a new path and pnpm installs it. Restart `pnpm dev` after a relink: a running dev server
-keeps the copy it bundled.
-
 ## The terminal corpus
 
 Recorded sessions of real programs (shells, a pager, vim, a flood, every colour form, wide and combining
@@ -177,10 +148,6 @@ Rules for a recording:
 
 ## Limits
 
-- **`ade:link` edits the ADE's `pnpm-workspace.yaml` and `pnpm-lock.yaml`:** never commit them; `--undo`
-  restores both. It refuses an ADE that already has its own `overrides`. Packs, not symlinks: a symlink
-  would load this checkout's `node_modules`, and a second Angular with it. A full link builds
-  `@getorrery/bind`'s WebAssembly, about a minute.
 - `ORRERY_HOME` moves the user layer only. A workspace's own `.orrery/` (its config, sessions and
   local agents) is shared by both builds when you open the same folder.
 - Credentials and the managed layer are not moved: provider keys in the environment, the OS

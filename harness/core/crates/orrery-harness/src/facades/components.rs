@@ -1133,7 +1133,7 @@ mod tests {
                 .is_err(),
             "a link no row draws"
         );
-        // What @getorrery/chat sends for the press (seen in the ADE): the resolved url in its context.
+        // What @getorrery/chat sends for the press (seen in the desktop app): the resolved url in its context.
         let pressed = json!({"sourceComponentId": "open", "context": {"url": "https://github.com/o/r/pull/7"}});
         assert_eq!(
             ports.ui_intent(&node, "open", pressed),

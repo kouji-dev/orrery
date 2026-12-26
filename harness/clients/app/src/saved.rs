@@ -121,7 +121,7 @@ pub fn remove(workspace: &Path, kind: &str, name: &str) -> Result<(), String> {
         }
     }
     Err(format!(
-        "no saved {kind} `{name}` in config-ade.toml: it is gone already (the ADE reads the list again when it opens)"
+        "no saved {kind} `{name}` in config-ade.toml: it is gone already (the desktop app reads the list again when it opens)"
     ))
 }
 

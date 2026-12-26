@@ -1,7 +1,7 @@
 /// <reference path="./monaco-edcore.d.ts" />
 /**
- * Monaco for every Orrery front end (the ADE's IDE mode, the changes view in Agent mode and Cloud):
- * one loader, one token-matched theme, one path → language map. Moved from the ADE so a diff reads
+ * Monaco for every Orrery front end (the desktop app's IDE mode, the changes view in Agent mode and Cloud):
+ * one loader, one token-matched theme, one path → language map. Moved from the desktop app so a diff reads
  * the same everywhere. The app ships Monaco's stylesheet as a non-injected `monaco` style bundle.
  */
 import type * as monacoApi from "monaco-editor";

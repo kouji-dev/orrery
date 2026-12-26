@@ -428,8 +428,9 @@ pub fn env_secret(
 /// (so no session reaches another: every session pod takes nothing else);
 /// out, what `session.network` allows. `open`, `trusted` and a host list are
 /// all the internet less the metadata address and `deny_cidrs` (a
-/// NetworkPolicy has no host names: the list is recorded on the pod, as the
-/// Docker runner does), plus DNS; `none` is nothing out.
+/// NetworkPolicy has no host names: the Docker runner filters by name with a
+/// gate, a cluster does not, and the node warns), plus DNS; `none` is nothing
+/// out.
 #[must_use]
 pub fn network_policy(cfg: &K8sConfig, session: &str, network: &Network) -> NetworkPolicy {
     let mut except = vec![METADATA_CIDR.to_owned()];

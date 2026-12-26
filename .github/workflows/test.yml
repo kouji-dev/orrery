@@ -29,7 +29,7 @@ jobs:
       - run: pnpm -C harness/clients/bind-ts test
       - run: pnpm -C harness/clients/anim-ts test
 
-  # The harness is a separate product from the ADE, so it gets its own job and
+  # The harness is a separate product from the desktop app, so it gets its own job and
   # neither waits on the other. Deliberately NOT `cargo test --workspace`: the
   # repo convention is per-crate test runs, and each plan adds its own line here
   # as it lands.
@@ -39,11 +39,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { components: rustfmt, clippy }
-      # Keyed on the root Cargo.lock, so this shares one cache with the ADE job.
+      # Keyed on the root Cargo.lock, so this shares one cache with the desktop app job.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ hashFiles('Cargo.lock') }}
-      # Harness crates only. `cargo fmt --all` would also reformat the ADE,
+      # Harness crates only. `cargo fmt --all` would also reformat the desktop app,
       # which is not rustfmt-clean and is not this job's business; rustfmt has
       # no --exclude, so the package list is computed instead.
       - name: cargo fmt --check (harness crates)

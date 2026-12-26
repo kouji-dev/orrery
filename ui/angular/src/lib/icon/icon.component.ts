@@ -5,7 +5,7 @@ import { provideIcons } from "@kouji-ui/core";
 import { ICONS } from "./icons";
 
 /**
- * The names the ADE (`app-icon`) and Cloud (`kjIcon`) used before the merge, mapped onto the one
+ * The names the desktop app (`app-icon`) and Cloud (`kjIcon`) used before the merge, mapped onto the one
  * set. A call site keeps its old name; new code uses the canonical one. ADE `columns` meant three
  * columns: use `columns-3` (canonical `columns` is two, the design's).
  */

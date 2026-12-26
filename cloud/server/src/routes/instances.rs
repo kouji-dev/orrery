@@ -923,16 +923,52 @@ pub async fn power_on_inner(
     account_id: String,
     id: String,
 ) -> ApiResult<Json<Value>> {
-    power(state.clone(), account_id, id, true).await
+    power(state.clone(), account_id, id, true, POWERED_ON).await
+}
+
+const POWERED_ON: &str = "powered on; the node reconnects on its own";
+const POWERED_OFF: &str =
+    "powered off; the provider still bills a stopped server, so billing continues";
+
+/// An unpaid instance stays off (`crate::unpaid`): else a click undoes the power-off.
+async fn check_paid(state: &AppState, account_id: &str, id: &str) -> ApiResult<()> {
+    if super::billing::past_due(state, account_id).await? {
+        return Err(ApiError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "past_due",
+            "the last invoice was not paid: pay it or update the card in Settings → Billing, then power the instance on",
+        ));
+    }
+    let id = id.to_string();
+    let ended: bool = state
+        .db
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM billing_items WHERE instance_id = ?1)
+                   AND NOT EXISTS(SELECT 1 FROM billing_items WHERE instance_id = ?1 AND ended_at IS NULL)",
+                [&id],
+                |r| r.get(0),
+            )?)
+        })
+        .await?;
+    if ended {
+        return Err(ApiError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "subscription_ended",
+            "the subscription of this instance ended, so it stays off: destroy it and create a new one",
+        ));
+    }
+    Ok(())
 }
 
 /// Power on or off. The answer adds `machines`: the names of the machines
 /// on the instance it starts or stops (decision 0026 §4).
-async fn power(
+pub async fn power(
     state: AppState,
     account_id: String,
     id: String,
     on: bool,
+    detail: &'static str,
 ) -> ApiResult<Json<Value>> {
     let prov = provider(&state)?;
     let (st, server) = instance_server(&state, &account_id, &id).await?;
@@ -947,6 +983,9 @@ async fn power(
             format!("the instance is `{st}`; it must be `{from}` for this"),
         ));
     }
+    if on {
+        check_paid(&state, &account_id, &id).await?;
+    }
     let server = server.ok_or_else(|| ApiError::internal("instance without a server"))?;
     let r = if on {
         prov.power_on(&server).await
@@ -955,11 +994,6 @@ async fn power(
     };
     r.map_err(|e| ApiError::upstream(format!("the provider refused: {e}")))?;
     let now = state.now();
-    let detail = if on {
-        "powered on; the node reconnects on its own"
-    } else {
-        "powered off; the provider still bills a stopped server, so billing continues"
-    };
     state
         .db
         .call(move |c| {
@@ -967,6 +1001,12 @@ async fn power(
                 "UPDATE instances SET state = ?1 WHERE id = ?2",
                 params![to, id],
             )?;
+            if on {
+                c.execute(
+                    "UPDATE instances SET unpaid_off_at = NULL WHERE id = ?1",
+                    [&id],
+                )?;
+            }
             add_step(c, &id, to, detail, now)?;
             let host: Option<String> = c
                 .query_row("SELECT id FROM hosts WHERE instance_id = ?1", [&id], |r| {
@@ -988,7 +1028,7 @@ pub async fn power_off(
     User(p): User,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    power(state, p.account_id, id, false).await
+    power(state, p.account_id, id, false, POWERED_OFF).await
 }
 
 pub async fn power_on(
@@ -996,7 +1036,7 @@ pub async fn power_on(
     User(p): User,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    power(state, p.account_id, id, true).await
+    power(state, p.account_id, id, true, POWERED_ON).await
 }
 
 /// Delete the server, remove the machine, end billing.
@@ -1005,12 +1045,22 @@ pub async fn destroy(
     User(p): User,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let (st, server) = instance_server(&state, &p.account_id, &id).await?;
+    destroy_inner(&state, &p.account_id, &id).await.map(Json)
+}
+
+/// [`destroy`], for a person's request and for an instance nobody pays (`crate::unpaid`).
+///
+/// # Errors
+///
+/// 404 when it is gone already, 502 when the provider refused (nothing changed).
+pub async fn destroy_inner(state: &AppState, account_id: &str, id: &str) -> ApiResult<Value> {
+    let id = id.to_string();
+    let (st, server) = instance_server(state, account_id, &id).await?;
     if st == "destroyed" {
         return Err(ApiError::not_found("instance"));
     }
     if let Some(sid) = &server {
-        let prov = provider(&state)?;
+        let prov = provider(state)?;
         prov.destroy(sid).await.map_err(|e| {
             ApiError::upstream(format!(
                 "the provider could not delete the server, nothing changed; try again: {e}"
@@ -1018,7 +1068,7 @@ pub async fn destroy(
         })?;
     }
     let now = state.now();
-    let (acct, iid) = (p.account_id.clone(), id.clone());
+    let (acct, iid) = (account_id.to_string(), id.clone());
     let acct2 = acct.clone();
     let machine = state
         .db
@@ -1066,10 +1116,9 @@ pub async fn destroy(
             .collect();
         crate::integrations::revoke_on_relay(state.svc.relay.as_ref(), &targets).await;
     }
-    drop_firewall(&state, &id).await;
-    end_billing(&state, &id).await;
-    let v = state.db.call(move |c| load(c, &acct, &id)).await?;
-    Ok(Json(v))
+    drop_firewall(state, &id).await;
+    end_billing(state, &id).await;
+    state.db.call(move |c| load(c, &acct, &id)).await
 }
 
 /// An instance still `creating` this long after it was ordered, with no

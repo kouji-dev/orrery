@@ -14,7 +14,7 @@ use crate::auth::{
     Scope, User, WEB_SESSION_TTL, WebUser, account_for_email, clear_cookie, issue_token,
     session_cookie,
 };
-use crate::crypto::{new_token, sha256_hex};
+use crate::crypto::{ct_eq, new_token, sha256_hex, user_code};
 use crate::error::{ApiError, ApiResult};
 use crate::integrations::{RevokeTarget, revoke_on_relay};
 use crate::new_id;
@@ -22,6 +22,10 @@ use crate::web::MAGIC_LINK_EMAIL_WINDOW;
 
 const OAUTH_STATE_TTL: i64 = 600;
 const MAGIC_TTL: i64 = 900;
+/// Wrong codes a mail's code survives; past it only its link works.
+const CODE_TRIES: i64 = 5;
+/// Codes tried per mail address in [`MAGIC_LINK_EMAIL_WINDOW`], over all its mails.
+const CODE_TRIES_PER_EMAIL: u32 = 10;
 
 fn signed_in(state: &AppState, token: &str) -> Response {
     let mut resp = Redirect::to(&format!("{}/", state.cfg.base_url)).into_response();
@@ -337,17 +341,18 @@ pub async fn magic_start(
         state.metrics.refused("dropped", "magic-link-email");
         return Ok(magic_sent_bound(&state, &nonce));
     }
-    let token = new_token("ocm");
+    let (token, code) = (new_token("ocm"), user_code());
     let now = state.now();
     let (hash, em, browser) = (sha256_hex(&token), email.clone(), sha256_hex(&nonce));
+    let coded = code_hash(&nonce, &code);
     state
         .db
         .call(move |c| {
             c.execute("DELETE FROM magic_links WHERE expires_at <= ?1", [now])?;
             c.execute(
-                "INSERT INTO magic_links (hash, email, created_at, expires_at, browser_hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![hash, em, now, now + MAGIC_TTL, browser],
+                "INSERT INTO magic_links (hash, email, created_at, expires_at, browser_hash, code_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![hash, em, now, now + MAGIC_TTL, browser, coded],
             )?;
             Ok(())
         })
@@ -357,7 +362,9 @@ pub async fn magic_start(
         state.cfg.base_url
     );
     let body = format!(
-        "Sign in to Orrery Cloud:\n\n{link}\n\nThe link works once and expires in 15 minutes. \
+        "Sign in to Orrery Cloud:\n\n{link}\n\n\
+         Or type this code where you asked to sign in: {code}\n\n\
+         Either works once, for 15 minutes. Give the code to nobody: it signs in whoever asked for it. \
          If you did not ask for it, ignore this mail."
     );
     state
@@ -524,20 +531,7 @@ pub async fn magic_verify(
             let Link::Mine(email) = magic_lookup(&tx, now, &hash, browser.as_deref())? else {
                 return Ok(None);
             };
-            tx.execute(
-                "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL",
-                params![now, hash],
-            )?;
-            let account_id = account_for_email(&tx, now, &email)?;
-            let (_, token) = issue_token(
-                &tx,
-                now,
-                &account_id,
-                Scope::Web,
-                None,
-                Some("web"),
-                Some(WEB_SESSION_TTL),
-            )?;
+            let token = spend(&tx, now, &hash, &email)?;
             tx.commit()?;
             Ok(Some(token))
         })
@@ -552,6 +546,132 @@ pub async fn magic_verify(
         }
         None => Ok(other_browser(&state)),
     }
+}
+
+/// Use a mail up, link and code alike, and sign its address in.
+fn spend(
+    c: &crate::sql::Connection,
+    now: i64,
+    hash: &str,
+    email: &str,
+) -> rusqlite::Result<String> {
+    c.execute(
+        "UPDATE magic_links SET used_at = ?1 WHERE hash = ?2 AND used_at IS NULL",
+        params![now, hash],
+    )?;
+    let account_id = account_for_email(c, now, email)?;
+    let (_, token) = issue_token(
+        c,
+        now,
+        &account_id,
+        Scope::Web,
+        None,
+        Some("web"),
+        Some(WEB_SESSION_TTL),
+    )?;
+    Ok(token)
+}
+
+/// A code as typed (any case, spaces or `-` anywhere), hashed with the nonce
+/// of the browser that asked: the store holds only the nonce's hash, so a copy
+/// of it cannot be searched for the code.
+fn code_hash(nonce: &str, code: &str) -> String {
+    let code: String = code
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(16)
+        .collect();
+    sha256_hex(&format!("{nonce}:{}", code.to_ascii_uppercase()))
+}
+
+#[derive(Deserialize)]
+pub struct MagicCode {
+    code: String,
+}
+
+/// `POST /auth/magic/code {code}`: the code in the mail, typed in the browser
+/// (or the Home Screen app) that asked for it, known by its `orrery_signin`
+/// cookie. The same session cookie as the link. One answer for a wrong, used
+/// or expired code and for another browser: it says nothing about the address.
+pub async fn magic_code(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<MagicCode>,
+) -> ApiResult<Response> {
+    const LIVE: &str = "browser_hash = ?1 AND used_at IS NULL AND expires_at > ?2
+           AND code_hash IS NOT NULL AND code_tries < ?3";
+    let refused = || {
+        ApiError::bad_request(
+            "code_wrong_or_expired",
+            "this code is wrong, was already used or has expired: check the newest mail and type it where you asked for it, or ask for a new one",
+        )
+    };
+    let nonce = request_cookie(&headers, SIGNIN_COOKIE).ok_or_else(refused)?;
+    let now = state.now();
+    let (browser, want) = (sha256_hex(&nonce), code_hash(&nonce, &b.code));
+    let mine = browser.clone();
+    let emails: Vec<String> = state
+        .db
+        .call(move |c| {
+            Ok(c.prepare(&format!(
+                "SELECT DISTINCT email FROM magic_links WHERE {LIVE}"
+            ))?
+            .query_map(params![mine, now, CODE_TRIES], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+        })
+        .await?;
+    for email in &emails {
+        if let Err(wait) = state.limiter.check_window(
+            "magic-code",
+            &magic_bucket_key(email),
+            CODE_TRIES_PER_EMAIL,
+            MAGIC_LINK_EMAIL_WINDOW,
+        ) {
+            state.metrics.refused("rate_limited", "magic-code");
+            return Ok(crate::web::too_many(
+                "too many codes tried for this address: open the link in the mail instead".into(),
+                wait,
+            ));
+        }
+    }
+    let token = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let live: Vec<(String, String, String)> = tx
+                .prepare(&format!(
+                    "SELECT hash, email, code_hash FROM magic_links WHERE {LIVE}"
+                ))?
+                .query_map(params![browser, now, CODE_TRIES], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let hit = live
+                .iter()
+                .find(|(_, _, coded)| ct_eq(coded.as_bytes(), want.as_bytes()));
+            let token = match hit {
+                Some((hash, email, _)) => Some(spend(&tx, now, hash, email)?),
+                None => {
+                    tx.execute(
+                        &format!("UPDATE magic_links SET code_tries = code_tries + 1 WHERE {LIVE}"),
+                        params![browser, now, CODE_TRIES],
+                    )?;
+                    None
+                }
+            };
+            // Committed either way: a wrong try counts.
+            tx.commit()?;
+            Ok(token)
+        })
+        .await?
+        .ok_or_else(refused)?;
+    let mut resp = Json(json!({ "signed_in": true })).into_response();
+    for cookie in [session_cookie(&state, &token), signin_cookie(&state, "", 0)] {
+        if let Ok(v) = cookie.parse() {
+            resp.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    Ok(resp)
 }
 
 /// Sign out: the caller's token, and from a browser session also the web
@@ -1013,7 +1133,10 @@ pub async fn close(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let why = failures[0]["error"].as_str().unwrap_or("unknown").to_owned();
+        let why = failures[0]["error"]
+            .as_str()
+            .unwrap_or("unknown")
+            .to_owned();
         tracing::warn!(target: "audit", account = %p.account_id, failures = failures.len(),
             "account close incomplete; the account stays");
         return Err(ApiError::new(

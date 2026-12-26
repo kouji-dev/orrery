@@ -9,7 +9,7 @@ type Banner = Extract<Node, { type: "banner" }>;
 /**
  * What the Tier 1 `banner` says about a session, read once for every host.
  * `orrery-chat` draws it as its header; a host that draws its own header
- * (the ADE's deck: `<orrery-chat [banner]="false">`) draws these same facts
+ * (the desktop app's deck: `<orrery-chat [banner]="false">`) draws these same facts
  * there, so the person sees one header, not two.
  */
 export interface ChatHead {

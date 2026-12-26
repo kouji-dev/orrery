@@ -21,7 +21,7 @@
 //!
 //! # Scope
 //!
-//! Only members under `harness/`. The ADE is a Tauri application shipped as an
+//! Only members under `harness/`. The desktop app is a Tauri application shipped as an
 //! installer, not a crates.io package; holding its manifests to a publishing
 //! rule would make this check something people turn off rather than fix.
 //!

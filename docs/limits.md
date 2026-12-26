@@ -7,7 +7,7 @@ this page is the research behind them (plan [07](plans/07-cloud-instance.md)). R
 Status: **defaults, keys, admission, retention and the diagnosis loop built** (`orrery-config`
 `[node]`/`[session]`, `orrery-runner` `Limits::from_config`/`for_repo`, the node's
 `cmd::node_limits` and `cmd::node_sessions`; release-readiness §1 "Limits keys"). Not built: the
-hard disk quota and the egress allow-list (§5), a hung *tool* past `toolTimeoutMs` (the harness's
+hard disk quota (§5), a hung *tool* past `toolTimeoutMs` (the harness's
 own budget), sidecar limits. Nothing here has run on a paid instance yet.
 
 ## 1 · What an instance has
@@ -132,7 +132,7 @@ cpus = 2
 pids = 4096
 disk = "10g"              # layer + workspace, measured
 stall_minutes = 10
-network = "open"          # "open" | "trusted" | "none" | ["host", ...]  (§5)
+network = "open"          # "open" | "trusted" | "none" | ["trusted", "host", "*.host", ...]  (§5); a cloud machine is given "trusted"
 
 [budget]                  # harness keys, per run
 wallClockMs = 3600000
@@ -200,16 +200,56 @@ uid 1000, every capability dropped (no toolchain needed one), `no-new-privileges
 the rest of step 1 in cloud-init (2026-10-13): session bridges are `orr-…` interfaces, and
 `/etc/orrery/docker-user.sh` drops from them `169.254.0.0/16` (the metadata service), another
 session's bridge and every address of the host (`DOCKER-USER` and `INPUT`, ahead of ufw).
-**Gaps:** egress otherwise open (the instance's private network included), disk quota dropped on
-ext4.
+Outbound, `session.network` (step 3) decides; a machine Orrery Cloud provisions is given `trusted`.
+**Gaps:** egress is not filtered by name on a cluster (`node.sessions = "k8s"`), disk quota dropped
+on ext4.
 
 | Step | What | When it is warranted |
 |---|---|---|
 | 1 · Harden the container — **done 2026-10-13** (runner + cloud-init) | `cap_drop: ALL` plus the few installs need (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, `KILL`), `no-new-privileges`, non-root user, sidecar limits, block `169.254.169.254` and the host's own addresses from session bridges (`DOCKER-USER` rule) | **Before the first paid instance.** Cheap, no workflow change; the metadata endpoint serves the instance's cloud-init `user_data` |
 | 2 · Hard disk quota | `/var/lib/docker` on an XFS loop file with `pquota` (cloud-init), workspaces under it | When measuring (§4) proves too slow — a session fills the disk between two 5-min checks |
-| 3 · Egress allow-list | `session.network`: `open` (default, decision 0008 §2), `trusted` (registries, git hosts, the provider), `none`, or a list; enforced by a per-session proxy | When a person asks, when teams arrive, or for sessions started by people other than the owner (an issue or PR from outside) — that is where prompt injection leads to exfiltration |
+| 3 · Egress allow-list — **done 2026-12-24 for Docker**, not for a cluster | `session.network`, enforced by a gate container per session (below) | A session runs what a repository, an issue or a page says: that is where prompt injection leads to exfiltration |
 | 4 · gVisor (`runsc`) | `node.runtime = "runsc"`; same image, same flow (decision 0006 §7) | When an instance runs code its owner did not choose: public-repo automation, or several people's sessions on one instance (teams). Costs speed on syscall-heavy builds |
 | 5 · MicroVM (Firecracker, Kata) | One VM per session | Only if accounts ever share a host (a pool or a free tier), which decision 0005 rules out. Needs KVM, which Hetzner Cloud VMs do not offer (dedicated servers do) — unverified |
+
+### Egress by name (`session.network`)
+
+| Value | A container session reaches |
+|---|---|
+| `open` (default on a person's own computer) | Everything, less what the instance firewall drops |
+| `trusted` (what a machine provisioned by Orrery Cloud is given) | Git hosts, package registries, toolchain downloads and the model providers' APIs (`TRUSTED` in `orrery-runner` `egress.rs`), and the hosts of the machine's configured providers (`baseUrl`) and MCP servers (`url`) |
+| `["trusted", "internal.example.com", "*.example.org"]` | The same and these; without `"trusted"`, these alone |
+| `none` | Refused by a node: the model would be out of reach. Name its host instead |
+
+**How.** The session's own network is internal: no route out, no DNS. Its only peer is its **gate**, a
+second container running the node's own `orrery` (read-only, uid 1000, no capability, 128 MiB): an
+HTTP proxy the session is sent to by `HTTP_PROXY` and `HTTPS_PROXY`, and the way in to its `serve`. A
+program that ignores the variables reaches nothing. The gate resolves names itself and connects to
+public addresses only: loopback, private ranges, link-local and the metadata address are refused even
+when listed.
+
+**A refused host** is one line in the session's log (`network: <host> was refused …`) and in the
+node's journal, and a `403` naming the fix to the program that asked. **To allow one**, set
+`session.network` in the machine's `~/.orrery/config.toml` (on an instance,
+`/var/lib/orrery/homes/<name>/.orrery/config.toml`), restart the node (**Restart** on the machine's
+page), and start a new session.
+
+**Limits**
+
+- HTTP and HTTPS only. A git remote over SSH fails inside the session: use its `https://` address.
+- Per machine, not per repository: a repository's own `.orrery/environment.toml` cannot widen it.
+- A session keeps the list it started with. Sessions older than the upgrade that brought the gate keep
+  their open network until they end.
+- An allowed host that stores what it is sent (a git host, a package registry) can be sent the
+  session's data. The TLS server name is not compared with the host asked for (domain fronting).
+- A model server on a private address (a local Ollama or vLLM) is refused: such a machine needs `open`.
+- An extension's own process is given a clean environment without the proxy variables: one that makes
+  its own web requests fails behind the gate. Model calls do not: the harness makes them.
+- Each filtered session costs one more container (128 MiB at most, a few in practice).
+- Off an instance nothing blocks the computer's own bridge address: a service listening on every
+  interface answers a filtered session there. On an instance the firewall drops it.
+- On a cluster `trusted` and a list are **not enforced**: a NetworkPolicy has no host names. The node
+  says so when it starts.
 
 ## 6 · What others publish
 
@@ -224,8 +264,8 @@ ext4.
 **Where we differ, and why.** Per-session memory is smaller (1.25–2.5 GiB against Claude's 16 GB)
 because the user pays one flat box shared by their own sessions rather than per task; they trade
 sessions for memory with one key. Idle hibernation (15 min) sits between Claude's "a few minutes"
-and Devin's. Egress stays open by default where Claude and Codex restrict it — decision 0008 §2;
-step 3 above is the way to restrict it. Nobody publishes automatic diagnosis rules; ours are
+and Devin's. Egress is restricted on the machines Orrery Cloud provisions, as Claude and Codex
+restrict theirs, and open on a person's own computer (decision 0008 §2). Nobody publishes automatic diagnosis rules; ours are
 counters and timers named in the session.
 
 Sources:

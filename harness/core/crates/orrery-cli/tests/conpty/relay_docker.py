@@ -39,7 +39,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ade_ssh import REPO, linux_orrery  # noqa: E402
+from linux_orrery import REPO, linux_orrery  # noqa: E402
 
 STACK = os.path.join(REPO, "scripts", "stack", "stack.py")
 NAME = "orrery-relay.localhost"
@@ -198,7 +198,7 @@ def online(st, name, seconds=40):
 
 def bridged(st, machine, script="uname -s; hostname"):
     """What `sh -c <script>` prints in a terminal opened on `machine` through the relay (`orrery node --stdio
-    --machine`, the connection the ADE makes), and what the bridge said, for a failure."""
+    --machine`, the connection the desktop app makes), and what the bridge said, for a failure."""
     p = subprocess.Popen([st.orrery, "node", "--stdio", "--machine", machine], env=st.env(), stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
 
@@ -208,7 +208,7 @@ def bridged(st, machine, script="uname -s; hostname"):
 
     seen, said, done = "", "", False
     try:
-        # As the ADE's own client says hello (ade.py `Stdio`).
+        # As the desktop app's own client says hello (ade.py `Stdio`).
         send({"format": "json", "protocol": "1.0", "client": "relay-test"})
         send({"t": "terminal.open", "id": "o1", "command": "sh", "args": ["-c", script], "cwd": "/home/dev",
               "cols": 80, "rows": 24, "name": "probe"})

@@ -19,14 +19,18 @@ Released from the owner's PC (Windows) and a hosted Mac (Codemagic, then Bitrise
    then CircleCI, and the first that accepts builds (see Mac build below). `pnpm release:desktop:mac status <provider> <id>`;
    a finished Bitrise or CircleCI build: `pnpm release:desktop:mac fetch <provider> <id>`.
    `pnpm release:desktop:local status` until both say uploaded.
-4. `pnpm release:desktop:local publish --yes`. It refuses a dirty worktree: publish from a clean detached worktree
+4. `pnpm release:desktop:local publish --yes --summary "One sentence a person understands: the headline."`. It writes
+   `latest.json`, the Mac feed and `changelog.json`, then checks what is public (`pnpm release:smoke desktop`). It refuses a dirty worktree: publish from a clean detached worktree
    of the tag (`git worktree add --detach <dir> vX.Y.Z`), then remove it.
-5. **`changelog.json`, by hand** (below). The script does not write it.
+5. Read the new entry in `changelog.json` (below): fix a `type` the script guessed wrong.
 6. A changed view: bump its `orrery.toml` version, `pnpm release:views publish --only <id> --yes` (it commits
    `extensions.json`). Then check the list (below).
 7. Check: the release is "Latest" with 5 assets (the Mac archive is `Orrery_X.Y.Z_aarch64.app.tar.gz` from
    0.30.20; older releases hold `Orrery.app.tar.gz`); `latest.json` and `ade-mac-latest.json` say X.Y.Z with the notes;
-   `changelog.json`'s first entry is `vX.Y.Z`.
+   `changelog.json`'s first entry is `vX.Y.Z`. The last three: `pnpm release:smoke desktop --expect X.Y.Z`.
+
+**A bad release:** `pnpm release:rollback desktop vX.Y.Z` (the version to go back to; `--dry-run` first) marks it latest
+and puts the Mac feed back. Installed apps do not downgrade: ship a patch too.
 
 ## Mac build (`scripts/release/mac-build.mjs`)
 
@@ -52,12 +56,12 @@ no token) is said and the next is tried; `--only <provider>` asks one.
 - Bitrise reads the repository through a read-only deploy key; CircleCI's GitHub App is installed on `orrery` only.
   On CircleCI only the script starts a build (the tag's config and code): a pipeline without its `tag` parameter runs nothing.
   Its token (`CIRCLECI_TOKEN`) needs Write access: a Read one answers 404.
-- The harness's Mac build is not covered: it stays on Codemagic (`pnpm release:harness:local`).
+- The harness's Mac build is not covered: it stays on Codemagic (`pnpm release:harness`).
 
 ## changelog.json (kouji-dev/orrery-releases, main)
 
 Read by the site's changelog page (`landing/changelog.html`) and the old ADE's "What's new". Newest first. One entry
-per release, written by hand from the CHANGELOG section, never from commit subjects:
+per release, written by `publish` from the CHANGELOG section and `--summary`, never from commit subjects:
 
 ```json
 {
@@ -72,11 +76,11 @@ per release, written by hand from the CHANGELOG section, never from commit subje
 }
 ```
 
-- `type`: `feat` for something new, `fix` otherwise. One `commits` item per CHANGELOG line.
-- Write it through the contents API: read the file and its `sha`, prepend the entry, `gh api -X PUT
-  repos/kouji-dev/orrery-releases/contents/changelog.json` with message `chore(changelog): vX.Y.Z`. Read it back and
-  check the count grew by one and the first tag.
-- Fixing an old entry: edit its `summary` and `msg`s in place; never reorder or drop entries.
+- `type`: `feat` for something new, `fix` otherwise, guessed from the wording ("Fixed", "Fewer", "no longer" are fixes).
+  One `commits` item per CHANGELOG bullet.
+- A tag already listed is left as it is, so a second `publish` (the Mac joining) needs no `--summary`.
+- Fixing an entry, by hand: read the file and its `sha`, `gh api -X PUT
+  repos/kouji-dev/orrery-releases/contents/changelog.json` with message `chore(changelog): vX.Y.Z`; edit its `summary` and `msg`s in place; never reorder or drop entries.
 - The release page of the same version must say the same thing: `gh release edit vX.Y.Z --notes-file <section>`.
 
 ## extensions.json (same repository)

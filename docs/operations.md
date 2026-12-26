@@ -55,15 +55,15 @@ pnpm release:harness patch            # or: release (next minor); --dry-run prin
 
 Stamps `orrery-cli` and `orrery-relay` to one version, commits, tags `harness-vX.Y.Z`, pushes. The
 tag runs `harness-release.yml` (four targets, `SHA256SUMS`, `harness-latest.json`, release in
-`orrery-releases`, never marked latest — that is the ADE's), `relay.yml` (multi-arch image), and, in
+`orrery-releases`, never marked latest — that is the desktop app's), `relay.yml` (multi-arch image), and, in
 parallel, `release-crates.yml` (the SDK crates on crates.io) and `release-npm.yml` (`@getorrery/*` on
-npm, a check that every package resolves, then the orrery-ade bump pull request). The ADE's
+npm, a check that every package resolves, then the orrery-ade bump pull request). The desktop app's
 `pnpm release` and its `v*` tags are separate and untouched. Each of the three runs by hand for an
 existing tag: dispatch `Harness release`, `Release crates` or `Release npm` with the tag; `publish`
 off is a dry run. A failed npm or crates.io publish never holds the binaries back, and re-running
 publishes only what is missing.
 
-Secrets: `ORRERY_GH_TOKEN` (write to `kouji-dev/orrery-releases`, same as the ADE release);
+Secrets: `ORRERY_GH_TOKEN` (write to `kouji-dev/orrery-releases`, same as the desktop app release);
 `GITHUB_TOKEN` (packages: write) for ghcr.io.
 
 **Pull a bad release.** Point `harness-latest.json` on `orrery-releases` main back at the previous
@@ -244,6 +244,17 @@ container's setup output and the stderr of its `orrery serve` (warnings and erro
 transcript is never in it. On the machine itself the node's own log is `~/.orrery/node/node.log` (or the
 systemd journal, `journalctl -u orrery-node`).
 
+### Unpaid accounts and the audit log
+
+How both work, with their limits: [`cloud/README.md`](../cloud/README.md#unpaid-machines). For the operator:
+
+- `docker compose logs cloud | grep unpaid:` lists what could not be done: a mail that did not go, an account
+  with no address, a step the provider refused. Nothing happens to a machine whose mail did not go.
+- Before setting `CLOUD_PAST_DUE_DESTROY=1`, check in Stripe that the webhook delivers: a payment Cloud never
+  hears of would end in a deletion.
+- What Cloud did to an account, on the server:
+  `docker compose exec backup sqlite3 /data/orrery-cloud.db "SELECT datetime(at, 'unixepoch'), action, detail FROM audit_log WHERE account_id = '<id>' ORDER BY id"`.
+
 ## 8 · Incidents
 
 1. **Contain.** Leaked `RELAY_TOKEN`: rotate (§4). Leaked node or client token: revoke it / remove
@@ -252,8 +263,8 @@ systemd journal, `journalctl -u orrery-node`).
    tokens go with it); create a fresh one. A bad release: §3 "Pull a bad release".
 2. **Preserve.** Before restarting anything: `docker compose logs > incident-<date>.log`, a copy of
    the database (`.backup`), and the Caddy access log.
-3. **Assess.** The `config_deliveries` audit table says which machines received which secret keys
-   and when; the relay log says which machines connected; Caddy's log has addresses and routes (no
+3. **Assess.** The `audit_log` table has the sign-ins, runs and secret deliveries of each account (a year
+   of them), `config_deliveries` which machines received which secret keys and when; the relay log says which machines connected; Caddy's log has addresses and routes (no
    tokens).
 4. **Recover and record.** Restore from a backup if data was altered; write what happened and what
    changed into `docs/release-readiness.md`'s decisions log or a new decision.

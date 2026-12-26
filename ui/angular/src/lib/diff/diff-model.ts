@@ -1,6 +1,6 @@
 /**
  * Diff lines for `<orr-diff>`: parsed from unified diff text, or computed from the two sides of a
- * file (line LCS, from the ADE's session-changes). `a` is the old line number, `b` the new one.
+ * file (line LCS, from the desktop app's session-changes). `a` is the old line number, `b` the new one.
  */
 
 export type DiffLineKind = "add" | "del" | "ctx" | "hunk";

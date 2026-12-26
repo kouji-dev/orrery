@@ -154,7 +154,7 @@ export interface HostGroup {
                 <orr-dot state="waiting" pulse />
                 <span class="eyebrow attn">Needs you</span>
                 <span class="nb-text"><b>{{ s.id }}</b> on {{ s.machineName }} is waiting for your answer</span>
-                <span class="nb-also">also on your phone and in the ADE</span>
+                <span class="nb-also">also on your phone and in the desktop app</span>
                 <span class="o-btn o-btn--default">Review</span>
               </a>
             }

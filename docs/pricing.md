@@ -64,10 +64,14 @@ From `cloud/server/src/routes/billing.rs`, `routes/instances.rs` and `cloud/serv
 | Provisioning fails | The server is deleted and billing stopped before the person sees `failed` (`fail`) | The same cancellation as destroy (`end_billing` → `end_item`): the prorated charge is credited back to the Stripe balance |
 | **Power off** | Server stopped; **billing continues** (readiness log entry 3: Hetzner bills stopped servers). The UI says so | Unchanged |
 | **Destroy** | Server deleted; the subscription is cancelled with `prorate=true&invoice_now=true` (`end_item`) | A final invoice that credits the unused part of the month. A net credit stays on the Stripe customer balance for later invoices; it is **not** refunded to the card automatically |
-| Payment fails | Stripe webhook `invoice.payment_failed` marks the account `past_due`; `invoice.paid` clears it | Stripe's own retries and emails `[OWNER: dunning settings]` |
-| Cancelled in Stripe's dashboard | `customer.subscription.deleted` ends the billing line | — |
+| Payment fails | Stripe webhook `invoice.payment_failed` marks the account `past_due`: no new instance, a mail at once, power-off 7 days after that mail. `invoice.paid` clears it and powers on what we powered off (`unpaid.rs`) | Stripe's own retries and emails `[OWNER: dunning settings]` |
+| Cancelled in Stripe's dashboard | `customer.subscription.deleted` ends the billing line; the instance gets the same mail and the same 7 days, then stays off: it cannot be subscribed again | — |
+| Still unpaid 30 days after power-off | Nothing, unless `CLOUD_PAST_DUE_DESTROY=1`: then a mail at least 7 days before, and the instance is destroyed | As for Destroy |
 
-Not built: suspending or destroying instances of a `past_due` account, a refund flow, tax.
+The periods are `CLOUD_PAST_DUE_OFF_DAYS` and `CLOUD_PAST_DUE_DESTROY_DAYS`; how it runs and its limits:
+[`cloud/README.md`](../cloud/README.md#unpaid-machines).
+
+Not built: a refund flow, tax.
 
 ## 5 · Questions only the owner can answer
 
@@ -75,7 +79,8 @@ Not built: suspending or destroying instances of a `past_due` account, a refund 
 2. Are prices shown **excluding or including VAT**? Will Stripe Tax (or another tool) handle EU VAT
    / reverse charge for businesses? Nothing in the code computes tax today.
 3. Destroy credits unused days to the Stripe balance: keep that, refund to the card, or no proration?
-4. A `past_due` account: how many days before instances are powered off, then destroyed?
+4. A `past_due` account: confirm 7 days to power-off and 30 more to deletion, and whether we delete at all
+   (off until you say so; a stopped server still costs us its full price).
 5. Keep billing through power-off (entry 3), or absorb the stopped-server cost?
 6. Team members: price per seat, included, or a separate plan?
 7. Display currency: keep fixed rates, or charge in the person's currency with Stripe prices per

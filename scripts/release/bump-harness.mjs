@@ -4,7 +4,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 
-// The ADE left this repository (decision 0027), so its bump helpers are inlined here.
 /** Next version for a bump kind: release → next minor, patch → next patch. */
 export function nextVersion(current, kind) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
@@ -20,19 +19,19 @@ const setCargoVersion = (content, version) => content.replace(/^version = "[^"]*
 const setLockVersion = (content, crate, version) =>
   content.replace(new RegExp(`(name = "${crate}"\\r?\\nversion = )"[^"]*"`), `$1"${version}"`);
 
-// The harness's release flow, mirroring the ADE's `pnpm release`:
+// The stamp step of a harness release. A release is `pnpm release:harness release|patch`
+// (local-harness.mjs), which runs this, builds, then publishes the binaries, the crates and npm.
 //
-//   pnpm release:harness release   → next minor (0.1.4 → 0.2.0)
-//   pnpm release:harness patch     → next patch (0.1.4 → 0.1.5)
-//   pnpm release:harness patch --dry-run   prints the next version, touches nothing
+//   node scripts/release/bump-harness.mjs release   → next minor (0.1.4 → 0.2.0)
+//   node scripts/release/bump-harness.mjs patch     → next patch (0.1.4 → 0.1.5)
+//   node scripts/release/bump-harness.mjs patch --dry-run   prints the next version, touches nothing
 //
 // Stamps orrery-cli with its libraries, orrery-relay, the SDK crates and the @getorrery packages
 // (decision 0032; Cargo.toml, Cargo.lock, package.json) to one version,
-// commits `release(harness): vX.Y.Z`, tags `harness-vX.Y.Z` with the notes
-// (commits since the previous harness tag that touched harness/), and pushes
-// branch + tag: the tag triggers .github/workflows/harness-release.yml and
-// .github/workflows/relay.yml. `--no-push` stops after the tag.
-// The ADE's `vX.Y.Z` tags and version are never touched.
+// commits `release(harness): vX.Y.Z` and tags `harness-vX.Y.Z` with the notes
+// (commits since the previous harness tag that touched harness/). It never pushes: a pushed
+// tag publishes npm (release-npm.yml), so it goes out only once the binaries are built.
+// The desktop app's `vX.Y.Z` tags and version are never touched.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -126,10 +125,9 @@ export function stampRequirements(content, version) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const kind = process.argv[2];
-  const push = !process.argv.includes('--no-push');
   const dry = process.argv.includes('--dry-run');
   if (kind !== 'release' && kind !== 'patch') {
-    console.error('usage: bump-harness.mjs <release|patch> [--no-push] [--dry-run]');
+    console.error('usage: bump-harness.mjs <release|patch> [--dry-run]');
     process.exit(1);
   }
   const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
@@ -186,16 +184,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const notes = out('log', '--no-merges', '--format=- %s', ...range, '--', 'harness');
   git('tag', '-a', tag, '-m', notes || `Orrery harness v${next}`);
   if (notes) console.log(`release notes:\n${notes}`);
-  if (push) {
-    let branch = out('rev-parse', '--abbrev-ref', 'HEAD');
-    if (branch === 'HEAD') branch = process.env.GITHUB_REF_NAME ?? '';
-    if (!branch) {
-      console.error('detached HEAD and no GITHUB_REF_NAME — push the commit + tag yourself');
-      process.exit(1);
-    }
-    git('push', 'origin', `HEAD:refs/heads/${branch}`, `refs/tags/${tag}`);
-    console.log(`${tag} pushed — the Harness release workflow is building it`);
-  } else {
-    console.log(`${tag} committed + tagged (not pushed)`);
-  }
+  console.log(`${tag} committed + tagged (not pushed)`);
 }

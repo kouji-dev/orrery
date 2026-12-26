@@ -1,4 +1,4 @@
-// What the ADE's own shell uses from nsh beyond what extensions' views get through
+// What the desktop app's own shell uses from nsh beyond what extensions' views get through
 // @getorrery/app (../../app-sdk-ts/types/nsh.d.ts): the host channel, the window's size,
 // the terminal component and timers. Hand-written from https://nsh.dev/modules/nsh (0.6.1);
 // loose on purpose, like the SDK's stand-in, until nsh's own `.nsh/types` are used.

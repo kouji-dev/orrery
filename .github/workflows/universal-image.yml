@@ -1,48 +1,78 @@
 name: universal-image
 
-# Builds and pushes the orrery-universal session image (platform decision 0006).
-# Runs when the image definition changes, or by hand to cut a new monthly tag.
-# Cloud work is parked (platform decision 0027 §2): run by hand only.
+# Builds, scans and pushes the orrery-universal session image (platform
+# decision 0006): `:YYYY.MM` and `:latest`. Monthly, so its base and tools take
+# their security fixes (platform decision 0042), and by hand.
+#
+# The build is pushed as `:candidate` (the runner's disk holds the image once,
+# not twice), and takes its real tags only once it passed: a failed run leaves
+# `:latest` as it was.
+#
+# Limits: linux/amd64 only; a second run in a month replaces that month's tag.
 on:
+  schedule:
+    - cron: "17 4 1 * *"
   workflow_dispatch:
     inputs:
       tag:
         description: "Image tag (YYYY.MM); defaults to the current month"
         required: false
+        type: string
 
 permissions:
   contents: read
   packages: write
+
+# One `:candidate` at a time.
+concurrency:
+  group: universal-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/kouji-dev/orrery-universal
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-$(date -u +%Y.%m)}"
+          if ! [[ "$tag" =~ ^[0-9]{4}\.[0-9]{2}$ ]]; then echo "::error::the tag is a month, YYYY.MM"; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Room for the image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: tag
-        env:
-          TAG: ${{ inputs.tag || '' }}
-        run: echo "tag=$TAG" | sed "s/tag=$/tag=$(date -u +%Y.%m)/" >> "$GITHUB_OUTPUT"
       - name: Lint the Dockerfile
         run: docker build --check cloud/image
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: cloud/image
           push: true
-          tags: |
-            ghcr.io/kouji-dev/orrery-universal:${{ steps.tag.outputs.tag }}
-            ghcr.io/kouji-dev/orrery-universal:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          pull: true
+          # No layer cache, here or by hand: a cached apt layer would keep the packages a scan just refused.
+          tags: ${{ env.IMAGE }}:candidate
       - name: Smoke the image
+        run: |
+          docker run --rm "$IMAGE:candidate" mise ls --installed
+          docker run --rm "$IMAGE:candidate" bash -lc 'node -v && python3 --version && java -version 2>&1 | head -1 && cargo --version && go version && dotnet --version && ruby --version && php --version | head -1 && bun --version && deno --version | head -1 && pnpm --version && uv --version && just --version && ! command -v docker'
+      - name: Scan (a critical finding with a fix stops here)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7
+        with:
+          image: ${{ env.IMAGE }}:candidate
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      - name: Give it its tags
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          docker run --rm ghcr.io/kouji-dev/orrery-universal:"$TAG" mise ls --installed
-          docker run --rm ghcr.io/kouji-dev/orrery-universal:"$TAG" bash -lc 'node -v && python3 --version && java -version 2>&1 | head -1 && cargo --version && go version && dotnet --version && ruby --version && php --version | head -1 && bun --version && deno --version | head -1 && pnpm --version && uv --version && just --version && ! command -v docker'
+        run: docker buildx imagetools create -t "$IMAGE:$TAG" -t "$IMAGE:latest" "$IMAGE:candidate"

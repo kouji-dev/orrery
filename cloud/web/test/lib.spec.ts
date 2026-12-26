@@ -254,9 +254,9 @@ describe("agent defaults pending", () => {
 describe("connect a computer", () => {
   it("installs per OS from the landing site", async () => {
     const { installCommand } = await import("../src/app/lib/catalog");
-    expect(installCommand("windows")).toBe("irm https://orrery.kouji.dev/install.ps1 | iex");
-    expect(installCommand("macos")).toBe("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
-    expect(installCommand("linux")).toBe("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+    expect(installCommand("windows")).toBe("irm https://getorrery.dev/install.ps1 | iex");
+    expect(installCommand("macos")).toBe("curl -fsSL https://getorrery.dev/install.sh | sh");
+    expect(installCommand("linux")).toBe("curl -fsSL https://getorrery.dev/install.sh | sh");
   });
   it("joins the relay, naming the cloud when known", async () => {
     const { joinCommand } = await import("../src/app/lib/catalog");

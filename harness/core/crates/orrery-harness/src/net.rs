@@ -2,7 +2,7 @@
 //! the host makes every outgoing request, so an extension never holds a socket.
 //!
 //! `reqwest` on the workspace's rustls + ring stack, installed here rather than
-//! by reqwest so the ADE and the harness link one crypto provider. Proxies come
+//! by reqwest so the desktop app and the harness link one crypto provider. Proxies come
 //! from `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`, which reqwest reads itself.
 
 use std::collections::BTreeMap;

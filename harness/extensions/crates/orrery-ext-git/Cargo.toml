@@ -16,7 +16,7 @@ orrery-ext-sdk = { workspace = true }
 orrery-ext-api = { version = "0.5.0", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { version = "0.5.0", path = "../../../core/crates/orrery-proto" }
 async-trait = { workspace = true }
-# gitoxide, with the ADE's feature set minus everything the read-only verbs do
+# gitoxide, with the desktop app's feature set minus everything the read-only verbs do
 # not need. No network features on purpose: clone, push, fetch and pull are not
 # this crate's, and pulling them in would put a TLS stack under a tool bundle.
 gix = { workspace = true }

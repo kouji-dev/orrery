@@ -86,6 +86,14 @@ pub struct Config {
     /// Then how long in-flight requests may take before the process gives up
     /// on them and exits 1 (`CLOUD_DRAIN_TIMEOUT_SECS`, default 25).
     pub drain_timeout: Duration,
+    /// Days an unpaid instance runs after the mail that says so (`CLOUD_PAST_DUE_OFF_DAYS`, 7).
+    pub past_due_off_days: u32,
+    /// Days after that before it is destroyed (`CLOUD_PAST_DUE_DESTROY_DAYS`, 30).
+    pub past_due_destroy_days: u32,
+    /// `CLOUD_PAST_DUE_DESTROY=1`: destroy at all. Off: an unpaid instance stays off, its disk kept.
+    pub past_due_destroy: bool,
+    /// Days an audit row is kept (`CLOUD_AUDIT_DAYS`, 365; 0 keeps them).
+    pub audit_days: u32,
     pub dev: bool,
 }
 
@@ -142,6 +150,14 @@ impl Config {
                     .map(Duration::from_secs)
                     .map_err(|e| format!("{name} `{v}` is not a whole number of seconds: {e}")),
                 None => Ok(Duration::from_secs(default)),
+            }
+        };
+        let days = |name: &str, default: u32| -> Result<u32, String> {
+            match var(name) {
+                Some(v) => v
+                    .parse()
+                    .map_err(|e| format!("{name} `{v}` is not a whole number of days: {e}")),
+                None => Ok(default),
             }
         };
         let drain_grace = secs("CLOUD_DRAIN_GRACE_SECS", 2)?;
@@ -215,6 +231,11 @@ impl Config {
             provision_max_polls: 120,
             drain_grace,
             drain_timeout,
+            past_due_off_days: days("CLOUD_PAST_DUE_OFF_DAYS", 7)?,
+            past_due_destroy_days: days("CLOUD_PAST_DUE_DESTROY_DAYS", 30)?,
+            past_due_destroy: var("CLOUD_PAST_DUE_DESTROY")
+                .is_some_and(|v| v == "1" || v == "true"),
+            audit_days: days("CLOUD_AUDIT_DAYS", 365)?,
             dev,
         })
     }
@@ -269,6 +290,10 @@ impl Config {
             provision_max_polls: 20,
             drain_grace: Duration::ZERO,
             drain_timeout: Duration::from_secs(5),
+            past_due_off_days: 7,
+            past_due_destroy_days: 30,
+            past_due_destroy: false,
+            audit_days: 365,
             dev: true,
         }
     }
@@ -280,7 +305,7 @@ impl Config {
 
 /// `wss://relay.example` → `https://relay.example` (the relay's `/hint` is plain HTTP).
 /// The install script on the landing site (`landing/install.sh`).
-pub const DEFAULT_INSTALL_URL: &str = "https://orrery.kouji.dev/install.sh";
+pub const DEFAULT_INSTALL_URL: &str = "https://getorrery.dev/install.sh";
 
 /// `https://x` → `wss://x`, `http://x` → `ws://x`; `ws(s)://` unchanged.
 fn ws_url(url: &str) -> String {

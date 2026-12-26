@@ -1,7 +1,7 @@
 name: Harness release for Mac
 
 # The harness for Mac, on GitHub: the way out if Codemagic (codemagic.yaml) is lost. A release
-# runs from the owner's PC, `pnpm release:harness:local` (scripts/release/local-harness.mjs): it
+# runs from the owner's PC, `pnpm release:harness` (scripts/release/local-harness.mjs): it
 # starts Codemagic, or this workflow when release.env names no Codemagic app. This uploads into
 # the draft the script opened.
 #
@@ -57,11 +57,11 @@ jobs:
           for c in orrery-cli orrery-relay; do
             got=$(sed -n 's/^version = "\(.*\)"/\1/p' "harness/core/crates/$c/Cargo.toml" | head -n1)
             if [ "$got" != "$v" ]; then
-              echo "::error::$TAG but $c is $got: release with pnpm release:harness:local"; exit 1
+              echo "::error::$TAG but $c is $got: release with pnpm release:harness"; exit 1
             fi
           done
           if [ "$(gh release view "$TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
-            echo "::error::no draft of $TAG in orrery-releases: pnpm release:harness:local opens it first"; exit 1
+            echo "::error::no draft of $TAG in orrery-releases: pnpm release:harness opens it first"; exit 1
           fi
           { echo "VERSION=$v"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)"; } >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

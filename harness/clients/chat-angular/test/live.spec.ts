@@ -1,6 +1,6 @@
 /**
  * Plan 50 step 8, the chat's half: the PR-board mod example, live, drawn by
- * `orrery-chat` (what the ADE and Cloud web embed) over a real `orrery serve`
+ * `orrery-chat` (what the desktop app and Cloud web embed) over a real `orrery serve`
  * and a real GitHub feed. The board's rows in the right pane, the exit-code
  * line under a real `bash` row, Review sending a prompt as the mod's, Mark
  * reviewed counting in its state.

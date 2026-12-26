@@ -15,7 +15,7 @@ copying the shared design system into `css/` (see "Design system").
 | `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. `brand/shader/streaks.jpg` is the overlay texture of the home hero's tags and layers, the Design canvas's own file (same as `design/brand/shader/`). |
 | `dl-button.js` · `platform.js` | `<orrery-download>`: Orrery Desktop's split download button. Its default is the visitor's platform (`platform.js`, tested by `scripts/site/platform.test.mjs`), the others are in its list. A Mac default appears by itself with the first `.dmg` in a release. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
-| `changelog.html` | Self-contained changelog page, populated from real Orrery releases (`git log` on `origin/main`). |
+| `changelog.html` | Changelog page, drawn in the browser from `changelog.json` on `kouji-dev/orrery-releases`. |
 | `404.html` | Branded not-found page listing every URL the site publishes, plus the same links as a markdown block for agents. Render static sites have no custom-404 hook, so this only takes effect if the host ever honours a root `404.html` — see "Agent readiness" below. |
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/) file: what Orrery is, **when an agent should reach for it**, and links to the other machine-readable files. |
 | `robots.txt` | Crawl permissions (wildcard + explicit AI-crawler groups) and the `Sitemap:` pointer. |
@@ -71,7 +71,7 @@ Never edit them by hand. Pages define no tokens and
 no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.
 
 ```bash
-node scripts/landing-styles.mjs           # write landing/css from ui/styles + site-nav.css (a part of design/design-system/components/bundle.css) + design/design-system/site-motion.css (--check is a no-op)
+node scripts/landing-styles.mjs           # write landing/css from ui/styles + site-nav.css (a part of design/design-system/components/bundle.css) + design/landing/shared/site-motion.css (--check is a no-op)
 ```
 
 Brand: Space Grotesk + JetBrains Mono, on the app's own purple `#a855f7` /
@@ -88,9 +88,10 @@ pnpm dlx serve landing  # or: python -m http.server -d landing 8080
 
 ## Updating the changelog
 
-`changelog.html` holds a `RELEASES` array baked from `git log`. Regenerate it at
-release time from the real tags/commits (newest first), grouped by version and
-conventional-commit type (`feat` / `fix` / `perf` / `refactor` / `chore` / `ci`).
+Nothing to do here: `changelog.html` reads `changelog.json` from `kouji-dev/orrery-releases` in the
+browser, and a Desktop release adds its entry (`pnpm release:desktop:local publish --summary "…"`).
+Limits: without JavaScript or the network the page only links to the GitHub releases; a new entry
+shows after about five minutes (GitHub caches the file).
 
 ## Deploying to Render
 
@@ -99,12 +100,18 @@ Unchanged from the original setup — see `render.yaml` (repo root) and
 
 - `render.yaml` defines the `orrery-landing` **static site** serving this
   folder. `autoDeploy` is off; `buildFilter` is scoped to `landing/**`, `ui/styles/**`,
-  `docs-site/**` and the scripts that build them. Its build command installs the root package
+  `docs-site/**`, the scripts that build them and the two design files they read. Its build command installs the root package
   (`pnpm install --frozen-lockfile --filter orrery-root`, i.e. `marked`), then writes `css/` and
   `docs/`. It's a multi-page site (no SPA rewrite), so `/` serves `index.html` and
   `/changelog.html` serves the changelog directly.
 - The GitHub workflow fires Render API deploys via the `RENDER_API_KEY` secret,
-  **only** when those same paths change.
+  **only** when those same paths change (`scripts/release/workflows.test.mjs` holds the two lists
+  together), then reads the live site: home, docs, and both installers against the repository
+  (`pnpm release:smoke site`).
+- **Go back:** run that workflow by hand with `commit`, the full SHA of the version to serve
+  (`gh workflow run deploy-landing.yml -f commit=<sha>`). Limits: the next push to `main` that
+  touches the site deploys `main` again, so revert the bad change there too; the live feeds
+  (`changelog.json`, `extensions.json`) are read from `orrery-releases` and do not go back with it.
 
 ## Agent readiness
 

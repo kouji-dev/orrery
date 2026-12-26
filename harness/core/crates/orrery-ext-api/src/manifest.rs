@@ -942,8 +942,8 @@ impl std::str::FromStr for ViewPlace {
     }
 }
 
-/// `[[provides.launchers]]`: an agent CLI the ADE can open in a tab
-/// (decision 0148). Data only: the ADE runs it when the person picks it.
+/// `[[provides.launchers]]`: an agent CLI the desktop app can open in a tab
+/// (decision 0148). Data only: the desktop app runs it when the person picks it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LauncherDecl {
@@ -963,7 +963,7 @@ pub struct LauncherDecl {
     /// Where to install it from when `detect` fails: an `https://` page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<String>,
-    /// How the ADE reads what it is doing (decision 0151): `bell`, `osc` (the
+    /// How the desktop app reads what it is doing (decision 0151): `bell`, `osc` (the
     /// default when unset) or `hooks`. The app passes it to `terminal.open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<orrery_proto::terminal::StateRoute>,
@@ -1000,7 +1000,7 @@ pub struct LauncherDecl {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effort: Vec<String>,
     /// The keys that answer what its CLI asks, typed into its terminal from the
-    /// ADE's Needs you (decision 0173): `answers = { permission = { allow = "1",
+    /// desktop app's Needs you (decision 0173): `answers = { permission = { allow = "1",
     /// deny = "\u001b" } }`. Unset: answered in the conversation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<LauncherAnswers>,
@@ -1032,7 +1032,7 @@ pub struct AnswerKeys {
 /// a hidden program).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kinds {
-    /// A view, or a launcher: it works in the ADE, for every agent.
+    /// A view, or a launcher: it works in the desktop app, for every agent.
     pub workspace: bool,
     /// Tools, providers, agents and the rest: only Orrery's own agent uses it.
     pub agent: bool,
@@ -1757,7 +1757,7 @@ impl ExtensionManifest {
             || p.router.is_some()
             || !self.surfaces.is_empty();
         Kinds {
-            // A JSON surface draws in the ADE too since decision 0155, so it is in both groups.
+            // A JSON surface draws in the desktop app too since decision 0155, so it is in both groups.
             workspace: !self.views.is_empty()
                 || !p.launchers.is_empty()
                 || !self.surfaces.is_empty(),

@@ -9,7 +9,7 @@
 //! `<workspaces>/repos/` and fetched on the next session; a path is used where
 //! it is. Either way the session gets a worktree of its own,
 //! `<workspaces>/worktrees/<session>`, on the branch `agent/<session>`, from
-//! `branch` (or the repository's default) — as the ADE does. Ending the
+//! `branch` (or the repository's default) — as the desktop app does. Ending the
 //! session (`sessions.end`) removes the worktree and its branch unless
 //! `[node] keep_workspace = true`.
 //!

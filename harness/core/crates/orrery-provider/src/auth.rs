@@ -1,7 +1,7 @@
 //! Signing in, declared as UI rather than drawn as UI.
 //!
 //! `login` describes its steps as [`Surface`]s through [`AuthCtx`], so one flow
-//! serves ratatui, Ink, the ADE and `--json`, and a profile with
+//! serves ratatui, Ink, the desktop app and `--json`, and a profile with
 //! `consent = "never"` fails rather than prompting.
 
 use async_trait::async_trait;

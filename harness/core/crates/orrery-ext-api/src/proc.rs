@@ -1,6 +1,6 @@
 //! The one way the harness spawns a child process.
 //!
-//! On Windows a process with no console (the `orrery node` daemon the ADE
+//! On Windows a process with no console (the `orrery node` daemon the desktop app
 //! starts with no window, or `node up` detached) gets a fresh console window for
 //! every console-subsystem child it spawns, so `git`, a shell or an LSP flashes a
 //! window each time. [`command`] / [`tokio_command`] prevent that; every other

@@ -267,7 +267,7 @@ kj-backdrop, .kj-backdrop {
 }
 
 /* destructive / danger = .o-btn--destructive: red ink on a transparent ground, hover a quiet red tint.
-   (`danger` is the ADE's name for it, `destructive` kouji's and Cloud's; both draw the same button.) */
+   (`danger` is the desktop app's name for it, `destructive` kouji's and Cloud's; both draw the same button.) */
 .kj-button[data-variant="destructive"],
 .kj-button[data-variant="danger"] {
   --kj-button-bg: transparent;
@@ -1042,7 +1042,7 @@ kj-tree-select { display: block; min-width: 0; }
 .o-stop > .kj-button, .o-stop > .kj-button:hover:not([aria-disabled="true"]) { --kj-button-fg: var(--sem-del); }
 .o-consent--flat .kj-button { --kj-button-height: 29px; --kj-button-padding-x: var(--sp-5); --kj-button-gap: 7px; }
 
-/* ─── the ADE's tray menu (ADE-09): the list item is the row, with no button under it ─── */
+/* ─── the desktop app's tray menu (ADE-09): the list item is the row, with no button under it ─── */
 .o-tray-list { --kj-list-row-min-h: var(--ctl-h); --kj-list-row-padding-x: 0; --kj-list-row-padding-y: 0; min-height: 0; }
 .o-tray-list kj-list-item { display: flex; align-items: center; flex: none; gap: var(--sp-4); height: var(--ctl-h); padding: 0 var(--sp-4); border-radius: var(--r-sm); color: var(--ink); white-space: nowrap; cursor: pointer; outline: none; }
 .o-tray-list kj-list-item > orr-icon { flex: none; color: var(--ink-3); }
@@ -1054,7 +1054,7 @@ kj-tree-select { display: block; min-width: 0; }
 /* The pane header's run button (.pn-run): 26 × 24. */
 .o-tray-run .kj-button { width: round(calc(26px * var(--density)), 1px); height: round(calc(24px * var(--density)), 1px); padding: 0; }
 
-/* ─── the ADE's diff header: the path truncates first and the arrows never collapse; then Annotate drops its label and the chip goes ─── */
+/* ─── the desktop app's diff header: the path truncates first and the arrows never collapse; then Annotate drops its label and the chip goes ─── */
 @container (max-width: 560px) {
   .o-diff-annotate__label, .o-diff-lang { display: none; }
   .o-diff-annotate .kj-button { --kj-button-justify: center; --kj-button-padding-x: var(--sp-3); }

@@ -1,5 +1,5 @@
 //! `orrery ext new <name> --view rust|tsx`: a Workspace extension with one view
-//! for the ADE and no process (decisions 0142, 0157).
+//! for the desktop app and no process (decisions 0142, 0157).
 
 use std::path::{Path, PathBuf};
 
@@ -91,7 +91,7 @@ fn manifest(name: &str, view: &str) -> String {
         "entry = \"views/panel.tsx\""
     };
     format!(
-        r#"# A Workspace extension with one view for the ADE, and no process.
+        r#"# A Workspace extension with one view for the desktop app, and no process.
 api     = "orrery-ext/2"
 runtime = "none"
 
@@ -145,7 +145,7 @@ orrery-view = "{version}"
 }
 
 const RUST_VIEW: &str = r#"//! The panel: a count and a button. `render` answers what to draw, `handle`
-//! hears the presses; the ADE draws it with its own components.
+//! hears the presses; the desktop app draws it with its own components.
 
 use orrery_view::{Event, Node, Value, View, button, json, text, view};
 
@@ -196,7 +196,7 @@ mod tests {
 }
 "#;
 
-const TSX_VIEW: &str = r#"// The panel: a count and a key. The ADE draws it with its own components.
+const TSX_VIEW: &str = r#"// The panel: a count and a key. The desktop app draws it with its own components.
 import { focused } from "@getorrery/app";
 import { cleanup, keymap, signal, Text, View } from "@getorrery/app/ui";
 
@@ -221,19 +221,19 @@ fn readme(name: &str, view: &str) -> String {
             format!(
                 "rustup target add wasm32-wasip2   # once\ncargo test --manifest-path {name}/views/panel/Cargo.toml\n"
             ),
-            "- **The whole tree is sent after each change;** the ADE diffs it. Page a very long list.\n- **Each call to the machine blocks the view** until it answers (at most 30 s): do little per event.\n- **Only the components the ADE names;** no native widget of its own.\n- **`orrery-view` from crates.io** at the version this `orrery` was built with; `Cargo.toml` says how to use a checkout.",
+            "- **The whole tree is sent after each change;** the desktop app diffs it. Page a very long list.\n- **Each call to the machine blocks the view** until it answers (at most 30 s): do little per event.\n- **Only the components the desktop app names;** no native widget of its own.\n- **`orrery-view` from crates.io** at the version this `orrery` was built with; `Cargo.toml` says how to use a checkout.",
         )
     } else {
         (
-            "`views/panel.tsx` is the view: a component the ADE draws, redrawn where it reads a signal.",
+            "`views/panel.tsx` is the view: a component the desktop app draws, redrawn where it reads a signal.",
             String::new(),
-            "- **Imports are files in this folder and `@getorrery/app`:** the ADE compiles each file on its own, so a package from the registry cannot be imported.\n- **Types for the editor:** `pnpm add -D @getorrery/app`; the view runs without it. The published version follows harness releases, so a call newer than the published version is not in its types yet (see first-extension.md#types-for-a-views-editor).",
+            "- **Imports are files in this folder and `@getorrery/app`:** the desktop app compiles each file on its own, so a package from the registry cannot be imported.\n- **Types for the editor:** `pnpm add -D @getorrery/app`; the view runs without it. The published version follows harness releases, so a call newer than the published version is not in its types yet (see first-extension.md#types-for-a-views-editor).",
         )
     };
     format!(
         r#"# {name}
 
-An Orrery extension with one view for the ADE, beside the agent: a count you raise with `p`.
+An Orrery extension with one view for the desktop app, beside the agent: a count you raise with `p`.
 {edit}
 
 ## Build, link, see it
@@ -255,7 +255,7 @@ A save reloads the view in place. `orrery ext dev --off {name}` takes the link a
 ## Limits
 
 {limits}
-- **No file, network or process of its own:** every call goes through the ADE and `[requires]`.
+- **No file, network or process of its own:** every call goes through the desktop app and `[requires]`.
 "#
     )
 }

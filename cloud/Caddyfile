@@ -1,3 +1,5 @@
+import Caddyfile.routes
+
 # TLS in front of Orrery Cloud and the relay (Let's Encrypt, automatic).
 # CLOUD_DOMAIN and CLOUD_TLS come from cloud/.env through docker compose.
 
@@ -11,42 +13,5 @@
 
 {$CLOUD_DOMAIN} {
 	import tls-{$CLOUD_TLS:acme}
-	encode zstd gzip
-
-	# The control plane's wake-up hook on the relay is internal only.
-	handle /relay/hint {
-		respond 404
-	}
-
-	# The web app and the phone attach to a session: /relay/attach/<machine>/<session>
-	# → the relay's /client/<machine>/<session> (WebSocket).
-	handle_path /relay/attach/* {
-		rewrite * /client{path}
-		reverse_proxy relay:8790
-	}
-
-	# Nodes dial wss://<domain>/relay/node; /relay/info says where to pair.
-	handle_path /relay/* {
-		reverse_proxy relay:8790
-	}
-
-	# Everything else: the API, /healthz, /readyz and the web app.
-	handle {
-		reverse_proxy cloud:8787
-	}
-
-	log {
-		output stdout
-		# Never the query string: a magic-link token travels in it.
-		format filter {
-			wrap console
-			fields {
-				request>uri query {
-					delete token
-				}
-				request>headers>Cookie delete
-				request>headers>Authorization delete
-			}
-		}
-	}
+	import routes
 }

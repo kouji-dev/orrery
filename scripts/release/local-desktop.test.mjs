@@ -1,15 +1,18 @@
 // node --test scripts/release/local-desktop.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { held, mayUpload, notesFor, parseArgs, publishPlan, uploads } from './local-desktop.mjs';
+import { changelogEntry, held, mayUpload, notesFor, parseArgs, publishPlan, uploads } from './local-desktop.mjs';
 
 test('options: one verb, its own flags, a typo says what exists', () => {
-  assert.deepEqual(parseArgs(['build']), { verb: 'build', dryRun: false, build: true, yes: false });
-  assert.deepEqual(parseArgs(['build', '--dry-run', '--no-build']), { verb: 'build', dryRun: true, build: false, yes: false });
-  assert.deepEqual(parseArgs(['publish', '--yes']), { verb: 'publish', dryRun: false, build: true, yes: true });
+  assert.deepEqual(parseArgs(['build']), { verb: 'build', dryRun: false, build: true, yes: false, summary: null });
+  assert.deepEqual(parseArgs(['build', '--dry-run', '--no-build']), { verb: 'build', dryRun: true, build: false, yes: false, summary: null });
+  assert.deepEqual(parseArgs(['publish', '--yes', '--summary', 'It is faster.']), { verb: 'publish', dryRun: false, build: true, yes: true, summary: 'It is faster.' });
   assert.throws(() => parseArgs([]), /build .*status.*publish/);
   assert.throws(() => parseArgs(['publish', '--dry-run']), /go with build/);
   assert.throws(() => parseArgs(['build', '--yes']), /goes with publish/);
+  assert.throws(() => parseArgs(['build', '--summary', 'x']), /goes with publish/);
+  assert.throws(() => parseArgs(['publish', '--summary']), /one sentence/);
+  assert.throws(() => parseArgs(['publish', '--summary', '--yes']), /one sentence/);
   assert.throws(() => parseArgs(['biuld']), /unknown argument "biuld"/);
 });
 
@@ -65,4 +68,16 @@ test('the notes are the changelog section of the version; none or an empty one r
   assert.equal(notesFor('0.30.1', log), '- Old.');
   assert.throws(() => notesFor('0.30.3', log), /no "## 0.30.3": write what changed/);
   assert.throws(() => notesFor('0.30.4', '## 0.30.4\n\n## 0.30.3\n- x'), /is empty/);
+});
+
+test('the changelog entry has one item per bullet, in the shape the site reads', () => {
+  const at = { version: '0.30.3', summary: 'It is faster.', ref: 'abc1234', date: new Date(2026, 11, 8) };
+  assert.deepEqual(changelogEntry({ ...at, notes: 'A word first.\n\n- A new pane.\n  It splits.\n- Views no longer stop.' }), {
+    tag: 'v0.30.3', channel: 'beta', date: 'December 8, 2026', ref: 'abc1234', summary: 'It is faster.',
+    commits: [
+      { type: 'feat', hash: 'abc1234', scope: 'desktop', msg: 'A new pane. It splits.' },
+      { type: 'fix', hash: 'abc1234', scope: 'desktop', msg: 'Views no longer stop.' },
+    ],
+  });
+  assert.deepEqual(changelogEntry({ ...at, notes: 'Only a sentence.' }).commits.map((c) => c.msg), ['Only a sentence.']);
 });

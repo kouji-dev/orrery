@@ -44,7 +44,7 @@
 //! `orrery_csrf` cookie. That cookie is readable by the page (not HttpOnly)
 //! and is an HMAC of the session token under a key derived from
 //! `CLOUD_MASTER_KEY`, so a cookie planted by a sibling domain is useless.
-//! `GET /api/v1/csrf` returns it too. Bearer-authenticated calls (TUI, ADE,
+//! `GET /api/v1/csrf` returns it too. Bearer-authenticated calls (TUI, desktop app,
 //! nodes, the relay) are not cookie-borne and skip the check.
 //!
 //! # Logs
@@ -713,7 +713,7 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     resp
 }
 
-fn too_many(message: String, wait: Duration) -> Response {
+pub fn too_many(message: String, wait: Duration) -> Response {
     let secs = wait.as_secs().max(1);
     let mut resp = ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,

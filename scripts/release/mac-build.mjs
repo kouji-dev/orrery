@@ -19,7 +19,7 @@
 //   CircleCI   CIRCLECI_TOKEN, CIRCLECI_PROJECT_SLUG (circleci/<org id>/<project id>), CIRCLECI_DEFINITION_ID
 // One with a name missing is skipped, saying which.
 //
-// Limits: the desktop app only (the harness's Mac build stays on Codemagic, `pnpm release:harness:local`); it starts
+// Limits: the desktop app only (the harness's Mac build stays on Codemagic, `pnpm release:harness`); it starts
 // a build and reports it, it does not wait for it; a provider that accepts and then fails the build is not retried
 // on the next one (run again with --only); Bitrise builds with the bitrise.yml of this working tree, uploaded first;
 // CircleCI builds with the tag's own .circleci/config.yml (a tag from before 0.30.18 has none) and its token needs

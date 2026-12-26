@@ -29,6 +29,13 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
   imports: [KjButtonComponent, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
+    @if (link(); as l) {
+      <div class="session-status" [attr.role]="l.stuck ? 'alert' : 'status'" data-testid="link-status">
+        @if (!l.stuck) { <orr-dot state="running" pulse /> }
+        <span>{{ l.text }}</span>
+        @if (l.stuck) { <button type="button" class="o-btn o-btn--outline" [class.o-btn--tap]="layout.phone()" (click)="reconnect()">Reconnect</button> }
+      </div>
+    }
     @if (status(); as st) {
       <div class="session-status" role="status"><orr-dot state="running" pulse />{{ st }}</div>
     }
@@ -186,8 +193,10 @@ export class SessionPage {
     if (typeof got === "string" && !f!.lines.length) return `Could not read ${f!.path} on ${this.machineName() ?? "its machine"}: ${got}`;
     return f && got === undefined ? `Reading ${f.path} on ${this.machineName() ?? "its machine"}…` : "No changes in this file.";
   });
-  /** Starting on the node, reconnecting to the relay: what the chat is waiting for. */
+  /** A move's step, or the session read again: what the page is waiting for. */
   protected readonly status = signal<string | null>(null);
+  /** Starting on the node, reconnecting to the relay; `stuck` when it waits for the person. */
+  protected readonly link = signal<{ text: string; stuck: boolean } | null>(null);
 
   protected readonly address = computed(() => `${this.machine()}/${this.session()}`);
   protected readonly machineName = computed(() => {
@@ -263,7 +272,18 @@ export class SessionPage {
         this.changes.set("collapsed");
         this.changePath.set(null);
         this.status.set(live ? "The session moved to another epoch; reading it again…" : null);
-        this.connection.set(m && s && known && !offline ? this.streams.open(m, s, (st) => this.status.set(st)) : null);
+        // The one before hangs up, or it would go on reconnecting for nobody.
+        void this.connection()?.close?.();
+        this.link.set(null);
+        const open = m && s && known && !offline;
+        const mine: ChatConnection | null = open
+          ? this.streams.open(m, s, (text, stuck = false) => {
+              if (this.connection() !== mine) return;
+              this.status.set(null);
+              this.link.set(text === null ? null : { text, stuck });
+            })
+          : null;
+        this.connection.set(mine);
       });
     });
     // Moved (platform decision 0014), from here or from any screen: the page
@@ -349,9 +369,15 @@ export class SessionPage {
     });
     inject(DestroyRef).onDestroy(() => {
       this.gone = true;
+      void this.connection()?.close?.();
       this.closeSheet();
       this.ui.phoneSession.set(null);
     });
+  }
+
+  protected reconnect(): void {
+    const c = this.connection();
+    if (c instanceof RelayConnection) c.reconnect();
   }
 
   /** The kept view's "Move" button: to an online instance, else any online machine. */

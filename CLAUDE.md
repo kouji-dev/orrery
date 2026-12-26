@@ -8,11 +8,12 @@ build runs as a first-class `orrery` harness. The built-in harness is only the d
 of the same parts. What stays fixed for every harness is the boundary: the invariants.
 
 Sources of truth, in order: `harness/docs/vision.md`, then `harness/docs/decisions/`, then
-`harness/docs/architecture.md` where no decision amends it. The platform (harness, ADE, relay,
+`harness/docs/architecture.md` where no decision amends it. The platform (harness, desktop app, relay,
 Cloud, phone) keeps its own in `docs/`, under the same rules. **Two products**
 ([decision 0195](harness/docs/decisions/0195-the-desktop-app-replaces-orrery-ade.md)): **Orrery Desktop** is the app (any agent
 CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) and `orrery` is the harness, in the terminal.
-"The ADE" below means Orrery Desktop. The old ADE in `kouji-dev/orrery-ade` is frozen ([platform 0040](docs/decisions/0040-the-ade-is-the-orrery-app.md)).
+"The desktop app" below means Orrery Desktop. Its config file keeps the name `config-ade.toml`; nothing else is called ADE
+([decision 0196](harness/docs/decisions/0196-nothing-is-left-of-the-old-ade.md)).
 
 ## Ideals
 
@@ -50,7 +51,7 @@ CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) 
   show for every conformance scenario (`harness/clients/app/tests/catalog.rs`). Ink is retired
   ([decision 0154](harness/docs/decisions/0154-ink-is-retired.md)): nothing lands in it.
 - **One list of extensions, two groups** ([decision 0144](harness/docs/decisions/0144-two-kinds-of-extension-one-list.md)):
-  Workspace (works with every agent in the ADE) and Orrery agent (only Orrery's own agent). There are no
+  Workspace (works with every agent in the desktop app) and Orrery agent (only Orrery's own agent). There are no
   separate IDE add-ons: a language server is an extension. Every screen that lists extensions says which group.
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
 - **Fail loudly, with the fix.** Every error says what to do next.
@@ -77,7 +78,7 @@ CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) 
 3. **Conflict → stop and ask.** Never break an invariant, reverse a decision or route around
    one silently.
 4. **Design first.** Anything a person sees (an element, a screen, a state) gets its mockup
-   before it is implemented, in every client that draws it: the TUI, the ADE, Cloud web, the
+   before it is implemented, in every client that draws it: the TUI, the desktop app, Cloud web, the
    phone.
 
 ## Decisions and plans
@@ -92,14 +93,12 @@ CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) 
 ## Design stays in sync
 
 - The mockups are `design/` (`*.dc.html` artboards, served by `pnpm design`). The apps (the
-  TUI, the ADE, Cloud web, the phone, `@getorrery/chat`, `@getorrery/ui`) match them. The maintainers
+  TUI, the desktop app, Cloud web, the phone, `@getorrery/chat`, `@getorrery/ui`) match them. The maintainers
   mirror `design/` to a Design canvas: with access, a change goes to both, and a newer canvas is
   synced in first.
 - **App changed → mockups in the same change.**
 - **Mockup changed → every app that draws it**, before it is called done. A mockup drawn ahead
   of the code says "not built" on its board and in its plan.
-- The ADE's visible changes land here (mockups, `docs-site/ade/`) with a paired pull request
-  there.
 
 ## Everything is documented
 
@@ -125,7 +124,7 @@ Platform [decision 0038](docs/decisions/0038-docs-clips-speak-and-every-demoable
 `videos/` ([`videos/README.md`](videos/README.md), the `video-script` skill).
 
 - **Demoable:** anything a person sees or types on a surface the pipeline records: the terminal (`orrery`, its
-  commands, keys and screens) and the site. Not yet: the ADE, Cloud web, the phone.
+  commands, keys and screens) and the site. Not yet: the desktop app, Cloud web, the phone.
 - **Built or changed → its clip in the same change:** the script in `videos/scripts/demos/<id>/video.yaml`, rendered,
   and embedded in the page that explains it. A changed flow renders its clip again (`pnpm videos:stale`).
 - **Every clip speaks and sounds the same:** a `say:` line under every `caption:`. The voice, the bed and the effects
@@ -138,7 +137,7 @@ Platform [decision 0038](docs/decisions/0038-docs-clips-speak-and-every-demoable
 
 ## Extension names and descriptions
 
-What `extensions.json`, `/extensions`, `orrery ext browse`, the site and the ADE's Add-ons show
+What `extensions.json`, `/extensions`, `orrery ext browse`, the site and the desktop app's Add-ons show
 comes from `[listing] title` and `[listing] description` in the extension's `orrery.toml`. The
 crate's Cargo `description` is for crates.io and is only a fallback. The release refuses text that
 breaks these rules (`orrery_ext_api::manifest::listing_problems`, run by `cargo xtask list-entries`).
@@ -189,7 +188,7 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
     to the dev home's `config.toml` when missing: the first run and `orrery install <id>` install
     from the build;
   - `pnpm orrery:where` prints the dev home and the binaries; `pnpm orrery:reset` deletes the dev home;
-  - the ADE's `pnpm dev` takes `ORRERY_HOME` and `ORRERY_HARNESS_BIN` from the shell.
+  - `pnpm desktop:try` prepares the dev home for the desktop app, `pnpm desktop:dev` opens it.
 
   Guide: `harness/docs/manual-testing.md`.
 
@@ -226,8 +225,5 @@ commit there by SHA, so a commit in between stops it. Push it once the release h
 - `cloud/`, `deploy/`: Orrery Cloud. Its workflows run by hand until Cloud work resumes.
 - `ui/`: the shared design system. `landing/`, `docs-site/`: the site. `design/`: the mockups.
   `docs/`: the platform docs.
-- The ADE is in `kouji-dev/orrery-ade`. It carries a stamped copy of `ui/` and the harness
-  TypeScript clients, refreshed by its `scripts/sync-orrery.mjs`, until the `@getorrery/*`
-  packages are on npm; then it depends on them by version, like any package.
 - Extensions are found in `extensions.json` on `kouji-dev/orrery-releases` (public), added to by
   pull request; release zips of Orrery's own extensions are published there too.

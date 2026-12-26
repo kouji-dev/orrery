@@ -137,6 +137,9 @@ pub fn session(
         json!({ "session_id": session_id, "machine_id": machine_id, "change": change }),
         now,
     )?;
+    if let Some(m) = machine_id {
+        crate::routes::audit::run(c, account, session_id, m, change, now)?;
+    }
     Ok(())
 }
 

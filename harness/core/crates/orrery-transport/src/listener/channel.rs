@@ -22,7 +22,7 @@
 //! table owns — `sessions.list`, `sessions.new`, `sessions.end` — and any
 //! other request is answered with an error naming the fix (start one with
 //! `sessions.new`, then attach to its id). No frames flow: there is no
-//! session to stream. This is how the ADE, the web app and `orrery attach`
+//! session to stream. This is how the desktop app, the web app and `orrery attach`
 //! start the first session on another machine. A client that names no
 //! session on a node that holds one gets that node's first session, as
 //! before; naming `new` still starts one at the handshake.

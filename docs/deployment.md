@@ -1,4 +1,4 @@
-# Deployment strategy: the harness, the ADE, Cloud and the sites
+# Deployment strategy: the harness, the desktop app, Cloud and the sites
 
 How each part of Orrery ships: what it is, where it goes, what starts a release, what the pipeline
 does, which secrets it needs, how it is checked and rolled back, and what it costs. Settled in
@@ -57,7 +57,7 @@ the owner's runbook [`go-live.md`](go-live.md).
 3. Each build uploads its archive into the draft release `harness-vX.Y.Z` that `prepare` opened.
 4. `publish` downloads them, writes `SHA256SUMS` and `harness-latest.json`, runs the real
    `landing/install.sh` against the real archive served locally, adds both files to the draft, then
-   publishes it (never marked "latest": that is the ADE's) and commits `harness-latest.json` to
+   publishes it (never marked "latest": that is the desktop app's) and commits `harness-latest.json` to
    `orrery-releases` `main`. A dry run (`publish: false`) stops before publishing and leaves the draft;
    the next run of the same tag replaces it, and a tag already published is refused.
 5. `packages` publishes the SDKs at the same version (decision 0032): `@getorrery/*` on npm
@@ -115,7 +115,7 @@ updater; Agent mode runs on the harness installed from `getorrery.dev`.
 **Rollback.** Mark the previous release "latest" on `orrery-releases`: `latest/download/latest.json`
 then serves it. Apps already updated stay until the next release; ship a patch rather than a downgrade.
 
-**Shared code.** The ADE builds from its stamped copy of `orrery`'s TypeScript packages
+**Shared code.** The desktop app builds from its stamped copy of `orrery`'s TypeScript packages
 (`vendor/orrery/`, `scripts/sync-orrery.mjs`). Sync before a release that needs a harness change, and
 release the harness first.
 

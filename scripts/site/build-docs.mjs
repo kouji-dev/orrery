@@ -23,7 +23,6 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 export const SECTIONS = [
   { slug: 'start', title: 'Start' },
   { slug: 'use', title: 'Use' },
-  { slug: 'ade', title: 'ADE' },
   { slug: 'extend', title: 'Extend' },
   { slug: 'automate', title: 'Automate' },
   { slug: 'reference', title: 'Reference' },
@@ -268,6 +267,10 @@ const MOVED = [
   ['use/ade-window', 'use/desktop'],
   ['use/ade-extensions', 'use/desktop-extensions'],
   ['ade/move-to-orrery', 'use/desktop'],
+  ['ade/agent-mode', 'use/desktop'],
+  ['ade/ide-mode', 'use/desktop'],
+  ['ade/add-ons', 'use/desktop-extensions'],
+  ['ade/orrery-agent', 'use/desktop'],
 ];
 
 export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo, 'landing', 'docs') } = {}) {

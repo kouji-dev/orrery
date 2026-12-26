@@ -2,7 +2,7 @@
 //! how to draw it.
 //!
 //! A surface is a *description*, not a rendering. The same `diff` is a side-by-side
-//! pane in the ADE, a coloured unified hunk in the terminal client and plain text
+//! pane in the desktop app, a coloured unified hunk in the terminal client and plain text
 //! in a log, and the tool that produced it knows about none of that. Fifteen
 //! variants cover it; anything else is [`SurfaceKind::Custom`]. A client with
 //! no renderer for a custom surface draws its fallback when it carries one, and

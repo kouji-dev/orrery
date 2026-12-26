@@ -69,7 +69,7 @@ impl AdeConfig {
     }
 
     /// Columns (sides) or rows (below) of a block, with the screens' defaults
-    /// (`design/ade-terminal`).
+    /// (decision 0146).
     /// `[layout] hidden` lists `key`: its block stays off screen.
     pub fn hidden(&self, key: &str) -> bool {
         self.file

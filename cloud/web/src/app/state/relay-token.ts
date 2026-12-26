@@ -98,7 +98,7 @@ export class RelayToken {
       this.held.set(key, { ticket: t.ticket, until: this.clock() + t.expires_in * 1000 - TICKET_MARGIN_MS });
       return t.ticket;
     } catch (e) {
-      throw new Error(`No relay ticket for this session: ${errorText(e)}`);
+      throw new Error(`No relay ticket for this session: ${errorText(e)}`, { cause: e });
     }
   }
 }

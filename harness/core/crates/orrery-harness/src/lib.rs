@@ -10,7 +10,7 @@
 //!
 //! # The bridge for sync embedders
 //!
-//! [`Harness::block_on`] exists for the ADE: a Tauri command is sync, the kernel
+//! [`Harness::block_on`] exists for the desktop app: a Tauri command is sync, the kernel
 //! is async, and the alternative to a bridge here is a runtime handle passed
 //! around by hand in every embedder. [`Harness::handle`] is the async half, for
 //! an embedder that has its own runtime.
@@ -611,7 +611,7 @@ impl Harness {
         self.runtime.handle().clone()
     }
 
-    /// The bridge for sync embedders — the ADE's Tauri commands.
+    /// The bridge for sync embedders — the desktop app's Tauri commands.
     pub fn block_on<F: std::future::Future>(&self, f: F) -> F::Output {
         self.runtime.block_on(f)
     }

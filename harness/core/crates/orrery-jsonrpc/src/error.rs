@@ -18,7 +18,7 @@ pub enum RpcError {
     },
     /// This one call was cancelled. The connection is fine and the other calls
     /// on it are unaffected — that distinction is the entire reason this crate
-    /// exists rather than the ADE's `recv_timeout` client.
+    /// exists rather than the desktop app's `recv_timeout` client.
     #[error("cancelled")]
     Cancelled,
     /// The connection is gone. Every pending call gets this, once.

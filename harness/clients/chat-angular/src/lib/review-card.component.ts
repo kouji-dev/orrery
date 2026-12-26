@@ -3,7 +3,7 @@
  * queue of line comments, shown above the composer — "Review · N comments in M files · sent as one
  * turn", one editable row per comment, an overall note, `Send review to <agent>` and `Discard`.
  *
- * The chat owns no queue (the ADE's is `ReviewStore`); the host hands it in as a view model and
+ * The chat owns no queue (the desktop app's is `ReviewStore`); the host hands it in as a view model and
  * answers the outputs. Nothing is sent from here: `send` carries the note, the host sends the turn.
  */
 

@@ -29,6 +29,7 @@ pub mod sizes;
 pub mod sql;
 pub mod stripe;
 pub mod testing;
+pub mod unpaid;
 pub mod web;
 pub mod webpush;
 

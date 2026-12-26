@@ -1,15 +1,15 @@
-# Stage the dev home for Orrery Desktop by hand: `pnpm ade:try`, then `pnpm desktop:dev` opens the window.
+# Stage the dev home for Orrery Desktop by hand: `pnpm desktop:try`, then `pnpm desktop:dev` opens the window.
 #
 # A dev home (ORRERY_HOME, default ~/.orrery-dev), so the installed Orrery and ~/.orrery are never touched. It builds
 # `orrery` with its shipped extensions (`pnpm orrery:build`), copies them aside (another worktree's build may replace
 # the shared ones; the shipped launchers come with them), and links the Orrery launcher, the Changes and Files views
 # and Performance with `orrery ext dev`. `pnpm desktop:dev` runs its node from that copy.
 #
-#   pnpm ade:try                 # build if needed, copy, link
-#   pnpm ade:try -Build          # rebuild first
-#   pnpm ade:try -Clean          # stop the dev node and delete what this script made
-#   pnpm ade:try -Scratch        # use a throwaway git folder with one change as the workspace
-#   pnpm ade:try -Workspace <folder>  # use any folder as the workspace
+#   pnpm desktop:try                 # build if needed, copy, link
+#   pnpm desktop:try -Build          # rebuild first
+#   pnpm desktop:try -Clean          # stop the dev node and delete what this script made
+#   pnpm desktop:try -Scratch        # use a throwaway git folder with one change as the workspace
+#   pnpm desktop:try -Workspace <folder>  # use any folder as the workspace
 #
 # Limits: PowerShell 7 (`pwsh`) or later; the Rust view needs `rustup target add wasm32-wasip2` for the
 # toolchain in rust-toolchain.toml (the script says so if it is missing); the dev node keeps its agents running
@@ -20,8 +20,8 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $exe  = if ($IsWindows -or $env:OS -eq 'Windows_NT') { '.exe' } else { '' }
 $home_ = if ($env:ORRERY_HOME) { $env:ORRERY_HOME } else { Join-Path $HOME '.orrery-dev' }
-$bin  = Join-Path ([IO.Path]::GetTempPath()) 'orrery-ade-try'
-$scratchDir = Join-Path ([IO.Path]::GetTempPath()) 'orrery-ade-try-ws'
+$bin  = Join-Path ([IO.Path]::GetTempPath()) 'orrery-desktop-try'
+$scratchDir = Join-Path ([IO.Path]::GetTempPath()) 'orrery-desktop-try-ws'
 $ws   = if ($Scratch) { $scratchDir } elseif ($Workspace) { (Resolve-Path $Workspace).Path } else { $repo }
 $env:ORRERY_HOME = $home_
 
@@ -40,14 +40,14 @@ if ($Build -or ($built | Where-Object { -not (Test-Path $_) })) {
     # `orrery` with Orrery's own extensions staged beside it (the launchers among them), as an install has them.
     Write-Host 'Building orrery and its extensions...' -ForegroundColor Cyan
     node (Join-Path $repo 'scripts/dev/orrery-dev.mjs') build
-    if ($LASTEXITCODE) { throw "the build failed: fix it, then run pnpm ade:try again" }
+    if ($LASTEXITCODE) { throw "the build failed: fix it, then run pnpm desktop:try again" }
 }
 if (Test-Path $bin) {
     # The last run's dev node runs from these copies: stop it (its agents with it) so they can be replaced.
     $old = Join-Path $bin "orrery$exe"
     if (Test-Path $old) { & $old node down 2>$null | Out-Null }
     try { Remove-Item -Recurse -Force $bin -ErrorAction Stop }
-    catch { throw "the dev node from an earlier pnpm ade:try still holds $bin`: close Orrery Desktop, run pnpm ade:try -Clean, then run this again" }
+    catch { throw "the dev node from an earlier pnpm desktop:try still holds $bin`: close Orrery Desktop, run pnpm desktop:try -Clean, then run this again" }
 }
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item $built $bin -Recurse -Force
@@ -74,4 +74,4 @@ foreach ($p in @('launchers/orrery', 'views/changes', 'views/files', 'views/perf
 }
 
 Write-Host "`nReady. Dev home: $home_   Workspace: $ws" -ForegroundColor Green
-Write-Host "Open Orrery Desktop on it with: pnpm desktop:dev (pnpm ade:try -Clean stops the dev node)" -ForegroundColor Green
+Write-Host "Open Orrery Desktop on it with: pnpm desktop:dev (pnpm desktop:try -Clean stops the dev node)" -ForegroundColor Green

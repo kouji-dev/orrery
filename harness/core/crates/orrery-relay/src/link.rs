@@ -272,7 +272,7 @@ async fn session(cfg: &LinkConfig, online: &AtomicBool) -> Result<(), Ended> {
 ///
 /// - **No session named, and the node holds none** (a container node before
 ///   its first session): the client is let in on no session, so it can ask
-///   `sessions.list` / `sessions.new` — the way the ADE starts a session on
+///   `sessions.list` / `sessions.new` — the way the desktop app starts a session on
 ///   another machine. A request about a session is refused naming the fix.
 /// - **A session the node does not hold yet** (a client attaching right after
 ///   the control plane queued its start): the client is held until the node

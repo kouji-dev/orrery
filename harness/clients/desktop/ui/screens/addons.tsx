@@ -280,7 +280,7 @@ export function Addons() {
         sub="Extensions for your workspace and for Orrery's agent"
         nav={<NavItem icon="extensions" text="Extensions" on />}
         navFoot="via the harness · this machine"
-        navFootTip="The ADE asks the harness; it never installs an extension itself"
+        navFootTip="The desktop app asks the harness; it never installs an extension itself"
         height={600}
         head={shown() ? `${shown()!.title} ${shown()!.version}` : HEADS[filter()][0]}
         headSub={shown() ? shown()!.description : headSub()}

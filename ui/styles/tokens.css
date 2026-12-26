@@ -1,6 +1,6 @@
 /* Orrery design system — tokens (v1, 2026-10-13). Package: @getorrery/styles (ui/styles/tokens.css);
    design/design-system/tokens.css is the canvas mirror (ui/styles/scripts/sync-design.mjs keeps them identical).
-   Values = the ADE's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
+   Values = the desktop app's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
    Themes: data-theme="graphite" (default, also :root) and data-theme="paper".
    The legacy names "orrery" / "orrery-light" are accepted as aliases.
    Density: data-density="compact" | "comfy" (regular is the default). Motion off: data-motion="off". */
@@ -431,7 +431,7 @@
 }
 :root, :host { --term-cell-w: 8px; --term-cell-h: 18px; }
 
-/* ── syntax (Monaco built-in themes the ADE editor inherits: vs-dark for Graphite, vs for Paper; function and
+/* ── syntax (Monaco built-in themes the desktop app editor inherits: vs-dark for Graphite, vs for Paper; function and
    punctuation have no Monaco colour, so they take the editor ink) ─────────────────────────────────── */
 :root, :host, [data-theme="graphite"], [data-theme="orrery"] {
   --syn-kw: #569cd6; --syn-str: #ce9178; --syn-num: #b5cea8; --syn-com: #6a9955;

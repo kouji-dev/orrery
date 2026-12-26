@@ -184,7 +184,7 @@ fn key_in_use() -> Response {
         .into_response()
 }
 
-/// `POST /machines/join` (platform decision 0023 §1): a token the ADE got;
+/// `POST /machines/join` (platform decision 0023 §1): a token the desktop app got;
 /// this machine was known by its host, so it is taken over.
 async fn machines_join(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
     if b["join_token"] != "ade-once" {
@@ -2444,7 +2444,7 @@ async fn a_key_in_use_join_says_so_once_and_exits_non_zero() {
     assert!(!home.path().join(".orrery/node/cloud.json").exists());
 }
 
-/// Decision 0023 §1: the ADE's one-time token, `ORRERY_JOIN_KIND=machine`,
+/// Decision 0023 §1: the desktop app's one-time token, `ORRERY_JOIN_KIND=machine`,
 /// joins through `/machines/join` with the fingerprint; the answer's
 /// resolution is said, the name kept, and the file (it holds the token)
 /// removed. Joining again is already joined, by that name.

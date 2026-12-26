@@ -28,12 +28,14 @@ pub const PROVISION: &str = "provision";
 pub const SWEEP_HANDOFFS: &str = "sweep.handoffs";
 pub const SWEEP_RETENTION: &str = "sweep.retention";
 pub const RECONCILE: &str = "reconcile";
+pub const SWEEP_UNPAID: &str = "sweep.unpaid";
 
 /// Periodic jobs and how often each runs (seconds).
 const PERIODIC: &[(&str, i64)] = &[
     (SWEEP_HANDOFFS, 15),
     (SWEEP_RETENTION, 3600),
     (RECONCILE, 300),
+    (SWEEP_UNPAID, 600),
 ];
 
 /// Seconds a claim holds a job without a renewal.
@@ -95,6 +97,19 @@ pub fn rearm(c: &Connection, kind: &str, label: &str, now: i64) -> rusqlite::Res
          WHERE jobs.state != 'pending'",
         params![kind, label, now],
     )? == 1)
+}
+
+/// Run a periodic job at the next tick rather than at its next turn.
+///
+/// # Errors
+///
+/// A database error.
+pub fn soon(c: &Connection, kind: &str, now: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE jobs SET run_at = ?1 WHERE kind = ?2 AND label = '' AND state = 'pending' AND run_at > ?1",
+        params![now, kind],
+    )?;
+    Ok(())
 }
 
 /// Claim the next due job (or the one named by `which`) for `owner`: a
@@ -333,6 +348,16 @@ async fn execute(state: &AppState, job: &Claimed) -> Outcome {
                 Ok(n) => tracing::info!(sessions = n, "retention: kept sessions deleted"),
                 Err(e) => tracing::warn!(error = %e.message, "retention sweep failed"),
             }
+            let days = state.cfg.audit_days;
+            match state
+                .db
+                .call(move |c| Ok(crate::routes::audit::sweep(c, now, days)?))
+                .await
+            {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(rows = n, "retention: audit rows deleted"),
+                Err(e) => tracing::warn!(error = %e.message, "audit retention sweep failed"),
+            }
             Outcome::Again(now + every(SWEEP_RETENTION))
         }
         RECONCILE => {
@@ -340,6 +365,12 @@ async fn execute(state: &AppState, job: &Claimed) -> Outcome {
                 tracing::warn!(error = %e, "reconcile failed");
             }
             Outcome::Again(now + every(RECONCILE))
+        }
+        SWEEP_UNPAID => {
+            if let Err(e) = crate::unpaid::sweep(state).await {
+                tracing::warn!(error = %e.message, "unpaid sweep failed");
+            }
+            Outcome::Again(now + every(SWEEP_UNPAID))
         }
         // A kind from a newer release (a rolling deploy): left for a replica that knows it.
         _ => Outcome::Again(now + 60),

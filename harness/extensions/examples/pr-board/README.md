@@ -29,7 +29,7 @@ Drawn as the `design/genui` mockups draw them: PR board and Standup are two tabs
   a standup note changes.
 - **An attached line:** `exit_code.json` sits under each `bash` tool row (`/site/status`,
   `/site/exit`, `/site/took`).
-- **Hiding the pane:** `Right pane · 2` under the input in the ADE and Cloud web, `ctrl+p` in the
+- **Hiding the pane:** `Right pane · 2` under the input in the desktop app and Cloud web, `ctrl+p` in the
   TUI. The mods keep running; the pane comes back on the tab it showed.
 
 ## Install and run

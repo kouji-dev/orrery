@@ -1,7 +1,7 @@
 //! Device-code pairing (decision 0008), shaped like RFC 8628.
 //!
 //! 1. The device calls `POST /pair/start` with `kind` = `node` (a machine, which
-//!    sends its ed25519 public key) or `client` (TUI, ADE, phone).
+//!    sends its ed25519 public key) or `client` (TUI, desktop app, phone).
 //! 2. It shows `user_code`; the person approves it in the web app (`/pair/approve`).
 //! 3. The device polls `/pair/poll` with its secret `device_code` and gets, once,
 //!    a node token (plus its machine id) or a client token.

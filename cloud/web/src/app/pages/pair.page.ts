@@ -13,7 +13,7 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
 
 /**
  * Pairing approval (`verification_uri` = `/pair?code=…`, plan 03): a machine
- * or a client (the phone, the ADE, a TUI) printed a device code; the person
+ * or a client (the phone, the desktop app, a TUI) printed a device code; the person
  * signed in here sees what is asking and approves or denies it.
  */
 @Component({

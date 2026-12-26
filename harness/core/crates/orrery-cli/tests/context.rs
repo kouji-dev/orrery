@@ -1168,7 +1168,7 @@ fn run_p_mods_create_loads_the_skill_and_a_missing_one_is_refused() {
     );
 }
 
-/// What `@getorrery/chat` (the ADE, Cloud web) sends: the typed line as `run.send`.
+/// What `@getorrery/chat` (the desktop app, Cloud web) sends: the typed line as `run.send`.
 #[test]
 fn mods_create_typed_as_a_message_loads_the_skill() {
     let p = Project::new("");

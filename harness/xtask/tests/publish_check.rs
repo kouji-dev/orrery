@@ -32,7 +32,7 @@ fn violations(name: &str) -> Vec<String> {
 
 /// The whole point: this repository's published crates are publishable.
 ///
-/// Scoped to `harness/`. The ADE's crates are a Tauri app that is shipped as an
+/// Scoped to `harness/`. The desktop app's crates are a Tauri app that is shipped as an
 /// installer rather than uploaded to crates.io; they are not what this rule is
 /// about, and pretending otherwise would make the check something people turn
 /// off.

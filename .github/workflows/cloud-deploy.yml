@@ -1,0 +1,68 @@
+name: cloud-deploy
+
+# Deploys an Orrery Cloud image that cloud.yml pushed to the one server
+# (scripts/deploy/cloud.mjs, platform decision 0041): back up, pull, start,
+# smoke test, and back to the image that ran before when that fails. The same
+# as `pnpm deploy:cloud deploy <tag>` on the owner's computer. By hand only.
+#
+# Secrets, of the `production` environment or of the repository:
+#   CLOUD_ENV_FILE         the whole settings file (cloud/.env.example, filled in)
+#   CLOUD_SSH_KEY          the private key of a login the server accepts, without a passphrase
+#   CLOUD_SSH_KNOWN_HOSTS  `ssh-keyscan <host>`, its fingerprint checked against the server's
+#
+# Limits: one server. An environment's own secrets and required reviewers need a
+# paid GitHub plan while the repository is private; without one, keep the three
+# as repository secrets, and whoever can run workflows can deploy. The compose
+# files sent are this branch's, not the image's commit's. The settings file here
+# is a second copy: a change to the owner's ~/.orrery/deploy/cloud.env goes to
+# CLOUD_ENV_FILE too, or the next run from here undoes it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image to run: the commit cloud.yml built, in full (never latest)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Never two at once, and never stopped halfway.
+concurrency:
+  group: cloud-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Settings and SSH key, outside the checkout
+        env:
+          CLOUD_ENV_FILE: ${{ secrets.CLOUD_ENV_FILE }}
+          CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
+          CLOUD_SSH_KNOWN_HOSTS: ${{ secrets.CLOUD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in CLOUD_ENV_FILE CLOUD_SSH_KEY CLOUD_SSH_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set: Settings → Secrets and variables → Actions, or the production environment"; exit 1; fi
+          done
+          mkdir -p ~/.ssh
+          printf '%s\n' "$CLOUD_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          printf '%s\n' "$CLOUD_SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          printf '%s\n' "$CLOUD_ENV_FILE" > "$RUNNER_TEMP/cloud.env"
+      - name: Deploy
+        env:
+          TAG: ${{ inputs.tag }}
+        run: ORRERY_CLOUD_ENV="$RUNNER_TEMP/cloud.env" node scripts/deploy/cloud.mjs deploy "$TAG"
+      - name: Remove the settings and the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/cloud.env" ~/.ssh/id_ed25519 ~/.ssh/known_hosts

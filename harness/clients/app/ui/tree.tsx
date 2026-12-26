@@ -147,7 +147,7 @@ host.on("view.changed", (f: any) => fire(`watch:${f?.watch}`, f?.path ?? null));
 // A described command's call (decision 0186) carries its id: the view answers it with `orrery_view::answer`.
 host.on("command", (c: any) => fire(`command:${c?.name}`, c?.call === undefined ? (c?.args ?? []) : { input: c.input ?? {}, caller: c.caller, call: c.call }));
 
-/** A component of `@getorrery/app/ui` by its name (Orrery's, else nsh's), or null for a name the ADE does not draw. */
+/** A component of `@getorrery/app/ui` by its name (Orrery's, else nsh's), or null for a name the desktop app does not draw. */
 function pick(kind: string): any {
   if (!/^[A-Z]/.test(kind)) return null;
   const c = HOME[kind] ?? (ui as any)[kind];
@@ -247,7 +247,7 @@ function Node(p: { at: () => number }) {
       <View style={{ flexDirection: "column" }}>
         {first.text != null ? <Text>{txt()}</Text> : null}
         {children}
-        <Text style={{ color: "#8b949e" }}>{`(${first.kind} is not a component this ADE draws)`}</Text>
+        <Text style={{ color: "#8b949e" }}>{`(${first.kind} is not a component this desktop app draws)`}</Text>
       </View>
     );
   const props: Record<string, unknown> = {};

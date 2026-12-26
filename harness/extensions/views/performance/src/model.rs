@@ -441,7 +441,7 @@ pub(crate) mod tests {
 
     const MB: u64 = 1024 * 1024;
 
-    /// The board's popup (design/ade-terminal, section "places").
+    /// The popup (decision 0160).
     pub(crate) fn board() -> Processes {
         let agent = |terminal: &str, name: &str, pid, cpu, mb, children| AgentProcess {
             terminal: terminal.into(),

@@ -10,7 +10,7 @@ packages:
   - harness/clients/app-sdk-ts
   # The view example imports `@getorrery/app` and tests against its double.
   - harness/extensions/examples/ci-board
-  # The ADE's own features (Changes included) as Workspace extensions (plan 53 F5), on the same SDK and double.
+  # The desktop app's own features (Changes included) as Workspace extensions (plan 53 F5), on the same SDK and double.
   - harness/extensions/views/*
   # The Editor view lives with its language servers (decision 0149).
   - harness/extensions/crates/orrery-ext-lsp

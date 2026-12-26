@@ -11,7 +11,8 @@ plus the relay (plan [02](../docs/plans/02-relay.md)). This page is the operator
 | `image/` | the universal session image instances pull (decision 0006); not this deployment |
 | `Dockerfile` | one image: `orrery-cloud`, `orrery-relay`, the built web app |
 | `docker-compose.yml` | the server, the relay, Caddy (TLS) and a daily backup |
-| `Caddyfile` | routes and TLS |
+| `docker-compose.cloudflare.yml`, `Caddyfile.cloudflare` | the same behind a Cloudflare tunnel, with off-site backups ([below](#behind-cloudflare-one-command)) |
+| `Caddyfile`, `Caddyfile.routes` | TLS, and the routes both ways share |
 | `.env.example` | every setting, to copy to `.env` |
 
 ## Run it
@@ -64,6 +65,39 @@ it, and ports 80 and 443 open. Instances need a Hetzner Cloud project; billing n
    Open the domain, sign in, then on a machine `orrery node join https://<CLOUD_DOMAIN>/relay` and,
    on a terminal, `orrery login https://<CLOUD_DOMAIN>/relay`. The relay lives under `/relay`:
    `https://<CLOUD_DOMAIN>` alone is the web app and cannot answer `/info`.
+
+### Behind Cloudflare, one command
+
+`pnpm deploy:cloud` runs the same services on one server with no open port but SSH: Cloudflare holds the
+certificate, `cloudflared` dials out to it, and `offsite` copies the backups to R2 every hour. You need, on
+your computer, `ssh` and `scp`; and a Cloudflare account that holds the domain, and an R2 bucket.
+
+1. Copy `cloud/.env.example` to `~/.orrery/deploy/cloud.env` (or name another file in `ORRERY_CLOUD_ENV`) and
+   fill it in, its last part ("deploy") included. **Keep a copy offline:** it holds every secret.
+2. `pnpm deploy:cloud server` makes a Hetzner server, once, and prints its address for `CLOUD_SSH`. Skip it to
+   use a server of yours that has Docker with Compose v2.
+3. `pnpm deploy:cloud check` names every setting that is missing or wrong. It changes nothing.
+4. `pnpm deploy:cloud deploy <tag>` takes a backup, makes the tunnel and its DNS record, copies the files, starts
+   the image `<tag>` and tests the public address. When that fails, it starts the image that ran before.
+
+| Command | What |
+|---|---|
+| `rollback <tag>` | run an earlier image |
+| `status` | what runs, and the public test |
+| `tunnel` | only the tunnel, its route and its DNS record; safe to repeat |
+| `--dry-run` | with `server`, `tunnel`, `deploy`, `rollback` or `status`: print what would run, change nothing |
+
+Limits:
+
+- One server: a deploy stops the service for the seconds a container restarts. Nodes and phones reconnect.
+- Going back to an older image does not undo a migration. The way back is the backup made just before the deploy
+  ([Backups](#backups)), restored by hand.
+- `latest` is refused as a tag: there would be nothing to go back to.
+- A DNS record already on the name stops the deploy: delete it in Cloudflare first.
+- Nothing deletes the copies in R2. Set a lifecycle rule of 14 days on the bucket, so a closed account leaves
+  them when the privacy notice says.
+- Use a Hetzner project of its own for this server (`HETZNER_DEPLOY_TOKEN`), not the customers' one.
+- Never publish a port of this Caddy: it trusts the visitor's address Cloudflare names.
 
 ### A test deployment (no public name)
 
@@ -133,6 +167,12 @@ volume is removed. Port 80's redirect drops a non-default port: use the https UR
 | `CLOUD_RELAY_HTTP_URL` | from `CLOUD_RELAY_URL` (compose: `http://relay:8790`) | Where this server calls the relay's `/hint` |
 | `CLOUD_TLS_CA` | unset | A PEM CA file this server trusts when it calls the relay, on top of the platform's roots: a relay serving a dev or private CA's certificate (`orrery-relay gen-dev-cert` writes `ca.pem`; `stack.py --tls` sets it). The CLI's counterpart is `[cloud] tls_ca`. A file that does not read or holds no certificate stops the server with the fix |
 | `CLOUD_IMAGE`, `CLOUD_INSTALL_URL` | see `server/README.md` | What cloud-init installs on an instance |
+| `CLOUD_PAST_DUE_OFF_DAYS`, `CLOUD_PAST_DUE_DESTROY_DAYS` | `7`, `30` | Days to power-off, then to deletion, of a machine nobody pays ([Unpaid machines](#unpaid-machines)) |
+| `CLOUD_PAST_DUE_DESTROY` | off | `1`: delete it at the end; otherwise it stays powered off |
+| `CLOUD_AUDIT_DAYS` | `365` | Days the [audit log](#audit-log) is kept; `0` keeps it |
+
+Every container's log is capped at five files of 10 MB (`logging` in the compose files): older lines are gone, so
+copy them out before an investigation or ship them elsewhere.
 
 ### Routes through Caddy
 
@@ -218,7 +258,7 @@ nothing written). Full runbook and the 2026-10-13 drill: `docs/operations.md` §
   by the page, SameSite=Strict, an HMAC of the session under a key derived from the master key.
 - **CSRF.** A cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE` under `/api` must send
   `X-CSRF-Token` equal to the `orrery_csrf` cookie (or `GET /api/v1/csrf`); otherwise `403 csrf`.
-  Bearer clients (TUI, ADE, nodes, the relay) are not cookie-borne and need nothing.
+  Bearer clients (TUI, desktop app, nodes, the relay) are not cookie-borne and need nothing.
 - **CORS.** Same-origin by default; `CLOUD_CORS_ORIGINS` adds origins (with credentials).
 - **Rate limits.** In memory, per process, per address and route group; `429 rate_limited` with
   `Retry-After`. One server process is the supported deployment.
@@ -252,6 +292,61 @@ Limits:
 
 - Closing an account while Stripe or the provider is failing stops short: what could go has gone, the rest is named in a `502 close_incomplete`, and the account stays (still `closing`, so it can create nothing) until a retry removes the rest.
 - A lost reply to a subscription create is not found again by the loop; the create's idempotency key keeps a retry from making a second one.
+
+## Unpaid machines
+
+The provider bills us for a server whether or not its owner pays. The `sweep.unpaid` job (every ten
+minutes) acts on a machine whose account is past due (`invoice.payment_failed`), or whose
+subscription ended while the machine was still there:
+
+| When | What happens |
+|---|---|
+| at once | one mail per account: which machines, and the date they are powered off |
+| `CLOUD_PAST_DUE_OFF_DAYS` (7) after that mail | powered off; powering on is refused with `402 past_due` or `402 subscription_ended` |
+| `CLOUD_PAST_DUE_DESTROY_DAYS` (30) later, less a week | only with `CLOUD_PAST_DUE_DESTROY=1`: a mail with the date of the deletion |
+| at that date, never sooner than 7 days after that mail | only with `CLOUD_PAST_DUE_DESTROY=1`: destroyed, its billing ended |
+
+`invoice.paid` clears it within seconds and powers on the machines this job powered off. One its owner
+powered off stays off.
+
+Limits:
+
+- **No mail, no action.** With no `SMTP_URL`, a mail that keeps failing, or an account with no address
+  (GitHub sign-in without a verified one), the machine keeps running and the log says so
+  (`unpaid:`). Handle it by hand.
+- **Stripe's webhook is the only thing that says "paid".** If it is broken, a person who paid is still
+  treated as unpaid: check it in Stripe before you set `CLOUD_PAST_DUE_DESTROY=1`.
+- **After restoring a backup, resend from Stripe the events since that backup.** The restored
+  database does not know of a payment made since, and Stripe does not send it again by itself.
+- **In Stripe, choose to leave a subscription past due when every retry failed, not to cancel it**
+  (Settings → Billing → Subscriptions and emails). A cancelled one cannot be started again here: paying
+  the invoice later does not bring its machine back.
+- A powered-off server still costs us its full price until it is destroyed.
+- Turning `CLOUD_PAST_DUE_DESTROY` off forgets the deletion mails already sent; turning it on again
+  sends them again.
+
+## Audit log
+
+`GET /api/v1/audit` (newest first, `limit` up to 1000, `before=<next>` for the next page) and
+`GET /api/v1/audit?format=jsonl` (everything, one JSON object per line) give a person their account's log.
+
+| `action` | Written when | `detail` |
+|---|---|---|
+| `sign_in` | a browser, a device or a machine got a token | `scope`, `label` |
+| `run.start`, `run.stop` | a session started or stopped on a machine | repo, agent, branch, model and the names of the secrets the machine had; the last state |
+| `secrets.delivered` | a machine fetched its config | the names of the secrets in it |
+| `machine.unpaid_off`, `machine.paid_on`, `machine.unpaid_destroyed` | [Unpaid machines](#unpaid-machines) | the machine, why |
+
+A row is never changed. It is deleted after `CLOUD_AUDIT_DAYS` (365; `0` keeps it) or with its account.
+
+Limits:
+
+- Names only: no secret value, prompt, title or token, and no `user:token@` of a repository URL.
+- A run is known from the machine's own report, so one that starts and ends between two reports is
+  missing, and `by` is empty on a run: it says which account and machine, not which device asked.
+- Outbound hosts and budget changes are not in it: Cloud has no outbound allowlist and no budget yet
+  ([plan 17](../docs/plans/17-metering-and-guards.md)).
+- Rows start with the release that brought the log; older deliveries are in `GET /config/deliveries`.
 
 ## Monitoring
 
@@ -307,6 +402,8 @@ All under `/api/v1`; every error is `{error, message}`.
 | GET | `/billing` (extended) | person | `card {brand, last4, exp_month, exp_year}`, `card_required`, `status` (`ok`/`past_due`), `display`, per item `display` |
 | POST | `/billing/card` | person | `{url}` of Stripe's hosted page to add a card; back to `/settings?card=added` |
 | POST | `/billing/stripe/webhook` | Stripe signature | card attached, subscription deleted, invoice paid/failed; each event once, marked done only after it is handled (a failure answers 5xx and Stripe sends it again) |
+| POST | `/auth/magic/code` `{code}` | `orrery_signin` cookie | 200 `{signed_in: true}` and the session cookie: the code in the sign-in mail (details in [`server/README.md`](server/README.md)) |
+| GET | `/audit?limit=&before=&format=` | person | `{entries: [{id, at, action, by, by_label, machine_id, session_id, detail}], next}`, or JSON Lines with `format=jsonl` ([Audit log](#audit-log)) |
 | GET | `/push/vapid` | — | `{public_key}` for `PushManager.subscribe` |
 
 `orrery-cloud` subcommands: `serve` (default), `rotate-key`, `vapid-keys`, `healthcheck`, `--version`.

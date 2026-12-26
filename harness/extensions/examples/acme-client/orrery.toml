@@ -3,7 +3,7 @@
 #
 # - `[[provides.elements]] acme.gantt`: the element, its props schema and its
 #   fallback. Whoever sends one sends this fallback with it, so every other
-#   client (Ink, the ADE, Cloud web, a stock AG-UI client) still draws a table.
+#   client (Ink, the desktop app, Cloud web, a stock AG-UI client) still draws a table.
 # - `[[provides.clients]] acme`: the Orrery TUI built as a library, plus a Gantt
 #   chart for `acme.gantt` (src/main.rs).
 #

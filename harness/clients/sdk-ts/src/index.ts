@@ -8,7 +8,7 @@
  * ## Browser-safe
  *
  * This entry imports nothing from `node:` (checked by `test/entry.test.ts`), so
- * a web page, the ADE's webview and a phone bundle it as is. What needs Node —
+ * a web page, the desktop app's webview and a phone bundle it as is. What needs Node —
  * the `orrery-client/1` channel over `ORRERY_ENDPOINT`, and reading the
  * conformance fixtures from disk — is `@getorrery/client/node`.
  *

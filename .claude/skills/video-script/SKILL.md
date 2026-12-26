@@ -38,7 +38,7 @@ showcase on top of it with `uses:`.
   Land each animation on its spoken word (`W(beat, word)` or `times(beat, words)` in the example page), and give
   footage room with `min:`. Several products: one act each, its problem first, and each answer mirroring a problem
   shown earlier. Say what is not shipped yet the way the site does (`coming soon`), on screen and in the voice.
-  Show the ADE, Cloud and the phone with `stills:` (shots of their `design/` boards, `videos/README.md`), never as UI
+  Show the desktop app, Cloud and the phone with `stills:` (shots of their `design/` boards, `videos/README.md`), never as UI
   drawn again in the page: move crops of a shot (`find:`), and cross-fade to the state after a `click:`.
   Give it a soundtrack: a `window.SCORE` mood per act (the problem `dark` or `tense`, the answer `lift` or `drive`, the
   close `resolve`) and a `window.SFX` cue for every motion a viewer should feel (a whoosh on a camera move, a hit on a
@@ -72,7 +72,7 @@ Rules that keep a take working:
   `reply:`), the consent choices `allow once`, a command's own output.
 - **Show a turn with `reply: <time>`**: 3 to 6 s of it, then a cut to its end.
 - **A web page is an `app:` scene with `url:`** (`/` is the site in `landing/`): `click:` by a link's or button's name,
-  `fill:`, `scroll:`, `zoom: target`. It records headless in real time; the ADE is not recorded yet.
+  `fill:`, `scroll:`, `zoom: target`. It records headless in real time; the desktop app is not recorded yet.
 - **Write `say:` lines to be spoken**: `slash context`, not `/context`. The captions show these words.
 - **Captions and say lines are short:** a caption under 70 characters; a say line one or two sentences.
 - **The caption says what, the voice adds why:** `/cost shows tokens and cost, turn by turn` on screen; `Slash cost

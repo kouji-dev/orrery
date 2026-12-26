@@ -1,4 +1,4 @@
-# A launcher (decision 0148): data only, no process. New agent in the ADE lists it when
+# A launcher (decision 0148): data only, no process. New agent in the desktop app lists it when
 # `cursor-agent --version` runs on the machine, and links to its install page when it does not.
 api = "orrery-ext/2"
 runtime = "none"
@@ -9,7 +9,7 @@ version = "0.1.0"
 
 [listing]
 title       = "Cursor"
-description = "Run the Cursor CLI agent in a tab of the ADE, beside your other agents and their views."
+description = "Run the Cursor CLI agent in a tab of the desktop app, beside your other agents and their views."
 
 [[provides.launchers]]
 id      = "cursor"

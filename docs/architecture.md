@@ -49,7 +49,7 @@ things) and as a client (chatting), because it is both.
 | **Node** | The runtime as a daemon, many sessions, auth | `orrery serve` today ([`plans/01`](plans/01-node.md)) |
 | **Relay** | WebSocket router between clients and nodes | new ([`plans/02`](plans/02-relay.md)) |
 | **Control plane / web app** | Accounts, machines, provisioner, sync, push, web UI | new, under `cloud/` ([`plans/03`](plans/03-cloud.md)) |
-| **Clients** | TUI, ADE, web, phone | ratatui, the app, json today |
+| **Clients** | TUI, desktop app, web, phone | ratatui, the app, json today |
 
 ## The paths
 

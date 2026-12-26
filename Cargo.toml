@@ -25,7 +25,7 @@ members = [
   "harness/clients/desktop",
   "harness/xtask",
   # Orrery Cloud: the control plane server (platform plan 03). Not a default
-  # member: built and tested by name, like the ADE.
+  # member: built and tested by name, like the desktop app.
   "cloud/server",
 ]
 # `cargo build` at the root builds the harness and no Tauri code.
@@ -46,7 +46,7 @@ homepage = "https://getorrery.dev"
 # Shared version pins. Every member takes these with `{ workspace = true }` so
 # every crate links ONE copy of each, not two.
 [workspace.dependencies]
-# --- reused from the ADE's tree, same versions, one resolution -------------
+# --- reused from the desktop app's tree, same versions, one resolution -------------
 serde = { version = "1", features = ["derive"] }
 # `preserve_order` everywhere: the ACP crates force it, so every build orders keys alike.
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -55,7 +55,7 @@ thiserror = "2.0.18"
 rusqlite = { version = "0.40.0", features = ["bundled"] }
 uuid = { version = "1.23.2", features = ["v4", "v7", "serde"] }
 blake3 = "1"
-# Same version the ADE already resolves. Pure Rust, no network, no build script.
+# Same version the desktop app already resolves. Pure Rust, no network, no build script.
 base64 = "0.22"
 regex = "1"
 regex-lite = "0.1"
@@ -80,7 +80,7 @@ ring = "0.17"
 # The desktop client's updates are signed as the old ADE's (Tauri's minisign): verify only, no signing.
 minisign-verify = "0.2"
 tempfile = "3.27.0"
-# gitoxide: the ADE's git backend, and now `orrery-ext-git`. One pin, so the two
+# gitoxide: the desktop app's git backend, and now `orrery-ext-git`. One pin, so the two
 # trees link one copy. No network features — clone/push/fetch/pull stay on the
 # system git CLI, and a tool bundle has no business carrying a TLS stack.
 gix = { version = "0.87", default-features = false, features = [
@@ -128,7 +128,7 @@ wit-bindgen = "0.36"
 wasm-bindgen = "=0.2.122"
 toml = "0.8"
 serde_yaml_ng = "0.10"
-# The node's terminals (decision 0145): ConPTY on Windows. The ADE's version.
+# The node's terminals (decision 0145): ConPTY on Windows. The desktop app's version.
 portable-pty = "=0.8.1"
 # Each node terminal's screen, for an attach's snapshot (decision 0166). MIT.
 vt100 = "0.18"

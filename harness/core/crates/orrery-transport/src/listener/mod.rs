@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`inproc`] | `orrery` (ratatui), `orrery run`, single-shot |
 //! | [`pipe`] | `orrery attach` on the same machine |
-//! | [`http`] | Ink, any AG-UI client, the ADE later |
+//! | [`http`] | Ink, any AG-UI client, the desktop app later |
 //! | [`ws`] | a browser, the relay, `orrery attach machine/session` |
 //!
 //! TCP + TLS is phase 4, same frames, `tokio-rustls`.

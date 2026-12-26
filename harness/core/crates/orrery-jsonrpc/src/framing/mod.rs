@@ -6,7 +6,7 @@
 //! reason to write it twice and every reason not to.
 //!
 //! What is new is [`Framing::LineDelimited`] — MCP stdio is newline-delimited
-//! JSON, not LSP framing — and the async pair below. The ADE's readers are
+//! JSON, not LSP framing — and the async pair below. The desktop app's readers are
 //! synchronous over `BufRead`, which is right for a thread per server and wrong
 //! for a host that has to stream a delta, hold a guest→broker callback open and
 //! cancel one call out of three.
@@ -197,7 +197,7 @@ where
 ///
 /// A chatty child must not grow the host without bound, and the *end* of its
 /// stderr is where the reason it died lives — so the ring keeps the tail and
-/// drops the head. The ADE's client had this idea; this is the same idea
+/// drops the head. The desktop app's client had this idea; this is the same idea
 /// without the OS thread.
 #[derive(Debug)]
 pub struct StderrRing {

@@ -5,7 +5,7 @@
 //! Events are debounced per path (250 ms by default), then each path is
 //! compared with the git index: added (untracked), modified, deleted, or
 //! clean again. Line counts come from gitoxide's blob diff, the same engine
-//! the ADE uses. Ignored files (`.gitignore`), `.git/` and the harness's own
+//! the desktop app uses. Ignored files (`.gitignore`), `.git/` and the harness's own
 //! state ([`harness_owned`]) never produce events: the change set is what the
 //! person would see in `git status` for the agent's work, not the bookkeeping
 //! of the `serve` running in the same directory.

@@ -35,7 +35,7 @@
  *   ORRERY_OWN_MACHINE=1 OWN_INSTANCE_BOOT=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts
  *   (`OWN_LINUX_BIN=<linux orrery>` skips the Docker build.)
  *
- * The ADE as the second client is not driven here (plan 10 "The run" names the
+ * The desktop app as the second client is not driven here (plan 10 "The run" names the
  * CDP path; see the report).
  */
 import type { ChildProcess } from "node:child_process";
@@ -417,11 +417,11 @@ test("A2–A3 · Add a machine: install for real, join as shown, approve on the 
   await card.getByRole("tablist", { name: "Install from" }).getByRole("tab", { name: "From a release" }).click();
   const installText = install.locator(".cmd-text");
   await os.getByRole("tab", { name: "Windows" }).click();
-  await expect(installText).toHaveText("irm https://orrery.kouji.dev/install.ps1 | iex");
+  await expect(installText).toHaveText("irm https://getorrery.dev/install.ps1 | iex");
   await os.getByRole("tab", { name: "macOS" }).click();
-  await expect(installText).toHaveText("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  await expect(installText).toHaveText("curl -fsSL https://getorrery.dev/install.sh | sh");
   await os.getByRole("tab", { name: "Linux" }).click();
-  await expect(installText).toHaveText("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  await expect(installText).toHaveText("curl -fsSL https://getorrery.dev/install.sh | sh");
   const installShown = await shownText("install-command");
   await expect(install.getByRole("button", { name: /Copy the Linux install command/ })).toBeVisible();
   // (b) the join, naming the relay and this app as the cloud; then the node.
@@ -434,7 +434,7 @@ test("A2–A3 · Add a machine: install for real, join as shown, approve on the 
   // Install, for real: the shown POSIX command against a local mirror of the
   // landing site (install.sh honours ORRERY_MANIFEST_URL; loopback http is
   // allowed). The PowerShell form is run by A2w.
-  const localInstall = installShown.replace("https://orrery.kouji.dev", S.releaseUrl).replace(/\|\s*sh$/, `| ORRERY_MANIFEST_URL=${S.releaseUrl}/harness-latest.json sh`);
+  const localInstall = installShown.replace("https://getorrery.dev", S.releaseUrl).replace(/\|\s*sh$/, `| ORRERY_MANIFEST_URL=${S.releaseUrl}/harness-latest.json sh`);
   // Not spawnSync: the release server runs in this process and must answer.
   let instOut = "";
   const instProc = start("install", posixShell(), ["-c", localInstall], { cwd: S.ws, env: S.env, onLine: (t, l) => { instOut += `${l}\n`;

@@ -623,7 +623,7 @@ pub async fn push_config(cloud_url: &str, token: &str, dir: &Path, origin: Optio
 pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
     let dir = crate::cmd::node::node_dir();
     let env = args.env_file.map(parse_env_file);
-    // `ORRERY_JOIN_KIND=machine`: a token the ADE got (decision 0023 §1).
+    // `ORRERY_JOIN_KIND=machine`: a token the desktop app got (decision 0023 §1).
     let machine_kind = env
         .as_ref()
         .and_then(|e| e.get("ORRERY_JOIN_KIND"))
@@ -1037,7 +1037,7 @@ pub fn machines(cli: &Cli) -> ! {
 }
 
 /// `machines --json` as Cloud answered, plus `"this": true` on the row this
-/// home joined as and the relay's host at the top (decision 0161: the ADE
+/// home joined as and the relay's host at the top (decision 0161: the desktop app
 /// leaves itself out and names the route).
 fn marked(mut body: serde_json::Value, this: Option<&str>, relay_url: &str) -> serde_json::Value {
     if let (Some(this), Some(rows)) = (this, body["machines"].as_array_mut()) {
@@ -1348,6 +1348,8 @@ pub fn start(
     let dir = dir.to_path_buf();
     let installs = Arc::new(Installs {
         node: install,
+        dir: dir.clone(),
+        token: Arc::clone(&token),
         extensions: Arc::new(Mutex::new(extensions)),
         running: Mutex::default(),
     });
@@ -1403,6 +1405,19 @@ pub fn start(
         dir.clone(),
         Arc::clone(&sessions),
     );
+    // The version that runs, for the machine's page (an upgrade changed it), and
+    // the upgrade that started this node, if one did.
+    let started = {
+        let (cloud, token, dir) = (cloud.clone(), Arc::clone(&token), dir.clone());
+        tokio::spawn(async move {
+            let held = token.lock().expect("token").clone();
+            let body = serde_json::json!({ "node_version": env!("CARGO_PKG_VERSION") });
+            if let Err(e) = cloud.register(&held, &body).await {
+                tracing::debug!(error = %e, "could not tell Cloud this node's version");
+            }
+            super::upgrade::settle(cloud, token, dir).await;
+        })
+    };
     let commands = {
         let (cloud, token, sessions, commands_now, installs) = (
             cloud.clone(),
@@ -1648,7 +1663,7 @@ pub fn start(
         })
     };
     #[cfg_attr(not(feature = "cloud"), allow(unused_mut))]
-    let mut tasks = vec![heartbeat, config, commands];
+    let mut tasks = vec![heartbeat, config, commands, started];
     #[cfg(feature = "cloud")]
     tasks.push(replication);
     #[cfg(feature = "cloud")]
@@ -1734,6 +1749,9 @@ impl NodeInstall {
 /// and the commands running now.
 pub struct Installs {
     node: NodeInstall,
+    /// The node's directory, and its live token, for an upgrade's report.
+    dir: PathBuf,
+    token: Arc<Mutex<String>>,
     extensions: Arc<Mutex<Vec<ExtensionReport>>>,
     running: Mutex<std::collections::HashSet<String>>,
 }
@@ -2004,8 +2022,48 @@ pub async fn run_commands(
                 }
             },
             // Another machine on this instance (platform decision 0026 §3).
-            Some("add_home") => add_home(text("name").as_deref(), text("join_token").as_deref()),
+            Some("add_home") => {
+                // Its unit downloads its extensions before it starts: minutes, so
+                // beside the other commands.
+                if installs
+                    .running
+                    .lock()
+                    .expect("installs")
+                    .insert(id.to_owned())
+                {
+                    tokio::spawn(adding_home(
+                        cloud.clone(),
+                        id.to_owned(),
+                        text("name"),
+                        text("join_token"),
+                        Arc::clone(installs),
+                    ));
+                }
+                continue;
+            }
             Some("remove_home") => remove_home(text("name").as_deref()),
+            // Another release on this instance (platform decision 0030 §4).
+            Some("upgrade") => match (instance_only(), text("version")) {
+                (Some(why), _) => Some(why),
+                (None, None) => Some("upgrade names no version".to_owned()),
+                (None, Some(version)) => {
+                    // Fetched again while it downloads: run it once.
+                    if installs
+                        .running
+                        .lock()
+                        .expect("installs")
+                        .insert(id.to_owned())
+                    {
+                        tokio::spawn(upgrade(
+                            cloud.clone(),
+                            id.to_owned(),
+                            version,
+                            Arc::clone(installs),
+                        ));
+                    }
+                    continue;
+                }
+            },
             Some("stop_session") => match session {
                 Some(s) => sessions.end(&s).err(),
                 None => Some("stop_session names no session".to_owned()),
@@ -2023,7 +2081,7 @@ pub async fn run_commands(
                 return;
             }
             Some(other) => Some(format!(
-                "`{other}` is not something this node does; update it (`orrery update`) or restart it on the machine (`orrery node down && orrery node up`)"
+                "`{other}` is not something this node does; update Orrery there (run the install script of https://getorrery.dev again), or restart it (`orrery node down && orrery node up`)"
             )),
             None => Some("a command with no kind".to_owned()),
         };
@@ -2031,6 +2089,49 @@ pub async fn run_commands(
             tracing::warn!(command = id, error = %e, "could not acknowledge a command");
         }
     }
+}
+
+/// Run an `upgrade` beside the other commands, and acknowledge it when it ends
+/// here; a swap that started is acknowledged by the node after it.
+async fn upgrade(cloud: Cloud, id: String, version: String, installs: Arc<Installs>) {
+    let token = installs.token.lock().expect("token").clone();
+    tracing::info!(command = %id, %version, "upgrade from the cloud");
+    let failed = match super::upgrade::start(&cloud, &token, &id, &version, &installs.dir).await {
+        Ok(true) => {
+            let token = Arc::clone(&installs.token);
+            super::upgrade::settle(cloud, token, installs.dir.clone()).await;
+            return;
+        }
+        Ok(false) => None,
+        Err(why) => Some(why),
+    };
+    // The token now: a long download may have outlived the one it began with.
+    let token = installs.token.lock().expect("token").clone();
+    if let Err(e) = cloud.node_ack(&token, &id, failed.as_deref()).await {
+        tracing::warn!(command = %id, error = %e, "could not acknowledge an upgrade");
+    }
+    installs.running.lock().expect("installs").remove(&id);
+}
+
+/// Run an `add_home` beside the other commands, and acknowledge it.
+async fn adding_home(
+    cloud: Cloud,
+    id: String,
+    name: Option<String>,
+    join_token: Option<String>,
+    installs: Arc<Installs>,
+) {
+    let held = || installs.token.lock().expect("token").clone();
+    let line = "starting the machine: the first start downloads its extensions";
+    let _ = cloud.node_progress(&held(), &id, &[line.to_owned()]).await;
+    let failed =
+        tokio::task::spawn_blocking(move || add_home(name.as_deref(), join_token.as_deref()))
+            .await
+            .unwrap_or_else(|e| Some(e.to_string()));
+    if let Err(e) = cloud.node_ack(&held(), &id, failed.as_deref()).await {
+        tracing::warn!(command = %id, error = %e, "could not acknowledge an added machine");
+    }
+    installs.running.lock().expect("installs").remove(&id);
 }
 
 /// Where an instance keeps its other machines' homes, one per name, each run
@@ -2043,13 +2144,13 @@ const INSTANCE_HOMES: &str = "/var/lib/orrery/homes";
 fn instance_only() -> Option<String> {
     if !<orrery_platform::Os as orrery_platform::Target>::IS_LINUX {
         return Some(format!(
-            "a machine is added or removed on a Linux cloud instance; this node runs on {}",
+            "this is done on a Linux cloud instance; this node runs on {}",
             <orrery_platform::Os as orrery_platform::Target>::NAME
         ));
     }
     if !crate::cmd::node::is_root() {
         return Some(
-            "a machine is added on a cloud instance, by its node running as root; this one is not"
+            "this is done on a cloud instance, by its node running as root; this one is not"
                 .to_owned(),
         );
     }
@@ -2076,8 +2177,20 @@ fn home_name(name: Option<&str>) -> Result<&str, String> {
     Ok(name)
 }
 
-/// `add_home { name, join_token }`: write the new home's join file and start
-/// `orrery-node@<name>`, which joins with it.
+/// The `config.toml` of a machine added beside this one: how the instance runs
+/// sessions (`[node]`), what they may spend and reach, and where extensions
+/// come from. Nothing else of this machine's: its providers and their keys come from Cloud, by machine.
+fn home_config(own: &str) -> String {
+    let own: toml::Table = toml::from_str(own).unwrap_or_default();
+    let shared: toml::Table = own
+        .into_iter()
+        .filter(|(k, _)| matches!(k.as_str(), "node" | "budget" | "session" | "registry"))
+        .collect();
+    toml::to_string(&shared).unwrap_or_default()
+}
+
+/// `add_home { name, join_token }`: write the new home's configuration and its
+/// join file, and start `orrery-node@<name>`, which joins with it.
 fn add_home(name: Option<&str>, join_token: Option<&str>) -> Option<String> {
     if let Some(why) = instance_only() {
         return Some(why);
@@ -2099,6 +2212,20 @@ fn add_home(name: Option<&str>, join_token: Option<&str>) -> Option<String> {
     );
     std::fs::create_dir_all(&home)
         .map_err(|e| format!("could not make {}: {e}", home.display()))
+        .and_then(|()| {
+            // Without it the machine would run its sessions on the host.
+            let own = user_config_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .unwrap_or_default();
+            let file = home.join(".orrery").join(orrery_config::CONFIG_FILE);
+            if file.exists() {
+                return Ok(());
+            }
+            std::fs::create_dir_all(home.join(".orrery"))
+                .map_err(|e| format!("could not make {}: {e}", home.display()))?;
+            orrery_config::cloud::write_private(&file, &home_config(&own))
+                .map_err(|e| e.to_string())
+        })
         .and_then(|()| {
             orrery_config::cloud::write_private(&home.join("join.env"), &env)
                 .map_err(|e| e.to_string())
@@ -2217,6 +2344,17 @@ pub fn notice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_added_machine_runs_sessions_as_the_instance_does_and_gets_no_key() {
+        let own = "[node]\nsessions = \"container\"\nmax_sessions = 2\n\n[budget]\nmaxUsd = 10\n\n[session]\nnetwork = \"trusted\"\n\n[providers.anthropic]\napiKey = \"sk-secret\"\n\n[cloud]\ntoken = \"t\"\n";
+        let text = home_config(own);
+        let made: toml::Table = toml::from_str(&text).unwrap();
+        assert_eq!(made["node"]["sessions"].as_str(), Some("container"));
+        assert_eq!(made["session"]["network"].as_str(), Some("trusted"));
+        assert_eq!(made.len(), 3, "{text}");
+        assert!(!text.contains("sk-secret"), "{text}");
+    }
 
     #[test]
     fn machines_json_marks_this_machine_and_names_the_relay_host() {

@@ -59,5 +59,5 @@ From a checkout of this branch, built with `cargo xtask dev-extensions --shipped
 
 ## Limits
 
-- Not covered: Intel Macs, which have no build. The ADE has its own checklist in its repository.
+- Not covered: Intel Macs, which have no build. The desktop app has its own checklist in its repository.
 - Do not run these with a real API key in a copied config: use the fixture provider, or a throwaway home.

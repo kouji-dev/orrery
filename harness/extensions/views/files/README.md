@@ -1,6 +1,6 @@
 # Files
 
-The ADE's file tree beside any session whose folder is in a git repository, a plain shell too (`tree`, `pane.left`) and the File tab (`file`) where a file is edited, shown
+The desktop app's file tree beside any session whose folder is in a git repository, a plain shell too (`tree`, `pane.left`) and the File tab (`file`) where a file is edited, shown
 as its changes, or, for an image on the desktop, shown as the picture. How to use it:
 [docs-site/use/desktop-extensions.md](../../../../docs-site/use/desktop-extensions.md#what-each-one-shows).
 

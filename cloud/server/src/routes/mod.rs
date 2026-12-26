@@ -6,6 +6,7 @@ use axum::routing::{delete, get, post, put};
 use crate::AppState;
 
 pub mod account;
+pub mod audit;
 pub mod billing;
 pub mod changes;
 pub mod commands;
@@ -97,6 +98,7 @@ fn production() -> Router<AppState> {
         .route("/config/history", get(config::history))
         .route("/config/history/:id/restore", post(config::restore))
         .route("/events", get(crate::events::stream))
+        .route("/audit", get(audit::list))
 }
 
 async fn api_not_found() -> crate::error::ApiError {
@@ -117,6 +119,7 @@ pub fn router(state: AppState) -> Router {
             "/auth/magic/verify",
             get(account::magic_verify_page).post(account::magic_verify),
         )
+        .route("/auth/magic/code", post(account::magic_code))
         .route("/auth/logout", post(account::logout))
         .route("/me", get(account::me).patch(account::update_me))
         .route("/account", delete(account::close))

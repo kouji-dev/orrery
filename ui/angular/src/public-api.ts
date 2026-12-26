@@ -1,5 +1,5 @@
 /**
- * `@getorrery/ui` — the shared Angular components of every Orrery front end (decision 0010): the ADE,
+ * `@getorrery/ui` — the shared Angular components of every Orrery front end (decision 0010): the desktop app,
  * Cloud web / phone and `@getorrery/chat`. Standalone, signal-based, OnPush; they draw the `.o-*`
  * classes of `@getorrery/styles` and wrap kouji-ui wherever kouji-ui has the primitive.
  *

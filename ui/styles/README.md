@@ -27,7 +27,7 @@ Source-only: no build step. Decision [0010](../../docs/decisions/0010-one-design
 ```
 
 Import order inside `index.css`: `tokens` → `base` → `layout` → `components` → `kouji`. Fonts (Inter, JetBrains
-Mono, Space Grotesk) are linked from the app's `index.html`, as the ADE and Cloud do today.
+Mono, Space Grotesk) are linked from the app's `index.html`, as the desktop app and Cloud do today.
 
 ```ts
 import { tokens, tokenColor, themeName } from '@getorrery/styles/tokens';

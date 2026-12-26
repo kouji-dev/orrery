@@ -12,11 +12,12 @@ import {
   type Transport,
   type Unsubscribe,
   WebSocketTransport,
+  movedOf,
   workspaceErrorCode,
   workspaceRead,
 } from "@getorrery/client";
 
-import { errorText } from "../api/cloud-api";
+import { ApiError, errorText } from "../api/cloud-api";
 import { CloudStore } from "./cloud.store";
 import { RelayToken } from "./relay-token";
 
@@ -61,9 +62,11 @@ export function wsUrl(origin: string, attach: string): string {
 
 /** Opens a session's stream for the chat. Swapped for a fixture in specs. */
 export interface SessionStreams {
-  /** `onStatus`: a line to show while it waits (starting, reconnecting), `null` once frames flow. */
-  open(machine: string, session: string, onStatus?: (status: string | null) => void): ChatConnection;
+  /** `onStatus`: a line to show while it waits (starting, reconnecting), `null` once attached; `stuck` when only the person can go on. */
+  open(machine: string, session: string, onStatus?: OnStatus): ChatConnection;
 }
+
+export type OnStatus = (status: string | null, stuck?: boolean) => void;
 
 export const SESSION_STREAMS = new InjectionToken<SessionStreams>("SESSION_STREAMS", {
   providedIn: "root",
@@ -71,29 +74,36 @@ export const SESSION_STREAMS = new InjectionToken<SessionStreams>("SESSION_STREA
 });
 
 
-/** The relay's words, turned into what to do (relay down, machine offline, no token, no session yet). */
+const STARTING = "The session is starting on the machine…";
+/** The node's words while it prepares a session (it holds each attach 45 s, then says so). */
+const CREATING = /still being created/;
+
+/** The relay's words, turned into what to do (relay down, machine offline, no token, no session yet). Only a refusal is `never` retried. */
 export function explainRelayError(raw: string, relay: string): { message: string; retry: "now" | "soon" | "never"; badToken: boolean } {
   const m = raw.replace(/^ws [^:]+:\/\/\S+: /, "");
+  // A clone still running, or a control plane restarting under the relay: refusals that pass on their own.
+  if (CREATING.test(m) || /could not check your token/.test(m)) return { message: m.replace(/^refused: /, ""), retry: "soon", badToken: false };
   if (/has no session|holds no session/.test(m)) {
-    return { message: "The session is starting on the machine…", retry: "soon", badToken: false };
+    return { message: STARTING, retry: "soon", badToken: false };
   }
   if (/offline/i.test(m)) {
     const why = m.replace(/^refused: /, "");
     return { message: `The machine is offline. ${why}`, retry: "soon", badToken: false };
   }
   if (/revoked or expired|token expired|unauthori[sz]ed|401/i.test(m)) {
-    return { message: "The relay refused this browser's token (revoked or expired). Getting a new one…", retry: "now", badToken: true };
+    return { message: "The relay refused this browser's token (revoked or expired).", retry: "now", badToken: true };
   }
-  if (/closed before the HelloAck \((1006|1015)/.test(m) || /closed before the HelloAck \(\d+\)$/.test(m)) {
+  if (/refused: /.test(m)) return { message: m.replace(/^refused: /, ""), retry: "never", badToken: false };
+  // A browser reports a WebSocket it could not open as an error, before any close code.
+  if (/closed before the HelloAck|could not open the WebSocket/.test(m)) {
     return {
-      message: `The relay is unreachable (${relay}). Check that orrery-relay is running and that this server forwards /relay/attach to it; retrying.`,
+      message: `The relay is unreachable (${relay}). Check your connection; if you run the server, check that orrery-relay is running and that /relay/attach is forwarded to it.`,
       retry: "soon",
       badToken: false,
     };
   }
-  if (/refused: /.test(m)) return { message: m.replace(/^refused: /, ""), retry: "never", badToken: false };
-  if (/closed \(1006/.test(m)) return { message: `Lost the relay (${relay}). Reconnecting…`, retry: "soon", badToken: false };
-  return { message: m, retry: "never", badToken: false };
+  if (/closed \(\d+/.test(m)) return { message: `Lost the relay (${relay}).`, retry: "soon", badToken: false };
+  return { message: m, retry: "soon", badToken: false };
 }
 
 /**
@@ -110,6 +120,7 @@ export class CheckedTransport implements Transport {
   constructor(
     private readonly url: string,
     token: string,
+    private readonly onAttached: () => void = () => undefined,
   ) {
     this.inner = new WebSocketTransport({ url, token });
   }
@@ -125,6 +136,7 @@ export class CheckedTransport implements Transport {
       await this.inner.close();
       throw new Error(`ws ${this.url}: refused: this node has no session \`${want}\` yet`);
     }
+    this.onAttached();
     return ack;
   }
   send(request: Request): Promise<unknown> {
@@ -138,16 +150,20 @@ export class CheckedTransport implements Transport {
   }
 }
 
-/** How long a fresh session may take to appear on its node before the chat stops waiting. */
+/** How long the chat retries on its own: from the opening for a fresh session to appear on its node, and again from each drop. */
 export const START_WAIT_MS = 90_000;
+/** An attach shorter than this keeps the backoff growing, so a flapping relay is not dialled every second. */
+const STEADY_MS = 10_000;
+const LEFT = "this connection to the session was closed before it could be sent: open the session and send it again";
 
 /**
  * A session through the relay, over WebSocket (`WebSocketTransport`): the
  * relay carries the session's AG-UI stream and the person's workspace
  * requests (harness decision 0051). The first frames are the late-join snapshot. A session
  * just started through `POST /sessions` is not on its node until the node
- * picks up the command, so "no such session" is waited out; every other
- * failure ends the stream with a sentence that says what to do.
+ * picks up the command, so "no such session" is waited out; a drop is retried
+ * the same way. What a retry cannot fix waits, with a sentence that says what
+ * to do, for the person (`RelayConnection.reconnect`).
  */
 @Injectable({ providedIn: "root" })
 export class RelayStreams implements SessionStreams {
@@ -163,91 +179,155 @@ export class RelayStreams implements SessionStreams {
     return wsUrl(this.origin(), attach);
   }
 
-  open(machine: string, session: string, onStatus?: (status: string | null) => void): ChatConnection {
+  open(machine: string, session: string, onStatus?: OnStatus): ChatConnection {
     return new RelayConnection(() => this.url(machine, session), this.token, machine, session, onStatus ?? (() => undefined));
   }
 }
 
-/** One live attach, re-dialled while the session is starting or the relay is briefly away. */
+/**
+ * One live attach, re-dialled while the session is starting and after every
+ * drop. It gives up after {@link START_WAIT_MS}, or at once on a refusal: the
+ * transcript stays and `onStatus` says so (`stuck`), until `reconnect()`, or
+ * the network or the page coming back (not after a refusal).
+ */
 export class RelayConnection implements ChatConnection {
-  private current: ChatConnection | null = null;
+  /** The attach that is up now, `null` between two. */
+  private live: ChatConnection | null = null;
   private transport: Transport | null = null;
-  private ready: Promise<ChatConnection> | null = null;
-  private resolveReady: ((c: ChatConnection) => void) | null = null;
+  /** What was asked between two attaches (a message, an answer): it goes with the next one. */
+  private askers: { resolve: (c: ChatConnection) => void; reject: (e: Error) => void }[] = [];
 
   private readonly address: string;
+  private closed = false;
+  private deadline = 0;
+  private delay = 1000;
+  /** Ends the wait between two dials; `auto` when the network or the page coming back may do it. */
+  private waiting: { go: () => void; auto: boolean } | null = null;
 
   constructor(
     private readonly url: () => string,
     private readonly token: RelayToken,
     private readonly machine: string,
     private readonly session: string,
-    private readonly onStatus: (status: string | null) => void,
+    private readonly onStatus: OnStatus,
   ) {
     this.address = `${machine}/${session}`;
-    this.ready = new Promise((r) => (this.resolveReady = r));
   }
 
   frames(): AsyncIterable<Frame> {
     return { [Symbol.asyncIterator]: () => this.run() };
   }
 
+  /** Try again now, with a full window: the person asked, or the network or the page came back. */
+  reconnect(): void {
+    this.deadline = Date.now() + START_WAIT_MS;
+    this.delay = 1000;
+    this.waiting?.go();
+  }
+
+  /** Hang up for good (the page left, or opened another session). */
+  async close(): Promise<void> {
+    this.closed = true;
+    this.live = null;
+    for (const a of this.askers.splice(0)) a.reject(new Error(LEFT));
+    this.waiting?.go();
+    await this.transport?.close();
+  }
+
+  /** Until `ms` pass (`null`: no end), or `reconnect` or `close`. */
+  private wait(ms: number | null, auto: boolean): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    return new Promise((resolve) => {
+      const go = () => {
+        clearTimeout(timer);
+        this.waiting = null;
+        resolve();
+      };
+      const timer = ms === null ? undefined : setTimeout(go, ms);
+      this.waiting = { go, auto };
+    });
+  }
+
   private async *run(): AsyncGenerator<Frame> {
-    let started = Date.now();
+    this.deadline = Date.now() + START_WAIT_MS;
     let since: number | undefined;
     let tokenRetried = false;
-    let delay = 1000;
-    for (;;) {
-      const url = this.url();
-      let token: string;
-      try {
-        token = await this.token.get(this.machine, this.session);
-      } catch (e) {
-        throw new Error(errorText(e));
-      }
-      this.transport = new CheckedTransport(url, token);
-      const agui = AguiSession.over(this.transport);
-      const conn = sessionConnection(agui, this.address, since);
-      this.current = conn;
-      let got = false;
-      try {
-        for await (const f of conn.frames()) {
-          if (!got) {
-            got = true;
-            delay = 1000;
-            started = Date.now();
+    let everAttached = false;
+    const back = () => {
+      if (this.waiting?.auto !== false && document.visibilityState !== "hidden") this.reconnect();
+    };
+    window.addEventListener("online", back);
+    document.addEventListener("visibilitychange", back);
+    try {
+      while (!this.closed) {
+        const url = this.url();
+        const relay = url.replace(/\/relay\/attach\/.*$/, "");
+        let attachedAt = 0;
+        let why: ReturnType<typeof explainRelayError>;
+        try {
+          const token = await this.token.get(this.machine, this.session);
+          // The relay takes a ticket once, even for an attach the node then refuses.
+          this.token.forget(this.machine, this.session);
+          if (this.closed) return;
+          this.transport = new CheckedTransport(url, token, () => {
+            attachedAt = Date.now();
+            everAttached = true;
+            tokenRetried = false;
             this.onStatus(null);
-            this.resolveReady?.(conn);
+            this.live = conn;
+            for (const a of this.askers.splice(0)) a.resolve(conn);
+          });
+          const conn = sessionConnection(AguiSession.over(this.transport), this.address, since);
+          for await (const f of conn.frames()) {
+            since = f.seq;
+            yield f;
+            if (movedOf(f)) return; // the page follows it to the other machine
           }
-          since = f.seq;
-          yield f;
+          // A close with no code: the node restarted or went away.
+          why = { message: "The machine closed the connection.", retry: "soon", badToken: false };
+        } catch (e) {
+          const ticket = e instanceof Error && e.cause instanceof ApiError ? e.cause : null;
+          if (ticket) {
+            const passing = ticket.status === 0 || ticket.status === 429 || ticket.status >= 500;
+            why = { message: errorText(e), retry: passing ? "soon" : "never", badToken: false };
+          } else why = explainRelayError(errorText(e), relay);
         }
-        return; // the session hung up
-      } catch (e) {
-        const why = explainRelayError(errorText(e), url.replace(/\/relay\/attach\/.*$/, ""));
+        this.live = null;
+        if (this.closed) return;
+        // A machine still creating the session is at work: a long clone is waited out.
+        if (attachedAt > 0 || CREATING.test(why.message)) this.deadline = Date.now() + START_WAIT_MS;
+        if (attachedAt > 0) {
+          if (Date.now() - attachedAt > STEADY_MS) this.delay = 1000;
+        }
         if (why.badToken && !tokenRetried) {
           tokenRetried = true;
-          this.token.forget(this.machine, this.session);
           continue;
         }
-        if (why.retry === "never" || Date.now() - started > START_WAIT_MS) {
-          this.onStatus(null);
-          throw new Error(why.message);
-        }
-        this.onStatus(why.message);
-        await new Promise((r) => setTimeout(r, delay));
-        delay = Math.min(delay * 2, 8000);
+        const refused = why.retry === "never";
+        const stuck = refused || Date.now() > this.deadline;
+        const text = why.message === STARTING && (stuck || everAttached) ? "The machine does not hold this session: it is still starting, or it was ended there." : why.message;
+        this.onStatus(stuck ? `Not connected. ${text}` : everAttached ? `Reconnecting… ${text}` : text, stuck);
+        const delay = this.delay;
+        this.delay = Math.min(delay * 2, 8000);
+        await this.wait(stuck ? null : delay, !refused);
+        if (stuck && !this.closed) this.onStatus("Reconnecting…");
       }
+    } finally {
+      window.removeEventListener("online", back);
+      document.removeEventListener("visibilitychange", back);
     }
   }
 
-  private async attached(): Promise<ChatConnection> {
-    return this.current ?? (await this.ready!);
+  /** The attach that is up, or the next one: nothing typed during a drop is lost while the page stays. */
+  private attached(): Promise<ChatConnection> {
+    if (this.live) return Promise.resolve(this.live);
+    if (this.closed) return Promise.reject(new Error(LEFT));
+    return new Promise((resolve, reject) => this.askers.push({ resolve, reject }));
   }
 
   /** This client's connection id on the live attach (harness decision 0058). */
   conn(): number {
-    return this.current?.conn?.() ?? 0;
+    return this.live?.conn?.() ?? 0;
   }
 
   async submit(text: string, parts?: readonly ContentPart[]): Promise<unknown> {

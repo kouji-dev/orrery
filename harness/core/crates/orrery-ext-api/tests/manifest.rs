@@ -1228,7 +1228,7 @@ fn kinds_follow_what_is_provided() {
             agent: false
         }
     );
-    // A JSON surface draws in Orrery's agent and, since decision 0155, in the ADE: both groups.
+    // A JSON surface draws in Orrery's agent and, since decision 0155, in the desktop app: both groups.
     let j = ExtensionManifest::from_toml_str(DECLARED, "ci-board/orrery.toml").unwrap();
     assert_eq!(
         j.kinds(),

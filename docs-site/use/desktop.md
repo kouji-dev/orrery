@@ -1034,7 +1034,7 @@ There are two ways to reach a machine, one per machine:
 
 | | SSH | The relay |
 |---|---|---|
-| Use it when | the machine's agents need not be seen anywhere else | its agents are to be seen in every Orrery you sign in, the web and the phone |
+| Use it when | the machine's agents need not be seen anywhere else | its agents are to be seen in every Orrery Desktop you sign in. The web and the phone show Orrery's own sessions only |
 | You do | **Add a machine** here, or `orrery machine add <name> <address>` | on that machine: `orrery node join <relay>`, once; here: `orrery login <relay>`, once |
 | It needs | an SSH server there that takes your key | a relay you can both reach; nothing open on the machine |
 | Who sees the traffic | the two computers | the relay can read it |

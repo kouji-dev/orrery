@@ -8,7 +8,7 @@
 //! pids = 4096
 //! disk = "10g"           # writable layer + workspace, measured
 //! stall_minutes = 10     # a run with no frame this long is cancelled
-//! network = "open"       # "open" | "trusted" | "none" | ["host", ...]
+//! network = "open"       # "open" | "trusted" | "none" | ["trusted", "host", "*.host", ...]
 //! worktree = true        # false: a host session works in the repo in place
 //! ```
 //!
@@ -29,18 +29,21 @@ use serde::{Deserialize, Serialize};
 /// How long a running turn may go without a frame before it is cancelled.
 pub const DEFAULT_STALL_MINUTES: u64 = 10;
 
-/// `session.network`: what a session may reach (decision 0009 §6 step 3).
+/// `session.network`: what a container session may reach (decision 0009 §6
+/// step 3). Docker enforces `trusted` and a list (`orrery-runner` `egress`); a
+/// cluster does not yet: there they are `open` less the metadata address.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NetworkPolicy {
     /// Outbound open (decision 0008 §2): the default.
     #[default]
     Open,
-    /// Registries, git hosts and the provider only.
+    /// Registries, git hosts and the model providers only.
     Trusted,
     /// No network at all.
     None,
-    /// Only these hosts.
+    /// Only these hosts: a name, `*.name` for every name under it, and
+    /// `trusted` for that whole list.
     Hosts(Vec<String>),
 }
 
@@ -156,7 +159,7 @@ impl SessionSettings {
 }
 
 fn network(v: &toml::Value) -> Result<NetworkPolicy, String> {
-    const FIX: &str = "write \"open\", \"trusted\", \"none\" or a list of hosts, e.g. [\"github.com\", \"registry.npmjs.org\"]";
+    const FIX: &str = "write \"open\", \"trusted\", \"none\" or a list of hosts, e.g. [\"trusted\", \"github.com\", \"*.example.com\"]";
     match v {
         toml::Value::String(s) => match s.as_str() {
             "open" => Ok(NetworkPolicy::Open),
@@ -170,7 +173,7 @@ fn network(v: &toml::Value) -> Result<NetworkPolicy, String> {
                 .map(|h| {
                     h.as_str()
                         .map(str::trim)
-                        .filter(|h| !h.is_empty() && !h.contains(char::is_whitespace))
+                        .filter(|h| is_host(h))
                         .map(str::to_owned)
                 })
                 .collect();
@@ -180,12 +183,23 @@ fn network(v: &toml::Value) -> Result<NetworkPolicy, String> {
                     "`session.network = []` allows nothing: write \"none\" for no network, or {FIX}"
                 )),
                 None => Err(format!(
-                    "`session.network = {v}`: every host must be a non-empty string; {FIX}"
+                    "`session.network = {v}`: every entry is a host name, with no scheme, port or path; {FIX}"
                 )),
             }
         }
         _ => Err(format!("`session.network = {v}`: {FIX}")),
     }
+}
+
+/// A host name as `session.network` takes one: letters, digits, `-`, `_` and
+/// `.`, with `*.` in front for every name under it.
+fn is_host(h: &str) -> bool {
+    let name = h.strip_prefix("*.").unwrap_or(h);
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 /// A size key: `"1.5g"`, `"512m"`, `"2GiB"`, or a whole number of bytes.
@@ -298,6 +312,12 @@ worktree = \"no\"
             NetworkPolicy::Hosts(vec!["github.com".into(), "pypi.org".into()])
         );
         assert_eq!(
+            read("[session]\nnetwork = [\"trusted\", \"*.example.com\"]\n")
+                .unwrap()
+                .network,
+            NetworkPolicy::Hosts(vec!["trusted".into(), "*.example.com".into()])
+        );
+        assert_eq!(
             read("[session]\nnetwork = \"trusted\"\n").unwrap().network,
             NetworkPolicy::Trusted
         );
@@ -315,6 +335,13 @@ worktree = \"no\"
             ("network = \"closed\"", "session.network", "\"none\""),
             ("network = []", "session.network", "\"none\""),
             ("network = [1]", "session.network", "github.com"),
+            (
+                "network = [\"https://github.com\"]",
+                "session.network",
+                "no scheme",
+            ),
+            ("network = [\"x.org:443\"]", "session.network", "port"),
+            ("network = [\"*\"]", "session.network", "*.example.com"),
         ] {
             let why = read(&format!("[session]\n{text}\n")).unwrap_err();
             assert!(why.contains(key) && why.contains(example), "{text}: {why}");

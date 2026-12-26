@@ -147,7 +147,7 @@ export class OrreryConsentComponent {
   readonly item = input.required<ConsentItem>();
   /** Whether the keys answer this card: only the first pending prompt's card listens. */
   readonly keys = input(true, { transform: booleanAttribute });
-  /** The "Always" button's words: "Always allow" in the ADE and on the web, "Always" on the phone. */
+  /** The "Always" button's words: "Always allow" in the desktop app and on the web, "Always" on the phone. */
   readonly alwaysLabel = input("Always allow");
   /** The flat card of Agent mode (App-00): no attention head, no key hints. */
   readonly flat = input(false, { transform: booleanAttribute });

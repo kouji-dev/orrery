@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output, 
 
 /**
  * `<orr-pane-resizer side="right" [width]="w" (widthChange)="w = $event" (reset)="w = 300" />`: the drag
- * handle on a side column's inner edge (the ADE's `app-pane-resizer`, shared). It owns the gesture only;
+ * handle on a side column's inner edge (the desktop app's `app-pane-resizer`, shared). It owns the gesture only;
  * the host keeps the width. `side` is where the column sits: a right-hand column grows as the pointer
  * moves left. ← → nudge it by 16px, double-click asks for the host's default.
  */

@@ -3,7 +3,10 @@
 //! reports the setup, seeds the first turn with the self-heal brief, runs
 //! `orrery serve` inside from the mounted Linux binary and bridges it; live
 //! changes reach the client; idle, the container hibernates; the next message
-//! resumes it; `sessions.end` removes the container and the clone.
+//! resumes it; `sessions.end` removes the container and the clone. Then the
+//! same as a cloud instance runs it: a released binary (no `extensions/`
+//! beside it, the node's installed ones instead) and `session.network =
+//! "trusted"`, where the session reaches nothing but through its gate.
 //!
 //! Needs Docker and a Linux `orrery`, so it runs only when asked:
 //!
@@ -222,7 +225,11 @@ async fn node_container_session_end_to_end() {
     let image = image();
     let outcome = {
         let (run, image) = (run.clone(), image.clone());
-        tokio::spawn(async move { body(&run, &image, &bin).await }).await
+        tokio::spawn(async move {
+            body(&run, &image, &bin, false).await;
+            body(&run, &image, &bin, true).await;
+        })
+        .await
     };
     clean(&run);
     if image == STANDIN {
@@ -240,16 +247,49 @@ async fn node_container_session_end_to_end() {
     }
 }
 
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let to = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), to).unwrap();
+        }
+    }
+}
+
+/// `sh -c` in the container: whether it succeeded, and what it said.
+fn inside(name: &str, line: &str) -> (bool, String) {
+    let out = docker(&["exec", name, "bash", "-c", line]);
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
 #[allow(clippy::too_many_lines)]
-async fn body(run: &str, image: &str, bin: &Path) {
+async fn body(run: &str, image: &str, bin: &Path, instance: bool) {
     let dir = workspace();
     let roots = tempfile::tempdir().unwrap();
     let toml_path = |p: &Path| p.display().to_string().replace('\\', "/");
+    let shipped_beside = bin.parent().unwrap().join("extensions");
+    let alone = tempfile::tempdir().unwrap();
+    let (bin, network) = if instance {
+        let copy = alone.path().join("orrery");
+        std::fs::copy(bin, &copy).unwrap();
+        (copy, "trusted")
+    } else {
+        (bin.to_path_buf(), "open")
+    };
     let home = home_with(&format!(
-        "[node]\nsessions = \"container\"\norrery_binary = \"{}\"\nimage = \"{image}\"\nworkspaces = \"{}\"\n",
-        toml_path(bin),
+        "[node]\nsessions = \"container\"\norrery_binary = \"{}\"\nimage = \"{image}\"\nworkspaces = \"{}\"\n[session]\nnetwork = \"{network}\"\n",
+        toml_path(&bin),
         toml_path(roots.path()),
     ));
+    if instance {
+        copy_dir(&shipped_beside, &home.path().join(".orrery/extensions"));
+    }
     // A repository whose own setup fails: the self-heal turn's case.
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "-q", "-b", "main"]);
@@ -371,6 +411,22 @@ async fn body(run: &str, image: &str, bin: &Path) {
     assert!(brief.contains("frobnicate: command not found"), "{brief}");
     assert!(brief.contains(".orrery/environment.toml"), "{brief}");
     assert_eq!(container_running(&name), Some(true));
+    let gate = format!("{name}-orrery-egress");
+    assert_eq!(container_running(&gate), instance.then_some(true));
+    if instance {
+        for direct in ["1.1.1.1/443", "169.254.169.254/80", "github.com/443"] {
+            let (reached, _) = inside(&name, &format!("timeout 5 bash -c '</dev/tcp/{direct}'"));
+            assert!(!reached, "{direct} is reached around the gate");
+        }
+        let (_, said) = inside(
+            &name,
+            "exec 3<>/dev/tcp/orrery-egress/3128; printf 'CONNECT evil.example:443 HTTP/1.1\\r\\n\\r\\n' >&3; head -n 1 <&3",
+        );
+        assert!(said.contains("403"), "{said}");
+        let log = docker(&["logs", &gate]);
+        let log = String::from_utf8_lossy(&log.stdout).into_owned();
+        assert!(log.contains("refused evil.example"), "{log}");
+    }
 
     // The brief's turn (and the prompt, steered into it or after it) ran in
     // the container and reached this client through the node.
@@ -434,6 +490,7 @@ async fn body(run: &str, image: &str, bin: &Path) {
     .unwrap();
     assert_eq!(status, 200, "{ended}");
     assert_eq!(container_running(&name), None, "the container is gone");
+    assert_eq!(container_running(&gate), None, "its gate too");
     assert!(!ws_dir.exists(), "the clone is gone");
     drop(node);
 }

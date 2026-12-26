@@ -1,6 +1,6 @@
 //! The async peer: one connection, many calls, each cancellable on its own.
 //!
-//! # Why the ADE's client could not carry this
+//! # Why the desktop app's client could not carry this
 //!
 //! `ade/src-tauri/src/lsp/client.rs` is a synchronous `recv_timeout`
 //! request/response over two OS threads per server. Three things it cannot do,

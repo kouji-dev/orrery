@@ -65,7 +65,7 @@ enum Area {
     Extension,
     /// `harness/clients/*`
     Client,
-    /// Anything else in the workspace: the ADE, `xtask`.
+    /// Anything else in the workspace: the desktop app, `xtask`.
     Other,
 }
 
@@ -83,7 +83,7 @@ impl Area {
     ///
     /// Relative, not a substring search: this repo is often checked out into a
     /// directory that is itself called `harness`, so `contains("/harness/core/")`
-    /// would be true for every crate in the tree, the ADE included.
+    /// would be true for every crate in the tree, the desktop app included.
     fn of(manifest_path: &str, workspace_root: &str) -> Area {
         let p = manifest_path.replace('\\', "/");
         let root = workspace_root.replace('\\', "/");

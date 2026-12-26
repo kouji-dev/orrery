@@ -224,7 +224,7 @@ export const windowText = desktop
   : inWindow
   ? { color: palette.ink, backgroundColor: palette.term, ...(font ? { fontFamily: font.family, fontSize: font.size } : {}), lineHeight: CH }
   : {};
-/** What the ADE mounts for a view: the view itself in a terminal, the view in the window's text style in a window. */
+/** What the desktop app mounts for a view: the view itself in a terminal, the view in the window's text style in a window. */
 // Held to its window (`flexBasis: 0`, `minHeight: 0`): sized by its content, a long view (Files of a big folder) ran
 // past the window, and its list never scrolled.
 export const rooted = (C: any) => (inWindow ? () => <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, ...windowText }}>{<C />}</View> : C);
@@ -543,7 +543,7 @@ const KIT: Record<string, string> = {
   circle: "M12 3a9 9 0 100 18 9 9 0 000-18z",
   dot: "M12 11a1 1 0 100 2 1 1 0 000-2z",
 };
-// The ADE's names for the board's drawings.
+// The desktop app's names for the board's drawings.
 const ALIAS: Record<string, string> = {
   close: "x", reload: "refresh", feedback: "chat", extensions: "puzzle", machines: "server", sidebar: "panel-left",
   warning: "alert", "git-pull-request": "pr", pull: "stage",

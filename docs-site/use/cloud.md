@@ -8,6 +8,8 @@ order: 7
 
 Orrery Cloud lists your machines and their sessions on every screen: the web, Orrery Desktop, the phone and `orrery machines`. A change on one shows on the others within about a second.
 
+The web and the phone open Orrery's own sessions (`orrery`). Other agents running on a joined machine, such as Claude Code or Codex, show in Orrery Desktop only. To use Cloud on a phone, see [Orrery on your phone](phone.md).
+
 ## Hosts, machines, sessions
 
 | Word | Means |
@@ -82,7 +84,3 @@ A session on an offline machine is still readable. Open it and choose:
 - **Start & continue** (an instance that is off): Cloud powers it on, waits for it to come online, and attaches.
 - **Move to…**: any online machine of yours, instances and computers alike. It carries the uncommitted work, as in `orrery handoff <session> --to <machine>`.
 - **Start Orrery on \<machine\>** (your own computer that is off): Cloud shows the command to run there. Cloud cannot wake it.
-
-## In the old ADE
-
-See [Agent mode](../ade/agent-mode.md#orrery-cloud-in-the-ade), for the frozen app Orrery Desktop replaces.

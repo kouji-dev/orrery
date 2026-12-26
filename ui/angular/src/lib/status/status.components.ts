@@ -165,7 +165,7 @@ export class OrrMeterComponent {
   });
 }
 
-/** `<orr-ring [value]="0.4" />`: circular progress, 0..1 (from the ADE's `app-ring`). */
+/** `<orr-ring [value]="0.4" />`: circular progress, 0..1 (from the desktop app's `app-ring`). */
 @Component({
   selector: "orr-ring",
   standalone: true,

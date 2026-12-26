@@ -44,7 +44,7 @@ async fn every_ported_extension_emits() {
 
 /// The custom surface emits its payload verbatim **and** its fallback,
 /// rendered. This is the line a reviewer reads in CI, and the reason a lazy
-/// fallback cannot hide behind "the ADE draws it properly".
+/// fallback cannot hide behind "the desktop app draws it properly".
 #[tokio::test]
 async fn the_custom_surface_emits_payload_and_fallback() {
     let example = examples()

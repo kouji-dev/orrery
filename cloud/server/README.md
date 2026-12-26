@@ -28,12 +28,14 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 | `RELAY_TOKEN` | unset | Bearer for `/relay/*`; unset → `503 relay_hook_disabled` |
 | `CLOUD_RELAY_URL` | base URL | Written into the instance's join file |
 | `CLOUD_IMAGE` | `ghcr.io/kouji-dev/orrery-universal:latest` | Universal image pre-pulled by cloud-init |
-| `CLOUD_INSTALL_URL` | `https://orrery.kouji.dev/install.sh` | Script cloud-init pipes to `sh` with `ORRERY_JOIN_ENV`: installs `orrery`, joins, starts the node |
+| `CLOUD_INSTALL_URL` | `https://getorrery.dev/install.sh` | Script cloud-init pipes to `sh` with `ORRERY_JOIN_ENV`: installs `orrery`, joins, starts the node |
 | `CLOUD_RELAY_ATTACH_URL` | `<CLOUD_RELAY_URL>/client`, else `<base, ws>/relay/attach` | Absolute WebSocket base clients attach to (`attach_ws_url`, `/me` `relay.attach_base_url`) |
 | `SMTP_URL` | unset | Recognised, not wired yet: mail goes to the log |
 | `CLOUD_METRICS_TOKEN` | unset | Bearer for `GET /metrics` (unset → loopback that no proxy forwarded) and for `POST /admin/drain` (which also needs that loopback; unset → off) |
 | `CLOUD_DRAIN_GRACE_SECS` | `2` | After SIGTERM / Ctrl-C: `/readyz` 503 while connections are still taken (`docs/operations.md` §6) |
 | `CLOUD_DRAIN_TIMEOUT_SECS` | `25` | Then how long in-flight requests may take; past it the process exits 1 |
+| `CLOUD_PAST_DUE_OFF_DAYS`, `CLOUD_PAST_DUE_DESTROY_DAYS`, `CLOUD_PAST_DUE_DESTROY` | `7`, `30`, off | What happens to a machine nobody pays ([`../README.md`](../README.md#unpaid-machines)) |
+| `CLOUD_AUDIT_DAYS` | `365` | Days an audit row is kept; `0` keeps it |
 | `CLOUD_TLS_CA` | unset | PEM CA trusted for calls to the relay (`/hint`, `/revoke`), on top of the platform's roots (`../README.md`) |
 
 ### Limits
@@ -71,7 +73,7 @@ write on every request. `/metrics` is per replica too; sum it across pods.
 | relay | `RELAY_TOKEN` | bearer | `/relay/*` |
 
 Tokens are 256-bit random; only their SHA-256 is stored. An expired one is
-`401 token_expired` (sign in again: `orrery login`, Settings → Orrery Cloud in the ADE,
+`401 token_expired` (sign in again: `orrery login`, Settings → Orrery Cloud in the desktop app,
 the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 `{ "error": "<code>", "message": "<what to do>" }`.
 
@@ -82,8 +84,9 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/health` | — | `{ok:true}` |
 | GET | `/auth/github/start` | — | 303 to GitHub; a random state, stored 10 min and set in the `orrery_oauth_state` cookie (HttpOnly, SameSite=Lax, `Path=/api/v1/auth/github`) that binds it to this browser |
 | GET | `/auth/github/callback?code&state` | `orrery_oauth_state` cookie | state = cookie, single use, unexpired → server-side code exchange → sign in, or link by GitHub id, else by a **verified primary** email → session cookie, 303 to `CLOUD_BASE_URL/` (nothing in the request picks where it lands). Refused → 303 to `CLOUD_BASE_URL/sign-in?error=<code>` (`bad_state`, `github_denied`, `github_failed`, `bad_callback`, `github_not_configured`), the reason in the server log, the page says what to do |
-| POST | `/auth/magic/start` `{email}` | — | 202 always; mails a one-time link (15 min) |
+| POST | `/auth/magic/start` `{email}` | — | 202 always; mails a one-time link and a one-time code (15 min), and sets the `orrery_signin` cookie that binds both to this browser |
 | GET | `/auth/magic/verify?token` | — | consumes once → cookie, 303; reused/expired → 400 `link_used_or_expired` |
+| POST | `/auth/magic/code` `{code}` | `orrery_signin` cookie | the code in the mail, `ABCD-EFGH` (letters without I and O, digits without 0 and 1; case, spaces and `-` ignored) → 200 `{signed_in: true}` and the same cookie as the link. For an app whose cookies a mail link does not share (a Home Screen app on iPhone). 400 `code_wrong_or_expired` for a wrong, used or expired code and for another browser alike. Five wrong tries end a mail's code (its link still works); ten tries in 15 min for one address → 429 `rate_limited`; `CLOUD_RATE_LIMIT` applies too |
 | POST | `/auth/logout` | person | revokes the current token (from a browser also its web-chat and relay-ticket tokens), clears the cookie; the relay closes their sockets (`/revoke {token_hash}`) |
 | GET | `/me` | person | account + scope |
 | GET / DELETE | `/tokens`, `/tokens/:id` | person | list / revoke web, client and node tokens; a revoke also closes the token's relay sockets (`/revoke {token_hash}`) |
@@ -140,11 +143,11 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/instances/sizes` | — | The size catalogue (`CLOUD_SIZES`, built in: Small/Medium/Large = Hetzner `cx23`/`cx33`/`cx43`): `id`, `server_type`, specs, `[node]` limits, provider + fee + total, EUR cents; regions |
 | POST | `/instances` `{name, size, region?}` | person | 202; billing item first, then provisioning in the background |
 | GET | `/instances[?all=true]`, `/instances/:id` | person | state, price, steps |
-| POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers) |
+| POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers); power-on is refused with 402 `past_due` or `subscription_ended` while nobody pays for it |
 | DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens and close its relay sockets (`/revoke {machine_id}`), end billing |
 | POST | `/instances/join` `{join_token, public_key, os?, node_version?, fingerprint?}` | one-time token | node token for the instance's `default` machine, `machine_name`, `resolution` (a rebuild takes the machine over) |
 | POST | `/instances/:id/machines` `{name}` | person | Add a machine (decision 0026): 202 `{machine_id: null, pending_command_id}`; queues `add_home {name, join_token}` to the instance's `default` machine (instance `ready`, else 409 `bad_state`; 409 `name_taken`) |
-| POST | `/machines/join-token` `{name?, take_over?}` | person | `{join_token, cloud_url, relay_url, expires_at}`: one use, 10 min, audited (the ADE's "Use this computer") |
+| POST | `/machines/join-token` `{name?, take_over?}` | person | `{join_token, cloud_url, relay_url, expires_at}`: one use, 10 min, audited (the desktop app's "Use this computer") |
 | POST | `/machines/join` `{join_token, public_key, os?, node_version?, name?, fingerprint?}` | one-time token | `{access_token, scope: "node", account_id, machine_id, machine_name, resolution}` |
 | GET | `/hosts` | person | `{hosts: [{id, kind, name, instance_id, power: "on"\|"off"\|null, machines: [<as GET /machines>]}]}` |
 | PUT | `/machines/:id/limits` `{cpu?, memory_mb?}` | person | the machine's cap within its host's limits (both absent: none) → the machine, with `cap` |
@@ -153,6 +156,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/config/history?key=&machine=` | person | `{entries: [{id, version, layer, machine_id, key, prev, new, secret, origin, by_machine_id, by_client, at}]}` newest first (secrets masked) |
 | POST | `/config/history/:id/restore` | person | writes the entry's previous value back (or removes a key it added) as a new write, origin `restore` → `{restored, removed, version}` |
 | GET | `/events` | person (cookie or bearer, never the query) | Server-Sent Events (decision 0024): `id: <seq>`, `event: machine\|host\|session\|lease\|config\|reset`, `data: {ids…, version}`; `Last-Event-ID` replays the last 1000, an older or unknown id gets `reset`; `: ping` every 20 s |
+| GET | `/audit?limit=&before=&format=jsonl` | person | the audit log, newest first: `{entries, next}`, or all of it as JSON Lines ([`../README.md`](../README.md#audit-log)); 400 `bad_format` |
 | GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
 | POST | `/relay/presence` `{machine_id, online, at?, relay_id?, internal_url?}` | relay | presence change; a pooled replica names itself (plan 13): the latest to say online holds the machine, an offline from another or an older `at` (unix ms) from the same is ignored; `{presence, replaced}` (`replaced`: the internal URL of the replica that held it before) |
 | POST | `/relay/locate` `{machine_id}` | relay | `{account_id, online, relay_id, internal_url}`: which replica holds the machine; `404` none such. Hints go to that replica first, revokes of a token or account to every replica holding a machine and the Service |
@@ -285,7 +289,7 @@ Postgres sits in the cluster or on a private network.
 
 **Jobs** (`src/jobs.rs`, migration `0017_jobs`): background work is a row named by `kind` and
 `label` — `provision`/<instance id>, and the periodic `sweep.handoffs` (15 s), `sweep.retention`
-(hourly) and `reconcile` (5 min). A runner claims a due job (`owner`, `lease_until`, 60 s, renewed
+(hourly: kept sessions and audit rows), `sweep.unpaid` (10 min, `src/unpaid.rs`) and `reconcile` (5 min). A runner claims a due job (`owner`, `lease_until`, 60 s, renewed
 while it runs; on Postgres `FOR UPDATE SKIP LOCKED`, on SQLite the one process, which takes back
 the leases of the process before it at start). A lease that ran out is claimed again: the work
 resumes elsewhere. `reconcile` gives a provision stuck in `creating` its job back, and deletes a

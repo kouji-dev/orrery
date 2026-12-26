@@ -1490,6 +1490,13 @@ pub(crate) fn json_hello(body: &[u8]) -> Vec<u8> {
 
 /// `orrery node run`: the node, in the foreground.
 fn run(cli: &Cli, listen: Option<&str>) -> ! {
+    // In a session's gate container this program is the gate, not a node.
+    if let Ok(gate) = std::env::var(orrery_runner::egress::GATE_ENV) {
+        match orrery_runner::egress::run(&gate) {
+            Ok(()) => std::process::exit(0),
+            Err(why) => fail(Exit::Kernel, format!("egress gate: {why}")),
+        }
+    }
     let dir = node_dir();
     wait_for_predecessor();
     if let Some(file) = running(&dir) {
@@ -2533,7 +2540,7 @@ fn status(cli: &Cli) -> ! {
         unreachable,
         joined,
     };
-    // `--json` exits 0 either way: its readers (the ADE's probe, the install
+    // `--json` exits 0 either way: its readers (the desktop app's probe, the install
     // script) look at `running`. Without it, a stopped node is exit 1, so a
     // script can write `orrery node status || orrery node up`.
     if cli.json {

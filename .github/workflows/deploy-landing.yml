@@ -4,6 +4,13 @@ name: Deploy landing
 # Triggers exclusively on changes under landing/ (plus the infra that defines
 # the deploy itself). Pushes that only touch the app (src/, src-tauri/, …)
 # never run this workflow, so the site is never rebuilt for unrelated commits.
+# The paths cover render.yaml's buildFilter (scripts/release/workflows.test.mjs).
+#
+# By hand with `commit`: the site as it was at that commit, to go back to it. It
+# stays there until the next push that touches these paths, which deploys main:
+# revert the bad change on main too.
+#
+# It ends by reading the site: home, docs and both installers (smoke.mjs).
 on:
   push:
     branches: [main]
@@ -11,11 +18,22 @@ on:
       - "landing/**"
       - "ui/styles/**"
       - "scripts/landing-styles.mjs"
+      - "scripts/design/bundle-source.mjs"
+      - "design/landing/shared/site-motion.css"
+      - "design/design-system/components/bundle.css"
       - "docs-site/**"
       - "scripts/site/**"
       - "render.yaml"
       - ".github/workflows/deploy-landing.yml"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit to deploy, in full, to go back to it (empty: main)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
 
 # Never run two landing deploys at once; newer push wins.
 concurrency:
@@ -32,6 +50,7 @@ jobs:
       REPO_URL: https://github.com/kouji-dev/orrery
       BRANCH: main
       PUBLISH_PATH: landing
+      COMMIT: ${{ inputs.commit }}
     steps:
       - name: Trigger Render deploy (create on first run)
         run: |
@@ -39,6 +58,11 @@ jobs:
 
           if [ -z "${RENDER_API_KEY:-}" ]; then
             echo "::error::RENDER_API_KEY is not set. Add it under Settings → Secrets → Actions."
+            exit 1
+          fi
+
+          if [ -n "${COMMIT}" ] && ! [[ "${COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit is not a full commit SHA (40 characters): git rev-parse <commit>"
             exit 1
           fi
 
@@ -98,7 +122,7 @@ jobs:
             echo "::group::Trigger a new deploy"
             DEPLOY="$(curl -fsS "${AUTH[@]}" -X POST \
               "${API}/services/${SID}/deploys" \
-              -d '{"clearCache":"do_not_clear"}')"
+              -d "$(jq -n --arg commit "${COMMIT}" '{clearCache: "do_not_clear"} + (if $commit == "" then {} else {commitId: $commit} end)')")"
             DID="$(echo "${DEPLOY}" | jq -r '.id // empty')"
             echo "deploy id: ${DID}"
             echo "::endgroup::"
@@ -128,3 +152,20 @@ jobs:
           done
           echo "::endgroup::"
           echo "::warning::Timed out waiting for deploy ${DID}; check the Render dashboard."
+
+      # main, not this run's commit: Render builds the branch's newest.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: The site is what was deployed
+        run: |
+          set -euo pipefail
+          if [ -n "${COMMIT}" ]; then
+            git fetch -q --depth 1 origin "${COMMIT}"
+            git checkout -q "${COMMIT}" -- landing
+          fi
+          # Five minutes: the pages are cached that long.
+          node scripts/release/smoke.mjs site --wait 330

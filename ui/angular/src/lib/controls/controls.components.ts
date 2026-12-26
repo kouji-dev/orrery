@@ -50,7 +50,7 @@ export function selectRuns(options: readonly (string | SelectOption | SelectGrou
 
 /**
  * `<orr-select [(value)]="model" [options]="opts" />`: kouji's `<kj-select>` with Orrery's option
- * shapes (from the ADE's `app-select`): strings, `{ value, label }` and `{ label, options }` groups.
+ * shapes (from the desktop app's `app-select`): strings, `{ value, label }` and `{ label, options }` groups.
  * A long list gets a search field (`searchable`, "auto" from SELECT_SEARCH_FROM options on);
  * a group with `collapsible` folds under its heading.
  */

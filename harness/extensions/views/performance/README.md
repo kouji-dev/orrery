@@ -53,8 +53,8 @@ cargo xtask dev-extensions --shipped --no-install         # build and stage it w
   `Performance: <why>. <fix>` and the popup says the same in two lines.
 - **The line reads every 2 seconds** (`orrery_view::every(2)`: a `tick` event), shown or hidden: one read of the
   process list each time, a few tens of milliseconds on the node. **The popup is a snapshot** taken when it opens:
-  it reads again on `r`, or on a key once 2 seconds have passed, not by itself. The view runs since the ADE
-  started: it reads when the ADE says it opened (a `state` event), unless it read less than 2 seconds ago.
+  it reads again on `r`, or on a key once 2 seconds have passed, not by itself. The view runs since the desktop app
+  started: it reads when the desktop app says it opened (a `state` event), unless it read less than 2 seconds ago.
 - **CPU is 0 on the first read**: it is measured between two reads.
 - **A view has no CPU or memory of its own**, only a frame's time: a view slow outside drawing does not show.
 - **Remote agents are not measured**: named with their machine, not counted in the totals or the process count.

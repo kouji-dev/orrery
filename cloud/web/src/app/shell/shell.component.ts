@@ -30,7 +30,7 @@ import { PaletteComponent } from "./palette.component";
 type NavId = "machines" | "sessions" | "extensions" | "settings";
 
 /**
- * The ADE shell in a browser (design/Cloud-03): a 44 px top bar (brand cell,
+ * The desktop app shell in a browser (design/Cloud-03): a 44 px top bar (brand cell,
  * breadcrumb, Ctrl K search, the needs-you pill, the action pills, the
  * account; Add a machine is the icon beside New session), the 252 px sidebar
  * (nav, Machines with presence, Sessions by repo) and the 24 px status bar (relay, machines online, instances

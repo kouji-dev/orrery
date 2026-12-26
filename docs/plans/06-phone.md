@@ -7,8 +7,9 @@ push when a session needs the user, and answers from the lock screen in two taps
 
 ## Today
 
-Nothing. The chat component comes from [`plans/05`](05-ade.md), and the push service from
-[`plans/03`](03-cloud.md).
+The phone app is Orrery Cloud's web app (`cloud/web`) installed as a PWA: the chat, the consent sheet, push, offline
+and sign-in with a link or a code are built and tested in Chrome's phone emulation. It is not hosted yet, and no push
+has been received on a real phone. How to use it: [Orrery on your phone](../../docs-site/use/phone.md).
 
 ## New
 
@@ -18,8 +19,8 @@ Nothing. The chat component comes from [`plans/05`](05-ade.md), and the push ser
 
 ## Work
 
-- [x] Chat component in the web app (reused from the ADE) — `@getorrery/chat` over the relay WebSocket with a browser client token; late-join, send and consent verified against the real stack (`cloud/web/e2e/real-stack.spec.ts`)
-- [x] PWA: manifest, icons, offline shell — built and served (`e2e/phone.spec.ts`), install prompt wired; offline checked on the built app (`e2e/offline.spec.ts`: cached shell + last session list + notice, reconnects without a reload; Chromium reports the manifest installable). The prompt itself is only seen on a real device (readiness entry 104)
+- [x] Chat component in the web app (reused from the ADE) — `@getorrery/chat` over the relay WebSocket with a 60-second relay ticket per attach; late-join, send and consent verified against the real stack (`cloud/web/e2e/real-stack.spec.ts`)
+- [x] PWA: manifest, icons, offline shell — built and served (`e2e/phone.spec.ts`), install prompt wired; offline checked on the built app (`e2e/offline.spec.ts`: cached shell + last session list + notice, reconnects without a reload; Chromium reports the manifest installable). The prompt itself is only seen on a real device (readiness entry 104); iOS has none, so Settings writes the steps out
 - [ ] Web Push subscription per device; push on consent, failure and finished, for sessions the user is active in — subscription wired (`GET /push/vapid` → `PushManager.subscribe` → `POST /push/subscriptions`); push → notification → consent sheet verified in Chrome emulation over CDP; not received on a phone
 - [x] Phone layout: session list, chat, consent sheet — Chrome device emulation (`e2e/phone.spec.ts`, `e2e/push.spec.ts`)
 - [ ] A native app only if the PWA falls short (new decision first)

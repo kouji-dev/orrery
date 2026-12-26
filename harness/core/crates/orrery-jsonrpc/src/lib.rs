@@ -6,7 +6,7 @@
 //! tool, the guest calling back into the broker, and a cancellation aimed at
 //! exactly one of those. Every decision here follows from that sentence.
 //!
-//! - [`framing`] — `Content-Length` (moved verbatim from the ADE) and
+//! - [`framing`] — `Content-Length` (moved verbatim from the desktop app) and
 //!   newline-delimited, behind one enum.
 //! - [`message`] — the wire frames, and what they mean once classified.
 //! - [`client`] — the peer: a pending map, a handler for the other direction,

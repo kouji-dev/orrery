@@ -12,7 +12,7 @@ const MODES: SegOption[] = [
 
 /**
  * `<orr-filetree [files]="files" [(selected)]="path" [(mode)]="mode" />`: the changed-file list
- * (`.o-changes`, the ADE's diff-file-list). Head: `heading · N`, the ±total, the Tree / Flat switch.
+ * (`.o-changes`, the desktop app's diff-file-list). Head: `heading · N`, the ±total, the Tree / Flat switch.
  * Rows are the file tree's (`.o-tree__row`, as `<ds-filetree>` draws them): a folder or file icon, the name in the
  * UI face coloured by its state (`--vcs-*`; flat: + its folder, or `← from` for a rename), ±counts, the VCS letter.
  * Folders collapse and carry no totals. Keys inside the list: ↑ ↓ Home End move, ← → fold, Enter / Space open.

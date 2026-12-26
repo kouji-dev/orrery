@@ -1,10 +1,9 @@
 name: Release npm
 
-# The @getorrery/* packages on npm at the release's version (decision 0032), then a pull
-# request in orrery-ade moving every @getorrery/* range to it. Runs beside the Harness
+# The @getorrery/* packages on npm at the release's version (decision 0032). Runs beside the Harness
 # release (the same `harness-vX.Y.Z` tag, in parallel), or by hand for an existing tag.
 # Re-runnable: a version already on npm is skipped. A dry run builds and packs each
-# package without uploading, and opens no pull request.
+# package without uploading.
 # The one release step that runs here on a tag (plan 19): the binaries and the apps are built on
 # the owner's PC and the hosted Macs, so the other release workflows stay manual.
 on:
@@ -17,12 +16,12 @@ on:
         required: true
         type: string
       publish:
-        description: "Upload to npm and open the ADE pull request (off: build + pack only)"
+        description: "Upload to npm (off: build + pack only)"
         required: false
         type: boolean
         default: false
       only:
-        description: "Only these packages, from this branch's code at their own versions (e.g. bind); no ADE pull request"
+        description: "Only these packages, from this branch's code at their own versions (e.g. bind)"
         required: false
         type: string
         default: ""
@@ -99,47 +98,7 @@ jobs:
           fi
           node scripts/release/publish-npm.mjs $DRY ${ONLY:+--only "$ONLY"}
       # npm can answer "published" for a version it does not serve yet (or ever: bind
-      # 0.2.2). Every package must resolve before the ADE is pointed at them.
+      # 0.2.2). Every package must resolve before the release is called done.
       - name: Every package resolves on npm
         if: steps.ver.outputs.publish == 'true'
         run: node scripts/release/publish-npm.mjs --verify --wait 600 ${ONLY:+--only "$ONLY"}
-
-  ade-bump:
-    needs: npm
-    # By hand only: the old ADE is frozen (platform decision 0040), so a tag opens no pull request there.
-    if: github.event_name == 'workflow_dispatch' && needs.npm.outputs.publish == 'true' && !inputs.only
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.npm.outputs.version }}
-      GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: kouji-dev/orrery-ade
-          token: ${{ secrets.ORRERY_GH_TOKEN }}
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-        with:
-          version: 11
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-      - name: Bump @getorrery/* and open the pull request
-        run: |
-          set -euo pipefail
-          if ! grep -q '"@getorrery/' package.json; then
-            echo "orrery-ade has no @getorrery/* dependency yet; nothing to bump"; exit 0
-          fi
-          branch="chore/getorrery-$VERSION"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "$branch already exists in orrery-ade (an earlier run opened it)"; exit 0
-          fi
-          sed -i -E 's/("@getorrery\/[a-z-]+": )"[^"]*"/\1"^'"$VERSION"'"/' package.json
-          pnpm install --lockfile-only
-          git config user.name "orrery-release"
-          git config user.email "orrery-release@users.noreply.github.com"
-          git checkout -b "$branch"
-          git commit -am "chore: @getorrery/* $VERSION"
-          git push -u origin "$branch"
-          gh pr create --repo kouji-dev/orrery-ade --head "$branch" \
-            --title "chore: @getorrery/* $VERSION" \
-            --body "Opened by the npm release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: every @getorrery/* range moves to ^$VERSION, with the lockfile."

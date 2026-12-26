@@ -9,7 +9,7 @@ test stream, and no test reads this folder.
 **Built:** docs clips (`kind: demo`), voiced daily showcases (`kind: showcase`, in 16:9, 9:16 and 1:1) and launch
 videos (`kind: launch`, 16:9 for YouTube and Product Hunt, 1:1 for X) of the terminal, on a real model, and `app:`
 scenes of web pages in a headless browser, with an animated cursor and click ripples (playwright-recast). **Not built
-yet:** recording the ADE (phase 3): its window has to be on screen while it records. The project skill `.claude/skills/video-script/` is the loop an agent follows
+yet:** recording the desktop app (phase 3): its window has to be on screen while it records. The project skill `.claude/skills/video-script/` is the loop an agent follows
 to write one.
 
 ```
@@ -232,7 +232,7 @@ agent marks by file name (`ai-claude.svg`, `ai-openai.svg`, `ai-gemini.svg`, `ag
 `agent-pi.svg`, from `landing/brand/`). The root's `data-fps` sets the frame rate; the launch uses 60 for smooth
 motion.
 
-The ADE, Orrery Cloud and the phone come from their boards in `design/` (the mockups the apps match), never drawn
+The desktop app, Orrery Cloud and the phone come from their boards in `design/` (the mockups the apps match), never drawn
 again in the page. `stills:` shoots each one headless at 2x, before the takes run, into the page's folder as
 `<id>.png`. A still can click a button first (the prototypes answer: `click: Allow once` gives the allowed state),
 replace text (`text:`), hide parts (`hide:`, Playwright selectors: CSS or `text=…`) and measure the boxes the page
@@ -277,7 +277,7 @@ background light's colour by act), `shake` and `punch` (the camera takes a hit: 
 film grain.
 
 The Product Hunt launch is the example: `scripts/marketing/launch/product-hunt/motion.html`, a real CSS 3D stack for
-the harness, the live session inside, then the ADE, Cloud web and the phone as shots of their boards, and its cue
+the harness, the live session inside, then the desktop app, Cloud web and the phone as shots of their boards, and its cue
 sheet at the end of the script.
 
 ## How it works
@@ -341,7 +341,7 @@ prediction, and turns a bare `orrery` into the copied binary. `ORRERY_GRAPHICS=n
 - **No motion blur.** HyperFrames turns its shutter blur (`data-motion-blur`) off in a render split across workers,
   which is how the pipeline renders; a motion page gets smooth motion from 60 fps instead, at about twice the render
   time and file size of 30.
-- **The ADE, Cloud and the phone are their mockups, not recordings.** A still shows what `design/` draws, which can be
+- **The desktop app, Cloud and the phone are their mockups, not recordings.** A still shows what `design/` draws, which can be
   ahead of or behind the shipped app; only `terminal:` scenes are live footage. A board's demo data shows as it is
   unless `text:` replaces it: the launch swaps the designer's machine names for neutral ones. A selector that matches
   nothing fails the render before the takes, naming the still and the selector. Each shot takes about 3 s and needs
@@ -384,7 +384,7 @@ prediction, and turns a bare `orrery` into the copied binary. `ORRERY_GRAPHICS=n
   as long as its demos together, plus two renders.
 - **App scenes are real time.** Nothing is cut: a `wait:` shows the whole wait. Captions and zoom land on the logged
   step times, about 0.1 s from the frame. A spoken line makes the next spoken step wait for it.
-- **App scenes are web pages only, headless.** The ADE is not recorded yet (plan 20, phase 3). A remote `https://`
+- **App scenes are web pages only, headless.** The desktop app is not recorded yet (plan 20, phase 3). A remote `https://`
   page is recorded as it is that day; the site in `landing/` is recorded as built in this checkout.
 - **The cursor is drawn after recording**, from the clicks in Playwright's trace: it moves only between clicks, not
   over a hover or a scroll.

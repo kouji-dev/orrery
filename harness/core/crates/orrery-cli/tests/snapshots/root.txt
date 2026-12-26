@@ -10,8 +10,8 @@ Commands:
   login        Sign in to Orrery Cloud with a device code, to reach your other machines through the relay (`orrery attach <machine>/<session>`)
   logout       Forget this terminal's Orrery Cloud sign-in
   machines     The machines on your account, and whether each is online. `--json` for a script
-  machine      The other computers the ADE reaches over SSH: `[machines.<name>]` in `config-ade.toml` (decision 0146 §5)
-  ade          The ADE's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over
+  machine      The other computers the desktop app reaches over SSH: `[machines.<name>]` in `config-ade.toml` (decision 0146 §5)
+  ade          The desktop app's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over
   sessions     The sessions on your machines, from Orrery Cloud. `--json` for a script
   handoff      Move a session to another machine on your Orrery Cloud account, with its uncommitted work (platform decision 0014). Prints each step; `--json` prints them as lines and the move last
   node         This machine's node: the long-running kernel that holds its sessions

@@ -354,6 +354,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0193](decisions/0193-a-views-grants-are-capped-by-what-was-approved.md) | Rejected, superseded by 0194. A view call is allowed only when its grant is in both the live `[requires]` and the person's approval (`[extensions.<id>] granted` in their own `config.toml`); no record approves nothing. Audit S2. |
 | [0194](decisions/0194-installing-an-extension-approves-what-its-views-ask-for.md) | Installing or updating an extension approves what its views ask for: a view's grants are its installed `orrery.toml`'s `[requires]`, never capped by `[extensions.<id>] granted`; a view still never writes `~/.orrery` or any `.orrery/extensions`. Supersedes 0193. |
 | [0195](decisions/0195-the-desktop-app-replaces-orrery-ade.md) | `orrery --ade` and its window are removed: Orrery Desktop is the app, `orrery` is the harness in the terminal. `harness/clients/app` stays as the library the desktop runs on; `config-ade.toml` and `orrery ade import` keep their names; the installer removes an older `orrery-app.exe` and its shortcut. Linux has no app until the desktop is built for it. |
+| [0196](decisions/0196-nothing-is-left-of-the-old-ade.md) | The old ADE's docs, terminal mockups, link script and release step are removed; `config-ade.toml`, `orrery ade import`, the Mac update feed's name and the desktop's boards stay, because installed apps or a person's setup depend on them |
 
 ## 6 · Open questions
 

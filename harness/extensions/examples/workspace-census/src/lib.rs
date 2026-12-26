@@ -12,7 +12,7 @@
 //! # It draws nothing
 //!
 //! There is no `std::io` here, no `print!`, no terminal crate, and no width. It
-//! never learns whether it is being read in ratatui, in Ink, in the ADE or in
+//! never learns whether it is being read in ratatui, in Ink, in the desktop app or in
 //! `--json`. `ported::draws_nothing` in `harness/clients/ported` asserts that
 //! mechanically, over this file.
 //!

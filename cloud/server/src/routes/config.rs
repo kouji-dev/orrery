@@ -1174,6 +1174,20 @@ pub async fn node_config(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![new_id(), node.account_id, node.machine_id, now, rows.len() as i64, serde_json::to_string(&secret_keys)?],
             )?;
+            if !secret_keys.is_empty() {
+                super::audit::record(
+                    &tx,
+                    &node.account_id,
+                    now,
+                    super::audit::Entry {
+                        action: "secrets.delivered",
+                        by: Some(&node.token_id),
+                        machine: Some(&node.machine_id),
+                        detail: json!({ "secrets": secret_keys }),
+                        ..Default::default()
+                    },
+                )?;
+            }
             let secrets: Vec<String> = secret_keys.iter().map(|k| (*k).to_string()).collect();
             let version: i64 = tx
                 .query_row("SELECT config_version FROM accounts WHERE id = ?1", [&node.account_id], |r| r.get(0))

@@ -101,6 +101,12 @@ pub trait SessionRunner: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The hosts the session asked for and was refused (`session.network`),
+    /// each once. Empty where nothing filters.
+    async fn refused(&self, _c: &Container) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
     /// Rebuild a session's handle from its labels.
     async fn find(&self, session_id: &str) -> Result<Option<Container>>;
 
@@ -186,6 +192,9 @@ impl SessionRunner for Runner {
     }
     async fn state(&self, c: &Container) -> Result<State> {
         Runner::state(self, c).await
+    }
+    async fn refused(&self, c: &Container) -> Result<Vec<String>> {
+        Runner::refused(self, c).await
     }
     async fn find(&self, session_id: &str) -> Result<Option<Container>> {
         Runner::find(self, session_id).await

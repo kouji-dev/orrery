@@ -58,6 +58,8 @@ export interface MockState {
   instances: Record<string, unknown>[];
   user: Key[];
   machineLayers: Record<string, Key[]>;
+  /** Codes that may be tried before the mock answers 429. */
+  codeTries: number;
   /** Every write the app made: method, path, body. */
   writes: { method: string; path: string; body: unknown }[];
   /** How many polls a new instance takes per state. */
@@ -127,6 +129,7 @@ export function defaultState(): MockState {
       { key: "agents.reviewer.prompt", value: "Reads diffs and leaves review comments. Never edits.", secret: false, masked: null, updated_at: now - 86400 },
     ],
     machineLayers: { "m-desk": [], "m-cloud1": [], "m-build": [{ key: "providers.ollama.baseUrl", value: "http://127.0.0.1:11434", secret: false, masked: null, updated_at: now - 86400 }] },
+    codeTries: 5,
     writes: [],
     provisionPolls: 1,
     scenario: "ui-consent",
@@ -173,6 +176,8 @@ function shownIn(currency: string, cents: number) {
 
 /** The CSRF cookie the mock "server" set at sign-in. */
 export const CSRF = "csrf-mock-token";
+/** The code in the mock's sign-in mail. */
+export const MAIL_CODE = "WXYZ-2345";
 /** The relay ticket the mock hands the web chat. */
 export const CLIENT_TOKEN = "occ_web_chat";
 
@@ -255,6 +260,14 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     }
 
     if (path === "/auth/magic/start" && method === "POST") return route.fulfill({ status: 202, body: "" });
+    // The mail's code, as the server checks it: one answer for wrong, used and expired; then a limit.
+    if (path === "/auth/magic/code" && method === "POST") {
+      if (st.codeTries-- <= 0) return err(429, "rate_limited", "too many codes tried for this address: open the link in the mail instead");
+      if (body?.["code"] !== MAIL_CODE)
+        return err(400, "code_wrong_or_expired", "this code is wrong, was already used or has expired: check the newest mail and type it where you asked for it, or ask for a new one");
+      st.signedIn = true;
+      return json(200, { signed_in: true });
+    }
     if (path === "/auth/logout") {
       st.signedIn = false;
       return route.fulfill({ status: 204, body: "" });

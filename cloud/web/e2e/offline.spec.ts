@@ -10,54 +10,25 @@
  *
  * `OFFLINE_E2E_NO_BUILD=1` reuses an existing `dist/` (faster reruns).
  */
-import { execSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { extname, join, normalize, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
+import { type BuiltApp, serveBuiltApp } from "./built-app";
 import { mockCloud } from "./mock-api";
 
-const WEB = resolve(fileURLToPath(import.meta.url), "..", "..");
-const DIST = join(WEB, "dist", "cloud-web", "browser");
-const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".webmanifest": "application/manifest+json",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-};
-
-let server: Server | undefined;
+let app: BuiltApp | undefined;
 let base = "";
 
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "allow" });
 
 test.beforeAll(async () => {
-  test.setTimeout(400_000);
-  if (process.env["OFFLINE_E2E_NO_BUILD"] !== "1" || !existsSync(join(DIST, "index.html"))) {
-    execSync("pnpm exec ng build", { cwd: WEB, stdio: "ignore" });
-  }
-  server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
-    let file = normalize(join(DIST, path));
-    if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, "index.html");
-    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache" });
-    res.end(readFileSync(file));
-  });
-  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  test.setTimeout(900_000);
+  app = await serveBuiltApp();
+  base = app.base;
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+  await app?.close();
 });
 
 /** Online first load: the worker controls the page and has cached index.html and every bundle the page loaded. */
@@ -160,6 +131,25 @@ test("offline: reload shows the shell, the last list and what needs a connection
   await expect(note).toBeHidden({ timeout: 12_000 });
   await expect(page.getByText("fresh-one")).toBeVisible();
   expect(navigations).toBe(0);
+});
+
+test("a 502 during a deploy: the saved app opens, and the error page is not saved over it", async ({ page, context }) => {
+  await mockCloud(page);
+  await loadOnline(page);
+  app!.down(true);
+  try {
+    await page.reload();
+    await page.getByRole("button", { name: "Skip" }).click();
+    await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible();
+  } finally {
+    app!.down(false);
+  }
+  const online = await offline(page, context);
+  await page.reload();
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible();
+  await expect(page.locator(".offline-note")).toContainText("You're offline");
+  await online();
 });
 
 test("offline with nothing kept yet: the shell says so instead of a blank page", async ({ page, context }) => {

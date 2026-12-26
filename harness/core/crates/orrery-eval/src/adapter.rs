@@ -9,15 +9,15 @@
 //! 193, and resolving in the wrong order finds the shell script a Git Bash
 //! install left behind. The rules ported here, one for one:
 //!
-//! - **Extension order is ours, then `PATHEXT`, then `""` last** — the ADE's
+//! - **Extension order is ours, then `PATHEXT`, then `""` last** — the desktop app's
 //!   `resolve::exe_extensions`. `""` first is what used to pick the `sh` script.
 //! - **A script shim is launched through its interpreter** — `.cmd`/`.bat`
 //!   through `cmd.exe /c call`, `.ps1` through `pwsh` when present and
-//!   `powershell.exe` otherwise. The ADE's `launch_prefix`.
+//!   `powershell.exe` otherwise. The desktop app's `launch_prefix`.
 //! - **An extensionless shim is redirected to its sibling** `.cmd`/`.exe`, for
 //!   os error 193.
 //!
-//! What is *not* ported is the ADE's probe cache, its registry PATH sweep and
+//! What is *not* ported is the desktop app's probe cache, its registry PATH sweep and
 //! its hook merging: an eval adapter starts one process per case with a prompt
 //! and reads what it prints. See `adapter::argv_reuses_ade_knowledge`.
 //!
@@ -98,7 +98,7 @@ impl AdapterSpec {
 /// section read the way a person writes it:
 ///
 /// ```toml
-/// [adapter.claude]            # the ADE's own argv, by name
+/// [adapter.claude]            # the desktop app's own argv, by name
 ///
 /// [adapter.codex]
 /// command    = "codex exec --json"
@@ -217,11 +217,11 @@ impl AdapterCatalog for BuiltinAdapters {
     }
 }
 
-/// The non-interactive argv for the three CLIs the ADE already drives.
+/// The non-interactive argv for the three CLIs the desktop app already drives.
 ///
 /// Claude Code prints one JSON object with `--print --output-format json`;
 /// codex streams JSONL from `exec --json`; pi takes the prompt as a positional
-/// argument. These are the same binaries and the same names the ADE's
+/// argument. These are the same binaries and the same names the desktop app's
 /// `base_argv` resolves — see the module docs. Kept as a free function because
 /// it is what the rest of the tree spells; it is [`BuiltinAdapters::spec`].
 #[must_use]
@@ -245,7 +245,7 @@ fn builtin_spec(id: &str) -> Option<AdapterSpec> {
 
 /// Executable extensions to try, in order.
 ///
-/// Ported from the ADE's `resolve::exe_extensions`. Real images first, then
+/// Ported from the desktop app's `resolve::exe_extensions`. Real images first, then
 /// whatever `PATHEXT` adds, and `""` **last** — an extensionless npm shim and a
 /// Git-Bash `sh` script have the same name as the real thing, and putting `""`
 /// first is how detection used to find the shell script.
@@ -256,7 +256,7 @@ pub fn exe_extensions() -> Vec<String> {
 
 /// The `(program, leading args)` an OS process launcher can actually start.
 ///
-/// Ported from the ADE's `launch_prefix`. On Windows a `.cmd`/`.bat` goes
+/// Ported from the desktop app's `launch_prefix`. On Windows a `.cmd`/`.bat` goes
 /// through `cmd.exe /c call`, a `.ps1` through PowerShell, and an
 /// extensionless shim is redirected to a sibling with an extension, because
 /// `CreateProcessW` rejects it with os error 193. Off Windows the path is the
@@ -266,7 +266,7 @@ pub fn launch_prefix(path: &Path) -> (String, Vec<String>) {
     Os::launch_prefix(path, &powershell_program)
 }
 
-/// PowerShell 7 when it is on PATH, Windows PowerShell otherwise. The ADE's
+/// PowerShell 7 when it is on PATH, Windows PowerShell otherwise. The desktop app's
 /// `powershell_program`, and for its reasons: faster start, better UTF-8.
 #[must_use]
 pub fn powershell_program() -> String {

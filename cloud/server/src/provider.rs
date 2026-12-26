@@ -610,6 +610,11 @@ fn limits_toml(size: Option<&Size>) -> String {
     lines.push(format!("wallClockMs = {BUDGET_WALL_CLOCK_MS}"));
     lines.push(format!("toolTimeoutMs = {BUDGET_TOOL_TIMEOUT_MS}"));
     lines.push(format!("maxUsd = {BUDGET_MAX_USD}"));
+    // A session runs what a repository says: it reaches registries, git hosts
+    // and the model, nothing else (`docs/limits.md` §5). A person's own
+    // computer keeps `open`.
+    lines.push("[session]".to_string());
+    lines.push("network = \"trusted\"".to_string());
     lines.iter().map(|l| format!("      {l}\n")).collect()
 }
 
@@ -625,6 +630,9 @@ fn limits_toml(size: Option<&Size>) -> String {
 ///   of the host — public, private, the Docker gateways — is local, so it
 ///   lands here and is dropped. Replies to what the host opened (the node's
 ///   published-port connection to `serve`) pass.
+/// - What stays on one bridge passes: a session and its egress gate. Where
+///   `br_netfilter` is on it crosses `FORWARD` too, and would look like
+///   another session's bridge.
 /// - The same two chains in `ip6tables` (security review I5), so turning on
 ///   Docker IPv6 opens nothing: link-local `fe80::/10` and other session
 ///   bridges dropped, jumped from `DOCKER-USER` and from `FORWARD` (Docker
@@ -644,6 +652,7 @@ top() { # top CHAIN TARGET: the jump from CHAIN for $B, once, first
 ipt -N ORRERY-FWD 2>/dev/null || ipt -F ORRERY-FWD
 ipt -A ORRERY-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 ipt -A ORRERY-FWD -d 169.254.0.0/16 -j DROP
+ipt -A ORRERY-FWD -m physdev --physdev-is-bridged -j RETURN 2>/dev/null || true
 ipt -A ORRERY-FWD -o "$B" -j DROP
 ipt -N DOCKER-USER 2>/dev/null || true
 top DOCKER-USER ORRERY-FWD
@@ -691,21 +700,63 @@ WantedBy=docker.service multi-user.target
 /// Where an instance's machines live: one node home per machine (decision 0026).
 pub const HOMES: &str = "/var/lib/orrery/homes";
 
+/// `/etc/orrery/extensions.sh`: a machine's tools and model providers. The
+/// release's archive holds `orrery` alone (each extension is its own download),
+/// and nobody is there to install them. Run before each start of a node: the
+/// first installs them, a later one does nothing until `orrery` is another
+/// version, then brings the ones still there to it. A pass that is cut short
+/// (`TimeoutStartSec`, no network) goes on where it stopped, a minute later:
+/// GitHub answers an address 60 times an hour, one per install. `--yes`: they are Orrery's
+/// own, and what they ask for is what a session needs to run at all.
+pub const EXTENSIONS_SH: &str = r#"#!/bin/sh
+# Orrery: a machine's tools and model providers, at its orrery's version.
+# Written by cloud-init; run by orrery-node@.service before the node.
+set -u
+orrery=${ORRERY_BIN:-/usr/local/bin/orrery}
+stamp=$HOME/.orrery/extensions.version
+part=$stamp.part # "<version> <id>" for each one done in an unfinished pass
+want=$("$orrery" --version) || exit 1
+# An unfinished pass for another version (an upgrade taken back) is not this one.
+[ "$(cat "$stamp" 2>/dev/null)" = "$want" ] && [ ! -f "$part" ] && exit 0
+cd "$HOME" || exit 1
+kept=
+for id in builtin anthropic openai openai-compat gemini; do
+  have=$HOME/.orrery/extensions/$id
+  # Removed by the person since the first start: stays removed.
+  [ -f "$stamp" ] && [ ! -d "$have" ] && continue
+  grep -qxF "$want $id" "$part" 2>/dev/null && continue
+  "$orrery" install "$id" --yes && printf '%s\n' "$want $id" >>"$part" && continue
+  if [ ! -d "$have" ]; then
+    echo "orrery: could not install $id; the service tries again in a minute" >&2
+    sleep "${ORRERY_RETRY_WAIT:-60}"
+    exit 1
+  fi
+  # The version before it still runs: never keep a machine down for this.
+  echo "orrery: $id stays at its version; the next start tries again" >&2
+  kept=1
+done
+[ -n "$kept" ] || { printf '%s\n' "$want" >"$stamp" && rm -f "$part"; }
+"#;
+
 /// `orrery-node@<name>`: the node of the machine whose home is
 /// `/var/lib/orrery/homes/<name>` (`HOME` there, so its `.orrery` is the home's).
 /// A home with a `join.env` (Add a machine's `add_home`) joins first; the
-/// join removes the file.
+/// join removes the file. Its extensions come next ([`EXTENSIONS_SH`]), which
+/// the first time is a download: hence the long start, tried without end.
 pub const NODE_UNIT: &str = "[Unit]
 Description=Orrery node %i: one machine on this instance
 After=network-online.target docker.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 Environment=HOME=/var/lib/orrery/homes/%i
 ExecStartPre=/bin/mkdir -p /var/lib/orrery/homes/%i
 ExecStartPre=/bin/sh -c 'if [ -f /var/lib/orrery/homes/%i/join.env ]; then ORRERY_NO_AUTOSTART=1 /usr/local/bin/orrery node join --env-file /var/lib/orrery/homes/%i/join.env; fi'
+ExecStartPre=/etc/orrery/extensions.sh
 ExecStart=/usr/local/bin/orrery node run
+TimeoutStartSec=600
 Restart=on-failure
 RestartSec=3
 
@@ -792,7 +843,11 @@ write_files:
     owner: root:root
     permissions: '0644'
     content: |
-{fw_unit}  - path: /etc/systemd/system/orrery-node@.service
+{fw_unit}  - path: /etc/orrery/extensions.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+{ext_sh}  - path: /etc/systemd/system/orrery-node@.service
     owner: root:root
     permissions: '0644'
     content: |
@@ -822,6 +877,7 @@ write_files:
         limits = limits_toml(find_size(&p.size)),
         fw_sh = indented(DOCKER_USER_SH),
         fw_unit = indented(DOCKER_USER_UNIT),
+        ext_sh = indented(EXTENSIONS_SH),
         node_unit = indented(NODE_UNIT),
         homes = HOMES,
     )

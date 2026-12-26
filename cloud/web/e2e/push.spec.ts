@@ -82,3 +82,73 @@ test("desktop: a session opened from a push (?review=1) puts the waiting consent
   await page.goto("/sessions/m-cloud1/api-refactor?review=1");
   await expect(page.locator("cw-consent-sheet")).toBeVisible({ timeout: 10_000 });
 });
+
+/** Playwright's Chromium has no push service: a stand-in PushManager, its subscription kept in localStorage. */
+function fakePush(): void {
+  const KEY = "fake-push-sub";
+  const bytes = (k: string) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(k.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+  const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const made = (k: string) => ({
+    options: { applicationServerKey: bytes(k).buffer },
+    toJSON: () => ({ endpoint: `https://push.example/${k.slice(-8)}`, keys: { p256dh: "p", auth: "a" } }),
+    unsubscribe: async () => {
+      localStorage.removeItem(KEY);
+      return true;
+    },
+  });
+  PushManager.prototype.getSubscription = async () => {
+    const k = localStorage.getItem(KEY);
+    return (k ? made(k) : null) as unknown as PushSubscription;
+  };
+  PushManager.prototype.subscribe = async (o?: PushSubscriptionOptionsInit) => {
+    const k = b64(o!.applicationServerKey as ArrayBuffer);
+    localStorage.setItem(KEY, k);
+    return made(k) as unknown as PushSubscription;
+  };
+}
+
+test("push: sent to the server again at each start, made again for a new VAPID key, and gone with the sign-out", async ({ page, context }) => {
+  const st = await mockCloud(page);
+  let key = vapidPublicKey();
+  let ids = 0;
+  const posted: string[] = [];
+  const deleted: string[] = [];
+  await page.route("**/api/v1/push/vapid", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ public_key: key }) }));
+  await page.route("**/api/v1/push/subscriptions**", async (r) => {
+    const req = r.request();
+    if (req.method() === "DELETE") {
+      // Before the sign-out, or the server could not know whose it is.
+      deleted.push(`${req.url().split("/").pop()} signedIn=${st.signedIn}`);
+      return r.fulfill({ status: 204, body: "" });
+    }
+    posted.push((req.postDataJSON() as { endpoint: string }).endpoint);
+    ids += 1;
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: `sub-${ids}` }) });
+  });
+  await page.addInitScript(fakePush);
+  await context.grantPermissions(["notifications"], { origin: new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:4311").origin });
+  const skipBoot = () => page.getByRole("button", { name: "Skip" }).click({ timeout: 2_000 }).catch(() => undefined);
+
+  await page.goto("/settings");
+  await skipBoot();
+  await page.getByRole("button", { name: "Turn on" }).first().click();
+  await expect(page.getByText(/^On · pushes when/)).toBeVisible();
+  expect(posted).toHaveLength(1);
+
+  // The next start sends the same one again: a row the server lost is back.
+  await page.reload();
+  await expect.poll(() => posted.length).toBe(2);
+  expect(posted[1]).toBe(posted[0]);
+
+  // The server's key changed: the old subscription can no longer be delivered to.
+  key = vapidPublicKey();
+  await page.reload();
+  await expect.poll(() => posted.length).toBe(3);
+  expect(posted[2]).toBe(`https://push.example/${key.slice(-8)}`);
+
+  await skipBoot();
+  await page.getByRole("button", { name: "Sign out of this device" }).click();
+  await expect(page).toHaveURL(/\/sign-in/);
+  expect(deleted).toEqual(["sub-3 signedIn=true"]);
+  expect(await page.evaluate(() => [localStorage.getItem("fake-push-sub"), localStorage.getItem("orrery.cloud.push-subscription")])).toEqual([null, null]);
+});

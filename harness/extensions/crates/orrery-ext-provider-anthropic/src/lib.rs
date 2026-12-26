@@ -205,7 +205,7 @@ impl AnthropicProvider {
 }
 
 /// The workspace pins rustls with `ring` and no provider from reqwest, so
-/// somebody has to install one. Doing it here, once, keeps the ADE and the
+/// somebody has to install one. Doing it here, once, keeps the desktop app and the
 /// harness on a single crypto stack — and `install_default` failing means
 /// another crate already did it, which is the outcome we wanted anyway.
 pub(crate) fn install_crypto_provider() {

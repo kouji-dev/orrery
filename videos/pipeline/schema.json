@@ -218,7 +218,7 @@
           }
         }
       },
-      "description": "With motion: the ADE, Cloud and phone as shots of their design/ boards, taken at 2x when the video renders."
+      "description": "With motion: the desktop app, Cloud and phone as shots of their design/ boards, taken at 2x when the video renders."
     },
     "scenes": {
       "type": "array",

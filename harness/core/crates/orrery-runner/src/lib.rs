@@ -5,6 +5,8 @@
 //!   the proposed file for a first run.
 //! - [`runner`]: one Docker container per session from the universal image,
 //!   limits, sidecars, setup, the per-repo cache layer, hibernate/resume.
+//! - [`egress`]: the gate a session on a filtered network reaches the
+//!   internet through.
 //! - [`watch`]: live file changes in the workspace, as the AG-UI `CUSTOM`
 //!   event `orrery.session.changes`.
 //! - [`git_policy`]: whether the agent may commit and push.
@@ -20,6 +22,7 @@
 
 pub mod cache;
 pub mod detect;
+pub mod egress;
 pub mod git_policy;
 pub mod limits;
 pub mod manifest;

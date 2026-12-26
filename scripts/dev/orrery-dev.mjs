@@ -146,12 +146,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       console.error(`desktop:dev: ${join(dir, exe)} is in use: close the "Orrery (dev)" window, then run this again`);
       process.exit(1);
     }
-    // The node it talks to is the dev home's, run by `pnpm ade:try`'s copy of `orrery` (its extensions beside it), else this build's.
+    // The node it talks to is the dev home's, run by `pnpm desktop:try`'s copy of `orrery` (its extensions beside it), else this build's.
     const name = process.platform === 'win32' ? 'orrery.exe' : 'orrery';
-    const tried = join(tmpdir(), 'orrery-ade-try', name);
+    const tried = join(tmpdir(), 'orrery-desktop-try', name);
     const harness = env.ORRERY_HARNESS_BIN || (existsSync(tried) ? tried : devBinary(target));
     if (!existsSync(harness)) {
-      console.error('desktop:dev: no `orrery` to run the node with: run `pnpm ade:try -Build` once (it builds orrery and its extensions and links the views into the dev home), quit it, then run this again');
+      console.error('desktop:dev: no `orrery` to run the node with: run `pnpm desktop:try -Build` once (it builds orrery and its extensions and links the views into the dev home), quit it, then run this again');
       process.exit(1);
     }
     env.ORRERY_HARNESS_BIN = harness;

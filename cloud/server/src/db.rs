@@ -30,14 +30,14 @@ const MIGRATIONS: &[(&str, &str)] = migrations!("": "0001_init" "0002_production
     "0007_pair_source" "0008_session_hibernated" "0009_install_extension"
     "0010_session_ctx_pct" "0011_machine_overrides" "0012_local_changes" "0013_sessions_sync"
     "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots"
-    "0019_hosts_identity" "0020_config_history");
+    "0019_hosts_identity" "0020_config_history" "0021_magic_code" "0022_unpaid" "0023_audit_log");
 
 const PG_MIGRATIONS: &[(&str, &str)] = migrations!("postgres/": "0001_init" "0002_production"
     "0003_observability" "0004_node_auth" "0005_signin_binding" "0006_account_closing"
     "0007_pair_source" "0008_session_hibernated" "0009_install_extension"
     "0010_session_ctx_pct" "0011_machine_overrides" "0012_local_changes" "0013_sessions_sync"
     "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots"
-    "0019_hosts_identity" "0020_config_history");
+    "0019_hosts_identity" "0020_config_history" "0021_magic_code" "0022_unpaid" "0023_audit_log");
 
 /// Every table, parents first (what `migrate-to-postgres` copies, in order).
 pub const TABLES: &[&str] = &[
@@ -57,6 +57,7 @@ pub const TABLES: &[&str] = &[
     "machine_join_tokens",
     "account_events",
     "config_history",
+    "audit_log",
     "billing_customers",
     "billing_items",
     "push_subscriptions",
@@ -490,6 +491,39 @@ mod tests {
             ("postgres://u@h/db".into(), None)
         );
         assert!(split_schema("postgres://u@h/db?schema=a\"b").is_err());
+    }
+
+    /// A database of the release before keeps its rows, and an account already
+    /// past due starts with no notice counted against it.
+    #[test]
+    fn an_existing_database_takes_the_newer_migrations() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON; CREATE TABLE _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)")
+            .unwrap();
+        for (name, sql) in MIGRATIONS.iter().take_while(|(n, _)| *n < "0021") {
+            db.execute_batch(sql).unwrap();
+            db.execute("INSERT INTO _migrations VALUES (?1, 0)", [name])
+                .unwrap();
+        }
+        db.execute_batch(
+            "INSERT INTO accounts (id, email, created_at) VALUES ('a', 'a@example.com', 0);
+             INSERT INTO magic_links (hash, email, created_at, expires_at) VALUES ('h', 'a@example.com', 0, 900);
+             INSERT INTO billing_customers (account_id, customer_id, status) VALUES ('a', 'cus', 'past_due');
+             INSERT INTO instances (id, account_id, name, size, region, provider, state, provider_cents, fee_cents, currency, created_at)
+               VALUES ('i', 'a', 'box', 'cx23', 'fsn1', 'mock', 'ready', 1, 1, 'EUR', 0);",
+        )
+        .unwrap();
+        migrate(&db).unwrap();
+        migrate(&db).unwrap();
+        let row: (Option<String>, i64, Option<i64>, i64) = db
+            .query_row(
+                "SELECT m.code_hash, m.code_tries, i.unpaid_mail_at, b.status_at
+                 FROM magic_links m, instances i, billing_customers b",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (None, 0, None, 0));
     }
 
     #[test]

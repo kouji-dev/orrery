@@ -250,7 +250,8 @@ impl FakeHetzner {
                 "firewalls": s.firewalls.iter().map(|f| json!({ "id": f, "status": "applied" })).collect::<Vec<_>>(),
             },
             "server_type": { "name": s.server_type },
-            "datacenter": { "location": { "name": s.location } },
+            // At the top since 2025-12; the object it used to be in went in 2026-07.
+            "location": { "name": s.location },
             "image": { "name": s.image, "type": "system" },
             "labels": s.labels,
             "private_net": [],
@@ -920,6 +921,27 @@ mod tests {
             let e = Boot::parse(Some(bad), None).expect_err(bad);
             assert!(e.contains("wsl:<distro>") && e.contains(bad), "{e}");
         }
+    }
+
+    /// Hetzner's server as its API answers it since July 2026: where it is, is
+    /// `location`, and the object that held it before is gone.
+    #[test]
+    fn a_server_says_its_location_as_hetzner_does_now() {
+        let said = FakeHetzner::new(FakeConfig::default()).server_json(&Server {
+            id: 1,
+            name: "a".into(),
+            status: "running".into(),
+            server_type: "cx23".into(),
+            location: "fsn1".into(),
+            image: "ubuntu-24.04".into(),
+            labels: json!({}),
+            firewalls: vec![],
+            ipv4: "192.0.2.1".into(),
+            created: now_iso(),
+            container: None,
+        });
+        assert_eq!(said["location"]["name"], "fsn1");
+        assert!(said.get("datacenter").is_none(), "{said}");
     }
 
     #[test]

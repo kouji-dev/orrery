@@ -1,15 +1,15 @@
 // The Orrery view world: a view written in Rust (or any language that builds a WebAssembly component), drawn by
-// the ADE as a JSX view is (decisions 0142, 0143, 0157).
+// the desktop app as a JSX view is (decisions 0142, 0143, 0157).
 //
 // Plan: harness/docs/plans/54-views-in-rust.md
 //
 // The same rules as `orrery:extension`:
-//   1. The guest never holds a capability. Everything outside it is an imported function in `app`, which the ADE
+//   1. The guest never holds a capability. Everything outside it is an imported function in `app`, which the desktop app
 //      answers through the node and its policy engine (the extension's `[requires]`), exactly as for a JSX view.
 //      The host fills in the extension and surface ids: a view cannot speak for another.
 //   2. No WASI preopens, no sockets, no clocks beyond monotonic: the sandbox is wasmtime's (orrery-host-wasm).
 //
-// The view does not draw. It answers `render` with a tree of nsh components by name; the ADE draws that tree with
+// The view does not draw. It answers `render` with a tree of nsh components by name; the desktop app draws that tree with
 // nsh, and reports the person's input back through `handle`. Changing the shapes below is a major version bump of
 // `orrery:view`, not an edit.
 
@@ -18,7 +18,7 @@ package orrery:view@1.0.0;
 interface types {
     /// One element of the view's tree: an nsh component by name (`View`, `Text`, `Scroll`, `List`, `Button`,
     /// `Input`, `Checkbox`, `Select`, `Tabs`, `Tree`, `Table`, `Editor`, `DiffView`, `Progress`, …, the names
-    /// `@getorrery/app/ui` exports). A name the ADE does not draw shows its text children and a note saying so.
+    /// `@getorrery/app/ui` exports). A name the desktop app does not draw shows its text children and a note saying so.
     record element {
         kind: string,
         /// The component's props as one JSON object (style included). Handlers are not props: see `on`.

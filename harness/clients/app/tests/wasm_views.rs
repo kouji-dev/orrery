@@ -409,7 +409,7 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     config.viewport = Size::new(Points(60.0 * 8.0), Points(20.0 * 16.0));
     let mut app = Headless::start(config).expect("the block starts");
 
-    // It draws, a name the ADE does not draw included.
+    // It draws, a name the desktop app does not draw included.
     app.wait_for("text:count 0").unwrap();
     // It heard `state` once on taking over: what changed while it loaded (a tab opened) is not lost.
     app.wait_for("text:/states [1-9]/").unwrap();
@@ -423,7 +423,7 @@ fn a_rust_view_draws_hears_presses_is_refused_and_says_when_it_traps() {
     // fires, once: the asks are held until it takes the events, and a block that starts later asks for them.
     app.wait_for("text:boots 1").unwrap();
     app.wait_for("text:stars").unwrap();
-    app.wait_for("text:/Sparkle is not a component this ADE draws/")
+    app.wait_for("text:/Sparkle is not a component this desktop app draws/")
         .unwrap();
 
     // A press reaches `handle`, and the next render draws.

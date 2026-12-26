@@ -7,7 +7,7 @@
 //! exist yet, and neither is this crate's to add:
 //!
 //! 1. **No pty crate is pinned in `[workspace.dependencies]`.** `portable-pty`
-//!    is in `Cargo.lock` only because the ADE's Tauri tree pulls it in; adding
+//!    is in `Cargo.lock` only because the desktop app's Tauri tree pulls it in; adding
 //!    `expectrl` or `portable-pty` as a pin is a root-manifest change, and the
 //!    plan itself says to say so rather than skip silently.
 //! 2. **`orrery serve` is not implemented.** `orrery-cli` belongs to plan 17,

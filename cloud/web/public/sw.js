@@ -2,7 +2,8 @@
  * Orrery Cloud's service worker: the app shell, so the installed PWA opens to
  * its boot screen without the network (platform plan 06).
  *
- * - Navigations: network first, the cached index.html when offline.
+ * - Navigations: network first, the cached index.html when offline or when
+ *   the server answers 5xx (a deploy). Only an ok page is kept.
  * - Hashed bundles, fonts, icons: cache first (a new build has new names).
  *   Install caches index.html and every script and stylesheet it names, so
  *   the first offline reload has the bundles even though the page that
@@ -22,7 +23,7 @@
  * Registered as `/sw.js?dev=1` by the dev server: push only, no cache (the
  * dev bundles are not hashed, so a cache would serve stale code).
  */
-const CACHE = "orrery-cloud-v3";
+const CACHE = "orrery-cloud-v4";
 const DEV = new URL(self.location.href).searchParams.has("dev");
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/orrery.svg", "/icons/orrery-192.png"];
 
@@ -97,8 +98,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put("/index.html", copy));
+          if (res.status >= 500) return caches.match("/index.html").then((hit) => hit || res);
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put("/index.html", copy));
+          }
           return res;
         })
         .catch(() =>

@@ -1,7 +1,7 @@
 //! Opaque ids, and the one id that is not a uuid.
 //!
 //! Every id in the protocol is a newtype over a uuid **v7**, not v4 and not a
-//! ulid: v7 is already in the ADE's dependency tree and it is time-sortable, so
+//! ulid: v7 is already in the desktop app's dependency tree and it is time-sortable, so
 //! the primary key *is* the insertion order the turn tree wants. Every id
 //! serialises as a plain JSON string, which is also what keeps them cheap in
 //! CBOR and readable in a fixture.

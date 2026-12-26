@@ -26,7 +26,7 @@
 //!   address the listener is bound to; anything else (DNS rebinding) is
 //!   never local.
 //!
-//! The local TUI, `orrery attach` and the ADE's Rust side send none of these
+//! The local TUI, `orrery attach` and the desktop app's Rust side send none of these
 //! headers and name the loopback address, so they keep coming in without a
 //! token (harness decision 0045). A named pipe has no headers and is local
 //! by construction.

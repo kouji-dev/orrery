@@ -5,7 +5,8 @@
 //! - a bridge network `orrery-<session>` of its own, its host interface
 //!   `orr-<hash>` ([`bridge_name`], what the instance firewall matches):
 //!   outbound allowed (decision 0008 §2), no route to another session's
-//!   container;
+//!   container. With `session.network = "trusted"` or a host list it has no
+//!   route out, and the session's [`egress`] gate is the only way;
 //! - the session container from the universal image (or this repo's cache
 //!   layer), the workspace at `/work` (rw), the instance's package caches at
 //!   `/caches/{pnpm,cargo-registry,m2,pip}` (ro by default), a hard memory
@@ -24,19 +25,22 @@ use std::path::{Path, PathBuf};
 use bollard::Docker;
 use bollard::exec::StartExecResults;
 use bollard::models::{
-    ContainerConfig, ContainerCreateBody, ExecConfig, HostConfig, Mount, MountTypeEnum,
-    NetworkCreateRequest, PortBinding, ResourcesUlimits,
+    ContainerConfig, ContainerCreateBody, EndpointSettings, ExecConfig, HostConfig, Mount,
+    MountTypeEnum, NetworkConnectRequest, NetworkCreateRequest, PortBinding, ResourcesUlimits,
+    RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CommitContainerOptionsBuilder, CreateContainerOptionsBuilder, CreateImageOptionsBuilder,
-    InspectContainerOptions, ListContainersOptionsBuilder, ListImagesOptionsBuilder,
-    ListNetworksOptionsBuilder, RemoveContainerOptionsBuilder, RemoveImageOptionsBuilder,
-    StartContainerOptions, StatsOptions, StopContainerOptionsBuilder,
+    InspectContainerOptions, InspectNetworkOptions, ListContainersOptionsBuilder,
+    ListImagesOptionsBuilder, ListNetworksOptionsBuilder, LogsOptionsBuilder,
+    RemoveContainerOptionsBuilder, RemoveImageOptionsBuilder, StartContainerOptions, StatsOptions,
+    StopContainerOptionsBuilder,
 };
 use futures_util::StreamExt;
 use serde::Serialize;
 
 use crate::cache;
+use crate::egress;
 use crate::manifest::{EnvironmentManifest, Resources};
 use orrery_config::session::NetworkPolicy;
 use orrery_platform::{Os, Paths, Processes};
@@ -96,6 +100,10 @@ pub struct RunnerConfig {
     /// `orrery serve` keeps the session store, so the node can replicate it
     /// (platform decision 0013). `None` mounts nothing.
     pub session_state: Option<PathBuf>,
+    /// The program, as a path in the container, that is the egress gate when
+    /// [`egress::GATE_ENV`] is set ([`egress::run`]): the node's own `orrery
+    /// node run`. Empty: a filtered `session.network` is refused.
+    pub gate: Vec<String>,
 }
 
 /// Where a session container's own state directory is mounted
@@ -129,6 +137,7 @@ impl Default for RunnerConfig {
             publish: Vec::new(),
             env: Vec::new(),
             session_state: None,
+            gate: Vec::new(),
         }
     }
 }
@@ -542,20 +551,36 @@ impl Runner {
         } else {
             base.clone()
         };
-        // `session.network = "none"`: an internal bridge, no route out. Docker
-        // does not publish ports from an internal network, so a node that
-        // reaches `serve` through a published port cannot use it yet.
-        let internal = limits.network == NetworkPolicy::None;
-        if internal && !self.cfg.publish.is_empty() {
+        let allow = egress::allowed(&limits.network);
+        if limits.network == NetworkPolicy::None && !self.cfg.publish.is_empty() {
             return Err(RunnerError::Limits(
-                "`session.network = \"none\"` cannot be reached through a published port (how the node talks to `orrery serve`)\n  fix: set `session.network = \"open\"` for now; README \"Network\" has the plan".to_owned(),
+                "`session.network = \"none\"` leaves the model unreachable, so a node cannot run a session with it\n  fix: allow only its host, e.g. `session.network = [\"api.anthropic.com\"]`, or set \"trusted\"".to_owned(),
             ));
         }
+        if allow.is_some() {
+            if self.cfg.gate.is_empty() {
+                return Err(RunnerError::Limits(format!(
+                    "`session.network = \"{}\"` needs an egress gate, and this runner has none\n  fix: start the session through `orrery node`, or set `session.network = \"open\"`",
+                    limits.network.as_key()
+                )));
+            }
+            // Its container would take the gate's name.
+            if let Some(svc) = manifest
+                .services
+                .iter()
+                .find(|s| sanitize(&s.name) == egress::NAME)
+            {
+                return Err(RunnerError::Limits(format!(
+                    "a service cannot be named `{}`: it is the egress gate's name\n  fix: rename it in .orrery/environment.toml",
+                    svc.name
+                )));
+            }
+        }
+        let internal = allow.is_some() || limits.network == NetworkPolicy::None;
         self.ensure_image(&image).await?;
 
-        // The session's own network: outbound yes (unless `none`), no other
-        // session on it. `trusted` and a host list are recorded on the label
-        // only: there is no egress filter yet (README "Network").
+        // The session's own network: outbound yes when `open`, no other
+        // session on it. Filtered, its only way out is its gate.
         let mut net_labels = self.labels(session_id, "network");
         net_labels.insert(LABEL_NETWORK.to_owned(), limits.network.as_key());
         let _ = self.docker.remove_network(&name).await;
@@ -612,6 +637,17 @@ impl Runner {
         {
             let _ = self.destroy(&container).await;
             return Err(ctx(format!("start {}", container.name))(e));
+        }
+        if let Some(allow) = allow {
+            match self.start_gate(&container, allow).await {
+                Ok(id) => {
+                    container.sidecars.insert(egress::NAME.to_owned(), id);
+                }
+                Err(e) => {
+                    let _ = self.destroy(&container).await;
+                    return Err(e);
+                }
+            }
         }
         for svc in &manifest.services {
             match self.start_sidecar(&container, svc).await {
@@ -687,28 +723,19 @@ impl Runner {
                 ..Default::default()
             });
         }
-        let port_bindings: HashMap<String, Option<Vec<PortBinding>>> = self
-            .cfg
-            .publish
-            .iter()
-            .map(|p| {
-                (
-                    format!("{p}/tcp"),
-                    Some(vec![PortBinding {
-                        host_ip: Some("127.0.0.1".to_owned()),
-                        host_port: Some(String::new()),
-                    }]),
-                )
-            })
-            .collect();
-        let exposed: HashMap<String, HashMap<(), ()>> = self
-            .cfg
-            .publish
-            .iter()
-            .map(|p| (format!("{p}/tcp"), HashMap::new()))
-            .collect();
+        // Filtered: the gate publishes the ports, and the programs are sent
+        // to it (one that ignores the variables reaches nothing).
+        let gated = egress::allowed(&limits.network).is_some();
+        let (port_bindings, exposed) = if gated {
+            (HashMap::new(), HashMap::new())
+        } else {
+            self.published()
+        };
         let mut env = vec![format!("ORRERY_SESSION={session_id}")];
         env.extend(self.cfg.env.iter().cloned());
+        if gated {
+            env.extend(egress::session_env());
+        }
         let mut labels = self.labels(session_id, "session");
         labels.insert(LABEL_BASE.to_owned(), base.to_owned());
         labels.insert(LABEL_CACHE.to_owned(), cache_image.to_owned());
@@ -763,6 +790,149 @@ impl Runner {
             }
             Err(e) => Err(ctx(format!("create {name}"))(e)),
         }
+    }
+
+    /// [`RunnerConfig::publish`] as Docker takes it: the bindings on the
+    /// host's loopback, and the exposed ports.
+    #[allow(clippy::type_complexity)]
+    fn published(
+        &self,
+    ) -> (
+        HashMap<String, Option<Vec<PortBinding>>>,
+        HashMap<String, HashMap<(), ()>>,
+    ) {
+        let ports = || self.cfg.publish.iter().map(|p| format!("{p}/tcp"));
+        let bindings = ports()
+            .map(|p| {
+                (
+                    p,
+                    Some(vec![PortBinding {
+                        host_ip: Some("127.0.0.1".to_owned()),
+                        host_port: Some(String::new()),
+                    }]),
+                )
+            })
+            .collect();
+        (bindings, ports().map(|p| (p, HashMap::new())).collect())
+    }
+
+    /// Start the session's egress gate: on the network with a way out and on
+    /// the session's, from the node's own image (never the repository's).
+    async fn start_gate(&self, c: &Container, allow: Vec<String>) -> Result<String> {
+        self.ensure_image(&self.cfg.image).await?;
+        // Shared by every gate and kept; a second session making it at the
+        // same moment is refused by name, which is as good.
+        if let Err(e) = self
+            .docker
+            .inspect_network(egress::NAME, None::<InspectNetworkOptions>)
+            .await
+        {
+            if !is_not_found(&e) {
+                return Err(ctx("inspect the egress network")(e));
+            }
+            match self.docker.create_network(gate_network(&self.cfg)).await {
+                Ok(_) => {}
+                Err(bollard::errors::Error::DockerResponseServerError {
+                    status_code: 409, ..
+                }) => {}
+                Err(e) => return Err(ctx("create the egress network")(e)),
+            }
+        }
+        let name = format!("{}-{}", c.name, egress::NAME);
+        let gate = egress::Gate {
+            allow,
+            session: c.name.clone(),
+            ports: self.cfg.publish.clone(),
+        };
+        let mut labels = self.labels(&c.session_id, "sidecar");
+        labels.insert(LABEL_SERVICE.to_owned(), egress::NAME.to_owned());
+        let (bindings, exposed) = self.published();
+        let _ = self
+            .docker
+            .remove_container(
+                &name,
+                Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+            )
+            .await;
+        let r = self
+            .docker
+            .create_container(
+                Some(CreateContainerOptionsBuilder::new().name(&name).build()),
+                ContainerCreateBody {
+                    image: Some(self.cfg.image.clone()),
+                    user: Some(SESSION_USER.to_owned()),
+                    entrypoint: Some(self.cfg.gate.clone()),
+                    cmd: Some(Vec::new()),
+                    working_dir: Some("/".to_owned()),
+                    env: Some(vec![
+                        "HOME=/tmp".to_owned(),
+                        format!(
+                            "{}={}",
+                            egress::GATE_ENV,
+                            serde_json::to_string(&gate).unwrap_or_default()
+                        ),
+                    ]),
+                    exposed_ports: Some(exposed),
+                    labels: Some(labels),
+                    host_config: Some(gate_host(&self.cfg, bindings)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(ctx(format!("create {name}")))?;
+        let started = async {
+            self.docker
+                .connect_network(
+                    &c.network,
+                    NetworkConnectRequest {
+                        container: Some(r.id.clone()),
+                        endpoint_config: Some(EndpointSettings {
+                            aliases: Some(vec![egress::NAME.to_owned()]),
+                            ..Default::default()
+                        }),
+                    },
+                )
+                .await
+                .map_err(ctx(format!("connect {name} to {}", c.network)))?;
+            self.docker
+                .start_container(&r.id, None::<StartContainerOptions>)
+                .await
+                .map_err(ctx(format!("start {name}")))
+        }
+        .await;
+        if let Err(e) = started {
+            // Not in the handle yet, so `destroy` would leave it behind.
+            let _ = self
+                .docker
+                .remove_container(
+                    &r.id,
+                    Some(RemoveContainerOptionsBuilder::new().force(true).build()),
+                )
+                .await;
+            return Err(e);
+        }
+        Ok(r.id)
+    }
+
+    /// The hosts the session's egress gate refused since it was made, each
+    /// once. Empty for a session without one.
+    ///
+    /// # Errors
+    ///
+    /// When Docker fails.
+    pub async fn refused(&self, c: &Container) -> Result<Vec<String>> {
+        let Some(gate) = c.sidecars.get(egress::NAME) else {
+            return Ok(Vec::new());
+        };
+        let mut out = String::new();
+        let mut log = self
+            .docker
+            .logs(gate, Some(LogsOptionsBuilder::new().stdout(true).build()));
+        while let Some(chunk) = log.next().await {
+            let chunk = chunk.map_err(ctx("read the egress gate's log"))?;
+            out.push_str(&String::from_utf8_lossy(&chunk.into_bytes()));
+        }
+        Ok(egress::refused_in(&out))
     }
 
     async fn start_sidecar(&self, c: &Container, svc: &crate::manifest::Service) -> Result<String> {
@@ -899,15 +1069,17 @@ impl Runner {
 
     /// The host port a published container port is bound to now (it changes
     /// when the container is stopped and started again). `None` when it is
-    /// not published or the container does not run.
+    /// not published or the container does not run. A session behind an egress
+    /// gate is reached through it.
     ///
     /// # Errors
     ///
     /// When Docker fails.
     pub async fn host_port(&self, c: &Container, port: u16) -> Result<Option<u16>> {
+        let publisher = c.sidecars.get(egress::NAME).unwrap_or(&c.id);
         let inspect = self
             .docker
-            .inspect_container(&c.id, None::<InspectContainerOptions>)
+            .inspect_container(publisher, None::<InspectContainerOptions>)
             .await
             .map_err(ctx("inspect"))?;
         Ok(inspect
@@ -1018,6 +1190,10 @@ impl Runner {
                     .build(),
                 ContainerConfig {
                     labels: Some(labels),
+                    env: c
+                        .sidecars
+                        .contains_key(egress::NAME)
+                        .then(egress::cleared_env),
                     cmd: Some(vec!["sleep".to_owned(), "infinity".to_owned()]),
                     working_dir: Some("/work".to_owned()),
                     ..Default::default()
@@ -1388,6 +1564,76 @@ fn session_host(
             ),
         )])),
         extra_hosts: None,
+        // Filtered: no name but the gate's resolves (an old Docker forwards
+        // lookups even from an internal network). A documentation address,
+        // which nothing answers.
+        dns: egress::allowed(&limits.network).map(|_| vec!["192.0.2.1".to_owned()]),
+        ..Default::default()
+    }
+}
+
+/// The network every egress gate reaches the internet from. Gates cannot
+/// reach each other on it.
+fn gate_network(cfg: &RunnerConfig) -> NetworkCreateRequest {
+    NetworkCreateRequest {
+        name: egress::NAME.to_owned(),
+        driver: Some("bridge".to_owned()),
+        labels: Some(cfg.labels.clone().into_iter().collect()),
+        options: Some(HashMap::from([
+            (BRIDGE_NAME_OPTION.to_owned(), egress::BRIDGE.to_owned()),
+            (
+                "com.docker.network.bridge.enable_icc".to_owned(),
+                "false".to_owned(),
+            ),
+        ])),
+        ..Default::default()
+    }
+}
+
+/// An egress gate's memory, with no swap.
+pub const GATE_MEMORY: i64 = 128 << 20;
+
+/// An egress gate's host side: the program's mount and nothing else of the
+/// session's or the node's, and as few rights as a container can have.
+fn gate_host(
+    cfg: &RunnerConfig,
+    port_bindings: HashMap<String, Option<Vec<PortBinding>>>,
+) -> HostConfig {
+    let program = Path::new(cfg.gate.first().map_or("", String::as_str));
+    HostConfig {
+        mounts: Some(
+            cfg.mounts
+                .iter()
+                .filter(|m| program.starts_with(&m.target))
+                .map(|m| Mount {
+                    target: Some(m.target.clone()),
+                    source: Some(host_path(&m.source)),
+                    typ: Some(MountTypeEnum::BIND),
+                    read_only: Some(true),
+                    ..Default::default()
+                })
+                .collect(),
+        ),
+        init: Some(true),
+        memory: Some(GATE_MEMORY),
+        memory_swap: Some(GATE_MEMORY),
+        nano_cpus: Some(SIDECAR_NANO_CPUS),
+        pids_limit: Some(64),
+        network_mode: Some(egress::NAME.to_owned()),
+        port_bindings: Some(port_bindings),
+        readonly_rootfs: Some(true),
+        tmpfs: Some(HashMap::from([(
+            "/tmp".to_owned(),
+            "rw,noexec,nosuid,nodev,mode=1777,size=16m".to_owned(),
+        )])),
+        cap_drop: Some(vec!["ALL".to_owned()]),
+        security_opt: Some(vec![NO_NEW_PRIVILEGES.to_owned()]),
+        privileged: Some(false),
+        ulimits: Some(vec![nofile()]),
+        restart_policy: Some(RestartPolicy {
+            name: Some(RestartPolicyNameEnum::ON_FAILURE),
+            maximum_retry_count: Some(10),
+        }),
         ..Default::default()
     }
 }
@@ -1652,6 +1898,49 @@ mod tests {
             host.security_opt,
             Some(vec!["no-new-privileges:true".to_owned()])
         );
+    }
+
+    #[test]
+    fn a_filtered_session_resolves_nothing_itself() {
+        for (network, dns) in [
+            (NetworkPolicy::Open, None),
+            (NetworkPolicy::Trusted, Some(vec!["192.0.2.1".to_owned()])),
+        ] {
+            let limits = Limits {
+                network,
+                ..Limits::default()
+            };
+            let host = session_host(Vec::new(), &limits, "net", HashMap::new());
+            assert_eq!(host.dns, dns);
+        }
+    }
+
+    #[test]
+    fn an_egress_gate_gets_its_program_and_nothing_else() {
+        let mount = |source: &str, target: &str| ExtraMount {
+            source: source.into(),
+            target: target.to_owned(),
+            read_only: true,
+        };
+        let cfg = RunnerConfig {
+            mounts: vec![
+                mount("/n/bin", "/opt/orrery"),
+                mount("/n/ext", "/opt/orrery-ext"),
+                mount("/n/shipped", "/opt/orrery/extensions"),
+            ],
+            gate: vec!["/opt/orrery/orrery".into(), "node".into(), "run".into()],
+            ..RunnerConfig::default()
+        };
+        let host = gate_host(&cfg, HashMap::new());
+        let targets: Vec<_> = host.mounts.unwrap().into_iter().map(|m| m.target).collect();
+        assert_eq!(targets, [Some("/opt/orrery".to_owned())]);
+        assert_eq!(host.readonly_rootfs, Some(true));
+        assert_eq!(host.cap_drop, Some(vec!["ALL".to_owned()]));
+        assert_eq!(host.memory_swap, host.memory);
+        let net = gate_network(&cfg);
+        assert_ne!(net.internal, Some(true), "the gate has a way out");
+        // The instance firewall matches `orr+` (cloud-init's docker-user.sh).
+        assert_eq!(net.options.unwrap()[BRIDGE_NAME_OPTION], "orr-egress");
     }
 
     #[test]

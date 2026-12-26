@@ -1,6 +1,6 @@
 # Backlog
 
-A tab in the ADE: the tickets of the focused agent's folder, kept in `.orrery/backlog.json` there, each To do,
+A tab in the desktop app: the tickets of the focused agent's folder, kept in `.orrery/backlog.json` there, each To do,
 Doing or Done, with tags; Start types a ticket into the tab's session through the shell command `agent.send`
 (the app asks first), Start in a new session opens New session with it as the first prompt (an older app: on the
 clipboard), Copy prompt copies it; agents list, add, edit and move tickets through described actions. How to use it: [docs-site/use/backlog.md](../../../../docs-site/use/backlog.md).

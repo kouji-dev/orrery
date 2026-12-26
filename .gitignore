@@ -96,7 +96,7 @@ dist-ext/
 dev.log
 *.local.log
 
-# Angular's whole cache dir, not just cache/ — it also writes .angular/ at ade/
+# Angular's whole cache dir, not just cache/
 .angular/
 
 # Claude Code: personal, machine-specific settings (CARGO_TARGET_DIR etc.)
@@ -114,9 +114,6 @@ landing/css/
 landing/docs/*
 !landing/docs/docs.css
 !landing/docs/docs.js
-
-# Dev ADE: isolated harness home
-.dev/
 
 # kouji-design: which canvas and Design System artifact design/ syncs with (local only)
 design/.canvas.json

@@ -5,7 +5,7 @@
  * through the routes it already uses. `reset` means refresh everything.
  *
  * - [`SseParser`]: `text/event-stream` text in, events out, chunk by chunk
- *   (the ADE feeds it what its Rust side reads; a browser feeds it `fetch`'s body).
+ *   (the desktop app feeds it what its Rust side reads; a browser feeds it `fetch`'s body).
  * - [`cloudEvents`]: the `fetch`-streaming client (headers, so not `EventSource`):
  *   the token in `Authorization`, never the query, and `Last-Event-ID` to resume.
  * - [`backoffMs`]: the reconnect delay, 1 s doubling to 30 s.

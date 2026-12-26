@@ -124,6 +124,10 @@ export class CloudApi {
   async magicStart(email: string): Promise<void> {
     await this.call("POST", "/auth/magic/start", { email });
   }
+  /** The code from the same mail, typed in the browser (or the Home Screen app) that asked: sets the session cookie. */
+  async magicCode(code: string): Promise<void> {
+    await this.call("POST", "/auth/magic/code", { code });
+  }
   /** The display currency and the name. Answers the new `/me`. */
   updateMe(patch: { display_currency?: string; name?: string }): Promise<Me> {
     return this.call("PATCH", "/me", patch);

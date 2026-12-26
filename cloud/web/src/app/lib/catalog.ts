@@ -94,7 +94,7 @@ export function provisioningSteps(region: string): string[] {
 export type JoinOs = "windows" | "macos" | "linux";
 
 /** Where the harness installers live (the landing site; `landing/install.ps1`, `landing/install.sh`). */
-export const INSTALL_BASE = "https://orrery.kouji.dev";
+export const INSTALL_BASE = "https://getorrery.dev";
 
 export const JOIN_OS: readonly { id: JoinOs; label: string; hint: string }[] = [
   { id: "windows", label: "Windows", hint: "In PowerShell; puts orrery.exe in ~\\.orrery\\bin and on your PATH." },

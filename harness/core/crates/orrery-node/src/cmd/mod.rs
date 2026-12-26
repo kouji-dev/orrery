@@ -20,3 +20,6 @@ mod containers;
 mod repo;
 pub mod serve;
 mod session_config;
+// The instance's `upgrade` command.
+#[cfg(feature = "cloud")]
+mod upgrade;

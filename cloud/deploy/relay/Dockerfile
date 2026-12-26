@@ -13,7 +13,8 @@
 # `--target bin --output type=local,dest=out` exports the binaries instead
 # (with --build-arg PACKAGES="-p orrery-relay -p orrery-cli" for `orrery` too).
 
-ARG RUST_VERSION=1.95.0
+# The version rust-toolchain.toml pins.
+ARG RUST_VERSION=1.97.0
 
 FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS build
 ARG ZIG_VERSION=0.13.0

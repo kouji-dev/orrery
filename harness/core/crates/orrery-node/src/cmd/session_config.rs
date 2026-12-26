@@ -46,6 +46,51 @@ pub(super) fn session_config_now(serve_args: &[String], profile: Option<&str>) -
     }
 }
 
+/// The hosts the node's own user configuration names: each provider's
+/// `baseUrl` and each remote MCP server's `url`. A session on a filtered
+/// network reaches them too. Never a repository's: it cannot widen the policy.
+pub(super) fn provider_hosts() -> Vec<String> {
+    orrery_config::layer::user_dir()
+        .and_then(|u| std::fs::read_to_string(u.join(orrery_config::CONFIG_FILE)).ok())
+        .and_then(|text| toml::from_str(&text).ok())
+        .map_or_else(Vec::new, |user| configured_hosts(&user))
+}
+
+fn configured_hosts(user: &toml::Table) -> Vec<String> {
+    fn walk(table: &toml::Table, out: &mut Vec<String>) {
+        for (key, value) in table {
+            match value {
+                toml::Value::Table(t) => walk(t, out),
+                toml::Value::String(s)
+                    if matches!(key.as_str(), "baseUrl" | "base_url" | "url") =>
+                {
+                    out.extend(url_host(s));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for section in ["provider", "providers", "profile", "mcp_servers"] {
+        if let Some(t) = user.get(section).and_then(toml::Value::as_table) {
+            walk(t, &mut out);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The host of an `http(s)` address, lowercase, without its port.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
 /// The values of `--provider` in a `serve` line's arguments, fixtures aside.
 fn provider_flags(serve_args: &[String]) -> Vec<String> {
     serve_args
@@ -235,6 +280,18 @@ fn externalise_keys(
 #[cfg(test)]
 mod gap_tests {
     use super::*;
+
+    #[test]
+    fn a_filtered_session_reaches_the_hosts_its_configuration_names() {
+        let user = toml::from_str(
+            "[providers.work]\nbaseUrl = \"https://LLM.example.com:8443/v1\"\n[profile.a.providers.b]\nbaseUrl = \"http://u:p@two.example.com\"\n[mcp_servers.jira]\nurl = \"https://mcp.example.com/sse\"\n[mcp_servers.local]\ncommand = \"x\"\n[cloud]\nurl = \"https://not.example.com\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configured_hosts(&user),
+            ["llm.example.com", "mcp.example.com", "two.example.com"]
+        );
+    }
 
     const USER: &str = r#"
 [providers]

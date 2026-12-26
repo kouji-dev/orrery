@@ -1,6 +1,6 @@
 /**
  * `@getorrery/chat` — the Orrery chat as Angular + kouji-ui components, written
- * once for the ADE and the web app (platform decision 0002, plans 05 and 06).
+ * once for the desktop app and the web app (platform decision 0002, plans 05 and 06).
  *
  * ```ts
  * import { AguiSession } from "@getorrery/client";

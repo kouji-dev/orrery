@@ -76,18 +76,6 @@ Read by `orrery-desktop` when it starts, with `ORRERY_HOME` above. The options d
 | `ORRERY_HARNESS_BIN` | The `orrery` it runs (the node, installs), instead of the one beside it or on `PATH`. |
 | `ORRERY_NODE_TOKEN` | The token a node on another machine issued (`orrery node token`). Same as `--token`. |
 
-## The old ADE, in development
-
-The old ADE (`orrery-ade.exe`, frozen) reads these. `pnpm dev` in `orrery-ade` sets the first two for a development build ("Orrery Dev"); setting `ORRERY_HARNESS_HOME` also makes it behave as a development build.
-
-| Variable | Effect |
-|---|---|
-| `ORRERY_HARNESS_BIN` | The `orrery` the old ADE runs, instead of finding one. |
-| `ORRERY_HARNESS_HOME` | The harness home for the dev app (node, config, sessions); `pnpm dev` sets `<orrery-ade>/.dev/orrery-home`. |
-| `ORRERY_DEV_CLOUD` | `1`: a dev build may use a stored sign-in to a Cloud on this computer (`localhost`, `127.0.0.1`). Without it, a dev build ignores such a sign-in and makes no Cloud connection. |
-
 **Limits**
 
 - `GITHUB_TOKEN` does not open a private repository's zips: the download fails ([Install](../extend/install.md#limits)).
-- A dev build never checks `orrery-releases` for updates; Settings says "updates are off in a dev build".
-- `ORRERY_DEV_CLOUD` only affects a local Cloud. A sign-in to a Cloud on another host is used as in a release.

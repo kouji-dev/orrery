@@ -51,3 +51,18 @@ test("PWA: manifest and service worker are served", async ({ request }) => {
   expect(sw.ok()).toBe(true);
   expect(await sw.text()).toContain('pathname.startsWith("/api/")');
 });
+
+test.describe("on an iPhone, in Safari", () => {
+  test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" });
+
+  test("Settings says how to install, since no iOS browser offers it", async ({ page }) => {
+    await mockCloud(page);
+    // Safari has no PushManager outside the installed app.
+    await page.addInitScript(() => delete (window as unknown as { PushManager?: unknown }).PushManager);
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Skip" }).click({ timeout: 2_000 }).catch(() => undefined);
+    await expect(page.getByText("Tap Share, then Add to Home Screen.")).toBeVisible();
+    await expect(page.getByText("iPhone and iPad send pushes only to the installed app")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});

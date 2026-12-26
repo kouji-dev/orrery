@@ -5,7 +5,7 @@
 //! `[listing]`, one tool `hello`, a test the way the examples test and a README.
 //! Nothing is built or installed; the README and the report say how.
 //!
-//! `--view rust|tsx` writes a Workspace extension with one view for the ADE
+//! `--view rust|tsx` writes a Workspace extension with one view for the desktop app
 //! instead (decisions 0142, 0157): no process, one `[surface.panel]`.
 
 use std::path::{Path, PathBuf};

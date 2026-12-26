@@ -808,7 +808,7 @@ fn stage(
     if skills.is_dir() {
         copy_dir(&skills, &stage.join("skills"))?;
     }
-    // Its views (decision 0142): the JSX the ADE compiles when it loads them,
+    // Its views (decision 0142): the JSX the desktop app compiles when it loads them,
     // copied as written. Their tests and packages stay in the repository.
     let views = ext.dir.join("views");
     if views.is_dir() {
@@ -1123,7 +1123,7 @@ mod tests {
     }
 
     /// Decision 0142: an extension's views ride in its staged package, so a
-    /// shipped extension's view is there when the ADE loads it.
+    /// shipped extension's view is there when the desktop app loads it.
     #[test]
     fn a_package_takes_its_views_and_skills() {
         let tmp = tempfile::tempdir().unwrap();

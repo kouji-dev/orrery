@@ -1,5 +1,5 @@
 //! `orrery machine add|list|remove` (decision 0146 §5): the other computers
-//! the ADE reaches over SSH, as `[machines.<name>] ssh` in the person's
+//! the desktop app reaches over SSH, as `[machines.<name>] ssh` in the person's
 //! `config-ade.toml`. Writing the key by hand does the same (decision 0003).
 //!
 //! `add` first checks that `ssh <address> orrery --version` answers, using
@@ -162,7 +162,7 @@ fn check(name: &str, ssh: &str) -> Result<(), Report> {
         Ok(out) => out,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(Report::failure("`ssh` is not installed on this machine")
-                .note("the ADE reaches other machines with your own SSH client")
+                .note("the desktop app reaches other machines with your own SSH client")
                 .step(
                     "install OpenSSH's client, then try again",
                     format!("orrery machine add {name} {ssh}"),
@@ -228,7 +228,7 @@ fn list(cli: &Cli) -> ! {
         println!("{}", style::quiet("no machines yet: only this one"));
         println!(
             "{}",
-            Report::success("add one the ADE reaches over SSH")
+            Report::success("add one the desktop app reaches over SSH")
                 .step("add", "orrery machine add box me@box")
                 .render()
                 .trim_end()

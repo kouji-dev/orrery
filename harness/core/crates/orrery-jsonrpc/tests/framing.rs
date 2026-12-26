@@ -61,7 +61,7 @@ async fn a_newline_inside_a_body_would_be_a_second_message() {
 
 #[tokio::test]
 async fn the_async_reader_and_the_moved_in_sync_one_agree() {
-    // `content_length.rs` came over verbatim from the ADE with its tests. This
+    // `content_length.rs` came over verbatim from the desktop app with its tests. This
     // asserts the async reader added beside it reads exactly what that writer
     // writes — the two must not drift.
     let mut framed = Vec::new();

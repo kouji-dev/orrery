@@ -1,5 +1,5 @@
 // Coming from the old ADE (decision 0159 §1): the first run asks once, before
-// anything else, whether to bring over its projects and agents (design/ade-terminal:
+// anything else, whether to bring over its projects and agents (decision 0159:
 // from-old-ade). The host runs `orrery ade import`; the answer is written there.
 import { signal } from "nsh";
 import { call } from "./orrery.js";

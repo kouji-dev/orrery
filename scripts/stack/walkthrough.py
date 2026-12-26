@@ -293,13 +293,13 @@ def container_on_instance(s, cols, linux_bin, boot_minutes, stripe_mock):
         server = ((server_of(iid) or {}).get("fake") or {}).get("container")
         mid = v.get("machine_id")
         idle = 20
-        dropin = "/etc/systemd/system/orrery-node.service.d"
+        dropin = f"/etc/systemd/system/{NODE_UNIT}.service.d"
         in_server(server, "sh", "-c",
                   f'mkdir -p {dropin} && printf "[Service]\nEnvironment=ORRERY_NODE_IDLE_SECS={idle}\n" > '
-                  f"{dropin}/rehearsal.conf && systemctl daemon-reload && systemctl restart orrery-node")
+                  f"{dropin}/rehearsal.conf && systemctl daemon-reload && systemctl restart {NODE_UNIT}")
         check("setup: the node restarted with ORRERY_NODE_IDLE_SECS=20, online again",
               wait(lambda: machine_presence(s, mid) == "online", 120, 2), machine_presence(s, mid))
-        cat = lambda: in_server(server, "cat", "/root/.orrery/config.toml").stdout  # noqa: E731
+        cat = lambda: in_server(server, "cat", INSTANCE_CONFIG).stdout  # noqa: E731
         vault_secret(s, "rehearsal", INSTANCE_SECRET, "/work/.fixture/text-turn.jsonl", cat, mid,
                      "the instance's ~/.orrery/config.toml")
         st, _, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.spare.kind", "value": "fixture"},
@@ -629,6 +629,10 @@ INSTANCE_SECRET = "sk-rehearsal-" + "7c41d9e2b5a8f063"
 SPARE_SECRET = "sk-spare-" + "0b9e57a1c3d2f486"
 
 
+# The instance's own machine: its unit and its home (platform decision 0026).
+NODE_UNIT = "orrery-node@default"
+INSTANCE_CONFIG = "/var/lib/orrery/homes/default/.orrery/config.toml"
+
 # A repository on an instance: /root/ws, the fixture stream (stdin) committed.
 REPO_SCRIPT = ("set -e; rm -rf /root/ws; git init -q -b main /root/ws; cd /root/ws; "
                "git config user.email r@orrery.local; git config user.name R; mkdir .fixture; "
@@ -779,6 +783,23 @@ class Aux:
         src = open(os.path.join(REPO, "landing", "install.sh"), encoding="utf-8").read()
         import re  # noqa: PLC0415
         src = re.sub(r'(?m)^LATEST_URL=.*$', f'LATEST_URL="{base}/harness-latest.json"', src)
+        # This build's extensions: a machine installs them from the release of
+        # its orrery's version, which a rehearsal never published. The fixture
+        # provider too, which no real machine gets.
+        ext = os.path.join(os.path.dirname(os.path.abspath(linux_bin)), "extensions")
+        if not os.path.isdir(ext):
+            stack.die(f"no extensions/ beside {linux_bin}: build them there with "
+                      "`cargo xtask dev-extensions --shipped --no-install`")
+        with tarfile.open(os.path.join(rel, "extensions.tar.gz"), "w:gz") as t:
+            t.add(ext, "extensions")
+        src += f"""
+# The rehearsal's own lines (walkthrough.py).
+from=/var/lib/orrery/rehearsal
+mkdir -p "$from"
+curl -fsSL "{base}/extensions.tar.gz" | tar -xz -C "$from"
+printf '\\n[registry]\\nextensionSources = ["%s"]\\n' "$from/extensions" >>"$HOME/.orrery/config.toml"
+orrery install fixture --yes
+"""
         with open(os.path.join(rel, "install.sh"), "w", newline="\n") as f:
             f.write(src)
         if not serve:
@@ -1011,18 +1032,18 @@ def _instance(s, sizes, boot_minutes):
           fws)
     r = in_server(container, "cloud-init", "status", "--long")
     check("cloud-init on the server: status done", "status: done" in r.stdout, r.stdout[-400:] + r.stderr[-200:])
-    r = in_server(container, "systemctl", "is-active", "orrery-node", "orrery-docker-user")
-    check("orrery-node and orrery-docker-user active (systemd)", r.stdout.split() == ["active", "active"], r.stdout)
+    r = in_server(container, "systemctl", "is-active", NODE_UNIT, "orrery-docker-user")
+    check(f"{NODE_UNIT} and orrery-docker-user active (systemd)", r.stdout.split() == ["active", "active"], r.stdout)
     mid = v.get("machine_id")
     r = s.cli("machines", check=False)
     check("orrery machines: prov-1 online linux", "prov-1" in r.stdout and
           any("prov-1" in l and "online" in l for l in r.stdout.splitlines()), r.stdout)
 
     # -- vault: a provider key marked secret, set in the web app, lands on the instance
-    cat = lambda: in_server(container, "cat", "/root/.orrery/config.toml").stdout  # noqa: E731
+    cat = lambda: in_server(container, "cat", INSTANCE_CONFIG).stdout  # noqa: E731
     vault_secret(s, "rehearsal", INSTANCE_SECRET, "/work/.fixture/text-turn.jsonl", cat, mid,
                  "the instance's ~/.orrery/config.toml")
-    r = in_server(container, "stat", "-c", "%a %U", "/root/.orrery/config.toml")
+    r = in_server(container, "stat", "-c", "%a %U", INSTANCE_CONFIG)
     check("…the file is 0600 root", r.stdout.strip() == "600 root", r.stdout)
     # A second provider's key, also secret: on the node, never in a session of the first (H2).
     st, body, _ = s.api("PUT", "/config", {"keys": [{"key": "providers.spare.kind", "value": "fixture"},
@@ -1043,7 +1064,7 @@ def _instance(s, sizes, boot_minutes):
     sess = f"orrery-{sid}"
     running = lambda: in_server(container, "docker", "inspect", "-f", "{{.State.Running}}", sess).stdout.strip()  # noqa: E731
     check("…its container runs on the instance (image from the registry)", wait(lambda: running() == "true", 300, 3),
-          running() + in_server(container, "journalctl", "-u", "orrery-node", "-n", "30", "--no-pager").stdout[-1500:])
+          running() + in_server(container, "journalctl", "-u", NODE_UNIT, "-n", "30", "--no-pager").stdout[-1500:])
 
     def attach_json():
         p = subprocess.run([s.orrery, "--workspace", s.ws, "attach", f"prov-1/{sid}", "--json"], env=s.env(),
@@ -1206,20 +1227,22 @@ class Hz:
 
 def hz_availability(hz, server_type, region):
     """((type, price), None) when `server_type` is orderable in `region` now,
-    else (None, why + the orderable alternatives at least as large)."""
+    else (None, why + the orderable alternatives at least as large). Read from
+    each type's own `locations` (docs.hetzner.cloud: `available`, and a
+    `deprecation` per location)."""
     types = hz.all("server_types", {})
-    dcs = [d for d in hz.all("datacenters", {}) if (d.get("location") or {}).get("name") == region]
-    if not dcs:
-        return None, f"Hetzner has no datacenter in `{region}`"
-    avail = set().union(*[set((d.get("server_types") or {}).get("available") or []) for d in dcs])
+    at = lambda t: next((x for x in t.get("locations") or [] if x.get("name") == region), None)  # noqa: E731
+    if not any(at(t) for t in types):
+        return None, f"Hetzner offers no server type in `{region}`"
     price = lambda t: next((p for p in t.get("prices") or [] if p.get("location") == region), None)  # noqa: E731
-    deprecated = lambda t: bool(t.get("deprecation") or t.get("deprecated"))  # noqa: E731
-    ok = lambda t: t.get("id") in avail and not deprecated(t) and price(t) is not None  # noqa: E731
+    deprecated = lambda t: bool((at(t) or {}).get("deprecation") or t.get("deprecation"))  # noqa: E731
+    ok = lambda t: bool((at(t) or {}).get("available")) and not deprecated(t) and price(t) is not None  # noqa: E731
     want = next((t for t in types if t.get("name") == server_type), None)
     if want and ok(want):
         return (want, price(want)), None
     why = (f"server type `{server_type}` does not exist" if not want else
            f"server type `{server_type}` is deprecated" if deprecated(want) else
+           f"server type `{server_type}` is not sold in {region}" if not at(want) else
            f"server type `{server_type}` is not orderable in {region} right now (out of stock)")
     big = lambda t: not want or (t.get("cores", 0) >= want.get("cores", 0)  # noqa: E731
                                  and t.get("memory", 0) >= want.get("memory", 0))
@@ -1320,18 +1343,18 @@ class DryHetzner:
             return [{"location": loc, "price_hourly": {"net": f"{net / 730:.4f}", "gross": f"{net * 1.19 / 730:.4f}"},
                      "price_monthly": {"net": f"{net:.4f}", "gross": f"{net * 1.19:.4f}"}}
                     for loc in ("fsn1", "nbg1", "hel1")]
+        gone = {"announced": "2025-10-01T00:00:00+00:00", "unavailable_after": "2026-01-01T00:00:00+00:00"}
+
+        def locations(deprecation=None):
+            return [{"id": n, "name": loc, "available": deprecation is None, "recommended": False,
+                     "deprecation": deprecation} for n, loc in enumerate(("fsn1", "nbg1", "hel1"), 1)]
         self.types = [{"id": i, "name": z["server_type"], "cores": z["vcpu"], "memory": z["memory_gb"],
                        "disk": z["disk_gb"],
-                       "deprecation": None, "prices": prices(z["provider_cents"])} for i, z in enumerate(sizes, 1)]
+                       "locations": locations(), "prices": prices(z["provider_cents"])} for i, z in enumerate(sizes, 1)]
         self.types += [{"id": 90, "name": "cx22", "cores": 2, "memory": 4, "disk": 40, "prices": prices(479),
-                        "deprecation": {"announced": "2025-10-01T00:00:00+00:00",
-                                        "unavailable_after": "2026-01-01T00:00:00+00:00"}},
-                       {"id": 91, "name": "cpx32", "cores": 4, "memory": 8, "disk": 160, "deprecation": None,
+                        "locations": locations(gone)},
+                       {"id": 91, "name": "cpx32", "cores": 4, "memory": 8, "disk": 160, "locations": locations(),
                         "prices": prices(1399)}]
-        avail = [t["id"] for t in self.types if not t.get("deprecation")]
-        self.dcs = [{"id": n, "name": f"{loc}-dc{n}", "location": {"name": loc},
-                     "server_types": {"supported": avail, "available": avail, "available_for_migration": avail}}
-                    for n, loc in enumerate(("fsn1", "nbg1", "hel1"), 1)]
         dry = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -1376,8 +1399,6 @@ class DryHetzner:
         page = {"meta": {"pagination": {"page": 1, "next_page": None}}}
         if method == "GET" and parts == ["server_types"]:
             return 200, dict(page, server_types=[t for t in self.types if q.get("name") in (None, t["name"])])
-        if method == "GET" and parts == ["datacenters"]:
-            return 200, dict(page, datacenters=self.dcs)
         if parts[0] in ("servers", "firewalls") and len(parts) == 1 and method == "GET":
             sel = dict(kv.split("=", 1) for kv in q.get("label_selector", "").split(",") if "=" in kv)
             rows = [x for x in self.world()[parts[0]] if q.get("name") in (None, x["name"])
@@ -1498,7 +1519,7 @@ def real_instance(s, a):
             check("the guard refuses a deprecated type and names orderable alternatives (cx22 → cpx32 …)",
                   why is not None and "deprecated" in why and "cpx32" in why, why)
             _, why = hz_availability(hz, size["server_type"], "ash")
-            check("…and a region with no datacenter", why is not None and "no datacenter" in why, why)
+            check("…and a region Hetzner sells nothing in", why is not None and "no server type" in why, why)
 
         # -- guard 3: the cost, and --yes-spend
         monthly, hourly = float(price["price_monthly"]["gross"]), float(price["price_hourly"]["gross"])
@@ -1546,7 +1567,7 @@ def _real_dry(s, hz, rec, a, size, t):
           [x["id"] for x in hz.labelled("firewalls", rec.run)] == [fw["id"]], (srv, fw))
     srv = hz.get(f"/servers/{srv['id']}")["server"]
     check(f"…the server is {t['name']} in {a.region}", srv["server_type"]["name"] == t["name"] and
-          srv["datacenter"]["location"]["name"] == a.region, srv)
+          srv["location"]["name"] == a.region, srv)
     f = hz.get(f"/firewalls/{fw['id']}")["firewall"]
     check("…its firewall has no inbound rule and is applied to it (decision 0008)",
           f["rules"] == [] and any((x.get("server") or {}).get("id") == srv["id"] for x in f["applied_to"]), f)
@@ -1580,7 +1601,7 @@ def _real(s, hz, rec, a, size, t):
           (seen, v.get("failure"), v.get("steps", [])[-3:]))
     srv = hz.get(f"/servers/{srv['id']}")["server"] if srv else {}
     check(f"…the server: {t['name']} in {a.region}, running", (srv.get("server_type") or {}).get("name") == t["name"]
-          and ((srv.get("datacenter") or {}).get("location") or {}).get("name") == a.region
+          and (srv.get("location") or {}).get("name") == a.region
           and srv.get("status") == "running", srv.get("status"))
     f = hz.get(f"/firewalls/{fw['id']}")["firewall"] if fw else {}
     check("…its firewall: no inbound rule, applied to the server (decision 0008)",
@@ -1606,6 +1627,18 @@ def _real(s, hz, rec, a, size, t):
         d = next((x for x in body.get("deliveries", []) if x.get("machine_id") == mid), {}) if st == 200 else {}
         return "providers.rehearsal.apiKey" in d.get("secret_keys", []) and REAL_SECRET not in json.dumps(body)
     check("GET /config/deliveries: delivered to prov-1, the secret key listed, no value", wait(delivered, 120, 2), "")
+
+    # -- the fixture provider, which no machine is given: installed and granted from Cloud
+    st, body, _ = s.api("POST", f"/machines/{mid}/extensions/install", {"source": "fixture"})
+    check("POST /machines/:id/extensions/install {fixture}: 202", st == 202, body)
+    cid = body.get("id")
+    installed = lambda: s.api("GET", f"/machines/{mid}/commands/{cid}")[1]  # noqa: E731
+    wait(lambda: installed().get("state") in ("done", "failed"), 300, 3)
+    check("…installed on prov-1", installed().get("state") == "done", installed())
+    st, body, _ = s.api("PUT", "/config", {"keys": [{"key": "extensions.fixture.granted",
+                                                     "value": ["read $WORKSPACE/**"]}]})
+    check("PUT /config: what it asks for is granted", st == 200, body)
+    time.sleep(5)  # the relay's hint brings it to the node
 
     # -- a container session on the instance (the universal image), a fixture turn through the relay
     st, body, _ = s.api("POST", "/sessions", {"machine_id": mid, "repo": a.repo_url, "agent": "main",

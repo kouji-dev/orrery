@@ -127,7 +127,7 @@ export function framesOf(transport: Transport): AsyncIterable<Frame> {
       let wake: (() => void) | undefined;
       const stop = transport.subscribe(
         (raw) => {
-          // Any transport, ours or a host's own (the ADE's), reads the wire.
+          // Any transport, ours or a host's own (the desktop app's), reads the wire.
           const frame = frameOf(raw);
           if (!frame) return;
           queue.push(frame);

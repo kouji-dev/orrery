@@ -199,7 +199,7 @@ fn argv_reuses_ade_knowledge() {
 #[test]
 #[cfg(windows)]
 fn a_windows_shim_is_launched_through_its_interpreter() {
-    // The ADE's `launch_prefix`, ported: `CreateProcessW` cannot start a
+    // The desktop app's `launch_prefix`, ported: `CreateProcessW` cannot start a
     // `.cmd`, so it goes through `cmd.exe /c call`, and a `.ps1` through
     // PowerShell.
     let (program, args) = launch_prefix(Path::new(r"C:\npm\claude.cmd"));
@@ -346,7 +346,7 @@ grader = "wrote-the-file"
     }
 }
 
-/// A bare `[adapter.claude]` is the ADE's own argv, and an id nobody knows
+/// A bare `[adapter.claude]` is the desktop app's own argv, and an id nobody knows
 /// without a `command` is the person's mistake, said by name.
 #[test]
 fn a_bare_block_falls_back_to_the_known_argv() {

@@ -34,6 +34,7 @@ a.o-item:hover, a.o-tabbar__item:hover { text-decoration: none; }
 .start { --kj-button-justify: flex-start; }
 .field-label { display: block; margin-bottom: var(--sp-3); }
 .code-field { width: 150px; font: var(--fw-medium) var(--fs-phone) var(--font-mono); letter-spacing: 0.12em; border-color: var(--accent); }
+.code-field--block { width: 100%; }
 .empty-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-6); color: var(--ink-3); font-size: var(--fs-meta); }
 .p-empty { margin: var(--sp-4) var(--sp-7); font-size: var(--fs-body); color: var(--ink-3); line-height: 21px; }
 .err-line { color: var(--sem-del); font-size: var(--fs-meta); line-height: 20px; }

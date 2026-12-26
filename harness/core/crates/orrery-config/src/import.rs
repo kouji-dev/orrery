@@ -11,7 +11,7 @@
 //!
 //! # It is mapping, not reverse engineering
 //!
-//! The ADE already drives both tools and knows their config shapes — see
+//! The desktop app already drives both tools and knows their config shapes — see
 //! `ade/src-tauri/src/agents/adapters/claude.rs`, whose tests read
 //! `settings.json`'s `permissions.allow` and merge into its `hooks` table, and
 //! `codex.rs`, which merges into `~/.codex/config.toml`'s `mcp_servers` and

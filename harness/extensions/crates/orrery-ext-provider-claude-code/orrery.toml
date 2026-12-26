@@ -8,11 +8,11 @@ version = "0.0.0"
 [provides]
 providers = ["claude-code"]
 
-# Claude Code in a tab of the ADE (decisions 0148, 0149): the same `claude`, so no new [requires].
+# Claude Code in a tab of the desktop app (decisions 0148, 0149): the same `claude`, so no new [requires].
 # Its state comes from its own hooks (decision 0151): `--settings` adds, for this run only, hooks that
 # run `orrery node notify` (a prompt or a tool: working; a permission or a question: needs-you; the
 # end of a reply: done). A permission also says what it asks (decision 0173): `--ask permission
-# --stdin` takes the hook's `message` as the question, so the ADE's Needs you can answer it with
+# --stdin` takes the hook's `message` as the question, so the desktop app's Needs you can answer it with
 # `answers` below. The node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does
 # nothing. No `|`, `&`, `<`, `>` or `^` in the JSON: on Windows `claude.cmd` passes it through cmd.exe.
 [[provides.launchers]]

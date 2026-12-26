@@ -4,8 +4,10 @@
 #   cp .env.example .env    # then fill it in
 #   docker compose up -d
 #
-# The image is built by .github/workflows/relay.yml on every harness-v* tag;
-# `docker compose up -d --build` builds it here from the repo instead.
+# The image is built by .github/workflows/relay.yml, by hand after a harness
+# release, and is private on ghcr.io until its owner makes it public:
+# `docker login ghcr.io` first, or `docker compose up -d --build`, which
+# builds it here from the repo instead.
 
 name: orrery-relay
 

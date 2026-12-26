@@ -1,0 +1,1267 @@
+{
+ "tasks": [
+  {
+   "id": "MOB-01",
+   "stage": "phone",
+   "stream": "web",
+   "title": "The web app's production build cannot resolve lexical and @lexical/*",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "node_modules/@kouji-ui/components/fesm2022/kouji-ui-components.mjs:13628,13671,13750,13892,14013,14067 import `lexical` and `@lexical/{rich-text,list,code,link,history}`; @kouji-ui/core's kouji-ui-core-engine-*.mjs:1-4 imports lexical, rich-text, selection and html statically. require.resolve from both packages gives MODULE_NOT_FOUND for all nine. cloud/web/angular.json:54 externalises only `echarts`, `@lexical/markdown` and `@monaco-editor/loader`. pnpm-lock.yaml held lexical@0.45.0 at e2c723b1 (2026-10-16) and has had none since c8ee5ad9 (2026-10-31). `ng build` itself was not run (read-only task). docs/release-readiness.md:177 marks the built app as checked; that dates from before the packages went away. Line 64 of the same file still lists this as open.",
+   "fix": "Orrery never opens kouji's rich-text editor, so add `lexical` and the missing `@lexical/*` names (code, history, html, link, list, rich-text, selection) to externalDependencies in angular.json. If the bundle still pulls them in, add them as dependencies at ^0.38.0, the peer range. Then build and check the 3 MB initial budget, which has not been measured since the kouji-ui bumps. Correct readiness lines 64 and 177.",
+   "files": [
+    "cloud/web/angular.json",
+    "cloud/web/package.json",
+    "pnpm-lock.yaml",
+    "docs/release-readiness.md"
+   ],
+   "accept": [
+    "pnpm -C cloud/web run build",
+    "pnpm -C cloud/web exec playwright test e2e/offline.spec.ts"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-02",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Charts in a session fail in the browser: echarts is left as a bare import",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/web/angular.json:54 marks `echarts` external, so the browser is asked to load the bare name `echarts` and index.html has no import map. harness/clients/chat-angular/src/lib/surface.component.ts:217 draws `<kj-chart>`, and kouji-ui falls back to `await import('echarts')` (kouji-ui-components.mjs:3203). No echarts loader is provided anywhere in cloud/web, ui/angular or chat-angular. echarts@6.1.0 is installed and resolves.",
+   "fix": "Remove `echarts` from externalDependencies so it becomes a lazy chunk. Add a Playwright spec on the built app that draws a chart surface from a fixture and expects a canvas or svg.",
+   "files": [
+    "cloud/web/angular.json",
+    "cloud/web/e2e/chart.spec.ts"
+   ],
+   "accept": [
+    "pnpm -C cloud/web run build",
+    "pnpm -C cloud/web exec playwright test e2e/chart.spec.ts"
+   ],
+   "dependsOn": [
+    "MOB-01"
+   ]
+  },
+  {
+   "id": "MOB-03",
+   "stage": "phone",
+   "stream": "web",
+   "title": "A session open for more than 90 s dies on the first dropped connection",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "cloud/web/src/app/state/session-streams.ts: `started` is set when the first frame arrives, and line 233 throws when `Date.now() - started > START_WAIT_MS` (90 s). After a longer healthy session, the first drop (phone locked, Wi-Fi to 4G, relay restart) therefore ends the stream instead of retrying. explainRelayError also retries only close code 1006 once attached; any other code such as 1001 or 1012 is `never`. The chat then says 'reload to re-attach' (chat.component.ts:268), and an installed iPhone app has no reload button. test/relay.spec.ts has no reconnect test.",
+   "fix": "When a live attach drops, restart the 90 s window from the drop. Retry every close code except a refusal, and retry at once on `online` and when the page becomes visible. When it does give up, show a Reconnect button instead of 'reload'. Add specs: a drop after 10 minutes reattaches with `since`; 1001 and 1012 retry; a refusal does not.",
+   "files": [
+    "cloud/web/src/app/state/session-streams.ts",
+    "cloud/web/src/app/pages/session.page.ts",
+    "cloud/web/test/relay.spec.ts"
+   ],
+   "accept": [
+    "pnpm -C cloud/web exec vitest run test/relay.spec.ts",
+    "pnpm -C cloud/web run typecheck"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-04",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Email sign-in cannot complete inside the installed iPhone app",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "cloud/server/src/routes/account.rs:385 (magic_lookup) refuses a link opened without the `orrery_signin` cookie of the browser that asked, and redirects to `?error=link_other_browser`. On iOS a link in Mail opens in Safari, which does not share cookies with a Home Screen app, and iOS push works only from the Home Screen app. The sign-in page offers only GitHub or the link (pages/sign-in.page.ts: 'Passkeys are coming'). So an iPhone user who signs in by email never gets a signed-in app or a push. This follows from the code and iOS platform rules; it was not tried on a device.",
+   "fix": "Put a short one-time code in the same mail and a code field on the 'Check your inbox' screen. It posts to a new route that checks the code together with the browser-binding cookie, single use, 15 min, with a limit on wrong tries. Draw the state on the sign-in board first and document it.",
+   "files": [
+    "cloud/server/src/routes/account.rs",
+    "cloud/server/src/routes/mod.rs",
+    "cloud/server/src/mail.rs",
+    "cloud/server/migrations/0021_magic_code.sql",
+    "cloud/server/migrations/postgres/0021_magic_code.sql",
+    "cloud/server/tests/production.rs",
+    "cloud/web/src/app/pages/sign-in.page.ts",
+    "cloud/web/src/app/api/cloud-api.ts",
+    "cloud/web/e2e/sign-in.spec.ts",
+    "cloud/web/e2e/mock-api.ts",
+    "design/phone/phone-components.dc.html"
+   ],
+   "accept": [
+    "cargo test -j 6 -p orrery-cloud --test production magic",
+    "pnpm -C cloud/web exec playwright test e2e/sign-in.spec.ts"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-05",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Signing in drops the rest of the link: the pairing code and ?review=1 are lost",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/web/src/app/state/auth.ts:32 builds `here` from the path segments only. A signed-out phone that opens `/pair?code=ABCD-EFGH` (cloud/server/src/routes/pair.rs:124) or a push link with `?review=1` goes to sign-in with next=/pair or next=/sessions/…, and comes back without the code or the consent sheet. e2e/pair.spec.ts covers only the signed-in case.",
+   "fix": "Take the full URL from the router's current navigation, query included, for `next`. Test /pair?code= while signed out.",
+   "files": [
+    "cloud/web/src/app/state/auth.ts",
+    "cloud/web/e2e/pair.spec.ts"
+   ],
+   "accept": [
+    "pnpm -C cloud/web exec playwright test e2e/pair.spec.ts"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-06",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Push stays on after sign-out, and shows 'On' when the server can no longer deliver",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/web/src/app/pages/settings.page.ts:503 signOut() never calls pwa.disable(), and the server's logout (routes/account.rs:561) does not touch push_subscriptions. A signed-out or handed-over phone keeps getting the old account's notifications, with session ids. state/pwa.ts:89 check() reports 'on' from a local id only: after a VAPID key change or a row removed on the server, the person sees 'On' and gets nothing.",
+   "fix": "Call pwa.disable() before logout. In check(), send the live subscription again (POST /push/subscriptions already updates on conflict), and resubscribe when its applicationServerKey differs from GET /push/vapid. Extend push.spec.ts with both cases.",
+   "files": [
+    "cloud/web/src/app/pages/settings.page.ts",
+    "cloud/web/src/app/state/pwa.ts",
+    "cloud/web/e2e/push.spec.ts"
+   ],
+   "accept": [
+    "pnpm -C cloud/web exec playwright test e2e/push.spec.ts"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-07",
+   "stage": "phone",
+   "stream": "web",
+   "title": "The service worker saves an error page as the offline app",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/web/public/sw.js:101 stores every navigation response as /index.html without checking `res.ok`. A 502 from Caddy during a deploy becomes the offline shell until the next good load.",
+   "fix": "Store only ok responses. On a 5xx navigation, answer with the cached shell when there is one. Bump CACHE, and add a 502 case to offline.spec.ts.",
+   "files": [
+    "cloud/web/public/sw.js",
+    "cloud/web/e2e/offline.spec.ts"
+   ],
+   "accept": [
+    "pnpm -C cloud/web exec playwright test e2e/offline.spec.ts"
+   ],
+   "dependsOn": [
+    "MOB-01"
+   ]
+  },
+  {
+   "id": "MOB-08",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Nobody is told how to install it on an iPhone, and no docs page covers the phone",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "The Install button shows only when the browser fires beforeinstallprompt (settings.page.ts:107 and 202), which Safari on iOS never does. The only iOS hint is 'on iOS, install the app first' (settings.page.ts:360). Searching cloud/web/src and docs-site for 'Home Screen' finds nothing, and docs-site/use has no phone page. iOS push requires the Home Screen install (iOS 16.4+).",
+   "fix": "In Settings on iOS Safari outside standalone, show the steps: Share, Add to Home Screen, open it there, then turn on notifications. Write docs-site/use/phone.md covering install on iOS and Android, sign-in, push, answering a consent, offline, and Limits.",
+   "files": [
+    "cloud/web/src/app/pages/settings.page.ts",
+    "cloud/web/src/app/state/pwa.ts",
+    "cloud/web/e2e/phone.spec.ts",
+    "docs-site/use/phone.md",
+    "docs-site/use/cloud.md"
+   ],
+   "accept": [
+    "pnpm -C cloud/web exec playwright test e2e/phone.spec.ts",
+    "node scripts/site/build-docs.mjs"
+   ],
+   "dependsOn": [
+    "MOB-04"
+   ]
+  },
+  {
+   "id": "MOB-09",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Docs promise a relayed machine's Desktop agents on the phone; the web app only opens Orrery's own sessions",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "docs-site/use/desktop.md:1037 says use the relay when 'its agents are to be seen in every Orrery you sign in, the web and the phone'; harness decision 0161 says the same. Those agents run in node terminals, but harness/clients/sdk-ts/src and cloud/web/src/app/api/types.ts contain no terminal support, and session.page.ts can only draw an Orrery chat. Someone running Claude Code in Orrery Desktop will not find that agent on the phone.",
+   "fix": "For this release, make the docs true: say that the web and the phone show Orrery's own sessions, and that other agents show in Orrery Desktop only. Showing terminals on the phone is new work and needs its own decision.",
+   "files": [
+    "docs-site/use/desktop.md",
+    "docs-site/use/cloud.md"
+   ],
+   "accept": [
+    "node scripts/site/build-docs.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-10",
+   "stage": "phone",
+   "stream": "web",
+   "title": "No gate builds or tests the web app, which is how MOB-01 went unnoticed",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": ".github/workflows/cloud.yml runs fmt, clippy and cargo test for the server, then the image; it has no typecheck, vitest or Playwright for cloud/web. .github/workflows/test.yml and scripts/release/local-harness.mjs do not mention cloud/web. `gh run list` returned no runs for cloud.yml. Its trigger is manual only.",
+   "fix": "Add a `web` job to cloud.yml that `image` depends on: install, typecheck, vitest, build, and the mocked Playwright specs offline, phone, push, sign-in and pair. Keep one `gate` script in cloud/web/package.json so the owner's PC and CI run the same thing.",
+   "files": [
+    "cloud/web/package.json",
+    ".github/workflows/cloud.yml"
+   ],
+   "accept": [
+    "pnpm -C cloud/web run gate"
+   ],
+   "dependsOn": [
+    "MOB-01",
+    "MOB-03",
+    "MOB-04",
+    "MOB-05",
+    "MOB-06",
+    "MOB-07"
+   ]
+  },
+  {
+   "id": "MOB-11",
+   "stage": "phone",
+   "stream": "web",
+   "title": "Stale phone documents and board labels",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "design/phone/phone.dc.html:22 and 25 say 'designed, not built', but the panes are built (chat.component.ts:337; plan 41 W3.4 ticked). cloud/web/README.md ('The chat's token') says the browser pairs itself and keeps a client token in localStorage; state/relay-token.ts replaced that with 60 s tickets. docs/plans/06-phone.md still opens with 'Today: Nothing'.",
+   "fix": "Remove the two 'not built' labels and check the matching notes in the components boards. Correct the README's token paragraph and plan 06's Today section.",
+   "files": [
+    "design/phone/phone.dc.html",
+    "design/phone/phone-components.dc.html",
+    "cloud/web/README.md",
+    "docs/plans/06-phone.md"
+   ],
+   "accept": [
+    "! grep -n 'designed, not built' design/phone/phone.dc.html",
+    "! grep -n 'keeps it per account' cloud/web/README.md"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "MOB-12",
+   "stage": "phone",
+   "stream": "owner",
+   "title": "Host it over HTTPS with push keys, then prove it on a real iPhone and a real Android phone",
+   "blocker": true,
+   "who": "owner",
+   "size": "M",
+   "why": "curl to https://app.getorrery.dev/ and https://relay.getorrery.dev/healthz got no response (code 000); decision 0029 puts the app on app.getorrery.dev. Without VAPID_PRIVATE_KEY the server only logs pushes (cloud/server/src/main.rs:220). docs/plans/06-phone.md:23 and docs/release-readiness.md:178 both say no push has been received on a phone. Installing and Web Push need HTTPS and a real device.",
+   "fix": "After the Cloud deployment (the Cloud report's scope): run `docker compose -f cloud/docker-compose.yml run --rm cloud vapid-keys`, put VAPID_PRIVATE_KEY and VAPID_SUBJECT in cloud/.env, and restart. Then on an iPhone (iOS 16.4+, from the Home Screen) and on Android Chrome: install, sign in by GitHub and by email, turn on notifications, let a fixture session ask with nobody attached, tap the push and answer. Lock the phone for 5 minutes and check that the chat reconnects. Check light and dark at 360 to 430 px. Steps are in docs/go-live.md B5.",
+   "files": [],
+   "accept": [
+    "curl -fsS https://app.getorrery.dev/api/v1/push/vapid",
+    "grep -q \"^phone-tested: 20\" docs/factory/owner.md"
+   ],
+   "dependsOn": [
+    "MOB-01",
+    "MOB-03",
+    "MOB-04"
+   ]
+  },
+  {
+   "id": "CLD-01",
+   "stage": "cloud-1",
+   "stream": "cloud",
+   "title": "Prove the control plane and its image still build and pass at HEAD",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "Last commit touching cloud/server is e34e3aa4 (2026-11-09), while harness/ and the lockfile moved until 2026-12-24. `gh run list -w cloud.yml` returns nothing. scripts/release/*.mjs never names orrery-cloud, so no release gate covers it. The latest test.yml runs listed all failed.",
+   "fix": "Run fmt, clippy and the cloud test files one at a time, fix what broke, then build the image and smoke it with CLOUD_DEV=1 as cloud.yml does. Add orrery-cloud to the local release gate so it cannot drift again.",
+   "files": [
+    "cloud/server/src",
+    "cloud/server/tests",
+    "cloud/Dockerfile",
+    "scripts/release/local-harness.mjs"
+   ],
+   "accept": [
+    "cargo fmt -p orrery-cloud --check",
+    "cargo clippy -p orrery-cloud --tests -j 6 -- -D warnings",
+    "cargo test -p orrery-cloud -j 6 --test api",
+    "cargo test -p orrery-cloud -j 6 --test production",
+    "cargo test -p orrery-cloud -j 6 --test relay_tls",
+    "docker build -f cloud/Dockerfile -t orrery-cloud:check .",
+    "docker run --rm orrery-cloud:check --version",
+    "docker run --rm --entrypoint orrery-relay orrery-cloud:check --version"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-02",
+   "stage": "cloud-1",
+   "stream": "cloud",
+   "title": "Deploy the control plane with one command, behind Cloudflare, with off-site backups",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "docs/go-live.md A1-A3 is hand-typed commands, and the off-site copy is only a crontab example there. cloud/deploy holds only relay/. cloud/docker-compose.yml sets no `logging:` limits, while cloud/deploy/relay/compose.yml does. cloud/.env.example omits CLOUD_METRICS_TOKEN and CLOUD_INSTALL_URL. cloud/server/src/config.rs DEFAULT_INSTALL_URL is still orrery.kouji.dev.",
+   "fix": "scripts/deploy/cloud.mjs (`pnpm deploy:cloud`), docker-compose.cloudflare.yml, log limits in the compose files.",
+   "files": [
+    "scripts/deploy",
+    "cloud/docker-compose.yml",
+    "cloud/docker-compose.cloudflare.yml",
+    "cloud/Caddyfile",
+    "cloud/Caddyfile.cloudflare",
+    "cloud/Caddyfile.routes"
+   ],
+   "accept": [
+    "node --test scripts/deploy/cloud.test.mjs",
+    "grep -q max-size cloud/docker-compose.yml",
+    "grep -q max-size cloud/docker-compose.cloudflare.yml"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-03",
+   "stage": "cloud-1",
+   "stream": "docs",
+   "title": "The go-live runbook describes a flow that no longer exists",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "docs/go-live.md C3 and C4 say a main push runs universal-image.yml and cloud.yml and the harness tag runs relay.yml; all three are workflow_dispatch only. D3 and D4 order ADE 0.24.10 and 0.25.0. C2 expects orrery-relay 0.1.0, while its Cargo.toml says 0.5.0. docs/operations.md §1 and §3 repeat the trigger claims. docs/plans/README.md marks built plans 'not started'.",
+   "fix": "Rewrite go-live.md around the three stages and the scripts of CLD-02, and drop D3 and D4. Correct the triggers in operations.md and the statuses in plans/README.md.",
+   "files": [
+    "docs/go-live.md",
+    "docs/operations.md",
+    "docs/deployment.md",
+    "docs/plans/README.md",
+    "docs/plans/16-cloud-deployment.md"
+   ],
+   "accept": [
+    "! grep -nE '0\\.24\\.10|0\\.25\\.0' docs/go-live.md",
+    "grep -q \"deploy:cloud\" docs/go-live.md",
+    "node scripts/site/build-docs.mjs"
+   ],
+   "dependsOn": [
+    "CLD-02"
+   ]
+  },
+  {
+   "id": "CLD-04",
+   "stage": "cloud-1",
+   "stream": "owner",
+   "title": "getorrery.dev on Cloudflare DNS, and one server",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "curl https://app.getorrery.dev answers 'Could not resolve host'; the same for cloud., relay. and api. Plan 16 open question 1 (Fly.io or a VPS) is still open.",
+   "fix": "Move the domain's name servers from Hostinger to Cloudflare; make the token and R2 bucket; `pnpm deploy:cloud server`.",
+   "files": [],
+   "accept": [
+    "pnpm -s deploy:cloud check"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-05",
+   "stage": "cloud-1",
+   "stream": "owner",
+   "title": "Sign-in, mail and push accounts do not exist for the hosted domain",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "cloud/.env.example leaves GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, SMTP_URL and VAPID_PRIVATE_KEY empty. Without them main.rs only warns, and nobody can sign in. docs/release-readiness.md keeps GitHub, SMTP and Web Push as not verified for real.",
+   "fix": "Create the GitHub OAuth app with callback https://app.getorrery.dev/api/v1/auth/github/callback, an SMTP provider with SPF, DKIM and DMARC on getorrery.dev, and a VAPID key from `orrery-cloud vapid-keys`. Generate CLOUD_MASTER_KEY, RELAY_TOKEN and CLOUD_METRICS_TOKEN, and keep the master key off the server too.",
+   "files": [],
+   "accept": [
+    "pnpm -s deploy:cloud check"
+   ],
+   "dependsOn": [
+    "CLD-02",
+    "CLD-04"
+   ]
+  },
+  {
+   "id": "CLD-06",
+   "stage": "cloud-1",
+   "stream": "owner",
+   "title": "Terms, privacy and refund texts are drafts with blank legal fields",
+   "blocker": true,
+   "who": "owner",
+   "size": "M",
+   "why": "docs/legal/terms.md:7, privacy.md:7 and refunds.md:26 carry [OWNER: ...] marks for the legal entity, address, contact, dates, governing law and log retention. cloud/server/src/routes/legal.rs compiles them in and shows a DRAFT banner.",
+   "fix": "Answer every OWNER mark (entity, contact, minimum age, law and courts, processors, retention) and have the texts reviewed. An agent then writes the answers in, removes the DRAFT headers and rebuilds the image.",
+   "files": [
+    "docs/legal/terms.md",
+    "docs/legal/privacy.md",
+    "docs/legal/refunds.md"
+   ],
+   "accept": [
+    "! grep -rnE 'OWNER:|DRAFT' docs/legal"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-07",
+   "stage": "cloud-1",
+   "stream": "owner",
+   "title": "First production deploy and one real machine through the relay",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "Nothing is hosted (CLD-04). The only end-to-end runs recorded are local, from October 2026 (docs/release-readiness.md, docs/stack-walkthrough.md).",
+   "fix": "Run deploy.sh on the server, then smoke.sh. Sign in with GitHub and with a magic link, join one computer, attach from another device, receive one push on a phone, and restore one backup in a scratch compose project.",
+   "files": [],
+   "accept": [
+    "pnpm -s deploy:cloud status"
+   ],
+   "dependsOn": [
+    "CLD-01",
+    "CLD-02",
+    "CLD-04",
+    "CLD-05",
+    "CLD-06"
+   ]
+  },
+  {
+   "id": "CLD-08",
+   "stage": "cloud-2",
+   "stream": "machines",
+   "title": "A booked instance cannot run sessions: the released archive carries no extensions",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "harness/core/crates/orrery-node/src/cmd/containers.rs docker_runner returns an error when no `extensions/` folder sits beside the binary. harness/xtask/src/package_extensions.rs plan() packs only `orrery` in the archive (decision 0104), and landing/install.sh runs `rm -rf \"$lib/extensions\"`. cloud/server/src/provider.rs cloud_init installs with that script and writes sessions = \"container\", with no extension install step.",
+   "fix": "Let docker_runner go on without the shipped folder when the node's own ~/.orrery/extensions has extensions (they already reach containers through the hash cache), and fail naming `orrery install` when both are missing. In cloud_init, install the built-in tools and every provider extension into the home before the node starts; do the same for homes made by add_home. Ship it in the next harness release.",
+   "files": [
+    "harness/core/crates/orrery-node/src/cmd/containers.rs",
+    "harness/core/crates/orrery-node/src/cmd/cloud.rs",
+    "cloud/server/src/provider.rs",
+    "cloud/server/tests/production.rs",
+    "harness/core/crates/orrery-cli/tests/node_container.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-node -j 6 --lib cmd::containers",
+    "cargo test -p orrery-cloud -j 6 --test production",
+    "cargo test -p orrery-cli -j 6 --test node_container"
+   ],
+   "dependsOn": [
+    "CLD-01"
+   ]
+  },
+  {
+   "id": "CLD-09",
+   "stage": "cloud-2",
+   "stream": "machines",
+   "title": "The instance rehearsal calls Hetzner endpoints that were due for removal",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "scripts/stack/walkthrough.py:1211 reads GET /datacenters; lines 1549 and 1583 read server.datacenter. The Hetzner changelog says the datacenters endpoints are removed after 1 Oct 2026 and the server `datacenter` property was removed on 1 July 2026. cloud/server/src/fake_hetzner.rs:253 still answers `datacenter`, which hides it. walkthrough.py release() also serves an archive with only `orrery`, so it reproduces CLD-08.",
+   "fix": "Read availability from server_types[].locations and the region from server.location, and make the fake answer as the API does now. Then run the whole instance walkthrough on the fake Hetzner until it prints 0 failure(s).",
+   "files": [
+    "scripts/stack/walkthrough.py",
+    "cloud/server/src/fake_hetzner.rs"
+   ],
+   "accept": [
+    "! grep -n 'datacenter' scripts/stack/walkthrough.py",
+    "python scripts/stack/stack.py up --real-hetzner --dry-run --public-url https://example.com --dir .stack-dry",
+    "python scripts/stack/walkthrough.py instance --real-hetzner --dry-run --yes-spend --dir .stack-dry",
+    "python scripts/stack/stack.py down --dir .stack-dry",
+    "cargo test -p orrery-cloud -j 6 --lib fake_hetzner"
+   ],
+   "dependsOn": [
+    "CLD-08"
+   ]
+  },
+  {
+   "id": "CLD-10",
+   "stage": "cloud-2",
+   "stream": "owner",
+   "title": "The universal session image is not published",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "An anonymous ghcr.io pull token for kouji-dev/orrery-universal answers 403, and universal-image.yml has no recorded run. Cloud-init runs `docker pull` of ghcr.io/kouji-dev/orrery-universal:latest anonymously (provider.rs, config.rs CLOUD_IMAGE default).",
+   "fix": "Dispatch universal-image.yml (or build and push it from the deployment host) and set the ghcr package to public. The Dockerfile holds toolchains only, no private code.",
+   "files": [],
+   "accept": [
+    "docker manifest inspect ghcr.io/kouji-dev/orrery-universal:latest"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-11",
+   "stage": "cloud-2",
+   "stream": "cloud",
+   "title": "An unpaid instance keeps running and we keep paying for it",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "cloud/server/src/routes/billing.rs handles customer.subscription.deleted by setting billing_items.ended_at only, and invoice.payment_failed by setting past_due only. The past_due check I found is in instance creation (instances.rs:275). docs/pricing.md §4 says suspending or destroying a past_due account's instances is not built.",
+   "fix": "Add a leased job: past_due longer than the grace period emails, then powers off; longer than the second period destroys. An instance whose subscription ended is powered off too. Both periods are configuration, with the values the owner gives in CLD-13.",
+   "files": [
+    "cloud/server/src/jobs.rs",
+    "cloud/server/src/routes/billing.rs",
+    "cloud/server/src/routes/instances.rs",
+    "cloud/server/src/config.rs",
+    "cloud/server/migrations",
+    "cloud/server/migrations/postgres",
+    "cloud/server/tests/jobs.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-cloud -j 6 --test jobs past_due"
+   ],
+   "dependsOn": [
+    "CLD-01"
+   ]
+  },
+  {
+   "id": "CLD-12",
+   "stage": "cloud-2",
+   "stream": "machines",
+   "title": "No way to update the harness on a sold instance",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "docs/deployment.md §4.3 says there is no automatic update for instances yet. The node's command handler has install_extension, add_home and restart but no upgrade (orrery-node/src/cmd/cloud.rs:1981-2013). Without an owner SSH key the machine has no inbound access, so a security fix cannot reach it.",
+   "fix": "Add an `upgrade` node command for instances: fetch the pinned release, verify its sha256, replace the binary, restart the unit. Queue it from Cloud and show the node version on the machine page.",
+   "files": [
+    "harness/core/crates/orrery-node/src/cmd/cloud.rs",
+    "cloud/server/src/routes/commands.rs",
+    "cloud/server/src/routes/mod.rs",
+    "cloud/server/tests/api.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-node -j 6 --lib upgrade",
+    "cargo test -p orrery-cloud -j 6 --test api upgrade"
+   ],
+   "dependsOn": [
+    "CLD-08"
+   ]
+  },
+  {
+   "id": "CLD-13",
+   "stage": "cloud-2",
+   "stream": "owner",
+   "title": "Prices, tax and unpaid-account rules are not decided; Stripe and Hetzner accounts are untried",
+   "blocker": true,
+   "who": "owner",
+   "size": "M",
+   "why": "docs/pricing.md is headed DRAFT with nine open questions (VAT, dunning days, refunds, legal entity). Decision 0031 §3 calls its prices proposed. docs/release-readiness.md lists Stripe and Hetzner as mock-tested only. Plan 16 §5 notes the CX types were shown as not available from August 2026.",
+   "fix": "Confirm the plans, the hourly rate, the instance fees, VAT handling and the grace days. Create the Stripe products, prices and webhook in test mode and a Hetzner token, check that the cloud/sizes.toml types can be ordered, then run the one real instance walkthrough and go live.",
+   "files": [
+    "docs/pricing.md",
+    "cloud/sizes.toml"
+   ],
+   "accept": [
+    "! grep -n 'DRAFT' docs/pricing.md",
+    "pnpm -s deploy:cloud check"
+   ],
+   "dependsOn": [
+    "CLD-06",
+    "CLD-07",
+    "CLD-09",
+    "CLD-10",
+    "CLD-11"
+   ]
+  },
+  {
+   "id": "CLD-14",
+   "stage": "cloud-2",
+   "stream": "machines",
+   "title": "Outbound allowlist is recorded but not enforced",
+   "blocker": true,
+   "who": "agent",
+   "size": "L",
+   "why": "harness/core/crates/orrery-runner/src/k8s/spec.rs network_policy: `trusted` and a host list are 'all the internet less the metadata address'. The Docker runner only labels the network (runner.rs:560). session.network defaults to Open (orrery-config/src/session.rs). Decision 0030 §5 requires an allowlist per session, open only on request.",
+   "fix": "Put an egress proxy that filters by host name in front of session networks, for pods and Docker, and block direct egress. Default Cloud sessions to `trusted`, allow additions per account and per repository, and log each refused host.",
+   "files": [
+    "harness/core/crates/orrery-runner/src/k8s/spec.rs",
+    "harness/core/crates/orrery-runner/src/k8s/mod.rs",
+    "harness/core/crates/orrery-runner/src/runner.rs",
+    "harness/core/crates/orrery-config/src/session.rs",
+    "deploy/helm/orrery/templates/sessions.yaml",
+    "cloud/server/src/provider.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-runner -j 6 --features k8s --lib k8s::spec",
+    "cargo test -p orrery-runner -j 6 --lib egress"
+   ],
+   "dependsOn": [
+    "CLD-08"
+   ]
+  },
+  {
+   "id": "CLD-15",
+   "stage": "cloud-2",
+   "stream": "cloud",
+   "title": "No stored audit log of runs",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "The run, handoff and join audit lines in cloud/server are tracing output (target: \"audit\" in routes/account.rs, handoffs.rs, identity.rs); only configuration deliveries are kept as rows. No migration up to 0020 adds an audit table. Decision 0030 §5 requires who started what, where, with which secret names and which hosts.",
+   "fix": "Add an append-only audit table on both stores, written on run start and stop, sign-in, secret delivery (names only), refused hosts and budget changes. Add GET /audit with a JSON Lines export and a retention sweep.",
+   "files": [
+    "cloud/server/migrations",
+    "cloud/server/migrations/postgres",
+    "cloud/server/src/routes/audit.rs",
+    "cloud/server/src/routes/mod.rs",
+    "cloud/server/src/jobs.rs",
+    "cloud/server/tests/audit.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-cloud -j 6 --test audit"
+   ],
+   "dependsOn": [
+    "CLD-01"
+   ]
+  },
+  {
+   "id": "CLD-16",
+   "stage": "cloud-2",
+   "stream": "release",
+   "title": "Images are not scanned or rebuilt monthly",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "None of cloud.yml, node-image.yml and universal-image.yml has a scan step or a schedule; all three are workflow_dispatch only. Decision 0030 §5 requires both for the universal and Cloud images.",
+   "fix": "Add a scan that fails on critical findings and a monthly schedule for the universal image and the Cloud image. The schedule reverses the 'by hand only' rule of decision 0027 §2, so record it in a new decision.",
+   "files": [
+    ".github/workflows/universal-image.yml",
+    ".github/workflows/cloud.yml",
+    ".github/workflows/node-image.yml",
+    "docs/decisions"
+   ],
+   "accept": [
+    "grep -q 'schedule:' .github/workflows/universal-image.yml",
+    "grep -q 'schedule:' .github/workflows/cloud.yml",
+    "grep -qi 'severity' .github/workflows/cloud.yml",
+    "node --test scripts/release/workflows.test.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "CLD-17",
+   "stage": "cloud-3",
+   "stream": "pool",
+   "title": "The pool has no accounts: a cluster node belongs to one person",
+   "blocker": true,
+   "who": "agent",
+   "size": "L",
+   "why": "POST /sessions takes a machine_id and commands.rs machine_state selects machines `WHERE id = ?1 AND account_id = ?2`. deploy/README.md step 4 enrols the cluster's node with `orrery node join`, which binds it to the approving account. Searching cloud/server/src for k8s, cluster, tenant or pool finds no placement code. deploy/helm/orrery/templates/node.yaml runs one replica with one key pair. Decision 0030 §1-2 makes this pool the default product.",
+   "fix": "Write a decision first: how a pool node is registered by the operator, how an account's session is placed on it, and how each session gets only its own account's configuration, secrets and replication lease. Then build it in the control plane, relay checks and node, with a two-account isolation test.",
+   "files": [
+    "docs/decisions",
+    "docs/plans/13-pooled-cluster.md",
+    "cloud/server/migrations",
+    "cloud/server/migrations/postgres",
+    "cloud/server/src/routes/commands.rs",
+    "cloud/server/src/routes/machines.rs",
+    "cloud/server/src/routes/relay.rs",
+    "cloud/server/src/routes/config.rs",
+    "cloud/server/src/routes/sessions.rs",
+    "harness/core/crates/orrery-node/src/cmd/cloud.rs",
+    "harness/core/crates/orrery-node/src/cmd/containers.rs",
+    "deploy/helm/orrery/templates/node.yaml",
+    "cloud/server/tests/pool.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-cloud -j 6 --test pool",
+    "cargo test -p orrery-node -j 6 --lib pool"
+   ],
+   "dependsOn": [
+    "CLD-01"
+   ]
+  },
+  {
+   "id": "CLD-18",
+   "stage": "cloud-3",
+   "stream": "pool",
+   "title": "No agent-time meter, no plans, no usage billing",
+   "blocker": true,
+   "who": "agent",
+   "size": "L",
+   "why": "Migrations 0001-0020 add no usage or plan table. cloud/server/src/stripe.rs and routes/billing.rs bill one subscription per instance. docs/plans/17-metering-and-guards.md has every box open, and the code agrees. Decision 0031 §1-4 requires per-minute billing on a plan.",
+   "fix": "Write one idempotent usage row per run from sandbox start and stop, closed by the reconcile job when a stop is lost. Add Free and Pro plans, report hourly to a Stripe meter with included hours deducted first, and keep per-instance subscriptions for dedicated machines. Add storage by GB-month and a usage endpoint for Settings.",
+   "files": [
+    "cloud/server/migrations",
+    "cloud/server/migrations/postgres",
+    "cloud/server/src/usage.rs",
+    "cloud/server/src/stripe.rs",
+    "cloud/server/src/jobs.rs",
+    "cloud/server/src/routes/billing.rs",
+    "harness/core/crates/orrery-node/src/cmd/containers.rs",
+    "cloud/server/tests/usage.rs",
+    "docs/pricing.md"
+   ],
+   "accept": [
+    "cargo test -p orrery-cloud -j 6 --test usage"
+   ],
+   "dependsOn": [
+    "CLD-13",
+    "CLD-17"
+   ]
+  },
+  {
+   "id": "CLD-19",
+   "stage": "cloud-3",
+   "stream": "pool",
+   "title": "No account budget and no abuse check",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "The only budget in cloud/server is the harness [budget] keys written into cloud-init (provider.rs:591-612), a cap per run on instances. Nothing caps an account, warns at 80 %, stops at 100 %, or pauses a session at full CPU with no model call. Decision 0030 §5 and 0031 §6 require these.",
+   "fix": "Add a monthly cap per account, on by default, as a configuration key: push and email at 80 %, refuse new runs at 100 % naming the fix. Pause and flag a session at sustained full CPU with no model call. Require a card before the first Cloud run beyond the free plan.",
+   "files": [
+    "cloud/server/src/usage.rs",
+    "cloud/server/src/jobs.rs",
+    "cloud/server/src/routes/commands.rs",
+    "cloud/server/src/routes/observe.rs",
+    "cloud/server/migrations",
+    "cloud/server/migrations/postgres",
+    "cloud/server/tests/usage.rs"
+   ],
+   "accept": [
+    "cargo test -p orrery-cloud -j 6 --test usage budget",
+    "cargo test -p orrery-cloud -j 6 --test usage abuse"
+   ],
+   "dependsOn": [
+    "CLD-18"
+   ]
+  },
+  {
+   "id": "CLD-21",
+   "stage": "cloud-3",
+   "stream": "owner",
+   "title": "No cluster exists",
+   "blocker": true,
+   "who": "owner",
+   "size": "L",
+   "why": "Plan 16 open question 2 (k3s on Hetzner or managed Kubernetes) is unanswered, and docs/plans/README.md says plan 13 is 'verified on kind; not deployed'.",
+   "fix": "Choose the cluster and region and pay for it. Follow deploy/README.md: gVisor, CSI volumes, pod-max-pids, ingress and certificates, and Postgres for more than one replica. Then run plan 13's 'Done when' on it with two accounts.",
+   "files": [],
+   "accept": [
+    "kubectl get runtimeclass gvisor"
+   ],
+   "dependsOn": [
+    "CLD-10",
+    "CLD-14",
+    "CLD-15",
+    "CLD-16",
+    "CLD-17",
+    "CLD-19",
+    "REL-11"
+   ]
+  },
+  {
+   "id": "CLD-22",
+   "stage": "cloud-1",
+   "stream": "release",
+   "title": "The self-hosted relay's systemd unit points at a file the installer no longer writes",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/deploy/relay/orrery-relay.service has ExecStart=/usr/local/bin/orrery-relay and tells people to install with ORRERY_WITH_RELAY=1. landing/install.sh now runs `orrery install relay`, which writes to ~/.orrery/extensions/relay, and the unit sets ProtectHome=yes. The relay Dockerfile pins RUST_VERSION=1.95.0 while rust-toolchain.toml pins 1.97.0. The relay README says relay.yml runs on every harness tag; it is dispatch only.",
+   "fix": "Document copying the installed binary to /usr/local/bin in the unit and the README, align the Rust version, and correct the trigger text. Orrery Cloud's own compose does not use this unit.",
+   "files": [
+    "cloud/deploy/relay/orrery-relay.service",
+    "cloud/deploy/relay/README.md",
+    "cloud/deploy/relay/Dockerfile"
+   ],
+   "accept": [
+    "! grep -n 'orrery.kouji.dev' cloud/deploy/relay/orrery-relay.service",
+    "grep -q 'RUST_VERSION=1.97.0' cloud/deploy/relay/Dockerfile",
+    "docker build -f cloud/deploy/relay/Dockerfile -t orrery-relay:check ."
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-02",
+   "stage": "releases",
+   "stream": "release",
+   "title": "`pnpm release:harness` publishes npm only, with no binaries",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "package.json `release:harness` runs scripts/release/bump-harness.mjs, which pushes the branch and tag and prints 'the Harness release workflow is building it'. harness-release.yml and release-crates.yml have their tag trigger commented out, and relay.yml is workflow_dispatch only. release-npm.yml still runs on harness-v* tags, so npm would move ahead of the binaries and crates. docs/operations.md §3, docs/deployment.md §1 and docs/go-live.md C2 all tell the owner to run it.",
+   "fix": "Point `release:harness` at local-harness.mjs and drop the separate `release:harness:local` name, or keep it as an alias. Make bump-harness.mjs never push by default, and remove its message and header lines about the workflow building the tag.",
+   "files": [
+    "package.json",
+    "scripts/release/bump-harness.mjs",
+    "scripts/release/bump-harness.test.mjs",
+    "scripts/release/local-harness.mjs"
+   ],
+   "accept": [
+    "node -e \"process.exit(require('./package.json').scripts['release:harness'].includes('local-harness.mjs')?0:1)\"",
+    "node --test scripts/release/bump-harness.test.mjs",
+    "node --test scripts/release/local-harness.test.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-05",
+   "stage": "releases",
+   "stream": "release",
+   "title": "No single command checks a release after it is public",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "local-harness.mjs tests install.sh against a local server before publishing and only on Linux x86_64. local-desktop.mjs states 'no install test is run' and ends on `status`. deploy-landing.yml stops at Render's 'live' status and never fetches the site. docs/deployment.md lists the checks as prose only.",
+   "fix": "Write scripts/release/smoke.mjs with `harness`, `desktop` and `site` modes, using read-only GETs. Harness: the manifest, every target URL and its size, npm and crates at that version. Desktop: latest.json and ade-mac-latest.json versions agree, URLs answer, changelog.json starts with that tag. Site: home, docs, install.sh and install.ps1 match the repository. Call it at the end of both release scripts and of deploy-landing.yml.",
+   "files": [
+    "scripts/release/smoke.mjs",
+    "scripts/release/smoke.test.mjs",
+    "scripts/release/local-harness.mjs",
+    "scripts/release/local-desktop.mjs",
+    ".github/workflows/deploy-landing.yml"
+   ],
+   "accept": [
+    "node --test scripts/release/smoke.test.mjs",
+    "node scripts/release/smoke.mjs harness",
+    "node scripts/release/smoke.mjs desktop",
+    "node scripts/release/smoke.mjs site"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-06",
+   "stage": "releases",
+   "stream": "release",
+   "title": "No rollback command for the harness, Desktop or the site",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "No rollback script exists under scripts/. docs/operations.md §3 describes a hand `git revert` of the chore(harness) commit on orrery-releases, but a release makes two commits there (harness-latest.json, then the extensions.json built-ins; local-harness.mjs publishLists), so that leaves the list pointing at the bad version. The site's only rollback is the Render dashboard (docs/deployment.md §3), and deploy-landing.yml takes no commit input.",
+   "fix": "Write scripts/release/rollback.mjs `harness|desktop <tag> [--dry-run]`. Harness: restore harness-latest.json and the built-in entries of extensions.json together. Desktop: mark the previous vX.Y.Z as latest and restore ade-mac-latest.json. Add an optional `commit` input to deploy-landing.yml passed to Render as commitId. State the limits: installed Desktop apps do not downgrade, and npm and crates versions stay.",
+   "files": [
+    "scripts/release/rollback.mjs",
+    "scripts/release/rollback.test.mjs",
+    ".github/workflows/deploy-landing.yml"
+   ],
+   "accept": [
+    "node --test scripts/release/rollback.test.mjs",
+    "node scripts/release/rollback.mjs harness harness-v0.4.0 --dry-run",
+    "node scripts/release/rollback.mjs desktop v0.30.18 --dry-run"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-07",
+   "stage": "releases",
+   "stream": "release",
+   "title": "The site's changelog feed is still written by hand on each Desktop release",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": ".claude/skills/desktop-release/SKILL.md step 5: '`changelog.json`, by hand. The script does not write it.' scripts/release/local-desktop.mjs publish() writes latest.json and ade-mac-latest.json only. landing/changelog.html:187 reads that file live.",
+   "fix": "In `publish`, prepend the entry built from the CHANGELOG section notesFor() already reads, skipping a tag that is already there. Take the one-sentence summary from a --summary argument.",
+   "files": [
+    "scripts/release/local-desktop.mjs",
+    "scripts/release/local-desktop.test.mjs",
+    ".claude/skills/desktop-release/SKILL.md"
+   ],
+   "accept": [
+    "node --test scripts/release/local-desktop.test.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-08",
+   "stage": "releases",
+   "stream": "release",
+   "title": "Some site changes on main never deploy",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "render.yaml buildFilter lists scripts/design/bundle-source.mjs, design/landing/shared/site-motion.css and design/design-system/components/bundle.css, which scripts/landing-styles.mjs reads. The push paths in .github/workflows/deploy-landing.yml list none of the three, and render.yaml has autoDeploy: false, so that workflow is the only trigger.",
+   "fix": "Add the three paths to deploy-landing.yml and assert in workflows.test.mjs that its paths cover render.yaml's buildFilter.",
+   "files": [
+    ".github/workflows/deploy-landing.yml",
+    "scripts/release/workflows.test.mjs"
+   ],
+   "accept": [
+    "node --test scripts/release/workflows.test.mjs",
+    "grep -q 'design/landing/shared/site-motion.css' .github/workflows/deploy-landing.yml"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-09",
+   "stage": "cloud-1",
+   "stream": "cloud",
+   "title": "Cloud still installs machines from the old domain",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "cloud/server/src/config.rs:283 DEFAULT_INSTALL_URL is https://orrery.kouji.dev/install.sh, and cloud/server/src/provider.rs:811 pipes it to sh in cloud-init. cloud/web/src/app/lib/catalog.ts:97 INSTALL_BASE is the same. The old domain answers today, so this works until it lapses, and then its new holder would run code on customer machines (TODO.md item 33). cloud/.env.example has neither CLOUD_INSTALL_URL nor CLOUD_METRICS_TOKEN, which docs/go-live.md A2 tells the owner to set. docs/go-live.md A2 and docs/operations.md §2 both state a wrong default.",
+   "fix": "Change both constants to https://getorrery.dev, update the tests that name the old URL, add the two variables to cloud/.env.example and correct cloud/server/README.md.",
+   "files": [
+    "cloud/server/src/config.rs",
+    "cloud/server/tests/production.rs",
+    "cloud/server/README.md",
+    "cloud/web/src/app/lib/catalog.ts",
+    "cloud/web/test/lib.spec.ts",
+    "cloud/web/e2e/add-machine.spec.ts",
+    "cloud/web/e2e/own-machine.spec.ts",
+    "cloud/.env.example"
+   ],
+   "accept": [
+    "! grep -rn 'orrery.kouji.dev' cloud --include=*.rs --include=*.ts --include=*.md --exclude-dir=node_modules",
+    "grep -q '^CLOUD_METRICS_TOKEN=' cloud/.env.example",
+    "cargo test -p orrery-cloud --test production",
+    "pnpm -C cloud/web exec vitest run test/lib.spec.ts"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-11",
+   "stage": "cloud-2",
+   "stream": "release",
+   "title": "The image workflows cannot publish what the cluster and self-hosters pull",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": ".github/workflows/node-image.yml has `push: false` and its registry login is `if: false`, while deploy/helm/orrery/values.yaml node.image and harness/core/crates/orrery-runner/src/k8s/mod.rs:150 pull ghcr.io/kouji-dev/orrery:latest. relay.yml has no tag trigger, yet its header, cloud/deploy/relay/compose.yml and docs/operations.md say it is built on every harness tag. cloud.yml and node-image.yml tag only a commit and latest, never a version.",
+   "fix": "Give node-image.yml the `tag` and `push` inputs relay.yml has. Tag the cloud and node images with the harness version as well as the commit. Correct the headers and docs that promise builds on every tag. Keep all four manual, as platform decision 0027 §2 asks.",
+   "files": [
+    ".github/workflows/node-image.yml",
+    ".github/workflows/cloud.yml",
+    ".github/workflows/relay.yml",
+    "cloud/deploy/relay/compose.yml",
+    "cloud/deploy/relay/README.md",
+    "scripts/release/workflows.test.mjs"
+   ],
+   "accept": [
+    "! grep -nE 'push: false|if: false' .github/workflows/node-image.yml",
+    "node --test scripts/release/workflows.test.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "REL-12",
+   "stage": "cloud-2",
+   "stream": "owner",
+   "title": "No Orrery image exists on ghcr.io",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "`gh api users/kouji-dev/packages?package_type=container` lists only an unrelated package. Anonymous reads of orrery-cloud, orrery-relay, orrery and orrery-universal answer 403. `gh run list` shows no run of cloud, relay, node-image or universal-image. Cloud-init runs `docker pull` on the universal image (cloud/server/src/provider.rs:810) with no login, so every bought machine lacks its session image until it is public.",
+   "fix": "Decide whether the compiled images may be public. docs/deployment.md §4.1 says the Cloud image is not pushed from the private repository; the universal image holds no Orrery code. Then run universal-image.yml first, and node-image.yml, relay.yml and cloud.yml for the released tag, and set each package's visibility to public. This uses GitHub Actions minutes.",
+   "files": [],
+   "accept": [
+    "docker manifest inspect ghcr.io/kouji-dev/orrery-universal:latest"
+   ],
+   "dependsOn": [
+    "HAR-10",
+    "REL-11"
+   ]
+  },
+  {
+   "id": "REL-14",
+   "stage": "cloud-3",
+   "stream": "pool",
+   "title": "A Helm rollback would not bring back the old images",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "deploy/helm/orrery/values.yaml sets tag: latest with pullPolicy: IfNotPresent for cloud, relay and node, plus sessionImage :latest, and Chart.yaml has appVersion: \"latest\". `helm rollback` (docs/deployment.md §4.2) restores the same `latest`, and nodes that cached it never pull the new one either.",
+   "fix": "Default the image tags to .Chart.AppVersion and stamp appVersion from bump-harness.mjs. Add scripts/cloud/cluster.sh with preflight (nodes, gVisor RuntimeClass, storage class, Secret), `helm upgrade --install --atomic`, smoke and rollback.",
+   "files": [
+    "deploy/helm/orrery/Chart.yaml",
+    "deploy/helm/orrery/values.yaml",
+    "deploy/helm/orrery/templates/",
+    "scripts/release/bump-harness.mjs",
+    "scripts/release/bump-harness.test.mjs",
+    "scripts/cloud/cluster.sh",
+    "deploy/README.md"
+   ],
+   "accept": [
+    "helm lint deploy/helm/orrery --set secrets.existingSecret=x",
+    "! helm template orrery deploy/helm/orrery --set secrets.existingSecret=x | grep -E 'image: .*:latest'",
+    "node --test scripts/release/bump-harness.test.mjs",
+    "bash -n scripts/cloud/cluster.sh"
+   ],
+   "dependsOn": [
+    "REL-11"
+   ]
+  },
+  {
+   "id": "REL-16",
+   "stage": "releases",
+   "stream": "docs",
+   "title": "The deployment docs describe pipelines that no longer run",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "docs/deployment.md §1 says a tag builds every target on GitHub (its trigger is commented out), and §2 covers the old app in orrery-ade instead of Orrery Desktop. docs/operations.md §1 and §3 say the same and name a .github/workflows/release.yml that does not exist. docs/go-live.md C2 uses the REL-02 command, C3 and C4 say pushes build images, D2 names scripts/landing/gen-sitemap.mjs and D4 names scripts/release/RELEASE-0.25.0.md, both missing. landing/README.md also names gen-sitemap.mjs, so the committed sitemap.xml has no generator.",
+   "fix": "Rewrite the three pages from the scripts: one table with the deploy, preflight, smoke and rollback command for Desktop, harness, npm, crates, sites, control plane, relay, images and cluster. Drop go-live D3 and D4. In landing/README.md, say the sitemap is edited by hand.",
+   "files": [
+    "docs/deployment.md",
+    "docs/operations.md",
+    "docs/go-live.md",
+    "landing/README.md"
+   ],
+   "accept": [
+    "! grep -nE 'RELEASE-0.25.0|gen-sitemap|pnpm -C ade|0\\.24\\.10' docs/go-live.md landing/README.md",
+    "! grep -n 'orrery-ade' docs/deployment.md"
+   ],
+   "dependsOn": [
+    "REL-02",
+    "REL-05",
+    "REL-06",
+    "CLD-02"
+   ]
+  },
+  {
+   "id": "REL-17",
+   "stage": "cloud-1",
+   "stream": "site",
+   "title": "The Cloud landing page at cloud.getorrery.dev does not exist",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "There is no landing/cloud folder, https://getorrery.dev/cloud/ answers 404 and cloud.getorrery.dev does not resolve. docs/deployment.md §3 lists it as shipped by the site build. The site header shows Cloud as 'soon' (landing/changelog.html:126).",
+   "fix": "Build landing/cloud/ from the existing Cloud landing mockups, with sign-in links to app.getorrery.dev, and enable the header link once REL-13 is live. The DNS record and Render custom domain are the owner's.",
+   "files": [
+    "landing/cloud/index.html",
+    "landing/sitemap.xml",
+    "scripts/site/site-nav.mjs",
+    "render.yaml"
+   ],
+   "accept": [
+    "test -f landing/cloud/index.html",
+    "node scripts/site/build-docs.mjs"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "HAR-01",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "rustfmt fails on cluster.rs, so the release gate stops at its fmt step",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "harness/core/crates/orrery-cli-core/src/cmd/cluster.rs:129-137: `cargo +1.97.0 fmt -p orrery-cli-core -- --check` prints a diff on an unmodified file. It is the only harness package that failed today. The gate runs this check for every harness package (scripts/release/local-harness.mjs, step `tests`); the same kind of failure ended the first 0.5.1 attempt (~/orrery-build/release-harness-0.5.1.log:1438).",
+   "fix": "Run `cargo +1.97.0 fmt -p orrery-cli-core`. Repeat the per-package check after the old-ADE cleanup lands, because that work edits args.rs and other Rust files now.",
+   "files": [
+    "harness/core/crates/orrery-cli-core/src/cmd/cluster.rs"
+   ],
+   "accept": [
+    "cargo +1.97.0 fmt -p orrery-cli-core -- --check"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "HAR-02",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "The test gate was red on the last attempt and has not been rerun",
+   "blocker": true,
+   "who": "agent",
+   "size": "M",
+   "why": "~/orrery-build/release-harness-0.5.1-c.log (commit 621fad5b): failing test binaries at lines 2131 (orrery-cli ade_machines), 2227 (orrery-cli cli, help_snapshot), 3478 (orrery-client-host anim), 4462 (desktop file_comments), 4496 (desktop file_scroll), 4718 (desktop markdown, 12 of 12), 4743 (desktop menu), 5137 (desktop sidebar_sections). The log then stops during a wasm guest build with no FAILED line. Since then: ade_machines.rs is deleted, anim passes, 1253c5f4 edited file_comments, file_scroll, markdown and menu, and root.txt was updated. sidebar_sections.rs was not touched by 1253c5f4. Nothing was rerun here (no cargo test allowed).",
+   "fix": "Run each listed spec alone. Fix the product or the spec; do not drop it from the gate. For sidebar_sections, the panic is `no pressable view matches label:Section Backlog; on screen: []` (tests/sidebar_sections.rs:117 and :179): find out whether the press is sent before the shell has drawn. Regenerate help snapshots with ORRERY_UPDATE_SNAPSHOTS=1 only if the text change is intended.",
+   "files": [
+    "harness/clients/desktop/tests/sidebar_sections.rs",
+    "harness/clients/desktop/tests/markdown.rs",
+    "harness/clients/desktop/tests/file_scroll.rs",
+    "harness/clients/desktop/tests/file_comments.rs",
+    "harness/clients/desktop/tests/menu.rs",
+    "harness/core/crates/orrery-cli/tests/snapshots"
+   ],
+   "accept": [
+    "cargo test -j 6 -p orrery-cli --test cli",
+    "cargo test -j 6 -p orrery-client-host --test anim",
+    "cargo test -j 6 -p orrery-desktop --test sidebar_sections",
+    "cargo test -j 6 -p orrery-desktop --test markdown",
+    "cargo test -j 6 -p orrery-desktop --test file_scroll",
+    "cargo test -j 6 -p orrery-desktop --test file_comments",
+    "cargo test -j 6 -p orrery-desktop --test menu"
+   ],
+   "dependsOn": [
+    "HAR-01"
+   ]
+  },
+  {
+   "id": "HAR-03",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "Release notes are a raw commit dump and would not tell a harness user what broke",
+   "blocker": true,
+   "who": "agent",
+   "size": "S",
+   "why": "scripts/release/local-harness.mjs builds the body from `git log -n 200 --format='- %s' -- harness` (function releaseNotes and step `open the draft`). For this release that is about 40 lines, most titled `feat(desktop): 0.30.x`. The break since v0.5.0 found in the CLI and docs: Ink is retired (decision 0154): `orrery client new --from ink` is refused (docs-site/extend/your-own-client.md:33) and an installed Ink client gets no fixes. v0.5.0 documented `--from ink`. `orrery --ade` was never in a published harness, so its removal needs no note.",
+   "fix": "Add harness/CHANGELOG.md with a section for the new version, written for harness users: the Ink break with its replacement (ratatui or a desktop view), the new commands (`orrery command`, `skills install`, `machine`), the new crate orrery-view. Reuse `notesFor(version, text)` exported by scripts/release/local-desktop.mjs:108 in local-harness.mjs, and refuse a release whose version has no section. Add the test to local-harness.test.mjs.",
+   "files": [
+    "harness/CHANGELOG.md",
+    "scripts/release/local-harness.mjs",
+    "scripts/release/local-harness.test.mjs"
+   ],
+   "accept": [
+    "node --test scripts/release/local-harness.test.mjs",
+    "node --input-type=module -e \"import{readFileSync}from'node:fs';import{notesFor}from'./scripts/release/local-desktop.mjs';const n=notesFor('0.6.0',readFileSync('harness/CHANGELOG.md','utf8'));if(!/Ink/.test(n))process.exit(1)\""
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "HAR-04",
+   "stage": "harness",
+   "stream": "owner",
+   "title": "Decide whether the Claude Code provider stays publicly listed",
+   "blocker": false,
+   "who": "owner",
+   "size": "S",
+   "why": "extensions.json on orrery-releases lists claude-code@0.5.0 as a built-in. Decision 0121 item 8 put it there before plan 48 step 16 (one real call on a real login), which is still unticked (harness/docs/plans/48-claude-code-route.md:60). Plan 52 records the later owner direction: the Claude sign-in is for testing, no step ships or advertises it, and it needs Anthropic's approval first. The audit quotes Anthropic's rule (harness/docs/audits/2026-11-12/product-and-positioning.md:75-78). These two directions conflict. Already the state of the public v0.5.0.",
+   "fix": "Choose one. Keep it listed: approve and run plan 48 step 16 on your own login, and accept the terms risk. Or unlist it: an agent sets `[extension] hidden = true` in its orrery.toml, which drops it from the list at the next release. Record the choice in a decision that amends 0121. Note that the same extension also provides the Claude Code launcher used by Orrery Desktop, so check that use before hiding it.",
+   "files": [
+    "harness/extensions/crates/orrery-ext-provider-claude-code/orrery.toml",
+    "harness/docs/decisions"
+   ],
+   "accept": [
+    "grep -rlE 'amends.*0121|0121.*amend' harness/docs/decisions --include='02*.md' --include='0197*.md' --include='0198*.md' --include='0199*.md' | grep -q ."
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "HAR-05",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "Provider docs say claude-code is on no list, but it is listed publicly",
+   "blocker": false,
+   "who": "agent",
+   "size": "S",
+   "why": "docs-site/use/providers.md, Limits of the Claude Code section: `Installed by name only. It is on no list: not /extensions, orrery ext browse or Orrery Desktop's Add-ons.` The public extensions.json contains claude-code 0.5.0, and decision 0121 item 8 says all three offer it.",
+   "fix": "Rewrite that bullet to match the answer to HAR-04. If it stays listed: say it is on the list, labelled experimental, and never installed by default.",
+   "files": [
+    "docs-site/use/providers.md"
+   ],
+   "accept": [
+    "node scripts/site/build-docs.mjs"
+   ],
+   "dependsOn": [
+    "HAR-04"
+   ]
+  },
+  {
+   "id": "HAR-06",
+   "stage": "harness",
+   "stream": "owner",
+   "title": "Review and commit the working tree, then bring it to main",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "The tree has about 180 changed paths from the cleanup running now. The release script refuses a dirty checkout and one that lacks origin/main (local-harness.mjs, `check`). HEAD b868838d is one commit ahead of origin/main 1253c5f4. Project rule: no commit before the user has reviewed.",
+   "fix": "Review the diff after HAR-01, 02, 03 and the ADE cleanup. An agent then commits, runs `git push origin HEAD:main` (fast-forward) and updates local main.",
+   "files": [],
+   "accept": [
+    "test -z \"$(git status --porcelain)\"",
+    "git fetch -q origin main && test \"$(git rev-parse HEAD)\" = \"$(git rev-parse origin/main)\""
+   ],
+   "dependsOn": [
+    "HAR-01",
+    "HAR-02",
+    "HAR-03"
+   ]
+  },
+  {
+   "id": "HAR-07",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "Pass the full release dry run: the later gate steps have not run on this code",
+   "blocker": true,
+   "who": "agent",
+   "size": "L",
+   "why": "release-harness-0.5.1-c.log ends inside the big cargo test. Not reached on any commit since v0.5.0 through this script: deps-check, platform-check, publish-check, the orrery-harness and orrery-host-rpc tests, agui-drift --fetch, the crates.io and npm dry runs (including the first packaging of orrery-view), and the Windows and Linux release builds. ~/orrery-build/dist/harness still holds only builds from 2026-11-13.",
+   "fix": "Run the dry run once as the release sweep. It builds the current tree in ~/orrery-build, and stamps, pushes and publishes nothing. Fix what fails and rerun; a tree whose tests passed is not tested again. Nothing else heavy may run beside it. It does not build the Mac.",
+   "files": [],
+   "accept": [
+    "pnpm release:harness:local --dry-run"
+   ],
+   "dependsOn": [
+    "HAR-06"
+   ]
+  },
+  {
+   "id": "HAR-08",
+   "stage": "harness",
+   "stream": "harness",
+   "title": "Prove the first run of the release build on Windows and Linux",
+   "blocker": false,
+   "who": "agent",
+   "size": "M",
+   "why": "The release's own check is `orrery --version` on Windows and an install plus `--version` on Linux x64 (scripts/release/local-linux.sh, install_test); it never opens the TUI. The manual test log has no harness entry after 2026-10-22; its only later entry is about the desktop (.claude/skills/manual-testing/LOG.md). Plan 46 still lists the ConPTY proof of the first run and a real-release run as left. Linux arm64 has no run at all.",
+   "fix": "After the dry run, drive the built binaries with the existing scripts: first_start.py on Windows through ConPTY and bare_orrery.py in WSL. Both read an `extensions` folder beside the binary. No paid API: they use a local server or the fixture provider. Record the run in LOG.md.",
+   "files": [
+    ".claude/skills/manual-testing/LOG.md"
+   ],
+   "accept": [
+    "python harness/core/crates/orrery-cli/tests/conpty/first_start.py --bin \"$HOME/orrery-build/target/x86_64-pc-windows-msvc/release/orrery.exe\""
+   ],
+   "dependsOn": [
+    "HAR-07"
+   ]
+  },
+  {
+   "id": "HAR-09",
+   "stage": "harness",
+   "stream": "owner",
+   "title": "Check the publishing tokens and choose the Mac builder",
+   "blocker": true,
+   "who": "owner",
+   "size": "S",
+   "why": "~/.tauri/release.env holds the names NODE_AUTH_TOKEN, CARGO_REGISTRY_TOKEN, CODEMAGIC_API_TOKEN and CODEMAGIC_HARNESS_APP_ID, but the script only checks that the first two exist, not that they still work. They were last used for a harness release on 2026-11-13. The crates token must allow publish-new because orrery-view is absent from crates.io. The Mac build uses Codemagic's free 500 minutes a month, shared with other builds; `--mac-on-github` was added for when they are used up (local-harness.mjs header, commit ed931e9b).",
+   "fix": "On npmjs.com confirm the getorrery token is valid. On crates.io confirm the token has publish-new and publish-update for orrery-* crates. On Codemagic check the minutes left; if short, use `--mac-on-github`, which spends the private repository's Actions minutes. An expired crates or npm token fails only after the tag is public; the fix then is `--resume`.",
+   "files": [],
+   "accept": [
+    "grep -q \"^release-tokens-checked: 20\" docs/factory/owner.md"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "HAR-10",
+   "stage": "harness",
+   "stream": "owner",
+   "title": "Release harness 0.6.0",
+   "blocker": true,
+   "who": "owner",
+   "size": "M",
+   "why": "`gh release view harness-v0.5.1` says release not found, no harness-v0.5.1 tag exists, and every version in the tree is still 0.5.0. The live docs at getorrery.dev/docs/reference/cli mention `orrery command` and `ade import`; the v0.5.0 command list (tests/snapshots/root.txt at that tag) has neither, so a stranger who follows the docs hits an unknown command until this ships.",
+   "fix": "Run `pnpm release:harness:local release` (minor, because Ink is retired; not `patch` as tried on 2026-12-18). Add `--mac-on-github` if HAR-09 says so. If it fails after the push: `pnpm release:harness:local --resume harness-v0.6.0`. The PC must stay awake: the last attempt's log just stops. Keep main still until it finishes.",
+   "files": [],
+   "accept": [
+    "test \"$(curl -fsSL https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json | node -p 'JSON.parse(require(\"fs\").readFileSync(0)).version')\" = 0.6.0",
+    "node scripts/release/publish-npm.mjs --verify",
+    "curl -fsS -A release-check https://crates.io/api/v1/crates/orrery-view/0.6.0"
+   ],
+   "dependsOn": [
+    "HAR-06",
+    "HAR-07",
+    "HAR-09"
+   ]
+  },
+  {
+   "id": "HAR-11",
+   "stage": "harness",
+   "stream": "owner",
+   "title": "Run the Mac checklist on a real Apple silicon Mac",
+   "blocker": false,
+   "who": "owner",
+   "size": "M",
+   "why": ".claude/skills/manual-testing/checklists/macos.md: every box is unticked, and it says there is no Mac in CI. Plan 47 step 0 (the first-run hang) is still open at harness/docs/plans/47-macos-and-the-platform-layer.md:110. The Mac job only runs `--version` on the two binaries (codemagic.yaml, harness-release-mac.yml). v0.5.0 is public for Mac in this same state.",
+   "fix": "On the Mac, with a throwaway ORRERY_HOME, run checklist sections 1 to 6 on the published 0.6.0. Section 1 is the one that matters most: install, no `Killed: 9`, and the first start ends in the TUI. Record it in LOG.md. Until it passes, docs-site/start/install.md should say the Mac build is not yet proven by hand.",
+   "files": [
+    ".claude/skills/manual-testing/checklists/macos.md",
+    ".claude/skills/manual-testing/LOG.md",
+    "docs-site/start/install.md"
+   ],
+   "accept": [
+    "grep -q \"^mac-tested: 20\" docs/factory/owner.md"
+   ],
+   "dependsOn": [
+    "HAR-10"
+   ]
+  }
+ ]
+}

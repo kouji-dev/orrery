@@ -1,10 +1,14 @@
 # orrery-relay as a systemd service, for a relay on a machine without Docker.
 #
-#   curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_WITH_RELAY=1 sh
+#   curl -fsSL https://getorrery.dev/install.sh | ORRERY_WITH_RELAY=1 sh
+#   install -m 0755 ~/.orrery/extensions/relay/orrery-relay /usr/local/bin/orrery-relay
 #   install -m 0644 orrery-relay.service /etc/systemd/system/
 #   install -d -m 0750 /etc/orrery
 #   install -m 0600 relay.env /etc/orrery/relay.env
 #   systemctl daemon-reload && systemctl enable --now orrery-relay
+#
+# Run them as root. The copy is needed: this service cannot read a home folder
+# (ProtectHome below), and an upgrade of the relay needs it again.
 #
 # /etc/orrery/relay.env (root-only, read by systemd before the user drops):
 #   CLOUD_URL=https://cloud.example.com

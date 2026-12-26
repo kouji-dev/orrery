@@ -1,4 +1,4 @@
-// stills: a motion page shows the ADE, Cloud and the phone as their design/ pages (the mockups the apps match), not
+// stills: a motion page shows the desktop app, Cloud and the phone as their design/ pages (the mockups the apps match), not
 // as UI drawn again in the page. A still names an app page and its section (`ade/ade#needs-you`; #app by default) and,
 // for the section's prototype, the state to open it at (`start: session`, drawn still). It opens the page headless at
 // 2x, clicks a button if asked (the prototypes answer: `Allow once` gives the allowed state), replaces text, hides

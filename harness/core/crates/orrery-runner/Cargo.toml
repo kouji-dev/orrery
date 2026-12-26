@@ -24,7 +24,7 @@ toml = { workspace = true }
 serde_yaml_ng = { workspace = true }
 blake3 = { workspace = true }
 gix = { workspace = true }
-tokio = { workspace = true, features = ["signal"] }
+tokio = { workspace = true, features = ["signal", "net"] }
 futures-util = { workspace = true }
 clap = { workspace = true }
 async-trait = { workspace = true }
@@ -32,7 +32,7 @@ async-trait = { workspace = true }
 kube = { workspace = true, optional = true }
 k8s-openapi = { workspace = true, optional = true }
 http = { version = "1", optional = true }
-# Local pins: only this crate talks to Docker. `notify` is the version the ADE
+# Local pins: only this crate talks to Docker. `notify` is the version the desktop app
 # already resolves, so the tree links one copy.
 bollard = "0.19"
 notify = "8"

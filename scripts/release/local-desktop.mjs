@@ -6,9 +6,12 @@
 //   pnpm release:desktop:local build             on Windows, and on the Mac: package, sign, upload into the draft
 //   pnpm release:desktop:local build --dry-run   package this working tree into dist-desktop: nothing signed or public
 //   pnpm release:desktop:local status            what the release holds, and what is missing
-//   pnpm release:desktop:local publish           latest.json, the release made the latest, the Mac feed
+//   pnpm release:desktop:local publish --summary "One sentence."
+//                                                latest.json, the release made the latest, the Mac feed, the site's
+//                                                changelog.json, then a check of what is public
 //
 //   --no-build   package the binaries already built (build only)
+//   --summary    the release in one sentence, for changelog.json; needed until the version is in it
 //   --yes        publish without asking
 //
 // X.Y.Z is harness/clients/desktop/Cargo.toml's version. `build` and `publish` want HEAD to be the tag vX.Y.Z with
@@ -21,8 +24,9 @@
 //
 // Limits: Windows x64 and Apple silicon only, each built on its own system (no cross build); unsigned for
 // SmartScreen and Gatekeeper (ad-hoc on macOS); it never bumps the version, commits, tags or pushes this
-// repository; a published Windows installer is never replaced (release a new version); no install test is run.
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+// repository; a published Windows installer is never replaced (release a new version); no install test is run, the
+// check only reads the feeds and that their files answer (smoke.mjs).
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,21 +36,25 @@ import { REPO, assetNames, confirm, draftState, out, run, tryOut } from './gh.mj
 import { parseEnvFile } from './local-harness.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const USAGE = 'say one of: build [--dry-run] [--no-build], status, publish [--yes]';
+const USAGE = 'say one of: build [--dry-run] [--no-build], status, publish --summary "One sentence." [--yes]';
 
 /** Command line → options. Throws on anything it does not know, with the usage. */
 export function parseArgs(argv) {
-  const o = { verb: null, dryRun: false, build: true, yes: false };
-  for (const a of argv) {
+  const o = { verb: null, dryRun: false, build: true, yes: false, summary: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
     if (['build', 'status', 'publish'].includes(a) && !o.verb) o.verb = a;
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--no-build') o.build = false;
     else if (a === '--yes') o.yes = true;
+    else if (a === '--summary') o.summary = (argv[++i] ?? '').trim();
     else throw new Error(`unknown argument "${a}": ${USAGE}`);
   }
   if (!o.verb) throw new Error(USAGE);
   if ((o.dryRun || !o.build) && o.verb !== 'build') throw new Error('--dry-run and --no-build go with build');
   if (o.yes && o.verb !== 'publish') throw new Error('--yes goes with publish');
+  if (o.summary !== null && o.verb !== 'publish') throw new Error('--summary goes with publish');
+  if (o.summary !== null && (!o.summary || o.summary.startsWith('--') || o.summary.includes('\n'))) throw new Error('--summary needs one sentence in quotes: --summary "What this release brings."');
   return o;
 }
 
@@ -115,6 +123,24 @@ export function notesFor(version, text) {
   return body;
 }
 
+/** A release's entry in changelog.json, which the site's changelog page reads: one item per bullet of its notes. */
+export function changelogEntry({ version, notes, summary, ref, date }) {
+  const items = [];
+  for (const line of notes.split(/\r?\n/)) {
+    if (/^[-*] /.test(line)) items.push(line.slice(2).trim());
+    else if (items.length && line.trim()) items[items.length - 1] += ` ${line.trim()}`;
+  }
+  return {
+    tag: `v${version}`,
+    channel: 'beta',
+    date: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+    ref,
+    summary,
+    // shortcut: fix or feature is read from the wording; edit the entry when one is wrong, or mark it in CHANGELOG.md if that happens often.
+    commits: (items.length ? items : [notes]).map((msg) => ({ type: /^(fix|fewer)|\bno longer\b/i.test(msg) ? 'fix' : 'feat', hash: ref, scope: 'desktop', msg })),
+  };
+}
+
 /** The version, and that this checkout is the release's commit. */
 function release({ strict }) {
   const version = cargoVersion(readFileSync(join(root, 'harness', 'clients', 'desktop', 'Cargo.toml'), 'utf8'));
@@ -178,10 +204,28 @@ function status(tag = release({ strict: false }).tag) {
   for (const n of names) console.log(`  ${n}`);
   console.log(`  Windows: ${has.windows ? 'uploaded' : 'missing: pnpm release:desktop:local build on Windows'}`);
   console.log(`  Mac:     ${has.mac ? 'uploaded' : 'missing: pnpm release:desktop:local build on the Mac'}`);
-  if (draft !== false && has.windows) console.log('  next: pnpm release:desktop:local publish');
+  if (draft !== false && has.windows) console.log('  next: pnpm release:desktop:local publish --summary "One sentence."');
   else if (draft === false && has.mac && !tryOut('gh', ['api', `repos/${REPO}/contents/ade-mac-latest.json`, '--jq', '.content'])?.length) {
     console.log('  next: pnpm release:desktop:local publish (the Mac feed)');
   }
+}
+
+/** Writes `text` to `path` on orrery-releases main. `sha` is the file replaced (null: a new one): one changed since is refused. */
+function putFile(dir, path, sha, text, message) {
+  const body = join(dir, 'put.json');
+  // From a file: the changelog is past Windows' command-line limit.
+  writeFileSync(body, JSON.stringify({ message, content: Buffer.from(text).toString('base64'), ...(sha ? { sha } : {}) }));
+  run('gh', ['api', '-X', 'PUT', `repos/${REPO}/contents/${path}`, '--silent', '--input', body]);
+}
+
+/** changelog.json on orrery-releases main, and the sha a write must name. */
+function readChangelog() {
+  const path = `repos/${REPO}/contents/changelog.json`;
+  // The sha first: a change between the two reads then refuses the write instead of being lost.
+  const sha = out('gh', ['api', path, '--jq', '.sha']);
+  const list = JSON.parse(out('gh', ['api', '-H', 'Accept: application/vnd.github.raw+json', path]));
+  if (!Array.isArray(list)) throw new Error(`changelog.json on ${REPO} is not a list: fix it there first`);
+  return { sha, list };
 }
 
 async function publish(o) {
@@ -189,9 +233,11 @@ async function publish(o) {
   const draft = draftState(tag);
   const plan = publishPlan(draft, held(assetNames(tag)));
   if (plan.error) throw new Error(`${tag} ${plan.error}`);
-  const what = [plan.release && `publish ${tag} as the latest release (every installed Orrery on Windows updates to it)`, plan.macFeed && 'point Macs at it (ade-mac-latest.json)']
+  const listed = readChangelog().list.some((e) => e.tag === tag);
+  if (!listed && !o.summary) throw new Error(`${tag} is not in changelog.json yet: say the release in one sentence, --summary "What this release brings."`);
+  const what = [plan.release && `publish ${tag} as the latest release (every installed Orrery on Windows updates to it)`, plan.macFeed && 'point Macs at it (ade-mac-latest.json)', !listed && "add it to the site's changelog"]
     .filter(Boolean)
-    .join(', and ');
+    .join(', and ') || 'check what is public';
   if (!o.yes) await confirm(`This will ${what}.\nA published release is not taken back. Type ${tag} to go on: `, tag);
   const dir = mkdtempSync(join(tmpdir(), 'orrery-desktop-publish-'));
   try {
@@ -210,16 +256,25 @@ async function publish(o) {
       say('ade-mac-latest.json on main');
       const mac = join(dir, 'ade-mac-latest.json');
       run(process.execPath, [...feed, '--out', mac, '--only', 'darwin']);
-      const path = `repos/${REPO}/contents/ade-mac-latest.json`;
-      const sha = tryOut('gh', ['api', path, '--jq', '.sha']);
-      run('gh', ['api', '-X', 'PUT', path, '-f', `message=chore(desktop): Mac at ${tag}`, '-f', `content=${readFileSync(mac).toString('base64')}`, ...(sha ? ['-f', `sha=${sha}`] : [])]);
+      const sha = tryOut('gh', ['api', `repos/${REPO}/contents/ade-mac-latest.json`, '--jq', '.sha']);
+      putFile(dir, 'ade-mac-latest.json', sha, readFileSync(mac, 'utf8'), `chore(desktop): Mac at ${tag}`);
     } else {
       console.log(`\nThe Mac is not in ${tag} yet: Macs stay on their version. On the Mac: pnpm release:desktop:local build, then publish again.`);
+    }
+    if (!listed) {
+      say('changelog.json on main');
+      // Read again: it may have changed while this waited for the confirmation.
+      const { sha, list } = readChangelog();
+      const entry = changelogEntry({ version, notes, summary: o.summary, ref: out('git', ['rev-parse', 'HEAD']).slice(0, 7), date: new Date() });
+      putFile(dir, 'changelog.json', sha, `${JSON.stringify([entry, ...list.filter((e) => e.tag !== tag)], null, 2)}\n`, `chore(changelog): ${tag}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
   status(tag);
+  say('check what is public');
+  // Ten minutes: the raw feeds are cached for about five.
+  run(process.execPath, ['scripts/release/smoke.mjs', 'desktop', '--expect', version, '--wait', '600', ...(plan.macFeed ? [] : ['--windows-only'])]);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

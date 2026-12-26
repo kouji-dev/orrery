@@ -1,9 +1,9 @@
-//! `config-ade.toml`: the ADE's own setup (decision 0146 §2), beside
+//! `config-ade.toml`: the desktop app's own setup (decision 0146 §2), beside
 //! `config.toml` and under the same rules (decision 0003).
 //!
 //! `~/.orrery/config-ade.toml` is the person's, `<workspace>/.orrery/config-ade.toml`
 //! a workspace's; the workspace file wins key by key, as `config.toml` layers do.
-//! The harness's loader never reads this file, and the ADE never writes
+//! The harness's loader never reads this file, and the desktop app never writes
 //! `config.toml`.
 //!
 //! ```toml

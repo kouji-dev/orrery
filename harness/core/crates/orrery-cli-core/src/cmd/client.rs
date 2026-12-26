@@ -291,7 +291,7 @@ other client still draws something.
 ## Limits
 
 - A rebuild on each Orrery upgrade you take: the library is compiled in.
-- Your component draws only in this client; the ADE and Cloud web draw the fallback.
+- Your component draws only in this client; the desktop app and Cloud web draw the fallback.
 - In the full screen its lines are drawn in the theme's colours (styles are
   dropped) and wrap when it sits inside a `box` or a `row`.
 "#

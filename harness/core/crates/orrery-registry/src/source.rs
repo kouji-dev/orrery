@@ -932,11 +932,11 @@ pub trait GitRunner: Send + Sync {
     -> Result<String, RegistryError>;
 }
 
-/// The system `git`, reached the way the ADE already decided to reach it.
+/// The system `git`, reached the way the desktop app already decided to reach it.
 ///
 /// gitoxide has no network features in this tree, so fetch, clone and pull go
 /// through the installed git — the same reasoning, and the same conclusion, as
-/// the ADE's git backend.
+/// the desktop app's git backend.
 ///
 /// **Which** git is a field, not a literal: a machine where the binary is
 /// `git.exe` somewhere off `PATH`, or a wrapper that adds credentials, used to

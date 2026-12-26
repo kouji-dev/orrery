@@ -110,6 +110,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0038](decisions/0038-docs-clips-speak-and-every-demoable-feature-has-one.md) | Docs clips speak (a line for every caption), share one voice and one derived sound, start muted with a Sound button, and every demoable feature has one, embedded in its page in the same change; amends 0036 §6 |
 | [0039](decisions/0039-the-release-gate-runs-every-test.md) | The release gate tests every harness package it lints and every TypeScript client's suite; the gate stays local; a test that fails or does not compile is fixed in the change that finds it |
 | [0040](decisions/0040-the-ade-is-the-orrery-app.md) | The ADE is Orrery Desktop (first `orrery --ade`, removed by harness decision 0195): `kouji-dev/orrery-ade` freezes at its last release, fixes only; its features are rebuilt here as extensions; when the window ships, the old ADE points to it |
+| [0041](decisions/0041-cloudflare-in-front-of-one-server.md) | Cloudflare in front (DNS, certificates, tunnel, off-site backups) of one small server running the compose files; customers' machines stay on Hetzner, in another project; `pnpm deploy:cloud` deploys, tests and goes back |
 
 ## 6 · Open questions
 

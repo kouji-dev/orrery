@@ -125,6 +125,14 @@ pub fn containers(
     // cloud's keys reach it as they change and no other provider's do.
     // What an older node left on disk (the whole decrypted file) goes.
     let _ = std::fs::remove_dir_all(node_dir.join("session-config"));
+    if settings.sessions == SessionsWhere::K8s
+        && orrery_runner::egress::allowed(&session.network).is_some()
+    {
+        tracing::warn!(
+            "session.network = \"{}\" is not enforced on a cluster: its sessions reach every public host; filter them with your cluster's own egress policy",
+            session.network.as_key()
+        );
+    }
     let (serve_args, fixtures) = serve_args_for(providers);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -304,21 +312,15 @@ fn docker_runner(
     // A directory holding only the binary, named `orrery`: what is mounted.
     let mounted = bin_dir.join("orrery");
     if binary != mounted {
-        std::fs::copy(&binary, &mounted)
+        // Renamed into place: a container still running the old copy keeps it
+        // (written over, a running program refuses with "text file busy").
+        let new = bin_dir.join("orrery.new");
+        std::fs::copy(&binary, &new)
+            .and_then(|_| std::fs::rename(&new, &mounted))
             .map_err(|e| format!("could not stage {}: {e}", binary.display()))?;
     }
-    // Our Linux extensions, beside `node.orrery_binary` (the release archive's
-    // `extensions/`, or `dev-extensions --shipped --no-install`), mounted at
-    // `/opt/orrery/extensions`; the serve line names them by
-    // `ORRERY_SHIPPED_DIR` (decision 0069). The mount point is made here, as
-    // the read-only `bin` mount cannot take it.
-    let shipped = binary.parent().unwrap_or(Path::new(".")).join("extensions");
-    if !shipped.is_dir() {
-        return Err(format!(
-            "`node.orrery_binary` = {} has no `extensions/` folder beside it: a container session needs the shipped extensions; build them with `cargo xtask dev-extensions --shipped --profile release --target <linux triple>`, or unpack the release archive there",
-            binary.display()
-        ));
-    }
+    let installed = orrery_config::layer::user_dir().map(|u| u.join("extensions"));
+    let shipped = shipped_extensions(&binary, installed.as_deref())?;
     let point = bin_dir.join("extensions");
     std::fs::create_dir_all(&point).map_err(|e| format!("{}: {e}", point.display()))?;
     let ext_cache = node_dir.join(EXTENSION_CACHE);
@@ -336,11 +338,13 @@ fn docker_runner(
             read_only: true,
         },
     ];
-    mounts.push(ExtraMount {
-        source: shipped,
-        target: format!("{BINARY_DIR}/extensions"),
-        read_only: true,
-    });
+    if let Some(source) = shipped {
+        mounts.push(ExtraMount {
+            source,
+            target: format!("{BINARY_DIR}/extensions"),
+            read_only: true,
+        });
+    }
     mounts.extend(fixtures);
     let mut cfg = RunnerConfig {
         cache_root: node_dir.join("caches"),
@@ -348,6 +352,10 @@ fn docker_runner(
         mounts,
         publish: vec![SERVE_PORT],
         labels,
+        // A session's egress gate is this program too (`node::run`).
+        gate: ["/opt/orrery/orrery", "node", "run"]
+            .map(str::to_owned)
+            .to_vec(),
         ..RunnerConfig::default()
     };
     if let Some(image) = &settings.image {
@@ -355,6 +363,35 @@ fn docker_runner(
     }
     Runner::connect(cfg)
         .map_err(|e| format!("{e}\n  a container node needs Docker: is it installed and running?"))
+}
+
+/// The extensions folder beside a container node's binary, mounted at
+/// `/opt/orrery/extensions` and named to `serve` by `ORRERY_SHIPPED_DIR`
+/// (decision 0069): a build's (`dev-extensions --shipped --no-install`). A
+/// released binary has none beside it (they are installed on their own, plan
+/// 44): `None`, and sessions get the node's own, `installed`, through the
+/// extension cache.
+///
+/// # Errors
+///
+/// Neither holds an extension: a session would have no tool and no model.
+fn shipped_extensions(binary: &Path, installed: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let shipped = binary.parent().unwrap_or(Path::new(".")).join("extensions");
+    if shipped.is_dir() {
+        return Ok(Some(shipped));
+    }
+    if installed.is_some_and(|dir| tree_hash(dir).is_some()) {
+        if !<orrery_platform::Os as orrery_platform::Target>::IS_LINUX {
+            tracing::warn!(
+                "no `extensions/` folder beside {}: container sessions get this machine's installed extensions, which run only if they are Linux builds; build them there with `cargo xtask dev-extensions --shipped --no-install --profile release --target <linux triple>`",
+                binary.display()
+            );
+        }
+        return Ok(None);
+    }
+    Err(
+        "no extension is installed on this node, so a container session would have no tools and no model: run `orrery install builtin --yes` and `orrery install anthropic --yes` (or your provider) as the node's user, then start the node again".to_owned(),
+    )
 }
 
 /// The cluster's runner (`node.sessions = "k8s"`): `orrery` comes from
@@ -663,6 +700,8 @@ struct Boxed {
     swept: AtomicBool,
     /// When the disk share was last measured.
     disk_at: Mutex<Option<Instant>>,
+    /// The hosts its egress gate refused, already said in its log.
+    refused: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Containers {
@@ -1118,6 +1157,7 @@ impl Containers {
             replaying: AtomicBool::new(false),
             swept: AtomicBool::new(false),
             disk_at: Mutex::new(None),
+            refused: Mutex::default(),
         });
         boxed.hub.tap(diagnosis_tap(Arc::downgrade(&boxed)));
         self.held.lock().expect("held").push(Arc::clone(&boxed));
@@ -1260,11 +1300,13 @@ impl Boxed {
             let manifest = resolved.manifest;
             // Decision 0009: the node's limits, with the repo's `[resources]`
             // capped at what this machine has beside its reserve.
-            let limits = self.host.base.for_repo(
+            let mut limits = self.host.base.for_repo(
                 &manifest.resources,
                 &self.host.settings,
                 self.host.machine_ram,
             );
+            // A filtered session still reaches the model it is set up with.
+            limits.network = orrery_runner::egress::with_hosts(&limits.network, provider_hosts());
             *self.limits.lock().expect("limits") = Some(limits.clone());
             if !self.wait_for_room().await {
                 return;
@@ -1922,6 +1964,19 @@ impl Boxed {
                     }
                 }
                 Err(e) => tracing::debug!(session = %self.id, error = %e, "container stats"),
+            }
+        }
+        for host in runner.refused(&c).await.unwrap_or_default() {
+            if self.refused.lock().expect("refused").insert(host.clone()) {
+                tracing::warn!(session = %self.id, %host, "refused by session.network");
+                activity().log(
+                    &self.id,
+                    "warn",
+                    "node",
+                    &format!(
+                        "network: {host} was refused; to allow it, add it to session.network in the machine's config.toml and start a new session (a private address needs \"open\")"
+                    ),
+                );
             }
         }
         let offset = activity().serve_offset(&self.id);
@@ -2936,6 +2991,34 @@ pub fn self_heal_brief_text(
 #[cfg(test)]
 mod gap_tests {
     use super::*;
+
+    /// A released `orrery` has no `extensions/` beside it: the node's
+    /// installed ones are enough, and with neither the error says what to run.
+    #[test]
+    fn a_released_binary_runs_on_the_installed_extensions() {
+        let bin = tempfile::tempdir().unwrap();
+        let binary = bin.path().join("orrery");
+        std::fs::write(&binary, "").unwrap();
+        let installed = tempfile::tempdir().unwrap();
+        let why = shipped_extensions(&binary, Some(installed.path())).unwrap_err();
+        assert!(why.contains("orrery install builtin --yes"), "{why}");
+        assert!(shipped_extensions(&binary, None).is_err());
+
+        let one = installed.path().join("builtin");
+        std::fs::create_dir_all(&one).unwrap();
+        std::fs::write(one.join("orrery.toml"), "").unwrap();
+        assert_eq!(
+            shipped_extensions(&binary, Some(installed.path())).unwrap(),
+            None
+        );
+        // A build's own folder still wins.
+        let shipped = bin.path().join("extensions");
+        std::fs::create_dir_all(&shipped).unwrap();
+        assert_eq!(
+            shipped_extensions(&binary, Some(installed.path())).unwrap(),
+            Some(shipped)
+        );
+    }
 
     #[test]
     fn setup_events_are_kept_and_replayed_past_the_ring() {

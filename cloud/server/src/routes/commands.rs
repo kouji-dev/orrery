@@ -15,6 +15,10 @@
 //! still carries only the wake hint; the source and the output never go
 //! through it (platform invariant 5).
 //!
+//! `upgrade {version}` moves a cloud instance to another official release: the
+//! node checks and swaps the binary, and the node that runs after the swap
+//! acknowledges it (`orrery-node` `cmd::upgrade`).
+//!
 //! A start's first message is the person's words: it is sealed by the vault
 //! (the account's data key, bound to the command id), handed only to the
 //! node, and erased when the node acknowledges or the command expires.
@@ -53,16 +57,21 @@ pub fn expire(conn: &Connection, machine_id: &str, now: i64) -> rusqlite::Result
         params![machine_id, now, now - COMMAND_TTL],
     )?;
     conn.execute(
-        "UPDATE node_commands SET state = 'failed',
-           failure = 'the install did not finish in time: see `orrery ext list` on the machine', acked_at = ?2
-         WHERE machine_id = ?1 AND state = 'running' AND started_at <= ?3",
-        params![machine_id, now, now - INSTALL_TTL],
+        "UPDATE node_commands SET state = 'failed', failure = CASE kind
+             WHEN 'upgrade' THEN 'the machine did not say how the upgrade ended: see its version, and ask again if it is the old one'
+             ELSE 'the install did not finish in time: see `orrery ext list` on the machine' END, acked_at = ?2
+         WHERE machine_id = ?1 AND state = 'running'
+           AND started_at <= CASE kind WHEN 'upgrade' THEN ?4 ELSE ?3 END",
+        params![machine_id, now, now - INSTALL_TTL, now - UPGRADE_TTL],
     )?;
     Ok(())
 }
 
 /// How long a started install may run before it is called failed.
 pub const INSTALL_TTL: i64 = 900;
+/// The same for an upgrade: the download, the restarts, and back again if the
+/// new version does not stay up.
+pub const UPGRADE_TTL: i64 = 1800;
 /// Lines of an install's output kept for the web app, and their length.
 const MAX_PROGRESS_LINES: usize = 200;
 const MAX_PROGRESS_LINE: usize = 500;
@@ -503,6 +512,98 @@ pub async fn install_extension(
     ))
 }
 
+/// A release's version, `x.y.z`: the node builds the address from it, so it is
+/// never anything else.
+fn release_version(v: &str) -> ApiResult<String> {
+    let t = v.trim();
+    let part = |p: &str| !p.is_empty() && p.len() <= 6 && p.bytes().all(|b| b.is_ascii_digit());
+    if t.split('.').count() != 3 || !t.split('.').all(part) {
+        return Err(ApiError::bad_request(
+            "bad_version",
+            "`version` is a release of Orrery, like 0.6.0: see https://getorrery.dev/changelog",
+        ));
+    }
+    Ok(t.to_string())
+}
+
+#[derive(Deserialize)]
+pub struct Upgrade {
+    version: String,
+}
+
+/// `POST /machines/:id/upgrade {version}`: the instance's node moves to that
+/// official release, checks its sha256, and goes back to the old one if the new
+/// one does not stay up. Every machine of the instance moves with it. 202 with
+/// the command's id; read it back with `GET /machines/:id/commands/:cid`.
+pub async fn upgrade(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+    Json(b): Json<Upgrade>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let version = release_version(&b.version)?;
+    let now = state.now();
+    let cid = new_id();
+    let (acct, mid, c2, wanted) = (
+        p.account_id.clone(),
+        id.clone(),
+        cid.clone(),
+        version.clone(),
+    );
+    state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let (presence, kind) = machine_state(&tx, &acct, &mid, now)?;
+            if kind != "instance" {
+                return Err(ApiError::bad_request(
+                    "not_an_instance",
+                    "only a cloud instance is upgraded from here; run the install script of https://getorrery.dev again on that computer",
+                ));
+            }
+            if presence == "offline" {
+                return Err(ApiError::conflict(
+                    "machine_offline",
+                    "that machine is offline: power the instance on, then upgrade",
+                ));
+            }
+            expire(&tx, &mid, now)?;
+            let busy: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM node_commands WHERE machine_id = ?1 AND kind = 'upgrade'
+                   AND state IN ('pending', 'running')",
+                [&mid],
+                |r| r.get(0),
+            )?;
+            if busy > 0 {
+                return Err(ApiError::conflict(
+                    "upgrade_running",
+                    "an upgrade is already on its way to that machine; wait for it to end",
+                ));
+            }
+            tx.execute(
+                "INSERT INTO node_commands (id, account_id, machine_id, kind, args, state, created_at)
+                 VALUES (?1, ?2, ?3, 'upgrade', ?4, 'pending', ?5)",
+                params![c2, acct, mid, json!({ "version": wanted }).to_string(), now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+    let woken = state.svc.relay.hint(&id, "commands").await.is_ok();
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "id": cid,
+            "machine_id": id,
+            "kind": "upgrade",
+            "version": version,
+            "state": "pending",
+            // false: the relay could not reach the node now; it upgrades at the next heartbeat.
+            "woken": woken,
+        })),
+    ))
+}
+
 /// `GET /machines/:id/commands/:cid`: where a command is, with the output the
 /// node posted so far (an install's lines) and why it failed.
 pub async fn command_status(
@@ -789,7 +890,24 @@ pub async fn node_ack(
 
 #[cfg(test)]
 mod tests {
-    use super::{branch_name, repo_arg, source_arg};
+    use super::{branch_name, release_version, repo_arg, source_arg};
+
+    #[test]
+    fn an_upgrade_names_a_release_and_nothing_else() {
+        assert_eq!(release_version(" 0.6.0 ").unwrap(), "0.6.0");
+        for bad in [
+            "",
+            "latest",
+            "v0.6.0",
+            "0.6",
+            "0.6.0-rc1",
+            "../..",
+            "1.2.3/x",
+            "1..2",
+        ] {
+            assert!(release_version(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn an_install_source_is_never_an_option_nor_carries_credentials() {

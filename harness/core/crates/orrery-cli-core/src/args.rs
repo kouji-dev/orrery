@@ -192,7 +192,7 @@ pub enum NodeCommand {
         name: Option<String>,
         /// A join file (`ORRERY_CLOUD_URL`, `ORRERY_RELAY_URL`,
         /// `ORRERY_JOIN_TOKEN`, and `ORRERY_JOIN_KIND=machine` for a token
-        /// the ADE got, else a cloud instance's): no device code.
+        /// the desktop app got, else a cloud instance's): no device code.
         #[arg(long, value_name = "PATH")]
         env_file: Option<std::path::PathBuf>,
         /// Pair again with a new node key, even when this machine already
@@ -225,7 +225,7 @@ pub enum NodeCommand {
         /// What it is doing.
         #[arg(long, value_enum)]
         state: AgentState,
-        /// With `--state needs-you`: what it asks, so the ADE can answer it
+        /// With `--state needs-you`: what it asks, so the desktop app can answer it
         /// (decision 0173). `permission`: the launcher's `answers.permission`.
         #[arg(long, value_enum)]
         ask: Option<AskKind>,
@@ -252,7 +252,7 @@ pub enum MachineCommand {
     /// Save a machine: `[machines.<name>] ssh` in your `config-ade.toml`,
     /// after checking `ssh <address> orrery --version` answers.
     Add {
-        /// What to call it in the ADE: letters, digits, `-` and `_`.
+        /// What to call it in the desktop app: letters, digits, `-` and `_`.
         #[arg(value_name = "NAME")]
         name: String,
         /// What `ssh` takes: `me@box`, a `Host` from your SSH config, or
@@ -288,7 +288,7 @@ pub enum AdeCommand {
         /// not in its usual place.
         #[arg(long, value_name = "FILE")]
         from: Option<std::path::PathBuf>,
-        /// Bring nothing, and record the no: the ADE stops asking.
+        /// Bring nothing, and record the no: the desktop app stops asking.
         #[arg(long)]
         skip: bool,
         /// The app to bring them from (decision 0176): the old ADE, or cmux
@@ -436,14 +436,14 @@ pub enum Command {
     /// The machines on your account, and whether each is online. `--json`
     /// for a script.
     Machines,
-    /// The other computers the ADE reaches over SSH: `[machines.<name>]` in
+    /// The other computers the desktop app reaches over SSH: `[machines.<name>]` in
     /// `config-ade.toml` (decision 0146 §5).
     Machine {
         /// What to do.
         #[command(subcommand)]
         command: MachineCommand,
     },
-    /// The ADE's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over.
+    /// The desktop app's saved setup, which Orrery Desktop reads. `orrery ade import` brings it over.
     Ade {
         /// What to do.
         #[command(subcommand)]
@@ -473,7 +473,7 @@ pub enum Command {
     #[command(args_conflicts_with_subcommands = true)]
     Node {
         /// Carry one connection between stdin and stdout and this machine's
-        /// running node: how the ADE reaches a machine over SSH
+        /// running node: how the desktop app reaches a machine over SSH
         /// (`ssh <host> orrery node --stdio`, decision 0146 §5).
         #[arg(long)]
         stdio: bool,
@@ -941,7 +941,7 @@ pub enum ExtCommand {
         #[arg(long, value_name = "ID", conflicts_with_all = ["path", "rebuild"])]
         off: Option<String>,
         /// Build a linked extension's Rust views again, without linking: the
-        /// ADE reloads a changed `.wasm`. A failed build keeps the last good one.
+        /// desktop app reloads a changed `.wasm`. A failed build keeps the last good one.
         #[arg(long, value_name = "ID", conflicts_with = "path")]
         rebuild: Option<String>,
         /// Grant everything it asks for without asking.
@@ -957,7 +957,7 @@ pub enum ExtCommand {
         /// The language it is written in.
         #[arg(long, value_name = "LANG", default_value = "node", value_parser = ["node", "rust", "python"])]
         lang: String,
-        /// One view for the ADE, in Rust (a WebAssembly component) or TSX.
+        /// One view for the desktop app, in Rust (a WebAssembly component) or TSX.
         #[arg(long, value_name = "LANG", value_parser = ["rust", "tsx"], conflicts_with = "lang")]
         view: Option<String>,
     },
@@ -1450,7 +1450,7 @@ mod tests {
         ));
     }
 
-    /// `--ade` is refused (Orrery Desktop opens the ADE now); `orrery ade import` still parses.
+    /// `--ade` is refused (Orrery Desktop opens the desktop app now); `orrery ade import` still parses.
     #[test]
     fn ade_flag_is_refused_and_ade_import_parses() {
         use clap::Parser;

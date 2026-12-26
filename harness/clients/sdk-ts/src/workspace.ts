@@ -15,7 +15,7 @@
  * {@link WorkspaceErrorCode} (`too_large`, `outside_workspace`,
  * `nothing_to_commit`, `no_remote`, …) and whose message says the fix.
  *
- * A client with a control channel of its own (the ADE's IPC) builds the
+ * A client with a control channel of its own (the desktop app's IPC) builds the
  * request with {@link workspaceRequest} and reads the answer as the types
  * below.
  */

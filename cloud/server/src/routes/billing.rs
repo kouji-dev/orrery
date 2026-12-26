@@ -329,14 +329,25 @@ pub async fn stripe_webhook(
             } else {
                 "past_due"
             };
+            // Stripe may send events late or out of order: an old failure must not undo a
+            // payment, nor one of the same second (`created` is in seconds).
+            let made = event["created"].as_i64().unwrap_or(now);
             match customer {
                 Some(cust) => {
                     state
                         .db
                         .call(move |c| {
+                            // Paid: what was powered off for it comes back on now.
+                            if status == "ok" {
+                                crate::jobs::soon(c, crate::jobs::SWEEP_UNPAID, now)?;
+                            }
+                            let newer = if status == "ok" { "<=" } else { "<" };
                             Ok(c.execute(
-                                "UPDATE billing_customers SET status = ?1 WHERE customer_id = ?2",
-                                params![status, cust],
+                                &format!(
+                                    "UPDATE billing_customers SET status = ?1, status_at = ?3
+                                     WHERE customer_id = ?2 AND status_at {newer} ?3"
+                                ),
+                                params![status, cust, made],
                             )? > 0)
                         })
                         .await?

@@ -950,7 +950,7 @@ fn build_rust_views(dir: &Path, manifest: &orrery_ext_api::ExtensionManifest, st
 }
 
 /// `orrery ext dev --rebuild <id>`: a linked extension's Rust views built again,
-/// nothing relinked; the ADE reloads a `.wasm` that changed.
+/// nothing relinked; the desktop app reloads a `.wasm` that changed.
 pub fn dev_rebuild(cli: &Cli, id: &str) -> ! {
     let dest = layout(cli).dir_for(Target::User, id);
     if !is_link(&dest) {

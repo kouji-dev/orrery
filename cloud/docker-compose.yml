@@ -15,10 +15,18 @@ x-image: &image
     context: ..
     dockerfile: cloud/Dockerfile
 
+# Docker keeps every line otherwise, and a full disk stops the database.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   cloud:
     <<: *image
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       # Set CLOUD_BASE_URL / CLOUD_RELAY_URL in cloud/.env only when the public
@@ -36,6 +44,7 @@ services:
   relay:
     <<: *image
     restart: unless-stopped
+    logging: *logging
     entrypoint: ["orrery-relay"]
     command: ["--listen", "0.0.0.0:8790"]
     healthcheck:
@@ -59,6 +68,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - "${CLOUD_HTTP_PORT:-80}:80"
       - "${CLOUD_HTTPS_PORT:-443}:443"
@@ -70,6 +80,7 @@ services:
       CLOUD_TLS: ${CLOUD_TLS:-acme}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.routes:/etc/caddy/Caddyfile.routes:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
@@ -83,6 +94,7 @@ services:
   backup:
     <<: *image
     restart: unless-stopped
+    logging: *logging
     # Root only to write the host's ./backups directory.
     user: root
     entrypoint: ["/bin/sh", "-c"]

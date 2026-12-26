@@ -1,14 +1,13 @@
 # Orrery
 
 The Orrery Harness, Orrery Cloud, the site and the mockups: one cargo workspace and one pnpm workspace.
-The desktop app (ADE) is its own repository, [`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade)
-([platform decision 0027](docs/decisions/0027-repositories-and-builds.md)).
+Orrery Desktop is `harness/clients/desktop`; `orrery`, the harness, is `harness/core/crates/orrery-cli`.
 
 | Root | What it is |
 |---|---|
 | `harness/` | The Orrery Harness runtime — the `orrery` CLI and its crates. Plans live in [`harness/docs/plans`](harness/docs/plans). |
 | `cloud/`, `deploy/` | Orrery Cloud: the control plane, the web app, images. |
-| `ui/` | The shared design system (`@getorrery/styles`, `@getorrery/ui`); the ADE carries a copy. |
+| `ui/` | The shared design system (`@getorrery/styles`, `@getorrery/ui`). |
 | `landing/`, `docs-site/` | The site and the docs app (getorrery.dev). |
 | `design/` | The mockups, one design with the Design canvas. |
 | `docs/` | The platform's vision, decisions and plans. |

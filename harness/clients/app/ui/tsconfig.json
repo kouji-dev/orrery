@@ -1,5 +1,5 @@
 {
-  "//": "Type-checks the ADE's own JSX against the same nsh types extensions use (@getorrery/app). Not a build: build.rs compiles the shell. Run: pnpm -C harness/clients/app-sdk-ts exec tsc -p ../app/ui/tsconfig.json",
+  "//": "Type-checks the desktop app's own JSX against the same nsh types extensions use (@getorrery/app). Not a build: build.rs compiles the shell. Run: pnpm -C harness/clients/app-sdk-ts exec tsc -p ../app/ui/tsconfig.json",
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",

@@ -2,23 +2,22 @@ name: Harness release
 
 # The `orrery` CLI and `orrery-relay`, for every machine a person or an
 # instance installs them on (platform plans 01, 02, 07). Separate from the
-# ADE's Release workflow (`v*` tags, release.yml), which it never touches.
+# desktop app's releases (`v*` tags), which it never touches.
 #
-#  - local: `pnpm release:harness release|patch` (scripts/release/bump-harness.mjs)
-#    stamps orrery-cli + orrery-relay, commits, tags `harness-vX.Y.Z` and pushes;
-#    the tag runs this workflow.
-#  - manual: dispatch with an existing tag; `publish: false` builds and packages
+#  - a release runs on the owner's PC, `pnpm release:harness release|patch`
+#    (scripts/release/local-harness.mjs), and does not use this workflow.
+#  - this one: dispatch with an existing tag; `publish: false` builds and packages
 #    without publishing (a dry run of the whole pipeline).
 #
 # The SDKs are released by their own workflows, from the same tag and in parallel:
-# release-crates.yml (crates.io) and release-npm.yml (npm, then the ADE bump). Each
+# release-crates.yml (crates.io) and release-npm.yml (npm). Each
 # also runs by hand for an existing tag.
 #
 # Also: extensions.json on orrery-releases main gets the visible built-ins' entries
 # (xtask list-entries + scripts/release/merge-list.mjs, decision 0104 §5).
 #
 # Output, in kouji-dev/orrery-releases (public; never marked "latest", that is
-# the ADE's):
+# the desktop app's):
 #   release `harness-vX.Y.Z` with orrery-X.Y.Z-<triple>.tar.gz|zip (the binary
 #   only), one
 #   <id>-X.Y.Z-<triple>-rust.zip per shipped extension and the relay
@@ -304,7 +303,7 @@ jobs:
           gh release upload "$TAG" dist/SHA256SUMS dist/harness-latest.json
           --repo kouji-dev/orrery-releases --clobber
       # A dry run stops here: the draft stays, visible only to the repository's writers.
-      - name: Publish the release (never "latest", that is the ADE's)
+      - name: Publish the release (never "latest", that is the desktop app's)
         if: needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}

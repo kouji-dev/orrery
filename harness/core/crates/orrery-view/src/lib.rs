@@ -2,8 +2,8 @@
 //!
 //! The view is a WebAssembly component of the `orrery:view` world
 //! (`harness/core/crates/orrery-wit/wit/orrery-view.wit`). It does not draw: [`View::render`] answers a tree of nsh
-//! components by name, which the ADE draws, and the person's input comes back through [`View::handle`]. Everything
-//! outside the view is a call below, the same calls as `@getorrery/app`, answered by the ADE through the node and the
+//! components by name, which the desktop app draws, and the person's input comes back through [`View::handle`]. Everything
+//! outside the view is a call below, the same calls as `@getorrery/app`, answered by the desktop app through the node and the
 //! extension's `[requires]`.
 //!
 //! ```ignore
@@ -122,7 +122,7 @@ impl RawOutcome {
             RawOutcome::Ok(json) => match serde_json::from_str(&json) {
                 Ok(v) => Outcome::Ok(v),
                 Err(e) => Outcome::Error(format!(
-                    "The ADE answered `{json}`, which this view could not read ({e}). Update orrery-view to the ADE's version."
+                    "The desktop app answered `{json}`, which this view could not read ({e}). Update orrery-view to the desktop app's version."
                 )),
             },
             RawOutcome::Refused { why, fix } => Outcome::Refused { why, fix },
@@ -732,7 +732,7 @@ pub struct Action {
     pub exposed: bool,
 }
 
-/// The reserved `run` names this crate sends for calls that have no WIT call of their own: one list, which the ADE's
+/// The reserved `run` names this crate sends for calls that have no WIT call of their own: one list, which the desktop app's
 /// host answers by (audit 2026-12-17 A8). Not for a view to send itself.
 #[doc(hidden)]
 pub mod reserved {
@@ -907,7 +907,7 @@ mod tests {
         };
         assert!(
             !shown(json!({})),
-            "an ADE that says nothing: not shown outside a pane"
+            "a desktop app that says nothing: not shown outside a pane"
         );
         assert!(
             shown(json!({ "__pane": { "shown": true } })),

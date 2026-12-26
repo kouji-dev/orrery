@@ -29,6 +29,9 @@ import { UiStore } from "../state/ui.store";
 /** The quiet-hours key the phone's toggle writes (design/PhoneApp-14). */
 export const QUIET_KEY = QUIET.key;
 
+/** Installing on iOS: no browser there offers it, so the steps are written out. */
+const IOS_STEPS = "Tap Share, then Add to Home Screen. Open Orrery from the Home Screen, sign in there (type the code from the mail), then turn on Notifications.";
+
 /** A token row of "Sign-in & paired screens". */
 export function screenRow(t: Token, machineName: (id: string) => string, now = Date.now() / 1000): { title: string; sub: string; icon: string } {
   const where = t.machine_id ? machineName(t.machine_id) : null;
@@ -106,6 +109,8 @@ export function validTime(t: string): boolean {
           </orr-row>
           @if (pwa.canInstall()) {
             <orr-row label="Install Orrery on this phone"><kj-button kjVariant="outline" (click)="install()">Install</kj-button></orr-row>
+          } @else if (pwa.iosInstall()) {
+            <orr-row label="Install Orrery on this phone" [hint]="IOS_STEPS" />
           }
         </orr-set-group>
         <orr-set-group heading="Notify me when">
@@ -203,6 +208,8 @@ export function validTime(t: string): boolean {
               <orr-row label="Install the app" hint="Opens in its own window; on a phone, pushes reach the lock screen.">
                 <kj-button kjVariant="outline" (click)="install()">Install</kj-button>
               </orr-row>
+            } @else if (pwa.iosInstall()) {
+              <orr-row label="Install the app" [hint]="IOS_STEPS" />
             }
             @for (n of notif(); track n.id) {
               <orr-row [label]="n.label" [config]="n.key">
@@ -281,6 +288,7 @@ export class SettingsPage {
   private readonly router = inject(Router);
   private readonly dialog = inject(KjDialogService);
   protected readonly QUIET_KEY = QUIET_KEY;
+  protected readonly IOS_STEPS = IOS_STEPS;
   protected readonly validTime = validTime;
   protected readonly themeOptions: { value: ThemePref; label: string }[] = [
     { value: "graphite", label: "Graphite" },
@@ -357,7 +365,7 @@ export class SettingsPage {
       case "server-off":
         return this.pwa.pushError() ?? "Web Push is off on this server";
       case "unsupported":
-        return "This browser cannot receive pushes (on iOS, install the app first)";
+        return this.pwa.iosInstall() ? "iPhone and iPad send pushes only to the installed app: install it first (iOS 16.4 or later)" : "This browser cannot receive pushes";
       case "busy":
         return "Asking the browser…";
       default:
@@ -501,6 +509,8 @@ export class SettingsPage {
   }
 
   async signOut(): Promise<void> {
+    // While still signed in: the next person on this phone must not get this account's pushes.
+    await this.pwa.disable();
     try {
       await this.api.logout();
     } catch {

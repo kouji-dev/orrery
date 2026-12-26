@@ -29,16 +29,16 @@ test("connect a computer: install per OS, join, approve the code → paired, wai
   // From a release: one install command per OS, each copyable.
   await from.getByRole("tab", { name: "From a release" }).click();
   await os.getByRole("tab", { name: "Windows" }).click();
-  await expect(install).toContainText("irm https://orrery.kouji.dev/install.ps1 | iex");
+  await expect(install).toContainText("irm https://getorrery.dev/install.ps1 | iex");
   await expect(install).toContainText("PS>");
   await expect(card).toContainText("puts orrery.exe in ~\\.orrery\\bin and on your PATH");
   await os.getByRole("tab", { name: "macOS" }).click();
-  await expect(install).toContainText("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  await expect(install).toContainText("curl -fsSL https://getorrery.dev/install.sh | sh");
   await os.getByRole("tab", { name: "Linux" }).click();
-  await expect(install).toContainText("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  await expect(install).toContainText("curl -fsSL https://getorrery.dev/install.sh | sh");
   await install.getByRole("button", { name: "Copy the Linux install command" }).click();
   await expect(install.getByRole("button", { name: "Copy the Linux install command" })).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("curl -fsSL https://getorrery.dev/install.sh | sh");
 
   // The join names the relay `/me` gives and this app as the cloud; then the node starts.
   const join = card.getByTestId("join-command");

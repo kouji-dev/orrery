@@ -44,23 +44,28 @@ Fixture provider only, no paid API: run the node with
   `GET /csrf` once and retry (`src/app/api/cloud-api.ts`).
 - **Config is saved in batches** (`PUT /config` `{keys, delete}`): one request, all keys or none.
 - **The chat's token.** A browser cannot read its session cookie nor set a header on a WebSocket, so
-  the chat presents a *client* token in its `Hello`. The browser gets one by pairing itself
-  (`/pair/start {kind: "client"}` → `/pair/approve` → `/pair/poll`), keeps it per account in
-  `localStorage`, and it shows (and can be revoked) under Settings → paired screens
-  (`src/app/state/session-streams.ts`, `RelayToken`).
+  the chat presents a relay ticket in its `Hello`: `POST /relay/ticket {machine_id, session_id}`, one per
+  attach, good for one session for 60 seconds and held in memory only (`src/app/state/relay-token.ts`). An
+  account-wide token an older version left in `localStorage` is revoked and removed at start.
 - **Attach.** `attach_url` from `/sessions` (else `/me` → `relay.attach_base`) on this origin, through
   `@getorrery/client`'s `WebSocketTransport`, with the node's `HelloAck` checked: an ack for another
   session (a node holding one session answers unknown ids with it) or a `refused` ack is retried
-  while the session starts (up to 90 s), and every other failure ends with what to do (relay
-  unreachable, machine offline, token refused → a new one is minted once).
+  while the session starts (up to 90 s). A drop is retried for 90 s from the drop, whatever the close
+  code, and at once when the network or the page comes back; then the page says why and shows
+  **Reconnect**. A refusal waits for that button at once. The transcript stays, and the stream resumes from
+  the last frame seen. A message or an answer sent between two attaches goes with the next one.
+- **Sign-in on an iPhone.** The mail holds a link and a code. The installed app does not share cookies
+  with Safari, where the link opens, so the code is typed in the app: `POST /auth/magic/code {code}`.
 - **Push.** Settings → Notifications → *Turn on*: `GET /push/vapid`, `PushManager.subscribe`,
   `POST /push/subscriptions`. A push (`{kind, machine_id, session_id}`) shows a notification that opens
   `/sessions/<m>/<s>?review=1`, which puts the waiting consent in the bottom sheet. The dev server
-  registers the worker as `/sw.js?dev=1` (push only, no cache).
+  registers the worker as `/sw.js?dev=1` (push only, no cache). At each start the app sends its
+  subscription again, and makes a new one when the server's VAPID key changed; signing out removes it.
 
 ## Tests
 
 ```bash
+pnpm -C cloud/web run gate                                           # before a release, and what CI runs
 pnpm -C cloud/web typecheck
 pnpm -C cloud/web exec vitest run test/<file>.spec.ts
 pnpm -C cloud/web exec playwright test e2e/<file>.spec.ts            # mocked API (e2e/mock-api.ts)
@@ -75,6 +80,13 @@ says it is off → a permission key written as the web app writes keys → `orre
 message from the web → its `git.commit` asks → Deny from the web → the node settles it and the turn
 goes on. `REAL_STACK_SKIP_BUILD=1` uses the binaries already built, `REAL_STACK_LOG=1` prints every
 process's log, `REAL_STACK_KEEP=1` keeps the temp directory.
+
+`gate` stops at the first failure: types, every unit spec, the production build, then the `offline`, `chart`,
+`phone`, `push`, `sign-in` and `pair` specs. `offline` and `chart` use the built app; run alone, each builds it
+first (`OFFLINE_E2E_NO_BUILD=1` reuses `dist/`). Limits: no real server, relay or phone.
+
+The build leaves kouji-ui's rich-text editor out (`lexical` and `@lexical/*` are `externalDependencies` in
+`angular.json`): the app has none, and adding one means installing those packages first.
 
 `e2e/push.spec.ts` runs on the full Chromium (`channel: "chromium"`; the headless shell reports
 notifications as denied) and delivers a push to the worker over CDP.

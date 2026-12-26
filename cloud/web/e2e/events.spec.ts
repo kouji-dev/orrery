@@ -4,11 +4,11 @@ import { mockCloud } from "./mock-api";
 
 /**
  * Plan 14 step 5 / decision 0024: the web store follows `GET /events`. A session started
- * elsewhere (the ADE, a phone) shows within 2 s, without the 10 s poll; `reset` refreshes it all.
+ * elsewhere (the desktop app, a phone) shows within 2 s, without the 10 s poll; `reset` refreshes it all.
  */
 
 const now = () => Math.floor(Date.now() / 1000);
-const started = (id: string) => ({ machine_id: "m-desk", id, title: "Started in the ADE", repo: "kouji-dev/orrery", agent: "main", state: "running", needs_you: false, updated_at: now() });
+const started = (id: string) => ({ machine_id: "m-desk", id, title: "Started in the desktop app", repo: "kouji-dev/orrery", agent: "main", state: "running", needs_you: false, updated_at: now() });
 
 test("a session started elsewhere shows within 2 s", async ({ page }) => {
   const st = await mockCloud(page);

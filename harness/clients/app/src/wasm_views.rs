@@ -141,7 +141,7 @@ impl Asked {
 fn theme(desktop: bool, shell: &Value) -> Value {
     json!({
         "name": if desktop { "desktop" } else { "terminal" },
-        // Light only when the desktop's shell says so (`look`); a terminal is the ADE's dark page.
+        // Light only when the desktop's shell says so (`look`); a terminal is the desktop app's dark page.
         "dark": shell["look"] != "light",
         "colour": shell["colour"].as_bool().unwrap_or(true),
     })

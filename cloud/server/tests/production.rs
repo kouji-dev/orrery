@@ -1152,7 +1152,7 @@ async fn csrf_guards_cookie_writes_and_not_bearer_ones() {
     )
     .await;
     assert_eq!(r.cookie("orrery_csrf").as_deref(), Some(csrf.as_str()));
-    // Bearer clients (TUI, ADE, nodes) are not cookie-borne.
+    // Bearer clients (TUI, desktop app, nodes) are not cookie-borne.
     let r = put(
         &app,
         "/api/v1/config",
@@ -1258,6 +1258,141 @@ async fn magic_links_limited_per_email_without_enumeration() {
     });
     start("ada@example.com").await;
     assert_eq!(sent(), 7);
+}
+
+/// Ask for a mail; answers with the `orrery_signin` cookie pair, the link's token and the code.
+async fn magic_mail(app: &TestApp, email: &str, cookie: Option<&str>) -> (String, String, String) {
+    let headers: Vec<(&str, &str)> = cookie.map(|c| ("cookie", c)).into_iter().collect();
+    let r = send(
+        app,
+        Method::POST,
+        "/api/v1/auth/magic/start",
+        &headers,
+        Some(json!({ "email": email })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text);
+    let body = app.mailer.sent.lock().unwrap().last().unwrap().2.clone();
+    let code = body.split("asked to sign in: ").nth(1).unwrap();
+    (
+        format!("orrery_signin={}", r.cookie("orrery_signin").unwrap()),
+        magic_token_from(&body),
+        code.split_whitespace().next().unwrap().to_string(),
+    )
+}
+
+async fn magic_code(app: &TestApp, cookie: Option<&str>, code: &str) -> Resp {
+    let headers: Vec<(&str, &str)> = cookie.map(|c| ("cookie", c)).into_iter().collect();
+    send(
+        app,
+        Method::POST,
+        "/api/v1/auth/magic/code",
+        &headers,
+        Some(json!({ "code": code })),
+    )
+    .await
+}
+
+/// The code in the mail signs in the browser that asked, once, as the link does.
+#[tokio::test]
+async fn magic_code_signs_in_the_browser_that_asked_once() {
+    let app = TestApp::with(|c| c.rate_limit_per_minute = 0, |_| {});
+    let (mine, link, code) = magic_mail(&app, "ada@example.com", None).await;
+    let (theirs, _, _) = magic_mail(&app, "eve@example.com", None).await;
+    // No cookie, another browser, a wrong code: one answer, no session.
+    let mut answers = Vec::new();
+    for (cookie, typed) in [
+        (None, code.as_str()),
+        (Some(theirs.as_str()), code.as_str()),
+        (Some(mine.as_str()), "AAAA-AAAA"),
+        (Some(mine.as_str()), ""),
+    ] {
+        let r = magic_code(&app, cookie, typed).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+        assert_eq!(r.body["error"], "code_wrong_or_expired");
+        assert!(r.cookie("orrery_session").is_none());
+        answers.push(r.body);
+    }
+    assert!(answers.iter().all(|a| *a == answers[0]), "{answers:?}");
+    let stored = one_string(
+        &app,
+        "SELECT code_hash FROM magic_links WHERE email = 'ada@example.com'",
+    )
+    .await;
+    assert!(!stored.contains(&code) && stored != orrery_cloud::crypto::sha256_hex(&code));
+
+    // As a person types it: lower case, no dash.
+    let typed = format!(" {} ", code.to_lowercase().replace('-', ""));
+    let r = magic_code(&app, Some(&mine), &typed).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let session = r.cookie("orrery_session").unwrap();
+    assert_eq!(r.cookie("orrery_signin").as_deref(), Some(""), "spent");
+    let me = get(&app, "/api/v1/me", Some(&session)).await;
+    assert_eq!(
+        me.body["account"]["email"], "ada@example.com",
+        "{}",
+        me.text
+    );
+    // Spent: neither the code nor the link of that mail works again.
+    let r = magic_code(&app, Some(&mine), &code).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    let r = send(
+        &app,
+        Method::GET,
+        &format!("/api/v1/auth/magic/verify?token={link}"),
+        &[("cookie", mine.as_str())],
+        None,
+    )
+    .await;
+    assert_eq!(r.body["error"], "link_used_or_expired", "{}", r.text);
+
+    // Fifteen minutes later a code is no good.
+    let (mine, _, code) = magic_mail(&app, "ada@example.com", None).await;
+    app.state.clock.advance(901);
+    let r = magic_code(&app, Some(&mine), &code).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+}
+
+/// Wrong tries: five and a mail's code is dead (its link is not); ten codes in
+/// fifteen minutes for one address, whatever the browser, and it is refused.
+#[tokio::test]
+async fn magic_code_wrong_tries_are_limited_per_mail_and_per_address() {
+    let app = TestApp::with(|c| c.rate_limit_per_minute = 0, |_| {});
+    let (one, link, code) = magic_mail(&app, "ada@example.com", None).await;
+    for _ in 0..5 {
+        magic_code(&app, Some(&one), "AAAA-AAAA").await;
+    }
+    let r = magic_code(&app, Some(&one), &code).await;
+    assert_eq!(r.body["error"], "code_wrong_or_expired", "{}", r.text);
+    let page = send(
+        &app,
+        Method::GET,
+        &format!("/api/v1/auth/magic/verify?token={link}"),
+        &[("cookie", one.as_str())],
+        None,
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK, "the link still works");
+
+    let (two, _, _) = magic_mail(&app, "ADA+x@example.com", None).await;
+    for _ in 0..5 {
+        magic_code(&app, Some(&two), "AAAA-AAAA").await;
+    }
+    let (three, _, code) = magic_mail(&app, "ada@example.com", None).await;
+    let r = magic_code(&app, Some(&three), &code).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.text);
+    assert!(r.headers.get(header::RETRY_AFTER).is_some());
+    assert!(
+        r.body["message"].as_str().unwrap().contains("link"),
+        "{}",
+        r.text
+    );
+    // Another address has its own count.
+    let (bob, _, code) = magic_mail(&app, "bob@example.com", None).await;
+    assert_eq!(
+        magic_code(&app, Some(&bob), &code).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -2338,7 +2473,7 @@ fn cloud_init_runs_the_node_agents_contract() {
     );
     assert_eq!(
         orrery_cloud::config::DEFAULT_INSTALL_URL,
-        "https://orrery.kouji.dev/install.sh"
+        "https://getorrery.dev/install.sh"
     );
 }
 
@@ -3657,7 +3792,13 @@ async fn past_due_refuses_a_new_instance() {
         })
         .await
         .unwrap();
-    let r = post(&app, "/api/v1/instances", Some(&web), json!({ "name": "box", "size": "cx22" })).await;
+    let r = post(
+        &app,
+        "/api/v1/instances",
+        Some(&web),
+        json!({ "name": "box", "size": "cx22" }),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::PAYMENT_REQUIRED, "{}", r.text);
     assert_eq!(r.body["error"], "past_due");
     assert!(r.text.contains("Settings → Billing"), "{}", r.text);
@@ -3687,19 +3828,34 @@ async fn reconcile_ends_billing_a_cancel_left_open() {
         })
         .await
         .unwrap();
-    app.billing.items.lock().unwrap().push(orrery_cloud::integrations::MockItem {
-        id: "si_open".into(),
-        customer: "cus".into(),
-        size: "cx22".into(),
-        amount_cents: 100,
-        ended: false,
-    });
-    orrery_cloud::routes::instances::reconcile(&app.state).await.unwrap();
-    assert!(app.billing.items.lock().unwrap()[0].ended, "Stripe was told");
+    app.billing
+        .items
+        .lock()
+        .unwrap()
+        .push(orrery_cloud::integrations::MockItem {
+            id: "si_open".into(),
+            customer: "cus".into(),
+            size: "cx22".into(),
+            amount_cents: 100,
+            ended: false,
+        });
+    orrery_cloud::routes::instances::reconcile(&app.state)
+        .await
+        .unwrap();
+    assert!(
+        app.billing.items.lock().unwrap()[0].ended,
+        "Stripe was told"
+    );
     let ended: Option<i64> = app
         .state
         .db
-        .call(|c| Ok(c.query_row("SELECT ended_at FROM billing_items WHERE id = 'b1'", [], |r| r.get(0))?))
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT ended_at FROM billing_items WHERE id = 'b1'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
         .await
         .unwrap();
     assert!(ended.is_some(), "and the line is closed");

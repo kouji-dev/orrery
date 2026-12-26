@@ -1,7 +1,7 @@
 /**
  * `orrery-chat`: a whole session, drawn the way the design draws it
  * (`design/cloud/cloud.dc.html#app`, the session view; the phone
- * prototype at 390 px). The same component in the ADE and in the web app
+ * prototype at 390 px). The same component in the desktop app and in the web app
  * (platform decision 0002): it attaches a [`ChatConnection`] — a live
  * `AguiSession` over any transport, or a fixture — and draws every Tier 1
  * node and element the host declares (harness decision 0042):
@@ -623,7 +623,7 @@ export class OrreryChatComponent {
   readonly mono = input(false, { transform: booleanAttribute });
   /**
    * Draw the Tier 1 banner as this component's header. A host with its own
-   * header (the ADE's deck) sets `false` and draws `chatHead(state)` there;
+   * header (the desktop app's deck) sets `false` and draws `chatHead(state)` there;
    * Stop then moves to the footer. Default `true`.
    */
   readonly banner = input(true, { transform: booleanAttribute });

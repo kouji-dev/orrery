@@ -20,7 +20,7 @@
 //!
 //! - Published to crates.io with the SDK, since `orrery-ext-api`, `orrery-config`
 //!   and `orrery-policy` depend on it. Not an API for extension authors.
-//! - Not shared with the ADE, which keeps its own layer: a fix here is not a fix there.
+//! - Not shared with the desktop app, which keeps its own layer: a fix here is not a fix there.
 //! - Any Unix that is not macOS gets the Linux implementation, unsupported.
 //! - [`Paths::CASE_INSENSITIVE`] is a fixed answer per OS. A case-sensitive macOS
 //!   volume is still folded, so a rule for `/A` also matches `/a` there.

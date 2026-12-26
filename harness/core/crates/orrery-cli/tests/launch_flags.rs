@@ -1,4 +1,4 @@
-//! `--reasoning <level>` and `-i <prompt>`: the flags a launcher (the ADE)
+//! `--reasoning <level>` and `-i <prompt>`: the flags a launcher (the desktop app)
 //! starts `orrery` with. That `--reasoning` lands on the provider's settings is
 //! a unit test in `cmd/mod.rs`; that `-i` sends its prompt in a real terminal
 //! is `conpty/initial_prompt.py`. Fixture provider only.

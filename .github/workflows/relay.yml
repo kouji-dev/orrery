@@ -6,9 +6,9 @@ name: relay
 # (cloud/Dockerfile, cloud.yml); this one is for a relay run apart from it.
 # Runbook: cloud/deploy/relay/README.md.
 #
-# Built on every harness tag, from the same commit as the CLI release
-# (harness-release.yml), cross-compiled on the build host (no emulation).
-# Cloud work is parked (platform decision 0027 §2): run by hand only.
+# Built from an existing harness tag, the same commit as the CLI release, and
+# cross-compiled on the build host (no emulation). A tag does not start it: run
+# it by hand after a harness release (platform decision 0027 §2).
 on:
   workflow_dispatch:
     inputs:
@@ -50,6 +50,7 @@ jobs:
           esac
           {
             echo "version=$v"
+            echo "commit=$(git rev-parse HEAD)"
             echo "tags=$tags"
             echo "first=${tags%%,*}"
             echo "push=$PUSH"
@@ -97,7 +98,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/kouji-dev/orrery
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
           cache-from: type=gha,scope=orrery-relay
           cache-to: type=gha,mode=max,scope=orrery-relay
           build-args: SOURCE_DATE_EPOCH=${{ steps.meta.outputs.epoch }}

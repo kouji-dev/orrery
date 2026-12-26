@@ -13,9 +13,9 @@ import { REPO } from './gh.mjs';
 // push, build, publish. Only the Mac build runs elsewhere: on Codemagic (codemagic.yaml) when
 // release.env names it, else on GitHub.
 //
-//   pnpm release:harness:local release|patch   a release
-//   pnpm release:harness:local --dry-run       tests and builds this working tree: nothing is stamped or public
-//   pnpm release:harness:local --resume harness-vX.Y.Z   finish one that failed after its push
+//   pnpm release:harness release|patch   a release (`release:harness:local` is the same command)
+//   pnpm release:harness --dry-run       tests and builds this working tree: nothing is stamped or public
+//   pnpm release:harness --resume harness-vX.Y.Z   finish one that failed after its push
 //
 //   --no-tests   skip the test gate
 //   --jobs N     cargo jobs per build (default 6); Windows and Linux build at once
@@ -28,7 +28,8 @@ import { REPO } from './gh.mjs';
 //     -> dry runs -> Windows  |  Linux  |  Mac            nothing public yet
 //     -> upload, push main and the tag                    only once all of those passed
 //     -> crates.io  |  npm publish
-//     -> install test, publish, lists  |  npm visible -> ADE bump
+//     -> install test, publish, lists  |  npm visible
+//     -> what is public, checked (smoke.mjs)
 
 const RUST_VERSION = '1.97.0';
 const WINDOWS = 'x86_64-pc-windows-msvc';
@@ -333,7 +334,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 
     if (o.kind) {
       await step('stamp, commit, tag (local)', async () => {
-        await run(process.execPath, ['scripts/release/bump-harness.mjs', o.kind, '--no-push']);
+        await run(process.execPath, ['scripts/release/bump-harness.mjs', o.kind]);
         await syncWslSource();
       });
     }
@@ -510,23 +511,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       rmSync(clone, { recursive: true, force: true });
     };
 
-    const openAdeBump = async () => {
-      const branch = `chore/getorrery-${version}`;
-      if (tryOut('git', ['ls-remote', '--exit-code', '--heads', 'https://github.com/kouji-dev/orrery-ade.git', branch], REPO_DIR)) return console.log(`${branch} already exists`);
-      const clone = mkdtempSync(join(tmpdir(), 'orrery-ade-'));
-      await run('git', ['clone', '-q', '--depth', '1', 'https://github.com/kouji-dev/orrery-ade.git', clone], { cwd: REPO_DIR });
-      const pkg = join(clone, 'package.json');
-      writeFileSync(pkg, readFileSync(pkg, 'utf8').replace(/("@getorrery\/[a-z-]+": )"[^"]*"/g, `$1"^${version}"`));
-      await run('pnpm', ['install', '--lockfile-only'], { cwd: clone });
-      const git = (...args) => run('git', ['-c', 'user.name=orrery-release', '-c', 'user.email=orrery-release@users.noreply.github.com', ...args], { cwd: clone });
-      await git('checkout', '-q', '-b', branch);
-      await git('commit', '-qam', `chore: @getorrery/* ${version}`);
-      await git('push', '-q', '-u', 'origin', branch);
-      await run('gh', ['pr', 'create', '--repo', 'kouji-dev/orrery-ade', '--head', branch, '--title', `chore: @getorrery/* ${version}`, '--body', `Opened by the local harness release ${tag}: every @getorrery/* range moves to ^${version}, with the lockfile.`], { cwd: clone });
-      rmSync(clone, { recursive: true, force: true });
-    };
-
-    // The binaries need nothing from npm, whose wait can be long; only the ADE's lockfile does.
+    // The binaries need nothing from npm, whose wait can be long.
     await side({
       release: async () => {
         await step('checksums, install test, publish the release', publishRelease);
@@ -534,7 +519,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       },
       'npm visible': async () => {
         await step('npm visible', () => npm('--verify', '--wait', '1800'));
-        await step('open the ADE bump', openAdeBump);
       },
     });
 
@@ -542,11 +526,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const followed = tryOut('git', ['merge', '--ff-only', sha], REPO_DIR);
     if (followed === null) console.log(`this checkout has moved on: merge ${sha} when ready`);
     else if (out('git', ['rev-parse', '--abbrev-ref', 'HEAD'], REPO_DIR) !== 'main') tryOut('git', ['push', '-q', 'origin', 'HEAD'], REPO_DIR);
+    // Ten minutes: the raw manifest is cached for about five. This checkout's script, as merge-list above.
+    await step('check what is public', () => run(process.execPath, ['scripts/release/smoke.mjs', 'harness', '--expect', version, '--wait', '600'], { cwd: REPO_DIR }));
     summary(`${tag} is released.`);
   } catch (e) {
     console.error(`\nFAILED: ${e.message}`);
     if (pushed) {
-      console.error(`The tag is public. Run again to finish it: pnpm release:harness:local --resume ${tag}`);
+      console.error(`The tag is public. Run again to finish it: pnpm release:harness --resume ${tag}`);
     } else {
       if (tag && tryOut('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], REPO_DIR)) tryOut('git', ['tag', '-d', tag], REPO_DIR);
       if (tag && !o.dryRun) tryOut('git', ['push', '-q', 'origin', '--delete', candidateBranch(tag)], REPO_DIR);

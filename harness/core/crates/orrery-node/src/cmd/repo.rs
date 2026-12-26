@@ -650,7 +650,7 @@ mod gap_tests {
         assert!(why.contains("not the top of a git repository"), "{why}");
     }
 
-    /// Found in the ADE run (item 6): a failed `git worktree add -b` left
+    /// Found in the desktop app run (item 6): a failed `git worktree add -b` left
     /// the branch `agent/<tag>` behind. The failure is forced with a
     /// `post-checkout` hook that exits 1: git has made the branch and the
     /// worktree by then.
@@ -733,7 +733,7 @@ exit 1
             "{why}"
         );
         assert!(!why.contains("does the branch"), "{why}");
-        // The ADE run's wording (item 6).
+        // The desktop app run's wording (item 6).
         let why = why_not_made("fatal: '$GIT_DIR' too big", "HEAD", ws);
         assert!(why.contains("path is too long"), "{why}");
         let why = why_not_made("fatal: invalid reference: nope", "nope", ws);

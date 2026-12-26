@@ -7,7 +7,7 @@
 //! The knowledge is `ade/src-tauri/src/git/gix_backend.rs`'s, reused rather
 //! than rediscovered: the same `repo.status(..)` platform with the same
 //! rename-detection setup, the same `rev_walk` sorting, the same `blame_file`
-//! call. What is not reused is the ADE's types, because those are Tauri
+//! call. What is not reused is the desktop app's types, because those are Tauri
 //! commands and this is a tool bundle.
 
 use std::path::{Path, PathBuf};

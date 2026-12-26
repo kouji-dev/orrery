@@ -26,7 +26,7 @@ const KNOWN = new Set(["claude", "codex", "cursor", "gemini", "copilot", "pi", "
 
 /**
  * `<orr-tool-badge tool="claude" [size]="16" />`: the agent tool's brand mark on a square tinted with
- * its `--tool-*` colour (from the ADE's `app-tool-badge`). Unknown tools show their first letter in `--ink-3`.
+ * its `--tool-*` colour (from the desktop app's `app-tool-badge`). Unknown tools show their first letter in `--ink-3`.
  */
 @Component({
   selector: "orr-tool-badge",

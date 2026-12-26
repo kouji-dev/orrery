@@ -14,8 +14,13 @@ and is trusted ([decision 0008](../../../docs/decisions/0008-sign-in-network-rel
 | `.env.example` | the settings |
 | `orrery-relay.service` | systemd unit for a machine without Docker (hardened, `DynamicUser`) |
 
-The image is `ghcr.io/kouji-dev/orrery-relay:<version>` (also `:<major.minor>` and `:latest`), built
-by `.github/workflows/relay.yml` on every `harness-v*` tag from the same commit as the CLI release.
+The image is `ghcr.io/kouji-dev/orrery-relay:<version>` (also `:<major.minor>` and `:latest`), built from a
+`harness-v*` tag, the same commit as the CLI release, by `.github/workflows/relay.yml`. A tag does not start it: after
+a harness release, run it by hand with that tag and `push` on.
+
+- It is a private package until its owner makes it public on GitHub: `docker login ghcr.io` with a token that may read
+  packages, or build it here (`docker compose up -d --build`, or the command at the top of the `Dockerfile`).
+- A version whose workflow was not run has no image: `docker compose pull` answers "not found".
 
 ## Settings
 
@@ -136,7 +141,7 @@ Routes, all on 443:
 | Path | Who |
 |---|---|
 | `GET /node` (WebSocket) | a node, with its node token, then a signed challenge |
-| `GET /client/<machine>[/<session>]` (WebSocket) | a client (TUI, ADE), with a client token |
+| `GET /client/<machine>[/<session>]` (WebSocket) | a client (TUI, desktop app), with a client token |
 | `POST /hint` | the control plane, with `RELAY_TOKEN` |
 | `GET /health`, `GET /info` | anyone |
 
@@ -153,9 +158,12 @@ respond @hint_outside 404
 
 ## Deploy (systemd, no Docker)
 
+As root:
+
 ```bash
 curl -fsSL https://getorrery.dev/install.sh | sh   # the orrery binary only
 orrery install relay --yes                          # the relay extension, in ~/.orrery/extensions/relay
+install -m 0755 ~/.orrery/extensions/relay/orrery-relay /usr/local/bin/orrery-relay
 install -m 0644 orrery-relay.service /etc/systemd/system/
 install -d -m 0750 /etc/orrery
 printf 'CLOUD_URL=%s\nRELAY_TOKEN=%s\nRELAY_LISTEN=127.0.0.1:8790\n' https://cloud.example.com '<token>' \
@@ -163,7 +171,9 @@ printf 'CLOUD_URL=%s\nRELAY_TOKEN=%s\nRELAY_LISTEN=127.0.0.1:8790\n' https://clo
 systemctl daemon-reload && systemctl enable --now orrery-relay
 ```
 
-The installer downloads the `orrery` binary only; `ORRERY_WITH_RELAY=1` runs the same `orrery install relay`. The relay is a hidden extension (`relay-<v>-<target>-rust.zip` on the harness release), installed at the running Orrery's version, and is not on `PATH`: point `orrery-relay.service`'s `ExecStart` at the program in `~/.orrery/extensions/relay/` (`orrery ext show relay` prints the folder). Limits: it needs the network and a zip for this target; the Docker image is unchanged.
+The installer downloads the `orrery` binary only; `ORRERY_WITH_RELAY=1` runs the same `orrery install relay`. The relay is a hidden extension (`relay-<v>-<target>-rust.zip` on the harness release), installed at the running Orrery's version (`orrery ext show relay` prints its folder). The service runs a copy in `/usr/local/bin`: its unit sets `ProtectHome=yes`, so it cannot read a program in a home folder.
+
+Limits: it needs the network and a zip for this target; the copy does not follow an upgrade, so copy it again (see Upgrade).
 
 Put a TLS proxy on 443 in front of `127.0.0.1:8790` (the `Caddyfile` here works with
 `reverse_proxy 127.0.0.1:8790`; add `RELAY_TRUST_FORWARDED=1` to `relay.env`), or use built-in TLS: uncomment the five lines in the unit, set
@@ -190,6 +200,7 @@ docker compose pull relay && docker compose up -d relay
 # systemd:
 curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.3.0 sh   # a relay installs at the running orrery's version
 orrery install relay --force --yes
+install -m 0755 ~/.orrery/extensions/relay/orrery-relay /usr/local/bin/orrery-relay
 systemctl restart orrery-relay
 ```
 

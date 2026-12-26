@@ -19,7 +19,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
     provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ anchorScrolling: "enabled" })),
-    // The ADE's button vocabulary (kouji-dev/orrery-ade src/app/app.config.ts) plus Cloud's:
+    // The desktop app's button vocabulary plus Cloud's:
     // `quiet` (only its label), `danger-soft` (the design's Destroy / Deny:
     // red ink on a red-tinted ground), `field` (the top bar's search),
     // `attn` (the needs-you pill), `pill` (an action-pill segment) and

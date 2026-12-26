@@ -1,0 +1,49 @@
+# What each address serves, shared by Caddyfile (Caddy holds the certificate) and
+# Caddyfile.cloudflare (Cloudflare does). `{client_ip}` is the person's address in both: the cloud and
+# the relay count requests by the last X-Forwarded-For hop.
+(routes) {
+	encode zstd gzip
+
+	# The control plane's wake-up hook on the relay is internal only.
+	handle /relay/hint {
+		respond 404
+	}
+
+	# The web app and the phone attach to a session: /relay/attach/<machine>/<session>
+	# → the relay's /client/<machine>/<session> (WebSocket).
+	handle_path /relay/attach/* {
+		rewrite * /client{path}
+		reverse_proxy relay:8790 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Nodes dial wss://<domain>/relay/node; /relay/info says where to pair.
+	handle_path /relay/* {
+		reverse_proxy relay:8790 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Everything else: the API, /healthz, /readyz and the web app.
+	handle {
+		reverse_proxy cloud:8787 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	log {
+		output stdout
+		# Never the query string: a magic-link token travels in it.
+		format filter {
+			wrap console
+			fields {
+				request>uri query {
+					delete token
+				}
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+			}
+		}
+	}
+}

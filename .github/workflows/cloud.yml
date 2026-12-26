@@ -1,20 +1,45 @@
 name: cloud
 
-# Orrery Cloud: test the server, then build and push the image (control plane
-# + web app + relay, cloud/Dockerfile) to ghcr.io on main.
-# Cloud work is parked (platform decision 0027 §2): run by hand only.
+# Orrery Cloud: test the server, build the image (control plane + web app +
+# relay, cloud/Dockerfile), smoke and scan it, then push it to ghcr.io:
+# `:<commit>`, which a deploy names (scripts/deploy/cloud.mjs), `:latest`, and
+# `:X.Y.Z` when built from a harness tag. The package is private until its
+# owner makes it public on GitHub.
+#
+# By hand, and monthly so its base takes its security fixes (platform decision
+# 0042, amending 0027 §2). It never deploys: cloud-deploy.yml does.
+#
+# Limits: linux/amd64 only; only a run from main pushes; a second build of one
+# commit replaces its tag, so a deploy of that commit gets the newer base;
+# `:latest` follows the last push, an older tag included.
 on:
+  schedule:
+    - cron: "17 5 1 * *"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Harness tag to build (harness-vX.Y.Z); empty: this branch"
+        required: false
+        type: string
 
 permissions:
   contents: read
   packages: write
+
+concurrency:
+  group: cloud-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/kouji-dev/orrery-cloud
 
 jobs:
   server:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with: { components: rustfmt, clippy }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -27,10 +52,31 @@ jobs:
 
   image:
     needs: server
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+      - id: meta
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          version=
+          if [ -n "$TAG" ]; then
+            if ! [[ "$TAG" =~ ^harness-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1; fi
+            version="${TAG#harness-v}"
+          fi
+          {
+            echo "commit=$commit"
+            echo "version=${version:-$commit}"
+            echo "tags<<END"
+            echo "$IMAGE:$commit"
+            echo "$IMAGE:latest"
+            if [ -n "$version" ]; then echo "$IMAGE:$version"; fi
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -39,25 +85,44 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Lint the Dockerfile
         run: docker build --check -f cloud/Dockerfile .
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      - name: Build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: cloud/Dockerfile
-          push: ${{ github.ref == 'refs/heads/main' }}
-          tags: |
-            ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }}
-            ghcr.io/kouji-dev/orrery-cloud:latest
-          cache-from: type=gha,scope=orrery-cloud
-          cache-to: type=gha,mode=max,scope=orrery-cloud
+          load: true
+          pull: true
+          # No layer cache, here or by hand: a cached apt layer would keep the packages a scan just refused.
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/kouji-dev/orrery
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
       - name: Smoke the image
-        if: github.ref == 'refs/heads/main'
+        env:
+          COMMIT: ${{ steps.meta.outputs.commit }}
         run: |
-          docker run --rm ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }} --version
-          docker run --rm --entrypoint orrery-relay ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }} --version
-          cid=$(docker run -d -e CLOUD_DEV=1 ghcr.io/kouji-dev/orrery-cloud:${{ github.sha }})
+          docker run --rm "$IMAGE:$COMMIT" --version
+          docker run --rm --entrypoint orrery-relay "$IMAGE:$COMMIT" --version
+          cid=$(docker run -d -e CLOUD_DEV=1 "$IMAGE:$COMMIT")
           for i in $(seq 1 30); do
             docker exec "$cid" orrery-cloud healthcheck && break
             sleep 1
           done
           docker exec "$cid" orrery-cloud healthcheck
           docker rm -f "$cid"
+      - name: Scan (a critical finding with a fix stops here)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7
+        with:
+          image: ${{ env.IMAGE }}:${{ steps.meta.outputs.commit }}
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      # What was scanned is what ships: the same image, not a second build.
+      - name: Push
+        if: github.ref == 'refs/heads/main'
+        env:
+          COMMIT: ${{ steps.meta.outputs.commit }}
+        run: |
+          docker push -q --all-tags "$IMAGE"
+          echo "::notice::pushed. To deploy it: pnpm deploy:cloud deploy $COMMIT, or the cloud-deploy workflow with that tag."

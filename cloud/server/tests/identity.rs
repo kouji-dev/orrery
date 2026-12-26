@@ -329,7 +329,7 @@ async fn a_join_token_joins_once_and_can_take_over() {
     assert_eq!(j.body["resolution"], "took_over", "{}", j.text);
     assert_eq!(j.body["machine_id"], mid.as_str());
 
-    // The ADE dev build's home: the token's name is the suffix.
+    // The desktop app dev build's home: the token's name is the suffix.
     let t = post(
         &app,
         "/api/v1/machines/join-token",

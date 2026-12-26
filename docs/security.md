@@ -18,7 +18,7 @@ Paths below are short: `server/` is `cloud/server/src/`, `relay/` is
 | Provider keys and other secrets (vault) | SQLite, sealed per account; decrypted, the node's `~/.orrery/config.toml` (0600); in a container session, the environment of its `serve` process only (§2.6) | the control plane; a node of that account, at delivery; a container session, the keys of the provider it uses and no other |
 | `CLOUD_MASTER_KEY` | the cloud's environment | the operator only |
 | Node token + node key pair | `~/.orrery/node/` on each machine; the token's hash in the cloud | that machine |
-| Client tokens (TUI, ADE, phone) | `~/.orrery/cloud.json`, the ADE's `cloud/sign-in.json`; hash in the cloud | that device |
+| Client tokens (TUI, desktop app, phone) | `~/.orrery/cloud.json`, the desktop app's `cloud/sign-in.json`; hash in the cloud | that device |
 | Web session cookie | the browser | that browser |
 | Session content (prompts, code, tool output) | the node; in transit through the relay | the account's clients |
 | `RELAY_TOKEN` | the cloud's and every relay's environment | the operator |
@@ -143,7 +143,7 @@ relay; a stolen cookie is the whole account.
   `server/auth.rs:36,94,116-160`. Web sessions are a fixed 30 days (`server/auth.rs:22`). An expired
   token is `401 token_expired` with how to sign in again (`server/auth.rs:174,223`), not a generic
   refusal: `orrery` says "token expired … `orrery login`" (`orrery-cli/src/cmd/cloud.rs`, `person_call`),
-  the ADE "sign in again from Settings → Cloud" (`ade/src-tauri/src/cloud/mod.rs`, `failure`), and the
+  the desktop app "sign in again from Settings → Cloud" (`ade/src-tauri/src/cloud/mod.rs`, `failure`), and the
   web app signs out, stops polling and lands on `/sign-in?expired=1` with a line saying why
   (`cloud/web/src/app/state/cloud.store.ts`, `signedOutBy`); its relay ticket is asked for again when the
   relay refuses it (`cloud/web/src/app/state/session-streams.ts`, `explainRelayError`). No migration: the
@@ -183,7 +183,7 @@ relay; a stolen cookie is the whole account.
   relay caches the answer no longer than `expires_at`, and once a ticket opened its socket the relay
   refuses it from its cache too (`relay/server.rs:839` `spend`, `:1708`). Tests: `api`
   `logout_revokes_the_web_apps_relay_tokens`; `relay` `a_relay_ticket_opens_its_session_only`.
-- The ADE's webview never holds the client token (review L5, fixed 2026-10-13):
+- The desktop app's webview never holds the client token (review L5, fixed 2026-10-13):
   `cloud_relay_ticket` mints a relay ticket in Rust for each socket and hands only that over
   (`ade/src-tauri/src/cloud/mod.rs:456`). Test: `cloud::tests::a_ticket_answer_yields_only_the_ticket`.
 - Token files on devices are owner-only — `harness/core/crates/orrery-config/src/cloud.rs:219-232`.
@@ -420,13 +420,13 @@ other non-public addresses and refuses a name left with none (`:294` `is_public`
   2026-10-13; `cloud/image/Dockerfile:41` `MISE_SHA256`, bumped with `MISE_VERSION`).
 
 **Open.** No signature beyond TLS + checksum (the manifest and the archive come from the same
-place: whoever can write a release can write both). Next: sign `SHA256SUMS` (minisign, as the ADE
+place: whoever can write a release can write both). Next: sign `SHA256SUMS` (minisign, as the desktop app
 updater does, or Sigstore) and verify in the scripts. macOS binaries are unsigned and not notarised.
 
 ### 2.9 Local machine
 
 Loopback clients need no token — `transport/auth.rs:92` (`admit`): the TUI, `orrery attach`
-and the ADE's Rust side (`ade/src-tauri/src/harness/mod.rs`, reqwest to `http://127.0.0.1`).
+and the desktop app's Rust side (`ade/src-tauri/src/harness/mod.rs`, reqwest to `http://127.0.0.1`).
 A browser page is not one of them (security review H1, fixed 2026-10-13): `Peer::classify`,
 `transport/auth.rs:127`, called by `listener/ws.rs:153` before the upgrade and by
 `listener/http.rs:288-294` on every route, refuses with `403` any request whose `Origin` is not on
@@ -437,7 +437,7 @@ the bound address (`:166`, DNS rebinding). `node.stop` follows the same test
 reaches the node: acceptable on a single-user PC; on a shared host, run the node under its own
 user.
 
-The ADE's `harness_file_diff` refuses a path any part of which is a symlink or junction (review I6,
+The desktop app's `harness_file_diff` refuses a path any part of which is a symlink or junction (review I6,
 fixed 2026-10-13; `ade/src-tauri/src/harness/mod.rs:560` `no_symlink_in`). Test:
 `harness::tests::a_file_diff_refuses_symlinks`.
 

@@ -1,5 +1,6 @@
 // node --test scripts/release/bump-harness.test.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CRATES, cargoVersion, currentVersion, stamp, stampRequirements } from './bump-harness.mjs';
 
@@ -38,6 +39,13 @@ test('a lockfile without the crate fails loudly', () => {
     'Cargo.lock': '[[package]]\nname = "serde"\nversion = "1.0.0"\n',
   };
   assert.throws(() => stamp(files, '0.2.0'), /no entry for orrery-cli/);
+});
+
+test('`pnpm release:harness` is the whole release, and the stamp never pushes', () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(scripts['release:harness'], 'node scripts/release/local-harness.mjs');
+  assert.equal(scripts['release:harness:local'], scripts['release:harness']);
+  assert.doesNotMatch(readFileSync(new URL('./bump-harness.mjs', import.meta.url), 'utf8'), /git\('push'/);
 });
 
 test('next version: release bumps the minor, patch the patch', async () => {

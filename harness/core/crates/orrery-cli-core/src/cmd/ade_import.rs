@@ -374,7 +374,7 @@ fn print_text(out: &Outcome, mode: Mode, config: &Path) {
     match mode {
         Mode::Skip => {
             println!(
-                "{} the ADE will not ask again",
+                "{} the desktop app will not ask again",
                 style::good("recorded the no:")
             );
             println!("{}", style::quiet(&format!("in {}", config.display())));

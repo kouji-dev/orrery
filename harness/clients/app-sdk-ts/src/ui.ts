@@ -1,4 +1,4 @@
-// `@getorrery/app/ui`: Orrery's components, themed to the ADE's graphite palette (harness decision 0158), and
+// `@getorrery/app/ui`: Orrery's components, themed to the desktop app's graphite palette (harness decision 0158), and
 // the nsh components a view draws with, re-exported from the one nsh the app pins (=0.6.1, decision 0141 §3).
 // A view imports from here, never from `nsh` directly, so a bump of nsh changes this list in one place.
 // nsh names from https://nsh.dev/modules and https://nsh.dev/elements (0.6.1). `If` and `Each` are globals in

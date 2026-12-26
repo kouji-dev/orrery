@@ -7,7 +7,6 @@ keeps its own docs for its own internals:
 |---|---|
 | **`docs/`** (here) | The platform: target architecture, the parts, the order they are built in |
 | [`harness/docs/`](../harness/docs/) | The harness runtime: kernel, extensions, the UI contract, the clients |
-| [`ade/docs/`](../ade/docs/) | The desktop app's internals |
 
 ## Read in this order
 
@@ -15,7 +14,7 @@ keeps its own docs for its own internals:
 2. [`architecture.md`](architecture.md): the target architecture: who talks to whom, and over what.
 3. [`plans/`](plans/): one plan per part. Each gives the target, what is new, the remaining work, and when it is done.
 4. [`decisions/`](decisions/): one file per settled question, in the same format as the harness's.
-5. [`deployment.md`](deployment.md): how each part ships: the harness, the ADE, the sites and Cloud.
+5. [`deployment.md`](deployment.md): how each part ships: the harness, the desktop app, the sites and Cloud.
 
 ## Same rules as the harness docs
 
