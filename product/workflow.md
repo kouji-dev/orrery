@@ -160,8 +160,8 @@ Tests to pass, performance limits, security checks, all measurable
 ## Implementation
 Skill: build-and-prove
 
-### B1 Update the branch and write the tests
-Always the same branch, orrery-loop, brought up to date with main
+### B1 Write the tests
+In the current branch. Never commit, merge, push or switch branches
 - next -> B2
 
 ### B2 Implement
@@ -204,8 +204,8 @@ Use it as a user would, and compare with P3
 - yes -> B11
 - no -> P8: Choose another approach
 
-### B11 Push the branch for review
-Push orrery-loop, never main. The user reviews and merges it. Mark it as built, which puts it in the release bucket
+### B11 Leave the work for review
+Commit and push nothing. The user reviews, commits and merges it. Mark it as built, which puts it in the release bucket
 - next -> R1
 
 ## Release
@@ -335,7 +335,7 @@ Not in Orrery, and not in the bucket
 - no -> D8: Mark it as later. If several ideas point the same way, propose a vision change
 
 ### D16 Validate it
-Mark it as new. The builder can now take it, and it is saved to ideas.md on the orrery-loop branch
+Mark it as new. The builder can now take it, and it is saved to ideas.md in the current branch
 - next -> D8
 
 ### D17 Record this part as studied

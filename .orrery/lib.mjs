@@ -7,14 +7,14 @@ export const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/
 export const fail = m => { console.error(m); process.exit(1) }
 export const FILE = { vision: root + '/product/vision.md', workflow: root + '/product/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals',
-  bucket: root + '/product/bucket.jsonl', approved: dir + '/approved', main: dir + '/main' }
+  bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: dir + '/approved', main: dir + '/main' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
 
 export const items = () => {
   const all = new Map()
-  for (const l of read(FILE.bucket).split('\n').filter(Boolean).map(l => JSON.parse(l)))
+  for (const l of (read(FILE.bucket) + '\n' + read(FILE.security)).split('\n').filter(Boolean).map(l => JSON.parse(l)))
     all.set(l.id, { ...all.get(l.id), ...l })
   return [...all.values()]
 }
@@ -38,11 +38,6 @@ export function mainBranch() {
   for (const b of [config.mainBranch, 'main', 'master'].filter(Boolean))
     try { git(['rev-parse', '--verify', '-q', 'refs/heads/' + b]); return b } catch {}
   throw Error('No main branch found. Set "mainBranch" in config.json.')
-}
-// Both loops commit here. Only the user merges it into main.
-export function loopBranch() {
-  try { git(['rev-parse', '--verify', '-q', 'refs/heads/orrery-loop']) } catch { git(['branch', 'orrery-loop', mainBranch()]) }
-  return 'orrery-loop'
 }
 
 // workflow.md: "## Stage", then "### ID text" or "### ID ? question", then the arrows

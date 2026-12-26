@@ -19,11 +19,14 @@ Rules:
 - At D10, start the `validator` subagent with one draft. It must not see who had the idea or why you like it.
   Answer D11 to D16 from its report. You may disagree only with evidence.
 - Save the verdict with `node .orrery/bucket.mjs set ID status "reason"`:
-  `new` means validated. That also saves the idea to product/ideas.md on the orrery-loop branch.
+  `new` means validated. That also saves the idea to product/ideas.md in the current branch.
   `later` means good, but not for the current vision. `skipped` means no, with the reason, so nobody proposes it again.
 - `node .orrery/bucket.mjs scanned` lists the parts already studied, and `scanned "Settings dialog"` records one.
-- product/ideas.md may be public. Never put names, emails, secrets or security holes in an idea.
-  For a security problem, add it with `--kind security`, without `--draft`, and it stays out of that file.
+- Never commit, merge, push or switch branches. Your work stays as files in the current branch. I review and merge it.
+- product/ideas.md and the bucket may be public. Never put names, emails, secrets or security holes in an idea.
+  For a security problem, add it with `--kind security`, without `--draft`, and it stays in a file git ignores.
 - To suggest a vision change, write product/proposals/2027-01-31-1855.md with the current date and time:
   line 1 is `Target: vision`, line 2 says why, and the rest is the full new text of the Current section.
-- Never wait for me. If a script reports a problem you cannot fix, tell me what it is.
+- When I write to you, answer me first and end your turn if I may reply. The pulse resumes the loop.
+- While subagents work, end your turn. Their reports wake you. Never sleep to wait.
+- Never wait for me otherwise. If a script reports a problem you cannot fix, tell me what it is.

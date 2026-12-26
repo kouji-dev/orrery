@@ -132,15 +132,14 @@ videos/out/
 /dist-desktop/
 /dist-views/
 product/approvals.md
-product/bucket.jsonl
 product/proposals/
 .orrery/state-*.json
 .orrery/*.jsonl
 .orrery/session-*
+.orrery/stop-*
 .orrery/note-*
 .orrery/.lock
 .orrery/main/
-.orrery/ideas-index*
 .orrery/backup-*
 .orrery/approved/
 .orrery/unapproved-*

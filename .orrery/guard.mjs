@@ -70,15 +70,23 @@ try {
 } catch (e) { if (e.code !== 'EEXIST') block('Guard problem: ' + e.message) }
 
 
-// 3. Claude is about to stop: send it back to its step.
+// 3. Claude is about to stop: send it back to its step, but only if it did a step since the last stop.
+// If not, it is talking with the user or waiting for subagents, so let it stop. The pulse resumes the loop.
 const s = mine && read(`${dir}/state-${mine}.json`) ? JSON.parse(read(`${dir}/state-${mine}.json`)) : null
 if (input.hook_event_name === 'SessionStart') {    // after a summary, a restart or a resume
   if (s?.on) console.log(`The Orrery ${mine} loop is running. Load the orrery-${mine} skill, then run: node .orrery/step.mjs ${mine} show`)
   process.exit(0)
 }
 if (input.hook_event_name === 'Stop') {
-  if (s?.on && !resting(mine, s)) console.log(JSON.stringify({ decision: 'block',
-    reason: `The ${mine} loop is still running. Run: node .orrery/step.mjs ${mine} show` }))
+  if (s?.on && !resting(mine, s)) {
+    const seen = `${dir}/stop-${mine}`
+    const last = read(dir + '/log.jsonl').split('\n').filter(l => l.includes(`"loop":"${mine}"`)).at(-1) ?? ''
+    if (last !== read(seen)) {
+      fs.writeFileSync(seen, last)
+      console.log(JSON.stringify({ decision: 'block',
+        reason: `The ${mine} loop is still running. Run: node .orrery/step.mjs ${mine} show` }))
+    }
+  }
   process.exit(0)
 }
 
