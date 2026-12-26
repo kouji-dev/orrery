@@ -15,8 +15,6 @@ a snapshot of it, refreshed on request.
 - `brand/`: the logo motion set (`brand/motion/<mark>/<state>.svg` and `<state>-pixel.svg`, five marks ×
   ten states) and `brand/shader/streaks.jpg`, the light-streak texture under the landing colour fields.
 - `landing-brand/`, `landing-platform/`: images the landing artboards use (model logos, marks, screenshots).
-  The compare page draws the agents' own marks (Claude Code, Codex, OpenCode, Pi, from `@lobehub/icons`, MIT)
-  inline, so they need no file on the canvas; the site keeps them as `landing/brand/agent-*.svg`.
 - `harness/tui-sheet.js`: the TUI sheet the `H1`/`H2`/`HS` artboards render with.
 - `harness/tui-sheet-next.js`: elements **designed but not built yet** (plan 41, the open UI: `pane`, `band`,
   `chart`, `raster`, `image`, `/ui`), and the plan 42 catalog boards (built; their defs have not moved into the sheet yet), loaded after the sheet. It stays out of the conformance source, so no
@@ -92,7 +90,7 @@ and Cloud web) and `Phone-05-chat-extensions` (the same on the phone). The last 
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
 | `Cloud-00…04`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
 | `Phone-00…05`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes, components, placements, the catalog and installing from the chat; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
-| `Landing-01…08` (`b` = 390 phone) | The harness site: home (hero = the levels stack from `CloudLanding-07`), docs, extensions, extension, changelog, 404, compare, ADE |
+| `Landing-01…08` (`b` = 390 phone) | The harness site: home (hero = the levels stack from `CloudLanding-07`), docs, extensions, extension, changelog, 404, ADE |
 | `CloudLanding-01…07` | The Orrery Cloud site: home 1440 and 390 (hero = the orbit story from `CloudLanding-07`), changelog, 404, social card; `07-Hero-iso` is the isometric hero and levels story, dark and light |
 | `Harness-00` | The TUI prototype |
 | `Logo-*`, `Motion-01…05` | Logo explorations (rounds 1–3) and the motion sheets: every agent state plus loading, vector and pixel, per mark |

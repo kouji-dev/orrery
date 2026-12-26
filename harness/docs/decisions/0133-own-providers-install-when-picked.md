@@ -9,7 +9,7 @@ install` away").
 ## Context
 
 Decision 0103 installs `openai-compat` alone and leaves every other provider to `orrery install`. Measured on harness
-0.4.0 ([the audit](../audits/2026-11-12/dx.md), items 71 and 72):
+0.4.0 (items 71 and 72):
 
 - the quickstart's two commands, `orrery providers add ollama …` and `orrery providers add gemini …`, exited 2 with
   "this build has no `ollama` provider";

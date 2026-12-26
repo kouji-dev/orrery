@@ -47,7 +47,7 @@ Fixed, one-directional, and the whole point:
 4. **Load and validate**: agent parameter schemas, role bindings, singleton conflicts. A missing binding or an unknown parameter fails here, **naming the file and line**.
 5. Fire `session.start` — interceptors first for verdicts on the resolved manifest, then lifecycle handlers for their I/O.
 
-An extension therefore cannot influence the trust decision that governs whether it loads. Codex does the same; so should we.
+An extension therefore cannot influence the trust decision that governs whether it loads. It must stay that way.
 
 ```rust
 pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError>;

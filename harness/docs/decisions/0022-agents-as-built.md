@@ -33,7 +33,7 @@ Building plan 31 met four questions decision 0021 did not answer:
      starts empty.
    - `Summary` is still refused, naming `fresh` and `fork`.
    - Sub-agents and every other spawn through core now start
-     fresh, as in Claude Code. An extension that wants the conversation
+     fresh. An extension that wants the conversation
      asks for `Fork`.
 2. **An attached spawn opens a run when none is going.** When the main
    thread asks for an attached agent and no run is going, core's facade

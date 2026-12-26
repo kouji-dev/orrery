@@ -46,8 +46,8 @@
   - A rich element an extension provides shows natively only on the clients that implement it;
     elsewhere it shows its fallback or its text form.
   - An extension cannot add an interaction no element offers; it asks for a new element instead.
-- Ruled out: per-client widgets shipped by an extension (Pi's terminal components, Claude Code
-  mods' `Client` modules).
+- Ruled out: per-client widgets shipped by an extension (terminal components, or client modules
+  the extension ships for each client).
 
 ## Open questions
 

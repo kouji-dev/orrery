@@ -29,13 +29,13 @@ From [`00-overview.md`](00-overview.md):
 
 ### The install command — decided with the user, 2026-09-18
 
-**Spelling: `orrery install <source>`, a bare top-level verb, Pi-style.** `orrery remove <name>` likewise. The fuller `orrery ext list` / `ext test` forms stay for the things that are not everyday actions. Plan 17's command tree is amended to match.
+**Spelling: `orrery install <source>`, a bare top-level verb.** `orrery remove <name>` likewise. The fuller `orrery ext list` / `ext test` forms stay for the things that are not everyday actions. Plan 17's command tree is amended to match.
 
-**Default target: `~/.orrery/extensions/<id>/`** — the user layer, so an install is personal and available in every project, exactly as Pi behaves. The workspace layer, `<workspace>/.orrery/extensions/<id>/`, is for an extension the repo itself needs and should commit.
+**Default target: `~/.orrery/extensions/<id>/`** — the user layer, so an install is personal and available in every project. The workspace layer, `<workspace>/.orrery/extensions/<id>/`, is for an extension the repo itself needs and should commit.
 
 **Amended while implementing: the flag is `--to <user|workspace>`, not `--workspace`.** `--workspace <PATH>` is already a **global** flag on the `orrery` binary naming the workspace root, and clap will not let one long name mean two things. `--user` is accepted as the bare shorthand, as the plan asks. Discovery already scans `<layer-root>/extensions/` at every layer (plan 10, landed), so nothing new is needed on the read side.
 
-**Sources, Pi-style.** One positional argument, disambiguated by prefix:
+**Sources.** One positional argument, disambiguated by prefix:
 
 | Form | Resolves to |
 |---|---|

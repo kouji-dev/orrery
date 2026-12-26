@@ -10,11 +10,11 @@ TOML)
 
 ## Context
 
-- The user wants what Claude Code's mods give, the Orrery way: an extension adds UI and small
+- The user wants what terminal-app mods give, the Orrery way: an extension adds UI and small
   behaviour to the harness's own screen, with no drawing code, in one standard format. Generated
   apps (a sidebar of apps) are a separate topic, not settled here.
-- A Claude Code mod is JavaScript running inside the terminal app. It draws in a pane and in the
-  band above the prompt, and can restyle or replace each part Claude Code draws (messages, tool
+- A terminal-app mod is JavaScript running inside the terminal app. It draws in a pane and in the
+  band above the prompt, and can restyle or replace each part the app draws (messages, tool
   rows, the spinner, the question dialog) every time it is drawn.
 - Orrery's extensions are processes in any language. Decisions 0087 and 0094 keep the host's parts
   the host's: tool cards and approvals are never replaced (invariant 12).
@@ -138,13 +138,13 @@ TOML)
   Ink and `@getorrery/chat` together.
 - `design/`: boards for `after.tool`, `after.message` and a stacked band, drawn before the build.
 - Examples: the ci-watch examples and their fixture move to `[surface.*]`.
-- Depends on three fixes from the 2026-11-07 audit (`TODO.md`): install asking for consent (#7),
+- Depends on three fixes from the 2026-11-07 audit: install asking for consent (#7),
   escape codes filtered out of drawn text (#5), command rules matching `bash` (#2).
 - Drawbacks:
   - JSON is less pleasant than TOML to write by hand; an agent writes it more reliably.
   - Polled feeds cost requests, and a slow host shows an old `at`.
   - `/site` becomes a contract: renaming one of its fields breaks attached surfaces.
-  - Attaching under a part does less than Claude Code's restyle or replace. That is the price of
+  - Attaching under a part does less than restyling or replacing it. That is the price of
     invariant 12.
   - State is shared by every session in a workspace.
 
@@ -153,4 +153,4 @@ TOML)
 - The exact fields of `/site`, settled with the mockups.
 - More attach places (the empty session, the input's hint line), once the first two are in use.
 - Per-session state, if a surface needs it.
-- Whether a mod may ship deny or ask rules for tool calls (Empryo's guards). Not in this decision.
+- Whether a mod may ship deny or ask rules for tool calls. Not in this decision.

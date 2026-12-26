@@ -54,10 +54,10 @@ test("new session on a machine that went offline says what to do", async ({ page
   await page.goto("/machines");
   await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
   const dialog = page.getByRole("dialog", { name: "New session" });
-  await dialog.getByRole("radio", { name: /narut-desktop/ }).click();
+  await dialog.getByRole("radio", { name: /my-desktop/ }).click();
   await dialog.locator("textarea").fill("Fix the flaky test.");
   await dialog.getByRole("button", { name: "Start session" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("narut-desktop went offline");
+  await expect(dialog.getByRole("alert")).toContainText("my-desktop went offline");
   await expect(dialog.getByRole("alert")).toContainText("orrery node");
 });
 

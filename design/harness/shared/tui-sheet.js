@@ -80,7 +80,6 @@ const G='Chrome · Tier 1';
 /* 1 Banner */
 def({id:'banner',list:1,no:'1',name:'Banner',grp:G,
 desc:'The first thread item. Vector mark (image-capable terminals: Kitty, iTerm2, WezTerm, Ghostty; core pulses every 3 s) or the 8-row pixel mark as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.',
-vs:'Claude Code and Gemini CLI spend 6–10 rows on an ASCII logo at every launch. Orrery draws the mark only at ≥64 cols (inline image where the terminal supports it, ▀ half-blocks where it does not) and falls back to a 6-row box, so the first prompt stays above the fold at 40×24.',
 node:['banner',{harness:'string',version:'string',workspace:'{ path, branch? }',trust:'"trusted" | "untrusted"',model:'{ id, provider } | null',state:'"idle" | "loading" | "error"',error:'string?',mark:'"image" | "pixel" | "none" (resolved from terminal capabilities)'}],
 base:{name:'payments-agent',ver:'0.9.2',path:'~/northwind/payments',br:'fix/stripe-retry',trust:1,model:'claude-opus-4.1',prov:'anthropic',st:'idle',mark:'image'},
 fn:(p,W,M)=>{
@@ -105,7 +104,6 @@ st:[['default',{},'home back to banner|pgup scroll'],
 function sample(W,M){return[...user('add retries to the stripe webhook handler',W),[],...prose("I'll read the handler first, then wrap dispatch in a retry with backoff.",W),[],...tool('Read','src/webhooks/stripe.ts',W,M,{dur:'0.2s'}),...res('Read 142 lines',W),[],...tool('Update','src/webhooks/stripe.ts',W,M,{dur:'0.4s'}),...res('Updated with +3 −1',W),[],...prose('The handler now retries 5 times with full jitter before returning 500.',W),[],outcome('done','1m 52s · 9 tools · $0.46',W,M)]}
 def({id:'thread',list:1,no:'2',name:'Thread',grp:G,
 desc:'Virtualized transcript. Follows the bottom until you scroll; then it holds position and a "↓ N new" pill counts what arrived. The last column is reserved for the scroll track so nothing reflows when it appears.',
-vs:'Claude Code and Codex print into terminal scrollback, so the terminal owns scrolling and redraws can tear on resize. Orrery is fullscreen (like OpenCode) with its own virtualized list: scroll position survives streaming, resize and overlays.',
 node:['thread',{items:'Node[] (virtualized)',follow:'boolean',newCount:'number',loadingOlder:'boolean',error:'string?'}],
 base:{mode:'follow',n:3},
 fn:(p,W,M)=>{const cw=W-1,H=10;let src=sample(cw,M);let rows,trk=null;
@@ -126,7 +124,6 @@ st:[['default',{},'pgup/pgdn scroll|home top|end bottom|wheel scroll','Following
 /* 3 Message / turn */
 def({id:'message',list:1,no:'3',name:'Message / turn',grp:G,
 desc:'User prompt echoed as "> …" on a tinted band; model prose under a ● gutter; one outcome line closes the turn.',
-vs:'Claude Code uses ⏺, which some fonts (Windows Terminal, older macOS fallbacks) render as a 2-cell emoji and break alignment. Orrery draws ● (U+25CF, always text-width) and accepts ⏺ as an alias. Outcome lines carry duration, tool count and cost, which Codex only shows on exit.',
 node:['turn',{prompt:'string',items:'Node[]',outcome:'"done" | "interrupted" | "error" | null',meta:'{ ms, tools, cost }',error:'{ message, action }?',rewound:'boolean'}],
 base:{k:'done'},
 fn:(p,W,M)=>{const u=user('add retries to the stripe webhook handler, cap at 5',W);
@@ -150,7 +147,6 @@ st:[['default',{},'↑ edit last prompt|ctrl+o expand'],
 const PS={idle:['Ready','d'],loading:['Loading','lv'],thinking:['Thinking','ac'],executing:['Executing','lv'],waiting:['Waiting','at'],done:['Done','ok'],error:['Error','er']};
 def({id:'status',list:1,no:'4',name:'Agent status pin',grp:G,
 desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, a round dot in the state\'s colour elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
-vs:'Claude Code shows one spinner line with a whimsical verb. Orrery keeps the verb slot (title) but adds a fixed detail line that says what is happening, and the mark encodes state by motion as well as colour so it survives monochrome.',
 node:['status',{state:'"idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error"',title:'string',detail:'string?',startedAt:'epoch ms',tokens:'{ in, out }?',mark:'"image" | "dot"'}],
 base:{st:'thinking',title:'Thinking',t:'3s',det:'planning the retry wrapper',tok:'↑ 1.2k  ↓ 340'},
 fn:(p,W,M)=>{const[,c]=PS[p.st];const m=M?['['+p.st+']','b']:p.dot?[p.dot+' ',c]:{px:p.st};
@@ -171,7 +167,6 @@ st:[['default',{st:'idle',title:'Ready',t:'1m 52s ago',det:'type a prompt · / c
 /* 5 Reasoning fold */
 def({id:'fold',list:1,no:'5',name:'Reasoning fold',grp:G,
 desc:'One line while reasoning streams ("✻ Thinking… Ns ▸"), then "✻ Thought for Ns ▸". Expands to the reasoning text under a │ rule. ctrl+o toggles the newest fold; click toggles any.',
-vs:'Same shape as Claude Code. Orrery keeps the fold expanded if you opened it mid-stream (it does not snap shut when reasoning ends), and states when a provider hides or redacts reasoning instead of showing an empty fold.',
 node:['reasoning',{state:'"streaming" | "done" | "hidden" | "redacted" | "cut"',text:'string',seconds:'number',open:'boolean'}],
 base:{st:'done',s:6,open:0},
 fn:(p,W,M)=>{const run=p.st==='stream';const ic=M?(run?['[thinking]','b']:['[thought]','i']):run?spin('ac'):['✻','ac'];
@@ -193,7 +188,6 @@ st:[['default',{},'ctrl+o expand|click expand'],
 /* 6 Dock */
 def({id:'dock',list:1,no:'6',name:'Dock',grp:G,
 desc:'Sits above the input while a flow is asking. A rule carries title and step; under it the question, form or list. Once answered it collapses to one ✓ line in the thread. Pinned panels (todos, agents, processes) share this slot when no flow is asking.',
-vs:'Codex and Gemini CLI open modal dialogs that hide the transcript. The dock keeps the thread visible and scrollable above it, and its answer becomes a permanent line in the history.',
 node:['dock',{title:'string',step:'{ n, of }?',body:'Node (question | form | list)',state:'"asking" | "busy" | "error" | "locked" | "answered"',summary:'string (collapsed line)'}],
 base:{v:'ask'},
 fn:(p,W,M)=>{const hd=rule(W,[['Set up Gemini','b']],[[p.step||'2/3','d']],p.v==='err'?'er':'ac');
@@ -217,7 +211,6 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel setup'],
 /* 7 Consent bar */
 def({id:'consent',list:1,no:'7',name:'Consent bar',grp:G,
 desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.',
-vs:'Claude Code uses a numbered vertical list. Orrery uses single-letter keys on one row at 80 cols (a list at 40), and "always" names its exact scope ("npm test" in this project) before you press it.',
 node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
@@ -247,7 +240,6 @@ st:[['default',{},'y allow once|a always|n deny|e explain|esc deny & stop'],
 /* 8 Input */
 def({id:'input',list:1,no:'8',name:'Input',grp:G,
 desc:'Rounded box with a "label ›" prefix, placeholder, visible caret and a hint line under it. Modes: prompt, secret, answer, disabled. Multi-line grows to 6 rows then scrolls inside; ↑↓ history on the first/last row; bracketed paste collapses large pastes to a chip.',
-vs:'Codex and Claude Code keep one prompt glyph. Orrery puts the flow\'s label in the prefix ("Gemini API key ›") so the answer mode is visible without reading the dock. Focus is carried by the border (accent / heavy in mono), not only the caret.',
 node:['input',{mode:'"prompt" | "secret" | "answer" | "disabled"',label:'string?',value:'string',placeholder:'string',hint:'string (key hints)',error:'string?',maxRows:'number (default 6)',chips:'Chip[]?',vim:'"normal" | "insert" | null'}],
 base:{focus:1,ph:'Ask anything · / commands · @ files · ! shell',hint:'enter send|shift+enter newline|↑ history'},
 fn:(p,W,M)=>{const f=p.focus&&!p.dis;const c=p.err?'er':f?(M?'i':'ac'):'dd';
@@ -280,7 +272,6 @@ st:[['default',{focus:0},'tab focus input|pgup scroll thread','Focus is in the t
 const CMDS=[['/help','','keys and commands'],['/model','[name]','switch model'],['/new','','start a fresh session'],['/providers','[name]','sign in to a provider'],['/mcp','[server]','manage MCP servers'],['/skills','','list and toggle skills'],['/turns','','list turns · rewind'],['/quit','','exit Orrery']];
 def({id:'slash',list:1,no:'9',name:'Slash-command completion',grp:G,
 desc:'Popup directly above the input (below it if the input is at the top). Name, usage, one-line description; typed characters highlighted. ! switches the input to a shell line.',
-vs:'Close to Claude Code. At 40 cols Orrery drops descriptions into a single line under the selected row instead of truncating every row, and commands that are unavailable mid-turn stay listed (dim, with when) so the list does not change shape.',
 node:['completion',{kind:'"slash" | "mention" | "shell"',query:'string',items:'{ name, usage?, desc, disabled?, when? }[]',selected:'number',state:'"ready" | "loading" | "error"'}],
 base:{q:'/',s:0},
 fn:(p,W,M)=>{const wide=W>=60,iw=W-4;let it=CMDS.filter(c=>c[0].startsWith(p.q));const rows=[];
@@ -305,7 +296,6 @@ st:[['default',{},'↑↓ move|tab complete|enter run|esc close'],
 /* 10 Queued messages */
 def({id:'queue',list:1,no:'10',name:'Queued messages',grp:G,
 desc:'Messages typed while a turn runs, shown as "⎿ queued: …" under the thread. They send in order when the turn ends. Steering (L2·16) is separate and interrupts at the next tool boundary.',
-vs:'Claude Code shows queued text only inside the input. Orrery lists each one where the reply will land, so you can edit or drop one before it sends.',
 node:['queue',{items:'{ id, text, state: "queued" | "sending" | "held" | "dropped" }[]',selected:'number?'}],
 base:{v:'q'},
 fn:(p,W,M)=>{const a='also update CHANGELOG.md',b='then open a draft PR';const q=(t,lab='queued',c='d')=>fit([['⎿ ','dd'],[lab+': ',c],[t,'i']],W);
@@ -332,7 +322,6 @@ const foot=(p,W,M)=>{const md=MODE[p.mode||'default'];const badge=M?['['+md[2]+'
 TUI.foot=foot;
 def({id:'footer',list:1,no:'11',name:'Footer',grp:G,
 desc:'Permission mode on the left, contextual key hints in the middle (ctrl+c changes meaning mid-turn, ctrl+o appears only when reasoning exists), tokens and cost ("—" when unknown), model on the right. One row at ≥64 cols, two fixed rows below.',
-vs:'Codex and Claude Code show hints OR status. Orrery keeps both on one row and drops hints first, never the model or cost. At 40 cols the footer is always two rows, so a hint change never pushes the input up.',
 node:['footer',{mode:'"default" | "accept" | "plan" | "bypass"',hints:'KeyHint[] (from focused element)',tokens:'number | null',cost:'number | null',model:'string | null',slots:'StatusSlot[]? (L2·34)'}],
 base:{mode:'accept',hints:'? keys|/ commands',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1'},
 fn:foot,
@@ -354,7 +343,6 @@ const TM={normal:['i',''],dim:['d',''],success:['ok','ok'],warning:['at','warn']
 const txt=(mode,t,W,M)=>{const[c,w]=TM[mode];const pre=M&&w?[['['+w+'] ','b']]:[];return para(pre,t,W,M&&mode==='accent'?'b':c)};
 def({id:'text',list:1,no:'12',name:'text',grp:G,
 desc:'Plain text with six style modes. In monochrome, success/warning/error gain a [word] prefix and accent becomes bold, so no meaning rides on hue.',
-vs:'Most CLIs colour warnings without a prefix, which vanishes under NO_COLOR. Orrery adds the word only when colour is off, so colour users are not charged the extra cells.',
 node:['text',{value:'string',style:'"normal" | "dim" | "success" | "warning" | "error" | "accent"',wrap:'"word" | "none"',action:'string? (error: what to do)'}],
 base:{},
 fn:(p,W,M)=>{if(p.v==='stream')return[[...txt('normal','Reading 3 files in src/webhooks',W,M)[0],[' ','cur']]];if(p.v==='err')return txt('error','Could not write src/webhooks/retry.ts: file is read-only. Run chmod u+w on it, then r to retry.',W,M);if(p.v==='dis')return txt('dim','Skipped: sentry server is disabled in .orrery/mcp.toml',W,M);
@@ -364,7 +352,6 @@ st:[['default',{},'—'],['focused',null,'','Not focusable.'],['loading',{v:'str
 /* 13 markdown */
 def({id:'markdown',list:1,no:'13',name:'markdown',grp:G,
 desc:'Streaming markdown. Headings bold with a dim #, lists with •, inline code tinted, fenced code under a │ gutter with its language, keywords, strings, numbers and comments coloured when the language is known. A half-open fence renders as code immediately, so closing it later changes nothing above.',
-vs:'Several CLIs re-render the whole message when a fence closes, which makes code blocks flash. Orrery commits each line once: a line is final when its newline arrives.',
 node:['markdown',{source:'string',streaming:'boolean',links:'"inline" | "footnote"'}],
 base:{},
 fn:(p,W,M)=>{const cd=M?'i':'code';const l=[[['# ','dd'],['Retry policy','b']],[['Webhooks now retry ','i'],['5 times','b'],[' with backoff.','i']],[['  • ','d'],['withRetry()',cd],[' in src/webhooks/retry.ts','i']],[['  • ','d'],['full jitter, base 200 ms','i']],[['  ┌ ','dd'],['ts','d']],[['  │ ','dd'],...(M?[['await','b'],[' withRetry(() => dispatch(e), 5)','i']]:[['await','ck'],[' withRetry(() => dispatch(e), ','i'],['5','cn'],[')','i']])]];
@@ -379,7 +366,6 @@ const TC=[{h:'file',w:24,flex:1,trl:1},{h:'status',w:9,p:1},{h:'+',w:4,a:'r'},{h
 const TR=[['src/webhooks/retry.ts',['added','ok'],'24','0'],['src/webhooks/stripe.ts',['modified','ch'],'3','1'],['test/webhooks/retry.test.ts',['added','ok'],'41','0']];
 def({id:'table',list:1,no:'14',name:'table',grp:G,
 desc:'Headers, per-column alignment, sort indicator. Columns declare a drop priority; at 40 cols low-priority columns hide and the flexible column truncates from the left so file names stay readable.',
-vs:'Most CLIs print markdown tables that wrap into noise at narrow widths. Orrery tables are nodes with column metadata, so they degrade by dropping columns, not by wrapping.',
 node:['table',{columns:'{ key, label, align?, priority?, flex? }[]',rows:'Record<string, Cell>[]',sort:'{ key, dir }?',selected:'number?',state:'"ready" | "loading" | "error"',empty:'string'}],
 base:{},
 fn:(p,W,M)=>{const c=M?TC.map(x=>({...x})):TC.map(x=>({...x}));const rows=TR.map(r=>r.map(v=>M&&Array.isArray(v)?v[0]:v));
@@ -392,7 +378,6 @@ st:[['default',{},'—'],['focused',{v:'sel'},'↑↓ row|←→ column|s sort|e
 /* 15 tree */
 def({id:'tree',list:1,no:'15',name:'tree',grp:G,
 desc:'Expandable nodes with ▸/▾ and │ guides. Children load lazily with an inline spinner; errors attach to the node that failed.',
-vs:'Same shape as file trees in OpenCode. Orrery keeps collapsed-count hints ("12") so you can judge a folder before opening it.',
 node:['tree',{nodes:'{ id, label, meta?, children?: TreeNode[] | "lazy", expanded, disabled? }[]',selected:'id?'}],
 base:{},
 fn:(p,W,M)=>{const n=(d,ic,lab,meta,c='i',s)=>{const l=[['│ '.repeat(d),'dd'],[ic+' ',d===0?'d':'dd'],[lab,c],...(meta?[['  '+meta,'d']]:[])];return s?sel(fit(l,W)):fit(l,W)};
@@ -407,7 +392,6 @@ st:[['default',{},'—'],['focused',{v:'sel'},'↑↓ move|→ expand|← collap
 /* 16 diff */
 def({id:'diff',list:1,no:'16',name:'diff',grp:G,
 desc:'File header with counts, hunk headers, line numbers and +/− lines on tinted rows. At 40 cols one line-number column and long lines wrap under a ↪ gutter. In mono the +/− sign carries it all.',
-vs:'Codex shows side-by-side at wide widths. Orrery stays unified at every width so a diff never changes layout when the pane is resized.',
 node:['diff',{path:'string',status:'"added" | "modified" | "deleted" | "renamed"',hunks:'{ header, lines: { n, sign, text }[] }[]',streaming:'boolean',collapsed:'boolean',error:'string?'}],
 base:{},
 fn:(p,W,M)=>{const nw=W>=60?4:3;const hd=[['src/webhooks/stripe.ts','b'],['  ','',],['+3','ok'],[' ','',],['−1','er']];
@@ -426,7 +410,6 @@ const bar=(n,t,w,M,c='ac')=>{const f=t?Math.round(n/t*w):0;return M?[['['+'#'.re
 TUI.bar=bar;
 def({id:'progress',list:1,no:'17',name:'progress',grp:G,
 desc:'Label, bar, done/total. Width of the bar is fixed from the available columns at mount, so counts ticking never move it. Indeterminate shows a 4-cell window sweeping the track.',
-vs:'Colour-only bars disappear under NO_COLOR. Orrery uses ━ in colour and [####....] in mono, both the same width.',
 node:['progress',{label:'string',done:'number',total:'number | null (indeterminate)',state:'"running" | "paused" | "error" | "done"',error:'string?'}],
 base:{n:62,t:100},
 fn:(p,W,M)=>{const lw=W>=60?12:9,bw=W-lw-12;const lab=[[ps(p.lab||'Indexing',lw),'i']];
@@ -440,7 +423,6 @@ st:[['default',{},'—'],['focused',null,'','Not focusable. Its owner (task, com
 /* 18 stream */
 def({id:'stream',list:1,no:'18',name:'stream',grp:G,
 desc:'A named output channel. Header with name and state; the last N lines tail under a │ gutter (live colour while running). Closing freezes it with the exit line; the full log stays behind ctrl+o.',
-vs:'Claude Code folds long output to "+N lines". Orrery tails live and keeps a fixed height (N rows) from the first byte, so a chatty process cannot push the thread around.',
 node:['stream',{name:'string',channel:'"stdout" | "stderr" | "log"',state:'"open" | "closed" | "detached"',tail:'number (rows)',exit:'number?',lines:'string[] (append-only)'}],
 base:{v:'closed'},
 fn:(p,W,M)=>{const run=p.v==='run'||p.v==='sel';const gc=run?(M?'d':'lv'):'dd';const st=run?[spin('lv'),[' running · 12s','lv']]:p.v==='err'?[g(M,'■','exit 1','er'),[' exit 1 · 4s','er']]:p.v==='det'?[['detached','d']]:[g(M,'■','closed','d'),[' exit 0 · 48 lines','d']];
@@ -459,7 +441,6 @@ const taskRow=(s,t,W,M,extra)=>fit([tick(s,M),[' '+t,s==='a'?'b':s==='d'?'d':s==
 TUI.taskRow=taskRow;TUI.TK=TK;
 def({id:'task',list:1,no:'19',name:'task',grp:G,
 desc:'Checklist whose items tick in place: ○ pending, ◼ current, ✓ done, ✗ failed, – skipped. Mono uses [ ] [>] [x] [!] [-], same width.',
-vs:'Claude Code strikes through done items. Strikethrough is unsupported in many terminals (and invisible in some mono themes), so Orrery changes the mark and dims the text instead.',
 node:['task',{title:'string',items:'{ id, text, state: "pending" | "active" | "done" | "failed" | "skipped", note? }[]'}],
 base:{s:'ddapp'},
 fn:(p,W,M)=>{const d=[...p.s].filter(x=>x==='d').length;const hd=fit([['Tasks ','b'],[d+'/'+TK.length,'d']],W);
@@ -470,7 +451,6 @@ st:[['default',{},'—'],['focused',{v:'sel'},'↑↓ move|enter jump to turn'],
 /* 20 question */
 def({id:'question',list:1,no:'20',name:'question',grp:G,
 desc:'A prompt with choices and a default. Numbers pick directly; enter takes the default. Optional timeout counts down on the default.',
-vs:'Gemini CLI answers questions in a modal. Orrery questions are inline nodes (or inside the dock), and a default is always named so enter is never a guess.',
 node:['question',{prompt:'string',choices:'{ key, label, hint? }[]',default:'key',timeoutMs:'number?',state:'"asking" | "answered" | "invalid"',answer:'key?'}],
 base:{s:0},
 fn:(p,W,M)=>{const q=fit([['? ','b ac'],['Push fix/stripe-retry to origin?','b']],W);const ch=[['Yes, push','default'],['No, keep it local',''],['Open a draft PR','']];
@@ -485,7 +465,6 @@ st:[['default',{},'1-3 pick|enter default|esc skip'],['focused',{s:2},'↑↓ mo
 /* 21 form */
 def({id:'form',list:1,no:'21',name:'form',grp:G,
 desc:'Five field kinds: text, secret, select, multi-select, confirm. Label column at ≥60 cols; labels stack above fields below that. Without a TTY (or when the host asks) it degrades to one question per line.',
-vs:'Most CLIs have no form node; flows chain questions. Orrery shows all fields at once when there is room, and uses the identical sequential fallback when there is not, so extensions write one form.',
 node:['form',{fields:'{ key, kind: "text" | "secret" | "select" | "multi" | "confirm", label, value?, options?, required?, error? }[]',focused:'key',state:'"editing" | "submitting" | "error"',submitLabel:'string'}],
 base:{f:1},
 fn:(p,W,M)=>{const wide=W>=60,lw=14;const F=[['Provider','Google Gemini ▾'],['API key',p.v==='empty'?'':'••••••••••••3f9a'],['Region','us-central1 ▾'],['Models',M?'[x] 2.5-pro [x] 2.5-flash':'■ 2.5-pro  ■ 2.5-flash  □ 2.0'],['Default',M?'(•) yes ( ) no':'● yes  ○ no']];
@@ -500,7 +479,6 @@ st:[['default',{f:-1},'tab first field'],['focused',{},'tab next|shift+tab prev|
 /* 22 stack / section */
 def({id:'stack',list:1,no:'22',name:'stack / section',grp:G,
 desc:'stack groups a tool call with its result under one gutter. section is a titled rule that groups several stacks, e.g. "Tests" or a subagent\'s work.',
-vs:'Equivalent to Claude Code\'s call/⎿ result pairing, expressed as a node so extensions can group their own calls.',
 node:['stack',{children:'Node[]',gap:'0 | 1'}],
 base:{},
 fn:(p,W,M)=>{const a=[...tool('Read','src/webhooks/stripe.ts',W,M,{dur:'0.2s',sel:p.v==='sel'}),...res('Read 142 lines',W)];
@@ -513,7 +491,6 @@ st:[['default',{},'—'],['focused',{v:'sel'},'ctrl+o expand|↑↓ move'],['loa
 const LI=[['Anthropic','Claude Pro / Max · oauth'],['OpenAI','ChatGPT Plus / Pro · oauth'],['Google','Gemini API key'],['Azure OpenAI','needs an org admin',1]];
 def({id:'list',list:1,no:'23',name:'list',grp:G,
 desc:'Navigable, selectable list. ❯ plus a selection band marks the row; disabled rows dim, state their reason and are skipped by ↑↓.',
-vs:'Same idiom as Claude Code pickers. Orrery always shows why an item is disabled instead of hiding it, so the list shape is stable across accounts.',
 node:['list',{items:'{ id, label, detail?, disabled?, reason? }[]',selected:'id',multi:'boolean',state:'"ready" | "loading" | "error"'}],
 base:{s:0},
 fn:(p,W,M)=>{const rows=(p.v==='load'?LI.slice(0,2):LI).map(([a,b,d],i)=>{const on=i===p.s&&!d&&p.v!=='dis';const l=fit([[on?'❯ ':'  ',on?'ac':''],[ps(a,W>=60?16:13),d||p.v==='dis'?'dd':on?'b':'i'],[b,d||p.v==='dis'?'dd':'d']],W);return on?sel(l):l});
@@ -526,7 +503,6 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel'],['focused',{s:2},'↑�
 /* 24 button */
 def({id:'button',list:1,no:'24',name:'button',grp:G,
 desc:'[ Label ] with a key letter. Focus fills it with the accent (reverse video in mono). Loading swaps the label for a spinner at the same width.',
-vs:'TUI buttons are rare in agent CLIs; Orrery needs them for extension UIs. Width is fixed to the longest of its labels so state changes never shift neighbours.',
 node:['button',{label:'string',key:'string?',state:'"idle" | "busy" | "error" | "disabled"',reason:'string?',primary:'boolean'}],
 base:{},
 fn:(p,W,M)=>{const B=(t,c)=>[['[ ','dd'],[t,c],[' ]','dd']];const a=p.v==='sel'?[['[ Open PR ]','btn']]:p.v==='load'?[['[ ','dd'],spin('ac'),[' Opening ','d'],[' ]','dd']]:B('Open PR',p.v==='dis'?'dd':'b');
@@ -538,7 +514,6 @@ st:[['default',{},'tab focus'],['focused',{v:'sel'},'enter press|tab next|o shor
 /* 25 command */
 def({id:'command',list:1,no:'25',name:'command',grp:G,
 desc:'A shell line: $ command, live output tail, exit status and duration. Output is capped at 6 rows inline; the rest is behind ctrl+o.',
-vs:'Codex shows the command after it finishes. Orrery reserves the rows when the command starts and fills them, so the thread does not jump when output lands.',
 node:['command',{cmd:'string',cwd:'string',state:'"running" | "exited" | "blocked"',exit:'number?',ms:'number',output:'string[]',tail:'number'}],
 base:{},
 fn:(p,W,M)=>{const run=p.v==='run';const st=run?[spin('lv'),[' 2.1s','lv']]:p.v==='err'?[g(M,'✗','exit 1','er'),[' exit 1 · 2.4s','er']]:p.v==='dis'?[['blocked','d']]:[g(M,'✓','exit 0','ok'),[' exit 0 · 2.4s','d']];
@@ -553,7 +528,6 @@ st:[['default',{},'ctrl+o full output'],['focused',{v:'sel'},'ctrl+o full output
 /* 26 collapsible */
 def({id:'collapsible',list:1,no:'26',name:'collapsible',grp:G,
 desc:'Title with ▸/▾, a count, and a body. Collapsed height is always one row.',
-vs:'—',
 node:['collapsible',{title:'string',count:'string?',open:'boolean',body:'Node',state:'"ready" | "loading" | "error"'}],
 base:{},
 fn:(p,W,M)=>{const open=p.v==='open'||p.v==='sel';let hd=fit([[open?'▾ ':'▸ ','d'],['Full output','i'],['  48 lines','d']],W);if(p.v==='sel')hd=sel(hd);
@@ -567,7 +541,6 @@ st:[['default',{},'enter expand|ctrl+o expand'],['focused',{v:'sel'},'enter coll
 /* 27 custom */
 def({id:'custom',list:1,no:'27',name:'custom (extension fallback)',grp:G,
 desc:'A namespaced extension node (e.g. linear.issue). Clients that cannot render it draw the core fallback: a dashed ┄ box titled with the namespace, holding the fallback nodes the extension supplied (or a key: value summary of its props).',
-vs:'No other harness guarantees a fallback. The dashed border is the only place Orrery uses ┄, so "this is an extension shown in fallback" is readable without colour.',
 node:['custom',{ns:'string (e.g. "linear.issue")',props:'object',fallback:'Node[] (required)',state:'"fallback" | "loading" | "error" | "disabled"'}],
 base:{},
 fn:(p,W,M)=>{const o={k:'x',t:[['linear.issue','d']],r:[['ext','d']],c:p.v==='sel'?(M?'i':'ac'):p.v==='err'?'er':'dd'};
@@ -590,7 +563,6 @@ const chip=(t,M)=>M?['['+t+']','i']:[' '+t+' ','chip'];
 /* L2·1 @-mention */
 def({id:'mention',list:2,no:'1',name:'@-mention file picker',grp:GI,
 desc:'Not built: @ does nothing yet, and the key sheet does not list it. Typing @ opens fuzzy file and symbol search over the workspace index. Picks become chips in the input: a tinted cell in colour, [brackets] in mono, identical width.',
-vs:'Claude Code inserts the path as plain text. Orrery uses an atomic chip (backspace removes it whole) and mixes symbols (ƒ) with files, like OpenCode.',
 node:['mention',{query:'string',items:'{ kind: "file" | "dir" | "symbol", path, line?, score }[]',selected:'number',chips:'{ path, kind }[]',state:'"ready" | "indexing" | "error"'}],
 base:{q:'stri',s:0},
 fn:(p,W,M)=>{const it=[['src/webhooks/stripe.ts','file'],['src/lib/stripe-client.ts','file'],['stripeSignature','ƒ retry.ts:4']];const rows=[];
@@ -605,7 +577,6 @@ st:[['default',{},'↑↓ move|tab insert|enter insert|esc close'],['focused',{v
 /* L2·2 attachments */
 def({id:'attach',list:2,no:'2',name:'Attachment chips',grp:GI,
 desc:'Pasted images and files sit as chips on the first row inside the input, with kind, size and a remove key. Chips wrap to a second row before they truncate.',
-vs:'Claude Code shows "[Image #1]" inline in the text. Orrery keeps attachments on their own row so editing the text never moves them.',
 node:['attachments',{items:'{ id, kind: "image" | "file", name, bytes, state: "ready" | "uploading" | "rejected", progress?, reason? }[]',selected:'id?'}],
 base:{},
 fn:(p,W,M)=>{const a=chip('image #1 · 240 KB',M),b=chip('build.log · 12 KB',M);let r1=[a,sp(1),b];
@@ -621,7 +592,6 @@ st:[['default',{},'↑ select chips|ctrl+v paste'],['focused',{v:'sel'},'del rem
 /* L2·3 command palette */
 def({id:'palette',list:2,no:'3',name:'Command palette',grp:GI,
 desc:'ctrl+k overlay over the thread: every command, setting and recent session in one fuzzy list, grouped. Settings show their current value and change in place.',
-vs:'OpenCode and editors have palettes; agent CLIs mostly do not. Orrery\'s palette is the slash list plus settings plus sessions, so / stays the fast path and ctrl+k the discoverable one.',
 node:['palette',{query:'string',groups:'{ label, items: { id, label, detail?, value?, disabled? }[] }[]',selected:'id',state:'"ready" | "loading" | "error"'}],
 base:{q:''},
 fn:(p,W,M)=>{const q=p.q;const rows=[[['› ','ac'],[q||'','i'],[' ','cur'],...(q?[]:[['search commands, settings, sessions','d']])],[]];
@@ -636,7 +606,6 @@ st:[['default',{},'type filter|↑↓ move|enter run|esc close'],['focused',{q:'
 /* L2·4 search */
 def({id:'search',list:2,no:'4',name:'History & transcript search',grp:GI,
 desc:'ctrl+r searches prompt history inside the input (label "history ›"). / in the thread opens a search row in place of the input; matches highlight in the thread, n/N step, the count is fixed-width.',
-vs:'Claude Code has ctrl+r but no transcript search (you use the terminal\'s). Orrery needs its own because it owns the screen; highlights use reverse video in mono.',
 node:['search',{scope:'"history" | "transcript"',query:'string',regex:'boolean',matches:'number',index:'number',state:'"ready" | "searching" | "error"'}],
 base:{},
 fn:(p,W,M)=>{const H=M?'inv':'hl';
@@ -653,7 +622,6 @@ st:[['default',{v:'hist'},'ctrl+r older|enter use|esc cancel'],['focused',{},'n 
 const HK=[['enter','send'],['shift+enter','newline'],['↑ / ↓','history'],['← →','move'],['ctrl+r','search history'],['/','commands'],['!','shell'],['esc','stop turn'],['ctrl+o','reasoning'],['ctrl+k','palette'],['ctrl+p','panes'],['pgup/pgdn','scroll'],['ctrl+c','interrupt · quit']];
 def({id:'help',list:2,no:'5',name:'Help & key sheet',grp:GI,
 desc:'? on an empty input opens every key, in two columns at ≥64 cols and one below. Typing filters. Keys the current state disables are listed dim with the reason.',
-vs:'Codex and Claude Code print /help as text into the transcript. Orrery opens an overlay so the list can filter and does not pollute history.',
 node:['help',{groups:'{ label, keys: { key, action, enabledWhen? }[] }[]',filter:'string'}],
 base:{},
 fn:(p,W,M)=>{let ks=HK;if(p.v==='sel')ks=HK.filter(k=>k[1].includes('s'));const two=W>=64,cw=two?(W-6)/2|0:W-4;const cell=([k,a],dis)=>[[ps(k,12),dis?'dd':'b'],[ps(a,cw-12),dis?'dd':'d']];
@@ -667,7 +635,6 @@ st:[['default',{},'type filter|esc close'],['focused',{v:'sel'},'backspace edit|
 /* L2·6 vim */
 def({id:'vim',list:2,no:'6',name:'Vim-mode indicator',grp:GI,
 desc:'When vim mode is on, the input\'s bottom-left border carries NORMAL or INSERT. NORMAL is bold accent; INSERT is dim. Words, so it survives mono.',
-vs:'Claude Code shows "-- INSERT --" in the footer. On the border it sits next to the caret it describes and costs no row.',
 node:['input.vim',{mode:'"normal" | "insert" | "visual" | null',pending:'string? (e.g. "d")'}],
 base:{},
 fn:(p,W,M)=>{const m=p.m||'INSERT';const t='add retries to the stripe handler';return TUI.r('input',{text:t,vim:m,hint:p.hint||(m==='NORMAL'?'i insert|dw delete word|: command':'esc normal|enter send'),err:p.err,focus:1,secret:p.secret},W,M)},
@@ -676,7 +643,6 @@ st:[['default',{},'esc normal|enter send'],['focused',{m:'NORMAL'},'i insert|a a
 /* L2·7 message actions */
 def({id:'actions',list:2,no:'7',name:'Message actions',grp:GI,
 desc:'With a message selected (↑ from an empty input, or click), an action row appears under it: copy, retry, edit & resend, fork from here. The row is inserted below the message, never above, so the selection does not move.',
-vs:'Claude Code offers edit via esc esc only; Codex has none in the TUI. Orrery puts all four on one row with single-letter keys.',
 node:['message.actions',{target:'turnId',actions:'{ key, label, disabled?, reason? }[]',state:'"ready" | "busy" | "error"'}],
 base:{},
 fn:(p,W,M)=>{const msg=[sel(fit([['● ','i'],['withRetry() makes 5 attempts with full jitter.','i']],W))];
@@ -690,7 +656,6 @@ st:[['default',{},'c copy|r retry|e edit|f fork|esc'],['focused',{v:'sel'},'←�
 /* L2·8 rewind */
 def({id:'rewind',list:2,no:'8',name:'Rewind / checkpoint picker',grp:GI,
 desc:'Not built: esc esc does nothing yet, and the key sheet does not list it. esc esc on an empty input. Lists turns newest first with the files each changed. Enter restores code and chat; c restores chat only.',
-vs:'Matches Claude Code\'s /rewind but shows the diffstat per turn inline, so you pick by what changed, not by prompt text.',
 node:['rewind',{turns:'{ id, n, prompt, at, files: { path, add, del }[], checkpoint: boolean }[]',selected:'id',state:'"ready" | "restoring" | "error"'}],
 base:{s:1},
 fn:(p,W,M)=>{const T=[['4','run webhook tests','now',[]],['3','add withRetry()','4m',[['src/webhooks/retry.ts','+24'],['src/webhooks/stripe.ts','+3 −1']]],['2','read the handler','6m',[]],['1','PAY-412: stripe webhooks…','7m',[]]];const rows=[];
@@ -706,7 +671,6 @@ st:[['default',{s:1},'↑↓ move|enter restore code+chat|c chat only|esc'],['fo
 const MD=[['default','ask before edits','d','default'],['⏵⏵ accept edits','edits apply, commands ask','ac','accept-edits'],['⏸ plan','read-only; proposes a plan','ch','plan'],['⚠ bypass','nothing asks','er','bypass']];
 def({id:'mode',list:2,no:'9',name:'Permission-mode switcher',grp:GA,
 desc:'Not built: the harness has only the default mode, and shift+tab says so in a toast; the key sheet and footer do not list it. shift+tab cycles default → accept edits → plan → bypass. The badge sits at the footer\'s left edge and is always present. On change, a one-row notice names the new mode and the next one for 2 s.',
-vs:'Same cycle as Claude Code. Orrery adds the transient "next:" line so you can see where the next shift+tab lands, and bypass must be enabled per session before it enters the cycle.',
 node:['mode',{value:'"default" | "accept" | "plan" | "bypass"',cycle:'mode[]',locked:'boolean',reason:'string?'}],
 base:{m:0},
 fn:(p,W,M)=>{const[a,b,c,w]=MD[p.m];const badge=M?['['+w+']','b']:[a,'b '+c];const nx=MD[(p.m+1)%4];
@@ -720,7 +684,6 @@ st:[['default',{m:0},'shift+tab next mode'],['focused',{m:1},'shift+tab → plan
 /* L2·10 plan card */
 def({id:'plan',list:2,no:'10',name:'Plan-mode proposal card',grp:GA,
 desc:'In plan mode the agent ends with a numbered plan. The card offers approve (switches to accept edits and runs), edit (opens the plan in the input), reject (stays in plan with feedback).',
-vs:'Claude Code shows the plan as prose with a 3-way question. Orrery keeps steps numbered and addressable, so "edit" can target step 2.',
 node:['plan',{steps:'{ n, text, files? }[]',state:'"proposed" | "approving" | "rejected" | "stale"',selected:'"approve" | "edit" | "reject"'}],
 base:{s:0},
 fn:(p,W,M)=>{const S=['Read PAY-412 and src/webhooks/stripe.ts','Add withRetry() in src/webhooks/retry.ts','Wrap dispatchEvent; keep 500 on exhaustion','Run the webhook tests'];const rows=[];
@@ -737,7 +700,6 @@ st:[['default',{},'a approve|e edit|r reject'],['focused',{s:1},'←→ move|ent
 /* L2·11 todo panel */
 def({id:'todos',list:2,no:'11',name:'Pinned todo panel',grp:GA,
 desc:'The agent\'s live task list pinned in the dock slot. Current item is bold with ◼. Expanded shows all items (2 per row at ≥64 cols); collapsed is one rule with the count and current item. ctrl+t toggles.',
-vs:'Claude Code prints the todo list into the thread each time it changes. Pinned once, it updates in place, and the thread keeps one "Plan updated" line per change.',
 node:['todos',{items:'task.items',open:'boolean',current:'id?'}],
 base:{s:'ddapp',open:1},
 fn:(p,W,M)=>{const TK=TUI.TK;const d=[...p.s].filter(x=>x==='d').length;const cur=TK[p.s.indexOf('a')]||'';
@@ -753,7 +715,6 @@ st:[['default',{},'ctrl+t collapse'],['focused',{v:'sel'},'↑↓ move|enter jum
 /* L2·12 edit approval */
 def({id:'editapprove',list:2,no:'12',name:'Edit approval',grp:GA,
 desc:'In default mode, proposed edits show as a diff with accept/reject per file (header) and per hunk (✓/✗ in the hunk gutter). Unanswered hunks are ○.',
-vs:'Claude Code approves whole files. Per-hunk review is borrowed from git add -p; in the TUI it is one key per hunk, not a sub-dialog.',
 node:['editApproval',{files:'{ path, add, del, hunks: { id, header, lines, decision: "pending" | "accept" | "reject" }[] }[]',focus:'{ file, hunk? }'}],
 base:{s:0},
 fn:(p,W,M)=>{const dec=p.d||'○○';const mk=c=>M?({'○':['[ ]','d'],'✓':['[y]','b'],'✗':['[n]','b']}[c]):({'○':['○','dd'],'✓':['✓','ok'],'✗':['✗','er']}[c]);
@@ -770,7 +731,6 @@ st:[['default',{},'a accept file|r reject file|j next hunk'],['focused',{s:1,d:'
 /* L2·13 tool call card */
 def({id:'toolcard',list:2,no:'13',name:'Tool call card',grp:GA,
 desc:'Tool name (bold), argument summary, duration on the right, a result preview under ⎿ capped at 3 rows, "+N lines · ctrl+o" for the rest. The gutter ● carries state by colour; mono adds [running]/[ok]/[error] at the right edge.',
-vs:'Close to Claude Code. Duration is right-aligned and fixed-width so parallel cards line up, and MCP tools show their server as a dim prefix (linear.get_issue).',
 node:['tool',{name:'string',server:'string?',args:'string (summary)',state:'"running" | "ok" | "error" | "denied"',ms:'number',preview:'Node',full:'Node (lazy)',collapsed:'boolean'}],
 base:{},
 fn:(p,W,M)=>{const o={st:p.st||'ok',dur:p.dur||'2.4s',sel:p.v==='sel'};const h=tool('Bash','npm test -- webhooks',W,M,o);
@@ -789,7 +749,6 @@ st:[['default',{},'ctrl+o expand'],['focused',{v:'sel'},'ctrl+o expand|c copy|r 
 const AG=[['explore','run','Reading src/lib/http.ts','4.2k','12s'],['tests','run','Running vitest','1.1k','8s'],['docs','ok','done · 2 files','2.0k','31s']];
 def({id:'agents',list:2,no:'14',name:'Subagents panel',grp:GA,
 desc:'Pinned in the dock slot while subagents run: name, state, current step, tokens, elapsed. Enter opens an agent\'s own thread; esc returns.',
-vs:'Claude Code shows subagents as nested tool calls. A panel keeps parallel agents visible together with fixed columns; their full work stays one enter away.',
 node:['agents',{items:'{ id, name, state: "running" | "waiting" | "done" | "error", step, tokens, ms }[]',selected:'id?',open:'boolean'}],
 base:{},
 fn:(p,W,M)=>{let A=AG.map(a=>[...a]);if(p.v==='err')A[1]=['tests','err','exit 1 · 1 failed','1.3k','9s'];if(p.v==='dis')A[0]=['explore','int','stopped by you','3.0k','10s'];
@@ -805,7 +764,6 @@ st:[['default',{},'ctrl+a focus panel'],['focused',{v:'sel'},'↑↓ move|enter 
 /* L2·15 background */
 def({id:'bg',list:2,no:'15',name:'Background processes',grp:GA,
 desc:'Long-running shells and servers moved off the turn with ctrl+b. Panel lists each with port, uptime and last line. Enter tails (a stream node), k kills, K kills all.',
-vs:'Claude Code lists background shells in /bashes. Orrery pins them so a crashed dev server is visible without asking.',
 node:['processes',{items:'{ id, cmd, pid, port?, state: "running" | "exited" | "killed", ms, last }[]',selected:'id?'}],
 base:{},
 fn:(p,W,M)=>{const P=[['npm run dev',':3000','14m','ready on :3000','run'],['tsc --watch','','14m','0 errors','run']];if(p.v==='err')P[0]=['npm run dev',':3000','14m','exit 1 · EADDRINUSE','err'];if(p.v==='dis')P[1]=['tsc --watch','','—','killed','int'];
@@ -821,7 +779,6 @@ st:[['default',{},'ctrl+b focus'],['focused',{v:'sel'},'enter tail|k kill|K kill
 /* L2·16 steering */
 def({id:'steer',list:2,no:'16',name:'Steering / interject',grp:GA,
 desc:'ctrl+enter sends into the running turn; the agent sees it at the next tool boundary. It renders in the thread as "↳ steer: …" at the point it was applied. enter still queues (element 10).',
-vs:'Codex and Claude Code only queue. Steering is distinct in key, glyph (↳ vs ⎿) and position: it appears inside the turn it changed.',
 node:['steer',{text:'string',state:'"pending" | "applied" | "rejected"',appliedAt:'toolCallId?'}],
 base:{},
 fn:(p,W,M)=>{const t='use the existing sleep() helper';const run=tool('Update','src/webhooks/retry.ts',W,M,{st:'run',dur:'0.8s'});
@@ -842,7 +799,6 @@ const err=(t,W,M)=>para([g(M,'✗','error','er'),sp(1)],t,W,'er');
 /* L2·17 context meter */
 def({id:'ctxmeter',list:2,no:'17',name:'Context-window meter',grp:GC,
 desc:'10-cell bar in the footer. Accent below 80%, attention from 80% with ▲. At 90% a notice row appears above the input; at 95% auto-compact runs and a compaction marker (L2·21) lands in the thread.',
-vs:'Claude Code only warns near the limit ("Context left until auto-compact: 8%"). A persistent meter lets you compact on your own schedule.',
 node:['footer.context',{used:'number',limit:'number',warnAt:'0.8',compactAt:'0.95',state:'"ok" | "warn" | "compacting" | "unknown"'}],
 base:{ctx:62},
 fn:(p,W,M)=>{const f=TUI.foot({mode:'accept',hints:'esc stop',tok:'124k',cost:'$1.82',model:'claude-opus-4.1',ctx:p.ctx},W,M);
@@ -857,7 +813,6 @@ st:[['default',{},'/context breakdown'],['focused',null,'','Not focusable; /cont
 const CAT=[['system','S','ch',3.1],['tools','T','lv',12.4],['memory','M','at',4.2],['messages','H','ac',104.3],['free','·','dd',76]];
 def({id:'context',list:2,no:'18',name:'Context breakdown (/context)',grp:GC,
 desc:'A grid where each cell is 2k tokens (1 cell = 1 column at 40 cols, 2 at 80). Colour fills by category; in mono each cell is its category letter. Legend with exact counts beside (80) or below (40).',
-vs:'Claude Code\'s /context grid uses coloured glyphs only. Letters make the mono version exact, and the grid width follows the terminal instead of wrapping.',
 node:['contextGrid',{limit:'number',parts:'{ key, label, tokens }[]',cell:'number (tokens per cell)'}],
 base:{},
 fn:(p,W,M)=>{const wide=W>=64,cols=wide?20:18,cellW=wide?2:1,N=100;const per=200/N;let seq=[];CAT.forEach(([n,l,c,k])=>{for(let i=0;i<Math.round(k/per);i++)seq.push([l,c])});seq=seq.slice(0,N);while(seq.length<N)seq.push(['·','dd']);
@@ -874,7 +829,6 @@ st:[['default',{},'esc close|c compact'],['focused',null,'','Static view; esc cl
 /* L2·19 cost */
 def({id:'cost',list:2,no:'19',name:'Cost / usage (/cost)',grp:GC,
 desc:'Three sections: per turn, per model, session total. Unknown prices show "—", never $0.00. Subscription usage shows the plan instead of dollars.',
-vs:'Claude Code\'s /cost is a session total. Per-turn rows let you see which prompt was expensive.',
 node:['cost',{turns:'{ n, prompt, model, in, out, cost | null }[]',models:'{ id, in, out, cost | null }[]',total:'{ in, out, cost | null, ms }',plan:'string?'}],
 base:{},
 fn:(p,W,M)=>{const C=[{h:'turn',w:22,flex:1},{h:'model',w:10,p:2},{h:'tokens',w:7,a:'r'},{h:'cost',w:6,a:'r'}];
@@ -888,7 +842,6 @@ st:[['default',{},'esc close|↑↓ turn'],['focused',{v:'sel'},'enter jump to t
 /* L2·20 model picker */
 def({id:'models',list:2,no:'20',name:'Model picker',grp:GC,
 desc:'Grouped by provider with sign-in state. Columns: capabilities as letters (T tools · V vision · R reasoning), context, price in/out per Mtok. An effort row under the list sets thinking level for models with R.',
-vs:'Codex puts effort in a second dialog. Orrery shows it inline under the selection and hides it (keeping the row) for models without reasoning, so the list never shifts.',
 node:['modelPicker',{groups:'{ provider, signedIn, plan?, models: { id, caps: ("tools" | "vision" | "reasoning")[], ctx, price?: { in, out } }[] }[]',selected:'id',effort:'"low" | "medium" | "high" | null'}],
 base:{s:1,e:1},
 fn:(p,W,M)=>{const wide=W>=64;const M0=[['anthropic','Claude Max',[['claude-opus-4.1','TVR','200k','sub'],['claude-sonnet-4.5','TVR','200k','sub']]],['openai','api key',[['gpt-5-codex','T R','400k','1.25/10'],['gpt-5-mini','TVR','400k','0.25/2']]],['google','not signed in · /providers',[]]];
@@ -903,7 +856,6 @@ st:[['default',{},'↑↓ move|←→ effort|enter choose|esc'],['focused',{s:0,
 /* L2·21 compaction marker */
 def({id:'compact',list:2,no:'21',name:'Compaction marker',grp:GC,
 desc:'A full-width rule in the thread where history was summarized. ctrl+o expands the summary the model now sees; scrolling up past it still shows the original turns (dim).',
-vs:'Claude Code replaces history with the summary. Orrery keeps originals on screen (the model no longer sees them), so scrollback never vanishes.',
 node:['compaction',{turns:'number',before:'tokens',after:'tokens',summary:'string',state:'"running" | "done" | "failed"',auto:'boolean'}],
 base:{},
 fn:(p,W,M)=>{const r=(l,c='dd')=>rule(W,l,null,c);
@@ -917,7 +869,6 @@ st:[['default',{},'ctrl+o view summary'],['focused',{v:'sel'},'enter view summar
 const SS=[['add retries to stripe webhook','fix/stripe-retry','2h','$0.46','14'],['migrate billing to v2 API','main','1d','$3.10','42'],['why is CI slow','ci/cache','3d','$0.08','3']];
 def({id:'resume',list:2,no:'22',name:'Session resume picker',grp:GS,
 desc:'orrery --resume or /resume. List with time, first prompt, branch and cost. At ≥64 cols a preview pane on the right shows the last turn; at 40 the preview drops under the selected row.',
-vs:'Claude Code\'s picker is a flat list of first prompts. Branch and cost are how people remember sessions; the preview confirms before loading.',
 node:['sessions',{items:'{ id, title, branch, at, cost | null, turns, preview }[]',selected:'id',query:'string',state:'"ready" | "loading" | "error"'}],
 base:{s:0},
 fn:(p,W,M)=>{const wide=W>=64,lw=wide?38:W-4;const rows=[];
@@ -933,7 +884,6 @@ st:[['default',{},'↑↓ move|enter resume|/ filter|esc new session'],['focused
 /* L2·23 session tree */
 def({id:'tree2',list:2,no:'23',name:'Session tree / branches',grp:GS,
 desc:'Forks drawn with box-drawing lanes. ● is a turn, ◉ is where you are. Enter switches branch (restoring code at that checkpoint).',
-vs:'Rare in agent CLIs (OpenCode has session forks without a tree). The lane drawing uses only ├ │ └ so it is exact in any font.',
 node:['sessionTree',{nodes:'{ id, parent, n, prompt, branchName?, current }[]',selected:'id'}],
 base:{s:3},
 fn:(p,W,M)=>{const N=[['','1','read the handler'],['','2','add withRetry()'],['├─','3','run tests','main'],['│ ','4','fix off-by-one','main',1],['└─','3′','try p-retry library','fork · 2h']];
@@ -944,7 +894,6 @@ st:[['default',{},'↑↓ move|enter switch|f fork here'],['focused',{s:4},'ente
 /* L2·24 OAuth */
 def({id:'oauth',list:2,no:'24',name:'Provider / OAuth screen',grp:GS,
 desc:'Device-code sign-in. URL first, then the code large inside a heavy box (letters spaced for reading aloud), a waiting spinner with expiry, and copy/open keys.',
-vs:'Most CLIs print the code inline in normal text. A large boxed code is readable across a room, and c copies it so SSH users are not stuck.',
 node:['oauth',{provider:'string',url:'string',code:'string',expiresAt:'epoch ms',state:'"waiting" | "approved" | "expired" | "error"'}],
 base:{},
 fn:(p,W,M)=>{const code=W>=64?'K 7 F 2 - Q X 9 A':'K7F2-QX9A';const cb=box([[[code,'b']]],len([[code]])+4,{k:'h',c:p.v==='dis'?'dd':M?'i':'ac'});
@@ -960,7 +909,6 @@ st:[['default',{},'c copy code|o open browser|esc cancel'],['focused',null,'','T
 /* L2·25 MCP */
 def({id:'mcp',list:2,no:'25',name:'MCP servers view',grp:GS,
 desc:'/mcp. One row per server with transport and tool count; failed servers show their error and the fix; auth-needed servers sign in with enter. Enter on a connected server expands its tools.',
-vs:'Claude Code\'s /mcp is similar. Orrery keeps the error message on the row (not a sub-page) so a broken server is diagnosable at a glance.',
 node:['mcp',{servers:'{ name, transport: "stdio" | "http", state: "connected" | "connecting" | "failed" | "auth" | "disabled", tools: string[], error? }[]',selected:'name',expanded:'name?'}],
 base:{s:0},
 fn:(p,W,M)=>{const S=[['github','stdio','ok','26 tools'],['linear','http','auth','sign in'],['postgres','stdio','err','ECONNREFUSED :5432'],['sentry','http','off','disabled']];if(p.v==='load')S[2]=['postgres','stdio','run','connecting…'];
@@ -975,7 +923,6 @@ st:[['default',{},'↑↓ move|enter tools|r reconnect|d disable'],['focused',{v
 /* L2·26 skills */
 def({id:'skills',list:2,no:'26',name:'Skills / extensions manager',grp:GS,
 desc:'Tabs for Installed and Available. Rows show version, source and state: installed, installing (inline bar), update available (↑ version). Space toggles, u updates.',
-vs:'Codex and Claude Code manage skills by editing folders. An in-TUI manager is closer to Gemini CLI extensions, with install progress inline instead of a separate log.',
 node:['skills',{tab:'"installed" | "available"',items:'{ id, version, source, state: "enabled" | "disabled" | "installing" | "update" | "failed", progress?, latest? }[]',selected:'id'}],
 base:{s:0},
 fn:(p,W,M)=>{const tabs=[[M?'[Installed]':' Installed ',M?'b':'btn'],['  Available','d']];const S=[['payments-conventions','1.2.0','on'],['deploy-check','0.4.1','up'],['db-migrations','2.0.0',p.v==='load'?'inst':'on'],['pdf','1.0.0',p.v==='dis'?'off':'on']];const rows=[tabs,[]];
@@ -988,7 +935,6 @@ st:[['default',{},'tab switch tab|↑↓ move|space toggle|u update'],['focused'
 /* L2·27 trust */
 def({id:'trust',list:2,no:'27',name:'Workspace trust prompt',grp:GS,
 desc:'First run in a folder, full screen, before anything executes. States exactly what trust enables (hooks, MCP servers, tools) and offers session-only trust.',
-vs:'Claude Code asks the same question. Orrery lists the hooks and servers it found in this folder by name, so you trust something concrete.',
 node:['trust',{path:'string',found:'{ hooks: string[], mcp: string[], skills: string[] }',selected:'"trust" | "session" | "exit"'}],
 base:{s:0},
 fn:(p,W,M)=>{const O=['Yes, trust this folder','Trust for this session only','No, exit'];const out=[[],fit([sp(2),g(M,'▲','trust','at'),[' Do you trust the files in this folder?','b']],W),[],fit([sp(4),['~/northwind/payments','b']],W),[]];
@@ -1002,7 +948,6 @@ st:[['default',{},'1-3 pick|enter confirm|esc exit'],['focused',{s:1},'↑↓ mo
 /* L2·28 first run */
 def({id:'firstrun',list:2,no:'28',name:'First-run / empty state',grp:GS,
 desc:'Under the banner on an empty thread: three suggested prompts derived from the repo, a few tips, and "type / for commands". Numbers insert a suggestion. It disappears when the first prompt is sent.',
-vs:'Claude Code shows static tips. Suggestions from the actual repo (README, open branch, failing test) give a first prompt that works.',
 node:['welcome',{suggestions:'string[]',tips:'string[]',state:'"ready" | "scanning"'}],
 base:{},
 fn:(p,W,M)=>{const S=['Explain how webhooks are handled in src/webhooks','Finish PAY-412 on fix/stripe-retry','Why does test/retry.test.ts fail?'];const out=[fit([['Try','b']],W)];
@@ -1015,7 +960,6 @@ st:[['default',{},'1-3 use suggestion|/ commands|? keys'],['focused',{v:'sel'},'
 /* L2·29 theme */
 def({id:'theme',list:2,no:'29',name:'Theme picker',grp:GS,
 desc:'/theme. List of themes; the preview below redraws a fixed sample (prose, tool, diff) in the highlighted theme as you move. Enter keeps it; esc restores the previous one.',
-vs:'Claude Code previews a diff only. Orrery previews every semantic role and offers "ansi-16", which maps roles to the terminal\'s own 16 colours.',
 node:['themePicker',{themes:'{ id, label, kind: "truecolor" | "ansi16" | "mono" }[]',selected:'id',current:'id'}],
 base:{s:0},
 fn:(p,W,M)=>{const T=[['graphite','dark · default'],['paper','light'],['ansi-16','your terminal palette'],['mono','no colour · words for marks']];const th=['','th-paper','th-ansi','m'][p.s];const rows=[];
@@ -1028,7 +972,6 @@ st:[['default',{},'↑↓ preview|enter keep|esc restore'],['focused',{s:1},'↑
 /* L2·30 toasts */
 def({id:'toast',list:2,no:'30',name:'Toasts',grp:GF,
 desc:'Right-aligned on the row above the input, 3 s, never focused. Max two stacked; a third replaces the oldest. Success, info, warning. Errors are never toasts; they go in the thread with an action.',
-vs:'Most CLIs print confirmations into the transcript. Toasts keep "copied" out of history. The row is part of the dock slot and reserved only while a toast shows, sliding in over the dock rule so the input does not move.',
 node:['toast',{kind:'"success" | "info" | "warning"',text:'string',ms:'number (default 3000)'}],
 base:{k:'ok'},
 fn:(p,W,M)=>{const K={ok:['✓','ok','ok','copied 42 lines'],info:['i','ch','info','model switched to claude-opus-4.1'],warn:['▲','at','warn','clipboard unavailable over SSH · shift+drag to select']};const t=(k)=>{const[gl,c,w,x]=K[k];return lr([],[g(M,gl,w,c),[' '+x,'i']],W,true)};
@@ -1039,7 +982,6 @@ st:[['default',{},'—','Keys pass through to the input; a toast never takes foc
 /* L2·31 retry banner */
 def({id:'retry',list:2,no:'31',name:'Retry banner',grp:GF,
 desc:'One row plus a draining bar above the input when a request is backing off (rate limit, 5xx, network). Countdown is fixed-width. r retries now, esc cancels and ends the turn.',
-vs:'Claude Code shows retries in the spinner line. A separate row keeps the status pin free to show what the agent was doing when it stalled.',
 node:['retry',{reason:'"rate_limit" | "overloaded" | "network"',provider:'string',attempt:'number',max:'number',retryAt:'epoch ms',state:'"waiting" | "retrying" | "gave_up"'}],
 base:{},
 fn:(p,W,M)=>{const bw=Math.min(20,W-10);
@@ -1052,7 +994,6 @@ st:[['default',{},'r retry now|esc cancel turn'],['rate limit',{v:'sel'},'r retr
 /* L2·32 update */
 def({id:'update',list:2,no:'32',name:'Update-available notice',grp:GF,
 desc:'One dim line under the banner at launch (never mid-session). /update installs in place; the result is a single line.',
-vs:'Claude Code auto-updates silently. Orrery asks, because harness files are versioned against the runtime.',
 node:['update',{current:'semver',latest:'semver',channel:'string',state:'"available" | "installing" | "failed" | "managed"',progress:'number?'}],
 base:{},
 fn:(p,W,M)=>{if(p.v==='load')return[fit([['↑ ','ac'],['installing 0.10.0 ','d'],...TUI.bar(4,10,12,M),[' 40%','d']],W)];
@@ -1065,7 +1006,6 @@ st:[['default',{},'/update|x dismiss'],['focused',{v:'sel'},'enter update|x dism
 /* L2·33 git status */
 def({id:'git',list:2,no:'33',name:'Git status slot',grp:GF,
 desc:'Footer/status slot: branch, dirty count, ahead/behind. Plain text marks (* ↑ ↓) so it reads identically in mono. Refreshes after each tool call, not on a timer.',
-vs:'Codex shows branch only in the banner. The slot stays current as the agent commits.',
 node:['status.git',{branch:'string | null',detached:'sha?',dirty:'number',ahead:'number',behind:'number',state:'"ok" | "loading" | "error" | "none"'}],
 base:{},
 fn:(p,W,M)=>{const S={def:[['⎇ ','d'],['fix/stripe-retry','d2'],[' *3','at'],[' ↑2','d'],[' ↓0','d']],load:[['⎇ fix/stripe-retry ','d'],spin('d')],none:[['no git','d']],err:[g(M,'✗','git','er'),[' index.lock exists · rm .git/index.lock','er']],det:[['⎇ ','d'],['@a1b2c3d','at'],[' detached','d']]};return[fit(S[p.v||'def'],W)]},
@@ -1074,7 +1014,6 @@ st:[['default',{},'—'],['focused',null,'','Not focusable.'],['loading',{v:'loa
 /* L2·34 status line */
 def({id:'statusline',list:2,no:'34',name:'Customizable status line',grp:GF,
 desc:'The footer\'s right side is a list of slots the user declares. Built-in slots (mode, git, ctx, cost, model) or a command slot whose stdout is shown. Slots drop right-to-left by priority when space runs out.',
-vs:'Claude Code runs one script for the whole line. Orrery slots keep built-ins fast and let one custom command fail without blanking the line.',
 node:['statusline',{slots:'{ kind: "mode" | "git" | "ctx" | "cost" | "model" | "cmd", cmd?, priority, ttl? }[]'}],
 base:{},
 fn:(p,W,M)=>{const cfg=[[['statusline = ','d'],['["mode","git","ctx","cmd:./on-call.sh","model"]','i']]].map(l=>fit(l,W));
@@ -1088,7 +1027,6 @@ st:[['default',{},'/statusline edit'],['focused',{v:'sel'},'←→ move|d remove
 /* L2·35 exit summary */
 def({id:'exit',list:2,no:'35',name:'Exit summary',grp:GF,
 desc:'Printed to the normal screen after leaving the alternate screen, so it stays in scrollback. Duration, cost, tokens, files changed, and the exact resume command.',
-vs:'Codex prints token usage on exit. Orrery adds files changed and a copy-ready resume command.',
 node:['exitSummary',{ms:'number',cost:'number | null',tokens:'number',files:'{ path, add, del }[]',sessionId:'string',saved:'boolean'}],
 base:{},
 fn:(p,W,M)=>{const R=(k,v,c='i')=>fit([sp(2),[ps(k,10),'d'],[v,c]],W);
@@ -1101,7 +1039,6 @@ st:[['default',{},'—','Plain text in scrollback; no keys.'],['focused',null,''
 /* L2·36 notification */
 def({id:'notify',list:2,no:'36',name:'Turn-complete notification',grp:GF,
 desc:'When the window is unfocused and a turn ends or needs you: set the terminal title, ring BEL, and send an OS notification (OSC 9 / OSC 777 where supported). Focused windows only get the title.',
-vs:'Claude Code needs a hook for this. Orrery ships it on, with the title prefix (✓ ▲ ✗) so a tab strip shows state.',
 node:['notify',{event:'"done" | "waiting" | "error"',title:'string',body:'string',channels:'("title" | "bell" | "os")[]'}],
 base:{e:'done'},
 fn:(p,W,M)=>{const E={done:['✓','done','Turn done · PAY-412 fixed · 1m 52s'],wait:['▲','needs you','Allow Bash: npm test -- webhooks'],err:['✗','error','anthropic 529 overloaded']}[p.e];

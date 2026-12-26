@@ -32,3 +32,8 @@ pnpm install                      # from the root
 pnpm design                       # serve design/ on :4400
 pnpm release:harness patch        # bump orrery-cli + orrery-relay, tag harness-vX.Y.Z, push
 ```
+
+## Inspiration
+
+Orrery is heavily inspired by [Pi](https://pi.dev) and [Claude Code](https://code.claude.com). It is a separate project, not
+affiliated with either.

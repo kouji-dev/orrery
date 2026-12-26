@@ -4,8 +4,7 @@
 an extension (Rust or TS, out of process) reaches the run, models, the session, five kernel
 points, the tool offer, the person and MCP through the host, under one context API, with limits
 in `config.toml`. Every part keeps a core default that costs nothing.
-**Covers.** Decisions 0073–0084. Shapes: [`research/extension-api-additions.md`](../research/extension-api-additions.md)
-(the decisions win where they differ).
+**Covers.** Decisions 0073–0084.
 
 ## Constraints
 

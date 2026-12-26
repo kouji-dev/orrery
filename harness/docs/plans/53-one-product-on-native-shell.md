@@ -22,8 +22,7 @@ reload on save. Everything else the ADE did is rebuilt as extensions.
 [0147](../decisions/0147-extensions-in-development.md) (dev links),
 [0148](../decisions/0148-every-agent-cli-comes-from-an-extension.md) and [0149](../decisions/0149-one-extension-per-agent-product.md) (launchers); platform decision
 [0040](../../../docs/decisions/0040-the-ade-is-the-orrery-app.md).
-**Mockups.** `design/ade-terminal/ade-terminal.dc.html`, every screen, marked "designed · not built". The
-architecture: `harness/docs/research/one-product-architecture.html`.
+**Mockups.** `design/ade-terminal/ade-terminal.dc.html`, every screen, marked "designed · not built".
 
 ## Wave 0 · Paper and toolchain
 

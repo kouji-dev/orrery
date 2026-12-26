@@ -60,7 +60,7 @@ orrery ledger | telemetry                # the §4.12 streams, queryable
 
 **Amended, and decided with the user: install and remove are bare top-level
 verbs.** They were `orrery ext install` / `orrery ext remove`. Installing an
-extension is an everyday action, so it gets a verb of its own, Pi-style; what
+extension is an everyday action, so it gets a verb of its own; what
 stays under `ext` is what is not everyday. Plan 15's Architecture section is
 where the source forms and the layer rule are written down. Two details that
 belong here rather than there:

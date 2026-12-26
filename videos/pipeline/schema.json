@@ -200,7 +200,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Text replaced on the board before the shot: { VECTORGP66: workstation }."
+            "description": "Text replaced on the board before the shot: { dev-laptop: workstation }."
           },
           "hide": {
             "type": "array",

@@ -15,7 +15,7 @@ rows). Desktop only.
 
 - The sidebar listed every session under its folder, and the top bar held one flat row of tabs. With many
   sessions the sidebar was long, and the tabs of unrelated work sat side by side.
-- cmux works the other way: a workspace on the left, its terminals as tabs.
+- Some terminal apps work the other way: a workspace on the left, its terminals as tabs.
 
 ## Decision
 

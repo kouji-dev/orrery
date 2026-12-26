@@ -2451,7 +2451,7 @@ worktrees = \"~/wt\"
                 "agents": [
                     { "name": "fix", "project": "shop", "launcher": "claude", "folder": d("wt1"), "branch": "agent/fix", "session": "s-1" },
                     { "name": "fix", "project": "shop", "launcher": "codex", "folder": d("wt2") },
-                    { "name": "odd", "project": "infra", "launcher": "aider", "folder": d("wt3"), "session": "s-3" },
+                    { "name": "odd", "project": "infra", "launcher": "mytool", "folder": d("wt3"), "session": "s-3" },
                 ],
                 "skipped": [{ "name": "lost", "why": "its folder C:/gone is gone" }],
             },
@@ -2478,7 +2478,7 @@ worktrees = \"~/wt\"
             (p["projects"].as_u64(), p["worktrees"].as_u64()),
             (Some(2), Some(4))
         );
-        assert_eq!(p["agents"], json!(["claude", "codex", "aider"]));
+        assert_eq!(p["agents"], json!(["claude", "codex", "mytool"]));
         assert_eq!(p["folders"][0]["exists"], true, "`shop` is reused");
         let shop = &p["folders"][0]["sessions"];
         assert_eq!(
@@ -2490,7 +2490,7 @@ worktrees = \"~/wt\"
         let odd = &p["folders"][1]["sessions"][0];
         assert_eq!(
             (odd["run"].as_str(), odd["session"].as_str()),
-            (Some("aider"), Some("s-3")),
+            (Some("mytool"), Some("s-3")),
             "kept: never a shell"
         );
         assert!(odd["note"].as_str().unwrap().contains("install"));

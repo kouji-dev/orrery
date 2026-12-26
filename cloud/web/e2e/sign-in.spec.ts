@@ -11,10 +11,10 @@ test("signed out → sign in by magic link → the machines list", async ({ page
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
 
-  await page.getByLabel("Email").fill("kouji.dev1@example.com");
+  await page.getByLabel("Email").fill("ada@example.com");
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
-  expect(st.writes).toContainEqual({ method: "POST", path: "/auth/magic/start", body: { email: "kouji.dev1@example.com" } });
+  expect(st.writes).toContainEqual({ method: "POST", path: "/auth/magic/start", body: { email: "ada@example.com" } });
 
   // The link was opened: the server set the cookie and redirected to `/`.
   st.signedIn = true;
@@ -36,7 +36,7 @@ test.describe("the code from the mail (the app installed on an iPhone)", () => {
   test("a wrong code says what to do; the right one, pasted untidily, signs in where the person was going", async ({ page }) => {
     const st = await mockCloud(page, { signedIn: false });
     await page.goto("/machines");
-    await page.getByLabel("Email").fill("kouji.dev1@example.com");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByRole("button", { name: "Email me a sign-in link" }).click();
 
     const field = page.getByLabel("Code from the mail");
@@ -71,7 +71,7 @@ test.describe("the code from the mail (the app installed on an iPhone)", () => {
   test("a link refused while the code is waited for: the reason shows, and goes with a new mail", async ({ page }) => {
     await mockCloud(page, { signedIn: false });
     await page.goto("/sign-in");
-    await page.getByLabel("Email").fill("kouji.dev1@example.com");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByRole("button", { name: "Email me a sign-in link" }).click();
     await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
     await page.goto("/sign-in?error=link_other_browser");
@@ -86,12 +86,12 @@ test.describe("the code from the mail (the app installed on an iPhone)", () => {
   test("too many tries: open the link instead, or send another mail", async ({ page }) => {
     await mockCloud(page, { signedIn: false, codeTries: 0 });
     await page.goto("/sign-in");
-    await page.getByLabel("Email").fill("kouji.dev1@example.com");
+    await page.getByLabel("Email").fill("ada@example.com");
     await page.getByRole("button", { name: "Email me a sign-in link" }).click();
     await page.getByLabel("Code from the mail").fill(MAIL_CODE);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByTestId("code-error")).toContainText("open the link in the mail instead");
     await page.getByRole("button", { name: "Send another mail" }).click();
-    await expect(page.getByLabel("Email")).toHaveValue("kouji.dev1@example.com");
+    await expect(page.getByLabel("Email")).toHaveValue("ada@example.com");
   });
 });

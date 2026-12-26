@@ -28,7 +28,6 @@ const LINKS = [
   ['harness', 'Harness<span class="sn-soon">beta</span>', '/harness.html'],
   ['docs', 'Docs', '/docs/'],
   ['extensions', 'Extensions', '/extensions/'],
-  ['compare', 'Compare', '/compare.html'],
   ['changelog', 'Changelog', '/changelog.html'],
 ];
 
@@ -56,7 +55,6 @@ export const SITE_NAV_HEAD = '<style>a[aria-disabled="true"]{cursor:default}</st
 const PAGES = {
   'index.html': 'desktop',
   'harness.html': 'harness',
-  'compare.html': 'compare',
   'changelog.html': 'changelog',
   'extensions/index.html': 'extensions',
   'extensions/extension/index.html': 'extensions',

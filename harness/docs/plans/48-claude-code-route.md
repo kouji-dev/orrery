@@ -76,7 +76,7 @@ After, only if the user approves each:
 - **UX, 80 and 40 columns.** Drawn on `H2-Sessions-24-oauth`. The picker rows follow its usual
   narrowing, which that board does not draw.
 - **UX, no colour.** `▲`, `✕`, `✓` and the words carry the meaning.
-- **UX, compared with the best CLIs.** Claude Code logs in itself. Orrery never does here, because the
+- **UX.** Claude Code logs in itself. Orrery never does here, because the
   login must stay Claude Code's.
 - **DX.** Config alone reproduces it: `[providers.claude-code]`. The obvious name; the `command` setting
   doubles as the seam for a fake in tests; a mistake fails with the fix.
@@ -112,7 +112,7 @@ Everything in decision 0114's Limits, plus:
 **Spike.** Throwaway, outside the repo: a local mock of the Messages API, driven through the real binary
 with a dummy key. Results are in decision 0114.
 
-**Why not Pi's cut.** It works, but without a relay each tool step pays with lost thinking and a moved
+**Why not one turn, then a replay.** It works, but without a relay each tool step pays with lost thinking and a moved
 cache mark.
 
 **Copilot CLI, parked by the user on 2026-11-05.** SDK commit `68b7db04`, read and not run.

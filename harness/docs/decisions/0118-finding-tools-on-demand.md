@@ -14,8 +14,8 @@ answers, how long a find lasts). Built on [decision 0115](0115-context-core-defa
   cached price. Hiding them costs at least one more model call, about $0.0011 and a wait.
 - **Anthropic's guidance:** tool choice degrades past 30 to 50 tools; a typical setup of several servers costs
   about 55k tokens; keep the 3 to 5 most used tools loaded; describe the categories to search.
-- **Others:** Pi has an `exposure` setting per tool (`deferred` behind a built-in `tool_search`) and appends
-  tool changes to the transcript. Claude Code defers MCP tools, and loads core tools up front.
+- **Others:** some harnesses defer tools behind a built-in search tool and append tool changes to the
+  transcript; others defer MCP tools and load core tools up front.
 
 ## Decision
 
@@ -48,7 +48,7 @@ new search.
 ### 5. How a found tool reaches the model
 
 Through the provider operation in decision 0115 §6: `defer_loading` and `tool_reference` where a provider has
-them, else added to `tools` with one cache miss, as Pi does.
+them, else added to `tools` with one cache miss.
 
 ### 6. The list goes out once
 

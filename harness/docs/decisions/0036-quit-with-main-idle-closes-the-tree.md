@@ -33,7 +33,7 @@ waits for its agents) left `--continue` with nothing to do.
 - `resume::TREE_CLOSED`, `Recorder::close_tree`, `ResumePlan.outlived`,
   `Harness::continue_agents` (plan 35 A9).
 - Tested in both modes: pipe and `run -p --json` in `orrery-cli/tests/resume.rs`;
-  ratatui through ConPTY (`LOG.md`, 2026-09-30).
+  ratatui through ConPTY (2026-09-30).
 
 ## Open questions
 

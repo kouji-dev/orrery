@@ -42,18 +42,16 @@ re-serialises a whole surface or UI document to apply one patch
 (`orrery-client/src/store.rs:592-602`, `685-712`); a client holds every turn
 of the session forever.
 
-How others do it, and what we keep from each:
+Storage today and in this decision:
 
 | | Storage | Tree | Listing | Search | Extension records |
 | --- | --- | --- | --- | --- | --- |
-| **Pi** | JSONL, one file per session | `id` / `parentId` on every entry | reads every file | none | `custom` (never to model) vs `custom_message` (to model) |
-| **Claude Code** | JSONL per session, sub-agents in a `subagents/` folder | `parentUuid` | reads every file; metadata records repeated through the file | none (a 275 MB scan on a heavy machine) | — |
 | **Orrery, today** | SQLite per workspace, turn rows + one event per turn | branches + ancestry | one query, but only this workspace | none | — |
 | **Orrery, this decision** | SQLite, one user-level database, an append-only entry log | `id` / `parent` on every entry | an index row per session, written in the entry's transaction | FTS5 over entries and titles | `ext.state` (never to model) vs `ext.message` (to model) |
 
-We keep Pi's entry-with-parent tree and its split between extension state and
-extension messages, and a JSONL export anyone can read. We avoid both tools'
-full scan: listing and search never open a session's entries.
+We keep an entry-with-parent tree, a split between extension state and extension
+messages, and a JSONL export anyone can read. We avoid a full scan: listing and
+search never open a session's entries.
 
 ## Decision
 
@@ -199,9 +197,8 @@ are runtime state; every setting this adds is a key (`sessions.path`,
   age at 40. No colour: the selected row is marked `›`.
 - **No jump:** an older page is prepended with the scroll anchored to the item
   in view; a resumed session never flashes an empty thread.
-- **Against the best CLIs:** Claude Code, Codex and Pi have `--resume` /
-  `--continue` and a picker; none searches content without a scan. Ours
-  searches content and titles through the index, and spans workspaces on Tab.
+- **Search:** content and titles go through the index, and the search spans workspaces on
+  Tab. Listing sessions for resume never opens their entries.
 
 ### DX check
 

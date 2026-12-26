@@ -15,7 +15,7 @@ terminal ADE (`orrery --ade`) is unchanged.
 
 - The desktop's rail invented projects from directories and listed agents. Every agent tab is already a terminal
   the node runs; the node already keeps terminals alive with the window closed.
-- The person wants the desktop to manage terminals first (as cmux and tmux do), with an agent as one program that
+- The person wants the desktop to manage terminals first (as terminal multiplexers do), with an agent as one program that
   may run in one. The board is `design/desktop/desktop.dc.html` (`ds-ade-prototype model="sessions"`).
 
 ## Decision

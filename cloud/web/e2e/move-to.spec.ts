@@ -15,7 +15,7 @@ test("Move to… asks Cloud, answers the untracked files, follows the steps and 
   const job = (state: string, step: string | null, extra: Record<string, unknown> = {}) => ({
     id: "h-1",
     session_id: "docs-platform",
-    source: { machine_id: "m-desk", name: "narut-desktop" },
+    source: { machine_id: "m-desk", name: "my-desktop" },
     target: { machine_id: "m-cloud1", name: "cloud-orrery-1" },
     state,
     step,
@@ -37,7 +37,7 @@ test("Move to… asks Cloud, answers the untracked files, follows the steps and 
       asked.push(body);
       // `[handoff] untracked = "ask"`: the source names its untracked files first.
       if (!body["untracked"]) return json(job("failed", null, { code: "untracked_ask", error: "1 untracked file here: move them too, or leave them", detail: { files: ["notes.md"] } }));
-      return json(job("asked", "asking narut-desktop"));
+      return json(job("asked", "asking my-desktop"));
     }
     return json(steps.length > 1 ? steps.shift() : steps[0]);
   });
@@ -51,7 +51,7 @@ test("Move to… asks Cloud, answers the untracked files, follows the steps and 
   await page.getByRole("option", { name: /cloud-orrery-1/ }).click();
 
   const ask = page.getByRole("alert").filter({ hasText: "untracked file" });
-  await expect(ask).toContainText("1 untracked file on narut-desktop: notes.md");
+  await expect(ask).toContainText("1 untracked file on my-desktop: notes.md");
   expect(asked[0]).toEqual({ to: "m-cloud1", client: "web" });
   await ask.getByRole("button", { name: "Move them too" }).click();
   expect(asked[1]).toEqual({ to: "m-cloud1", client: "web", untracked: "include" });
@@ -69,7 +69,7 @@ test("a move Cloud refuses says why, naming the files, and the session stays", a
       contentType: "application/json",
       body: JSON.stringify({
         id: "h-2", session_id: "docs-platform", state: "failed", step: null, requested_by: "web", untracked: null, via: null,
-        source: { machine_id: "m-desk", name: "narut-desktop" }, target: { machine_id: "m-cloud1", name: "cloud-orrery-1" },
+        source: { machine_id: "m-desk", name: "my-desktop" }, target: { machine_id: "m-cloud1", name: "cloud-orrery-1" },
         code: "secret_file", error: ".env.local: looks like a secret, and a handoff never moves one", detail: { files: [".env.local"] },
       }),
     }),

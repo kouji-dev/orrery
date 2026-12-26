@@ -65,7 +65,7 @@ extension is configured from Cloud and takes effect without a restart.
       (Node done: orrery-config `cloud` / `journal` unit tests; `tests/cloud.rs`
       `local_changes_are_reported_and_answered_sync_or_use_clouds`. Cloud: `production.rs` (8, incl. a
       bad entry dropped, the heartbeat kept). Web: `e2e/config-sync.spec.ts` 6/6, `overrides.spec.ts`.)
-- [x] Live (2026-10-16, dev stack restarted on the new server, dev node rebuilt): VECTORGP66's own
+- [x] Live (2026-10-16, dev stack restarted on the new server, dev node rebuilt): dev-laptop's own
       keys (`providers.ollama.model`, `permissions.ask`, typed there before) showed under "Changed on
       this machine"; **Sync to Cloud** on `providers.ollama.model` → answer, node upload, Cloud's
       account layer has it (74 ms), the machine lists "gemini · ollama (synced)". A hand edit of

@@ -19,9 +19,9 @@ built)
 
 Extensions need to refuse a call, fill or rewrite an input, redact a result, shape the context
 and set request options. The references compose several hooks differently:
-- **Claude Code** runs matching hooks in parallel and folds their decisions — deny over defer over
-  ask over allow — and has no rule for two rewrites.
-- **Pi** runs handlers one after another in load order, each seeing the previous result, and stops
+- Some hook systems run matching hooks in parallel and fold their decisions (deny over defer over
+  ask over allow), with no rule for two rewrites.
+- Others run handlers one after another in load order, each seeing the previous result, and stop
   at the first block.
 
 ## Decision

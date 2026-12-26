@@ -7,8 +7,8 @@ decision)
 
 ## Context
 
-- The agent or an extension can show numbers only as a table or as text. Claude Code's mods have
-  a cell raster and an inline image.
+- The agent or an extension can show numbers only as a table or as text. Other terminal extension
+  systems offer a cell raster and an inline image.
 - `orrery-anim` already detects Kitty, iTerm2 and Sixel, encodes images for them, and draws
   pixel frames as half-blocks ([decision 0043](0043-animations-on-the-wire.md)).
 

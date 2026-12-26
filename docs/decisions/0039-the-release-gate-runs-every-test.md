@@ -9,7 +9,7 @@ its decision written; this is item 75)
 ## Context
 
 Decision 0033 moved the `test` workflow to pushes to `main`; plan 19 then switched its trigger off and made the release
-script the gate. Measured on 2026-11-12 ([the audit](../../harness/docs/audits/2026-11-12/codebase.md), item 75):
+script the gate. Measured on 2026-11-12:
 
 - the gate ran the tests of 7 crates and one more test: 1,094 of 3,918 Rust test attributes;
 - nothing ran `orrery-kernel`, `orrery-policy`, `orrery-broker`, `orrery-config`, `orrery-registry`, the TUI client, or

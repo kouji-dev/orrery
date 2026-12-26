@@ -9,7 +9,7 @@ link does not)
 
 - `orrery install ./path` installs a local folder as a copy after validating it (decision 0106). An author
   changing a view would reinstall on every save.
-- Herdr reloads a mod in place on save and keeps the last good version when a save breaks it.
+- Some mod systems reload a mod in place on save and keep the last good version when a save breaks it.
 
 ## Decision
 

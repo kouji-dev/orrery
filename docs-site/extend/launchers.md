@@ -34,24 +34,24 @@ A launcher is data, no process:
 ```toml
 [extension]
 api     = "orrery-ext/2"
-name    = "aider"
+name    = "mytool"
 version = "0.1.0"
 runtime = "none"
 
 [listing]
-title       = "Aider"
-description = "Run Aider in a tab of Orrery Desktop, beside your other agents and their views."
+title       = "My Tool"
+description = "Run My Tool in a tab of Orrery Desktop, beside your other agents and their views."
 
 [[provides.launchers]]
-id      = "aider"
-title   = "Aider"
-command = "aider"
+id      = "mytool"
+title   = "My Tool"
+command = "mytool"
 args    = []
-detect  = ["aider", "--version"]
-install = "https://aider.chat/docs/install.html"
+detect  = ["mytool", "--version"]
+install = "https://example.com/mytool"
 
 [requires]
-spawn = ["aider"]
+spawn = ["mytool"]
 ```
 
 | Key | Meaning |
@@ -80,7 +80,7 @@ its `color`'s tint.
 one extension (a CLI with two modes, say). A launcher puts the extension in the **Workspace** group: "Works with
 every agent".
 
-Try one without publishing: `orrery ext dev ./aider`, then `ctrl+space t` in the app ([Views](views.md#link-it-see-it-reload)
+Try one without publishing: `orrery ext dev ./mytool`, then `ctrl+space t` in the app ([Views](views.md#link-it-see-it-reload)
 has the dev loop).
 
 ## State

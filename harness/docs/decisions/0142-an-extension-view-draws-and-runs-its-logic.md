@@ -11,9 +11,9 @@ decision [0083](0083-asking-and-telling-the-person.md) (custom components, insid
 
 - A mod today (decision 0124) is one JSON file: catalog components bound to data, no code. It cannot run git and
   parse the output, keep its own state, or draw a diff the catalog has no component for.
-- Herdr's `better-changes` mod is about 130,000 characters of JavaScript that runs git, parses it, and draws the
-  changes panel and the diff. That is the kind of extension the user wants people to write, without Herdr's lack of
-  a sandbox.
+- A changes panel written as a mod is about 130,000 characters of JavaScript that runs git, parses it, and draws
+  the changes panel and the diff. That is the kind of extension the user wants people to write, and it needs a
+  sandbox.
 - The user does not want a separate "mod" concept: there are extensions, and an extension may show UI.
 
 ## Decision

@@ -15,8 +15,8 @@ Old clients keep working: everything new is asked for by the client.
   started another stream (output drawn twice), a replay can start inside a sequence and has lost the modes set
   before it, a connection that falls behind skips chunks and draws a wrong screen until it attaches again, and
   nothing slows a program that floods.
-- tmux, Zellij and WezTerm keep the screen in the server and send each client the state; VS Code relays the bytes
-  and keeps a hidden emulator beside the terminal to restore the screen and to pace the program.
+- Some terminal multiplexers keep the screen in the server and send each client the state; some editors relay the bytes
+  and keep a hidden emulator beside the terminal to restore the screen and to pace the program.
 
 ## Decision
 

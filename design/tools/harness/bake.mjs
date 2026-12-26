@@ -161,7 +161,7 @@ function elementBoard(d) {
   return `<header class="o-page-head" style="max-width: 880px"><div class="o-page-head__eyebrow">List ${d.list} · ${d.no} · ${esc(d.grp)}</div>` +
     `<div class="o-page-head__row"><h2 class="o-page-head__title">${esc(d.name)}</h2>${MARK}</div>` +
     `<p class="o-page-head__sub" style="max-width: 880px">${esc(d.desc)}</p>` +
-    `<p class="o-page-head__sub" style="max-width: 880px; display: grid; grid-template-columns: 120px 1fr; gap: 12px; border-top: 1px solid var(--hair); padding-top: 8px"><span class="meta mono" style="padding-top: 2px">vs other CLIs</span>${esc(d.vs)}</p></header>\n` +
+    `${d.vs ? `<p class="o-page-head__sub" style="max-width: 880px; display: grid; grid-template-columns: 120px 1fr; gap: 12px; border-top: 1px solid var(--hair); padding-top: 8px"><span class="meta mono" style="padding-top: 2px">vs other CLIs</span>${esc(d.vs)}</p>` : ''}</header>\n` +
     `<div class="o-row o-row--wrap" style="--gap: 4px; margin-bottom: 14px">${STD.map((s) => `<span class="o-badge${has(s) ? ' o-badge--add' : ''}">${label(s)}</span>`).join('')}</div>\n` +
     `<div class="o-card" style="max-width: 880px; margin-bottom: 18px"><div class="o-card__head meta"><span style="box-sizing: border-box">node</span><code>{ type: "${d.node[0]}", props }</code></div>` +
     `<table class="o-table" style="border-block: 0"><tbody>${Object.entries(d.node[1]).map(([k, v]) => `<tr><td class="o-table__key"><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>\n` +

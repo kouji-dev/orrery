@@ -8,7 +8,7 @@
 
 ## Context
 
-Claude Code keeps sub-agent personas in `.claude/agents/*.md`: a front matter
+Some harnesses keep sub-agent personas in `.claude/agents/*.md`: a front matter
 header (name, description, tools, model) and a Markdown body that is the
 agent's instructions. A person writes `code-reviewer.md` once and the main
 agent delegates to it by name.

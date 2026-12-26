@@ -9,7 +9,7 @@ its decision written; this is item 69)
 ## Context
 
 The floor was `allow = ["tool(*)", "read(./**)", "write(./**)", "spawn(*)"]`. Measured on harness 0.4.0, default
-config, trusted folder ([the audit](../audits/2026-11-12/product-and-positioning.md), item 69):
+config, trusted folder (item 69):
 
 - `orrery permissions explain 'net(https://example.com)'` answered Deny, and `builtin.bash` running `curl` returned 200;
 - `builtin.write` outside the workspace was denied, and `builtin.bash` with `echo x > <outside>` created the file.

@@ -6592,7 +6592,7 @@
       "format": "uuid"
     },
     "SendTarget": {
-      "description": "Where input sent to a busy run lands.\n\n`steer`, `queue` and `inject` are one `send` with three targets, not three paths (the DeepSeek harness's `followup` / `steer` / `inject`).",
+      "description": "Where input sent to a busy run lands.\n\n`steer`, `queue` and `inject` are one `send` with three targets, not three paths.",
       "oneOf": [
         {
           "description": "Folded into the agent's next step. What a person typing while the agent works means, and the default.",

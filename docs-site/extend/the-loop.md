@@ -105,15 +105,6 @@ The pass itself stays core's: the driver only adds input between turns, and core
 - **Steps count turns.** Input queued mid-run is a turn too and moves the count on.
 - **State is the extension's memory.** A cancelled run leaves its plan behind, so the next run's first turn is not gated; a restarted extension forgets the plan and the run ends.
 
-## The same words in other agents
-
-| Elsewhere | In Orrery |
-|---|---|
-| Pi's turn, one model request and its tool calls | A **pass** |
-| Pi's agent run, `agent_start` to `agent_end` | A **turn** |
-| Until Pi's `agent_settled` | A **run** |
-| Pi's `deliverAs: steer / followUp / nextTurn` | `SendTarget::Steer / Queue / Inject` |
-
 ## Limits
 
 - **The top holds still inside a turn,** whatever runs: a round in flight goes back with its reasoning, and that reasoning is bound to the prompt that produced it.

@@ -201,7 +201,7 @@ install passes its fixtures, `ext show`, a turn, an ask answered, a copy
 missing `mode` refused naming it, a failing fixture refused).
 
 **Task 12, verified** (fixture provider; ConPTY via pywinpty + pyte; the
-debug binary): see the numbers in `.claude/skills/manual-testing/LOG.md`
+debug binary): the numbers were measured on
 (2026-09-30). `consent.py --ui both` and `sub_agents.py --ui both`, each at 100
 columns and at 40 mono (ratatui and Ink); `run -p`, `run -p --json` (no client
 installed), bare piped `orrery` (nothing on stdin exits 2 with the message; a
@@ -210,7 +210,7 @@ killed by PID (`orrery` exits non-zero and says `client "example" exited
 (...)`, no child left) and the kernel killed by PID (the client is gone). HTTP
 attach and declared clients are `orrery-cli --test serve` and `--test
 consent_serve`. Docs: `vision.md` §2 UI and Extensions rows, `plans/00-overview`
-State, `docs/README` index, the manual-testing checklists and `LOG.md`.
+State, `docs/README` index, the manual-testing checklists.
 
 **Environment note.** `orrery-cli`'s `serve` tests read the real `~/.orrery`
 when a test passes no home; a leftover `[ui.ink]` table there (retired by task

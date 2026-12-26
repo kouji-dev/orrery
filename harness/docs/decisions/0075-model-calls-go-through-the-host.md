@@ -8,7 +8,7 @@ stays for graders and becomes a case of this call
 
 ## Context
 
-- **Other harnesses lend keys.** Pi's extensions borrow a provider's API key from the model
+- **Other harnesses lend keys.** Some let extensions borrow a provider's API key from the model
   registry and call the model themselves. Invariant 2 forbids that here: extensions never hold a
   secret.
 - **What exists is narrow.** `judge/complete` makes a model call through the host, but only while
@@ -18,7 +18,7 @@ stays for graders and becomes a case of this call
 
 Extensions need a model for a summary, a page's answer, a check: by default the one already at
 work, sometimes a cheaper one, chosen by the user
-([`research/extension-api-additions.md`](../research/extension-api-additions.md) §D).
+(the extension API study, section D).
 
 ## Decision
 

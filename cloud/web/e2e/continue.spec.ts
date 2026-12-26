@@ -36,7 +36,7 @@ test("Move to… on an offline session lists every online machine, computers and
   await mockCloud(page, offlineSession("m-build"));
   await page.goto("/sessions/m-build/nightly");
   const bar = page.getByTestId("continue-bar");
-  await expect(bar.getByRole("button", { name: "narut-desktop" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "my-desktop" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "cloud-orrery-1" })).toBeVisible();
   // Not itself, and not an offline one.
   await expect(bar.getByRole("button", { name: "build-box" })).toHaveCount(0);

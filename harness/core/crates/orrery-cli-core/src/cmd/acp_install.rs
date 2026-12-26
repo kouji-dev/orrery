@@ -487,23 +487,23 @@ mod tests {
         );
         let here = platform();
         let zip = json!({ "distribution": { "binary": { here.clone(): {
-            "archive": "https://x/goose.zip", "cmd": "./goose-package\\goose.exe", "args": ["acp"], "sha256": "ab" } } } });
+            "archive": "https://x/mytool.zip", "cmd": "./mytool-package\\mytool.exe", "args": ["acp"], "sha256": "ab" } } } });
         let l = launch_of(&zip, false).expect("a zip");
-        assert_eq!(l.command, "agent/goose-package/goose.exe");
+        assert_eq!(l.command, "agent/mytool-package/mytool.exe");
         assert_eq!(
             l.download,
-            Some(("https://x/goose.zip".to_owned(), Some("ab".to_owned())))
+            Some(("https://x/mytool.zip".to_owned(), Some("ab".to_owned())))
         );
         let bz2 = json!({ "distribution": { "binary": { here.clone(): {
-            "archive": "https://x/goose.tar.bz2", "cmd": "./goose" } } } });
+            "archive": "https://x/mytool.tar.bz2", "cmd": "./mytool" } } } });
         assert!(
             launch_of(&bz2, false)
                 .unwrap_err()
                 .contains(".zip, .tar and .tar.gz only")
         );
         let tgz = json!({ "distribution": { "binary": { here: {
-            "archive": "https://x/goose.tar.gz", "cmd": "./goose" } } } });
-        assert!(launch_of(&tgz, false).unwrap().command.ends_with("/goose"));
+            "archive": "https://x/mytool.tar.gz", "cmd": "./mytool" } } } });
+        assert!(launch_of(&tgz, false).unwrap().command.ends_with("/mytool"));
     }
 
     /// An agent named like one of Orrery's own installs beside it, never as it.
@@ -511,7 +511,7 @@ mod tests {
     fn an_agent_named_like_one_of_ours_installs_under_its_own_id() {
         assert_eq!(installed_id("gemini"), "gemini-acp");
         assert_eq!(installed_id("claude-code"), "claude-code-acp");
-        assert_eq!(installed_id("goose"), "goose");
+        assert_eq!(installed_id("mytool"), "mytool");
     }
 
     #[test]

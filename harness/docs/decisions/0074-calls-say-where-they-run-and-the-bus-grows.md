@@ -17,8 +17,7 @@ subscriptions starts with the session, not on first use) and §8 (the offers car
   subscribe.
 
 What extensions need to know — when a session opens and closes, a turn starts and settles and
-what it cost, a tool call starts and ends, the context was compacted — has no event
-([`research/pi-extension-api-comparison.md`](../research/pi-extension-api-comparison.md) §4 A).
+what it cost, a tool call starts and ends, the context was compacted — has no event.
 
 ## Decision
 

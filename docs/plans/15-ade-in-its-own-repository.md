@@ -116,7 +116,7 @@
 - [x] `RENDER_API_KEY` and `RELEASES_TOKEN` stay, for the site and the harness releases.
 
 ### 4 · This computer
-- [x] Clone to `C:\Users\narut\Desktop\projects\orrery-ade` and add it as a project in Orrery.
+- [x] Clone to a folder of your own and add it as a project in Orrery.
 - [x] Run `node ~/.claude/scripts/cargo-shared-target.mjs` there, and put its path in
       `.claude/settings.local.json`.
 - [ ] Copy the ADE memories into the new project's memory folder.

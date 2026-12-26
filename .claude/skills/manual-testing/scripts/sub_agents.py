@@ -48,8 +48,8 @@ import pyte
 from winpty import PtyProcess
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
-# The one target folder every worktree of this repo builds into (CLAUDE.md).
-SHARED_TARGET = r"C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target"
+# Where cargo builds when CARGO_TARGET_DIR is not set.
+SHARED_TARGET = os.path.join(REPO, "target")
 PASS_MS = 15000
 FAIL_MS = 8000
 SAID = "Noted, carrying on."

@@ -11,8 +11,7 @@
 The harness runs on one machine. `orrery serve` holds one session in the foreground, with no auth. Many
 clients can watch it, and the first consent answer wins. The ADE runs external agents in terminals.
 Users want the same agents running on their own PCs and on cloud machines, followed from any screen,
-including the phone. Similar tools today cover one slice each: Happy (a phone remote for a local
-agent), Coder Agents and OpenHands (self-hosted cloud agents), Kilo (cloud and mobile).
+including the phone.
 
 ## Decision
 

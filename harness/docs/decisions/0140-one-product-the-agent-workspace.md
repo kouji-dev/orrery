@@ -13,10 +13,9 @@ agent inside the product); [`vision.md`](../vision.md) §1; platform decision
   and adds an editor, git and review).
 - The ADE's layout is hardcoded, its add-ons are not the harness's extensions, it reaches another machine only
   through Cloud and the relay, and the relay's node hosts only Orrery sessions.
-- Herdr (herdr.dev) showed what people want from an agent workspace: any CLI in a terminal tab, on any machine,
-  a screen made of replaceable parts. It has no review surface and no permission model.
-- The architecture and the screens were drawn first: `harness/docs/research/one-product-architecture.html` and
-  `design/ade-terminal/ade-terminal.dc.html`.
+- People want an agent workspace: any CLI in a terminal tab, on any machine, a screen made of
+  replaceable parts.
+- The architecture and the screens were drawn first: `design/ade-terminal/ade-terminal.dc.html`.
 
 ## Decision
 
@@ -43,7 +42,7 @@ agent inside the product); [`vision.md`](../vision.md) §1; platform decision
 - The docs site says what is built: `orrery --ade` once plan 53's wave 1 ships.
 
 **Limits.**
-- An empty first screen shows less than an IDE or Herdr does. The offer of the starter set is the answer; nothing
+- An empty first screen shows less than an IDE does. The offer of the starter set is the answer; nothing
   installs itself.
 - Rebuilding the ADE's features takes several releases; until then the ADE stays installable at its last version.
 

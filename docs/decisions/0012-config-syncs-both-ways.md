@@ -31,7 +31,7 @@ every machine, with a conflict asked about rather than settled silently.
    Cloud's pages and the ADE's settings write Cloud's configuration; every machine has it within
    seconds (the existing hint + fetch).
 4. **A hand edit is asked about.** A change typed into a joined machine's `config.toml` is seen
-   within seconds and shown in Cloud ("VECTORGP66 changed `providers.default` locally") with
+   within seconds and shown in Cloud ("dev-laptop changed `providers.default` locally") with
    **Sync to Cloud** or **Use Cloud's**. Until answered, the machine keeps its own value and Cloud
    says so (harness decision 0054).
 5. **Keys leave a machine only on the person's confirm** (§2, §4), over the node's authenticated

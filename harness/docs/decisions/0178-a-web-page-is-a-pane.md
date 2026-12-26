@@ -1,6 +1,6 @@
 # 0178 · A web page is a pane
 
-**Status.** accepted · 2026-12-10 (asked: "like cmux, I want to introduce tab content as browser", then "a browser
+**Status.** accepted · 2026-12-10 (asked: "… I want to introduce tab content as browser", then "a browser
 icon button in each shell/agent terminal … open a split tab next to that terminal … then drag drop it or move it into
 a new tab"; boards `design/desktop/desktop.dc.html` › webbrowser-tab, webbrowser-states)
 **Date.** 2026-12-10
@@ -10,7 +10,7 @@ page; `[[tabs]] panes` takes an address).
 
 ## Context
 
-- An agent builds a web app and the person looks at it in another window. cmux puts the page beside the terminal.
+- An agent builds a web app and the person looks at it in another window. Some terminal apps put the page beside the terminal.
 - Native Shell has a web view (WebView2 on Windows, WKWebView on a Mac), drawn inside the window, under the
   shell's menus and dialogs.
 

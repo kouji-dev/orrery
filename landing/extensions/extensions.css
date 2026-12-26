@@ -1,5 +1,5 @@
 /* The extensions gallery (Landing-03/03b) and one extension (Landing-04/04b).
-   Page chrome (nav, phone menu, footer) is copied from compare.html, as every page inlines it;
+   Page chrome (nav, phone menu, footer) is copied from the other pages, as every page inlines it;
    the rest follows the boards, with their .ph rules as the <=820px breakpoint. */
 body{margin:0;background:#07080d}
 :root{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 1px 2px rgba(0,0,0,.35),0 10px 26px -14px rgba(0,0,0,.6);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35),0 28px 56px -24px rgba(0,0,0,.8);--sh-3:inset 0 1px 0 rgba(255,255,255,.04),0 14px 34px -18px rgba(0,0,0,.65),0 44px 100px -40px rgba(0,0,0,.9)}

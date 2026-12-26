@@ -48,8 +48,7 @@ everywhere. The ADE's page becomes Add-ons.
 **UX check.** First seen: the list, searchable, newest or recently updated first. Waiting: a cached
 copy shows at once, then refreshes. Failure: list unreachable says so with the URL and a retry; an
 install names the step that failed and its fix. Empty: no entries yet says how to list one. 80 and
-40 columns and no colour for `/extensions`. Compared with VS Code's extensions view and pi.dev's
-packages: we keep configuration on remove and ask grants before anything runs; downloads come later.
+40 columns and no colour for `/extensions`. Configuration is kept on remove, and grants are asked before anything runs; downloads come later.
 
 ## Execution order: design and code (plans 43 and 44)
 
@@ -87,7 +86,7 @@ specs green and its docs written. Wave numbers point at the details below and in
   `clients/cells/src/el/extensions.rs` and ratatui, Ink in the same change (decision 0096)
   (43 W1.4).
 - The site's GitHub links point to `https://github.com/kouji-dev/orrery-releases`: `landing/index.html`,
-  `ade.html`, `compare.html`, both extensions pages, and the docs pages' header from
+  `ade.html`, both extensions pages, and the docs pages' header from
   `scripts/site/build-docs.mjs` (20 links today) (43 W1.5).
 - Fixes carried over: the timer race at extension load (hold early `timer/set` like early
   `ui/*`, `orrery-ext-api/src/facades.rs`); the ADE's start bundle over budget (load

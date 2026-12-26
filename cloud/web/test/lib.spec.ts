@@ -52,8 +52,8 @@ describe("pending diff (Extensions & agents)", () => {
 });
 
 describe("palette", () => {
-  const ms = [machineView(machine({ id: "m1", name: "narut-desktop" }), { machines: [], instances: [], sizes: [], user: null, machineConfigs: {} })];
-  const ss = [sessionView({ machine_id: "m1", id: "api-refactor", title: null, repo: "kouji-dev/orrery", agent: "main", state: "waiting", needs_you: true, updated_at: 0 }, [machine({ id: "m1", name: "narut-desktop" })])];
+  const ms = [machineView(machine({ id: "m1", name: "my-desktop" }), { machines: [], instances: [], sizes: [], user: null, machineConfigs: {} })];
+  const ss = [sessionView({ machine_id: "m1", id: "api-refactor", title: null, repo: "kouji-dev/orrery", agent: "main", state: "waiting", needs_you: true, updated_at: 0 }, [machine({ id: "m1", name: "my-desktop" })])];
   const items = paletteItems(ms, ss);
 
   it("lists machines, sessions, then commands", () => {
@@ -63,7 +63,7 @@ describe("palette", () => {
   it("matches the query against group, label and sub, case-insensitively", () => {
     expect(filterPalette(items, "ORRERY").map((i) => i.label)).toEqual(["api-refactor"]);
     expect(filterPalette(items, "command").map((i) => i.label)).toEqual(["New session…", "Create an instance", "Connect a computer"]);
-    expect(filterPalette(items, "windows").map((i) => i.label)).toEqual(["narut-desktop"]);
+    expect(filterPalette(items, "windows").map((i) => i.label)).toEqual(["my-desktop"]);
     expect(filterPalette(items, "nothing like this")).toEqual([]);
   });
 
@@ -155,7 +155,7 @@ describe("config keys", () => {
 
 describe("view models", () => {
   const raw = [
-    machine({ id: "m1", name: "narut-desktop", presence: "online" }),
+    machine({ id: "m1", name: "my-desktop", presence: "online" }),
     machine({ id: "m2", name: "cloud-orrery-1", kind: "instance", presence: "needs", instance: { id: "i1", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" } }),
     machine({ id: "m3", name: "build-box", presence: "offline", last_seen_at: 0 }),
   ];
@@ -202,7 +202,7 @@ describe("view models", () => {
     const online = views.filter((m) => m.presence !== "offline").map((m) => ({ ...m, repos: m.id === "m1" ? ["kouji-dev/orrery"] : [] }));
     const c = runOnChoices(online, "kouji-dev/orrery");
     expect(c.map((x) => [x.label, x.hasRepo, x.isInstance, x.note])).toEqual([
-      ["narut-desktop", true, false, "repo already there"],
+      ["my-desktop", true, false, "repo already there"],
       ["cloud-orrery-1", false, true, "will clone it"],
     ]);
   });
@@ -226,7 +226,7 @@ describe("add a machine", () => {
     expect(normalizeCode("ab")).toBe("AB");
   });
   it("suggests the next free instance name", () => {
-    expect(nextInstanceName(["cloud-orrery-1", "narut-desktop"])).toBe("cloud-orrery-2");
+    expect(nextInstanceName(["cloud-orrery-1", "my-desktop"])).toBe("cloud-orrery-2");
     expect(nextInstanceName([])).toBe("cloud-orrery-1");
   });
 });

@@ -16,7 +16,7 @@ import { provideOrreryIcons } from "@getorrery/ui";
 import type { Machine } from "../src/app/api/types";
 
 const raw: Machine[] = [
-  { id: "m1", name: "narut-desktop", kind: "computer", os: "Windows 11", size: null, node_version: null, repos: [], presence: "online", last_seen_at: 0, active_sessions: 0, created_at: 0, instance: null },
+  { id: "m1", name: "my-desktop", kind: "computer", os: "Windows 11", size: null, node_version: null, repos: [], presence: "online", last_seen_at: 0, active_sessions: 0, created_at: 0, instance: null },
   { id: "m2", name: "cloud-orrery-1", kind: "instance", os: "Ubuntu 24.04", size: "cx22", node_version: null, repos: [], presence: "online", last_seen_at: 0, active_sessions: 0, created_at: 0, instance: { id: "i", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" } },
 ];
 
@@ -46,7 +46,7 @@ afterEach(() => TestBed.resetTestingModule());
 describe("palette", () => {
   it("lists machines, the session and the three commands", () => {
     const { cmp } = mount();
-    expect(cmp.rows().map((r) => r.label)).toEqual(["narut-desktop", "cloud-orrery-1", "api-refactor", "New session…", "Create an instance", "Connect a computer"]);
+    expect(cmp.rows().map((r) => r.label)).toEqual(["my-desktop", "cloud-orrery-1", "api-refactor", "New session…", "Create an instance", "Connect a computer"]);
   });
 
   it("filters as the query changes", () => {

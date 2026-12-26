@@ -23,7 +23,7 @@ import { apiRefactor } from "./script";
       [connection]="connection()"
       [variant]="variant()"
       [changesView]="changesView()"
-      alsoIn="narut-desktop"
+      alsoIn="my-desktop"
       address="cloud-orrery-1/api-refactor"
       (ready)="state.set($event)"
       (openChanges)="opened.push($event)"
@@ -246,7 +246,7 @@ describe("orrery-chat variant=phone (PhoneApp-00)", () => {
     const bar = el.querySelector(".o-workbar")!;
     expect(bar.textContent).toContain("The agent is working");
     expect(bar.querySelector("kj-button")!.textContent!.trim()).toBe("Stop");
-    expect(el.querySelector(".o-composer__foot")!.textContent).toBe("ctx 31%41.2k tok$0.38also in narut-desktop");
+    expect(el.querySelector(".o-composer__foot")!.textContent).toBe("ctx 31%41.2k tok$0.38also in my-desktop");
     expect(el.querySelector(".footer")).toBeNull();
     // the consent card keeps "Always" on the phone
     expect([...el.querySelectorAll("orrery-consent kj-button")].map((b) => b.textContent!.trim())).toContain("Always");

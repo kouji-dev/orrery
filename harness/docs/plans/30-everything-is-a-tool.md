@@ -121,7 +121,7 @@ and `run -p` / `--json` / `serve` + `attach`), with the fixture provider only.
 8. **Docs.**
    - `running-locally.md` §9.
    - `plans/18-writing-an-extension.md`: tools only.
-   - The manual-testing checklists (`extensions.md`) and `LOG.md`.
+   - The manual-testing checklists (`extensions.md`).
 9. **Verify.**
    - `cargo xtask deps-check`, and clippy `-D warnings` on every crate this
      plan touched.

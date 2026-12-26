@@ -1,5 +1,5 @@
 // Two jobs:
-//   node bake.mjs data <repoRoot>                 writes landing/home.data.js and landing/compare.data.js, the data the
+//   node bake.mjs data <repoRoot>                 writes landing/home.data.js, the data the
 //                                                 live site draws, from the mockups' data (design/landing/shared/data.js,
 //                                                 which the sections of design/landing/landing.dc.html draw)
 //   node bake.mjs <repoRoot> <outProjectDir>      renders the live pages headlessly into scratch .dc.html boards, to compare
@@ -24,10 +24,6 @@ if (process.argv[2] === 'data') {
     : JSON.stringify(x));
   const write = (file, text) => { fs.writeFileSync(path.join(root, 'landing', file), text.replace(/\n/g, '\r\n')); console.log('wrote landing/' + file); };
   write('home.data.js', `/* GENERATED from ${src} (levels). */\nwindow.ORRERY_LEVELS = ${py(data.levels)};\n`);
-  // the site draws the harness table; its logos and Orrery's mark are the site's own, not the mockup's
-  const H = data.compare.harness;
-  const LOGO = "{'Orrery': '', 'Pi': 'hk-pi', 'Codex': 'brand/agent-codex.svg', 'Claude Code': 'brand/agent-claude-code.svg', 'OpenCode': 'hk-opencode'}";
-  write('compare.data.js', `/* GENERATED from ${src} (compare.harness). */\nwindow.ORRERY_COMPARE = { TOOLS: ${py(H.TOOLS)}, GROUPS: ${py(H.GROUPS)}, LOGO: ${LOGO}, MARK: "<orr-logo size=\\"16\\"></orr-logo>" };\n`);
   process.exit(0);
 }
 

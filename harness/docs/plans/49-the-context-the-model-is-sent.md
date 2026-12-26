@@ -42,8 +42,8 @@ override.
 | No colour | `/context` uses a letter per part; `cleared` and `loaded` are words, not colours |
 | No flicker, jump or lost scroll | A clear changes a line's word in place; a compaction adds one line; the original turns stay on screen |
 
-**Against the best CLIs.** Same as Claude Code: an index for skills, deferred MCP tools, `/compact` with a prompt, and
-`/context`. Same as Pi: appending tool changes, and lists of files in the summary. Different on purpose:
+**Shared with other agents:** an index for skills, deferred MCP tools, `/compact` with a prompt, `/context`, appended
+tool changes, and lists of files in the summary. Different on purpose:
 
 - a person's prompt can rebuild the top, and any part can be replaced by name;
 - the thread keeps the original turns after a compaction;
@@ -205,7 +205,6 @@ compaction, clearing by price, and sub-agents replacing the base prompt.
 - **Moving the root** is the riskiest change for existing users: state and trust both follow it. Release notes say so.
 - **Client work:** steps 3, 4, 5 and 7 change all three clients in one change (decisions 0096 and 0101).
 - **A base prompt is opinion.** It can make a model worse. It is measured, and replaceable from the first day.
-- **Pi and Claude Code move fast.** The comparison in the decisions is dated 2026-11-06.
 
 ## State
 

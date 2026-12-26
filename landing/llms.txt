@@ -36,7 +36,6 @@ whatever a command or the UI sets up is a key in `config.toml`.
 
 - [Home](https://getorrery.dev/): Orrery Desktop: agents side by side, Needs you, files and changes, and the download
 - [Harness](https://getorrery.dev/harness.html): the Orrery harness (beta): the levels you can shape, and how to install it
-- [Compare](https://getorrery.dev/compare.html): Orrery next to Pi, Codex, Claude Code and OpenCode, feature by feature
 - [Extensions](https://getorrery.dev/extensions/): the extension gallery, read from [extensions.json](https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json): what each asks for and how to install it
 - [Docs](https://getorrery.dev/docs/): install, use, extend, automate, reference, work safely
 - [Changelog](https://getorrery.dev/changelog.html): release history, grouped by version and change type

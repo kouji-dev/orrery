@@ -50,8 +50,7 @@ ratatui, Ink, `clients/conformance`.
 - Flicker: frames are drawn in place, at the state's fps (≤ 12), only while the
   mark is on screen; scrolling the banner away stops its frames; a resize
   re-rasterises once.
-- Against the best CLIs: Claude Code and Gemini CLI print a static ASCII logo;
-  we animate the agent state in 2 cells and keep the prompt above the fold.
+- Motion: the agent state animates in 2 cells, and the prompt stays above the fold.
 
 **DX check.**
 - A client author calls one function: `draw(def, state, box)` (Rust and TS);

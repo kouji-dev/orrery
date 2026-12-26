@@ -3,7 +3,7 @@
 //! # Why they are top level
 //!
 //! Decided with the user and written into plan 15's Architecture section:
-//! installing an extension is an everyday action, Pi-style, so it gets a verb of
+//! installing an extension is an everyday action, so it gets a verb of
 //! its own. `orrery ext list` and `orrery ext test` stay under `ext`, because
 //! they are not everyday actions.
 //!

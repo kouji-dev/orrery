@@ -58,9 +58,8 @@ extension, new `orrery-ext-subagents`, every client.
   lines truncate the task first, then the name; status is a word in mono.
 - **No jump:** a new agent line appears below the thread without moving
   scroll.
-- **Compared with the best agent CLIs:** Claude Code and Codex steer a busy
-  agent; none shows a tree of agents with waits and locks. We show it because
-  it is the thing a person cannot otherwise see.
+- **Trees:** a busy agent takes steering input, and a tree of agents with waits and locks is
+  shown, because it is the thing a person cannot otherwise see.
 
 **DX check.**
 - **Discover:** `orrery ext show <name>` prints what an extension registered;
@@ -97,20 +96,20 @@ extension, new `orrery-ext-subagents`, every client.
 | Per-extension config | None; a top-level `extensions = [...]` array | `orrery-config/src/discover.rs:20-64` |
 | Pluggable policy | `PermissionHandler` (narrow-only) exists, used only in eval | `orrery-policy/src/handler.rs:37` |
 
-## What we take from the DeepSeek harness, and what we do not
+## What we take, and what we do not
 
-| dsh (`477b4f4`) | Here |
+| Idea | Here |
 | --- | --- |
-| `Agent` handle: `send`, `steer`, `followup`, `inject`, `cancel`, `whenIdle` (`packages/core/agent/src/runtime-types.ts:64`) | The Run and Agent APIs (0008 §5) |
-| One inbox, two targets, `steer`/`followup`/`inject` as presets of `send` (`agent-loop/src/agent.ts:154-173`) | `steer` / `queue` / `inject` on one `send` with a target |
+| `Agent` handle: `send`, `steer`, `followup`, `inject`, `cancel`, `whenIdle` | The Run and Agent APIs (0008 §5) |
+| One inbox, two targets, `steer`/`followup`/`inject` as presets of `send` | `steer` / `queue` / `inject` on one `send` with a target |
 | Every inbox change is a durable `agent/inbox/spliced` event | `inbox.spliced` entry (0011 §3) |
-| `agent/turn-stopping`: no verdict, listeners add input, the loop re-reads the inbox (`agent.ts:342-347`) | "Data decides" (0008 §1) |
-| Outer drivers (`goal-round-driver` follows up on `agent/status: idle`) | Drivers and orchestrators are extensions (0009) |
+| `agent/turn-stopping`: no verdict, listeners add input, the loop re-reads the inbox | "Data decides" (0008 §1) |
+| Outer drivers (one follows up on `agent/status: idle`) | Drivers and orchestrators are extensions (0009) |
 | `interruptedTurnClosers` on resume | The cut-step repair (0011 §4) |
 | `runMaintenance` between turns | Follow-up: compaction as run maintenance (not in this plan) |
 | **Not taken:** the handle fused with its only loop (`ReactLoopAgent`) | The kernel owns the run; a driver is a separate contribution |
 | **Not taken:** plugins with full Node authority | Out-of-process extensions with policy-issued tokens |
-| **Not taken:** an uncapped Stop-hook loop (`hooks-claude-code/src/index.ts:275`) | The budget is checked on every step (invariant 6) |
+| **Not taken:** an uncapped stop-hook loop | The budget is checked on every step (invariant 6) |
 | **Not taken:** async middleware that may replace anything at every point | Typed verdicts; I/O only at named exceptions |
 
 ---
@@ -257,7 +256,7 @@ provider — no paid API.
    clippy, the conformance suite.
 
 **Follow-ups, not in this plan:** a `hooks.json` bridge extension (Claude Code
-and Codex hooks, as dsh's `packages/hooks`); compaction as run maintenance;
+and Codex hooks); compaction as run maintenance;
 overriding a cap through a permission prompt (0010 q3).
 
 ## Open questions

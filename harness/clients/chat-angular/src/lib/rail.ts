@@ -203,7 +203,7 @@ export function changedFiles(state: StoreState): ReviewFile[] {
   return rail(state).changes.map((c) => ({ path: c.path, status: status(c.kind, c.path), add: c.add, del: c.del, lines: lines.get(c.path) ?? [] }));
 }
 
-/** The rail names the machine alone (`VECTORGP66`), `streaming from …` in its title; other notes as they are. */
+/** The rail names the machine alone (`dev-laptop`), `streaming from …` in its title; other notes as they are. */
 function railNote(text: string, tone: ChangesNote["tone"]): ChangesNote {
   const m = /^streaming from (.+)$/.exec(text);
   return m ? { text: m[1]!, tone, title: text } : { text, tone };

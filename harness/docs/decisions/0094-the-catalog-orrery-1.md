@@ -15,9 +15,7 @@ decision); it widens kinds that decisions [0002](0002-declarative-ui-tree.md) an
   `command`, `collapsible`) that an extension cannot send. Missing entirely is the basic layout and
   text vocabulary that every other catalog starts with: a box, tabs, a divider, a heading, a badge,
   a callout, a link, key-value pairs, a code block, a button.
-- [research/catalog-gaps.md](../research/catalog-gaps.md) compared 13 catalogs (ratatui and its
-  ecosystem, Ink and @inkjs/ui, Bubbles, Lip Gloss, Textual, A2UI, Empryo's morphs, Claude Code
-  mods, Adaptive Cards, MetaMask Snaps, kouji-ui) and rated 91 candidates.
+- A survey of 13 existing terminal and web component catalogs rated 91 candidates.
 
 ## Decision
 
@@ -102,7 +100,7 @@ decision); it widens kinds that decisions [0002](0002-declarative-ui-tree.md) an
 - `design/` gets one board per new or widened component before it is built.
 - Drawbacks:
   - 32 components times three first-party clients is the largest part of plan 42.
-  - A smaller catalog than Textual's or kouji-ui's: some panels have to wait for v2, or use
+  - A smaller catalog than the full kits: some panels have to wait for v2, or use
     `custom` with a fallback.
 
 ## Open questions

@@ -109,7 +109,7 @@ export function defaultState(): MockState {
   return {
     signedIn: true,
     machines: [
-      { id: "m-desk", name: "narut-desktop", kind: "computer", os: "Windows 11", size: "16 cores · 64 GB", node_version: "0.25.0", repos: ["kouji-dev/orrery", "kouji-dev/kouji-ui"], presence: "online", last_seen_at: now - 5, active_sessions: 2, created_at: now - 864000, instance: null, extensions: EXT, uptime_s: 93_600, latency_ms: 18, location: "Paris, FR", restart_requested_at: null },
+      { id: "m-desk", name: "my-desktop", kind: "computer", os: "Windows 11", size: "16 cores · 64 GB", node_version: "0.25.0", repos: ["kouji-dev/orrery", "kouji-dev/kouji-ui"], presence: "online", last_seen_at: now - 5, active_sessions: 2, created_at: now - 864000, instance: null, extensions: EXT, uptime_s: 93_600, latency_ms: 18, location: "Paris, FR", restart_requested_at: null },
       { id: "m-cloud1", name: "cloud-orrery-1", kind: "instance", os: "Ubuntu 24.04", size: "cx22", node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "needs", last_seen_at: now - 3, active_sessions: 1, created_at: now - 11520, instance: { id: "i-1", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" }, extensions: EXT, uptime_s: 11_000, latency_ms: 31, location: "fsn1", restart_requested_at: null },
       { id: "m-build", name: "build-box", kind: "computer", os: "macOS 15", size: "M2 · 16 GB", node_version: "0.24.9", repos: ["kouji-dev/orrery"], presence: "offline", last_seen_at: now - 7200, active_sessions: 0, created_at: now - 864000, instance: null, extensions: [], uptime_s: null, latency_ms: null, location: null, restart_requested_at: null },
     ],
@@ -274,7 +274,7 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     }
     // Close the account: the email typed exactly (any case), as cloud/server checks it.
     if (path === "/account" && method === "DELETE") {
-      if (String(body?.["confirm"] ?? "").trim().toLowerCase() !== "kouji.dev1@example.com")
+      if (String(body?.["confirm"] ?? "").trim().toLowerCase() !== "ada@example.com")
         return err(400, "confirm_mismatch", "type the account's email exactly in `confirm` to close the account; nothing changed");
       st.signedIn = false;
       return json(200, { closed: true, destroyed: { instances: 1, instances_destroyed: 1, machines: 3 }, failures: [], kept: "database backups keep these rows until they rotate out (14 days)" });
@@ -289,7 +289,7 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     }
     if (path === "/me")
       return json(200, {
-        account: { id: "a1", email: "kouji.dev1@example.com", github_login: "kouji-dev", name: "Narut Dev", created_at: 0, display_currency: st.currency },
+        account: { id: "a1", email: "ada@example.com", github_login: "kouji-dev", name: "Ada Dev", created_at: 0, display_currency: st.currency },
         scope: "web",
         relay: { url: "wss://relay.orrery.test", attach_base: "/relay/attach" },
         push: { vapid_public_key: null },

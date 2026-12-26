@@ -13,8 +13,6 @@ plans limit counts, never features.
 - With the pooled tier as the default (decision 0030), a running session costs us about
   $0.035–0.17 an hour (2 vCPU / 4 GB, depending on where it runs), and nothing while stopped but its
   workspace's disk.
-- Comparable products charge a small subscription plus usage: Devin, $20 a month with compute units;
-  GitHub Codespaces, $0.18 an hour for 2 cores and $0.07 per GB-month of storage.
 - People bring their own model keys (decision 0007): tokens are never on our invoice.
 - The owner wants a fair bill: only the minutes an agent runs.
 

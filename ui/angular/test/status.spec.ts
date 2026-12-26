@@ -143,7 +143,7 @@ describe("orr-sheet-shell", () => {
   template: `
     <orr-icon id="i1" name="branch" size="sm" />
     <orr-meter id="m" [value]="82" />
-    <orr-avatar id="a" name="Driss Najih" [tone]="3" />
+    <orr-avatar id="a" name="Ada Lovelace" [tone]="3" />
     <orr-row id="r" label="Density" config="ui.density" hint="Row height"><span>ctl</span></orr-row>
   `,
 })
@@ -170,13 +170,13 @@ describe("small pieces", () => {
     expect(meterTone(50)).toBeNull();
     expect(meterTone(80)).toBe("attn");
     expect(meterTone(95)).toBe("danger");
-    expect(initials("Driss Najih")).toBe("DN");
+    expect(initials("Ada Lovelace")).toBe("AL");
     const fixture = TestBed.createComponent(BitsHost);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector("#m")!.className).toBe("o-meter o-meter--attn");
     expect(el.querySelector("#a")!.className).toBe("o-avatar o-avatar--3");
-    expect(el.querySelector("#a")!.textContent).toBe("DN");
+    expect(el.querySelector("#a")!.textContent).toBe("AL");
     const row = el.querySelector("#r")!;
     expect(row.querySelector(".o-set-row__label")!.textContent).toBe("Densityui.density");
     expect(row.querySelector(".o-set-row__key")!.textContent).toBe("ui.density");

@@ -14,8 +14,8 @@ test("the person's messages carry the signed-in account: their avatar shows its 
   await page.goto("/sessions/m-cloud1/api-refactor");
   const you = page.getByRole("log", { name: "Transcript" }).getByRole("article", { name: "You" });
   await expect(you).toContainText("Split `api/routes.rs` by resource");
-  // mock-api's account: name "Narut Dev" (name first, then GitHub login, then email).
+  // mock-api's account: name "Ada Dev" (name first, then GitHub login, then email).
   const avatar = you.locator(".o-turn__avatar");
-  await expect(avatar).toHaveText("N");
-  await expect(avatar).toHaveAttribute("aria-label", "Narut Dev");
+  await expect(avatar).toHaveText("A");
+  await expect(avatar).toHaveAttribute("aria-label", "Ada Dev");
 });

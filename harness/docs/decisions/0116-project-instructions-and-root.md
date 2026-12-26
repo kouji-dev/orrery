@@ -15,8 +15,8 @@ Recorded from v0.3.2 against a local mock model:
   with its own sessions. `ConfigPaths` already separates `workspace_root` from `cwd`; only the CLI sets
   them to the same folder.
 - The whole base prompt is one sentence, with no working folder and no guidance.
-- Pi reads `AGENTS.md` or `CLAUDE.md` from the user folder and every parent. Claude Code reads `CLAUDE.md`
-  from the working folder and every parent, and `AGENTS.md` when there is no `CLAUDE.md`.
+- Two instruction files are in use among agents, `AGENTS.md` and `CLAUDE.md`. Agents read them from the working
+  folder and every parent; some also read the user folder, and some read one only when the other is missing.
 
 ## Decision
 
@@ -88,4 +88,4 @@ A sub-agent gets the same base and instruction files, then its own prompt.
 ## Open questions
 
 - Whether a person wants `SYSTEM.md` as a file. Not built until asked.
-- Rules by file path, such as Claude Code's `.claude/rules`. Left for after the plan.
+- Rules by file path, as in a `.claude/rules` folder. Left for after the plan.

@@ -19,8 +19,7 @@ added"); decision [0002](0002-declarative-ui-tree.md) §2 (the `component` node)
   with this data", and a real extension whose code computes the data. Both must keep AG-UI at the
   centre: shared state, JSON Patch, nothing beside it.
 - The field converged on the same shape: a catalog of components, a structure that references
-  them, a data model bound by path, actions back (A2UI, Empryo's morphs, MetaMask Snaps,
-  Flutter's remote widgets).
+  them, a data model bound by path, actions back (A2UI and similar systems).
 
 ## Decision
 

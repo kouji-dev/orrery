@@ -108,4 +108,4 @@ A failure leaves the history unchanged and says what to do. The meter and the no
 - Reusing the session's exact prefix for the summary, to hit the cache.
 - Server-side compaction where a provider offers it. Not in the first cut, since it would hide the summary from the
   session's record.
-- Attaching recent file contents after a checkpoint, as Claude Code does.
+- Attaching recent file contents after a checkpoint.

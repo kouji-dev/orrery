@@ -25,7 +25,7 @@ W3.5 (read-only part), W3.8; the user's ADE reports.
 - [ ] **A5** Mockups mirrored to the Design canvas.
 
 ### B · The ADE
-- [x] **B1** **Orrery is an agent** (harness gained `--reasoning` and `-i "<prompt>"`; the badge draws `<orr-logo>`) in the spawn dialog, like Claude Code: models from the installed
+- [x] **B1** **Orrery is an agent** (harness gained `--reasoning` and `-i "<prompt>"`; the badge draws `<orr-logo>`) in the spawn dialog: models from the installed
   `orrery --json models`, reasoning effort (off / low / medium / high); not installed → the card
   offers Install (`harness_install`), nothing to pick. A session started here runs on this machine
   and shows with Agent mode's local sessions.

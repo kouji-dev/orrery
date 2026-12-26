@@ -27,7 +27,7 @@ The user's direction, over the discussion:
   - adds `/agents` and `/agents create`;
   - offers the tool that spawns one, attached, waiting for it like a running
     task.
-- **An agent starts with a fresh context**, as in Claude Code. Fork and
+- **An agent starts with a fresh context.** Fork and
   other strategies are an enum, for later or per agent.
 - **An agent has whatever its permissions give it**, including other
   extensions such as `subagents`, so it can fan out itself.

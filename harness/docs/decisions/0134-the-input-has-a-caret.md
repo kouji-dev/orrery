@@ -8,7 +8,7 @@ written in `clients/ink/src/catalog.ts`); the key sheet of element L2·5.
 
 ## Context
 
-Measured on harness 0.4.0 ([the audit](../audits/2026-11-12/ui-ux.md), items 73 and 79): `hello wrold`, Left ×3, `X`
+Measured on harness 0.4.0 (items 73 and 79): `hello wrold`, Left ×3, `X`
 sent `hello wroldX`; Ctrl+A typed an "a". The key sheet and the footer listed `@ files`, `esc esc rewind` and
 `shift+tab mode`; none did anything.
 

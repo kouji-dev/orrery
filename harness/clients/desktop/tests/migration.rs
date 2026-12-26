@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 const TITLE: &str = "text:Coming from Orrery ADE";
 /// What `sessions.rs` `plan` notes on an agent whose launcher is not installed: it still imports as that agent.
-const NOTE: &str = "aider is not installed here: install its launcher (Extensions), then open it";
+const NOTE: &str = "mytool is not installed here: install its launcher (Extensions), then open it";
 
 /// What `sessions.rs` `plan` answers for 2 projects, 3 worktrees to bring (one whose launcher is not installed) and one left behind.
 fn plan() -> Value {
@@ -23,7 +23,7 @@ fn plan() -> Value {
                 { "id": "codex@C:/w/pay", "name": "pay", "folder": "shop", "dir": "C:/w/pay", "run": "codex", "tool": "codex" },
             ] },
             { "name": "infra", "exists": false, "sessions": [
-                { "id": "aider@C:/w/odd", "name": "odd", "folder": "infra", "dir": "C:/w/odd", "run": "aider", "tool": "aider", "note": NOTE },
+                { "id": "mytool@C:/w/odd", "name": "odd", "folder": "infra", "dir": "C:/w/odd", "run": "mytool", "tool": "mytool", "note": NOTE },
             ] },
         ],
         "skipped": [{ "name": "lost", "why": "its folder C:/gone is gone" }],
@@ -92,7 +92,7 @@ fn a_project_unchecked_unchecks_its_sessions_and_import_sends_the_picked() {
     app.press("text:Import 2 sessions").unwrap();
     let sent = node.wait_call(&mut app, "migrationImport", |_| true);
     assert_eq!(sent["source"], json!("old-ade"));
-    assert_eq!(sent["pick"], json!(["claude@C:/w/fix", "aider@C:/w/odd"]));
+    assert_eq!(sent["pick"], json!(["claude@C:/w/fix", "mytool@C:/w/odd"]));
     assert_eq!(sent["folders"], json!(["shop", "infra"]));
     app.wait_for("text:✓ 2 sessions came from Orrery ADE")
         .unwrap();

@@ -21,7 +21,7 @@ From [`00-overview.md`](00-overview.md):
 - **Namespacing, precedence and the single dispatch path are ours.** Nothing reaches a tool around the registry — that is what makes the policy check unavoidable.
 - `visible()` ordering is `indexmap`-stable. An unstable prompt prefix silently kills provider caching.
 - Denial is a value: `dispatch` returns `Result<Outcome, ToolError>` with `Outcome::Denied` in the `Ok` arm.
-- Ambiguity resolves **closest layer first** and is **logged, never fatal** — Pi's fatal duplicate-name exit is objective 2's named failure.
+- Ambiguity resolves **closest layer first** and is **logged, never fatal** — a fatal duplicate-name exit is the failure objective 2 names.
 - Note the direction: for a **name** the closest layer wins; for a **permission** a managed deny is final (§4.8). Naming is a convenience, permission is a boundary. The doc comment must say this.
 
 ---

@@ -106,7 +106,7 @@ export function nameTone(name: string): number {
   return (h % 7) + 1;
 }
 
-/** `<orr-avatar name="Driss Najih" />`: initials on an identity tone (`.o-avatar`). */
+/** `<orr-avatar name="Ada Lovelace" />`: initials on an identity tone (`.o-avatar`). */
 @Component({
   selector: "orr-avatar",
   standalone: true,

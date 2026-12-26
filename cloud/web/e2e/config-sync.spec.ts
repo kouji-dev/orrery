@@ -24,7 +24,7 @@ test("machine page: history says who, where and what it was; Restore writes the 
   const hist = page.getByRole("complementary", { name: "Machine details" }).getByLabel("Config history");
   const first = hist.locator('[data-key="providers.default"]');
   await expect(first).toContainText("anthropic → gemini");
-  await expect(first).toContainText("narut-desktop, by hand");
+  await expect(first).toContainText("my-desktop, by hand");
   // A secret stays masked; a join says so.
   await expect(hist.locator('[data-key="providers.anthropic.apiKey"]')).toContainText("not set → ••••9z9z");
   await expect(hist.locator('[data-key="providers.anthropic.apiKey"]')).toContainText("when it joined");
@@ -100,6 +100,6 @@ test("a machine with no provider is still said before a session", async ({ page 
   await page.goto("/machines");
   await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
   const dialog = page.getByRole("dialog", { name: "New session" });
-  await dialog.getByRole("radio", { name: /narut-desktop/ }).click();
-  await expect(dialog.locator(".ns-noprov")).toContainText("narut-desktop has no provider yet.");
+  await dialog.getByRole("radio", { name: /my-desktop/ }).click();
+  await expect(dialog.locator(".ns-noprov")).toContainText("my-desktop has no provider yet.");
 });

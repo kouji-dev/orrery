@@ -108,7 +108,7 @@ does, and a whole name shows its own arguments. Registered today: `/model`,
 - **`!command`** runs in the workspace; its output is shown and goes to the
   model with the next message.
 
-## The client, made to read like Claude Code
+## How the client reads a conversation
 
 - Your message echoed as `> …`; the model's prose marked `⏺`; answered
   questions collapse to one `✓` line; errors are the message, wrapped, without

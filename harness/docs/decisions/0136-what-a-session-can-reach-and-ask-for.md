@@ -9,7 +9,7 @@ decision [0132](0132-a-shell-command-is-asked.md) §4 (the load-time grant, now 
 
 ## Context
 
-Measured on harness 0.4.0 ([the audit](../audits/2026-11-12/README.md)):
+Measured on harness 0.4.0):
 
 - every request asked for `max_tokens: 4096`, whatever the model, and an answer cut at that cap ended the run with
   exit 6 (item 74). The context reserve, 4,096 by default, capped it a second time;

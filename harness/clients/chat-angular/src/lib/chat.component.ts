@@ -637,7 +637,7 @@ export class OrreryChatComponent {
    * instead of folding the diff open in the thread.
    */
   readonly changesView = input(false, { transform: booleanAttribute });
-  /** Where else the session is open, for the phone's meta line (`also in narut-desktop`). */
+  /** Where else the session is open, for the phone's meta line (`also in my-desktop`). */
   readonly alsoIn = input<string | null>(null);
   /**
    * The host's review queue (Agent mode, App-00 `rv.has`): drawn as the review card above the composer

@@ -35,8 +35,7 @@ and ratatui / Ink (the Tier 1 `consent` element).
 - Several prompts queue in order, never stacked.
 - At 40 columns the diff folds; in mono the choices are words.
 - No flicker while the countdown ticks.
-- Matches Claude Code's permission prompt; the difference is four answers
-  instead of three.
+- Four answers instead of three.
 
 **DX check.**
 - A rule author writes `ask = ["write(./docs/**)"]` and sees it work.

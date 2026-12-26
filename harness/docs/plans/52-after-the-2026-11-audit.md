@@ -5,21 +5,21 @@ again the same day, when the owner asked for analysis only; what it proved is un
 **Goal.** A person who installs Orrery gets a first answer by following the quickstart, the site says only what the
 binary does, the default shell stays inside the boundary, no built-in tool loses data, and the process holds the same
 memory after an hour idle as after a minute.
-**Evidence.** [The audit of 2026-11-12](../audits/2026-11-12/README.md), one file per aspect: every finding with
-its proof (a measurement, or the lines read), the baselines, how each was measured, and the competitor table. Item
-numbers below (69 to 114) are its. This plan orders the work and says how each step is built and checked.
+**Evidence.** The audit of 2026-11-12: every finding with its proof (a measurement, or the lines read), the baselines
+and how each was measured. Item numbers below (69 to 114) are its. This plan orders the work and says how
+each step is built and checked.
 
 | Aspect | Items | Steps here |
 |---|---|---|
-| [Performance](../audits/2026-11-12/performance.md) | 74, 100, 103, 110, 113, 114 | B3, C1, F8, F9 |
-| [Memory](../audits/2026-11-12/memory.md) | 109, 90, 87, 102, 112 | C1, F9 |
-| [Algorithms](../audits/2026-11-12/algorithms.md) | 89, 91, 92, 108 | F1, F2, F3 |
-| [Threads and async](../audits/2026-11-12/threads-and-async.md) | 101, 93, 94, 98, 96 | F4, F5, F7, F8, F9 |
-| [Code quality](../audits/2026-11-12/code-quality.md) | 76, 77, 97, 99 | C3, C4, F7, F9 |
-| [Codebase](../audits/2026-11-12/codebase.md) | 75, 88, 107 | A1 |
-| [UI and UX](../audits/2026-11-12/ui-ux.md) | 73, 72, 79, 80, 81, 82, 95, 104, 105, 111 | B2, B6, D3, E1, E2, E3, F6 |
-| [DX](../audits/2026-11-12/dx.md) | 71, 83, 84, 85, 106 | B1, B5, E4 |
-| [Product and positioning](../audits/2026-11-12/product-and-positioning.md) | 69, 70, 78, 86 | B4, C2, D1, D2 |
+| Performance | 74, 100, 103, 110, 113, 114 | B3, C1, F8, F9 |
+| Memory | 109, 90, 87, 102, 112 | C1, F9 |
+| Algorithms | 89, 91, 92, 108 | F1, F2, F3 |
+| Threads and async | 101, 93, 94, 98, 96 | F4, F5, F7, F8, F9 |
+| Code quality | 76, 77, 97, 99 | C3, C4, F7, F9 |
+| Codebase | 75, 88, 107 | A1 |
+| UI and UX | 73, 72, 79, 80, 81, 82, 95, 104, 105, 111 | B2, B6, D3, E1, E2, E3, F6 |
+| DX | 71, 83, 84, 85, 106 | B1, B5, E4 |
+| Product and positioning | 69, 70, 78, 86 | B4, C2, D1, D2 |
 **Covers.** No decision yet. Wave 0 lists the decisions the owner has to take first; nothing in a later wave that
 depends on one starts before it is written.
 **Builds on.** [Plan 45](45-next-release-ade-and-packages.md) (the release in flight) and
@@ -30,11 +30,10 @@ composer with a caret (D3), `/resume` (E3), the shell prompt under the new defau
 
 ## The owner's direction (2026-11-12)
 
-- **Cloud is on standby.** No step here touches `cloud/`, the relay or the runner. Their open items stay in
-  [`TODO.md`](../../../TODO.md).
+- **Cloud is on standby.** No step here touches `cloud/`, the relay or the runner. Their open items are not in this plan.
 - **The Claude sign-in is for testing.** No step ships or advertises it. It needs Anthropic's approval before it is
-  offered to anyone (the quote is in the audit's product file).
-- **The pitch against Pi is "extensions in any language"**, not grants or the ledger. SDKs are kept to Rust and
+  offered to anyone .
+- **The pitch is "extensions in any language"**, not grants or the ledger. SDKs are kept to Rust and
   TypeScript for now; another language is a new SDK (D2).
 - **"Down to the loop" must be true**, not reworded (D1).
 - **Memory must not grow with time.** Bounded, and as small as it can be (wave C).
@@ -64,8 +63,6 @@ composer with a caret (D3), `/resume` (E3), the shell prompt under the new defau
 | W0.7 | [0096](../decisions/0096-ink-moves-with-ratatui.md): Ink matches ratatui frame for frame | Ink is private, unpublished, its tests ungated | Keep or suspend parity; D3 and E1 cost twice while it holds | D3, E1 |
 | W0.8 | The replay ring holds 8192 frames (`orrery-transport/src/lib.rs:61`) | Item 109 | A byte budget beside the count; superseded UI frames fold | C1 |
 | W0.9 | The outbound queue to an extension is unbounded, on purpose (`orrery-jsonrpc/src/client.rs:162-166`) | Item 94 | A bound, or a credit per chunk | F5 |
-
-The same rows, with their evidence in full: [decisions-to-revisit.md](../audits/2026-11-12/decisions-to-revisit.md).
 
 ## Wave A · The gate, before anything else changes
 

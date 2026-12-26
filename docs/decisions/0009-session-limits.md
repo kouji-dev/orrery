@@ -10,9 +10,8 @@ release-readiness entry 15.
 
 Decision 0006 §6 left the per-session defaults, what is diagnosed automatically and the isolation
 level to research. The node runs placeholders (4 GiB no swap, 2 CPUs, 1024 PIDs, 20 GiB disk); the
-server's size labels promise 2 / 5 / 10 agents on 4 / 8 / 16 GB machines. Public cloud agents give a
-session a VM of their own (Claude Code: 4 vCPU, 16 GB, 30 GB) and publish few other limits. The
-research is [`docs/limits.md`](../limits.md).
+server's size labels promise 2 / 5 / 10 agents on 4 / 8 / 16 GB machines. The limits we chose, and
+what they rest on, are in [`docs/limits.md`](../limits.md).
 
 ## Decision
 

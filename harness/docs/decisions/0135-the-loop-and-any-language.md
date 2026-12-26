@@ -1,7 +1,7 @@
 # 0135 · What "down to the loop" and "any language" mean, and what proves each
 
-**Status.** accepted for §1, §3 and §4 · 2026-11-12 (the user, in session: "our proposal compares to Pi is that you
-can use any language … for now I kept it strict for Rust and TypeScript"; "down to the loop. Yes, we need to make
+**Status.** accepted for §1, §3 and §4 · 2026-11-12 (the user, in session: the pitch is that
+an extension can use "any language … for now I kept it strict for Rust and TypeScript"; "down to the loop. Yes, we need to make
 that work correctly"). §2 is proposed: it reads the user's words against decisions 0008 and 0078 and awaits review.
 **Date.** 2026-11-13
 **Amends.** nothing. It states what the site may claim under decisions [0008](0008-run-and-agents.md),
@@ -10,12 +10,12 @@ that work correctly"). §2 is proposed: it reads the user's words against decisi
 ## Context
 
 The site says "Shape every level, down to the loop" and showed a `flow` key that does not exist; no example used a
-driver ([the audit](../audits/2026-11-12/product-and-positioning.md), items 78 and 86). It also said "any Wasm
-language", and Wasm does not run. Pi's extensions are TypeScript modules inside Pi's process.
+driver (items 78 and 86). It also said "any Wasm
+language", and Wasm does not run. Most harnesses load extensions as TypeScript modules inside the harness's own process.
 
 ## Decision
 
-1. **The pitch against Pi is "extensions in any language".** An extension is a process that speaks the protocol.
+1. **The pitch is "extensions in any language".** An extension is a process that speaks the protocol.
    SDKs exist for Rust and TypeScript; any other language works without one, and a new SDK is added when asked for.
    The site and the docs say which is which, in a table.
 2. **"The loop" is what an extension shapes through the seams that exist** (proposed): the top, the log each pass,

@@ -20,14 +20,11 @@ runs:
 - The `turn.end` verdict is discarded (`turn.rs:722`), so nothing outside the
   kernel can keep work going.
 
-The DeepSeek harness ([`../research/deepseek-harness.md`](../research/deepseek-harness.md))
-shows the shape we lack: a stable agent handle; one inbox whose `steer`,
+Another harness shows the shape we lack: a stable agent handle; one inbox whose `steer`,
 `followup` and `inject` are presets of a single `send(message, target, wake)`;
 turn-stop listeners that add input instead of returning a verdict; outer loops
 as drivers of the agent. It also shows what we will not copy: an agent handle
-fused with its only loop implementation (`ReactLoopAgent`), and a continuation
-loop nothing caps (`hooks-claude-code/src/index.ts:275`,
-`TODO(stop-loop-guard)`).
+fused with its only loop implementation, and a continuation loop nothing caps.
 
 ## Decision
 

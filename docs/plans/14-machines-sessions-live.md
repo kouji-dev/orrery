@@ -44,7 +44,7 @@ Decisions [0022](../decisions/0022-config-syncs-automatically.md),
       New key with the same fingerprint offers take-over (automatic in dev builds). The same key from
       another fingerprint is refused while the first is online. The relay refuses a second
       connection for one machine id.
-- [x] One machine per home, with a suffix for a second home (`VECTORGP66 (dev)`).
+- [x] One machine per home, with a suffix for a second home (`dev-laptop (dev)`).
 - [x] Hosts (0026): a `hosts` table (kind, host fingerprint, `instance_id`), `machines.host_id`. The
       node sends the host and home parts of its fingerprint apart. The Machines page groups by host.
       Power controls name the machines they stop.
@@ -224,6 +224,6 @@ Plans 10, 11 and 12 (built).
 ## Done when
 
 Every box above with the fixture provider. Then live on the dev stack: restart everything, and
-VECTORGP66 is online once with its sessions. A session started in the web shows in the ADE within
+dev-laptop is online once with its sessions. A session started in the web shows in the ADE within
 2 s and the other way round. A hand edit on the node shows in Cloud and reaches a second machine. A
 session of a stopped machine moves to another machine and continues.

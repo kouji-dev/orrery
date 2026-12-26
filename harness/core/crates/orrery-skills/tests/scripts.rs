@@ -3,9 +3,8 @@
 //! # Read `run_under_the_declared_grant` against the counterfactual
 //!
 //! The script in `tests/fixtures/script/main.rs` asks to write two files: one
-//! inside the directory its grant names, one outside it. In Claude Code, Codex
-//! or Cursor that script is handed to the agent's shell tool and **both writes
-//! land**, because a skill's bundled scripts run with the user's own
+//! inside the directory its grant names, one outside it. Handed to an agent's
+//! plain shell tool, **both writes land**, because a skill's bundled scripts run with the user's own
 //! privileges — a skill is a Markdown file with a folder beside it, so it is
 //! published like documentation, reviewed like documentation, and trusted like
 //! documentation.

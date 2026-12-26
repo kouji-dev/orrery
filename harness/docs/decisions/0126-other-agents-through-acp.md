@@ -15,9 +15,8 @@ keeps them (§8).
   chat, in every client.
 - An ACP agent runs its own loop, its own model and most of its own tools. It tells the client what happens, asks it
   for permission, and may ask it to read or write files and run commands.
-- Nobody we studied runs other agents through ACP inside a harness. Zed speaks ACP with nothing in between;
-  Conductor runs each vendor's CLI natively. Orrery already runs Claude Code natively, as a model under its own loop
-  (decision 0114).
+- Clients that speak ACP connect straight to their agent, with nothing in between. Orrery already runs
+  Claude Code natively, as a model under its own loop (decision 0114).
 
 ## Decision
 

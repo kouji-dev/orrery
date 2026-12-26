@@ -4,7 +4,6 @@ const G='Chrome · Tier 1';
 /* 1 Banner */
 def({id:'banner',list:1,no:'1',name:'Banner',grp:G,
 desc:'The first thread item. Pixel mark in the brand colours: 4 x 4 squares as an image on image-capable terminals (Kitty, iTerm2, WezTerm, Ghostty, Sixel), 8 x 8 half blocks as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.',
-vs:'Claude Code and Gemini CLI spend 6–10 rows on an ASCII logo at every launch. Orrery draws the mark only at ≥64 cols (inline image where the terminal supports it, ▀ half-blocks where it does not) and falls back to a 6-row box, so the first prompt stays above the fold at 40×24.',
 node:['banner',{harness:'string',version:'string',workspace:'{ path, branch? }',trust:'"trusted" | "untrusted"',model:'{ id, provider } | null',state:'"idle" | "loading" | "error"',error:'string?',mark:'"image" | "pixel" | "none" (resolved from terminal capabilities)'}],
 base:{name:'payments-agent',ver:'0.9.2',path:'~/northwind/payments',br:'fix/stripe-retry',trust:1,model:'claude-opus-4.1',prov:'anthropic',st:'idle',mark:'image'},
 fn:(p,W,M)=>{
@@ -29,7 +28,6 @@ st:[['default',{},'home back to banner|pgup scroll'],
 function sample(W,M){return[...user('add retries to the stripe webhook handler',W),[],...prose("I'll read the handler first, then wrap dispatch in a retry with backoff.",W),[],...tool('Read','src/webhooks/stripe.ts',W,M,{dur:'0.2s'}),...res('Read 142 lines',W),[],...tool('Update','src/webhooks/stripe.ts',W,M,{dur:'0.4s'}),...res('Updated with +3 −1',W),[],...prose('The handler now retries 5 times with full jitter before returning 500.',W),[],outcome('done','1m 52s · 9 tools · $0.46',W,M)]}
 def({id:'thread',list:1,no:'2',name:'Thread',grp:G,
 desc:'Virtualized transcript. Follows the bottom until you scroll; then it holds position and a "↓ N new" pill counts what arrived. The last column is reserved for the scroll track so nothing reflows when it appears.',
-vs:'Claude Code and Codex print into terminal scrollback, so the terminal owns scrolling and redraws can tear on resize. Orrery is fullscreen (like OpenCode) with its own virtualized list: scroll position survives streaming, resize and overlays.',
 node:['thread',{items:'Node[] (virtualized)',follow:'boolean',newCount:'number',loadingOlder:'boolean',error:'string?'}],
 base:{mode:'follow',n:3},
 fn:(p,W,M)=>{const cw=W-1,H=10;let src=sample(cw,M);let rows,trk=null;
@@ -50,7 +48,6 @@ st:[['default',{},'pgup/pgdn scroll|home top|end bottom|wheel scroll','Following
 /* 3 Message / turn */
 def({id:'message',list:1,no:'3',name:'Message / turn',grp:G,
 desc:'User prompt echoed as "> …" on a tinted band; model prose under a ● gutter; one outcome line closes the turn.',
-vs:'Claude Code uses ⏺, which some fonts (Windows Terminal, older macOS fallbacks) render as a 2-cell emoji and break alignment. Orrery draws ● (U+25CF, always text-width) and accepts ⏺ as an alias. Outcome lines carry duration, tool count and cost, which Codex only shows on exit.',
 node:['turn',{prompt:'string',items:'Node[]',outcome:'"done" | "interrupted" | "error" | null',meta:'{ ms, tools, cost }',error:'{ message, action }?',rewound:'boolean'}],
 base:{k:'done'},
 fn:(p,W,M)=>{const u=user('add retries to the stripe webhook handler, cap at 5',W);
@@ -74,7 +71,6 @@ st:[['default',{},'↑ edit last prompt|ctrl+o expand'],
 const PS={idle:['Ready','d'],loading:['Loading','lv'],thinking:['Thinking','ac'],executing:['Executing','lv'],waiting:['Waiting','at'],done:['Done','ok'],error:['Error','er']};
 def({id:'status',list:1,no:'4',name:'Agent status pin',grp:G,
 desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, braille dots on truecolor, spinner glyph elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
-vs:'Claude Code shows one spinner line with a whimsical verb. Orrery keeps the verb slot (title) but adds a fixed detail line that says what is happening, and the mark encodes state by motion as well as colour so it survives monochrome.',
 node:['status',{state:'"idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error"',title:'string',detail:'string?',startedAt:'epoch ms',tokens:'{ in, out }?',mark:'"image" | "pixel" | "spinner"'}],
 base:{st:'thinking',title:'Thinking',t:'3s',det:'planning the retry wrapper',tok:'↑ 1.2k  ↓ 340'},
 fn:(p,W,M)=>{const[,c]=PS[p.st];const m=M?['['+p.st+']','b']:p.spinner?spin(c):p.pixel?{px:p.st,pixel:1}:{px:p.st};
@@ -95,7 +91,6 @@ st:[['default',{st:'idle',title:'Ready',t:'1m 52s ago',det:'type a prompt · / c
 /* 5 Reasoning fold */
 def({id:'fold',list:1,no:'5',name:'Reasoning fold',grp:G,
 desc:'One line while reasoning streams ("✻ Thinking… Ns ▸"), then "✻ Thought for Ns ▸". Expands to the reasoning text under a │ rule. ctrl+o toggles the newest fold; click toggles any.',
-vs:'Same shape as Claude Code. Orrery keeps the fold expanded if you opened it mid-stream (it does not snap shut when reasoning ends), and states when a provider hides or redacts reasoning instead of showing an empty fold.',
 node:['reasoning',{state:'"streaming" | "done" | "hidden" | "redacted" | "cut"',text:'string',seconds:'number',open:'boolean'}],
 base:{st:'done',s:6,open:0},
 fn:(p,W,M)=>{const run=p.st==='stream';const ic=M?(run?['[thinking]','b']:['[thought]','i']):run?spin('ac'):['✻','ac'];
@@ -117,7 +112,6 @@ st:[['default',{},'ctrl+o expand|click expand'],
 /* 6 Dock */
 def({id:'dock',list:1,no:'6',name:'Dock',grp:G,
 desc:'Sits above the input while a flow is asking. A rule carries title and step; under it the question, form or list. Once answered it collapses to one ✓ line in the thread. Pinned panels (todos, agents, processes) share this slot when no flow is asking.',
-vs:'Codex and Gemini CLI open modal dialogs that hide the transcript. The dock keeps the thread visible and scrollable above it, and its answer becomes a permanent line in the history.',
 node:['dock',{title:'string',step:'{ n, of }?',body:'Node (question | form | list)',state:'"asking" | "busy" | "error" | "locked" | "answered"',summary:'string (collapsed line)'}],
 base:{v:'ask'},
 fn:(p,W,M)=>{const hd=rule(W,[['Set up Gemini','b']],[[p.step||'2/3','d']],p.v==='err'?'er':'ac');
@@ -141,7 +135,6 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel setup'],
 /* 7 Consent bar */
 def({id:'consent',list:1,no:'7',name:'Consent bar',grp:G,
 desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.',
-vs:'Claude Code uses a numbered vertical list. Orrery uses single-letter keys on one row at 80 cols (a list at 40), and "always" names its exact scope ("npm test" in this project) before you press it.',
 node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
@@ -170,7 +163,6 @@ st:[['default',{},'y allow once|a always|n deny|e explain|esc deny & stop'],
 /* 8 Input */
 def({id:'input',list:1,no:'8',name:'Input',grp:G,
 desc:'Rounded box with a "label ›" prefix, placeholder, visible caret and a hint line under it. Modes: prompt, secret, answer, disabled. Multi-line grows to 6 rows then scrolls inside; ↑↓ history on the first/last row; bracketed paste collapses large pastes to a chip.',
-vs:'Codex and Claude Code keep one prompt glyph. Orrery puts the flow\'s label in the prefix ("Gemini API key ›") so the answer mode is visible without reading the dock. Focus is carried by the border (accent / heavy in mono), not only the caret.',
 node:['input',{mode:'"prompt" | "secret" | "answer" | "disabled"',label:'string?',value:'string',placeholder:'string',hint:'string (key hints)',error:'string?',maxRows:'number (default 6)',chips:'Chip[]?',vim:'"normal" | "insert" | null'}],
 base:{focus:1,ph:'Ask anything · / commands · @ files · ! shell',hint:'enter send|shift+enter newline|↑ history'},
 fn:(p,W,M)=>{const f=p.focus&&!p.dis;const c=p.err?'er':f?(M?'i':'ac'):'dd';
@@ -198,7 +190,6 @@ st:[['default',{focus:0},'tab focus input|pgup scroll thread','Focus is in the t
 const CMDS=[['/help','','keys and commands'],['/model','[name]','switch model'],['/new','','start a fresh session'],['/providers','[name]','sign in to a provider'],['/mcp','[server]','manage MCP servers'],['/skills','','list and toggle skills'],['/turns','','list turns · rewind'],['/quit','','exit Orrery']];
 def({id:'slash',list:1,no:'9',name:'Slash-command completion',grp:G,
 desc:'Popup directly above the input (below it if the input is at the top). Name, usage, one-line description; typed characters highlighted. ! switches the input to a shell line.',
-vs:'Close to Claude Code. At 40 cols Orrery drops descriptions into a single line under the selected row instead of truncating every row, and commands that are unavailable mid-turn stay listed (dim, with when) so the list does not change shape.',
 node:['completion',{kind:'"slash" | "mention" | "shell"',query:'string',items:'{ name, usage?, desc, disabled?, when? }[]',selected:'number',state:'"ready" | "loading" | "error"'}],
 base:{q:'/',s:0},
 fn:(p,W,M)=>{const wide=W>=60,iw=W-4;let it=CMDS.filter(c=>c[0].startsWith(p.q));const rows=[];
@@ -223,7 +214,6 @@ st:[['default',{},'↑↓ move|tab complete|enter run|esc close'],
 /* 10 Queued messages */
 def({id:'queue',list:1,no:'10',name:'Queued messages',grp:G,
 desc:'Messages typed while a turn runs, shown as "⎿ queued: …" under the thread. They send in order when the turn ends. Steering (L2·16) is separate and interrupts at the next tool boundary.',
-vs:'Claude Code shows queued text only inside the input. Orrery lists each one where the reply will land, so you can edit or drop one before it sends.',
 node:['queue',{items:'{ id, text, state: "queued" | "sending" | "held" | "dropped" }[]',selected:'number?'}],
 base:{v:'q'},
 fn:(p,W,M)=>{const a='also update CHANGELOG.md',b='then open a draft PR';const q=(t,lab='queued',c='d')=>fit([['⎿ ','dd'],[lab+': ',c],[t,'i']],W);
@@ -250,7 +240,6 @@ const foot=(p,W,M)=>{const md=MODE[p.mode||'default'];const badge=M?['['+md[2]+'
 TUI.foot=foot;
 def({id:'footer',list:1,no:'11',name:'Footer',grp:G,
 desc:'Permission mode on the left, contextual key hints in the middle (ctrl+c changes meaning mid-turn, ctrl+o appears only when reasoning exists), tokens and cost ("—" when unknown), model on the right. One row at ≥64 cols, two fixed rows below.',
-vs:'Codex and Claude Code show hints OR status. Orrery keeps both on one row and drops hints first, never the model or cost. At 40 cols the footer is always two rows, so a hint change never pushes the input up.',
 node:['footer',{mode:'"default" | "accept" | "plan" | "bypass"',hints:'KeyHint[] (from focused element)',tokens:'number | null',cost:'number | null',model:'string | null',slots:'StatusSlot[]? (L2·34)'}],
 base:{mode:'accept',hints:'? keys|/ commands|shift+tab mode',tok:'41.2k',cost:'$0.46',model:'claude-opus-4.1'},
 fn:foot,

@@ -1,6 +1,6 @@
 # Orrery Harness — documentation
 
-**Orrery Harness** is a Rust agent runtime: the thing Claude Code and Codex are, but composable — the loop is assembled from declared parts, extensions run out of process in any language, permissions are enforced in the core rather than configured around it, and benchmarks are a built-in capability instead of a throwaway script.
+**Orrery Harness** is a Rust agent runtime for coding agents: the loop is assembled from declared parts, extensions run out of process in any language, permissions are enforced in the core rather than configured around it, and benchmarks are a built-in capability instead of a throwaway script.
 
 It is a **separate product from Orrery ADE** (the Tauri + Angular app in `ade/`). The ADE orchestrates *other people's* agent CLIs; the harness *is* an agent runtime. The ADE will eventually become one client of this runtime, but nothing here depends on that.
 

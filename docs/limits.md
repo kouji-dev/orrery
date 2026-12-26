@@ -251,31 +251,11 @@ page), and start a new session.
 - On a cluster `trusted` and a list are **not enforced**: a NetworkPolicy has no host names. The node
   says so when it starts.
 
-## 6 · What others publish
+## 6 · Chosen numbers
 
-| Product | Isolation | Resources per session | Time | Idle | Network default | Concurrency |
-|---|---|---|---|---|---|---|
-| Claude Code (cloud) | VM per session | **4 vCPU, 16 GB RAM, 30 GB disk** | command 2 min default, 10 max; setup cached if ≤ ~5 min; hooks 600 s | VM pauses after a few minutes, later reclaimed | **Trusted** allow-list; None / Full / Custom | plan rate limits |
-| Codex cloud | container per task (a VM per third parties, unverified) | not published | not published | container state cached up to 12 h | **agent internet off**; setup has it | not published |
-| Copilot coding agent | ephemeral GitHub Actions runner | standard runner (private repo: 2 vCPU, 8 GB, 14 GB SSD); larger runners optional | setup job `timeout-minutes` ≤ 59; session cap not found | ephemeral | firewall limits internet; configurable | not found |
-| Jules | Google Cloud VM per task (third party) | not published | not published | not published | not published | 3 / 15 / 60 at once; 15 / 100 / 300 tasks a day (free / Pro / Ultra) |
-| Devin | VM per session | not published | per-message ACU cap | sleeps after ~0.1 ACU of inactivity (a third party says 30 min, 5–120 configurable: unverified) | not published | ACU-billed |
-
-**Where we differ, and why.** Per-session memory is smaller (1.25–2.5 GiB against Claude's 16 GB)
-because the user pays one flat box shared by their own sessions rather than per task; they trade
-sessions for memory with one key. Idle hibernation (15 min) sits between Claude's "a few minutes"
-and Devin's. Egress is restricted on the machines Orrery Cloud provisions, as Claude and Codex
-restrict theirs, and open on a person's own computer (decision 0008 §2). Nobody publishes automatic diagnosis rules; ours are
-counters and timers named in the session.
-
-Sources:
-[Claude Code cloud environments](https://code.claude.com/docs/en/cloud-environments),
-[Claude Code in the cloud](https://code.claude.com/docs/en/claude-code-on-the-web),
-[Codex cloud environment](https://learn.chatgpt.com/docs/environments/cloud-environment)
-(was developers.openai.com/codex/cloud/environments),
-[Codex limits question, OpenAI forum](https://community.openai.com/t/codex-cloud-the-job-was-killed-during-the-step-likely-due-to-resource-limits/1367254),
-[Copilot agent environment](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-environment),
-[GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
-[Jules limits](https://jules.google/docs/usage-limits/),
-[Devin billing](https://docs.devin.ai/billing),
-[Devin session limits](https://knowledge.cognition.ai/articles/1715208244-for-people-confused-about-session-credit-limits).
+- **Memory per session:** 1.25–2.5 GiB. The user pays one flat box shared by their own sessions;
+  they trade sessions for memory with one key.
+- **Idle hibernation:** 15 min.
+- **Egress:** restricted on the machines Orrery Cloud provisions (decision 0008 §2); open on a person's
+  own computer.
+- **Automatic diagnosis:** counters and timers named in the session.

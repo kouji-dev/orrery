@@ -13,7 +13,7 @@ fn launchers(node: &Node) {
         "launchers",
         json!([
             { "ext": "claude-code", "id": "claude", "title": "Claude Code", "command": "claude", "args": [], "install": null, "glyph": "✻", "color": "#d97757", "found": true },
-            { "ext": "aider", "id": "aider", "title": "Aider", "command": "aider", "args": [], "install": null, "glyph": "Ⓐ", "found": true },
+            { "ext": "mytool", "id": "mytool", "title": "My Tool", "command": "mytool", "args": [], "install": null, "glyph": "Ⓜ", "found": true },
         ]),
     );
 }
@@ -22,20 +22,20 @@ fn term(id: &str, name: &str, command: &str) -> Value {
     json!({ "terminal": id, "name": name, "command": command, "cwd": "C:/p/pay", "state": "running" })
 }
 
-/// Two sessions, one running Claude Code and one running Aider, each with its terminal.
+/// Two sessions, one running Claude Code and one running My Tool, each with its terminal.
 fn open() -> (Node, nsh_testing::Headless) {
     let node = Node::new();
     launchers(&node);
     let list = json!([
         { "name": "stripe-retry", "folder": "home", "dir": "C:/p/pay", "run": "claude" },
-        { "name": "helper", "folder": "home", "dir": "C:/p/pay", "run": "aider" },
+        { "name": "helper", "folder": "home", "dir": "C:/p/pay", "run": "mytool" },
     ]);
     node.channel.handle("orrery.sessions", move |call| {
         call.resolve(json!({ "folders": [{ "name": "home", "open": true }], "sessions": list.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
     node.terminals(json!([
         term("t-01", "stripe-retry", "claude"),
-        term("t-02", "helper", "aider")
+        term("t-02", "helper", "mytool")
     ]));
     let app = start(&node);
     (node, app)
@@ -71,7 +71,7 @@ fn a_launcher_with_no_known_mark_keeps_its_glyph() {
     // helper has no tab yet (one running terminal is shown at start): open it from the strip's list, its tab draws the glyph.
     app.press("id:strip-more").unwrap();
     app.press("id:menu >> label:helper · running").unwrap();
-    app.wait_for("text:Ⓐ").unwrap();
+    app.wait_for("text:Ⓜ").unwrap();
 }
 
 #[test]
@@ -95,10 +95,10 @@ fn the_new_session_card_shows_the_mark() {
         !app.screen().shows("✻"),
         "Claude Code's text glyph is drawn in the dialog"
     );
-    // Aider's card keeps its glyph.
+    // My Tool's card keeps its glyph.
     assert!(
-        app.screen().count("text:Ⓐ").unwrap() >= 1,
-        "Aider's card lost its glyph"
+        app.screen().count("text:Ⓜ").unwrap() >= 1,
+        "My Tool's card lost its glyph"
     );
 }
 

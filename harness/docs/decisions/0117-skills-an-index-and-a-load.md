@@ -17,7 +17,7 @@ Recorded from v0.3.2 against a local mock model:
 - `ScriptRunner` is used only by its own crate and tests, so `grant` runs nothing.
 - `scope` is only ever asked for `main`.
 
-Pi and Claude Code both send a short index and load the body when it is needed.
+Harnesses commonly send a short index and load the body when it is needed.
 
 ## Decision
 

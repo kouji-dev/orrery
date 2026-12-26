@@ -23,7 +23,7 @@ proxy guarding every other route. No real model was called. It found:
 |---|---|
 | Are built-in tools, `CLAUDE.md` and memory off? | Yes. The model sees only Orrery's tools. A control run proved the switches matter |
 | Is identity honest? | Yes. `claude-cli/2.1.318 (external, orrery)` and `cc_entrypoint=orrery` |
-| Does Pi's cut, one turn then replay, work with no relay? | Yes, but a fresh process **drops signed thinking** from replayed messages, and the conversation's cache marks move on every call |
+| Does a cut at one turn, then replay, work with no relay? | Yes, but a fresh process **drops signed thinking** from replayed messages, and the conversation's cache marks move on every call |
 | Does holding the tool call work? | Yes. Next request: real tool results, signed thinking kept, cache mark on the tail, one model call per step |
 | Can the tools live on the control channel, with no helper process? | Yes. `type: "sdk"` in the MCP config. A six-minute hold passed on default timeouts |
 | Does cancel stop the request? | Yes. Killing the process closed the upstream socket; it exited in 59 ms |
@@ -48,7 +48,7 @@ proxy guarding every other route. No real model was called. It found:
    tools are offered over the control channel. `claude` asks for a tool; Orrery's loop applies policy,
    asks the person and runs it.
 
-6. **Hold, then replay only when forced.** This is where Orrery differs from Pi.
+6. **Hold, then replay only when forced.**
    - A tool call stays open while Orrery's loop works, and the real result answers it. The process
      stays alive, so thinking and the cache are `claude`'s own, intact. One `Provider::stream` is one
      model call, and the `Provider` trait does not change.

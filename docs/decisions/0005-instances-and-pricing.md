@@ -6,7 +6,7 @@
 
 ## Context
 
-The user wanted the feel of Anthropic's and Codex's cloud: "we provision a VPS for you, run it
+The user wanted a cloud that feels like this: "we provision a VPS for you, run it
 seamlessly; all you need to know is there is an agent running, you get the changes and keep track of
 what's happening." Earlier drafts had a shared multi-tenant pool, per-plan agent caps and
 bring-your-own cloud accounts. Each adds machinery the first version does not need.

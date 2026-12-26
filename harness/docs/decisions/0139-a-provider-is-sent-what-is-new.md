@@ -9,7 +9,7 @@ process answers at load, two in a request).
 
 ## Context
 
-Measured on harness 0.4.0 ([the audit](../audits/2026-11-12/algorithms.md), item 89): a turn of 1,280 passes took
+Measured on harness 0.4.0 (item 89): a turn of 1,280 passes took
 36 to 50 s where 160 took 1.4 s. Each pass read the whole branch from the store, built the whole request, serialised
 it and sent it; the provider's process parsed all of it. After everything that could be removed on the host was
 removed, the two processes still spent the same time each, on the same bytes: the request itself.

@@ -49,12 +49,12 @@ test("settings: close the account by typing its email; sign-in says it is done a
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel(/to confirm/).fill("someone@else.com");
   await expect(confirm).toBeDisabled();
-  await dialog.getByLabel(/to confirm/).fill("Kouji.Dev1@example.com");
+  await dialog.getByLabel(/to confirm/).fill("Ada@example.com");
   await confirm.click();
 
   await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
   await expect(page.getByTestId("closed")).toContainText("Your account is closed");
-  expect(st.writes).toContainEqual({ method: "DELETE", path: "/account", body: { confirm: "Kouji.Dev1@example.com" } });
+  expect(st.writes).toContainEqual({ method: "DELETE", path: "/account", body: { confirm: "Ada@example.com" } });
   const legal = page.getByRole("navigation", { name: "Legal" });
   await expect(legal.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/legal/terms");
   await expect(legal.getByRole("link", { name: "Refunds" })).toHaveAttribute("href", "/legal/refunds");
@@ -71,11 +71,11 @@ test("machine detail: metadata and extensions from the node; restart orrery node
   await expect(detail).toContainText("git 1.4.0 · web-search 0.3.1 (off)");
 
   await detail.getByRole("button", { name: "Restart orrery node" }).click();
-  await expect(page.locator(".cw-toast", { hasText: "narut-desktop: orrery node is restarting" })).toBeVisible();
+  await expect(page.locator(".cw-toast", { hasText: "my-desktop: orrery node is restarting" })).toBeVisible();
   expect(st.writes).toContainEqual({ method: "POST", path: "/machines/m-desk/restart", body: {} });
 
   // A running session stops from here (the node is told; its row turns done when it reports).
   await detail.getByRole("button", { name: "Stop docs-platform" }).click();
-  await expect(page.locator(".cw-toast", { hasText: "docs-platform stopping on narut-desktop" })).toBeVisible();
+  await expect(page.locator(".cw-toast", { hasText: "docs-platform stopping on my-desktop" })).toBeVisible();
   expect(st.writes).toContainEqual({ method: "POST", path: "/sessions/m-desk/docs-platform/stop", body: null });
 });

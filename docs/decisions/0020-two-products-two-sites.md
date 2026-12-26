@@ -10,7 +10,7 @@ site (`landing/`, its README, `render.yaml`); the Landing artboards in `design/`
 `landing/index.html`, the live page at orrery.kouji.dev, sells only the ADE. `landing/next/` is a
 platform draft that mixes the harness, the ADE and Cloud. The owner wants the open product (the
 harness you install and shape, and the desktop app) presented on its own, with documentation and
-community extensions, in the spirit of pi.dev. Cloud is a separate product.
+community extensions. Cloud is a separate product.
 
 ## Decision
 

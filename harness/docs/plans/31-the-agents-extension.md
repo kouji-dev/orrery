@@ -147,7 +147,7 @@ Each step lands with its tests, in both modes (the TUI through ConPTY, and
    both clients.
 9. **Docs and verify.**
    - `running-locally.md` §9b; the manual-testing checklists (`extensions.md`
-     agents section, `runs-agents.md`) and `LOG.md`.
+     agents section, `runs-agents.md`).
    - `cargo xtask deps-check`, and clippy `-D warnings` on touched crates.
 
 ## Open questions

@@ -15,7 +15,7 @@ test("configure a provider in Orrery Cloud → masked and synced", async ({ page
   await key.fill("sk-test-abcd1234");
   await expect(key).toHaveAttribute("type", "password");
   await openai.getByRole("button", { name: /Save in Orrery Cloud · sync to every machine/ }).click();
-  await expect(page.locator(".cw-toast", { hasText: "Saved · openai is the default · synced to narut-desktop · cloud-orrery-1" })).toBeVisible();
+  await expect(page.locator(".cw-toast", { hasText: "Saved · openai is the default · synced to my-desktop · cloud-orrery-1" })).toBeVisible();
 
   // The secret and the default model in one batch to the user layer.
   expect(st.writes).toContainEqual({

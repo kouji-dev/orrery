@@ -44,7 +44,7 @@
   // section, and on a phone section (phone="" on the part) the phone section where one exists (home, docs; the other
   // pages are fluid). An anchor (index.dc.html#install) opens the element itself, inside its section (ds-screens);
   // the phone sections' ids end in -p.
-  const SECTION = { 'index.dc.html': 'home', '02-docs.page.dc.html': 'docs', '03-extensions.page.dc.html': 'extensions', '04-extension.page.dc.html': 'extension', '05-changelog.page.dc.html': 'changelog', '06-404.page.dc.html': 'not-found', '07-compare.page.dc.html': 'compare', '08-ade.page.dc.html': 'ade' };
+  const SECTION = { 'index.dc.html': 'home', '02-docs.page.dc.html': 'docs', '03-extensions.page.dc.html': 'extensions', '04-extension.page.dc.html': 'extension', '05-changelog.page.dc.html': 'changelog', '06-404.page.dc.html': 'not-found', '08-ade.page.dc.html': 'ade' };
   const PHONE = { home: 'home-phone', docs: 'docs-phone' };
   const link = (href, phone) => {
     const i = href.indexOf('#'), f = i < 0 ? href : href.slice(0, i), s = SECTION[f];
@@ -61,7 +61,6 @@
     extensions: page({ q: '', kind: 'all', sort: 'updated', tag: 'all', view: 'list' }),
     extension: page({ view: 'found' }),
     changelog: page({ f: 'all' }),
-    compare: page({ product: 'harness', group: 'all', rival: 1 }),
     ade: page({ mode: 'ide' }),
     html, mount, copy, link,
   });

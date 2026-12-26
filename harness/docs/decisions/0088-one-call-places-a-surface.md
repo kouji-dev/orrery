@@ -70,5 +70,5 @@ bindings, specified and never wired); decision [0083](0083-asking-and-telling-th
 ## Open questions
 
 - Whether the agent's default for `ui(...)` should be `ask` rather than `allow`.
-- Changing a core element's props in place (as Claude Code mods do with `next(e)`) rather than
+- Changing a core element's props in place rather than
   replacing a whole surface. Later.

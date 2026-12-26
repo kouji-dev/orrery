@@ -2193,7 +2193,7 @@ async fn node_reports_keep_the_web_start_and_config_edits_hint_the_node() {
 async fn a_heartbeat_names_the_delivered_keys_the_machine_overrides() {
     let app = TestApp::new();
     let web = sign_in(&app, "ov@example.com").await;
-    let (node, mid) = pair_node(&app, &web, "VECTORGP66").await;
+    let (node, mid) = pair_node(&app, &web, "dev-laptop").await;
     let path = format!("/api/v1/machines/{mid}");
     heartbeat(&app, &node, json!({ "sessions": [] })).await;
     assert_eq!(
@@ -3228,7 +3228,7 @@ async fn node_config_json(app: &TestApp, node: &str) -> Resp {
 async fn local_changes_are_listed_against_clouds_value_with_secrets_masked() {
     let app = TestApp::new();
     let web = sign_in(&app, "lc@example.com").await;
-    let (node, mid) = pair_node(&app, &web, "VECTORGP66").await;
+    let (node, mid) = pair_node(&app, &web, "dev-laptop").await;
     let r = put(
         &app,
         "/api/v1/config",

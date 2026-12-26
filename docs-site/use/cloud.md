@@ -35,7 +35,7 @@ added over SSH. `orrery node leave` on the machine forgets the enrolment.
 A computer is joined once. Joining again with a valid enrolment changes nothing:
 
 ```text
-already joined as VECTORGP66
+already joined as dev-laptop
 ```
 
 `--json` prints `{ "already": true, "machine_id": …, "machine_name": … }` and exits 0, so a script can run the command every time.

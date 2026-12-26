@@ -143,7 +143,7 @@ child's pass twice (text + `list_agents`), main's answer.
 
 ## B5 · Sub-agents in the background (decision 0032 §1–§2, plan 34 B)
 
-Fixture passes (the driver in `LOG.md`, 2026-09-28): main's `spawn_agents
+Fixture passes (2026-09-28): main's `spawn_agents
 {tasks:[…]}`, the brief (`text-turn`), main's `Started sub-1 …`, the
 child's answer with `"delay_ms":9000`, then main's replies. Which of main's
 pass and the child's first pass comes first is a race; rerun until main's

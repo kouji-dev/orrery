@@ -8,8 +8,7 @@
 
 A repo may be Node, Java, Rust, a monorepo of all three. Building an image per language does not
 scale, and asking the agent to work out the environment on every run is slow and unrepeatable.
-Codex cloud ships one universal image with versions picked per repo; Claude Code on the web lets the
-agent install what is missing; Codespaces falls back to a universal image. The answer is the union.
+The answer is the union of one universal image and what each repo's files say it needs.
 
 ## Decision
 

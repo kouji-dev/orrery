@@ -6,7 +6,7 @@ their Claude sessions)
 **Amended by.** decision [0185](0185-the-projects-panel-and-the-cost-view-are-removed.md): the Projects panel is removed.
 **Amends.** decision [0146](0146-the-app-shell-tabs-layout-keys-machines.md) (`config-ade.toml` gains `[[projects]]`,
 `[[agents]]` and `[migration]`); decision [0148](0148-every-agent-cli-comes-from-an-extension.md) and
-[0151](0151-view-call-and-agent-state.md) (a launcher says how its CLI resumes a session); decision
+[0151](0151-view-calls-and-agent-state.md) (a launcher says how its CLI resumes a session); decision
 [0143](0143-the-client-runtime-getorrery-app.md) (the state a view reads gains the saved projects and agents)
 
 > **Amended by decision [0162](0162-a-saved-agent-opens-from-a-view.md):** §6 and §8. A view also opens a saved

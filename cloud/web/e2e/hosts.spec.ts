@@ -9,10 +9,10 @@ const NOW = () => Math.floor(Date.now() / 1000);
 function fixture() {
   const base = defaultState();
   const by = (id: string) => base.machines.find((m) => m["id"] === id)!;
-  const dev = { ...by("m-desk"), id: "m-desk-dev", name: "narut-desktop (dev)", active_sessions: 0 };
+  const dev = { ...by("m-desk"), id: "m-desk-dev", name: "my-desktop (dev)", active_sessions: 0 };
   const work = { ...by("m-cloud1"), id: "m-cloud1-work", name: "work", created_at: NOW() };
   const hosts = [
-    { id: "h-desk", kind: "computer", name: "narut-desktop", machines: [by("m-desk"), dev] },
+    { id: "h-desk", kind: "computer", name: "my-desktop", machines: [by("m-desk"), dev] },
     { id: "h-cloud", kind: "instance", name: "cloud-orrery-1", instance_id: "i-1", power: "on", machines: [by("m-cloud1"), work] },
     { id: "h-build", kind: "computer", name: "build-box", machines: [by("m-build")] },
   ];
@@ -23,10 +23,10 @@ test("grouped by host: two homes on one computer are one group; an instance name
   const f = fixture();
   await mockCloud(page, { machines: f.machines, hosts: f.hosts });
   await page.goto("/machines");
-  const desk = page.getByRole("region", { name: "Host narut-desktop" });
+  const desk = page.getByRole("region", { name: "Host my-desktop" });
   await expect(desk.locator("article.machine-card")).toHaveCount(2);
   await expect(desk).toContainText("2 machines");
-  await expect(desk).toContainText("narut-desktop (dev)");
+  await expect(desk).toContainText("my-desktop (dev)");
   const cloud = page.getByRole("region", { name: "Host cloud-orrery-1" });
   await expect(cloud.getByRole("button", { name: /Power off · stops cloud-orrery-1, work/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "Host build-box" }).locator("article.machine-card")).toHaveCount(1);

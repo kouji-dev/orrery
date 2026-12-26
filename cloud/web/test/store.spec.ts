@@ -8,7 +8,7 @@ import { CloudStore } from "../src/app/state/cloud.store";
 import { Router } from "@angular/router";
 
 const machines: Machine[] = [
-  { id: "m1", name: "narut-desktop", kind: "computer", os: "Windows 11", size: null, node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "online", last_seen_at: 1, active_sessions: 1, created_at: 0, instance: null },
+  { id: "m1", name: "my-desktop", kind: "computer", os: "Windows 11", size: null, node_version: "0.25.0", repos: ["kouji-dev/orrery"], presence: "online", last_seen_at: 1, active_sessions: 1, created_at: 0, instance: null },
   { id: "m2", name: "cloud-orrery-1", kind: "instance", os: "Ubuntu 24.04", size: "cx22", node_version: "0.24.9", repos: [], presence: "needs", last_seen_at: 1, active_sessions: 1, created_at: 0, instance: { id: "i1", state: "ready", monthly_cents: 835, currency: "EUR", region: "fsn1" } },
 ];
 const sessions: SessionSummary[] = [{ machine_id: "m2", id: "api-refactor", title: null, repo: "kouji-dev/orrery", agent: "main", state: "waiting", needs_you: true, updated_at: 1 }];
@@ -16,6 +16,7 @@ const sessions: SessionSummary[] = [{ machine_id: "m2", id: "api-refactor", titl
 function fakeApi(over: Partial<Record<keyof CloudApi, unknown>> = {}): Partial<CloudApi> {
   return {
     machines: async () => machines,
+    hosts: async () => [],
     sessions: async () => sessions,
     instances: async () => [],
     sizes: async () => ({ sizes: [], regions: ["fsn1"], currency: "EUR" }),
@@ -39,7 +40,7 @@ describe("CloudStore", () => {
     expect(s.load()).toBe("idle");
     await s.refresh();
     expect(s.load()).toBe("ready");
-    expect(s.machines().map((m) => m.name)).toEqual(["narut-desktop", "cloud-orrery-1"]);
+    expect(s.machines().map((m) => m.name)).toEqual(["my-desktop", "cloud-orrery-1"]);
     expect(s.needs().map((x) => x.id)).toEqual(["api-refactor"]);
     expect(s.onlineLabel()).toBe("2 of 2 machines online");
     expect(s.instancesLabel()).toBe("1 instance · €8.35/mo");

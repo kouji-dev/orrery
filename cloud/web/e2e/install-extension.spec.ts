@@ -17,23 +17,23 @@ test("Install from a source runs on the machine: progress, then the new row in i
   await expect(open).toHaveAttribute("data-variant", "default");
   await open.click();
   const panel = page.getByRole("group", { name: "Install from a source" });
-  const source = panel.getByLabel(/Source on narut-desktop/);
+  const source = panel.getByLabel(/Source on my-desktop/);
   await expect(source).toBeFocused();
-  const go = panel.getByRole("button", { name: "Install on narut-desktop" });
+  const go = panel.getByRole("button", { name: "Install on my-desktop" });
   await expect(go).toBeDisabled();
   await source.fill("./ext/buildgraph");
   await go.click();
 
   // Waiting, then the node's output as it comes, then done.
   expect(st.writes).toContainEqual({ method: "POST", path: "/machines/m-desk/extensions/install", body: { source: "./ext/buildgraph" } });
-  await expect(panel.getByRole("status")).toContainText(/Waiting for narut-desktop|Installing on narut-desktop/);
+  await expect(panel.getByRole("status")).toContainText(/Waiting for my-desktop|Installing on my-desktop/);
   await expect(panel.getByRole("log", { name: "Install output" })).toContainText("orrery install ./ext/buildgraph");
-  await expect(panel.getByRole("status")).toContainText("Installed on narut-desktop", { timeout: 10_000 });
+  await expect(panel.getByRole("status")).toContainText("Installed on my-desktop", { timeout: 10_000 });
   const log = panel.getByRole("log", { name: "Install output" });
   await expect(log).toContainText("installed buildgraph 1.2.0 into the user layer");
   // Nothing granted from here: the denial and how to grant it are shown.
   await expect(log).toContainText("denied by default");
-  await expect(page.locator(".cw-toast", { hasText: "Installed on narut-desktop" })).toBeVisible();
+  await expect(page.locator(".cw-toast", { hasText: "Installed on my-desktop" })).toBeVisible();
   // The machine's list shows it; no config key was written (an install is a package, not a key).
   await expect(list.locator(".ext-row", { hasText: "buildgraph" })).toContainText("1.2.0");
   expect(st.writes.filter((w) => w.path.includes("/config"))).toEqual([]);
@@ -45,13 +45,13 @@ test("Install from a source: the node's error is shown, and the person can try a
   await page.getByRole("button", { name: "Install from a source" }).click();
   const panel = page.getByRole("group", { name: "Install from a source" });
   await panel.getByLabel(/Source on/).fill("./missing-ext");
-  await panel.getByRole("button", { name: "Install on narut-desktop" }).click();
-  await expect(panel.getByRole("status")).toContainText("The install failed on narut-desktop", { timeout: 10_000 });
+  await panel.getByRole("button", { name: "Install on my-desktop" }).click();
+  await expect(panel.getByRole("status")).toContainText("The install failed on my-desktop", { timeout: 10_000 });
   await expect(panel.getByRole("alert")).toContainText("no such file or directory");
   await expect(panel.getByRole("alert")).toContainText("check the path on the machine");
   // The field is usable again.
   await expect(panel.getByLabel(/Source on/)).toBeEnabled();
-  await expect(panel.getByRole("button", { name: "Install on narut-desktop" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Install on my-desktop" })).toBeEnabled();
 });
 
 test("Install from a source: off with the reason for an offline machine and for the user layer", async ({ page }) => {
@@ -74,6 +74,6 @@ test("Install from a source: a machine gone offline since the page loaded says s
   st.machines.find((m) => m["id"] === "m-desk")!["presence"] = "offline";
   const panel = page.getByRole("group", { name: "Install from a source" });
   await panel.getByLabel(/Source on/).fill("buildgraph");
-  await panel.getByRole("button", { name: "Install on narut-desktop" }).click();
+  await panel.getByRole("button", { name: "Install on my-desktop" }).click();
   await expect(panel.getByRole("alert")).toContainText("that machine is offline");
 });

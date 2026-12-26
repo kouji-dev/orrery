@@ -14,15 +14,15 @@ test("a key a machine overrides locally is said where it is set and on the machi
   await page.goto("/extensions?machine=m-desk&tab=agents");
   const defaults = page.locator(".agent-defaults .override-note");
   await expect(defaults).toHaveCount(1);
-  await expect(defaults).toHaveText("narut-desktop overrides providers.default locally — remove it there, or orrery config unset providers.default");
+  await expect(defaults).toHaveText("my-desktop overrides providers.default locally — remove it there, or orrery config unset providers.default");
 
   await page.goto("/extensions?machine=m-desk&tab=providers");
   const openai = page.locator('[data-provider="openai"] .override-note');
-  await expect(openai).toContainText("narut-desktop overrides providers.openai.model locally");
+  await expect(openai).toContainText("my-desktop overrides providers.openai.model locally");
   await expect(openai).toContainText("orrery config unset providers.openai.model");
   await expect(page.locator('[data-provider="anthropic"] .override-note')).toHaveCount(0);
 
-  // Another machine's layer: nothing of narut-desktop's.
+  // Another machine's layer: nothing of my-desktop's.
   await page.goto("/extensions?machine=m-cloud1&tab=agents");
   await expect(page.locator(".agent-defaults")).toBeVisible();
   await expect(page.locator(".override-note")).toHaveCount(0);
@@ -31,7 +31,7 @@ test("a key a machine overrides locally is said where it is set and on the machi
   const detail = page.getByRole("complementary", { name: "Machine details" });
   await expect(detail.locator(".override-note")).toHaveCount(2);
   await expect(detail).toContainText("Its own config.toml wins");
-  await expect(detail).toContainText("narut-desktop overrides providers.default locally");
+  await expect(detail).toContainText("my-desktop overrides providers.default locally");
 
   await page.goto("/machines/m-cloud1");
   await expect(page.getByRole("complementary", { name: "Machine details" })).toBeVisible();

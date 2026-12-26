@@ -89,13 +89,13 @@ stills:
   - { id: ade-rail, board: ade/ade, start: agent, size: 1440x908, hide: ['text=v0.9.2 >> xpath=..', .rail-row, .rail-grp] }
   - { id: ade-after, board: ade/ade, start: agent, size: 1440x908, click: Allow once, hide: *badge }
   - { id: ade-needs, board: ade/ade#needs-you, size: 1440x908, find: { menu: .o-menu } }
-  - { id: web, board: cloud/cloud, start: session, size: 1440x908, text: &names { VECTORGP66: workstation, narut-desktop: desktop }, find: { card: section.card.consent } }
+  - { id: web, board: cloud/cloud, start: session, size: 1440x908, text: &names { dev-laptop: workstation, my-desktop: desktop }, find: { card: section.card.consent } }
   - { id: web-after, board: cloud/cloud, start: session, size: 1440x908, click: Allow once, text: *names }
   - id: phone
     board: phone/phone
     start: home
     size: 390x844
-    text: &phone { api-refactor: stripe-retry, 'pnpm add -D supertest && pnpm install': pnpm add p-retry@5, 'pnpm add -D supertest': pnpm add p-retry@5, narut-desktop: desktop, VECTORGP66: workstation }
+    text: &phone { api-refactor: stripe-retry, 'pnpm add -D supertest && pnpm install': pnpm add p-retry@5, 'pnpm add -D supertest': pnpm add p-retry@5, my-desktop: desktop, dev-laptop: workstation }
   - { id: phone-push, board: phone/phone, start: push, size: 390x844, text: *phone, find: { banner: 'button:has-text("Tap to review") >> xpath=..' } }
   - { id: phone-chat, board: phone/phone, start: consent, size: 390x844, text: *phone, hide: [.o-sheet] }
   - { id: phone-sheet, board: phone/phone, start: consent, size: 390x844, text: *phone, find: { sheet: .o-sheet, allow: '.o-sheet ds-button' } }

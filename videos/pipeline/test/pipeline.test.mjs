@@ -312,7 +312,7 @@ test('launch: cards and takes in order; a uses: scene speaks one line from its f
 
 test('stills: a board is shot only for a motion page, from a board that exists, one id each; the size comes from the board', () => {
   const motion = { kind: 'launch', title: 'A launch', voice: 'af_heart', motion: 'motion.html', world: { home: 'fresh' }, beats: [{ id: 'a', say: 'Hi.' }], scenes: [{ id: 's', terminal: [{ run: 'orrery' }] }] };
-  const ade = { id: 'ade', board: 'ade/ade', start: 'agent', click: 'Allow once', hide: ['.rail-row'], find: { rows: '.rail-row' }, text: { VECTORGP66: 'workstation' } };
+  const ade = { id: 'ade', board: 'ade/ade', start: 'agent', click: 'Allow once', hide: ['.rail-row'], find: { rows: '.rail-row' }, text: { 'dev-laptop': 'workstation' } };
   assert.deepEqual(lint({ ...motion, stills: [ade] }), []);
   assert.match(lint({ ...motion, stills: [{ id: 'x', board: 'no/such-page#app' }] }).join('\n'), /stills\[0\]: no board design\/no\/such-page\.dc\.html/);
   assert.match(lint({ ...motion, stills: [ade, ade] }).join('\n'), /two shots are called ade/);

@@ -351,7 +351,7 @@ export function fromBase64(b64: string): string | null {
 
 /**
  * The texts a program put on the clipboard in `text` (OSC 52, `ESC ] 52 ; <where> ; <base64>` ended by BEL or ST),
- * as Claude Code does when it copies. A query (`?`) or a clear (empty) is not a write.
+ * when it copies. A query (`?`) or a clear (empty) is not a write.
  * shortcut: a sequence cut across two chunks is missed; the node holds one whole up to its HOLD_MAX.
  */
 export function clipboardWrites(text: string): string[] {
@@ -373,7 +373,7 @@ export function oscRgb(css: string): string | null {
 
 /**
  * The answers to the colour queries in `text` (OSC 10 the foreground, OSC 11 the background: `ESC]10;?`), each with
- * the query's own terminator (BEL or ST), as Claude Code and Codex ask to tell a dark background from a light one.
+ * the query's own terminator (BEL or ST), as programs ask to tell a dark background from a light one.
  * shortcut: a query cut across two chunks is not answered (the program falls back to its default); hold the tail
  * as `carried` does if one is seen missed.
  */

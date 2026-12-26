@@ -32,6 +32,8 @@ same sections:
 | [18](18-sdks-on-npm-and-crates-io.md) | Publish the SDKs: `@getorrery/*` on npm, `orrery-*` on crates.io, with every harness release; the ADE drops `vendor/orrery` (decision 0032) | in progress |
 | [19](19-releases-from-the-owners-pc.md) | Releases from the owner's PC, GitHub for Mac only | built; first releases done, upgrade test and paper open |
 | [20](20-videos-pipeline.md) | Videos: docs clips, daily showcases and launch videos from YAML scripts (decisions 0036, 0037) | phases 0-2 built 2026-11-09 (5 docs clips on 4 pages, takes on a real model, voiced dailies in 3 aspects), uncommitted; phases 3-4 open |
+| [21](21-the-repository-goes-public.md) | The repository goes public: cleaned, built only by GitHub Actions, locked down | validated 2026-12-26, in progress |
+| [22](22-open-work.md) | Open work before each product ships: harness, releases, phone, Cloud | open |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 

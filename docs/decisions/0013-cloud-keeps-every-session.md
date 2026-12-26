@@ -12,8 +12,8 @@ store's shape; this decision is what leaves the machine.
 As of 2026-10-17, a session lives only in the node's `<workspace>/.orrery/sessions.db`. Cloud holds
 a summary (state, tokens, cost, `ctx_pct`, a 500-line log tail), and the relay keeps nothing. Turn a
 machine off and its sessions are gone from every other screen: they can't be read, and they can't be
-continued anywhere else. The owner wants Cloud to work like claude.ai does with Claude Code: the
-conversation is kept server-side, readable while the person is away and continuable from any of the
+continued anywhere else. The owner wants Cloud to keep the
+conversation server-side, readable while the person is away and continuable from any of the
 account's machines.
 
 A standalone `orrery` must not change. A person who never joins Cloud keeps everything local.

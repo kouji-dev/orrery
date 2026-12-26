@@ -15,7 +15,7 @@ test("signed out: the pairing code survives the sign-in", async ({ page }) => {
   const st = await mockCloud(page, { signedIn: false });
   await page.goto("/pair?code=ABCD-EFGH");
   await expect(page).toHaveURL((u) => u.pathname === "/sign-in" && u.searchParams.get("next") === "/pair?code=ABCD-EFGH");
-  await page.getByLabel("Email").fill("kouji.dev1@example.com");
+  await page.getByLabel("Email").fill("ada@example.com");
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
 

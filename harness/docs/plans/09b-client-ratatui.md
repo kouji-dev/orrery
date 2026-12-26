@@ -27,7 +27,7 @@ This plan owns translation **#16** jointly with [`09c`](09c-client-ink.md).
 
 ### The hybrid screen model
 
-§6.4's decision, and the reason for it: Codex went full-screen, then replaced its history widget with an append-only log to get selection and scrolling back — and lost streaming doing it. We take both.
+§6.4's decision, and the reason for it: a full-screen view loses selection and scrolling, and an append-only log gets them back but loses streaming. We take both.
 
 ```
 ┌─ native scrollback ────────────────────────────┐

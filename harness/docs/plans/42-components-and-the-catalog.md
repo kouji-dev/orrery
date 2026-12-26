@@ -34,12 +34,7 @@ A2UI v1.0 in our own catalog. The drawing code built here stays.
 - **Keys:** F6 focuses a placed component (plan 41). Inside it, keys are settled by the design pass
   (W0.2) against the reserved keys of decision 0083.
 - **Steadiness:** a data patch redraws only what it touched; the thread's scroll never moves.
-- **Compared with:**
-  - A2UI: the same catalog, data model and actions, but no terminal renderer.
-  - Empryo's morphs: desktop only.
-  - Claude Code mods: code that resolves a different element table per surface.
-
-  Here the same declaration draws in every client, the TUI included, needs no code, and stays
+- **One declaration:** it draws in every client, the TUI included, needs no code, and stays
   AG-UI.
 
 **DX check.**
@@ -87,8 +82,7 @@ The 32 component ids of `orrery/1` ([decision 0094](../decisions/0094-the-catalo
 order they are built. The cheapest come first: nodes the host already draws, then layout and text.
 **New** means a kind extensions do not have today; **widened** means an existing kind gains props;
 **as is** means the kind is already drawn and only joins the catalog (fixtures at 80, 40 and no
-colour, a text form, keys). Ticked per client as each lands. The research behind each row is
-[research/catalog-gaps.md](../research/catalog-gaps.md).
+colour, a text form, keys). Ticked per client as each lands.
 
 | # | Component | Group | Status | What it needs | ratatui | Ink | Web |
 |---|---|---|---|---|---|---|---|

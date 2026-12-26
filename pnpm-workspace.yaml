@@ -30,7 +30,7 @@ allowBuilds:
   lmdb: true
   msgpackr-extract: true
 
-# These are our OWN packages, published from ~/Desktop/projects/kouji-ui minutes
+# These are our OWN packages, published from the kouji-ui repository minutes
 # before being consumed here, so the minimum-release-age rule (aimed at catching
 # freshly-published malicious versions of third-party deps) has nothing to
 # protect against. Excluded by name so a new patch does not re-trip it.

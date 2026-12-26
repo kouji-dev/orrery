@@ -31,8 +31,8 @@ grammar, the supervisor's `idle_after`, `orrery-anim`'s encoders.
 - **No colour:** glyphs and labels carry every state.
 - **Steadiness:** a placed surface never moves the thread's scroll position; panes and band
   rows replace in place.
-- **Compared with Claude Code mods** (`Pane`, `AbovePrompt`, status, toast): the same places,
-  but in any language, in every client, callable by the agent, and reproducible from config.
+- **Reach:** the surfaces are `Pane`, `AbovePrompt`, status and toast, in any language, in every client, callable by
+  the agent, and reproducible from config.
 
 **DX check.**
 - **Discoverable:** `ctx.ui.show` beside `ctx.ui.status` on the "Tell the person" page, and a

@@ -3,7 +3,7 @@
 //! # Where an install lands
 //!
 //! **`~/.orrery/extensions/<id>/` by default** — the user layer, so an install
-//! is personal and available in every project, exactly as Pi behaves.
+//! is personal and available in every project.
 //! `--workspace` puts it in `<workspace>/.orrery/extensions/<id>/`, for an
 //! extension the repository itself needs and should commit. Discovery already
 //! scans `<layer-root>/extensions/` at every layer (plan 10, landed), so nothing

@@ -169,7 +169,6 @@ function band(rows,W,M,o={}){const ow=Math.max(...rows.map(r=>r.owner.length)),i
 /* L1·12 pane */
 def({id:'pane',list:1,no:'31',name:'Pane',grp:C1,
 desc:'pane.left or pane.right: a column of layout that runs from the top row down to the footer, beside the thread column. Placed surfaces (any Tier 2 node) stack in it. Its head: title, ✕, owner (an extension id, or agent) and lifetime (config is kept, session lasts this session).',
-vs:'Pi extensions draw their own widgets in code. An Orrery extension never draws (decision 0085): it places a surface, the host declares where and the client draws it with its own elements, always labelled with who placed it and for how long.',
 node:['layout',{'panes.left':'Placed[], stacked in arrival order','panes.right':'Placed[]','Placed':PLACED,'panes.width':'"25%" | "fit" | cols (resized), a [ui.layout] key · open','panes.fold':'into one dock.band row when narrow · open'}],
 base:{},
 fn:(p,W,M)=>{const input=inBox(M,!p.focus);
@@ -202,7 +201,6 @@ st:[['default',{},'—','25% of the terminal (20 of 80 cols), from the top row d
 /* L1·13 band */
 def({id:'band',list:1,no:'32',name:'Band',grp:C1,
 desc:'band: rows of dock in the thread column, under the dock and right above the input, one per placed surface: owner in a fixed left column, a one-row body (progress, a status line, a sparkline, chips), lifetime right-aligned at the column\'s edge. The thread gives up the rows, so the input never moves.',
-vs:'Pi extensions draw widgets above or below the editor in code. A band row is a placement: the host declares it, the client draws it, and its owner is always named, so a stuck row says who to ask.',
 node:['dock',{'band':'Placed[], one row each, stacked in arrival order','Placed':PLACED,'band.max':'rows shown, host-set (3 here); the rest fold into "+N more" · open','band.folded':'boolean · keys TBD'}],
 base:{},
 fn:(p,W,M)=>{const thread=w=>[...tool('Bash','git push origin '+BR,w,M,{dur:'1.2s'}),...res('3 commits · CI started',w),[],...prose('Pushed. CI and the staging deploy run in the band below.',w),[]];
@@ -224,7 +222,6 @@ st:[['default',{},'—','A status line with a glyph (ci-watch) and progress (dep
 /* L1·28 chart */
 def({id:'chart',list:1,no:'28',name:'chart',grp:C2,
 desc:'Nine kinds. A terminal draws bars, columns, sparklines and gauges in block eighths, and line, area, scatter and the donut ring in braille (2 × 4 dots a cell). Values sit right-aligned in their own column. Without colour, patterns (░▒▓█) and glyphs carry the parts. Text form: its values.',
-vs:'Agent CLIs print charts as ASCII art in markdown, which wraps into noise at 40 cols. A chart node carries numbers, so it is redrawn at any width, and with every value printed mono loses nothing.',
 node:['chart',{kind:'"bars" | "columns" | "stacked" | "line" | "area" | "scatter" | "sparkline" | "donut" | "gauge"',title:'string?',unit:'string?',series:'{ label, values: number[] }[] (scatter: x, y pairs)',labels:'string[]? (one per value)'}],
 base:{},
 fn:(p,W,M)=>{const hd=(t,c)=>fit([[t,c||'b']],W),o={dim:p.v==='dis'};
@@ -266,7 +263,6 @@ st:[['default',{},'—','bars: one value per label, in eighths of a cell.'],
 /* L1·29 raster */
 def({id:'raster',list:1,no:'29',name:'raster',grp:C2,
 desc:'A grid of packed colours, drawn as half-blocks: two pixels a cell, so a pixel reads square. With labels, two rows share a cell row: the top one is labelled left (▀), the bottom one right (▄). Mono: one pixel a cell, each legend step a pattern. Text form: alt.',
-vs:'Agent CLIs answer "which suites fail, and when" with a table or an emoji grid that breaks alignment. A raster keeps one pixel per value at a fixed width, and its legend keeps it exact without colour.',
 node:['raster',{w:'number (pixels)',h:'number (pixels)',cells:'packed colours, w × h, row-major',labels:'{ rows: string[], cols: string[] }?',legend:'{ colour, label }[]?',alt:'string (required: the text form)',cap:'w × h ≤ 64 × 32, proposed here · open (decision 0090)'}],
 base:{},
 fn:(p,W,M)=>{if(p.v==='err')return err('Refused: cells holds 98 colours, w × h is 14 × 8 = 112. The sender got the same error.',W,M);
@@ -287,7 +283,6 @@ st:[['default',{},'—','A heatmap with labels: 14 × 8 pixels is 14 cells by 4 
 /* L1·30 image */
 def({id:'image',list:1,no:'30',name:'image',grp:C2,
 desc:'Inline data, never a path: drawn where the terminal has an image protocol (Kitty, iTerm2, Sixel) in a box of cells sized from w × h, its title as the caption. Elsewhere, and under NO_COLOR as the banner\'s mark is, its alt text, which is required and is its text form. Over 5 MB: refused.',
-vs:'Agent CLIs that read images do not show them back. Orrery draws the picture in place, reserves its rows before the data decodes, and keeps alt text, so the thread reads the same on a terminal that cannot draw it.',
 node:['image',{mime:'string ("image/png", …)',data:'base64, inline only, ≤ 5 MB (decision 0050)',alt:'string (required: the text form)',title:'string? (the caption)',w:'px? (sizes the box before the data decodes)',h:'px?'}],
 base:{},
 fn:(p,W,M)=>{if(M||p.v==='alt')return[...altRows(W,M),...(p.v==='alt'?[[sp(2),['this terminal shows no images (SSH, tmux without passthrough)','d']]]:[])];
@@ -314,7 +309,6 @@ const ov=(rows,W,M,t,r,c)=>box(rows,W,{t:[[t,'b']],r:r?[[r,'d']]:null,c:c||(M?'i
 const wrote=(iw,M,k)=>[fit([g(M,'✓','written','ok'),[' written to ~/.orrery/config.toml','d']],iw),fit([sp(2),[k,'i']],iw)];
 def({id:'placements',list:2,no:'37',name:'Placements (/ui)',grp:GF,
 desc:'/ui lists everything placed: placement, id, owner and lifetime, one row each. m moves a surface (inline · footer · band · pane.left · pane.right · hidden), h hides it, s keeps a session placement; each writes a [ui.placements] key. Dismissing a surface (✕, Esc) holds for this session only.',
-vs:'Pi has no list of what its extensions put on screen. Here one panel answers "what is this and who put it there", and every change is a config key you could have written by hand (decision 0003).',
 node:['placements',{rows:'{ placement, id, owner, lifetime, state?: "hidden" | "stopped" | "refused" }[]',selected:'number',picker:'placement[]?',written:'string? (the key, after m, h or s)'}],
 base:{s:0},
 fn:(p,W,M)=>{const iw=W-4,x=W>=60;const rows=PL.map((r,i)=>p.v==='err'&&r[2]==='ci-watch'?{c:r,dis:1}:p.v==='dis'&&i===3?{c:['hidden',r[1],r[2],r[3]],dis:1}:p.v==='refused'&&i===1?{c:r,cls:'er'}:p.v==='saved'&&i===3?{c:[r[0],r[1],r[2],'config']}:r);
@@ -467,7 +461,6 @@ st:[['closed · from the extension',{v:'closed'},'—','open: false in the struc
 const kvL=(w,d)=>[['branch',BR],['started','3m ago by maya'],['trigger','push']].map(([k,v])=>cut([[ps(k,9),d?'dd':'d'],[v,d?'dd':'i']],w));
 def({id:'box',list:1,no:'33',name:'box',grp:C2,mark:'new',
 desc:'A titled border around children. Rounded corners, the title in the top edge, an optional count on the right. A box takes no focus; while a node inside it has focus its border turns heavy and accent. Text form: the title, then its children indented.',
-vs:'Ink and Bubble Tea give boxes to code; Claude Code draws its own panels but extensions cannot. Here it is data, and it reads without colour because the border is drawn, not tinted.',
 node:['box',{title:'string? (bindable)',children:'Node[]',common:'key, weight, visible'}],
 base:{},
 fn:(p,W,M)=>{const t=[['Pipeline #1482',p.v==='dis'?'d':'b']];
@@ -491,7 +484,6 @@ st:[['default',{},'—','Rounded border, title in the top edge, a right label wh
 /* ---- 34 divider ---- */
 def({id:'divider',list:1,no:'34',name:'divider',grp:C2,
 desc:'One line across the width, with an optional label. The label is dim, so a divider never reads as a section title (bold). No keys, no focus. Text form: a blank line, or the label between two rules of three.',
-vs:'Agent CLIs separate output with blank lines or markdown ---, which a terminal shows as a literal line of dashes at the wrong width. A divider is always exactly the width it is drawn in.',
 node:['divider',{label:'string? (bindable)',common:'key, visible'}],
 base:{},
 fn:(p,W,M)=>{const r=l=>rule(W,l?[[l,'d']]:null,null,p.v==='dis'?'dd':'dd');
@@ -522,7 +514,6 @@ function tabStrip(tabs,s,W,o={}){let a=0,b=tabs.length-1;const lab=tabs.map(t=>'
 const tabBody=(s,w,o={})=>s===1?bars(FLAKY,w,{dim:o.dim}):s===2?[[['› ','d'],['vitest run e2e','d2']],[['✓ ','ok'],['signature (6)','d2']],[sp(2),spin('lv'),[' checkout.e2e 4:05','lv']]]:table(RCOLS,runRows({dim:o.dim}),w);
 def({id:'tabs',list:1,no:'35',name:'tabs',grp:C2,
 desc:'Several views in one place. A row of labels over a rule: the selected tab is bold with ━ under it. selected is only the initial tab: after that each client keeps its own and sends none of it (decision 0092 §6). Text form: every tab in order, its label as a heading.',
-vs:'Claude Code\'s /config and /status use tabs drawn in code. Here the tabs are data, the selected one is the person\'s, and overflow at 40 cols counts what it hides instead of wrapping into a second strip.',
 node:['tabs',{tabs:'{ key*, label*, children }[]*',selected:'key? (initial; local after)',common:'key, weight, visible'}],
 base:{s:0},
 fn:(p,W,M)=>{const T5=p.v==='over'?TABS:TABS.slice(0,3),o={focus:p.v==='sel'||p.v==='over',dim:p.v==='dis'};
@@ -546,7 +537,6 @@ const ciRow=(i,w)=>{const [n,st,t]=RUNS[i],[gl,wd]=cellsOf(st);return lr([gl,[' 
 const ciBand=(W,M,o={})=>frame(W,M,{thread:w=>ciThread(w,M),hint:o.hint,input:inBox(M,!o.focus),band:w=>[...band([0,1,2].map(i=>({owner:i?'':'ci-watch',life:i?'':'config',body:w=>ciRow(i,w)})),w,M,{sel:o.focus?0:null}),fit([['+1 more · ','d'],['/ui','b'],[' m moves it to a pane','d']],w)]});
 def({id:'ci-watch',list:1,no:'36',name:'Composed: ci-watch\'s panel',grp:C2,
 desc:'One structure, declared once by ci-watch: box > row of two stats and a badge > table of runs bound to /runs > row of buttons. ci-watch sends only data; the client binds it and draws it wherever it is placed. Here in pane.right and in the band, at 80 and 40 cols and without colour.',
-vs:'Pi\'s extensions draw this panel in code, once per terminal width. Here the same JSON reflows: the table drops its time column first (priority), the stats and buttons wrap, and at 40 the pane folds into one band row.',
 node:['component',{'structure':'ci-watch.panel (in the manifest, decision 0092 §3)','box':'title "Pipeline #${/run}", right "${/jobs} jobs"','row (wrap)':'stat passed {$data:/passed} · stat duration {$data:/ms, format:duration} · badge {$data:/status}','table':'columns job · status · time (priority 1); rows {$data:/runs, each: [/name, /status, /time]}; empty "no runs on this branch yet"','row (wrap) ':'button Rerun (primary, action rerun, disabled when /failed is 0) · Open run · Cancel (danger)','data':'/data/ci-watch/run: { run, jobs, passed, ms, status, failed, runs[] }'}],
 base:{},
 fn:(p,W,M)=>{const narrow=W<60,H='↑↓ row|tab next control|esc dismiss|F6 prompt';
@@ -572,7 +562,6 @@ const KEYS=[['Esc','stops a turn; closes an overlay','dismisses the focused pane
 const keyTable=(W,M)=>KEYS.flatMap(([k,a,b])=>[...para([[ps(k,7),'b'],['prompt  ','d']],a,W,'d2'),...para([sp(7),['inside  ','d']],b,W,'i'),[]]).slice(0,-1);
 def({id:'keys',list:2,no:'38',name:'Keys inside a focused component',grp:'Input',
 desc:'A component never takes focus when it arrives: the prompt keeps it. F6 cycles prompt → panes → band → prompt (shift+F6 reverse). Inside, ↑↓ or j k move, Enter activates, Space toggles or presses, ←→ switch tabs, Tab and shift+tab move between controls. Esc dismisses the focused surface for this session (0088), after first leaving any inner mode. The host routes every key: an extension binds none of these (decision 0083).',
-vs:'Claude Code and Codex have no focusable extension UI; Pi extensions grab keys in code. Here the keys are the client\'s, the same for every component, and the reserved ones (Esc, ^C, ^D, Enter, Tab) never leave the host.',
 node:['focus',{'enter':'F6 cycles prompt → panes → band → prompt · shift+F6 reverse · never on arrival','inside':'↑↓ j k move · enter activate · space toggle · ←→ h l tabs · tab / shift+tab between controls (host keys)','leave':'F6 on to the prompt (nothing closes) · esc dismisses for this session; in an inner mode the first esc leaves the mode','sent':'only committed actions, as ui.intent { node, action, value }','reserved (0083)':'Esc ^C ^D Enter Tab: the host\'s; a manifest binding one is refused at install'}],
 base:{},
 fn:(p,W,M)=>{const narrow=W<60;
@@ -598,7 +587,6 @@ st:[['default',{},'—','ci-watch\'s panel arrived in pane.right while you type:
 const refusedStruct=(w,M)=>[...err('ci-watch.panel refused · /children/2/columns: required by table',w,M),...para([sp(2)],'Nothing of it is drawn. ci-watch got the same error; it ships a fixed structure in its next version. Tell its author, or /ext disable ci-watch.',w,'d')];
 def({id:'states',list:2,no:'39',name:'Empty, loading and refused',grp:GF,
 desc:'Every data kind takes empty (its own words, dim) and loading (a spinner row in the owner\'s words, the shape kept). The host checks a structure when it is declared or shown, and each data update against the component\'s schema: a refused structure draws nothing but the error and the fix; a refused update keeps the last good data drawn and says what failed, how old the data is (its age, "14s ago": no clock, no time zone) and that the owner got the same error. An action whose owner is gone is refused in place with /ext restart <id> (decision 0092 §7).',
-vs:'Ink and web dashboards show a blank or a stack trace. Here the person always sees who owns the thing, what is wrong with it, and what to do, and good data never disappears because an update was bad.',
 node:['states',{empty:'string (per data kind): shown when its items or rows are empty',loading:'boolean: a spinner row; existing rows stay',refused:'structure: nothing drawn, the error and the fix · data: last good data kept, path and age shown','limits':'sizes and update rates are [limits] keys (0077)'}],
 base:{},
 fn:(p,W,M)=>{const pl=(b,l)=>placed('ci-watch',l||'session',b,W);
@@ -637,7 +625,6 @@ const bdef=o=>def({list:1,grp:C2,base:{},...o,st:o.st.map(s=>s[1]===null?s:[s[0]
 const cHead=(t,lv,W)=>{const o=para([],t,W,'b ac'),n=Math.max(1,Math.min(W,Math.max(...o.map(len))));if(lv===1)o.push([['━'.repeat(n),'ac']]);else if(lv===2)o.push([['─'.repeat(n),'dd']]);return o};
 bdef({id:'heading',no:'40',name:'heading',
 desc:'A title inside an extension\'s UI: bold accent text that wraps and never truncates. Its level reads without colour by the rule under it: level 1 ━, level 2 ─, level 3 none; the rule is as wide as the longest line. No keys, no focus. Text form: the text.',
-vs:'Agent CLIs print markdown # headings, whose level is lost once the # is stripped or colour is off. Here the level is a drawn rule, the same at 80 and 40 columns and in mono.',
 node:['heading',{text:'string* (bindable)',level:'1 | 2 | 3 (default 1)',common:'key, visible'}],
 fn:(p,W)=>p.v==='all'?[...cHead('Pipeline #1482',1,W),...cHead('Failed jobs',2,W),...cHead('preview-deploy',3,W)]:cHead(p.t||'Pipeline #1482',p.l||1,W),
 st:[['default',{},'—','level 1 (snapshot catalog-heading-default): ━ under the text, as wide as it.'],
@@ -652,7 +639,6 @@ const SPANS=[['e2e','bold'],[' is running '],['4:05','elapsed'],[' · press '],[
 const cSpans=(ss,M)=>[ss.flatMap(([t,s])=>s==='code'?[M?['`'+t+'`','b']:[t,'ac']]:s==='kbd'?[['[','dd'],[t,'d2'],[']','dd']]:[[t,{bold:'b',dim:'d',file:'ac u',elapsed:'d'}[s]||'i']])];
 bdef({id:'text-spans',no:'41',name:'text · spans',
 desc:'text widened with inline spans, one line that wraps: bold, dim, code (accent; in mono it keeps its backticks and turns bold), kbd ([Enter]), a file reference (accent, underlined) and elapsed time (dim). A text without spans draws as board 1.12. Text form: the spans\' text joined.',
-vs:'Agent CLIs style inline text with markdown, which an extension cannot use without shipping a markdown renderer. Spans are data: every client styles them the same, and mono keeps code and keys readable.',
 node:['text',{value:'string (when spans is empty)',style:'as board 1.12',spans:'{ text*, style?: "bold" | "dim" | "code" | "kbd" | "file" | "elapsed" }[] · plan 42'}],
 fn:(p,W,M)=>cSpans(SPANS,M),
 st:[['default',{},'—','Snapshot catalog-text: every span style in one line. Wrapped lines indent four cells under the first word.'],
@@ -663,7 +649,6 @@ const cBadge=(t,tn)=>{const [gl,c]=TN[tn||'neutral'];return[[gl+' '+t,c]]};
 const BADGES=[['passed','success'],['failing','error'],['flaky','warning'],['running','info'],['skipped']];
 bdef({id:'badge',no:'42',name:'badge',
 desc:'A status word with a tone: success ✓, error ✗, warning !, info ●, neutral ·. The glyph carries the tone without colour, so mono loses nothing. One row; a long word truncates with …. Also inside a table cell. No keys. Text form: glyph and word.',
-vs:'CI and agent CLIs colour a status word and nothing else, which reads as plain text under NO_COLOR. A badge always leads with its glyph.',
 node:['badge',{text:'string* (bindable)',tone:'"success" | "error" | "warning" | "info" | "neutral" (default)',common:'key, visible'}],
 fn:(p,W)=>p.v==='row'?rowL(BADGES.map(([t,tn])=>({w:t.length+2,fn:()=>[cBadge(t,tn)]})),W):[cBadge(p.t||'failing',p.tn||'error')],
 st:[['default',{},'—','tone error.'],
@@ -676,7 +661,6 @@ const cCall=(tn,ti,tx,W,M)=>{const [gl,c,word]=TN[tn],mark=[g(M,gl,word,c),sp(1)
 const CALL={error:['preview-deploy failed','upload: 403 from preview host. The token expired at 14:02: run `ci login` and rerun the job.'],warning:[null,'4 tests flaked in the last 20 runs.'],info:[null,'ci-watch follows the run on this branch.'],success:['All green','Every job passed.']};
 bdef({id:'callout',no:'43',name:'callout',
 desc:'A boxed-in remark without a box: a tone glyph (in mono its word, [error]), an optional bold title, then the text, wrapped and indented under it. Tones: error, warning, info, success. No keys. Text form: glyph, title, text.',
-vs:'Agent CLIs print warnings as coloured lines that read as ordinary text under NO_COLOR. A callout leads with its glyph, or its word in mono.',
 node:['callout',{tone:'"info" | "warning" | "error" | "success"*',title:'string? (bindable)',text:'string* (bindable)',common:'key, visible'}],
 fn:(p,W,M)=>p.v==='pair'?[...cCall('error',...CALL.error,W,M),[],...cCall('warning',...CALL.warning,W,M)]:cCall(p.tn||'error',...CALL[p.tn||'error'],W,M),
 st:[['default',{},'—','tone error with a title: the text indents two cells under the glyph.'],
@@ -694,7 +678,6 @@ function cKv(items,W,o={}){if(!items.length)return[o.loading?cLoad():cEmpty(o.em
  if(o.loading)out.push(cLoad());return out}
 bdef({id:'kv',no:'44',name:'kv',
 desc:'Key-value pairs: labels dim in a column as wide as the longest (at most a third of the width), values beside them. Under 52 cols, when any value would not fit beside its label, every value moves under its label, indented two. A data kind: empty and loading. Text form: label value per line.',
-vs:'CLIs print key: value lines whose values wrap under the keys at 40 cols. kv keeps a column when it fits and stacks every pair alike when it does not.',
 node:['kv',{items:'{ label*, value* }[] (bindable, each)',empty:'string?',loading:'boolean',common:'key, visible'}],
 fn:(p,W)=>cKv(p.long?[['branch','feat/retry-webhooks-against-the-test-clock'],...KV.slice(1)]:p.none?[]:KV,W,{empty:p.empty,loading:p.loading}),
 st:[['default',{},'—','Three pairs; the label column is 7 + 2.'],
@@ -709,7 +692,6 @@ NA('error','A refused update keeps the last good pairs (H2·39).'),NA('disabled'
 const cLink=(l,h,W,on)=>{const x=hfit([[l,'ac u'],...(h!==l?[sp(1),['('+h+')','d']]:[])],W);return on?sel(x):x};
 bdef({id:'link',no:'45',name:'link',
 desc:'A label, accent and underlined, then the real target in parentheses when it differs, so a link never hides where it goes. At 40 the target truncates first. The host opens it, never the extension. Text form: label (href).',
-vs:'Terminals make URLs clickable by guessing, and markdown links hide their target. Here the target is always printed, and opening goes through the host.',
 node:['link',{label:'string* (bindable)',href:'string* (bindable): shown when it differs from label',common:'key, visible'}],
 fn:(p,W)=>[p.bare?cLink('https://ci.example.com/runs/1482','https://ci.example.com/runs/1482',W):cLink('run #1482','https://ci.example.com/acme/app/runs/1482',W,p.on)],
 st:[['default',{},'—','The target follows the label in parentheses, dim.'],
@@ -723,7 +705,6 @@ const cCode=(code,W,M,o={})=>{const rows=code.replace(/\n+$/,'').split('\n'),f=o
  return[[['┌ ','dd'],[o.lang||'','d']],...rows.map((r,i)=>{const n=f+i,hi=(o.hl||[]).includes(n);return hfit([hi?['┃ ',M?'i':'ac']:['│ ','dd'],...(o.ln?[[pr(String(n),nw)+' ',hi?'b':'d']]:[]),[r,hi?'b':'i']],W)}),[['└','dd']]]};
 bdef({id:'code',no:'46',name:'code',
 desc:'Code under a │ gutter that opens with ┌ and its language and closes with └. Optional line numbers from start; a highlighted line takes a heavy ┃ gutter and bold text, so it reads in mono. Long lines truncate with …, never wrap. Text form: the code.',
-vs:'Agent CLIs print fenced code that wraps at 40 cols and loses its line numbers. Here numbers and the highlight are data, and a long line truncates instead of breaking the code.',
 node:['code',{code:'string* (bindable)',language:'string? (a hint shown after ┌)',lineNumbers:'boolean',start:'number (default 1)',highlight:'number[] (line numbers)',common:'key, visible'}],
 fn:(p,W,M)=>p.v==='plain'?cCode('pnpm test:e2e --filter checkout',W,M):p.v==='long'?cCode("gh run view 1482 --log-failed --job preview-deploy | grep -n 'upload: 403 from preview host'",W,M,{lang:'sh'}):cCode(CODE,W,M,{lang:'ts',ln:1,start:41,hl:[42]}),
 st:[['default',{},'—','ts, numbered from 41, line 42 highlighted.'],
@@ -742,7 +723,6 @@ function cTable(columns,rows,W,M,o={}){const n=columns.length,prio=j=>columns[j]
  return out.map(l=>hfit(l,W))}
 bdef({id:'table42',no:'47',name:'table · plan 42',
 desc:'Board 1.14\'s table opened to extensions and widened: align per column, a priority per column (when narrow the lowest priority drops first, then the rightmost; the first column never drops), a rowAction sent with the chosen row, and empty and loading. A styled cell (error, success, …) keeps its text in mono.',
-vs:'As board 1.14: a table degrades by dropping columns, not by wrapping. The extension says which columns go first.',
 node:['table',{columns:'(string | { title*, align?: "left" | "right" | "center", priority? })[]',rows:'(string | { text, style })[][] (bindable)',rowAction:'string?: sent as ui.intent { node, action, value: the row }',empty:'string?',loading:'boolean'}],
 fn:(p,W,M)=>p.v==='empty'?cTable([{title:'job'},{title:'status'}],[],W,M,{empty:'no runs on this branch yet'}):p.v==='load'?cTable([{title:'job'},{title:'status'}],[['lint','passed']],W,M,{loading:1}):cTable(TCOLS,TROWS,W,M,{sel:p.on?0:null}),
 st:[['default',{},'—','time is right-aligned. At 40, triggered by (priority 1) drops first, then time (2); job and status stay.'],
@@ -760,7 +740,6 @@ function cTree(nodes,W,o={}){if(!nodes.length)return[o.loading?cLoad():cEmpty(o.
  nodes.forEach((n,i)=>walk(n,0,'/'+i));return out}
 bdef({id:'tree42',no:'48',name:'tree · plan 42',
 desc:'Board 1.15\'s tree opened to extensions with a selection action: ↑↓ move over the open rows, Enter sends the node\'s id. Open or closed is local to each client. A closed folder shows how many children it holds. A data kind: empty and loading.',
-vs:'As board 1.15. An extension gets the chosen node\'s id back, never a key event.',
 node:['tree',{nodes:'{ label*, id?, expanded?, children? }[] (bindable)',action:'string?: sent as ui.intent { node, action, value: id }',empty:'string?',loading:'boolean'}],
 fn:(p,W)=>p.v==='empty'?cTree([],W,{empty:'no files match'}):p.v==='load'?cTree([],W,{loading:1}):cTree(TREE,W,{cur:p.on?'/0/1':null}),
 st:[['default',{},'—','src open, webhooks closed (1 child).'],
@@ -778,7 +757,6 @@ function cStream(lines,W,M,o={}){if(!lines.length)return[o.loading?cLoad():cEmpt
  if(o.loading)out.push(cLoad());return out}
 bdef({id:'stream42',no:'49',name:'stream · plan 42',
 desc:'Board 1.18\'s stream opened to extensions, each line with an optional level (error ✗, warn !, info ●, debug ·; in mono its word) and timestamp. The time is the line\'s clock time in UTC, HH:MM:SS. Long lines truncate. A data kind: empty and loading.',
-vs:'Log tails colour the level and nothing else. The glyph keeps the level in mono, and the time column lines up.',
 node:['stream',{id:'string*',lines:'{ text*, level?: "error" | "warn" | "info" | "debug", ts?: epoch ms }[] (bindable)',empty:'string?',loading:'boolean'}],
 fn:(p,W,M)=>p.v==='load'?cStream([],W,M,{loading:1}):p.v==='empty'?cStream([],W,M,{empty:'no deploy output yet'}):cStream(SLINES,W,M),
 st:[['default',{},'—','Three levelled, timed lines and one plain line. At 40 the error line truncates.'],
@@ -791,7 +769,6 @@ NA('error','A refused update keeps the last good lines (H2·39).'),NA('disabled'
 const cStat=(l,v,ch,tn,W,M)=>[[[tr(l,W),'d']],hfit([[v,'b'],...(ch?[[' '+ch,M?'d':tn?TN[tn][1]:'d']]:[])],W)];
 bdef({id:'stat',no:'50',name:'stat',
 desc:'A label (dim), then a value (bold) and an optional change coloured by its tone. Two rows, each truncated to the width. Text form: label, value, change.',
-vs:'Dashboards in a terminal print numbers as plain lines. A stat keeps label and value apart, and in a row with wrap it reflows at 40 (board 1.22).',
 node:['stat',{label:'string*',value:'string*',change:'string?',tone:'"success" | "error" | "warning" | "info" | "neutral"? (the change\'s colour)',common:'key, visible'}],
 fn:(p,W,M)=>p.v==='load'?[[[tr('p95 latency',W),'d']],cLoad()]:p.v==='empty'?[[[tr('p95 latency',W),'d']],cEmpty('no runs yet')]:p.v==='none'?cStat('passed','2/4',null,null,W,M):p.v==='ok'?cStat('duration','7:57','−41s','success',W,M):p.v==='long'?cStat('median time to first review across the last twenty pull requests','3h 12m','−18% vs last month','success',W,M):cStat('p95 latency','1,240 ms','+12%','warning',W,M),
 st:[['default',{},'—','A change with tone warning.'],
@@ -807,7 +784,6 @@ const fileRow=([path,s,a,d],on,W,M)=>{const [gl,c]=FS[s],right=[];if(a!=null)rig
 function cFiles(fs,W,M,o={}){if(!fs.length)return[o.loading?cLoad():cEmpty(o.empty)];const out=fs.map((f,i)=>fileRow(f,o.cur===i,W,M));if(o.loading)out.push(cLoad());return out}
 bdef({id:'files',no:'51',name:'files',
 desc:'Changed files: the status as a letter (A added, M modified, D deleted, R renamed; it reads in mono), the path cut from the left so its end stays, +/− right-aligned. With an action, ↑↓ move and Enter sends the path; the host shows its diff. A data kind: empty and loading.',
-vs:'git status in a CLI wraps long paths and colours the status only. files keeps one row per file at any width, the file name always visible.',
 node:['files',{files:'{ path*, status: "added" | "modified" | "deleted" | "renamed", add?, del? }[] (bindable)',action:'string?: sent as ui.intent { node, action, value: path }',empty:'string?',loading:'boolean'}],
 fn:(p,W,M)=>p.v==='empty'?cFiles([],W,M,{empty:'no changes on this branch'}):p.v==='load'?cFiles([],W,M,{loading:1}):p.v==='more'?cFiles(FILES.slice(0,1),W,M,{loading:1}):cFiles(FILES,W,M,{cur:p.on?1:null}),
 st:[['default',{},'—','At 40 the long renamed path is cut from the left: …_test_clock.rs.'],
@@ -827,7 +803,6 @@ function cForm(W,M,o={}){const wide=W>=60,lw=14,c=o.cur;const fv=f=>f==='toggle'
  out.push([sp(2),['[ Create issue ]','b'],sp(0)]);return out}
 bdef({id:'form42',no:'52',name:'form · plan 42',
 desc:'Board 1.21\'s form opened to extensions and widened: placeholder; a field error under it; number min, max, step (the range is the placeholder); toggle style for bool (◉ on / ○ off); radio style for a choice; multi for picks (■ □). A label column from 60 cols, stacked under. Mono uses [on], (•), [x].',
-vs:'As board 1.21. Every widened style has a text mark, so a form reads the same without colour.',
 node:['form',{fields:'{ name*, label*, kind, required, placeholder?, pattern?, error?, min?, max?, step?, style?: "toggle" | "radio", multi?, default? }[]',submit:'string (the button\'s label)',action:'string: sent with every value'}],
 fn:(p,W,M)=>cForm(W,M,{cur:p.on?4:null}),
 st:[['default',{},'—','Title is empty: its placeholder and its error. Retries shows its range.'],
@@ -845,7 +820,6 @@ function cArea(W,M,o={}){const on=!!o.on,typing=on&&!!o.typing,text=o.value||'',
  if(on)out.push(keys(typing?'esc done|enter new line':'enter type',W,2));return out}
 bdef({id:'textarea',no:'53',name:'textarea',
 desc:'Several lines in a titled box, rows tall. Focused, the border turns heavy and accent; Enter starts typing, and while typing Enter is a new line, Esc leaves typing, and the client\'s submit chord sends the text with the action. Taller than its rows, the end stays in view and the rest is counted (↑ N more).',
-vs:'Agent CLIs have one prompt for long text. A textarea is a field in an extension\'s panel that never takes the prompt\'s keys until you enter it.',
 node:['textarea',{name:'string*',label:'string?',placeholder:'string?',rows:'number (default 3)',value:'string?',action:'string: sent as ui.intent { node, action, value: text }'}],
 fn:(p,W,M)=>cArea(W,M,p.v==='filled'?{value:'fix(webhooks): retry against the test clock\n\nThe retry loop read the wall clock, so the e2e run flaked.'}:p.v==='over'?{label:'PR body',rows:2,value:'one\ntwo\nthree\nfour'}:p.v==='typing'?{on:1,typing:1,value:'fix(webhooks): retry\n'}:{on:p.v==='on'}),
 st:[['default',{},'—','Empty: the placeholder, dim, in a box 4 rows tall.'],
@@ -860,7 +834,6 @@ const TICK=(s,M)=>M?{done:['[x]','i'],active:['[>]','b'],failed:['[!]','b'],skip
 const cTask=(its,W,M,pipe)=>its.flatMap(([t,s],i)=>[...(i&&pipe?[[['│','dd']]]:[]),hfit([TICK(s,M),[' '+t,{active:'b',done:'d',skipped:'dd',failed:'er'}[s]||'i']],W)]);
 bdef({id:'task-pipeline',no:'54',name:'task · pipeline',
 desc:'task with style pipeline: the steps top to bottom, joined by │ so the order reads as a flow. Marks as board 1.19: ✓ done, ◼ running, ○ pending, ✗ failed, – cancelled; mono [x] [>] [ ] [!] [-].',
-vs:'CI CLIs draw pipelines as a horizontal chain that wraps at 40 cols. A vertical pipeline fits any width.',
 node:['task',{items:'{ label*, status: "done" | "running" | "pending" | "failed" | "cancelled" }[] (bindable)',style:'"list" (default) | "pipeline" · plan 42'}],
 fn:(p,W,M)=>p.v==='load'?[...cTask([['build','done']],W,M,1),cLoad()]:p.v==='empty'?[cEmpty('no steps yet')]:cTask(p.v==='fail'?[['build','done'],['test','failed'],['deploy','skipped']]:[['build','done'],['test','active'],['deploy','pending']],W,M,1),
 st:[['default',{},'—','build done, test running, deploy pending.'],
@@ -881,7 +854,6 @@ const GFB={columns:[{title:'task'},{title:'start',priority:1},{title:'end',prior
 const fallbackBox=(W,M)=>box(cTable(GFB.columns,GFB.rows,W-4,M),W,{k:'x',t:[['acme.gantt','d']],r:[['ext','d']],c:'dd'});
 def({id:'own-client',list:1,no:'55',name:'A person\'s own client: acme.gantt',grp:C2,
 desc:'acme-client is a ratatui client built from orrery-client-ratatui with one component of its own: .component("acme.gantt", acme::Gantt) (decision 0093). It draws acme.gantt natively. Every other client draws the fallback acme declared in [[provides.elements]], a catalog table in a dashed box titled with the id, then, with no catalog, the text form (decision 0086).',
-vs:'Pi lets an extension draw a Gantt chart in code, in one terminal. Here the drawing is the person\'s own client, compiled in; the extension sends data, and every client that lacks the drawing still shows the plan as a table.',
 node:['custom',{kind:'"acme.gantt"',props:'{ title, from, to, tasks: { name, start, end, status, done? }[] } (acme\'s schema)',fallback:'table: task · start (priority 1) · end (priority 2) · status (decision 0093 §3)','acme-client':'Client::builder().component("acme.gantt", acme::Gantt).run()','text form':'the fallback\'s: "task | start | end | status", a row per task'}],
 base:{},
 fn:(p,W,M)=>{if(p.v==='fb')return fallbackBox(W,M);if(p.v==='text')return['task | start | end | status',...GFB.rows.map(r=>r.map(x=>typeof x==='string'?x:x.text).join(' | '))].map(t=>[[t,'i']]);return gantt(W,M,{sel:p.sel})},
@@ -902,7 +874,6 @@ const bandPanel=(W,M,o={})=>frame(W,M,{thread:w=>ciThread(w,M),input:inBox(M,o.s
  const b=band(rows,w,M,{sel:o.sel});return o.two?[...b.slice(0,3),...more,...b.slice(3)]:[...b,...more]}});
 def({id:'band-panels',list:1,no:'56',name:'Band: a composed panel',grp:C1,
 desc:'A component placed in the band is drawn as rows, not as its box: its first 3 bound rows under its owner, then +N more with the way to see all of it (/ui, m moves it to a pane). Other placements follow, one row each, owner left, lifetime right. Rows past the band\'s own cap fold as board 1.32 shows.',
-vs:'Pi\'s widgets above the editor grow with their content and push the thread. A band panel never takes more than 3 rows: the input stays put, and the rest is one key away.',
 node:['dock',{'band':'Placed[], in arrival order','panel rows':'its first 3 bound rows (the table\'s), under its owner · settled 2026-10-31 (plan 42 W0.2)','+N more':'the rows not shown · /ui m moves it to a pane','focus':'F6 selects its first row; ↑↓ move; Esc dismisses it for this session'}],
 base:{},
 fn:(p,W,M)=>bandPanel(W,M,p),
@@ -996,7 +967,6 @@ const PRUN={jira:{p:{s:'run',k:'node',at:4,t:'6s'}},buildgraph:{no:0,on:1,p:{s:'
 const PEND={jira:{p:{s:'err',t:'build: pnpm run build exited 1',fix:'Nothing of it stayed. enter shows the log · i tries again'}},buildgraph:PRUN.buildgraph,changelog:{no:0,on:1,p:{s:'ok',t:'installed 2.0.0 · loaded'}},ollama:PRUN.ollama};
 def({id:'ext-manage',list:2,no:'40',name:'/extensions · find, install, update, manage',grp:'Sessions & setup',
 desc:'Decisions 0100 and 0107: /extensions is one list of every extension, installed or not (extensions.json plus any configured index, and what is installed here). Each row is two lines (0107 §1): ● git (0.2.2), with ✓ before the mark when selected and the new version at the right on an update (↑ 0.2.3); then kinds · by author · description, cut to the width and without the description under 60 columns; an unloaded one is dimmed. The search box is the box of the prompt input, under the filters All · Installed · Updates and above the rows (Search extensions… when empty; the query, its caret and n of N while it filters). Focus moves filters, search, list with the arrows (the list has it on open); ← → and Tab move the filters; there is no key to learn: move to the box and type. It matches name, description, author, tags and kinds. Space selects one or several; i installs, u updates, x removes (asking whether to keep the configuration, kept by default), l loads or unloads, the selection or else the row; enter details; esc clears the selection, then closes (in the search it empties the box, then returns to the list). A batch gets one consent listing every extension\'s grants and build step, then a progress row per extension while the list stays usable, then one summary line. Under the title, the three required roles (decision 0099 §2) and what fills them. Every act is a config or file change you could make by hand.',
-vs:'VS Code\'s extensions view and Claude Code\'s /plugin browse and install one at a time and ask no grants. Here one list does both, several install in one batch with one consent that names every grant and build command, a failure stops only its own row, and removing keeps the configuration unless asked.',
 node:['element',{el:'"extensions"','filter':'"all" | "installed" | "updates"','query':'string? · matches id, description, author, tags, kinds','rows':'{ id, version, kinds, author?, description?, installed, loaded, builtin, update?: version, progress?: { step, state: "run" | "wait" | "ok" | "err", detail, fix? } }[]','selection':'id[]','roles':'{ "session-store" | "provider" | "client": id | null }','batch':'{ ids, consent?: { id, grants, run: string[], ticked }[], summary?: { installed, failed } }','remove':'{ id, path, size, config: { table, keys }, also: boolean (default false) }','list':'{ age, refreshing, offline, failed?: string } · extensions.json (decision 0097)','keys':'↑↓ j k move · ←→ filter · space select · i install · u update · x remove · l load/unload · enter details · r retry the list · esc clear selection, then close (0107 §3)'}],
 base:{},
 fn:(p,W,M)=>{const n=W<60,v=p.v||'list';
@@ -1050,7 +1020,6 @@ const UP=(W,M)=>[...T.r('banner',{},W,M),[]];
 const upFrame=(W,M,o)=>frame(W,M,{thread:w=>[...UP(w,M),...o.note(w)],band:o.band,input:inBox(M,!o.sel),hint:o.hint});
 def({id:'ext-updates',list:2,no:'38',name:'Extension updates at open',grp:GF,
 desc:'When the harness opens, after the screen is drawn, it checks in the background from the cached list (refreshed at most once a day; [extensions] checkUpdates = "daily" or "off"). If any installed extension has a newer version in the list, one notice under the banner says how many and which, and offers to update them all (/extensions update, or U in /extensions) or to review them (/extensions, filter Updates). x dismisses it; it does not come back for the same set. Updating shows each one, and a loaded extension restarts: what it placed on screen comes back. Built-ins are never counted here; they update with Orrery (board 2.32). run -p and --json never check.',
-vs:'VS Code updates extensions silently by default; Claude Code\'s plugins update only when asked. Orrery tells you once, never blocks the first prompt, and names what will change; you pick all, review, or not now.',
 node:['notice.extUpdates',{count:'number',items:'{ id, from, to, loaded }[]',state:'"available" | "updating" | "done" | "failed" | "dismissed"',progress:'{ id, step, state }[]?',check:'[extensions] checkUpdates = "daily" | "off"'}],
 base:{},
 fn:(p,W,M)=>{const v=p.v||'av';
@@ -1099,7 +1068,6 @@ const fsTui=(W,M,o={})=>{const B=T.get('banner'),at=o.at||0;
   o.inst?[sp(2),spin('lv'),[' installing '+FSP[at][0]+'…','d']]:[['  ↑↓ choose · enter · esc cancel','d']]]};
 def({id:'required-roles',list:2,no:'41',name:'First start · installing the defaults',grp:'Sessions & setup',
 desc:'Decisions 0103 and 0105: the orrery download is the binary alone, so the first run fetches ratatui (the terminal client), openai-compat (a provider) and builtin (the tools), without asking. Progress is one line that changes in place: a ring of braille dots for the agent\'s loading state, the extension, how many of how many, the step and the time. It ends on ✓ or ✗, on the same line. Never a stack of lines, and never a silent wait. The marks are text at this stage: the CLI links no renderer, and no client is installed yet.',
-vs:'npm, cargo and the Claude Code installer scroll a line per step or draw a bar. Orrery keeps it to one line that says what, how far and how long, so the first thing a person sees reads as Orrery: loading, then done or error.',
 node:['stderr text',{state:'"loading" | "done" | "error": ring of braille dots, ✓, ✗; in words with no colour',extension:'the id being installed',count:'{ index, total }: only what this run needs',step:'"downloading" | "verifying" | "installing" | "slow connection"',elapsed:'seconds, ticking',terminal:'a terminal: rewritten in place. Not a terminal: one plain line per extension',exit:'6 when one failed; nothing opens'}],
 base:{},
 fn:(p,W,M)=>{const v=p.v||'dl',cur=[[' ','cur']],O=sh('orrery',W);

@@ -1,6 +1,6 @@
 # 0143 · The client runtime: `@getorrery/app`
 
-**Status.** accepted · 2026-11-22 (the user, in session: "an equivalent of herdr runtime in js, that communicates with our orrery runtime")
+**Status.** accepted · 2026-11-22 (the user, in session: a runtime in JS "that communicates with our orrery runtime")
 **Date.** 2026-11-22
 **Amends.** nothing (new); applies invariant [1](../vision.md) (a capability only through a token) and invariant
 [11](../vision.md) (denial is a value) to views
@@ -8,8 +8,8 @@
 ## Context
 
 - A view (decision 0142) needs the app's state, a way to run commands, and access to the machine its agent runs on.
-- Herdr gives a mod `exec`, `readTextFile`, `watchFolder` and `run` with no check. Its `watchFolder` works only on
-  the local machine, so remote mods poll.
+- Some mod systems give a mod `exec`, `readTextFile`, `watchFolder` and `run` with no check. Such a `watchFolder`
+  works only on the local machine, so remote mods poll.
 
 ## Decision
 

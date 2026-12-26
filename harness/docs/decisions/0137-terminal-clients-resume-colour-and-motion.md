@@ -8,7 +8,7 @@ decision [0094](0094-the-catalog-orrery-1.md) (four style classes for code); not
 
 ## Context
 
-Measured on harness 0.4.0 ([the audit](../audits/2026-11-12/ui-ux.md)): `/res` answered "no command"; the input's
+Measured on harness 0.4.0): `/res` answered "no command"; the input's
 history died with the process; a fenced code block was one colour; nothing turned animation off; only a client could
 be scaffolded, not an extension.
 

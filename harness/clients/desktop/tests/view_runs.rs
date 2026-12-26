@@ -159,12 +159,12 @@ fn a_saved_agent_that_cannot_open_is_refused_with_the_fix() {
     assert!(has(&a["refused"]["why"], "no saved agent nobody"), "{a}");
     let a = open(&mut app, "s3", json!([]));
     assert!(has(&a["error"], "agent.open takes a saved agent"), "{a}");
-    node.answer("saved", saved("aider", false));
+    node.answer("saved", saved("mytool", false));
     let a = open(&mut app, "s4", json!(["saved:checkout-fix"]));
     assert!(
         has(
             &a["refused"]["why"],
-            "aider has no launcher on this computer"
+            "mytool has no launcher on this computer"
         ) && has(&a["refused"]["fix"], "install its extension"),
         "{a}"
     );

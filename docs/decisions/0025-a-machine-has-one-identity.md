@@ -26,7 +26,7 @@ with no uniqueness rule (`cloud/server/src/routes/pair.rs`, `routes/instances.rs
      `/etc/machine-id`, macOS platform UUID) and the node home's path, salted per account. The raw
      id never leaves the computer. It is sent at join and on each heartbeat.
 2. **One machine per node home.** Two homes on one computer are two machines. The second is named
-   with a suffix (`VECTORGP66 (dev)` for the ADE dev build's `.dev/orrery-home`). They never share
+   with a suffix (`dev-laptop (dev)` for the ADE dev build's `.dev/orrery-home`). They never share
    sessions or a lease.
 3. **How a join resolves:**
    - Same key: the same machine, with a new node token (0023 §2).

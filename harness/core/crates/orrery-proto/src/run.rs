@@ -12,7 +12,7 @@ use crate::frame::CancelReason;
 /// Where input sent to a busy run lands.
 ///
 /// `steer`, `queue` and `inject` are one `send` with three targets, not three
-/// paths (the DeepSeek harness's `followup` / `steer` / `inject`).
+/// paths.
 #[non_exhaustive]
 #[derive(
     Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,

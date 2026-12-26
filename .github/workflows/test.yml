@@ -28,6 +28,8 @@ jobs:
       - run: pnpm -C harness/clients/chat-angular test
       - run: pnpm -C harness/clients/bind-ts test
       - run: pnpm -C harness/clients/anim-ts test
+      # Nothing personal, no study of another product (scripts/public.test.mjs).
+      - run: node --test scripts/public.test.mjs
 
   # The harness is a separate product from the desktop app, so it gets its own job and
   # neither waits on the other. Deliberately NOT `cargo test --workspace`: the

@@ -12,7 +12,7 @@
   and the status line are Tier 1 elements only the host declares (invariant 12, decision 0042).
 - **Keys cannot be bound.** An extension has no way to bind a key.
 
-Pi's extensions draw their own terminal components. That cannot happen here: the host declares
+Some harnesses let extensions draw their own terminal components. That cannot happen here: the host declares
 the UI (decision 0002), and the terminal is a client's (decision 0037 §7).
 
 ## Decision

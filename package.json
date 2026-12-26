@@ -10,7 +10,6 @@
     "release:views": "node scripts/release/local-views.mjs",
     "release:smoke": "node scripts/release/smoke.mjs",
     "release:rollback": "node scripts/release/rollback.mjs",
-    "factory": "node scripts/factory/factory.mjs",
     "deploy:cloud": "node scripts/deploy/cloud.mjs",
     "design": "node scripts/design/serve.mjs",
     "orrery:build": "node scripts/dev/orrery-dev.mjs build",

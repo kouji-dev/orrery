@@ -11,8 +11,7 @@ note that platform decision [0011](../../../docs/decisions/0011-agent-mode-is-th
 - ACP (the Agent Client Protocol) is how editors run coding agents: JSON-RPC over stdio, the editor as the client,
   the agent as the server. Zed created it. It now has its own organisation, SDKs in Rust, TypeScript, Python, Kotlin
   and Java, a test kit, and a registry of 45 agents that editors read.
-- Empryo serves ACP (`empryo acp`) to Zed and T3 Code with a full editor experience. DeepSeek Harness cut its ACP
-  bridge back to automation after it "had become a second interactive product UI".
+- One harness cut its ACP bridge back to automation after it "had become a second interactive product UI".
 - Orrery's own clients talk to the harness over AG-UI. ACP carries a fixed set of content: text, reasoning, tool
   calls with diffs and terminals, plans, permission requests, forms, models and modes. It has no custom UI.
 
@@ -47,7 +46,7 @@ note that platform decision [0011](../../../docs/decisions/0011-agent-mode-is-th
    not sent.
 7. **MCP servers the editor sends in `session/new`** are added to that session, under the folder's trust.
 8. **Narrow on purpose.** Orrery's own extras (steering, sub-agents, cost) are not sent in version 1. Each is added
-   later under `_meta.getorrery`, by decision, as Empryo does under `_meta.empryo`.
+   later under `_meta.getorrery`, by decision.
 9. **Listed in the ACP registry,** so editors offer Orrery by name. Sign-in uses the registry's terminal method:
    `orrery` in a terminal, where the person sets up a provider.
 
@@ -65,5 +64,5 @@ note that platform decision [0011](../../../docs/decisions/0011-agent-mode-is-th
 
 ## Open questions
 
-- Reading the editor's unsaved buffers through `fs/read_text_file`, as Zed offers.
+- Reading the editor's unsaved buffers through `fs/read_text_file`.
 - Which `_meta.getorrery` extras come first.

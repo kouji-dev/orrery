@@ -139,7 +139,7 @@ provider only.
 
 Clippy `-D warnings` on touched crates, `cargo xtask deps-check`, manual-
 testing checklists (`runs-agents.md`, `clients-ratatui.md`,
-`clients-ink.md`) and `LOG.md`; one run of the original prompt against
+`clients-ink.md`); one run of the original prompt against
 Gemini by the user.
 
 ## Order
@@ -172,7 +172,7 @@ flow's shell step; it can move to `SpawnSpec::shell` with its next change.
 | B4 · the brief's `budget:` line | `budget::split_brief` parses a closing `budget: max_turns=<n> max_usd=<dollars>` and strips it; core's `DEFAULT_BRIEF_PROMPT` and both extensions' `prompts/brief.md` ask for an exit condition and the line | `budget::tests::a_briefs_budget_line_is_parsed_and_stripped`; `budgets.rs` `the_call_then_the_brief_then_the_config` |
 | B5 · core's exit section | `budget::EXIT_SECTION`, appended by `Agents::run_agent` to every sub-agent's system prompt (after the extension's; never persisted, so a restore does not double it) | `budgets.rs` `every_sub_agent_is_told_when_to_stop`; `budget::tests::the_exit_section_always_comes_last` |
 | B6 · provider limits | `orrery-kernel/src/retry.rs` `RetryPolicy::gave_up` (`rate-limited by <provider> · retried N× · try again in 40s`) and `too_long` (a provider wait past `LONGEST_WAIT_MS` = 60 s stops at once); used in `turn.rs` `stream_pass` / the `Failed` outcome. Gemini: `RESOURCE_EXHAUSTED` is a rate limit whatever status carried it | `orrery-kernel` `retry::tests::a_rate_limit_that_ends_the_run_names_the_provider_and_the_wait`; `orrery-harness/tests/retry.rs` (`exhaustion_is_an_outcome`, `a_long_retry_after_stops_at_once_saying_when`); `orrery-ext-provider-gemini/tests/stream.rs` |
-| B7 · both modes | `run -p` through the binary (above); bare `orrery --max-turns 1` driven through ConPTY (`LOG.md`) | — |
+| B7 · both modes | `run -p` through the binary (above); bare `orrery --max-turns 1` driven through ConPTY | — |
 
 The interactive stop line (`orrery-cli/src/session.rs` `stopped_by`, part
 D's file) names `budget.maxTurns` but not `--max-turns`, and not the level a
@@ -190,7 +190,7 @@ unchanged.
 | C4 · check-in | `wait_for` wakes at `check_in` (call `check_in_s` → the shortest a target was spawned with → `DEFAULT_CHECK_IN` 300 s) with `Woke::CheckIn` and a digest per working child; a timeout returns the same shape (`timed-out`), not an error. `SpawnSpec.check_in`, `SpawnRequest.check_in_secs`; `spawn_agents` `check_in_s`; `[extensions.subagents] checkInSecs` | `reports.rs` `a_check_in_wakes_the_producer_with_a_digest`; `orrery-ext-subagents` `the_check_in_is_the_calls_then_the_configs_then_cores` |
 | C5 · `orrery session show <id> --agent <agent>` | `orrery-cli/src/cmd/session.rs` (branch from `agent.spawned`; header names the agent and its creator; `--json` adds `agent`; an unknown agent is a usage error listing the session's agents); tool lines show their input and outcome | `orrery-cli/tests/reports.rs` |
 | C6 · `wait_for` tells the model to inspect before re-spawning | `tools.rs` description; `docs/reference/agent-tools.md` regenerated | `tools::tests::the_reference_doc_matches_the_code` |
-| C7 · session `01a0e778` replayed | fixture routed by who asks (brief, child, main by tool results seen): one spawn, a budget stop at the sub-agent cap, main's wait returns `budget-stop` with the found-so-far, main answers from it, nothing re-spawned, nothing re-delivered | `orrery-harness/tests/report_replay.rs`; `orrery-cli/tests/reports.rs` (`run -p --json`); ConPTY run in `LOG.md` |
+| C7 · session `01a0e778` replayed | fixture routed by who asks (brief, child, main by tool results seen): one spawn, a budget stop at the sub-agent cap, main's wait returns `budget-stop` with the found-so-far, main answers from it, nothing re-spawned, nothing re-delivered | `orrery-harness/tests/report_replay.rs`; `orrery-cli/tests/reports.rs` (`run -p --json`); ConPTY run |
 
 Left for E: the sub-agent's tool lines still show in main's thread
 (`● agent.list_agents` under the `wait_for` line); the `wait_for` outcome is
@@ -216,7 +216,7 @@ control wire.
 | D3 · cells | `orrery-cells` / `@getorrery/cells` `chrome::indicator` (`2 agents · 1 background task`, `2a · 1bg` under 64 columns, focused `inv` or `› …` in mono), `INDICATOR_MARK` / `indicator_mark` (a zero-width run so a client finds it for a click); `FooterView.agents`, `.indicator` (the client's focus) | `chrome.rs` `task_indicator`; `agent.rs` footer count; `cells-ts/test/tasks.test.ts` |
 | D4 · both clients | ratatui and Ink: focus thread → input → indicator — ↓ from the input only when history is at its newest (the caret is always on the last line in both composers) and something runs; ↑/Esc back; other keys give focus back and are typed; Enter or a click opens the list (`ui.intent open`); in the list Enter → `view.switch` (`{agent, task}` or `{task}`), `x` stops, Esc closes and the input has the keys; hints `enter tasks · ↑ input`, `↑↓ move · enter view · x stop · esc close` | ratatui `fullscreen.rs` (6 new: by kind, the ↓ rule, nothing running, Enter/click opens, mono `›`, Enter on a row); Ink `design.test.tsx` "the task indicator" (6), `fullscreen.test.tsx` `reaches the indicator with ↓` |
 | D5 · conformance | `ui-task-indicator.jsonl` (by-kind counts, rows with `agent`/`attached`, an agent finishing drops `agents`); `SCENARIO_COUNT` 29 in `orrery-client` and `@getorrery/client`; README row | `orrery-client` and `@getorrery/client` conformance, ratatui snapshot `conformance__ui-task-indicator`, Ink conformance (+ a fullscreen draw of the scenario in `design.test.tsx`), json round-trip |
-| D6 · verify | clippy `-D warnings` on `orrery-cells`, `orrery-client-ratatui`, `orrery-proto`, `orrery-client`, `orrery-cli`; `tsc` on cells-ts, sdk-ts, Ink; checklists `clients-ratatui.md` §D3, `clients-ink.md`; `LOG.md` | — |
+| D6 · verify | clippy `-D warnings` on `orrery-cells`, `orrery-client-ratatui`, `orrery-proto`, `orrery-client`, `orrery-cli`; `tsc` on cells-ts, sdk-ts, Ink; checklists `clients-ratatui.md` §D3, `clients-ink.md` | — |
 
 **Contract for E.** A client sends `ui.intent { node: "tasks", action:
 "view.switch", value: { agent: "<id>", task: "<tN>" } }` (a process:
@@ -247,7 +247,7 @@ person's `/finder …` runs an attached agent; `↓` `enter` `enter` on its row
 glob *`); typing `only count src` reaches its inbox at once and its thread
 shows it; the header follows it to `done · 3 turns`; `↓ ↓ ← enter` → main's
 thread with only the block. Non-interactive: `serve` + `view.switch` +
-`run.send` (`LOG.md`).
+`run.send`.
 
 | Step | Where | Tests |
 | --- | --- | --- |
@@ -258,7 +258,7 @@ thread with only the block. Non-interactive: `serve` + `view.switch` +
 | E3 · both clients | ratatui (`app/screen.rs`, `app/fullscreen.rs`, `app.rs`) and Ink (`screen.ts`): the view's body is the whole thread (`Thing::View`), its header pinned on the top rows, not drawn as an overlay; focus input → indicator → switcher (`↓`; straight to the switcher when nothing runs; also from a read-only log), `←→` move, `enter` → `view.switch {agent: <view>}` (scroll back to the newest), `↑` indicator/input, `esc` input; hints `enter tasks · ↓ views · ↑ input`, `←→ move · enter switch · ↑ back · esc input`; typing in an agent's view is sent at once, never queued behind the attached run | ratatui `tests/fullscreen.rs` (4 new: covers the thread, the switcher keys, a log view, typing at once); Ink `design.test.tsx` "a view per agent" (4) and "typing in an agent's view" |
 | E4 · conformance | `ui-agent-view.jsonl` (switch, live redraws, `sent` → `user`, `done`, `agents` dropped); `SCENARIO_COUNT` 30; README row | `orrery-client` and `@getorrery/client` conformance, ratatui snapshot `conformance__ui-agent-view`, Ink conformance (+ a fullscreen draw in `design.test.tsx`), json round-trip |
 | E5 · the interactive budget stop | `session.rs` `stopped_by`: `stopped by the turns limit … orrery --max-turns <n> … [budget] maxTurns`, the cost limit with `--budget <usd>` / `[budget] maxUsd` (part B's note) | `session.rs` `a_budget_stop_names_the_flag_and_the_key` |
-| E6 · verify | clippy `-D warnings` on `orrery-cli`, `orrery-cells`, `orrery-client-ratatui`, `orrery-proto`, `orrery-client`; `tsc` on cells-ts and Ink; checklists `clients-ratatui.md` §D4, `clients-ink.md`, `runs-agents.md`; `LOG.md` | — |
+| E6 · verify | clippy `-D warnings` on `orrery-cli`, `orrery-cells`, `orrery-client-ratatui`, `orrery-proto`, `orrery-client`; `tsc` on cells-ts and Ink; checklists `clients-ratatui.md` §D4, `clients-ink.md`, `runs-agents.md` | — |
 
 Left: ratatui's inline mode has no views (decision 0031 open question 1);
 the view is redrawn whole (a replace of its node, at most 400 items / 400

@@ -16,8 +16,7 @@ Drawn so far on `design/harness/harness-components.dc.html#mods`: Claude Code an
 the TUI and the phone, New session's Agent step, and Orrery inside an editor, each beside the ACP messages it sends.
 The sign-in state is still to draw.
 **Evidence.** Gathered 2026-11-07, in the session rather than the repo: Zed's client (`crates/agent_servers`,
-`crates/acp_thread`, the crate `agent-client-protocol` 5.0), Empryo's `empryo acp` page, `pi-acp`, DeepSeek Harness's
-note "ACP as an automation-only protocol", and Conductor's docs.
+`crates/acp_thread`, the crate `agent-client-protocol` 5.0).
 
 ## Impact check
 
@@ -41,8 +40,7 @@ note "ACP as an automation-only protocol", and Conductor's docs.
 | No colour | The mark is a word, "external", not a colour |
 | No flicker, jump or lost scroll | Its updates patch its rows in place |
 
-**Against the best.** Zed for running agents, Empryo for serving editors. Different on purpose: another agent's
-work is kept in Orrery's session and reachable from every client and machine, and its file and terminal requests go
+**Different on purpose:** another agent's work is kept in Orrery's session and reachable from every client and machine, and its file and terminal requests go
 through Orrery's policy.
 
 ### DX

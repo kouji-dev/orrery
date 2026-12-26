@@ -191,12 +191,12 @@ async fn pairing_one_key_twice_is_the_same_machine() {
     let app = TestApp::new();
     let (me, _) = person(&app, "a@example.com").await;
     let pk = key();
-    let first = pair(&app, &me, "VECTORGP66", &pk, Some(fp('a', '1')), false).await;
+    let first = pair(&app, &me, "dev-laptop", &pk, Some(fp('a', '1')), false).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.text);
     assert_eq!(first.body["resolution"], "new");
-    assert_eq!(first.body["machine_name"], "VECTORGP66");
+    assert_eq!(first.body["machine_name"], "dev-laptop");
     let old = first.body["access_token"].as_str().unwrap().to_string();
-    let again = pair(&app, &me, "VECTORGP66", &pk, Some(fp('a', '1')), false).await;
+    let again = pair(&app, &me, "dev-laptop", &pk, Some(fp('a', '1')), false).await;
     assert_eq!(again.body["resolution"], "same", "{}", again.text);
     assert_eq!(again.body["machine_id"], first.body["machine_id"]);
     let machines = get(&app, "/api/v1/machines", Some(&me)).await.body;
@@ -300,7 +300,7 @@ async fn a_join_token_joins_once_and_can_take_over() {
         assert!(!t.body[k].is_null(), "{k}: {}", t.text);
     }
     let token = t.body["join_token"].as_str().unwrap().to_string();
-    let body = json!({ "join_token": token, "public_key": key(), "os": "Windows", "name": "VECTORGP66", "fingerprint": fp('e', '1') });
+    let body = json!({ "join_token": token, "public_key": key(), "os": "Windows", "name": "dev-laptop", "fingerprint": fp('e', '1') });
     let j = post(&app, "/api/v1/machines/join", None, body.clone()).await;
     assert_eq!(j.status, StatusCode::OK, "{}", j.text);
     assert_eq!(j.body["resolution"], "new");
@@ -345,7 +345,7 @@ async fn a_join_token_joins_once_and_can_take_over() {
         json!({ "join_token": token, "public_key": key(), "fingerprint": fp('e', '2') }),
     )
     .await;
-    assert_eq!(j.body["machine_name"], "VECTORGP66 (dev)", "{}", j.text);
+    assert_eq!(j.body["machine_name"], "dev-laptop (dev)", "{}", j.text);
 }
 
 #[tokio::test]

@@ -29,7 +29,7 @@ This plan owns translation **#3** (`Subject`).
 
 ### The rule grammar
 
-Borrow [Claude Code's ergonomics](https://code.claude.com/docs/en/permissions): `Tool` or `Tool(specifier)`, three lists — `deny`, `ask`, `allow` — evaluated in that order, **first match wins, specificity deliberately irrelevant**, and an allow can never carve an exception out of a deny. Add what a multi-principal system needs.
+The rule format is `Tool` or `Tool(specifier)`, three lists — `deny`, `ask`, `allow` — evaluated in that order, **first match wins, specificity deliberately irrelevant**, and an allow can never carve an exception out of a deny. Add what a multi-principal system needs.
 
 | Aspect | Example | Selector matches |
 |---|---|---|
@@ -188,7 +188,7 @@ pub trait Broker: Send + Sync {
 
 `creds` is the shape that matters: a provider hands the broker a request to *use* a credential (sign this header), not a request to *read* one. Rotation rewrites the name and nothing holding a reference changes.
 
-**Say plainly which layer enforces.** Claude Code's docs are candid that a `Bash(curl *)` deny stops `curl https://x` but not `/usr/bin/curl https://x` or `sh -c 'curl https://x'`. Patterns describe intent; they do not enforce. So: **rules decide whether to ask; the broker and the token decide what can be touched.** A `spawn` grant is enforced where the process is created, not by the string that matched. Put this paragraph in the crate docs.
+**Say plainly which layer enforces.** A `Bash(curl *)` deny stops `curl https://x` but not `/usr/bin/curl https://x` or `sh -c 'curl https://x'`. Patterns describe intent; they do not enforce. So: **rules decide whether to ask; the broker and the token decide what can be touched.** A `spawn` grant is enforced where the process is created, not by the string that matched. Put this paragraph in the crate docs.
 
 ### Audit
 

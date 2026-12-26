@@ -51,7 +51,7 @@ reference library (`@a2ui/web_core`).
 | No colour | Tones are words and glyphs, as today |
 | No flicker, jump or lost scroll | Data patches in place. An attached line appears under a finished tool row without moving what is above it |
 
-**Against Claude Code's mods.** The same places (a pane, the band) and a reach into the host's own parts, but by
+**Places and reach.** The same places (a pane, the band) and a reach into the host's own parts, but by
 attaching under them rather than replacing them; no code runs in the client; any language; JSON rather than JavaScript.
 
 ### DX
@@ -75,7 +75,7 @@ the clients and the mods. Each step ends with its specs passing and its docs wri
 
 - [x] Decisions 0122, 0123 and 0124, proposed, and their rows in `vision.md` §5.
 - [x] The user validates this plan (2026-11-08): the three decisions are accepted, and 0094's status says superseded.
-- [x] Fixes from the 2026-11-07 audit (`TODO.md`) this plan depends on (2026-11-08): #5 (escape codes filtered out
+- [x] Fixes from the 2026-11-07 audit this plan depends on (2026-11-08): #5 (escape codes filtered out
       of drawn text, in ratatui and Ink: `printable`), #7 (install asks for consent and shows the reach card; the answers are
       kept as `[extensions.<id>] granted` and a load grants nothing else; a copy of one of Orrery's own names from
       another source is refused unless `--force`, then loads as a third party's; an update of ours keeps the old

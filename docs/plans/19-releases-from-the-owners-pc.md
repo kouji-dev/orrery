@@ -16,7 +16,7 @@ went through it on 2026-11-04.** The decision it needs is written once the owner
 
 All GitHub budgets are $0, with $12 of compute included a month. That covers 3 to 4 release pairs, and $11.08 went
 in the first 4 days of November. Renting is not the answer: a Linux machine cannot build the ADE's `.msi` or anything
-for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client, so it cannot be a builder.
+for Mac, and a Mac costs about $99 a month.
 
 | One release, today | Time | Cost |
 |---|---|---|
@@ -282,7 +282,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - **Codemagic.** 500 minutes are shared by both products, one build at a time, and no `target/` fits its 3 GB cache, so every
   build is cold. Past the minutes a release stops before anything is public, until they refill or GitHub's job runs it. It
   also holds the ADE's updater key.
-- **Mac still unproven.** Nothing has run on a real Mac, and the one at hand is a client's. Whether it can run a test
+- **Mac still unproven.** Nothing has run on a real Mac. Whether it can run a test
   `.dmg` is open, and so is the fallback.
 - **GitHub's self-hosted fee** does not apply: no runner is self-hosted here.
 

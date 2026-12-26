@@ -8,7 +8,7 @@ not grow by time at all")
 
 ## Context
 
-Measured on harness 0.4.0 ([the audit](../audits/2026-11-12/memory.md), item 109): with `/extensions` or `/ps` open,
+Measured on harness 0.4.0 (item 109): with `/extensions` or `/ps` open,
 the host's private memory rose about 1.3 MB every 10 seconds (10.3 to 25.8 MB in two minutes), stopped when the panel
 closed and was never given back. With nothing open it stayed at 10.2 MB.
 

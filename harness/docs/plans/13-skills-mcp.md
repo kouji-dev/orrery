@@ -18,7 +18,7 @@
 
 From [`00-overview.md`](00-overview.md):
 
-- **Adopt, do not extend.** A skill that works in Claude Code or Codex works here unchanged. If we need a field they do not have, that is a reason to think again.
+- **Adopt, do not extend.** A `SKILL.md` that works in other agents works here unchanged. If we need a field they do not have, that is a reason to think again.
 - MCP registers as extension id `mcp.<server>` — **no second namespacing scheme**.
 - Discovery and connection are different things: a server is *discovered* at session start, always, and *connected* when first needed.
 - A tool set that grows after the manifest was approved is exactly what the manifest exists to prevent.
@@ -29,7 +29,7 @@ From [`00-overview.md`](00-overview.md):
 
 ### Skills
 
-Adopt the `SKILL.md` format unchanged — the agentskills.io spec already works across Pi, Claude Code, Cursor and Codex.
+Adopt the `SKILL.md` format unchanged — the agentskills.io spec already works across many agents.
 
 ```rust
 pub struct SkillRef {
@@ -64,7 +64,7 @@ pub trait McpBroker: Send + Sync {
 Three decisions, straight from §4.11:
 
 1. **Namespaced like everything else.** A server registers as extension id `mcp.<server>`, so its tools are ordinary `ToolRef`s — `mcp.jira` + `create_issue` — inheriting namespacing, precedence, policy and audit unchanged. A server whose tool collides with an extension's is a **resolution event, not a failure** (plan 04).
-2. **Behind the same policy.** An MCP server is remote code with network access: it gets a grant, its calls are audited, and managed config can pin the allowlist — matching what Codex already does.
+2. **Behind the same policy.** An MCP server is remote code with network access: it gets a grant, its calls are audited, and managed config can pin the allowlist.
 3. **Connection lifecycle is the core's.** Discovered at session start, always. Connected when first needed. Health-checked, and a dead one **degrades its tools rather than stalling turns**.
 
 **`list_changed` does not silently extend the session.** The new tools are re-resolved against policy and either admitted and recorded in the ledger, or refused. This is the rule that keeps an approved manifest meaningful.
@@ -290,7 +290,7 @@ a tool set, a grant — and a copy of one hung off every skill would go stale.
    **Decided: config-side only, as the plan leans.** There is no sidecar file and no
    reserved front-matter key. `SkillSettings { scope, grant }` is read from the
    config layers and joined to the parsed document by name, so a `SKILL.md` governed
-   here is byte-identical to the one published for Claude Code or Codex — which is
+   here is byte-identical to the one published for other agents — which is
    the whole adoption promise, and it would be worth very little if we then asked
    authors to add a file.
 

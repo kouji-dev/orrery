@@ -15,7 +15,7 @@ should see**. Automated tests prove the pieces; these prove the product.
    (build, binary path, providers, the clients). Every checklist assumes it.
 2. **Pick the area** from the index below and walk its steps in order. Each
    step is `- [ ] action → expected`.
-3. **Record the run** in [LOG.md](LOG.md): date, commit, client, provider, and
+3. **Report the run** in the pull request or the reply: commit, client, provider, and
    what failed, as `area/step: what happened`. A failure that is a known bug
    gets its step marked `⚠ known: …` in the checklist, with the date.
 4. **Paid providers** (Gemini, Anthropic): only when the person asked for
@@ -61,11 +61,9 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 ## Conventions
 
 - `$orrery` is the binary from setup; commands are PowerShell.
-- **Builds and binaries live in the shared target folder**,
-  `C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target`
-  (`$env:CARGO_TARGET_DIR`, set in setup step 1). Never build into or run
-  from `<worktree>\target`; a script's default binary is
-  `$CARGO_TARGET_DIR\debug\orrery.exe`, else that folder. Extensions are
+- **Builds and binaries live in `$env:CARGO_TARGET_DIR`** (set in setup step 1),
+  else in the repo's `target`. A script's default binary is
+  `debug\orrery.exe` in that folder. Extensions are
   not there: they load from `$HOME\.orrery\extensions` (decision 0069).
 - Test at **80 and 40 columns** and with `NO_COLOR=1` where a step says
   `[narrow]` / `[mono]`.

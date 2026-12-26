@@ -66,7 +66,7 @@ One scripted run, then the same by hand:
       person's message on the right; a message sent from the ADE shows in Cloud web; its consent answered in
       Cloud web settled in the ADE.
 - [x] Live, Gemini (2026-10-16), by hand through the UIs on the running dev stack: Machines shows
-      VECTORGP66 online; key typed in Providers (masked, `••••` + last 4 shown back), Agent defaults
+      dev-laptop online; key typed in Providers (masked, `••••` + last 4 shown back), Agent defaults
       gemini / `gemini-3.1-flash-lite` / reasoning off saved; a session from Cloud web on
       `gperf/repo` answered PONG; listed once in ADE Agent mode (local), same transcript, person's
       message on the right; PING sent from the ADE answered in both. 2 turns, 218 in / 3 out tokens,
@@ -77,7 +77,7 @@ One scripted run, then the same by hand:
       its branch (`.dev/orrery-home · feat/harness_claude-0917`), not the session's repo/worktree.
 - [x] The three found live, fixed (harness decision 0054, 2026-10-16): the node's heartbeat names the
       delivered keys its own layer overrides (names only) and logs it once per change with the way out;
-      Cloud web says "`VECTORGP66` overrides `providers.default` locally — remove it there, or `orrery
+      Cloud web says "`dev-laptop` overrides `providers.default` locally — remove it there, or `orrery
       config unset providers.default`" beside the agent defaults / the provider and on the machine's page.
       A Cloud save already hinted the node through the relay (the 5-min wait was the hand removal); now a
       hand edit of the node's `config.toml` fetches at once too (2 s look). A session on a repo names the
@@ -89,9 +89,9 @@ One scripted run, then the same by hand:
       (`CloudStore.youName`). The avatar beside the person's messages shows the initial.
 - [x] GitHub sign-in through the real GitHub login: **pass.** On the dev Cloud (`cloud/web/.dev`), the
       owner signed in with GitHub on 2026-10-14 18:22 UTC: an OAuth state was issued (18:22:05), the
-      callback created the account `najih.driss73@gmail.com` with `github_id` 22368199 / login
+      callback created the account for the login
       `kouji-dev` and its web token (18:22:06). That session is the one the live run (step 1) used and
-      is still in use (last used 2026-10-16 16:00 UTC); VECTORGP66 is joined to that account
+      is still in use (last used 2026-10-16 16:00 UTC); dev-laptop is joined to that account
       (2026-10-16 13:09 UTC). The redirect (303 to github.com, the app's client, the callback
       `http://localhost:4310/api/v1/auth/github/callback`) checked again on 2026-10-16. Found: the
       evidence is in the database (`accounts`, `oauth_states`, `tokens`); `stack.log` is rewritten at

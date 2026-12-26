@@ -8,7 +8,7 @@ process); decision [0131](0131-memory-does-not-grow-with-time.md) (one more thin
 
 ## Context
 
-Read in harness 0.4.0 ([the audit](../audits/2026-11-12/threads-and-async.md)): the host read a line from an
+Read in harness 0.4.0): the host read a line from an
 extension with no limit, queued model events and answers on channels with no bound (a comment said "unbounded on
 purpose"), and read the next HTTP chunk before the last one was taken. A slow or wrong extension could make the host
 hold as much as it sent. Each extension also got a console host of its own on Windows, and the host ran one worker

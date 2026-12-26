@@ -7,7 +7,7 @@
 | § | Section | Answers |
 | --- | --- | --- |
 | 1 | Objectives | What this is and why it exists |
-| 2 | Current state | What Pi, Claude Code and Codex do today |
+| 2 | Current state | Where current harnesses fall short |
 | 3 | Core architecture | Which components exist and how they talk |
 | 4 | Component plan | What each component owns, with interfaces |
 | 5 | Client/server protocol | How a client and the kernel communicate |
@@ -28,11 +28,11 @@ Each objective answers a failure that exists today.
 | # | Objective | Problem today |
 | --- | --- | --- |
 | 1 | Make the harness itself composable | You inherit a harness's opinions; nobody lets you assemble the loop |
-| 2 | Isolate extensions from the process | Pi: a duplicate tool name exits 1; a transitive dependency breaks an unrelated extension |
+| 2 | Isolate extensions from the process | A duplicate tool name exits the harness; a transitive dependency breaks an unrelated extension |
 | 3 | Make loading observable | No report of what loaded, failed or was skipped |
-| 4 | Enforce permissions in the core | Pi ships none; Claude Code and Codex have config the agent runs inside, not a boundary extensions sit behind |
-| 5 | Own tool I/O with hard budgets | Pi's read loads whole files before applying limits |
-| 6 | Ship orchestration as primitives | Pi omits sub-agents by design, so every team rebuilds them differently |
+| 4 | Enforce permissions in the core | Permissions are config the agent runs inside, not a boundary extensions sit behind |
+| 5 | Own tool I/O with hard budgets | Reads load whole files before applying limits |
+| 6 | Ship orchestration as primitives | Sub-agents are left out by design, so every team rebuilds them differently |
 | 7 | Pinned, auditable supply chain | Extension sources are unsigned and unpinned; no proof of what ran |
 | 8 | One ecosystem across every surface | Extensions draw their own UI, so nothing ports between clients |
 | 9 | Extend in any language | Every harness requires TypeScript proficiency |
@@ -40,21 +40,13 @@ Each objective answers a failure that exists today.
 
 ## 2 · Current state
 
-| Capability | Pi | Claude Code | Codex CLI | Orrery |
-| --- | --- | --- | --- | --- |
-| Extension model | TypeScript only, in-process | Plugins, hooks, MCP | Plugins, skills, apps, MCP | Any language, out of process |
-| Extension isolation | None | None | None | Per-extension host |
-| Tool namespacing | Flat, conflicts fatal | Flat per source | Flat per source | `ext.tool`, conflicts survivable |
-| Permissions | None built in | allow/deny rules + hooks | Sandbox modes + approval policy | Capability grants in core |
-| OS sandbox | User's problem | Sandbox setting | Seatbelt / Landlock / restricted-token | None yet: rules decide whether a process starts, not what it touches; the broker bounds its time, output and process tree (audit 2026-11-12, item 69) |
-| Sub-agents | Not shipped | Yes, file-defined | Yes, TOML-defined | Core primitive |
-| Hooks / lifecycle | Event handlers | \~14 lifecycle events | Hooks (beta) | Typed interceptors |
-| Skills | `SKILL.md`, agentskills.io | `SKILL.md` via Skill tool | `SKILL.md` | Same spec, policy-scoped |
-| MCP | Not used — skills instead | Client | Client + server | Client + server, brokered |
-| Config layering | Global / project | Managed → user → project → local | Managed → user → profile → project | Managed → org → user → workspace → project |
-| Enterprise controls | None | Managed settings, marketplace allowlist | `requirements.toml`, MCP allowlist | Signed registry + audit stream |
-| UI surface | TUI, extension-drawn | TUI | TUI | AG-UI events, closed surface vocabulary, client-rendered |
-| Benchmarks / evals | None | External tooling | External tooling | Built-in runner, cross-harness adapters |
+Existing coding-agent harnesses share the same gaps: extensions run in the agent's process and can break
+each other, permissions are configuration the agent runs inside rather than a boundary, tool reads load whole
+files before limits apply, sub-agents are an optional extra, and evals are external scripts. Each requirement in
+§3 to §8 answers one of these gaps.
+
+Orrery has no OS sandbox yet: rules decide whether a process starts, not what it touches. The broker bounds its
+time, output and process tree (measured on harness 0.4.0, item 69).
 
 ## 3 · Core architecture
 
@@ -338,7 +330,7 @@ An MCP server needs no second scheme: it registers as an extension id of the for
 
 ### 4.5 · Provider
 
-**What it is.** Model I/O and nothing else. Thin, hand-written request builders per provider, no vendored SDKs, as argued in Pi.
+**What it is.** Model I/O and nothing else. Thin, hand-written request builders per provider, no vendored SDKs.
 
 **How it should work.** One streaming call per pass, an `AbortSignal` so a cancelled turn stops costing money at once, and a declared capability set the kernel reads before it builds the request.
 
@@ -767,7 +759,7 @@ A subject's effective set is its own rules intersected with its parent's (§4.10
 
 **Modes are permissions, not a UI state.** Because `mode(plan)` and `mode(execute)` are grantable like anything else, "this profile may never enter execute" is one line, and the router's mode switch in §4.6 is an ordinary capability request the policy engine answers.
 
-**Say plainly which layer enforces.** Claude Code's docs are candid that a `Bash(curl *)` deny stops `curl https://x` but not `/usr/bin/curl https://x` or `sh -c 'curl https://x'`. Patterns describe intent; they do not enforce. So: **rules decide whether to ask, the broker and the token decide what can be touched.** A `spawn` grant is enforced where the process is created, not by the string that matched — which is what lets the pattern layer be ergonomic without being load-bearing.
+**Say plainly which layer enforces.** A `Bash(curl *)` deny stops `curl https://x` but not `/usr/bin/curl https://x` or `sh -c 'curl https://x'`. Patterns describe intent; they do not enforce. So: **rules decide whether to ask, the broker and the token decide what can be touched.** A `spawn` grant is enforced where the process is created, not by the string that matched — which is what lets the pattern layer be ergonomic without being load-bearing.
 
 **Explainability is the point of the whole thing.** `orrery permissions explain <call>` dry-runs a call and prints the rule that matched, the layer and file it came from, and the verdict — the same provenance `orrery config explain` gives. Each minted token records the rule that produced it, so the audit answers "which rule allowed this" rather than "it was allowed".
 
@@ -787,7 +779,7 @@ Redaction is in the schema, not the deployment. Tool inputs are hashed. Credenti
 | Workspace | `.orrery/config.toml` | The team, committed | Yes |
 | Project | Nested `.orrery/`, closest wins | The developer | Yes |
 
-**Trust gating.** Project-local config, extensions and interceptors do not load until the project is trusted — cloning a repository must not be equivalent to running its code. Codex does the same.
+**Trust gating.** Project-local config, extensions and interceptors do not load until the project is trusted — cloning a repository must not be equivalent to running its code.
 
 **Startup order, because trust and discovery depend on each other.** The sequence is fixed and one-directional, so nothing that a project could supply gets a vote on whether the project is trusted.
 
@@ -868,7 +860,7 @@ stateDiagram-v2
 
 Two extension mechanisms that already have industry-standard shapes. Adopt both as specified; add only the governance layer.
 
-**Skills.** Adopt the `SKILL.md` format unchanged — the agentskills.io spec already works across Pi, Claude Code, Cursor and Codex.
+**Skills.** Adopt the `SKILL.md` format unchanged — the agentskills.io spec already works across many agents.
 
 ```ts
 interface SkillRef {
@@ -897,7 +889,7 @@ interface McpBroker {
 Three decisions:
 
 1. **Namespaced like everything else.** A server registers as an extension id `mcp.<server>`, so its tools are ordinary `ToolRef`s — `mcp.jira` + `create_issue` — with no second namespacing scheme (§4.4). A server whose tool collides with an extension's is a resolution event, not a failure.
-2. **Behind the same policy.** An MCP server is remote code with network access; it gets a grant, its calls are audited, and managed config can pin the allowlist — matching what Codex already does with MCP server allowlists in managed requirements.
+2. **Behind the same policy.** An MCP server is remote code with network access; it gets a grant, its calls are audited, and managed config can pin the allowlist.
 3. **Connection lifecycle is the core's.** Discovery and connection are different things: a server is *discovered* at session start, always, and *connected* when first needed. Servers are health-checked, and a dead one degrades its tools rather than stalling turns. A `list_changed` notification does not silently extend the session — the new tools are re-resolved against policy and either admitted and recorded in the ledger or refused, because a tool set that grows after the manifest was approved is exactly what the manifest exists to prevent.
 
 **Discovery.** One pass at session start resolves skills, prompts, MCP servers and extensions across the layers then in force (§4.9, step 3), producing the manifest the load ledger reports. If it is in the model's visible set, it is in the manifest. Connecting to a discovered server may happen later; discovering one may not.
@@ -1310,9 +1302,8 @@ The TUI has to pick one of two models, and they are different programs:
 | Live regions | Easy (spinners, meters) | Only the last lines |
 | Text selection | Lost | Native |
 | Scrollback | Reimplemented | Native |
-| Used by | Codex (Ratatui) | Claude Code (Ink), Codex's earlier TS CLI |
 
-Codex went full-screen, then replaced its history widget with an append-only log to get selection and scrolling back — and lost streaming doing it. **Decision: hybrid, built in React.** Settled turns are appended to scrollback and never redrawn; only the active turn and a footer live in a small screen-bottom region, so selection and scrollback stay native for everything finished. React is what makes the TUI and the web client one component set over the same surfaces, driven by the same AG-UI events — the alternative, a native Rust TUI, is faster to start but splits the component work in two. First target is the TUI; the web client reuses it.
+A full-screen client that switched to an append-only log to get selection and scrolling back lost streaming in the process. **Decision: hybrid, built in React.** Settled turns are appended to scrollback and never redrawn; only the active turn and a footer live in a small screen-bottom region, so selection and scrollback stay native for everything finished. React is what makes the TUI and the web client one component set over the same surfaces, driven by the same AG-UI events — the alternative, a native Rust TUI, is faster to start but splits the component work in two. First target is the TUI; the web client reuses it.
 
 > **The build diverged here, on purpose.** This document is the source spec and its argument stands as written; what shipped is two reference renderers over one AG-UI stream — ratatui inside the binary and React/Ink beside it — because the web/ADE client is Angular + kouji-ui, so the shared-component argument above does not apply. What is actually shared is the surface vocabulary and one conformance suite all of them run. Recorded as **translation #16** in [`plans/00-overview.md`](plans/00-overview.md), built in plans 09b and 09c.
 
@@ -1405,4 +1396,4 @@ WASM and Node hosts ship in phase 2; the other language paths wait until the con
 
 - [Claude Code permission rules](https://code.claude.com/docs/en/permissions) — the rule grammar and deny → ask → allow evaluation borrowed in §4.8
 - agentskills.io — the `SKILL.md` specification adopted unchanged in §4.11
-- Public issue trackers and documentation for Pi, Claude Code and Codex — the failures catalogued in §1 and §2
+- Public issue trackers and documentation of existing harnesses — the failures catalogued in §1

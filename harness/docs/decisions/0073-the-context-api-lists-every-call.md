@@ -16,8 +16,7 @@ Everything else an extension asks for or answers is outside it: `agents.spawn` a
 `policy.check` and `router.route`. So the TypeScript SDK lacks `agents.spawn`, `agents.join` and
 `person.ask` and no test noticed.
 
-Decisions 0074–0084 add about twenty-five calls
-([`research/extension-api-additions.md`](../research/extension-api-additions.md)). Without this
+Decisions 0074–0084 add about twenty-five calls. Without this
 decision they would drift the same way.
 
 ## Decision

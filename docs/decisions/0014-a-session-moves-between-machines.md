@@ -11,8 +11,6 @@ leaves by commit and push") gains a second way out, the handoff bundle.
 A person starts a task on their own computer, then wants it to keep running in the cloud, or the
 other way round. Decision 0013 puts the conversation in Cloud. Moving the work also takes the code
 that isn't committed yet, the profile the session ran with, and a single writer that changes hands.
-Claude Code's "teleport" moves code through git and the conversation through its server-side
-transcript.
 
 ## Decision
 
