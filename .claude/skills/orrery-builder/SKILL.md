@@ -8,6 +8,8 @@ description: Build Orrery, one feature at a time. Only when the user types /orre
 2. Run `node .orrery/step.mjs builder start`, then do the step it prints.
 
 Rules:
+- product/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
+- The loop has no end and no daily limit. When a feature is ready for review, take the next one from the bucket at once. Only I stop it.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - The bucket holds every idea. Use it only through `node .orrery/bucket.mjs`:
   - `next` shows the item to work on. `list` or `list later` shows the others.

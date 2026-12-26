@@ -10,6 +10,8 @@ description: Look for new ideas for Orrery without stopping. Only when the user 
 Rules:
 - The builder works in another worktree. You only look and suggest.
 - Study the code in this folder with the Read, Grep and Glob tools.
+- product/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
+- The loop has no end and no daily limit. When a part is studied, go to the next one at once. It only rests while 20 validated ideas wait. Only I stop it.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - At D2, start the `ideator` subagent twice, as a user and as a UX designer. Give both the part to study
   and the output of `node .orrery/bucket.mjs list`. Answer D3 to D7 from their reports.

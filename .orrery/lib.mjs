@@ -1,12 +1,13 @@
 // .orrery/lib.mjs: shared by the other scripts
 import fs from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 
 export const dir = import.meta.dirname, root = dir + '/..'
 export const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r/g, '') : ''
 export const fail = m => { console.error(m); process.exit(1) }
-const gitDir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, encoding: 'utf8' }).trim()
-// The approved copies sit in this checkout's git folder
+// The approved copies sit in this checkout's git folder. In a worktree, .git is a file that names it.
+const dotGit = root + '/.git'
+const gitDir = fs.statSync(dotGit).isFile() ? path.resolve(root, read(dotGit).replace('gitdir:', '').trim()) : dotGit
 export const FILE = { vision: root + '/product/vision.md', workflow: root + '/product/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals',
   bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: gitDir + '/orrery-approved' }
@@ -24,12 +25,6 @@ export const items = () => {
 // Why a loop should rest now, or nothing. The limits are in config.json.
 export function resting(loop, s) {
   if (s.restUntil > Date.now()) return 'nothing to do for the moment'
-  const today = new Date().toLocaleDateString('sv')
-  const log = read(dir + '/log.jsonl').split('\n').filter(Boolean).map(l => JSON.parse(l))
-    .filter(l => l.loop === loop && new Date(l.time).toLocaleDateString('sv') === today)
-  if (log.length >= (config.stepsPerDay ?? 300)) return `${log.length} steps done today`
-  const built = log.filter(l => l.step === 'B11').length
-  if (s.at === 'I1' && built >= (config.featuresPerDay ?? 1)) return `${built} feature(s) finished today`
   const open = items().filter(i => i.status === 'new').length
   if (s.at === 'D1' && open >= (config.openIdeas ?? 20)) return `${open} ideas are already waiting`
 }

@@ -1,6 +1,4 @@
 {
-  "featuresPerDay": 1,
-  "stepsPerDay": 300,
   "openIdeas": 20,
   "proof": {
     "B3": "node --test \"scripts/**/*.test.mjs\""

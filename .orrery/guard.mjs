@@ -72,9 +72,9 @@ if (input.hook_event_name === 'UserPromptSubmit') {
 const userHere = mine && fs.existsSync(userFile) && Date.now() - fs.statSync(userFile).mtimeMs < 30 * 60000
 const alone = mine && !userHere
 
-// One guard at a time, in case two sessions are open
+// One guard at a time, in case two sessions are open. Not before each tool: that must stay quick.
 const lock = dir + '/.lock'
-try {
+if (input.hook_event_name !== 'PreToolUse') try {
   if (fs.existsSync(lock) && Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock)
   fs.mkdirSync(lock)
   try { if (alone) restore(); approvals() } finally { fs.rmdirSync(lock) }
@@ -117,27 +117,42 @@ function lockedFile(p, cwd) {
   const inside = d => low === d.toLowerCase() || low.startsWith(d.toLowerCase() + '/')
   if (inside(home + '/.claude') && !/\/\.claude\/projects\/[^/]+\/memory(\/[^/]+\.md)?$/.test(low)) return full
   if (inside(slash(path.resolve(FILE.approved)))) return full
-  if (inside(here + '/.claude') || inside(here + '/.orrery')) return full.slice(here.length + 1)
-  if (inside(here) && /^product\/(vision\.md|workflow\.md|approvals\.md|bucket\.jsonl|ideas\.md)$/.test(low.slice(here.length + 1)))
-    return full.slice(here.length + 1)
+  if (inside(here) && /^(\.orrery(\/|$)|\.claude(\/settings[^/]*\.json|\/skills\/orrery-.*|\/agents\/(ideator|validator)\.md)?$|product\/(vision\.md|workflow\.md|approvals\.md|bucket\.jsonl)$)/
+    .test(low.slice(here.length + 1))) return full.slice(here.length + 1)
 }
+// Commands that change no file in the folder, one after the other or in a pipe
+const READS = new RegExp('^(rtk )?(' + ['(cat|head|tail|ls|wc|grep|rg|diff|cmp|stat|cut|echo|cd|pwd|Get-Content|Get-ChildItem|Select-String|Select-Object|Test-Path)',
+  'sed -n [\\d,]+p', 'git (status|log|diff|show|blame|ls-files|rev-parse|rev-list|fetch|add|commit|push|worktree list|branch --show-current)',
+  'node \\.orrery/step\\.mjs (builder|ideator) (start|show|yes|no|done)', 'node \\.orrery/bucket\\.mjs (add|set|product|next|list|scanned)',
+  'node ~/\\.claude/scripts/cargo-shared-target\\.mjs'].join('|') + ')(\\s|$)')
+function onlyReads(command) {
+  const c = command.replace(/<<-?\s*(['"])(\w+)\1([^\n]*)\n[\s\S]*?\n\2(?=\n|$)/g, ' $3')    // quoted text cannot run
+    .replace(/(['"])([\d,]+p)\1/g, '$2').replace(/'[^']*'|"[^"$`\\]*"/g, 'Q').replace(/\d?>(&\d|\s*\/dev\/null)/g, ' ')
+  if (/[>`({]|--output|--pre\b/.test(c)) return false
+  return c.split(/&&|\|\||[;|&\n]/).map(p => p.trim()).filter(Boolean).every(p => READS.test(p))
+}
+// The loop's own files, named in a command that may write
+const LOCKED = new RegExp('(vision|workflow|approvals)\\.md|bucket\\.jsonl|orrery-approved'
+  + '|(^|[\\s"\'`=/(])\\.orrery(/?([\\s"\'`;)&|*]|$)|/(step|bucket|guard|lib|start|config\\.json|security|log|scans|state-|session-|stop-|user-|note-))'
+  + '|\\.claude(/?([\\s"\'`;)&|*]|$)|/(settings|CLAUDE|hooks|plugins|scripts|skills/orrery-|agents/(ideator|validator)))', 'i')
 const t = input.tool_input ?? {}, cmd = (t.command ?? '').trim(), cwd = input.cwd || root
 const file = slash(t.file_path ?? t.notebook_path ?? '')
-const allowed = /^node \.orrery\/(step|bucket)\.mjs( ([\w.:-]+|"[^"$`\\]*"|'[^']*'))+$/
-const free = (allowed.test(cmd) && !/step\.mjs (accept|\w+ stop)/.test(cmd))
-  || /^node ~\/\.claude\/scripts\/cargo-shared-target\.mjs( --check| --json)?$/.test(cmd)
+const free = onlyReads(cmd)
 
 if (alone) {    // a loop runs alone and reads text written by strangers: always refuse, and by plain text
   if (file && lockedFile(file, cwd))
     block('Locked. Use bucket.mjs for the bucket. For the vision or workflow, write a file in product/proposals/.')
-  if (file && mine === 'ideator' && !/(^|\/)product\/proposals\/[^/]+\.md$/.test(file) && !/\/\.claude\/projects\/[^/]+\/memory\/[^/]+\.md$/.test(file))
+  const full = file && slash(path.resolve(cwd, file)).toLowerCase()
+  if (file && mine === 'ideator' && full.startsWith(here.toLowerCase() + '/') && !/\/product\/proposals\/[^/]+\.md$/.test(full))
     block('The ideator only looks and suggests. The builder changes the product.')
-  if (!free && /(vision|workflow|approvals)\.md|bucket\.jsonl|orrery-approved|\.orrery|\.claude/i.test(slash(cmd).replace(/com\.kouji\.orrery/gi, 'app-data')))
-    block('Locked for shell commands. Open these files with the Read tool, and use plain words in reasons.')
-} else {
+  const named = !free && slash(cmd).match(LOCKED)
+  if (named) block(`This command may change a file of the loop (${named[0].trim()}). Reading it is fine: use cat, grep or git diff alone, or the Read tool.`)
+} else {    // in a chat, the other scripts, the skills and the bucket change without a question: git shows the change
+  const soft = /^(\.orrery\/(step|bucket|lib)\.mjs|\.orrery\/(start\.sh|config\.json)|\.claude\/(skills|agents)\/[^*?]+|product\/bucket\.jsonl)$/i
+  if (/step\.mjs["']?\s+(accept|\w+\s+stop)/.test(slash(cmd))) ask('Only you approve the vision and workflow, or stop a loop. Allow this command?')
   const hit = file ? lockedFile(file, cwd) : !free && cmd.split(/[\s"'`=<>|;&(),]+/).filter(Boolean)
-    .map(w => /^(vision|workflow|approvals)\.md$|^bucket\.jsonl$/i.test(w) ? 'product/' + w : lockedFile(w, cwd)).find(Boolean)
-  if (hit) ask(`The guard protects ${hit}. Allow this ${file ? 'change' : 'command'}?`)
+    .map(w => /^(vision|workflow|approvals)\.md$|^bucket\.jsonl$/i.test(w) ? 'product/' + w : lockedFile(w, cwd)).find(h => h && !soft.test(h))
+  if (hit && !soft.test(hit)) ask(`The guard protects ${hit}. Allow this ${file ? 'change' : 'command'}?`)
 }
 const start = cmd.match(/^node \.orrery\/step\.mjs (builder|ideator) start$/)?.[1]
 if (start) fs.writeFileSync(`${dir}/session-${start}`, input.session_id)
