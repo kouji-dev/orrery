@@ -1,5 +1,7 @@
 {
   "openIdeas": 60,
+  "unreviewedRuns": 2,
+  "shareAt": 5,
   "proof": {
     "B3": "node --test \"scripts/**/*.test.mjs\""
   }

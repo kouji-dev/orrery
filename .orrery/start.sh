@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # .orrery/start.sh [builder|ideator|check]: checks the setup, keeps the computer awake and opens Claude Code
-# To run both loops, give each its own git worktree
+# To run both loops, give each its own git worktree. They exchange ideas through main
 cd "$(dirname "$0")/.."
 case "$(uname -s) $(pwd)" in "Linux /mnt/"[a-z]/*)
   echo "This is WSL, not Windows. Open Git Bash in this folder and run it again."; exit 1 ;;
@@ -30,6 +30,15 @@ case "$loop" in builder|ideator) ;; *) echo "Choose builder, ideator or check"; 
 
 # You started this yourself, so the vision and workflow as they are now count as approved
 node .orrery/step.mjs accept || exit 1
+
+# Nothing started from here can push, not even a script the guard cannot read. Fetching still works,
+# and sync.mjs alone may send the ideator's own files to main.
+n=${GIT_CONFIG_COUNT:-0}
+for from in https:// ssh:// git@; do
+  export "GIT_CONFIG_KEY_$n=url.https://the-loops-never-push.invalid/.pushInsteadOf" "GIT_CONFIG_VALUE_$n=$from"
+  n=$((n + 1))
+done
+export GIT_CONFIG_COUNT=$n
 
 # Keep the computer awake for as long as this script runs. The screen may still turn off.
 case "$(uname -s)" in

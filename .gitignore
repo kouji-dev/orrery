@@ -82,6 +82,8 @@ dist-ext/
 !/.orrery/guard.mjs
 !/.orrery/bucket.mjs
 !/.orrery/lib.mjs
+!/.orrery/sync.mjs
+!/.orrery/writes.mjs
 !/.orrery/workflow.md
 
 # ── Junk that actually turned up while building the harness ──────────────

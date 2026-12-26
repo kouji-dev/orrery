@@ -60,7 +60,7 @@ How could it integrate? Write a few ways and pick the strongest
 
 ### I14 ? Is every item small enough to build in one go?
 - yes -> I15
-- no -> I15: Split the big ones: add each part with the item as its parent, and mark the item as split, which takes it out of the run
+- no -> I15: Split the big ones: add each part with the item as its parent, in an order that leaves Orrery working after each part, and mark the item as split, which takes it out of the run
 
 ### I15 ? Can we build it now?
 Nothing it depends on is missing
@@ -129,10 +129,11 @@ Which files, data, platforms and users does it touch?
 - next -> P8
 
 ### P8 Compare approaches
-At least two, scored on fit, performance, security and simplicity
+At least two, scored on fit, performance, security and simplicity. For several bugs in one area, one of them is to rework the area
 - next -> P9
 
 ### P9 ? Is there a way that breaks nothing?
+A big idea the user approved may change the architecture and the decisions it names, never more. Its design holds the draft of the new decision and the way over for what exists
 - yes -> P10
 - no -> I1: Mark it as later, with what blocks it
 
@@ -161,7 +162,7 @@ Tests to pass, performance limits, security checks, all measurable
 Skill: build-and-prove
 
 ### B1 Write the tests
-For each item its own tests, so each can be proven alone. In the current branch. Never commit, merge, push or switch branches
+For each item its own tests, so each can be proven alone. In the current branch. Commit only at B11. Never merge, push or switch branches
 - next -> B2
 
 ### B2 Implement
@@ -205,7 +206,7 @@ Use each item as a user would, and compare with P3
 - no -> P8: Choose another approach
 
 ### B11 Leave the work for review
-Commit and push nothing. The user reviews, commits and merges it. Write the files of each item in the design file, then mark each item as built, which puts it in the release bucket
+Write the files of each item in the design file. Commit the run on this branch with `node .orrery/step.mjs builder commit "what changed"`, and push nothing. It also marks each item as built, which puts it in the release bucket. The user reviews and merges it. After two runs without a merge, the loop rests
 - next -> R1
 
 ### B12 ? Does everything work together?
@@ -241,7 +242,7 @@ Show the main features
 - next -> R7
 
 ### R7 Ship it
-Switch the features on, publish the GitHub release and mark the items as released
+Switch the features on and give the user the release command: the loops cannot push or publish. When it is out, mark the items as released
 - next -> R8
 
 ### R8 ? Is it working for users?
@@ -281,11 +282,11 @@ Every product, each with one or two ways to look that were not used last time
 - next -> D2
 
 ### D2 Send one scout per product
-Two scouts at a time, each with at most three helpers. They look for features, enhancements, improvements and bugs
+Two scouts at a time, each with at most three helpers. They look for features first, big ones too, then enhancements, improvements and bugs. What they say about the outside comes from pages they opened now, never from memory
 - next -> D3
 
 ### D3 Write the drafts
-Merge the ones that say the same, also across products. Drop the ones without a story or evidence
+Merge the ones that say the same, also across products. Drop the ones without a story or evidence. Then step back: put features together when they are better as one, and when three or more bugs sit in one area, also draft the rework that would end them all
 - next -> D4
 
 ### D4 ? Is there a draft that has not been judged?
@@ -297,7 +298,7 @@ Up to three at the same time, one draft each. They did not have the idea, and th
 - next -> D6
 
 ### D6 Save each verdict
-New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. Later if only the current vision says no. Skipped otherwise, with the reason
+New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. A big one then waits for the user's yes. Later if only the current vision says no. Skipped otherwise, with the reason
 - next -> D4
 
 ### D7 ? Do several later ideas point the same way?
@@ -305,5 +306,5 @@ New needs five times yes: it is new, people would use it, it can work, it fits t
 - no -> D8
 
 ### D8 Record the round
-Each product with the ways used, so the next round looks another way
+Each product with the ways used, so the next round looks another way. The script then sends the judged ideas to main
 - next -> D1

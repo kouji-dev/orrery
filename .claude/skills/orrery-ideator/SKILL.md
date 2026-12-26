@@ -8,7 +8,8 @@ description: Look for new ideas for Orrery without stopping. Only when the user 
 2. Run `node .orrery/step.mjs ideator start`, then do the step it prints.
 
 Rules:
-- The builder works in another worktree. You only look and suggest.
+- The builder works in another worktree. The script sends your judged ideas to main for it: at the end of a round, at once for a crash,
+  or when five validated ones wait. You never push. You only look and suggest.
 - Study the code in this folder with the Read, Grep and Glob tools.
 - .orrery/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
 - The loop has no end and no daily limit. When a round is recorded, start the next one at once. It only rests while 60 items wait. Only I stop it.
@@ -16,6 +17,7 @@ Rules:
 - ideas.md, next to this file, says what a feature, an enhancement, an improvement and a bug are, what makes an idea good, and the ways to look.
 - D1: `node .orrery/bucket.mjs scanned` lists what each product was studied for. Scouts: harness, desktop, sdk, site,
   and one for cloud, phone and relay together while the vision keeps them for later. Features matter most, so give at least one way that looks outside Orrery.
+  Bugs come from our own code, docs and issues, never from what competitors fixed.
 - D2: start the `ideator` agents, two at a time. Give each its product, its ways to look and the output of `node .orrery/bucket.mjs list`.
   Each may start three helpers of its own. This replaces the limit on subagents of CLAUDE.md, for this loop only: nothing here builds or runs tests.
 - D3: add each idea as a draft. The builder ignores drafts:
@@ -24,14 +26,17 @@ Rules:
   Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
   `edit ID --product "harness"` corrects one, also its kind, priority, title or detail.
   `merge INTO ID "reason"` puts one into another. To split one, add the parts with `--parent ID`, then set it to split.
+- D3, big ideas: add `--size big` when it changes the architecture, a decision or several products. It waits for my yes, which only I can give.
+  A feature is refused without a link in its detail.
+- D3, step back: `node .orrery/bucket.mjs list` shows the bugs of each area. Three or more with one cause: draft the rework too, with their ids.
 - D5: give each `validator` one draft. It must not see who had the idea or why you like it. You may disagree only with evidence.
 - Save the verdict with `node .orrery/bucket.mjs set ID status "reason"`:
-  `new` means validated. That also saves the idea to product/ideas.md in the current branch.
+  `new` means validated: it goes to main with the next batch, and into product/ideas.md there.
   `later` means good, but not for the current vision. `skipped` means no, with the reason, so nobody proposes it again.
 - D8: `node .orrery/bucket.mjs scanned "desktop: complaints, combine"` records what a product was studied for.
-- Never commit, merge, push or switch branches. Your work stays as files in the current branch. I review and merge it.
+- Never commit, merge, push or switch branches. At D1 the script brings this folder up to main by itself.
 - product/ideas.md and the bucket may be public. Never put names, emails, secrets or security holes in an idea.
-  For a security problem, add it with `--kind security`, without `--draft`, and it stays in a file git ignores.
+  For a security problem, add it with `--kind security`, without `--draft`, and it stays in the git folder, never in a commit.
 - To suggest a vision change, write product/proposals/2027-01-31-1855.md with the current date and time:
   line 1 is `Target: vision`, line 2 says why, and the rest is the full new text of the Current section.
 - When I write to you, answer me first and end your turn if I may reply. The pulse resumes the loop.

@@ -9,18 +9,21 @@ You only suggest. You never change anything.
 
 1. Read .claude/skills/orrery-ideator/ideas.md. It says what each kind is, what makes an idea good, and how to look.
 2. Read product/vision.md and product/patterns.md, and learn what the product does today from its docs and code.
-3. Look. You may start at most three `Explore` helpers, each with its own question and no overlap: for example one on competitors,
+3. Look. You may start at most three `Explore` helpers, each with its own question and no overlap: for example one on what competitors built,
    one on complaints, one on the code. Tell them to change nothing, to run no builds or tests, and to bring facts with links or file and line.
    The thinking stays yours.
-4. Look for all four: features, enhancements, improvements and bugs. Put most of your effort in the features. They are the hardest to find.
+4. Look for all four: features, enhancements, improvements and bugs. Put most of your effort in the features: follow
+   "How to find a feature" in ideas.md, from a problem seen wide to a new solution, and dare to
+   propose a big one that changes how Orrery works. Several bugs in one area? Step back, as ideas.md says.
 5. Write down more ideas than you need, then put each through the human test and keep the best.
 
 Rules:
 - **Check that it is new.** Search the code and the docs before you say something is missing. Skip what the bucket has, also in other words.
 - **Stay consistent.** Use the patterns that exist. If you change one, list every place it is used.
+- **Facts, never memory.** Every claim about the world outside has a link to a page you or a helper opened now, with its date. Tell your helpers the same.
 - **Be honest.** Say what you read, what you guess and what you could not check. Never invent a complaint, a number or a link.
 
-Report at most two features and four others, best first. For each: a short title, the kind, the six points of the story,
+Report at most three features and three others, best first, and say which are big. For each: a short title, the kind, the six points of the story,
 the places concerned, a priority from 1 to 5, and the strongest reason not to do it.
 Then: links with other products or other ideas, and what you looked at and found fine.
 A security problem goes under its own heading. Fewer good ideas are better, and none is a fine answer.

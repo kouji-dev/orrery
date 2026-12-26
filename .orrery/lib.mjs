@@ -1,6 +1,7 @@
 // .orrery/lib.mjs: shared by the other scripts
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 export const dir = import.meta.dirname, root = dir + '/..'
 export const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r/g, '') : ''
@@ -8,24 +9,67 @@ export const fail = m => { console.error(m); process.exit(1) }
 // The approved copies sit in this checkout's git folder. In a worktree, .git is a file that names it.
 const dotGit = root + '/.git'
 const gitDir = fs.statSync(dotGit).isFile() ? path.resolve(root, read(dotGit).replace('gitdir:', '').trim()) : dotGit
+// Security problems stay in the common git folder: every worktree of this computer sees them at once, and no commit ever does
+const common = fs.existsSync(gitDir + '/commondir') ? path.resolve(gitDir, read(gitDir + '/commondir').trim()) : gitDir
+// Each side adds only to its own file, so git never has two writers to join. items() reads them as one bucket.
+export const BUCKET = { user: 'product/bucket.jsonl', builder: 'product/bucket-builder.jsonl', ideator: 'product/bucket-ideator.jsonl' }
 export const FILE = { vision: root + '/product/vision.md', workflow: dir + '/workflow.md',
-  approvals: root + '/product/approvals.md', proposals: root + '/product/proposals',
-  bucket: root + '/product/bucket.jsonl', security: dir + '/security.jsonl', approved: gitDir + '/orrery-approved' }
+  approvals: root + '/product/approvals.md', proposals: root + '/product/proposals', gitDir,
+  shared: common + '/orrery-loops', security: common + '/orrery-loops/security.jsonl', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
 
-export const items = () => {
-  const all = new Map()
-  for (const l of (read(FILE.bucket) + '\n' + read(FILE.security)).split('\n').filter(Boolean).map(l => JSON.parse(l)))
+// Whose folder is this? A loop writes to its own file, a chat with the user to the user's
+export const who = () => Object.keys(LOOPS).find(l => JSON.parse(read(`${dir}/state-${l}.json`) || '{}').on) ?? 'user'
+
+// Every line of every file, oldest first. A line from before they were stamped counts as old as the one above it.
+export const parseLines = text => text.split('\n').filter(Boolean).map(l => JSON.parse(l))
+export function stamped(text) {
+  let last = ''
+  return parseLines(text).map(l => ({ ...l, at: last = l.at ?? l.answered ?? l.started ?? l.time ?? last }))
+}
+export function combine(texts) {
+  const all = new Map(), taken = new Set()
+  const lines = Object.entries(texts).flatMap(([by, text]) => stamped(text).map(l => ({ l, by }))).sort((x, y) => x.l.at < y.l.at ? -1 : x.l.at > y.l.at ? 1 : 0)
+  for (const { l, by } of lines) {
+    if (by === 'ideator' && taken.has(l.id)) continue    // the builder has it: a change that crossed it on the way comes too late
+    if (by === 'builder' && l.status && l.status !== 'new') taken.add(l.id)
     all.set(l.id, { ...all.get(l.id), ...l })
+  }
   return [...all.values()]
 }
+// A big idea changes how Orrery is built, so it and its parts wait for the user's yes. Gives the big one that waits.
+export function waitsForYes(i, all) {
+  for (let n = 0; i && n < 20; n++, i = all.find(x => x.id === i.parent)) if (i.size === 'big' && !i.approved) return i
+}
+export const texts = () => ({ ...Object.fromEntries(Object.entries(BUCKET).map(([by, f]) => [by, read(`${root}/${f}`)])), security: read(FILE.security) })
+export const items = () => combine(texts())
+
+export const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
+  maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim()
+export const quiet = f => { try { return f() } catch { } }
+// Changed files outside product/, where designs of dropped runs may stay
+export const dirty = () => git('status', '--porcelain', '--', '.', ':!product')
+
+// Runs that are built, but whose commit is not in origin/main yet. The commit names its run, so a rebase or a squash still counts.
+export const mergedRuns = () => new Set([...(quiet(() => git('log', 'origin/main', '--grep=Orrery-Run: ', '--format=%B')) ?? '')
+  .matchAll(/Orrery-Run: (\w+)/g)].map(m => m[1]))    // no origin/main: nothing is merged
+export function unreviewed() {
+  const runs = new Map(items().filter(i => i.status === 'built' && i.run).map(i => [i.run, i.subject]))
+  const names = runs.size ? mergedRuns() : new Set()
+  return [...runs].filter(([run]) => !names.has(run)).map(([run, subject]) => `${run} (${subject})`)
+}
+export const reviewLimit = () => config.unreviewedRuns ?? 2
 
 // Why a loop should rest now, or nothing. The limits are in config.json.
 export function resting(loop, s) {
   if (s.restUntil > Date.now()) return 'nothing to do for the moment'
   const open = items().filter(i => i.status === 'new').length
+  if (['I1', 'I2'].includes(s.at)) {
+    const wait = unreviewed()
+    if (wait.length >= reviewLimit()) return `${wait.length} runs wait for the user's review: ${wait.join(', ')}. The next run starts once one is in origin/main`
+  }
   if (s.at === 'D1' && open >= (config.openIdeas ?? 20)) return `${open} ideas are already waiting`
 }
 

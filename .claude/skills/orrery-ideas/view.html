@@ -3,163 +3,182 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Orrery ideas</title>
+<link rel="stylesheet" href="/tokens.css">
+<script>
+  const light = matchMedia('(prefers-color-scheme: light)'), theme = () => document.documentElement.dataset.theme = light.matches ? 'paper' : 'graphite'
+  theme(); light.onchange = theme
+</script>
 <style>
-  :root { color-scheme: light dark; --ink: light-dark(#1a1a1a, #eee); --line: light-dark(#ddd, #333); --soft: light-dark(#666, #999);
-    --box: light-dark(#f6f6f6, #1c1c1c); --page: light-dark(#fff, #121212) }
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; color: var(--ink); background: var(--page) }
-  h1 { font-size: 1.4rem } h2 { font-size: 1rem; margin-top: 2rem }
-  .soft { color: var(--soft) }
-  .loop { background: var(--box); padding: .6rem .9rem; border-radius: 6px; margin: .5rem 0 }
-  form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 .5rem }
-  input, select, button { font: inherit; padding: .3rem .6rem } input { flex: 1; min-width: 12rem }
-  button[aria-pressed=true] { font-weight: 600; text-decoration: underline }
-  .wide { overflow-x: auto }
-  table { border-collapse: collapse; width: 100% }
-  th { text-align: left; font-weight: 500; color: var(--soft) }
-  th, td { padding: .5rem .8rem .5rem 0; border-top: 1px solid var(--line); vertical-align: top; white-space: nowrap }
-  td.idea { white-space: normal; min-width: 18rem; width: 100% }
-  summary { cursor: pointer } details p { margin: .5rem 0 0; overflow-wrap: anywhere }
-  svg { display: block; font-size: 13px } svg text { fill: var(--ink) } svg .soft { fill: var(--soft) }
-  svg path { fill: none; stroke: var(--soft); stroke-width: 2 } svg .merged { stroke-dasharray: 4 4 }
-  svg circle { fill: var(--ink) } svg .now { fill: var(--page); stroke: var(--ink); stroke-width: 2 }
-  svg a { cursor: pointer } svg a:hover text { text-decoration: underline }
+  * { box-sizing: border-box }
+  html { background: var(--bg) }
+  body { margin: 0 auto; max-width: 1440px; padding: 24px 28px 48px; color: var(--ink); font: 14px/1.5 var(--font-ui) }
+  h1, h2, h3, p, ul, ol { margin: 0; padding: 0 } ul, ol { list-style: none }
+  h1 { font-size: 20px; font-weight: 600 } h2 { font-size: 14px; font-weight: 600 }
+  button, input, select { font: inherit; color: inherit }
+  :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px }
+  .soft { color: var(--ink-3) } code { font: 12.5px var(--font-mono); overflow-wrap: anywhere }
+
+  #loops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px }
+  .loop { background: var(--panel); border-radius: var(--r-md); padding: 12px 16px; min-width: 0 }
+  .loop p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .state { float: right; color: var(--ink-3) } .state::before { content: '○ ' } .state.on { color: var(--st-running) } .state.on::before { content: '● ' }
+
+  #needs { margin-top: 24px } #needs ul { margin-top: 8px; border: 1px solid var(--attn-line); border-radius: var(--r-md); background: var(--attn-fill) }
+  #needs li { padding: 10px 16px; display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center } #needs li + li { border-top: 1px solid var(--attn-line) }
+  #needs code { color: var(--ink-2) }
+  .btn { background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 3px 10px; cursor: pointer; white-space: nowrap } .btn:hover { background: var(--panel-3) }
+
+  form { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 8px }
+  input, select { height: 32px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 0 10px } input { flex: 1; min-width: 200px }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start }
+  summary { cursor: pointer; padding: 12px 0 6px; font-weight: 600 } summary span { font-weight: 400 }
+  .row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); padding: 8px; cursor: pointer }
+  .row:hover { background: var(--panel) } .row[aria-current=true] { background: var(--ui-sel) }
+  .row .p { color: var(--ink-3); font-variant-numeric: tabular-nums } .row .p.top { color: var(--ink); font-weight: 600 }
+  .row small { display: block; font-size: 12.5px; color: var(--ink-3) } .row .kind { font-size: 12.5px; color: var(--ink-2) } .row .kind.hot { color: var(--sem-del) }
+
+  #detail { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--panel); border-radius: var(--r-md); padding: 20px 24px }
+  #detail h2 { font-size: 18px; line-height: 1.35 } #detail h3 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 18px }
+  #detail p { margin-top: 6px; max-width: 70ch; overflow-wrap: anywhere } #detail a { color: var(--ui-link) } #close { display: none; float: right }
+  .link { background: none; border: 0; padding: 0; color: var(--ui-link); cursor: pointer; text-align: left }
+  .past li { margin-top: 8px; padding-left: 14px; border-left: 2px solid var(--hair-2) }
+  #scans li { padding: 2px 0 }
+  @media (max-width: 900px) {
+    body { padding: 16px } #loops, main { grid-template-columns: minmax(0, 1fr) }
+    #detail { position: fixed; inset: 0; max-height: none; border-radius: 0; z-index: 1 } #detail.idle { display: none } #close { display: block }
+  }
 </style>
 <h1>Orrery ideas</h1>
-<div id="loops"></div>
+<p id="error" role="alert"></p>
+<section id="loops" aria-label="The loops"></section>
+<section id="needs" aria-labelledby="needs-title" hidden><h2 id="needs-title">Needs you</h2><ul></ul></section>
 <form onsubmit="return false">
-  <button type="button" id="table">Table</button><button type="button" id="graph">Graph</button>
-  <input id="search" type="search" placeholder="Search" aria-label="Search">
-  <select id="status" aria-label="Status"></select>
-  <select id="kind" aria-label="Kind"></select>
-  <select id="product" aria-label="Product"></select>
+  <input id="search" type="search" placeholder="Search ideas" aria-label="Search ideas">
+  <select id="kind" aria-label="Kind"></select><select id="product" aria-label="Product"></select>
 </form>
-<p id="count" class="soft" role="status"></p>
-<div id="ideas" class="wide"></div>
-<h2>Already studied</h2>
-<ul id="scans"></ul>
+<main><div id="list"></div><article id="detail" class="idle" aria-live="polite"></article></main>
 <script>
   const $ = id => document.getElementById(id)
-  const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' })
-  const svg = (tag, attrs = {}, text) => {
-    const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
-    for (const k in attrs) e.setAttribute(k, attrs[k])
-    if (text !== undefined) e.textContent = text
-    return e
-  }
-  const when = t => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-  const short = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), typeof props === 'string' ? { textContent: props } : props); e.append(...kids.filter(k => k != null && k !== '')); return e }
+  const cap = t => t[0].toUpperCase() + t.slice(1)
   const products = i => (i.product ?? '').split(',').map(p => p.trim()).filter(Boolean)
-  const OVER = ['built', 'released', 'done']
-  let data, before, mode = location.hash === '#graph' ? 'graph' : 'table', open = new Set()
+  const rel = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+  function ago(t) {
+    const s = (new Date(t) - Date.now()) / 1000
+    for (const [unit, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) if (Math.abs(s) >= n) return rel.format(Math.round(s / n), unit)
+    return 'just now'
+  }
+  // The order of a day: what runs, what waits for a look, what comes next, and the rest closed
+  const GROUPS = [['yes', 'Waiting for your yes'], ['building', 'Building now'], ['review', 'Built, waiting for your review'], ['next', 'Up next'],
+    ['draft', 'Not judged yet'], ['later', 'Good, but not now'], ['closed', 'Closed']]
+  const SHUT = ['later', 'closed']
+  const shut = new Map(SHUT.map(g => [g, true]))
+  const WORDS = { draft: 'Found, not judged yet', new: 'Ready to build', doing: 'Being built', later: 'Kept for later', skipped: 'Dropped', split: 'Split into parts', merged: 'Merged into another idea', built: 'Built', released: 'Released', done: 'Orrery already does this' }
+  let data, before, chosen = location.hash.slice(1)
+  const find = id => data.items.find(i => i.id === id)
 
   function options(select, all, names) {
     const now = select.value
-    select.replaceChildren(...[all, ...new Set(names)].map((n, k) => Object.assign(el('option', n), { value: k ? n : '' })))
-    select.value = now
-    if (select.selectedIndex < 0) select.value = ''
+    select.replaceChildren(...[all, ...[...new Set(names)].sort()].map((n, k) => el('option', { textContent: k ? cap(n) : n, value: k ? n : '' })))
+    select.value = now; if (select.selectedIndex < 0) select.value = ''
+  }
+  function choose(id, move) {
+    chosen = id; history.replaceState(null, '', id ? '#' + id : location.pathname); draw()
+    if (move) { document.querySelector('.row[aria-current=true]')?.focus() }
   }
 
-  function table(shown) {
-    const t = el('table'), head = el('tr')
-    for (const h of ['Priority', 'Idea', 'Kind', 'Product', 'Status', 'Run', 'Ended at', 'Added']) head.append(el('th', h))
-    t.append(head, ...shown.map(i => {
-      const row = el('tr'), d = Object.assign(el('details'), { id: i.id, open: open.has(i.id) }), idea = el('td', '', 'idea')
-      d.ontoggle = () => d.open ? open.add(i.id) : open.delete(i.id)
-      d.append(el('summary', i.title), el('p', i.detail))
-      if (i.reason) d.append(el('p', 'Last reason: ' + i.reason))
-      const title = id => data.items.find(x => x.id === id)?.title ?? id
-      for (const [k, words] of [['parent', 'Part of: '], ['into', 'Merged into: '], ['after', 'After: ']]) if (i[k]) d.append(el('p', words + title(i[k])))
-      d.append(el('p', `${i.id}, from ${i.source}`, 'soft'))
-      idea.append(d)
-      row.append(el('td', 'P' + i.priority), idea, ...[i.kind === 'security' ? 'security, private' : i.kind, i.product, i.status,
-        i.run ? `${i.run}, ${i.subject}` : '', i.step, when(i.time)].map(v => el('td', v)))
-      return row
+  function loops() {
+    $('loops').replaceChildren(...data.loops.map(l => {
+      if (!l.at) return el('div', { className: 'loop' }, el('b', cap(l.name)), el('p', { className: 'soft' }, 'Never started. Run ', el('code', `bash .orrery/start.sh ${l.name}`)))
+      const now = l.on ? l.rests ? 'Resting' : 'Running' : 'Stopped'
+      return el('div', { className: 'loop' }, el('span', { className: 'state' + (now === 'Running' ? ' on' : ''), textContent: now }), el('b', cap(l.name)), el('span', { className: 'soft', textContent: l.branch ? `  on ${l.branch}` : '' }),
+        el('p', { title: `${l.at}: ${l.text}`, textContent: `${l.stage}: ${l.text ?? l.at}` }),
+        l.last && el('p', { className: 'soft', title: l.last.why, textContent: `${cap(ago(l.last.time))}: ${l.last.why}` }))
     }))
-    return t
   }
 
-  // One line per idea, from found to finished. Ideas of one run are together, newest run first. A split or merged idea sits next to its relatives.
-  function graph(shown) {
-    const ids = new Set(shown.map(i => i.id)), H = 30, X = { found: 470, judged: 610, started: 750, ended: 890 }, end = 1030
-    const link = i => ids.has(i.into) ? i.into : ids.has(i.parent) ? i.parent : null
-    const root = i => { const seen = new Set(); while (link(i) && !seen.has(i.id)) { seen.add(i.id); i = shown.find(x => x.id === link(i)) } return i }
-    const families = Object.values(Object.groupBy(shown, i => root(i).id))
-    const runNo = f => Math.max(...f.map(i => Number(i.run?.slice(3)) || 0))
-    const groups = Object.entries(Object.groupBy(families, f => runNo(f))).sort((a, b) => b[0] - a[0])
-    const s = svg('svg', { role: 'img', 'aria-label': 'What happened to each idea, from found to finished. The table shows the same.' })
-    let y = 20; const at = {}
-    for (const [k, words] of [['found', 'Found'], ['judged', 'Judged'], ['started', 'Building'], ['ended', 'Ended']])
-      s.append(svg('text', { x: X[k], y, 'text-anchor': 'middle', class: 'soft' }, words))
-    const lines = svg('g'); s.append(lines)
-    for (const [no, list] of groups) {
-      y += H + 6
-      const first = list.flat().find(i => i.run)
-      s.append(svg('text', { x: 0, y, 'font-weight': 600 }, no > 0 ? `${first.run}: ${short(first.subject, 60)}` : 'Not built yet'))
-      for (const i of list.flatMap(f => f.sort((a, b) => (root(a) === a ? 0 : 1) - (root(b) === b ? 0 : 1) || a.time.localeCompare(b.time)))) {
-        y += H; at[i.id] = y
-        const dots = { found: [i.time, 'Found by ' + i.source] }
-        for (const h of i.history) {
-          if (h.started) dots.started = [h.started, 'Started in ' + h.run]
-          else if (h.answered && OVER.includes(h.status)) dots.ended = [h.answered, h.reason]
-          else if (h.answered && !dots.started) dots.judged = [h.answered, h.reason]
-          else if (h.answered) dots.ended = [h.answered, h.reason]
-        }
-        const name = svg('a', { role: 'button', tabindex: 0 }), label = svg('text', { x: link(i) ? 40 : 16, y: y + 4 }, short(`P${i.priority} ${i.title}`, link(i) ? 54 : 58))
-        label.append(svg('title', {}, i.title)); name.append(label)
-        name.onclick = () => { open.add(i.id); mode = 'table'; draw(); $(i.id).scrollIntoView({ block: 'center' }) }
-        name.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); name.onclick() } }
-        const keys = Object.keys(X).filter(k => dots[k])
-        if (keys.length > 1) lines.append(svg('path', { d: `M${X[keys[0]]} ${y}H${X[keys.at(-1)]}` }))
-        s.append(name)
-        for (const k of keys) {
-          const waits = k === keys.at(-1) && ['draft', 'new', 'doing', 'later'].includes(i.status), hit = svg('g')
-          hit.append(svg('circle', { cx: X[k], cy: y, r: 14, style: 'fill:transparent' }), svg('circle', { cx: X[k], cy: y, r: 5, class: waits ? 'now' : '' }),
-            svg('title', {}, `${when(dots[k][0])}\n${dots[k][1]}`))
-          s.append(hit)
-        }
-        s.append(svg('text', { x: 920, y: y + 4 }, i.status + (i.step ? ` at ${i.step}` : '')))
-      }
+  function needs() {
+    const need = [], copy = (words, code, button) => need.push(el('li', {}, el('span', words), button ?? el('button', { className: 'btn', textContent: 'Copy command', onclick: async e => {
+      await navigator.clipboard.writeText(code); e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy command', 1500) } }), code && el('code', code)))
+    for (const q of data.questions) copy(`The loops ask: ${q.text.split('\n')[0].replace(/^#+ /, '')} Answer at the end of the file.`, `${q.dir}/product/approvals.md`, '')
+    for (const i of data.items.filter(i => i.group === 'yes')) copy(`Say yes to a big idea, or leave it: ${i.title}`, `node .orrery/bucket.mjs approve ${i.id}`,
+      el('button', { className: 'btn', textContent: 'Read it', onclick: () => choose(i.id) }))
+    const runs = Object.entries(Object.groupBy(data.items.filter(i => i.group === 'review'), i => i.run)), b = data.loops.find(l => l.name === 'builder')
+    for (const [run, list] of runs) copy(`Review ${run}, ${list[0].subject} (${list.length} ${list.length > 1 ? 'ideas' : 'idea'})${runs.length >= data.limit ? '. The builder waits for this' : ''}`,
+      `git log -p --grep="Orrery-Run: ${run}$" ${b?.branch ?? ''}`.trim())
+    $('needs').hidden = !need.length; $('needs').querySelector('ul').replaceChildren(...need)
+  }
+
+  function list() {
+    const text = $('search').value.toLowerCase(), kind = $('kind').value, product = $('product').value, filtered = text || kind || product
+    const shown = data.items.filter(i => (!kind || i.kind === kind) && (!product || products(i).includes(product))
+      && `${i.id} ${i.title} ${i.detail} ${i.reason ?? ''} ${i.run ?? ''} ${i.subject ?? ''}`.toLowerCase().includes(text))
+    const row = i => el('button', { className: 'row', type: 'button', id: 'r-' + i.id, ariaCurrent: String(i.id === chosen), onclick: () => choose(i.id) },
+      el('span', { className: 'p' + (i.priority === 1 ? ' top' : ''), textContent: 'P' + i.priority, title: 'Priority, 1 is the highest' }),
+      el('span', {}, i.title, el('small', [products(i).map(cap).join(', '), i.size === 'big' && 'big', i.group === 'building' && i.subject, i.group === 'closed' && WORDS[i.status].toLowerCase(),
+        i.waits && 'waits for: ' + (find(i.waits)?.title ?? i.waits)].filter(Boolean).join(' · '))),
+      el('span', { className: 'kind' + (['crash', 'security'].includes(i.kind) ? ' hot' : ''), textContent: cap(i.kind) }))
+    const parts = GROUPS.map(([g, name]) => [g, name, shown.filter(i => i.group === g)]).filter(([, , l]) => l.length)
+    $('list').replaceChildren(...parts.map(([g, name, l]) => {
+      const d = el('details', { open: filtered ? true : !shut.get(g) }, el('summary', {}, name + ' ', el('span', { className: 'soft', textContent: l.length })), ...l.map(row))
+      d.firstChild.onclick = () => shut.set(g, d.open)
+      return d
+    }), ...(parts.length ? [] : [el('p', { className: 'soft', textContent: data.items.length ? 'No idea matches. Clear the search or the filters.' : 'No ideas yet. Start the ideator: bash .orrery/start.sh ideator' })]),
+    ...(data.scans.length && !filtered ? [el('details', { id: 'scans', open: !shut.get('scans') && shut.has('scans') }, el('summary', { onclick: () => shut.set('scans', $('scans').open) }, 'Already studied ', el('span', { className: 'soft', textContent: data.scans.length })),
+      el('ul', {}, ...data.scans.map(s => el('li', {}, s.part, el('span', { className: 'soft', textContent: `  ${ago(s.time)}` })))))] : []))
+  }
+
+  // An idea is written as one block. Give each part its own paragraph, by the words it is always written with.
+  const PARTS = { 'Change': 'What changes', 'Places': 'Where in the code', 'Evidence': 'Evidence', 'Smallest version': 'Smallest version', 'Why us': 'Why us', 'Story': 'Story', 'Replaces': 'What it replaces', 'The way there': 'The way there' }
+  function story(text) {
+    const out = [], bits = (text ?? '').split(/(?:^|(?<=[.?!)] ))(Change|Places|Evidence|Smallest version|Why us|Story|Replaces|The way there|Today)(?::| (?=[a-z]))/)
+    const para = t => { const p = el('p'); for (const b of t.trim().split(/(https?:\/\/[^\s,;)]+)/)) p.append(/^https?:/.test(b) ? el('a', { href: b, textContent: b, target: '_blank', rel: 'noreferrer' }) : b); return p }
+    if (bits[0].trim()) out.push(para(bits[0]))
+    for (let k = 1; k < bits.length; k += 2) out.push(el('h3', PARTS[bits[k]] ?? 'Today'), para(cap(bits[k + 1].trim() || ' ')))
+    return out
+  }
+  function detail() {
+    const i = find(chosen), box = $('detail'); box.classList.toggle('idle', !i)
+    if (!i) return box.replaceChildren(el('p', { className: 'soft', textContent: 'Choose an idea to read it. The arrow keys move through the list.' }))
+    const to = id => el('p', {}, el('button', { className: 'link', type: 'button', textContent: find(id)?.title ?? id, onclick: () => choose(id) }))
+    const links = [['Part of', [i.parent]], ['Merged into', [i.into]], ['Comes after', [i.after]], ['Its parts', data.items.filter(x => x.parent === i.id).map(x => x.id)],
+      ['Merged into it', data.items.filter(x => x.into === i.id).map(x => x.id)]].filter(([, ids]) => ids.some(Boolean))
+    const past = [[i.time, `Found by ${i.source}`]]
+    for (const h of i.history) {
+      if (h.started) past.push([h.started, `Building started, in ${h.run}: ${h.subject}`])
+      else if (h.approved) past.push([h.at, 'You said yes'])
+      else if (h.answered) past.push([h.answered, `${WORDS[h.status] ?? h.status}${h.reason ? ': ' + h.reason : ''}`])
     }
-    for (const i of shown) if (link(i)) lines.append(svg('path', { d: `M24 ${at[link(i)] + 10}V${at[i.id]}H34`, class: i.into === link(i) ? 'merged' : '' }))
-    s.setAttribute('width', end); s.setAttribute('height', y + H); s.setAttribute('viewBox', `0 0 ${end} ${y + H}`)
-    const box = el('div')
-    box.append(el('p', 'Solid branch: split from the idea above. Dashed branch: merged into it. Hollow dot: where it is now. Point at a dot for its date and reason; click an idea to read it.', 'soft'), s)
-    return box
+    box.replaceChildren(el('button', { id: 'close', className: 'btn', type: 'button', textContent: 'Close', onclick: () => choose('') }), el('h2', i.title),
+      el('p', { className: 'soft', textContent: [WORDS[i.status], `P${i.priority}`, i.size === 'big' && 'Big', i.kind === 'security' ? 'Security, private to this computer' : cap(i.kind), products(i).map(cap).join(', ')].filter(Boolean).join(' · ') }),
+      ...story(i.detail), ...links.flatMap(([name, ids]) => [el('h3', name), ...ids.map(to)]),
+      el('h3', 'What happened'), el('ol', { className: 'past' }, ...past.reverse().map(([t, words]) => el('li', {}, words, el('div', { className: 'soft', title: new Date(t).toLocaleString(), textContent: ago(t) })))),
+      el('p', { className: 'soft' }, el('code', i.id)))
   }
 
   function draw() {
-    options($('status'), 'Every status', data.items.map(i => i.status))
-    options($('kind'), 'Every kind', data.items.map(i => i.kind))
-    options($('product'), 'Every product', data.items.flatMap(products))
-    for (const m of ['table', 'graph']) $(m).setAttribute('aria-pressed', mode === m)
-    $('loops').replaceChildren(...data.loops.map(l => {
-      const box = el('div', '', 'loop')
-      box.append(el('b', l.name), ` ${l.on ? 'at step ' + l.at : 'stopped at ' + l.at}`)
-      if (l.last) box.append(el('div', `${when(l.last.time)}: ${l.last.why}`, 'soft'))
-      return box
-    }))
-    const text = $('search').value.toLowerCase()
-    const shown = data.items.filter(i => (!$('status').value || i.status === $('status').value)
-      && (!$('kind').value || i.kind === $('kind').value)
-      && (!$('product').value || products(i).includes($('product').value))
-      && `${i.id} ${i.title} ${i.detail} ${i.reason} ${i.run} ${i.subject}`.toLowerCase().includes(text))
-      .sort((a, b) => a.priority - b.priority || b.time.localeCompare(a.time))
-    $('count').textContent = `${shown.length} of ${data.items.length}`
-    $('ideas').replaceChildren(mode === 'graph' ? graph(shown) : table(shown))
-    $('scans').replaceChildren(...data.scans.map(s => el('li', `${s.part} (${when(s.time)})`)))
+    const focus = document.activeElement?.id, scroll = $('detail').scrollTop, same = $('detail').dataset.id === chosen
+    options($('kind'), 'Every kind', data.items.map(i => i.kind)); options($('product'), 'Every product', data.items.flatMap(products))
+    loops(); needs(); list(); detail()
+    $('detail').dataset.id = chosen; $('detail').scrollTop = same ? scroll : 0
+    if (focus?.startsWith('r-')) $(focus)?.focus({ preventScroll: true })
   }
   async function load() {
     try {
       const r = await fetch('/data'), text = await r.text()
       if (!r.ok) throw Error(text)
-      if (text !== before || $('count').dataset.failed) { data = JSON.parse(text); draw(); before = text; delete $('count').dataset.failed }
-    } catch (e) {
-      $('count').dataset.failed = 1
-      $('count').textContent = `Cannot read the ideas (${e.message}). Is this running? node .claude/skills/orrery-ideas/view.mjs`
-    }
+      $('error').textContent = ''
+      if (text !== before) { data = JSON.parse(text); before = text; draw() }
+    } catch (e) { $('error').textContent = `Cannot read the ideas (${e.message}). Start the page again: node .claude/skills/orrery-ideas/view.mjs` }
   }
-  for (const m of ['table', 'graph']) $(m).onclick = () => { mode = m; history.replaceState(null, '', '#' + m); if (data) draw() }
-  for (const id of ['search', 'status', 'kind', 'product']) $(id).addEventListener('input', () => data && draw())
+  for (const id of ['search', 'kind', 'product']) $(id).addEventListener('input', () => data && draw())
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && chosen) return choose('')
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key) || e.target.matches('input, select')) return
+    const rows = [...document.querySelectorAll('.row')].filter(r => r.closest('details').open), at = rows.findIndex(r => r.ariaCurrent === 'true')
+    const row = rows[e.key === 'ArrowDown' ? at + 1 : Math.max(0, at - 1)]
+    if (row) { e.preventDefault(); choose(row.id.slice(2), true) }
+  })
   document.addEventListener('visibilitychange', () => document.hidden || load())
   setInterval(() => document.hidden || load(), 5000)
   load()

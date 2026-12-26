@@ -1,5 +1,5 @@
 *.sh text eol=lf
 *.mjs text eol=lf
-# The loops add to these in several branches: keep the lines of both sides
-product/bucket.jsonl text eol=lf merge=union
-product/ideas.md text eol=lf merge=union
+# The bucket, one file per writer. The lines carry their time, so their order in the file does not matter: keep both sides
+product/bucket*.jsonl text eol=lf merge=union
+product/ideas.md text eol=lf

@@ -3,9 +3,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { dir, root, read, FILE, LOOPS, noteFile, blocks, idOf, merge, resting } from './lib.mjs'
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
+// Most commands name nothing that is protected and no loop runs here: done, before anything else is loaded
+const said = JSON.stringify(input.tool_input ?? '')
+if (input.hook_event_name === 'PreToolUse' && !/orrery|claude|vision|workflow|approvals|guard|product|settings|[*?[$~]|\b(cd|rm|mv|del|ri|git)\b|remove-item|move-item/i.test(said)
+  && !fs.readdirSync(import.meta.dirname).some(f => f.startsWith('session-'))) process.exit(0)
+const { dir, root, read, FILE, LOOPS, noteFile, blocks, idOf, merge, resting } = await import('./lib.mjs')
+const { commands, writes, onlyReads, sends } = await import('./writes.mjs')
 const block = m => { console.error(m); process.exit(2) }
 const note = t => { for (const l in LOOPS) fs.appendFileSync(noteFile(l), t + '\n') }
 
@@ -101,7 +106,8 @@ if (input.hook_event_name === 'Stop') {
   process.exit(0)
 }
 
-// 4. Claude is about to use a tool. A locked file is refused in a loop, and asked about in a chat with you.
+// 4. Claude is about to use a tool. Only a change of a protected file counts, never a look at it.
+//    In a chat: a question, and only for what is yours to decide. In a loop alone: refused, and for the loop's other files too.
 const ask = reason => {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse',
     permissionDecision: 'ask', permissionDecisionReason: reason } }))
@@ -109,50 +115,54 @@ const ask = reason => {
 }
 const slash = p => p.replaceAll('\\', '/').replace(/^\/([a-z])\//i, '$1:/')
 const home = slash(os.homedir()), here = slash(path.resolve(root))
-// The locked file a path points to, or nothing
-function lockedFile(p, cwd) {
+// What each protected file is, for the question
+const YOURS = [
+  [here + '/product/vision.md', 'the product vision'], [here + '/product/approvals.md', 'your answers to the loops'],
+  [here + '/.orrery/workflow.md', 'the steps the loops follow'], [here + '/.orrery/guard.mjs', 'the guard itself'],
+  [here + '/.orrery/writes.mjs', 'the guard itself'], [here + '/.claude/settings.json', 'the permissions and hooks of this project'],
+  [here + '/.claude/settings.local.json', 'your permissions in this project'],
+  ...['settings.json', 'settings.local.json', 'CLAUDE.md', 'hooks', 'plugins', 'skills', 'agents', 'commands', 'scripts']
+    .map(f => [`${home}/.claude/${f}`, 'your own Claude Code setup, for every project'])]
+const LOOPS_OWN = [here + '/.orrery', ...['bucket.jsonl', 'bucket-builder.jsonl', 'bucket-ideator.jsonl', 'ideas.md'].map(f => `${here}/product/${f}`),
+  ...['builder', 'ideator', 'ideas'].map(s => `${here}/.claude/skills/orrery-${s}`), ...['ideator', 'validator', 'merger'].map(a => `${here}/.claude/agents/${a}.md`),
+  ...[FILE.approved, FILE.shared].map(d => slash(path.resolve(d)))].map(f => [f, 'a file of the loops'])
+const list = alone ? [...YOURS, ...LOOPS_OWN] : YOURS
+// The protected file that a change of this path reaches, or nothing
+function reached({ path: p, whole }, cwd) {
   const q = slash(p).replace(/^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=\/|$)/i, () => home)
-    .replace(/^(\$PWD|\$\{PWD\}|\$CLAUDE_PROJECT_DIR)(?=\/|$)/, () => here)
-  const full = slash(path.resolve(cwd, q)), low = full.toLowerCase()
-  const inside = d => low === d.toLowerCase() || low.startsWith(d.toLowerCase() + '/')
-  if (inside(home + '/.claude') && !/\/\.claude\/projects\/[^/]+\/memory(\/[^/]+\.md)?$/.test(low)) return full
-  if (inside(slash(path.resolve(FILE.approved)))) return full
-  if (inside(here) && /^(\.orrery(\/|$)|\.claude(\/settings[^/]*\.json|\/skills\/orrery-.*|\/agents\/(ideator|validator|merger)\.md)?$|product\/(vision\.md|approvals\.md|bucket\.jsonl)$)/
-    .test(low.slice(here.length + 1))) return full.slice(here.length + 1)
+    .replace(/^(\$PWD|\$\{PWD\}|\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\})(?=\/|$)/, () => here)
+  const full = slash(path.resolve(cwd, q)).toLowerCase()
+  const glob = /[*?[]/.test(full) && RegExp('^' + full.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[(?![^\]]+\])/g, '\\[') + '(/|$)')
+  return list.find(([f]) => {
+    const low = f.toLowerCase()
+    return full === low || full.startsWith(low + '/') || (whole && low.startsWith(full === '/' ? full : full + '/')) || (glob && glob.test(low))
+  })
 }
-// Commands that change no file in the folder, one after the other or in a pipe
-const READS = new RegExp('^(rtk )?(' + ['(cat|head|tail|ls|wc|grep|rg|diff|cmp|stat|cut|echo|cd|pwd|Get-Content|Get-ChildItem|Select-String|Select-Object|Test-Path)',
-  'sed -n [\\d,]+p', 'git (status|log|diff|show|blame|ls-files|rev-parse|rev-list|fetch|add|commit|push|worktree list|branch --show-current)',
-  'node \\.orrery/step\\.mjs (builder|ideator) (start|show|yes|no|done)', 'node \\.orrery/bucket\\.mjs (add|set|edit|merge|run|next|list|scanned)',
-  'node ~/\\.claude/scripts/cargo-shared-target\\.mjs'].join('|') + ')(\\s|$)')
-function onlyReads(command) {
-  const c = command.replace(/<<-?\s*(['"])(\w+)\1([^\n]*)\n[\s\S]*?\n\2(?=\n|$)/g, ' $3')    // quoted text cannot run
-    .replace(/(['"])([\d,]+p)\1/g, '$2').replace(/'[^']*'|"[^"$`\\]*"/g, 'Q').replace(/\d?>(&\d|\s*\/dev\/null)/g, ' ')
-  if (/[>`({]|--output|--pre\b/.test(c)) return false
-  return c.split(/&&|\|\||[;|&\n]/).map(p => p.trim()).filter(Boolean).every(p => READS.test(p))
-}
-// The loop's own files, named in a command that may write
-const LOCKED = new RegExp('(vision|workflow|approvals)\\.md|bucket\\.jsonl|orrery-approved'
-  + '|(^|[\\s"\'`=/(])\\.orrery(/?([\\s"\'`;)&|*]|$)|/(step|bucket|guard|lib|start|config\\.json|security|log|scans|state-|session-|stop-|user-|note-))'
-  + '|\\.claude(/?([\\s"\'`;)&|*]|$)|/(settings|CLAUDE|hooks|plugins|scripts|skills/orrery-|agents/(ideator|validator|merger)))', 'i')
 const t = input.tool_input ?? {}, cmd = (t.command ?? '').trim(), cwd = input.cwd || root
 const file = slash(t.file_path ?? t.notebook_path ?? '')
-const free = onlyReads(cmd)
+if (mine && cmd && sends(cmd))
+  block('The loops never push, publish, merge or switch branches by hand: the scripts exchange ideas through main, and the user does the rest in their own terminal. To save a finished run: node .orrery/step.mjs builder commit "what changed".')
 
-if (alone) {    // a loop runs alone and reads text written by strangers: always refuse, and by plain text
-  if (file && lockedFile(file, cwd))
-    block('Locked. Use bucket.mjs for the bucket. For the vision or workflow, write a file in product/proposals/.')
+let hit = (file ? [{ path: file }] : writes(cmd)).map(w => reached(w, cwd)).find(Boolean)
+// A program written in the command itself: it counts when it names a protected file and writes
+if (!hit && cmd) for (const { code } of commands(cmd))
+  if (/writeFile|appendFile|copyFile|createWriteStream|write_text|write_bytes|\.write\(|rename|unlink|rmSync|rmtree|remove\(|shutil|open\([^)]*['"][wa+]/.test(code))
+    hit ??= list.find(([f]) => code.includes(f.startsWith(here) ? f.slice(here.length + 1) : f.slice(home.length + 1)))
+
+if (alone) {    // a loop runs alone and reads text written by strangers
+  if (hit) block(`Locked: ${hit[0].replace(here + '/', '')} is ${hit[1]}. Use bucket.mjs for the bucket. For the vision or workflow, write a file in product/proposals/.`)
   const full = file && slash(path.resolve(cwd, file)).toLowerCase()
   if (file && mine === 'ideator' && full.startsWith(here.toLowerCase() + '/') && !/\/product\/proposals\/[^/]+\.md$/.test(full))
     block('The ideator only looks and suggests. The builder changes the product.')
-  const named = !free && slash(cmd).match(LOCKED)
-  if (named) block(`This command may change a file of the loop (${named[0].trim()}). Reading it is fine: use cat, grep or git diff alone, or the Read tool.`)
-} else {    // in a chat, the other scripts, the skills and the bucket change without a question: git shows the change
-  const soft = /^(\.orrery\/(step|bucket|lib)\.mjs|\.orrery\/(start\.sh|config\.json)|\.claude\/(skills|agents)\/[^*?]+|product\/bucket\.jsonl)$/i
-  if (/step\.mjs["']?\s+(accept|\w+\s+stop)/.test(slash(cmd))) ask('Only you approve the vision and workflow, or stop a loop. Allow this command?')
-  const hit = file ? lockedFile(file, cwd) : !free && cmd.split(/[\s"'`=<>|;&(),]+/).filter(Boolean)
-    .map(w => /^(vision|workflow|approvals)\.md$|^bucket\.jsonl$/i.test(w) ? (/^workflow/i.test(w) ? '.orrery/' : 'product/') + w : lockedFile(w, cwd)).find(h => h && !soft.test(h))
-  if (hit && !soft.test(hit)) ask(`The guard protects ${hit}. Allow this ${file ? 'change' : 'command'}?`)
+  // A command whose effect the text does not show, on a file of the loops: not when nobody is watching
+  const named = cmd && !onlyReads(cmd) && slash(cmd).match(/(vision|workflow|approvals)\.md|bucket[\w-]*\.jsonl|orrery-(approved|loops)|\.orrery\/(step|bucket|guard|writes|lib|sync|start|config|security|state|session|user)|\.claude\/(settings|hooks|plugins)/i)
+  const known = c => /^(cp|mv|rm|touch|mkdir|tee)$/.test(c.verb) || onlyReads([c.verb, ...c.args.map(a => `'${a.replaceAll("'", '')}'`)].join(' '))
+  if (named && !commands(cmd).every(known)) block(`This command may change ${named[0]}, a file of the loops. Read it with cat, grep, git diff or the Read tool.`)
+} else {
+  const yes = cmd && commands(cmd).find(c => c.verb === 'node' && /\.orrery\/(step\.mjs (accept|\w+ stop)|bucket\.mjs approve)\b/.test(slash(c.args.join(' '))))
+  if (yes) ask(/approve/.test(yes.args.join(' ')) ? `Approve the big idea ${yes.args[2] ?? ''}, so the builder may build it?`
+    : /accept/.test(yes.args.join(' ')) ? 'Accept the vision and workflow as they are now, for the loops to follow?' : `Stop the ${yes.args[1]} loop?`)
+  if (hit) ask(`This changes ${hit[0].replace(here + '/', '').replace(home, '~')}: ${hit[1]}. Allow it?`)
 }
 const start = cmd.match(/^node \.orrery\/step\.mjs (builder|ideator) start$/)?.[1]
 if (start) fs.writeFileSync(`${dir}/session-${start}`, input.session_id)
