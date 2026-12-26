@@ -1,3 +1,12 @@
 # Orrery patterns
 
 Each shared pattern, when to use it, and where it is used.
+
+## A credential belongs to an address, not to a name
+
+- **What:** a token, a key or a header is looked up by the address it was given for, and never follows a request elsewhere.
+- **When:** anything that sends a credential to an address a repo, a server or an extension can choose.
+- **How:** `orrery_mcp::oauth::address_of` for a whole address, `url::Url::origin` for scheme, host and port.
+  Compare parsed addresses, never text. No match means nothing is sent.
+- **Used by:** MCP tokens (`token_grant`), MCP headers (`drop_strays` in `cmd/mcp.rs`), the MCP SSE endpoint
+  (`resolve_endpoint`), redirects (`same_origin_redirects` in `net.rs`).

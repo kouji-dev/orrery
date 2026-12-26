@@ -1996,7 +1996,6 @@ impl Tools {
                 ))
                 .with_auth(Arc::new(crate::mcp::HostMcpAuth::new(
                     crate::features::grant_store_for(&self.state_dir, "", &[]),
-                    mcp_servers,
                     self.mcp_net.clone(),
                 )));
             if let Some(net) = &self.mcp_net {

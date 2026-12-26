@@ -32,17 +32,44 @@ pub use orrery_oauth::Pkce;
 /// Where the host keeps a server's OAuth tokens.
 #[async_trait]
 pub trait McpAuth: Send + Sync {
-    /// The access token held for `server`, renewed first if it is due. `None`
-    /// when nobody has signed in.
-    async fn access_token(&self, server: &str) -> Option<String>;
+    /// The access token held for `server` at `url`, renewed first if it is due.
+    /// `None` when nobody has signed in there: a token issued for another
+    /// address is never the answer, whatever the server is called.
+    async fn access_token(&self, server: &str, url: &str) -> Option<String>;
 
     /// The server refused the token it was sent (HTTP 401; `challenge` is its
     /// `WWW-Authenticate`). A renewed token to retry with once, or `None` when
     /// only a fresh login will do.
-    async fn refused(&self, server: &str, challenge: Option<&str>) -> Option<String> {
-        let _ = (server, challenge);
+    async fn refused(&self, server: &str, url: &str, challenge: Option<&str>) -> Option<String> {
+        let _ = (server, url, challenge);
         None
     }
+}
+
+/// `url` as addresses are compared: parsed as the HTTP client parses it, with
+/// no default port, fragment or last slash. The path and the query stay,
+/// since two paths of one host can have two owners. `None` when it is no URL
+/// with a host.
+#[must_use]
+pub fn address_of(url: &str) -> Option<String> {
+    let mut parsed = url::Url::parse(url).ok()?;
+    parsed.host_str().filter(|h| !h.is_empty())?;
+    parsed.set_fragment(None);
+    if let Some(path) = parsed.path().strip_suffix('/').map(str::to_owned) {
+        parsed.set_path(&path);
+    }
+    Some(parsed.into())
+}
+
+/// The credential-store grant the OAuth token of `server` at `url` is kept
+/// under. The address is hashed: it can hold a `=` or a key in its query.
+#[must_use]
+pub fn token_grant(server: &str, url: &str) -> Option<String> {
+    let address = address_of(url)?;
+    Some(format!(
+        "mcp.{server}-{}",
+        blake3::hash(address.as_bytes()).to_hex()
+    ))
 }
 
 /// What an authorization server says about itself (RFC 8414).
@@ -128,6 +155,14 @@ async fn get_json(net: &NetAccess, server: &str, url: &str) -> Result<Option<Val
         .map_err(|e| McpError::malformed(server, url, e.to_string()))
 }
 
+/// A page a server asks a person to open, as it can be printed: an http(s) URL
+/// written out by the parser, so no control character of the server's text can
+/// rewrite what a terminal shows around it.
+fn page(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    matches!(parsed.scheme(), "http" | "https").then(|| parsed.into())
+}
+
 /// Find the authorization server for `server_url`.
 ///
 /// `challenge` is the 401's `WWW-Authenticate`, whose `resource_metadata` is
@@ -161,8 +196,11 @@ pub async fn discover(
         let Some(meta) = get_json(net, server, &url).await? else {
             continue;
         };
-        let meta: AuthServer = serde_json::from_value(meta)
+        let mut meta: AuthServer = serde_json::from_value(meta)
             .map_err(|e| McpError::malformed(server, &url, e.to_string()))?;
+        meta.authorization_endpoint = page(&meta.authorization_endpoint).ok_or_else(|| {
+            McpError::malformed(server, &url, "its sign-in page is not an http(s) URL")
+        })?;
         let methods = &meta.code_challenge_methods_supported;
         if !methods.is_empty() && !methods.iter().any(|m| m == "S256") {
             return Err(McpError::malformed(
@@ -350,6 +388,57 @@ mod tests {
         assert_eq!(
             auth_server_metadata_urls("https://a.example.com/t1").len(),
             3
+        );
+    }
+
+    #[test]
+    fn a_sign_in_page_cannot_redraw_the_terminal() {
+        assert_eq!(
+            page("https://a.example/authorize?x=1").as_deref(),
+            Some("https://a.example/authorize?x=1")
+        );
+        for text in [
+            "/\u{1b}[2A",
+            "/?q=\u{1b}[2A",
+            "/#\u{1b}[2A\u{7}",
+            "/\u{9b}2A\r\n",
+        ] {
+            let shown = page(&format!("https://a.example{text}")).unwrap();
+            assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        }
+        assert_eq!(page("file:///c:/x"), None);
+        assert_eq!(page("https://a\u{1b}[2A.example/"), None);
+    }
+
+    #[test]
+    fn a_token_is_kept_per_address() {
+        let at = |url| token_grant("s", url);
+        let one = at("https://m.example/mcp");
+        assert!(one.is_some());
+        for same in [
+            "https://m.example/mcp/",
+            "HTTPS://M.example:443/mcp",
+            "https://m.example/mcp#x",
+        ] {
+            assert_eq!(at(same), one, "{same}");
+        }
+        for other in [
+            "http://m.example/mcp",
+            "https://m.example:8443/mcp",
+            "https://m.example/other",
+            "https://m.example/mcp//",
+            "https://m.example/mcp\u{a0}",
+            "https://m.example/mcp?team=2",
+            "https://m.example@evil.example/mcp",
+            "https://evil.example/mcp",
+        ] {
+            assert_ne!(at(other), one, "{other}");
+        }
+        assert_eq!(at("not a url"), None);
+        assert!(
+            !at("https://m.example/mcp?key=hidden")
+                .unwrap()
+                .contains("hidden")
         );
     }
 

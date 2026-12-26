@@ -51,6 +51,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_audit::{Audit, AuditEvent};
+use orrery_mcp::oauth::token_grant;
 use orrery_mcp::{ListChangedWatch, McpConnector, McpHost, ServerSpec, Servers};
 use orrery_proto::{Outcome, Subject, ToolRef};
 use orrery_tools::{CallCtx, PolicyCheck, Registry, ToolError, ToolHost};
@@ -410,12 +411,6 @@ impl McpConnector for ExtConnector {
     }
 }
 
-/// The credential-store grant a server's OAuth token is kept under.
-#[must_use]
-pub fn token_grant(server: &str) -> String {
-    format!("mcp.{server}")
-}
-
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -432,41 +427,40 @@ fn url_of(spec: &ServerSpec) -> Option<&str> {
 }
 
 /// Where `oauth = true` servers' tokens live: the host's credential store,
-/// as a provider's are (decision 0003: runtime state, never config). A token
-/// due to expire is renewed at its issuer first.
+/// as a provider's are (decision 0003: runtime state, never config), one per
+/// address ([`token_grant`]). A token due to expire is renewed at its issuer
+/// first.
 pub struct HostMcpAuth {
     store: Arc<dyn orrery_ext_api::creds::CredStore>,
-    urls: std::collections::BTreeMap<String, String>,
     net: Option<orrery_mcp::NetAccess>,
 }
 
 impl HostMcpAuth {
-    /// Tokens in `store` for `specs`, renewed through `net`.
+    /// Tokens in `store`, renewed through `net`.
     #[must_use]
     pub fn new(
         store: Arc<dyn orrery_ext_api::creds::CredStore>,
-        specs: &[ServerSpec],
         net: Option<orrery_mcp::NetAccess>,
     ) -> Self {
-        let urls = specs
-            .iter()
-            .filter_map(|s| url_of(s).map(|u| (s.name.clone(), u.to_owned())))
-            .collect();
-        Self { store, urls, net }
+        Self { store, net }
     }
 
-    async fn record(&self, server: &str) -> Option<orrery_oauth::TokenRecord> {
-        let stored = self.store.get(&token_grant(server)).await.ok()??;
+    async fn record(&self, server: &str, url: &str) -> Option<orrery_oauth::TokenRecord> {
+        let stored = self.store.get(&token_grant(server, url)?).await.ok()??;
         orrery_oauth::TokenRecord::from_json(&stored, server).ok()
     }
 
     /// Renew `record` at its issuer and keep the answer.
-    async fn renew(&self, server: &str, record: &orrery_oauth::TokenRecord) -> Option<String> {
-        let (net, issuer, refresh, url) = (
+    async fn renew(
+        &self,
+        server: &str,
+        url: &str,
+        record: &orrery_oauth::TokenRecord,
+    ) -> Option<String> {
+        let (net, issuer, refresh) = (
             self.net.as_ref()?,
             record.issuer.as_ref()?,
             record.refresh.as_deref()?,
-            self.urls.get(server)?,
         );
         let meta = orrery_mcp::oauth::AuthServer {
             issuer: String::new(),
@@ -486,7 +480,7 @@ impl HostMcpAuth {
         next.issuer = record.issuer.clone();
         let _ = self
             .store
-            .put(&token_grant(server), &next.to_json().ok()?)
+            .put(&token_grant(server, url)?, &next.to_json().ok()?)
             .await;
         Some(next.access)
     }
@@ -494,17 +488,17 @@ impl HostMcpAuth {
 
 #[async_trait]
 impl orrery_mcp::McpAuth for HostMcpAuth {
-    async fn access_token(&self, server: &str) -> Option<String> {
-        let record = self.record(server).await?;
+    async fn access_token(&self, server: &str, url: &str) -> Option<String> {
+        let record = self.record(server, url).await?;
         if orrery_oauth::due(&record, now_ms()) {
-            return self.renew(server, &record).await;
+            return self.renew(server, url, &record).await;
         }
         Some(record.access)
     }
 
-    async fn refused(&self, server: &str, _challenge: Option<&str>) -> Option<String> {
-        let record = self.record(server).await?;
-        self.renew(server, &record).await
+    async fn refused(&self, server: &str, url: &str, _challenge: Option<&str>) -> Option<String> {
+        let record = self.record(server, url).await?;
+        self.renew(server, url, &record).await
     }
 }
 
@@ -557,6 +551,8 @@ pub async fn login(
     let url = url_of(spec).ok_or_else(|| {
         format!("`{server}` is started with `command`; OAuth is for a server reached by `url`")
     })?;
+    let grant =
+        token_grant(server, url).ok_or_else(|| format!("`{server}` has no usable `url`"))?;
     let meta = orrery_mcp::oauth::discover(net, server, url, None)
         .await
         .map_err(|e| e.to_string())?;
@@ -586,10 +582,13 @@ pub async fn login(
         form: true,
     });
     store
-        .put(
-            &token_grant(server),
-            &record.to_json().map_err(|e| e.to_string())?,
-        )
+        .put(&grant, &record.to_json().map_err(|e| e.to_string())?)
         .await
-        .map_err(|e| format!("the token could not be kept: {e}"))
+        .map_err(|e| format!("the token could not be kept: {e}"))?;
+    // Before tokens were kept per address there was one per name. It is never
+    // read; a refresh token nobody uses should not stay on disk.
+    if let Err(e) = store.clear(&format!("mcp.{server}")).await {
+        tracing::warn!(target: "orrery.mcp", server, "the old token could not be removed: {e}");
+    }
+    Ok(())
 }

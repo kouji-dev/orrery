@@ -127,3 +127,13 @@ redirects (`net.rs`).
 ## 10. Way back
 
 Revert the commit. Entries under the new names are ignored by the old code; people sign in once more. No migration to undo.
+
+## 11. Differences found while building
+
+- The endpoint is joined and compared with the `url` crate itself, the parser `origin_of` uses. So `evil.example/x` on a base with no
+  path is now a path of the same origin, not another host. `url` is a direct dependency of `orrery-mcp`; it was already in the build.
+- A later `endpoint` event on another origin closes the stream. Waiting calls get the usual "closed" error; the reason is in the log.
+- A dropped header is said through `tracing`, not `eprint`: `/extensions` resolves the servers again while a screen is drawn.
+- From the security review: a `Host` header is refused (another layer could add one to the person's server), the sign-in page is
+  printed as the URL parser writes it (control characters could redraw the prompt), and config errors no longer print a query or a
+  header's value. Checking who owns the sign-in page and the token endpoint is a separate item, Fmy4tq6gxz5.

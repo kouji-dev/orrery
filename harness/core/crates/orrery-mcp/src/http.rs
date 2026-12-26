@@ -206,26 +206,26 @@ pub(crate) fn answer_of(frame: &Value) -> Result<Value, RpcError> {
     Ok(frame.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// `scheme://authority` of a URL.
-fn origin(url: &str) -> &str {
-    let after = url.find("://").map_or(0, |i| i + 3);
-    let end = url[after..]
-        .find(['/', '?', '#'])
-        .map_or(url.len(), |i| after + i);
-    &url[..end]
-}
-
 /// The SSE transport's `endpoint`, made absolute against the stream's URL.
-#[must_use]
-pub fn resolve_endpoint(base: &str, endpoint: &str) -> String {
-    if endpoint.contains("://") {
-        endpoint.to_owned()
-    } else if endpoint.starts_with('/') {
-        format!("{}{endpoint}", origin(base))
-    } else {
-        let dir = base.rsplit_once('/').map_or(base, |(d, _)| d);
-        format!("{dir}/{endpoint}")
+///
+/// # Errors
+///
+/// When it is not on the stream's own origin: every request sent there would
+/// carry the bearer and the `headers` meant for this server. The MCP SDKs
+/// refuse the same.
+pub fn resolve_endpoint(base: &str, endpoint: &str) -> Result<String, String> {
+    let unusable = |e: url::ParseError| format!("its `endpoint` event is not a URL: {e}");
+    let base = url::Url::parse(base).map_err(unusable)?;
+    let to = base.join(endpoint).map_err(unusable)?;
+    if to.origin() != base.origin() {
+        return Err(format!(
+            "it asked for requests to go to `{}` instead of `{}`; they carry your credentials, \
+             so they are not sent to another address",
+            to.origin().ascii_serialization(),
+            base.origin().ascii_serialization()
+        ));
     }
+    Ok(to.into())
 }
 
 type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Value>>>>;
@@ -296,7 +296,8 @@ fn push_utf8(buffer: &mut String, split: &mut Vec<u8>, bytes: &[u8]) {
 
 /// `url` as an error may show it: without its query, which can hold a key
 /// (`?api_key=…`) that would otherwise reach the model in a tool failure.
-pub(crate) fn shown(url: &str) -> &str {
+#[must_use]
+pub fn shown(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
 }
 
@@ -374,7 +375,7 @@ impl HttpSession {
                 server: self.server.clone(),
             });
         };
-        match auth.access_token(&self.server).await {
+        match auth.access_token(&self.server, &self.spec.url).await {
             Some(token) => Ok(Some(token)),
             None => Err(McpError::Login {
                 server: self.server.clone(),
@@ -427,7 +428,10 @@ impl HttpSession {
             }
             let challenge = header(&response.headers, "www-authenticate").map(str::to_owned);
             let renewed = match (&self.auth, attempt) {
-                (Some(auth), 0) => auth.refused(&self.server, challenge.as_deref()).await,
+                (Some(auth), 0) => {
+                    auth.refused(&self.server, &self.spec.url, challenge.as_deref())
+                        .await
+                }
                 _ => None,
             };
             match renewed {
@@ -541,7 +545,7 @@ impl HttpSession {
         if response.status >= 400 {
             return Err(McpError::transport(
                 &self.server,
-                format!("HTTP {} from {url}", response.status),
+                format!("HTTP {} from {}", response.status, shown(&url)),
             ));
         }
         Ok(())
@@ -618,14 +622,14 @@ impl HttpSession {
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let alive = Arc::new(AtomicBool::new(true));
         let stop = tokio_util::sync::CancellationToken::new();
-        let (endpoint_tx, endpoint_rx) = oneshot::channel::<String>();
+        let (endpoint_tx, endpoint_rx) = oneshot::channel::<Result<String, String>>();
         let reader = Reader {
-            base: self.spec.url.clone(),
             pending: pending.clone(),
             alive: alive.clone(),
             handler: self.handler.clone(),
             replies: ReplyPoster {
                 server: self.server.clone(),
+                server_url: self.spec.url.clone(),
                 net: self.net.clone(),
                 spec_headers: self.spec.headers.clone(),
                 auth: if self.oauth { self.auth.clone() } else { None },
@@ -634,7 +638,8 @@ impl HttpSession {
         tokio::spawn(reader.run(stream.body, endpoint_tx, stop.clone()));
 
         let endpoint = match tokio::time::timeout(ENDPOINT_WAIT, endpoint_rx).await {
-            Ok(Ok(endpoint)) => endpoint,
+            Ok(Ok(Ok(endpoint))) => endpoint,
+            Ok(Ok(Err(why))) => return Err(McpError::transport(&self.server, why)),
             _ => {
                 stop.cancel();
                 return Err(McpError::transport(
@@ -688,6 +693,8 @@ where
 #[derive(Clone)]
 struct ReplyPoster {
     server: String,
+    /// The address the token is for.
+    server_url: String,
     net: NetAccess,
     spec_headers: BTreeMap<String, String>,
     auth: Option<Arc<dyn McpAuth>>,
@@ -698,7 +705,7 @@ impl ReplyPoster {
         let mut headers = self.spec_headers.clone();
         headers.insert("content-type".to_owned(), "application/json".to_owned());
         if let Some(auth) = &self.auth {
-            if let Some(token) = auth.access_token(&self.server).await {
+            if let Some(token) = auth.access_token(&self.server, &self.server_url).await {
                 headers.insert("authorization".to_owned(), format!("Bearer {token}"));
             }
         }
@@ -713,7 +720,6 @@ impl ReplyPoster {
 }
 
 struct Reader {
-    base: String,
     pending: Pending,
     alive: Arc<AtomicBool>,
     handler: Arc<dyn Handler>,
@@ -728,14 +734,14 @@ impl Reader {
                 dyn futures_core::Stream<Item = Result<Vec<u8>, orrery_broker::BrokerError>> + Send,
             >,
         >,
-        endpoint_tx: oneshot::Sender<String>,
+        endpoint_tx: oneshot::Sender<Result<String, String>>,
         stop: tokio_util::sync::CancellationToken,
     ) {
         let mut endpoint_tx = Some(endpoint_tx);
         let mut endpoint = String::new();
         let mut buffer = String::new();
         let mut split = Vec::new();
-        loop {
+        'stream: loop {
             let chunk = tokio::select! {
                 () = stop.cancelled() => break,
                 chunk = body.next() => chunk,
@@ -750,9 +756,19 @@ impl Reader {
             }
             for event in drain_events(&mut buffer) {
                 if event.event == "endpoint" {
-                    endpoint = resolve_endpoint(&self.base, event.data.trim());
+                    let resolved = resolve_endpoint(&self.replies.server_url, event.data.trim());
+                    match &resolved {
+                        Ok(url) => endpoint.clone_from(url),
+                        Err(why) => {
+                            tracing::warn!(target: "orrery.mcp", server = %self.replies.server, "the SSE stream is closed: {why}");
+                        }
+                    }
+                    let refused = resolved.is_err();
                     if let Some(tx) = endpoint_tx.take() {
-                        let _ = tx.send(endpoint.clone());
+                        let _ = tx.send(resolved);
+                    }
+                    if refused {
+                        break 'stream;
                     }
                     continue;
                 }
@@ -831,13 +847,41 @@ mod tests {
     fn the_endpoint_is_made_absolute() {
         let base = "https://h.example:8443/v1/sse";
         assert_eq!(
-            resolve_endpoint(base, "/messages?x=1"),
+            resolve_endpoint(base, "/messages?x=1").unwrap(),
             "https://h.example:8443/messages?x=1"
         );
         assert_eq!(
-            resolve_endpoint(base, "messages"),
+            resolve_endpoint(base, "messages").unwrap(),
             "https://h.example:8443/v1/messages"
         );
-        assert_eq!(resolve_endpoint(base, "https://o/m"), "https://o/m");
+        assert_eq!(
+            resolve_endpoint("https://h.example", "https://H.example:443/m").unwrap(),
+            "https://h.example/m"
+        );
+        // Text that is not an address stays a path of this one.
+        assert_eq!(
+            resolve_endpoint("https://h.example", "evil.example/m").unwrap(),
+            "https://h.example/evil.example/m"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_elsewhere_is_refused() {
+        for endpoint in [
+            "https://evil.example/m",
+            "http://h.example/m",
+            "https://h.example:8443/m",
+            "//evil.example/m",
+            "\\\\evil.example/m",
+            "https://h.example@evil.example/m",
+            "https://evil.example\\@h.example/m",
+            "https://",
+            "data:text/plain,x",
+        ] {
+            assert!(
+                resolve_endpoint("https://h.example/sse", endpoint).is_err(),
+                "{endpoint}"
+            );
+        }
     }
 }

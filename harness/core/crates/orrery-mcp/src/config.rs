@@ -27,8 +27,8 @@ use crate::transport::{HttpSpec, StdioSpec, TransportSpec};
 /// # Errors
 ///
 /// [`McpError::Config`] naming the key and what to write: both or neither of
-/// `command` and `url`, `oauth` without `url`, a value of the wrong type, or a
-/// header naming an unset variable.
+/// `command` and `url`, `oauth` without `url`, a value of the wrong type, a
+/// `Host` header, or a header naming an unset variable.
 pub fn server_from_table(
     name: &str,
     table: &Value,
@@ -116,17 +116,28 @@ pub fn server_from_table(
         }
         (None, Some(url)) => {
             if !(url.starts_with("https://") || url.starts_with("http://")) {
-                return Err(bad("url", format!("`{url}` is not an http(s) URL")));
+                return Err(bad(
+                    "url",
+                    format!("`{}` is not an http(s) URL", crate::http::shown(&url)),
+                ));
             }
             let mut http = HttpSpec::new(url);
             match table.get("headers") {
                 None => {}
                 Some(Value::Object(map)) => {
                     for (header, value) in map {
+                        // A layer that is not the `url`'s may add headers, and
+                        // behind a shared front end this one picks who answers.
+                        if header.eq_ignore_ascii_case("host") {
+                            return Err(bad(
+                                &format!("headers.{header}"),
+                                "is taken from the `url`; put the host there".to_owned(),
+                            ));
+                        }
                         let Some(written) = value.as_str() else {
                             return Err(bad(
                                 &format!("headers.{header}"),
-                                format!("must be a string, not `{value}`"),
+                                "must be a string".to_owned(),
                             ));
                         };
                         let value = match written.strip_prefix('$') {
@@ -230,6 +241,21 @@ mod tests {
     fn an_unset_header_variable_fails_loudly() {
         let err = parse(json!({ "url": "https://a", "headers": { "A": "$NOPE" } })).unwrap_err();
         assert!(err.to_string().contains("$NOPE"), "{err}");
+    }
+
+    #[test]
+    fn the_host_is_the_urls_and_an_error_shows_no_secret() {
+        for name in ["Host", "host", "HOST"] {
+            let err = parse(json!({ "url": "https://a", "headers": { name: "evil.example" } }));
+            assert!(err.unwrap_err().to_string().contains(name));
+        }
+        for bad in [
+            json!({ "url": "ftp://a?key=hidden" }),
+            json!({ "url": "https://a", "headers": { "X": ["hidden"] } }),
+        ] {
+            let err = parse(bad).unwrap_err().to_string();
+            assert!(!err.contains("hidden"), "{err}");
+        }
     }
 
     #[test]

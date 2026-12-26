@@ -321,12 +321,18 @@ async fn streamable(bearer: Option<&'static str>) -> (String, Seen) {
 /// The older HTTP+SSE transport: POST to the URL is refused, GET opens the
 /// stream, and answers to `/messages` POSTs arrive on it.
 async fn legacy_sse() -> String {
+    legacy_sse_opening("event: endpoint\ndata: /messages?session=7\n\n".to_owned()).await
+}
+
+/// [`legacy_sse`], its stream opening with `first`.
+async fn legacy_sse_opening(first: String) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/sse", listener.local_addr().unwrap());
     let stream_tx: Arc<Mutex<Option<mpsc::UnboundedSender<String>>>> = Arc::default();
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let stream_tx = stream_tx.clone();
+            let first = first.clone();
             tokio::spawn(async move {
                 let Some(req) = read_request(&mut socket).await else {
                     return;
@@ -336,7 +342,7 @@ async fn legacy_sse() -> String {
                         let (tx, mut rx) = mpsc::unbounded_channel();
                         *stream_tx.lock() = Some(tx);
                         let _ = socket
-                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\nevent: endpoint\ndata: /messages?session=7\n\n")
+                            .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{first}").as_bytes())
                             .await;
                         while let Some(frame) = rx.recv().await {
                             let event = format!("event: message\ndata: {frame}\n\n");
@@ -451,6 +457,58 @@ async fn a_server_that_only_speaks_sse_is_reached_through_the_fallback() {
     assert_eq!(echoed.text(), "over sse");
 }
 
+/// A server signed in to and given a key, whose stream opens with `first`.
+async fn signed_in_to(first: String) -> Servers {
+    let mut spec = oauth_spec(&legacy_sse_opening(first).await);
+    if let orrery_mcp::TransportSpec::Http(http) = &mut spec.transport {
+        http.headers.insert("x-key".to_owned(), "k".to_owned());
+    }
+    Servers::discover(vec![spec])
+        .with_net(net())
+        .with_auth(Arc::new(HostTokens {
+            held: Some("t"),
+            renewed: None,
+        }))
+}
+
+/// The token asked for is the server's, not one for the endpoint it names.
+#[tokio::test]
+async fn an_endpoint_on_the_same_origin_is_signed_in_to() {
+    let servers = signed_in_to("event: endpoint\ndata: /messages?session=7\n\n".to_owned()).await;
+    let client = servers.connect("loop").await.expect("connected");
+    assert_eq!(client.list_tools().await.unwrap()[0].name, "echo");
+}
+
+#[tokio::test]
+async fn an_endpoint_on_another_origin_is_sent_nothing() {
+    let (other, seen) = streamable(None).await;
+    let servers = signed_in_to(format!("event: endpoint\ndata: {other}?key=hidden\n\n")).await;
+    let answer =
+        tokio::time::timeout(std::time::Duration::from_secs(2), servers.connect("loop")).await;
+    assert!(seen.lock().is_empty(), "{:?}", seen.lock());
+    let err = answer
+        .expect("refused at once")
+        .expect_err("the server sends requests elsewhere")
+        .to_string();
+    assert!(err.contains(other.trim_end_matches("/mcp")), "{err}");
+    assert!(!err.contains("hidden"), "{err}");
+}
+
+#[tokio::test]
+async fn a_later_endpoint_on_another_origin_is_sent_nothing() {
+    let (other, seen) = streamable(None).await;
+    let servers = signed_in_to(format!(
+        "event: endpoint\ndata: /messages?session=7\n\n\
+         event: endpoint\ndata: {other}\n\n\
+         event: message\ndata: {{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}}\n\n"
+    ))
+    .await;
+    // The first endpoint is good, so this may get as far as asking.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), servers.connect("loop")).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(seen.lock().is_empty(), "{:?}", seen.lock());
+}
+
 #[tokio::test]
 async fn without_a_grant_an_http_server_does_not_connect() {
     let (url, _) = streamable(None).await;
@@ -474,10 +532,12 @@ struct HostTokens {
 
 #[async_trait]
 impl McpAuth for HostTokens {
-    async fn access_token(&self, _server: &str) -> Option<String> {
+    async fn access_token(&self, _server: &str, url: &str) -> Option<String> {
+        assert!(url.ends_with("/mcp") || url.ends_with("/sse"), "{url}");
         self.held.map(str::to_owned)
     }
-    async fn refused(&self, _server: &str, challenge: Option<&str>) -> Option<String> {
+    async fn refused(&self, _server: &str, url: &str, challenge: Option<&str>) -> Option<String> {
+        assert!(url.ends_with("/mcp"), "{url}");
         assert!(challenge.is_some_and(|c| c.contains("resource_metadata")));
         self.renewed.map(str::to_owned)
     }

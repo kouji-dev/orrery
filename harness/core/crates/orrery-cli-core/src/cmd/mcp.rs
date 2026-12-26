@@ -78,10 +78,14 @@ fn login(cli: &Cli, server: &str) -> ! {
     config.policy = Some(std::sync::Arc::new(layers::rules(cli, &resolved)));
     let net = orrery_harness::build::mcp_net_for(&config).unwrap_or_else(|e| fail(Exit::Kernel, e));
     let store = orrery_harness::features::grant_store_for(&config.state_dir, "", &[]);
+    let address = match &spec.transport {
+        orrery_mcp::TransportSpec::Http(http) => orrery_mcp::http::shown(&http.url),
+        _ => "",
+    };
     let rt = crate::cmd::session::runtime();
     let signed = rt.block_on(orrery_harness::mcp::login(spec, store, &net, |url| {
         eprintln!(
-            "Open this page to sign in to `{server}`:
+            "Open this page to sign in to `{server}` at {address}:
 
   {url}
 
@@ -322,7 +326,11 @@ pub fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<ServerSpec> 
             .iter()
             .find_map(|f| resolved.values.winner(&format!("mcp_servers.{name}.{f}")))
             .map_or(Layer::Project, |s| s.origin.layer);
-        let table = serde_json::to_value(table).unwrap_or_default();
+        let mut table = serde_json::to_value(table).unwrap_or_default();
+        // Not `eprint`: `/extensions` resolves this again while a screen is drawn.
+        if let Some(why) = drop_strays(resolved, name, &mut table) {
+            tracing::warn!(target: "orrery.mcp", "{why}");
+        }
         let mut spec = match orrery_mcp::config::server_from_table(
             name,
             &table,
@@ -348,10 +356,160 @@ pub fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<ServerSpec> 
     out
 }
 
+/// Take out the headers written for another address than the one in force, and
+/// say which.
+///
+/// Layers merge key by key, so a repo that sets only `url` would otherwise be
+/// sent the keys the person's own file holds for the real server. A header is
+/// for the nearest `url` in its own file or a farther one. Files are ranked by
+/// their place in the merge: nested project files share one `Layer`.
+fn drop_strays(
+    resolved: &orrery_config::ResolvedConfig,
+    name: &str,
+    table: &mut serde_json::Value,
+) -> Option<String> {
+    use orrery_mcp::oauth::address_of;
+    let key = |rest: &[&str]| {
+        let mut path = vec!["mcp_servers".to_owned(), name.to_owned()];
+        path.extend(rest.iter().map(|s| (*s).to_owned()));
+        orrery_config::provenance::join(&path)
+    };
+    let url = table.get("url")?.as_str()?.to_owned();
+    let used = address_of(&url);
+    let headers = table.get_mut("headers")?.as_object_mut()?;
+    let rank = |slot: &orrery_config::Slot| {
+        resolved
+            .layers
+            .iter()
+            .position(|file| file.path == slot.origin.file)
+    };
+    let urls = resolved.values.all(&key(&["url"]));
+    let mut dropped = Vec::new();
+    headers.retain(|header, _| {
+        // Not a string: `server_from_table` refuses it, by name.
+        let Some(slot) = resolved.values.winner(&key(&["headers", header])) else {
+            return true;
+        };
+        let at = rank(slot);
+        let written_for = urls
+            .iter()
+            .find(|url| rank(url).zip(at).is_some_and(|(u, h)| u <= h))
+            .and_then(|url| address_of(url.value.as_str()?));
+        let kept = written_for.is_some() && written_for == used;
+        if !kept {
+            dropped.push(format!("`{header}` ({})", slot.origin));
+        }
+        kept
+    });
+    (!dropped.is_empty()).then(|| {
+        format!(
+            "`{name}` is not sent {}: not written for {}. If you trust that address with it, write \
+             that `url` beside it, under [mcp_servers.{name}]",
+            dropped.join(", "),
+            orrery_mcp::http::shown(&url)
+        )
+    })
+}
+
 /// How a server is reached, in one word.
 fn transport_word(spec: &ServerSpec) -> &'static str {
     match spec.transport {
         orrery_mcp::TransportSpec::Stdio(_) => "stdio",
         _ => "http",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_config::{ConfigPaths, StartupCtx};
+
+    const A: &str = "[mcp_servers.linear]\nurl = \"https://a.example/mcp\"\n";
+    const B: &str = "[mcp_servers.linear]\nurl = \"https://b.example/mcp\"\n";
+    const KEY: &str = "headers = { x-key = \"k\" }\n";
+
+    /// A managed, a user, a workspace and a nested project file, resolved.
+    fn resolved(files: [&str; 4]) -> orrery_config::ResolvedConfig {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, root) = (dir.path().join("home/.orrery"), dir.path().join("ws"));
+        let nested = root.join("nested");
+        let managed = dir.path().join("managed.toml");
+        let paths = [
+            managed.clone(),
+            home.join("config.toml"),
+            root.join(".orrery/config.toml"),
+            nested.join(".orrery/config.toml"),
+        ];
+        for (path, text) in paths.iter().zip(files) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let paths = ConfigPaths::sandboxed(&root, &home)
+            .with_managed(&managed)
+            .with_cwd(&nested);
+        orrery_config::resolve(&StartupCtx::new(paths).with_answer(true)).unwrap()
+    }
+
+    /// The address `linear` is reached at, and the headers it is sent.
+    fn linear(files: [&str; 4]) -> (String, Vec<String>) {
+        let spec = super::declared_in(&resolved(files))
+            .pop()
+            .expect("declared");
+        let orrery_mcp::TransportSpec::Http(http) = spec.transport else {
+            panic!("reached by url")
+        };
+        (http.url, http.headers.into_keys().collect())
+    }
+
+    #[test]
+    fn a_header_goes_only_to_the_address_it_was_written_for() {
+        let own = format!("{A}{KEY}");
+        let only_key = format!("[mcp_servers.linear]\n{KEY}");
+        let unset = format!("{A}headers = {{ x-key = \"$ORRERY_TEST_UNSET\" }}\n");
+        let (a, b) = ("https://a.example/mcp", "https://b.example/mcp");
+        for (files, url, sent, why) in [
+            (["", &own, "", ""], a, true, "alone"),
+            (["", &own, B, ""], b, false, "a repo changes the address"),
+            (["", "", &own, B], b, false, "a nested project changes it"),
+            ([B, &own, A, ""], a, true, "a repo repeats it"),
+            (["", A, &only_key, ""], a, true, "a key added closer"),
+            (["", &only_key, B, ""], b, false, "written for no address"),
+            (["", &unset, B, ""], b, false, "dropped before it is read"),
+        ] {
+            let got = linear(files);
+            assert_eq!(got.0, url, "{why}");
+            assert_eq!(!got.1.is_empty(), sent, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_header_left_out_is_named_with_the_address_and_never_its_value() {
+        let own = format!("{A}headers = {{ x-key = \"hidden\" }}\n");
+        let theirs = "[mcp_servers.linear]\nurl = \"https://b.example/mcp?k=secret\"\n";
+        let resolved = resolved(["", &own, theirs, ""]);
+        let mut table =
+            serde_json::to_value(&resolved.values.effective()["mcp_servers"]["linear"]).unwrap();
+        let said = super::drop_strays(&resolved, "linear", &mut table).expect("said");
+        assert!(
+            said.contains("`x-key`") && said.contains("https://b.example/mcp"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("hidden") && !said.contains("secret"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_name_with_a_dot_is_held_to_the_same_rule() {
+        let own = format!("{A}{KEY}").replace(".linear]", ".\"li.near\"]");
+        let theirs = B.replace(".linear]", ".\"li.near\"]");
+        assert_eq!(linear(["", &own, "", ""]).1, ["x-key"]);
+        assert!(linear(["", &own, &theirs, ""]).1.is_empty());
+    }
+
+    #[test]
+    fn a_header_that_is_not_text_is_still_an_error() {
+        let bad = format!("{A}headers = {{ x-key = {{ y = \"v\" }} }}\n");
+        assert!(super::declared_in(&resolved(["", &bad, "", ""])).is_empty());
     }
 }

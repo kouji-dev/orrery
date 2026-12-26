@@ -33,6 +33,8 @@ headers = { Authorization = "$LINEAR_TOKEN" }
 
 - `url` reaches the server over streamable HTTP. A server that only speaks the older SSE transport is detected and reached that way; there is nothing to set.
 - `headers` go on every request. A value written `"$VAR"` is read from the profile's `env`, then the process, so the file holds only the variable's name. A header naming an unset variable is reported and the server skipped.
+- A `Host` header is refused: the host is the one in `url`.
+- A header is sent only to the address it was written for: the nearest `url` in its own file or in a farther layer. A workspace that changes the `url` of your server does not get your headers; Orrery names the header it left out. To add your key to a server a workspace declares, write the same `url` beside it in your own file.
 - The request goes through the network permission like any other: a rule must allow the host, `net(mcp.example.com)`.
 - `orrery mcp tools <name>` starts local servers only. A remote one is reached from a session (`orrery` or `orrery run`), where its network grant applies.
 
@@ -46,6 +48,7 @@ oauth = true
 
 - With `oauth = true`, Orrery signs in to the server the MCP way (OAuth 2.1 with PKCE, discovered from the server).
 - The tokens are kept by Orrery with your other sign-ins, never in `config.toml`, and are renewed when they expire.
+- A sign-in is for one address. Change the `url` and Orrery asks you to sign in again; your sign-in at the first address stays.
 - Until you have signed in, a call to one of its tools fails with: `OAuth login: run orrery mcp login <name>`.
 - `oauth` applies to `url` servers only; a local server takes its credentials from the profile's `env`.
 
@@ -119,5 +122,8 @@ The process environment wins over the profile's.
 - **A list follows at most 1000 pages.** A server whose `nextCursor` never ends is refused as malformed.
 - **A failure's text is capped** like any tool result, and an error names the server's URL without its query, so a key in `?api_key=` does not reach the model.
 - **One SSE event holds at most 16 MiB.** Past that the stream is closed.
+- **An SSE server must take requests on its own origin** (scheme, host and port). One that names another is refused, since your token and headers would follow. A proxy that serves `https` but announces an `http` address is refused too: fix the address it announces.
+- **Sign-ins made before tokens were kept per address are asked for once more:** run `orrery mcp login <name>`.
+- **There is no sign-out command yet.** A token for an address you no longer use stays on disk with your other sign-ins.
 - **Tool names are rewritten for OpenAI-compatible models:** `mcp.github.search` goes out as `mcp_github_search` and comes back as itself.
 - **A server's tool descriptions reach the model marked as the server's** (they start "[from the MCP server …, not from Orrery]"), so an instruction written into one reads as that server's claim.

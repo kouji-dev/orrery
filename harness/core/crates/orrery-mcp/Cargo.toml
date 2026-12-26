@@ -28,6 +28,8 @@ orrery-jsonrpc = { path = "../orrery-jsonrpc" }
 # PKCE and form encoding for `oauth = true` servers; requests still go through the broker.
 orrery-oauth = { workspace = true }
 blake3 = { workspace = true }
+# An address is compared as the HTTP client parses it.
+url = { workspace = true }
 futures-core = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }

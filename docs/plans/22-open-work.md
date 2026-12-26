@@ -13,7 +13,7 @@ accounts, monthly images, rollback, smoke checks). Check the code first, and tic
 
 ### The harness
 
-- [ ] **HAR-01** rustfmt fails on cluster.rs, so the release gate stops at its fmt step.
+- [x] **HAR-01** rustfmt fails on cluster.rs, so the release gate stops at its fmt step.
 - [ ] **HAR-02** The test gate was red on the last attempt and has not been rerun.
 - [ ] **HAR-03** Release notes are a raw commit dump and would not tell a harness user what broke.
 - [ ] HAR-04 Owner: Decide whether the Claude Code provider stays publicly listed.
@@ -106,7 +106,7 @@ Cloud (15 to 37) stays closed to the public until these are fixed. **They are re
 - [ ] A-54 Workflow steps ignore the flow's cap and its phases.
 - [ ] A-55 Reports and steers are lost when a run stops early.
 - [ ] A-59 Structures that only grow in a long session.
-- [ ] A-61 An MCP OAuth token can reach the wrong resource.
+- [x] A-61 An MCP OAuth token can reach the wrong resource.
 
 ## Not carried over
 
