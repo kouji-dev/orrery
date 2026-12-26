@@ -129,9 +129,11 @@ pub fn node_or_start(exe: &Path) -> NodeFile {
             };
             fail_with(
                 Exit::Usage,
-                &Report::failure("`orrery node --stdio` needs this machine's node, and it did not start")
-                    .note(why)
-                    .step("start it and see why", "orrery node up"),
+                &Report::failure(
+                    "`orrery node --stdio` needs this machine's node, and it did not start",
+                )
+                .note(why)
+                .step("start it and see why", "orrery node up"),
             )
         }
     }
