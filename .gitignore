@@ -74,7 +74,14 @@ dist-ext/
 .ext-build/
 
 # Orrery Harness runtime state (sessions.db, trust answers, installed extensions)
-.orrery/
+**/.orrery/*
+# …except the scripts of the building loop (product/workflow.md)
+!/.orrery/start.sh
+!/.orrery/config.json
+!/.orrery/step.mjs
+!/.orrery/guard.mjs
+!/.orrery/bucket.mjs
+!/.orrery/lib.mjs
 
 # ── Junk that actually turned up while building the harness ──────────────
 # Cygwin/Git-Bash crash dumps (rtk shells them out; these reappeared repeatedly)
@@ -124,3 +131,16 @@ videos/out/
 # What `pnpm release:desktop:local build --dry-run` and desktop-package.mjs leave (an installer, a .dmg).
 /dist-desktop/
 /dist-views/
+product/approvals.md
+product/bucket.jsonl
+product/proposals/
+.orrery/state-*.json
+.orrery/*.jsonl
+.orrery/session-*
+.orrery/note-*
+.orrery/.lock
+.orrery/main/
+.orrery/ideas-index*
+.orrery/backup-*
+.orrery/approved/
+.orrery/unapproved-*
