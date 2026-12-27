@@ -510,7 +510,8 @@ effort = "high"
   See [Trace events](../use/desktop.md#trace-events).
 - `[feedback] errors`: on unless `false`. The desktop app posts its errors and its own warnings to the `[feedback]`
   service after 30 minutes, or sooner once 16 KB wait. On by default, with the shipped key. Nothing is sent with `key = ""` or `url = ""`. A report
-  that fails waits for the next one. The Welcome screen's **Send error reports** tick and Settings › About write it.
+  that fails waits for the next one. `false` also drops what waits. While the file cannot be read nothing is sent, no
+  update is looked for or installed by itself, and no service restarts by itself. The Welcome screen's **Send error reports** tick and Settings › About write it.
   Masked in each line, in the log too: a URL's `user:pass@`, the value after `token`, `password`, `secret`, `api_key`
   or `key`, bearer tokens, `sk-`, `ghp_`, `gho_`, `ghs_`, `github_pat_`, `glpat-`, `xox?-`, `AKIA`/`ASIA` keys, JWTs, and
   the home folder (as `~`). Limit: a secret in a shape not on that list is not masked.

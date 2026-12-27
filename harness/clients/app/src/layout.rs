@@ -309,6 +309,55 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
     }
 }
 
+/// What `orrery.about` answers: where things are, and each setting as it is in force.
+fn about(c: &crate::host::Core) -> serde_json::Value {
+    let node = c.node.lock().is_some();
+    let file =
+        ade::AdeConfig::load(Some(&c.workspace)).unwrap_or_else(|_| ade::AdeConfig::unread());
+    serde_json::json!({
+        "version": crate::version(),
+        "home": orrery_config::layer::user_dir().map(|d| d.display().to_string()),
+        "userFile": ade::user_path().map(|p| p.display().to_string()),
+        "workspaceFile": ade::workspace_path(&c.workspace).display().to_string(),
+        "leader": file.leader(),
+        "keys": {
+            "preset": file.keys.preset.unwrap_or_default(),
+            "bind": file.keys.bind,
+            "terminal": file.keys.terminal,
+        },
+        "look": { "theme": file.look.theme.unwrap_or_default() },
+        "welcome": { "seen": file.welcome.seen.unwrap_or(false), "version": file.welcome.version },
+        // As the file names them, installed or not: the Layout dialog lists a view that is not installed too.
+        "layout": {
+            "right": file.layout.right, "left": file.layout.left,
+            "below": file.layout.below, "hidden": file.layout.hidden,
+            "folded": file.layout.folded.unwrap_or_default(),
+            "rail": file.layout.rail.unwrap_or_default(),
+            "mode": file.layout.mode.unwrap_or_default(),
+            "motion": file.layout.motion.unwrap_or_default(),
+        },
+        "terminal": { "copyOnSelect": file.terminal.copy_on_select.unwrap_or(true) },
+        "updates": {
+            "mode": file.updates.mode.unwrap_or_default(),
+            "channel": file.updates.channel.unwrap_or_default(),
+            "service": file.updates.service.unwrap_or_default(),
+            "extensions": file.updates.extensions.unwrap_or(true),
+        },
+        "notifications": {
+            "needs-you": file.notifications.needs_you.unwrap_or(true),
+            "done": file.notifications.done.unwrap_or(true),
+            "when": file.notifications.when.unwrap_or_default(),
+            "sound": file.notifications.sound.unwrap_or(true),
+            "cue": file.notifications.cue.unwrap_or_default().as_str(),
+            "volume": file.notifications.volume.unwrap_or(ade::DEFAULT_VOLUME),
+        },
+        // What is in force: a workspace's `[log] trace` counts too.
+        "log": { "trace": crate::log::tracing() },
+        "feedback": { "errors": file.feedback.errors != Some(false), "on": file.feedback.target().is_some() },
+        "node": { "running": node },
+    })
+}
+
 /// The shell's `orrery.layout`: saves the draft and has the views placed again.
 pub fn serve(core: &crate::host::Core) {
     // `[log] trace` as the files have it at start; Settings' switch changes it at once (below).
@@ -338,6 +387,9 @@ pub fn serve(core: &crate::host::Core) {
                 if key == ["log", "trace"] {
                     crate::log::set_trace(value == "true");
                 }
+                if key == ["feedback", "errors"] {
+                    crate::log::errors_switched(value == "true");
+                }
                 call.resolve(serde_json::json!({ "file": path.display().to_string() }));
             }
             Err(why) => call.reject(why),
@@ -345,52 +397,8 @@ pub fn serve(core: &crate::host::Core) {
     });
     // `orrery.about`: where things are, for the Settings screen.
     let c = core.clone();
-    core.shell.handle("orrery.about", move |call| {
-        let node = c.node.lock().is_some();
-        let file = ade::AdeConfig::load(Some(&c.workspace)).unwrap_or_default();
-        call.resolve(serde_json::json!({
-            "version": crate::version(),
-            "home": orrery_config::layer::user_dir().map(|d| d.display().to_string()),
-            "userFile": ade::user_path().map(|p| p.display().to_string()),
-            "workspaceFile": ade::workspace_path(&c.workspace).display().to_string(),
-            "leader": file.leader(),
-            "keys": {
-                "preset": file.keys.preset.unwrap_or_default(),
-                "bind": file.keys.bind,
-                "terminal": file.keys.terminal,
-            },
-            "look": { "theme": file.look.theme.unwrap_or_default() },
-            "welcome": { "seen": file.welcome.seen.unwrap_or(false), "version": file.welcome.version },
-            // As the file names them, installed or not: the Layout dialog lists a view that is not installed too.
-            "layout": {
-                "right": file.layout.right, "left": file.layout.left,
-                "below": file.layout.below, "hidden": file.layout.hidden,
-                "folded": file.layout.folded.unwrap_or_default(),
-                "rail": file.layout.rail.unwrap_or_default(),
-                "mode": file.layout.mode.unwrap_or_default(),
-                "motion": file.layout.motion.unwrap_or_default(),
-            },
-            "terminal": { "copyOnSelect": file.terminal.copy_on_select.unwrap_or(true) },
-            "updates": {
-                "mode": file.updates.mode.unwrap_or_default(),
-                "channel": file.updates.channel.unwrap_or_default(),
-                "service": file.updates.service.unwrap_or_default(),
-                "extensions": file.updates.extensions.unwrap_or(true),
-            },
-            "notifications": {
-                "needs-you": file.notifications.needs_you.unwrap_or(true),
-                "done": file.notifications.done.unwrap_or(true),
-                "when": file.notifications.when.unwrap_or_default(),
-                "sound": file.notifications.sound.unwrap_or(true),
-                "cue": file.notifications.cue.unwrap_or_default().as_str(),
-                "volume": file.notifications.volume.unwrap_or(ade::DEFAULT_VOLUME),
-            },
-            // What is in force: a workspace's `[log] trace` counts too.
-            "log": { "trace": crate::log::tracing() },
-            "feedback": { "errors": file.feedback.errors != Some(false), "on": file.feedback.target().is_some() },
-            "node": { "running": node },
-        }));
-    });
+    core.shell
+        .handle("orrery.about", move |call| call.resolve(about(&c)));
     let c = core.clone();
     core.shell.handle("orrery.layout", move |call| {
         match save(&c.workspace, call.data()) {
@@ -560,6 +568,32 @@ pub fn parse_leader(spec: &str) -> Option<(bool, bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window reads its settings here: a no the file holds is said back, and so it is while the file cannot be read.
+    #[test]
+    fn about_says_the_no_of_the_file_and_of_one_it_cannot_read() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        ade::trust_in_process(ws.path());
+        let core = crate::host::Core::new(rt.handle().clone(), ws.path().to_path_buf());
+        let path = ade::workspace_path(ws.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let said = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let a = about(&core);
+            (
+                a["feedback"]["errors"].clone(),
+                a["updates"]["extensions"].clone(),
+            )
+        };
+        let both = |b: bool| (serde_json::json!(b), serde_json::json!(b));
+        let no = "[feedback]\nerrors = false\n[updates]\nextensions = false\n";
+        assert_eq!(said(no), both(false));
+        assert_eq!(said("[updates]\nextension = 1\n"), both(false), "broken");
+        assert_eq!(said(""), both(true));
+    }
 
     #[test]
     fn an_extension_writes_only_a_declared_setting_with_a_declared_value_and_keeps_the_rest() {

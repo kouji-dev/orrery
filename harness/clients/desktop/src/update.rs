@@ -553,12 +553,12 @@ impl Updater {
         self.checked.lock().stamp(state)
     }
 
-    /// `[updates]` as the file says now, so a changed setting applies at the next check with no restart; a file
-    /// that does not read (the app's own start error) gives the defaults.
+    /// `[updates]` as the file says now, so a changed setting applies at the next check with no restart; while the
+    /// file cannot be read nothing is checked or restarted by itself ([`AdeConfig::unread`]).
     fn updates(&self) -> Updates {
         AdeConfig::load(Some(&self.core.workspace))
-            .map(|c| c.updates)
-            .unwrap_or_default()
+            .unwrap_or_else(|_| AdeConfig::unread())
+            .updates
     }
 
     /// `[updates] service` as the file says now.
@@ -574,7 +574,7 @@ impl Updater {
             if !std::mem::replace(off, true) {
                 orrery_app::log::info(
                     "update",
-                    "no automatic check: `[updates] mode = \"off\"` in config-ade.toml (Settings, Updates, Check now still looks)",
+                    "no automatic check: `[updates] mode = \"off\"` in config-ade.toml, or the file cannot be read (Settings, Updates, Check now still looks)",
                 );
             }
             return;
@@ -1210,6 +1210,19 @@ mod tests {
         assert!(!off);
         assert_eq!(*asked.lock(), ["/stable.json"]);
         assert!(matches!(&*u.state.lock(), State::Available(o) if o.version == "99.0.0"));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_checks_and_restarts_nothing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ws = workspace("broken");
+        let (base, asked) = server(NEWER, Duration::ZERO);
+        let u = updater(&rt, &ws, base);
+        write_updates(&ws, "mode = \"off\"\nservice = \"ask\"\nmoed = 1");
+        u.auto_check(&mut false);
+        assert!(asked.lock().is_empty(), "it may be the file that said off");
+        assert_eq!(u.service(), UpdateService::Ask);
         let _ = std::fs::remove_dir_all(&ws);
     }
 

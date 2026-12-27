@@ -439,15 +439,20 @@ fn a_start_updates_an_extension_and_says_which() {
         .unwrap();
 }
 
-/// `[updates] extensions = false`: nothing is installed at a start.
+/// `[updates] extensions = false`: nothing is installed at a start, nor while the setting is not known.
 #[test]
 fn with_extension_updates_off_a_start_installs_nothing() {
+    let mut off = about();
+    off["updates"]["extensions"] = json!(false);
+    installs_nothing(off);
+    installs_nothing(Value::Null);
+}
+
+fn installs_nothing(about: Value) {
     let node = Node::new();
     node.answer("boot", json!({ "phase": "ready", "seq": 1 }));
     files_has_an_update(&node);
-    let mut off = about();
-    off["updates"]["extensions"] = json!(false);
-    node.answer("about", off);
+    node.answer("about", about);
     let asked: Arc<Mutex<bool>> = Arc::default();
     let a = Arc::clone(&asked);
     node.channel.handle("orrery.install", move |call| {

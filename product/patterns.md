@@ -54,6 +54,17 @@ Each shared pattern, when to use it, and where it is used.
 - **Limit:** an agent that reports nothing cannot be guarded; the question warns only of what is known.
 - **Used by:** Ctrl+V, right click, nsh's own paste, dropped files, pasted images, `agent.send`, a surface's `prompt.send`, the first prompt.
 
+## A no holds while the file cannot be read
+
+- **What:** a setting that stops something from acting by itself still stops it while its file cannot be read. And no setting is lost
+  when two files are put together.
+- **When:** anything that sends, updates or restarts without being asked, and every function that copies settings by hand.
+- **How:** what sends refuses on the load's error (`target_of`, `look` in `desktop/src/feedback.rs`); a reader that must go on takes
+  `AdeConfig::unread`, never the defaults. A merge takes the struct apart by name, with no `..` (`AdeConfig::over`), and one test
+  sets every key. A window's code acts on a yes, never on the absence of a no.
+- **Limit:** a folder's own no is not seen while its trust cannot be read.
+- **Used by:** error reports, Send feedback, update checks, extension updates, the service's restart.
+
 ## A command is checked with its folder
 
 - **What:** a rule that names a command holds in the workspace. A command that runs elsewhere is a question of its own, which shows the folder.

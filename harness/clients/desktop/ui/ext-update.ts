@@ -42,10 +42,12 @@ function listed(): Promise<Row[]> {
 
 /** Updates what `autoUpdatable` names, one at a time, telling `step` on the way; resolves when the start may go on. */
 export async function updateExtensions(step: (s: ExtStep) => void): Promise<void> {
-  const about = await call<{ updates?: { extensions?: boolean } }>("about").catch(() => null);
-  if (about?.updates?.extensions === false) return;
+  // Asked again before each install: a no can come meanwhile. No answer is not a yes.
+  const allowed = () => call<{ updates?: { extensions?: boolean } }>("about").then((a) => a?.updates?.extensions === true, () => false);
+  if (!(await allowed())) return;
   const list = autoUpdatable(await listed());
   for (const [i, r] of list.entries()) {
+    if (!(await allowed())) return;
     step({ done: i, total: list.length, name: `${r.title} ${r.version}` });
     await call("install", { id: r.id }).catch((e) => say(`✗ ${r.title} was not updated: ${explain(e)}`));
   }

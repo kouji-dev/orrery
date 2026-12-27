@@ -202,6 +202,21 @@ pub fn keep_errors(file: Option<PathBuf>) {
     *waiting() = file;
 }
 
+/// Whether lines are kept from now on, for the file [`keep_errors`] gave. The file is shared by every window of this
+/// home and a line does not say which wrote it, so a window whose settings say no must not write there.
+pub fn keeping(on: bool) {
+    KEEP.store(on, Ordering::Relaxed);
+}
+
+/// The person pressed the error reports' switch: neither what was kept before a no nor what was kept during one is ever
+/// sent. After a yes, lines are kept again from the next look at the settings.
+pub fn errors_switched(on: bool) {
+    if !on {
+        keeping(false);
+    }
+    clear_errors();
+}
+
 /// How many bytes wait to be reported.
 pub fn errors_waiting() -> u64 {
     waiting()

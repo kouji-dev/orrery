@@ -725,6 +725,60 @@ fn workspace_with(name: &str, text: &str) -> std::path::PathBuf {
     ws
 }
 
+/// A no in the file stops the reports and drops what waits; a file that cannot be read sends nothing and keeps it.
+#[test]
+fn a_look_sends_only_with_a_yes_it_can_read() {
+    let _log = LOG
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    use orrery_app::log;
+    let ws = workspace_with("look", "");
+    let file = ws.join("desktop.report");
+    log::keep_errors(Some(file.clone()));
+    let kept = || std::fs::read_to_string(&file).unwrap_or_default();
+    let look = |text: &str, last: &mut Option<std::time::Instant>| {
+        std::fs::write(orrery_config::ade::workspace_path(&ws), text).unwrap();
+        let mut sent = None;
+        host::look(&ws, last, |u, k| sent = Some((u.to_owned(), k.to_owned())));
+        sent
+    };
+    const YES: &str = "[feedback]\nurl = \"https://r.invalid\"\nkey = \"k\"\n";
+    let no = format!("{YES}errors = false\n");
+
+    let mut last = None;
+    log::write("ERROR", "app", "look-test: one");
+    assert_eq!(look(&format!("{no}erors = 1\n"), &mut last), None);
+    assert!(kept().contains("look-test: one"), "kept: {}", kept());
+    assert!(last.is_none(), "the next look tries again");
+    log::write("ERROR", "app", "look-test: unknown");
+    assert!(!kept().contains("unknown"), "not kept while not known");
+    assert_eq!(look(&no, &mut last), None);
+    assert_eq!(kept(), "", "dropped with the no");
+    // Another window of this home may send what is in the file: a no writes nothing there.
+    log::write("ERROR", "app", "look-test: during the no");
+    assert_eq!(kept(), "");
+    assert_eq!(look(YES, &mut last), None, "nothing kept during it goes");
+
+    log::write("ERROR", "app", "look-test: two");
+    let to = Some(("https://r.invalid".to_owned(), "k".to_owned()));
+    assert_eq!(look(YES, &mut last), to);
+    assert_eq!(look(YES, &mut last), None, "not again so soon");
+    assert_eq!(look(&no, &mut last), None);
+    assert_eq!(kept(), "", "a no does not wait until a report is due");
+
+    // The switch: at once, both ways.
+    assert_eq!(look(YES, &mut last), None);
+    log::write("ERROR", "app", "look-test: three");
+    assert!(kept().contains("three"));
+    log::errors_switched(false);
+    log::write("ERROR", "app", "look-test: four");
+    assert_eq!(kept(), "");
+    log::errors_switched(true);
+    assert_eq!(kept(), "");
+    log::keep_errors(None);
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
 /// A file that does not read never falls back to the default service: it may be the one that turned sending off.
 #[test]
 fn a_config_that_does_not_read_refuses_and_url_empty_is_off() {

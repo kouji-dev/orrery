@@ -1061,7 +1061,7 @@ pub struct AdeError {
 }
 
 /// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel and service, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url and key, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell and copy-on-select, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch and worktrees";
+const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel, service and extensions, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url, key and errors, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell and copy-on-select, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch, worktrees, model and effort";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -1071,76 +1071,186 @@ impl AdeConfig {
     }
 
     /// `self` with `closer` over it: each key `closer` sets wins, the rest
-    /// stays; machines merge by name.
+    /// stays; machines merge by name. `closer` and its tables are taken apart
+    /// by name, never with `..`: a new key does not compile until it is merged
+    /// here (four were lost, `[feedback] errors` among them).
     #[must_use]
     pub fn over(mut self, closer: AdeConfig) -> AdeConfig {
-        let (l, c) = (&mut self.layout, closer.layout);
-        l.left = c.left.or(l.left.take());
-        l.right = c.right.or(l.right.take());
-        l.below = c.below.or(l.below.take());
-        l.hidden = c.hidden.or(l.hidden.take());
-        l.sidebar_top = c.sidebar_top.or(l.sidebar_top.take());
-        l.sidebar_bottom = c.sidebar_bottom.or(l.sidebar_bottom.take());
-        l.folded = c.folded.or(l.folded.take());
-        l.height.extend(c.height);
-        l.rail = c.rail.or(l.rail);
-        l.mode = c.mode.or(l.mode);
-        l.motion = c.motion.or(l.motion);
-        l.size.left = c.size.left.or(l.size.left);
-        l.size.right = c.size.right.or(l.size.right);
-        l.size.below = c.size.below.or(l.size.below);
-        self.keys.leader = closer.keys.leader.or(self.keys.leader);
-        self.keys.preset = closer.keys.preset.or(self.keys.preset);
-        self.keys.bind.extend(closer.keys.bind);
-        self.keys.terminal = closer.keys.terminal.or(self.keys.terminal.take());
-        self.look.theme = closer.look.theme.or(self.look.theme);
-        self.welcome.seen = closer.welcome.seen.or(self.welcome.seen);
-        self.welcome.version = closer.welcome.version.or(self.welcome.version.take());
-        self.welcome.sessions = closer.welcome.sessions.or(self.welcome.sessions);
-        self.terminal.shell = closer.terminal.shell.or(self.terminal.shell.take());
-        self.terminal.copy_on_select = closer
-            .terminal
-            .copy_on_select
-            .or(self.terminal.copy_on_select);
-        let (d, c) = (&mut self.new_session, closer.new_session);
-        d.run = c.run.or(d.run.take());
-        d.branch = c.branch.or(d.branch.take());
-        d.worktrees = c.worktrees.or(d.worktrees.take());
-        if !closer.shells.is_empty() {
-            self.shells = closer.shells;
+        fn key<T>(mine: &mut Option<T>, closer: Option<T>) {
+            if closer.is_some() {
+                *mine = closer;
+            }
         }
-        if !closer.folders.is_empty() {
-            self.folders = closer.folders;
+        fn list<T>(mine: &mut Vec<T>, closer: Vec<T>) {
+            if !closer.is_empty() {
+                *mine = closer;
+            }
         }
-        if !closer.sessions.is_empty() {
-            self.sessions = closer.sessions;
-        }
-        if !closer.tabs.is_empty() {
-            self.tabs = closer.tabs;
-        }
-        self.updates.mode = closer.updates.mode.or(self.updates.mode);
-        self.updates.channel = closer.updates.channel.or(self.updates.channel);
-        self.updates.service = closer.updates.service.or(self.updates.service);
-        let (n, c) = (&mut self.notifications, closer.notifications);
-        n.needs_you = c.needs_you.or(n.needs_you);
-        n.done = c.done.or(n.done);
-        n.when = c.when.or(n.when);
-        n.sound = c.sound.or(n.sound);
-        n.cue = c.cue.or(n.cue);
-        n.volume = c.volume.or(n.volume);
-        self.log.trace = closer.log.trace.or(self.log.trace);
-        self.feedback.url = closer.feedback.url.or(self.feedback.url.take());
-        self.feedback.key = closer.feedback.key.or(self.feedback.key.take());
-        self.machines.extend(closer.machines);
-        self.migration.old_ade = closer.migration.old_ade.or(self.migration.old_ade);
-        self.migration.cmux = closer.migration.cmux.or(self.migration.cmux);
-        if !closer.projects.is_empty() {
-            self.projects = closer.projects;
-        }
-        if !closer.agents.is_empty() {
-            self.agents = closer.agents;
-        }
+        let AdeConfig {
+            layout,
+            keys,
+            look,
+            welcome,
+            machines,
+            migration,
+            updates,
+            notifications,
+            log,
+            feedback,
+            projects,
+            agents,
+            terminal,
+            shells,
+            folders,
+            sessions,
+            tabs,
+            new_session,
+        } = closer;
+
+        let Layout {
+            left,
+            right,
+            below,
+            hidden,
+            sidebar_top,
+            sidebar_bottom,
+            folded,
+            height,
+            rail,
+            mode,
+            motion,
+            size,
+        } = layout;
+        let l = &mut self.layout;
+        key(&mut l.left, left);
+        key(&mut l.right, right);
+        key(&mut l.below, below);
+        key(&mut l.hidden, hidden);
+        key(&mut l.sidebar_top, sidebar_top);
+        key(&mut l.sidebar_bottom, sidebar_bottom);
+        key(&mut l.folded, folded);
+        l.height.extend(height);
+        key(&mut l.rail, rail);
+        key(&mut l.mode, mode);
+        key(&mut l.motion, motion);
+        let Size { left, right, below } = size;
+        key(&mut l.size.left, left);
+        key(&mut l.size.right, right);
+        key(&mut l.size.below, below);
+
+        let Keys {
+            leader,
+            preset,
+            bind,
+            terminal: left_to_programs,
+        } = keys;
+        key(&mut self.keys.leader, leader);
+        key(&mut self.keys.preset, preset);
+        self.keys.bind.extend(bind);
+        key(&mut self.keys.terminal, left_to_programs);
+
+        let Look { theme } = look;
+        key(&mut self.look.theme, theme);
+
+        let Welcome {
+            seen,
+            version,
+            sessions: imported,
+        } = welcome;
+        key(&mut self.welcome.seen, seen);
+        key(&mut self.welcome.version, version);
+        key(&mut self.welcome.sessions, imported);
+
+        let Terminal {
+            shell,
+            copy_on_select,
+        } = terminal;
+        key(&mut self.terminal.shell, shell);
+        key(&mut self.terminal.copy_on_select, copy_on_select);
+
+        let NewSession {
+            run,
+            branch,
+            worktrees,
+            model,
+            effort,
+        } = new_session;
+        key(&mut self.new_session.run, run);
+        key(&mut self.new_session.branch, branch);
+        key(&mut self.new_session.worktrees, worktrees);
+        key(&mut self.new_session.model, model);
+        key(&mut self.new_session.effort, effort);
+
+        let Updates {
+            mode,
+            channel,
+            service,
+            extensions,
+        } = updates;
+        key(&mut self.updates.mode, mode);
+        key(&mut self.updates.channel, channel);
+        key(&mut self.updates.service, service);
+        key(&mut self.updates.extensions, extensions);
+
+        let Notifications {
+            needs_you,
+            done,
+            when,
+            sound,
+            cue,
+            volume,
+        } = notifications;
+        key(&mut self.notifications.needs_you, needs_you);
+        key(&mut self.notifications.done, done);
+        key(&mut self.notifications.when, when);
+        key(&mut self.notifications.sound, sound);
+        key(&mut self.notifications.cue, cue);
+        key(&mut self.notifications.volume, volume);
+
+        let Log { trace } = log;
+        key(&mut self.log.trace, trace);
+
+        let Feedback {
+            url,
+            key: access_key,
+            errors,
+        } = feedback;
+        let f = &mut self.feedback;
+        key(&mut f.url, url);
+        key(&mut f.key, access_key);
+        key(&mut f.errors, errors);
+
+        let Migration { old_ade, cmux } = migration;
+        key(&mut self.migration.old_ade, old_ade);
+        key(&mut self.migration.cmux, cmux);
+
+        self.machines.extend(machines);
+        list(&mut self.shells, shells);
+        list(&mut self.folders, folders);
+        list(&mut self.sessions, sessions);
+        list(&mut self.tabs, tabs);
+        list(&mut self.projects, projects);
+        list(&mut self.agents, agents);
         self
+    }
+
+    /// What holds while a file cannot be read: the defaults, with all that acts by itself off, as the file may be the
+    /// one that turned it off. For a reader that must go on; one that sends something refuses instead.
+    #[must_use]
+    pub fn unread() -> AdeConfig {
+        AdeConfig {
+            updates: Updates {
+                mode: Some(UpdateMode::Off),
+                service: Some(UpdateService::Ask),
+                extensions: Some(false),
+                ..Updates::default()
+            },
+            feedback: Feedback {
+                errors: Some(false),
+                ..Feedback::default()
+            },
+            ..AdeConfig::default()
+        }
     }
 
     /// Parse one file's text. `file` names it in errors.
@@ -2264,6 +2374,171 @@ level = 1
         assert!(err("[machines.box]\nssh = \"\"\n").contains("ssh = \"me@box\""));
     }
 
+    /// Every key of the file set, as literals: a new one does not compile until it is here (but for a session's and a
+    /// tab's own keys: their lists are taken whole). The yes and no of one table differ in at least one of three sets.
+    fn every_key(n: u8) -> AdeConfig {
+        let s = |t: &str| Some(format!("{t}{n}"));
+        let views = |t: &str| Some(vec![format!("{t}:v{n}")]);
+        let first = n == 1;
+        AdeConfig {
+            layout: Layout {
+                left: views("left"),
+                right: views("right"),
+                below: views("below"),
+                hidden: views("hidden"),
+                sidebar_top: views("top"),
+                sidebar_bottom: views("bottom"),
+                folded: views("folded"),
+                height: BTreeMap::from([("a:b".to_owned(), format!("{n}%"))]),
+                rail: Some(if first { Rail::Icons } else { Rail::Full }),
+                mode: Some(if first { Mode::Agent } else { Mode::Ide }),
+                motion: Some(if first { Motion::On } else { Motion::Off }),
+                size: Size {
+                    left: Some(10 + u16::from(n)),
+                    right: Some(20 + u16::from(n)),
+                    below: Some(30 + u16::from(n)),
+                },
+            },
+            keys: Keys {
+                leader: Some(format!("ctrl+{n}")),
+                preset: Some(if first {
+                    KeyPreset::Vscode
+                } else {
+                    KeyPreset::Orrery
+                }),
+                bind: BTreeMap::from([(KEY_COMMANDS[0].to_owned(), format!("ctrl+alt+{n}"))]),
+                terminal: Some(vec![KEY_COMMANDS[usize::from(n)].to_owned()]),
+            },
+            look: Look {
+                theme: Some(if first { Theme::Light } else { Theme::System }),
+            },
+            welcome: Welcome {
+                seen: Some(n == 1),
+                version: s("1.0."),
+                sessions: Some(n == 2),
+            },
+            machines: BTreeMap::from([(
+                "box".to_owned(),
+                Machine {
+                    ssh: format!("me@{n}"),
+                },
+            )]),
+            migration: Migration {
+                old_ade: Some(if first {
+                    OldAde::Imported
+                } else {
+                    OldAde::Skipped
+                }),
+                cmux: Some(if first {
+                    OldAde::Skipped
+                } else {
+                    OldAde::Imported
+                }),
+            },
+            updates: Updates {
+                mode: Some(if first {
+                    UpdateMode::Off
+                } else {
+                    UpdateMode::Auto
+                }),
+                channel: Some(if first {
+                    UpdateChannel::Beta
+                } else {
+                    UpdateChannel::Stable
+                }),
+                service: Some(if first {
+                    UpdateService::Ask
+                } else {
+                    UpdateService::Restart
+                }),
+                extensions: Some(!first),
+            },
+            notifications: Notifications {
+                needs_you: Some(n == 1),
+                done: Some(n == 2),
+                when: Some(if first {
+                    NotifyWhen::Never
+                } else {
+                    NotifyWhen::Always
+                }),
+                sound: Some(n == 3),
+                cue: Some(if first {
+                    NotifyCue::Pop
+                } else {
+                    NotifyCue::Glass
+                }),
+                volume: Some(n),
+            },
+            log: Log { trace: Some(first) },
+            feedback: Feedback {
+                url: Some(format!("https://example.com/{n}")),
+                key: s("key"),
+                errors: Some(!first),
+            },
+            projects: vec![Project {
+                name: format!("p{n}"),
+                path: "/p".to_owned(),
+            }],
+            agents: vec![SavedAgent {
+                name: format!("a{n}"),
+                project: s("p"),
+                launcher: "claude".to_owned(),
+                folder: "/p".to_owned(),
+                branch: s("b"),
+                session: s("c"),
+            }],
+            terminal: Terminal {
+                shell: s("sh"),
+                copy_on_select: Some(!first),
+            },
+            shells: vec![ShellDecl {
+                name: format!("sh{n}"),
+                command: "sh".to_owned(),
+                args: vec!["-l".to_owned()],
+            }],
+            folders: vec![Folder {
+                name: format!("f{n}"),
+                open: Some(true),
+                shown: true,
+            }],
+            sessions: vec![Session {
+                name: format!("s{n}"),
+                ..Session::default()
+            }],
+            tabs: vec![DeskTab {
+                panes: vec![format!("s{n}")],
+                ..DeskTab::default()
+            }],
+            new_session: NewSession {
+                run: s("claude"),
+                branch: s("agent/"),
+                worktrees: Some(format!("/wt/{n}")),
+                model: s("model"),
+                effort: s("effort"),
+            },
+        }
+    }
+
+    #[test]
+    fn every_key_is_read_back_alone_and_over_another_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let [user, ws, empty] = ["user.toml", "ws.toml", "empty.toml"].map(|f| dir.path().join(f));
+        for (path, c) in [
+            (&user, every_key(1)),
+            (&ws, every_key(2)),
+            (&empty, AdeConfig::default()),
+        ] {
+            std::fs::write(path, toml::to_string(&c).unwrap()).unwrap();
+        }
+        let read = |paths: &[PathBuf]| AdeConfig::layered(paths).unwrap();
+        assert_eq!(read(std::slice::from_ref(&user)), every_key(1), "one file");
+        let third = dir.path().join("third.toml");
+        std::fs::write(&third, toml::to_string(&every_key(3)).unwrap()).unwrap();
+        assert_eq!(read(&[ws.clone(), third]), every_key(3), "a third set");
+        assert_eq!(read(&[user.clone(), ws]), every_key(2), "the closer wins");
+        assert_eq!(read(&[user, empty]), every_key(1), "an unset key stays");
+    }
+
     #[test]
     fn the_workspace_wins_key_by_key() {
         let dir = tempfile::tempdir().unwrap();
@@ -2861,7 +3136,8 @@ terminal = [\"find\"]
         assert!(err("[new-session]\nworktrees = \"\"\n").contains("not a whole path"));
         let e = err("[new-session]\ntool = \"x\"\n");
         assert!(
-            e.contains("remove it") && e.contains("[new-session] run, branch and worktrees"),
+            e.contains("remove it")
+                && e.contains("[new-session] run, branch, worktrees, model and effort"),
             "{e}"
         );
     }

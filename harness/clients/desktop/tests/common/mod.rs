@@ -130,7 +130,7 @@ pub fn about() -> Value {
         "look": { "theme": "dark" },
         "welcome": { "seen": true, "version": "0.30.0" },
         "layout": { "right": [], "left": [], "below": [], "hidden": [] },
-        "updates": { "mode": "notify", "channel": "stable" },
+        "updates": { "mode": "notify", "channel": "stable", "service": "restart", "extensions": true },
         "notifications": { "needs-you": true, "done": true, "when": "unfocused" },
         "node": { "running": true },
     })

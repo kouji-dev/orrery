@@ -1290,7 +1290,8 @@ Each choice is one switch of words: press one, or focus it and use left and righ
   Applications folder to get updates.* Windows says the installed-copy line instead.
 - A feed that names a newer version with no download for this system (macOS may lag) makes **Check now** say
   *No build of x.y.z for this system yet.* instead of *up to date*.
-- `mode = "off"` never looks by itself; **Check now** still does.
+- `mode = "off"` never looks by itself; **Check now** still does. While `config-ade.toml` cannot be read nothing is
+  looked for, installed or restarted by itself, as the file may say so.
 - A release can take up to an hour to show in an app left open (up to 5 minutes more after the computer sleeps);
   **Check now** or a restart sees it at once. Each check is one small request to GitHub (under 1 MB).
 - With `service = "restart"`, a restarted session loses its screen and scrollback; it comes back with its agent's
@@ -1440,11 +1441,19 @@ errors = false
 - **The same line once,** with how many times; 100 different lines and 32 KB a report, the rest only counted.
 - **Not sent** (offline, refused): the lines wait and go with the next report. The waiting file stops at 256 KB.
 - **After a crash or a quit,** what was waiting goes a minute after the next start.
+- **Turned off,** what waits is dropped within a minute, at once from Settings or Welcome: turning reports on again
+  never sends what went wrong while they were off. Nothing is kept while they are off, or while a folder's own file
+  says so, though the windows of one home share the waiting file: a window with
+  reports off empties it for all of them.
+- **While `config-ade.toml` cannot be read** (a slip in a hand edit), nothing is sent and nothing new is kept; what waits stays: the file
+  may be the one that turned reports off.
+- **A folder's own file wins** over yours, as for every key: `errors = true` in a folder you trust turns reports on in
+  the window opened there. Settings then shows **Sending**.
 - **The service's plan is the ceiling:** Web3Forms' free plan takes 250 messages a month for one key, and blocks
   for an hour an address that posts too often. Reports are never closer than 10 minutes.
 - **A library's warnings are not sent** (they are in the log file); a script's line does not say which view wrote it.
 - **Only the desktop app:** `orrery` in a terminal and Orrery's service send nothing.
-- A change to `errors` or `key` applies at the next report.
+- A change to `errors` or `key` in the file applies within a minute.
 
 ## The log
 

@@ -425,37 +425,48 @@ pub fn report(
     Some(result)
 }
 
-/// For as long as the app runs: the lines wait in `logs/desktop.report` beside the log, and go when [`due`] says
-/// so, looked at once a minute. What the last run left goes at the first look. `[feedback]` is read each time, so
-/// `errors = false` or a key added applies at the next one. With no service to post to, what waits is dropped.
+/// One look at the settings and at what waits: `send` is called with the url and the key when a report is [`due`], and
+/// `last` is set. Reports off, or no service to post to: no line is kept from here on, and what waits is dropped now. A
+/// file that cannot be read may hold that no: nothing goes, no line is kept, and what waits stays for the next look.
+pub fn look(
+    workspace: &std::path::Path,
+    last: &mut Option<std::time::Instant>,
+    send: impl FnOnce(&str, &str),
+) {
+    let config = AdeConfig::load(Some(workspace));
+    let to = config.as_ref().map(|c| c.feedback.reports());
+    orrery_app::log::keeping(matches!(to, Ok(Some(_))));
+    let waiting = orrery_app::log::errors_waiting();
+    match to {
+        Err(_) => {}
+        Ok(None) if waiting > 0 => orrery_app::log::clear_errors(),
+        Ok(Some((url, key))) if due(waiting, last.map_or(REPORT_EVERY, |l| l.elapsed())) => {
+            *last = Some(std::time::Instant::now());
+            send(url, key);
+        }
+        Ok(_) => {}
+    }
+}
+
+/// For as long as the app runs: the lines wait in `logs/desktop.report` beside the log, and [`look`] is taken once a
+/// minute. What the last run left goes at the first one. The settings say from the start whether lines are kept.
 fn report_loop(core: &Core) {
     let Some(file) = orrery_app::log::path().map(|p| p.with_file_name("desktop.report")) else {
         return;
     };
     orrery_app::log::keep_errors(Some(file));
     let (rt, workspace) = (core.rt.clone(), core.workspace.clone());
+    let yes = |c: AdeConfig| c.feedback.reports().is_some();
+    orrery_app::log::keeping(AdeConfig::load(Some(&workspace)).is_ok_and(yes));
     std::thread::Builder::new()
         .name("error-report".into())
         .spawn(move || {
             let mut last: Option<std::time::Instant> = None;
             loop {
                 std::thread::sleep(Duration::from_secs(60));
-                if !due(
-                    orrery_app::log::errors_waiting(),
-                    last.map_or(REPORT_EVERY, |l| l.elapsed()),
-                ) {
-                    continue;
-                }
-                last = Some(std::time::Instant::now());
-                let feedback = AdeConfig::load(Some(&workspace))
-                    .map(|c| c.feedback)
-                    .unwrap_or_default();
-                match feedback.reports() {
-                    Some((url, key)) => {
-                        drop(report(&rt, url, key, env!("CARGO_PKG_VERSION"), system()))
-                    }
-                    None => orrery_app::log::clear_errors(),
-                }
+                look(&workspace, &mut last, |url, key| {
+                    drop(report(&rt, url, key, env!("CARGO_PKG_VERSION"), system()));
+                });
             }
         })
         .ok();
