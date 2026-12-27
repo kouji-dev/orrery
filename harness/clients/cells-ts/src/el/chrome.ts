@@ -22,6 +22,7 @@ import {
   para,
   ps,
   px,
+  requestRows,
   ruleD,
   segWidth,
   sel,
@@ -378,6 +379,8 @@ export interface ConsentView {
   queued?: number;
   /** Seconds left to answer, when the request has a deadline (plan 37). */
   seconds?: number | null;
+  /** The part of a long command on screen (run9 §11); absent: the command is shown whole. */
+  more?: { first: number; last: number; total: number; wait: boolean };
 }
 
 /** The consent bar: a box, the command, why, and the choices. */
@@ -393,40 +396,64 @@ export function consent(p: ConsentView, w: number, m: boolean): Item[] {
   const left = wide ? (p.seconds ?? null) : null;
   const right: Line | null =
     left !== null ? [t(hint ? `${left} s left · ${hint}` : `${left} s left`, "d")] : hint ? [t(hint, "d")] : null;
-  const cmd: Line = [t(p.command, "i")];
+  // The box's inner width is `w - 4`: a row is never wider, so the box never re-wraps it.
+  const body: Line[] = requestRows(p.command, w - 4).map((r) => [t(r, "i")]);
+  if (p.more) {
+    const { first, last, total } = p.more;
+    const rest = last === total ? "↑ for the start" : "↓ for the rest";
+    body.push([t(`rows ${first}-${last} of ${total} · ${rest}`, "d")]);
+  }
   const why: Line = [t(p.detail, "d")];
   const off = state === "no-allow";
+  const wait = p.more?.wait ?? false;
   const item = (i: number, ch: ConsentChoice): Line => {
     const on = i === selected;
-    const dis = off && i < 2;
+    const dis = (off || wait) && i < 2;
     const s: Line = [t(ch.key, dis ? "dd" : "b"), t(` ${ch.label}`, dis ? "dd" : "i")];
     if (on && !dis) return sel([t("❯ ", "ac"), ...s]);
     return [sp(2), ...s];
   };
-  let body: Line[] = [cmd, why, []];
   if (state === "busy") {
-    body = [cmd, [spin("lv"), t(" allowed once · starting", "d")]];
-  } else if (block) {
-    body = [cmd, why, [], [t("Edit the policy, or tell Orrery another way. esc dismisses.", "d")]];
-  } else if (state === "held") {
-    const answer: Line = [sp(2), t("tab", "b"), t(" answer", "i")];
-    const typing = t("or carry on", "d");
-    if (wide) body.push([...answer, t(" · ", "d"), typing]);
-    else {
-      body.push(answer, [sp(2), typing]);
+    body.push([spin("lv"), t(" allowed once · starting", "d")]);
+  } else {
+    body.push(why, []);
+    if (block) {
+      body.push([t("Edit the policy, or tell Orrery another way. esc dismisses.", "d")]);
+    } else if (state === "held") {
+      const answer: Line = [sp(2), t("tab", "b"), t(" answer", "i")];
+      const typing = t("or carry on", "d");
+      if (wide) body.push([...answer, t(" · ", "d"), typing]);
+      else {
+        body.push(answer, [sp(2), typing]);
+        if (p.seconds != null) body.push([t(`${p.seconds} s left`, "d")]);
+      }
+    } else if (wide) {
+      const l: Line = [];
+      p.choices.forEach((ch, i) => {
+        if (i > 0) l.push(sp(2));
+        l.push(...item(i, ch));
+      });
+      body.push(l);
+    } else {
+      // Under 64 columns two choices a row (`y a` / `n d` / `e`) when both fit the box, else one.
+      const inner = w - 4;
+      let i = 0;
+      while (i < p.choices.length) {
+        const l = item(i, p.choices[i]);
+        if (i + 1 < p.choices.length) {
+          const b = item(i + 1, p.choices[i + 1]);
+          if (len(l) + 2 + len(b) <= inner) {
+            body.push([...l, sp(2), ...b]);
+            i += 2;
+            continue;
+          }
+        }
+        body.push(l);
+        i += 1;
+      }
+      // Too narrow for the title to carry the countdown: it goes last.
       if (p.seconds != null) body.push([t(`${p.seconds} s left`, "d")]);
     }
-  } else if (wide) {
-    const l: Line = [];
-    p.choices.forEach((ch, i) => {
-      if (i > 0) l.push(sp(2));
-      l.push(...item(i, ch));
-    });
-    body.push(l);
-  } else {
-    p.choices.forEach((ch, i) => body.push(item(i, ch)));
-    // Too narrow for the title to carry the countdown: it goes last.
-    if (p.seconds != null) body.push([t(`${p.seconds} s left`, "d")]);
   }
   if (off) body.push([t("allow is disabled by org policy · n or esc", "d")]);
   return out(boxed(body, w, { t: title, r: right, c: m && !block ? "i" : c, k: m ? "heavy" : "round" }));

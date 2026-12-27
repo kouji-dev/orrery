@@ -250,6 +250,10 @@ pub struct App {
     consent_at: usize,
     /// The question that was given the keys: with Tab, or by moving its cursor.
     given: Option<String>,
+    /// How much of the question's request was shown: no key allows what never was on screen.
+    request: screen::Request,
+    /// The question whose whole request a screen reader was told.
+    told: Option<String>,
     /// The question on screen, and since when.
     on_screen: (Option<String>, u64),
     /// When a key or a paste last went anywhere but to the consent bar.
@@ -412,6 +416,8 @@ impl App {
             explain: false,
             consent_at: 0,
             given: None,
+            request: screen::Request::default(),
+            told: None,
             on_screen: (None, 0),
             other_key: 0,
             input_error: None,
@@ -1387,6 +1393,11 @@ impl App {
         self.searching() || !self.composer.text().trim().is_empty()
     }
 
+    /// Whether the question on screen still takes an answer, and has the keys rather than a message.
+    fn answerable(&self) -> bool {
+        self.prompt().is_some_and(|p| self.remaining_ms(p) > 0) && !self.bar_waits()
+    }
+
     /// Whether the question waits beside a message being typed, and says how to get to it.
     fn bar_waits(&self) -> bool {
         self.on_screen.0.is_some() && self.given != self.on_screen.0 && self.typing()
@@ -1456,6 +1467,7 @@ impl App {
         if self.screen_reader {
             self.echo_live(sink, width)?;
             self.announce(sink)?;
+            self.tell_request(sink, width)?;
         }
         Ok(())
     }
@@ -1520,6 +1532,27 @@ impl App {
         })
     }
 
+    /// Screen-reader mode: a question's whole request goes to scrollback once, as plain lines. The bar
+    /// is redrawn in place, which a reader may never say.
+    fn tell_request(&mut self, sink: &mut dyn Scrollback, width: u16) -> std::io::Result<()> {
+        let Some(prompt) = self.prompt().filter(|p| self.told.as_ref() != Some(&p.id)) else {
+            return Ok(());
+        };
+        let rows = orrery_cells::request_rows(&prompt.reason, usize::from(width));
+        self.told = Some(prompt.id.clone());
+        for page in rows.chunks(200) {
+            let height = u16::try_from(page.len()).unwrap_or(200);
+            sink.insert_before(height, &mut |buf: &mut Buffer| {
+                let area = buf.area;
+                for (y, row) in (area.y..).zip(page) {
+                    let style = ratatui::style::Style::default();
+                    buf.set_stringn(area.x, y, row, usize::from(area.width), style);
+                }
+            })?;
+        }
+        Ok(())
+    }
+
     /// The whole live area: surfaces, consent bar, composer, footer.
     ///
     /// Drawn only when something changed, so a thousand appends inside one
@@ -1561,15 +1594,18 @@ impl App {
             hint: hint.as_deref(),
             ..Default::default()
         });
-        let prompt = self.prompt().cloned();
-        let consent_h = if prompt.is_some() {
-            widgets::question::CONSENT_HEIGHT
-        } else {
-            0
-        };
         let asking = self.asking();
-        let waiting = self.waiting_lines();
-        let notices = self.notice_texts();
+        let mut waiting = self.waiting_lines();
+        let mut notices = self.notice_texts();
+        // The question first: what else is above the input gives its rows when the request needs them.
+        let room = usize::from(area.height.saturating_sub(footer_h + composer_h + hint_h));
+        let others = waiting.len() + notices.len();
+        let consent = self.consent_rows(usize::from(area.width), room);
+        if consent.len() + others > room && !consent.is_empty() {
+            waiting.clear();
+            notices.clear();
+        }
+        let consent_h = u16::try_from(consent.len()).unwrap_or(u16::MAX);
         let queued_h = u16::try_from(waiting.len() + notices.len()).unwrap_or(3);
         let chrome = footer_h
             .saturating_add(composer_h)
@@ -1673,17 +1709,9 @@ impl App {
             );
             y = y.saturating_add(1);
         }
-        if let Some(prompt) = &prompt {
-            let remaining = self.remaining_ms(prompt);
-            widgets::question::consent_bar(
-                prompt,
-                remaining,
-                self.bar_waits(),
-                row(y, consent_h),
-                buf,
-                &self.theme,
-            );
-            y = y.saturating_add(consent_h);
+        for line in &consent {
+            paint.row(line, area.x, y, area.width, buf);
+            y = y.saturating_add(1);
         }
         let placeholder = self.placeholder(asking.as_ref().map(|(_, s)| s));
         let boxed = crate::composer::Boxed {
@@ -1993,8 +2021,11 @@ impl App {
 
     /// What the empty input box says, which is what the keys do right now.
     fn placeholder(&self, asking: Option<&orrery_proto::Surface>) -> &'static str {
-        if self.prompt().is_some() && !self.bar_waits() {
-            return "answer above: y allow once · a always · n deny";
+        if self.answerable() {
+            return self.request.hint().map_or(
+                "answer above: y allow once · a always · n deny",
+                |(_, say)| say,
+            );
         }
         if self.choosing_elsewhere().is_some() {
             return "type to queue a message";
@@ -2106,6 +2137,15 @@ impl App {
                 }
             }
             if self.bar_has_keys() {
+                use orrery_proto::ConsentAnswerKind::{AllowAlways, AllowOnce};
+                let enter = key.code == crossterm::event::KeyCode::Enter && self.consent_at < 2;
+                let allows = enter || matches!(consent_key(key), Some(AllowOnce | AllowAlways));
+                // A yes counts only for a request shown to its end. The key does nothing, not even
+                // turn the page: held down, it would reach the end and allow.
+                if allows && !self.request.seen() {
+                    self.given = Some(prompt.id);
+                    return Vec::new();
+                }
                 if let Some(answer) = consent_key(key) {
                     self.consent_at = 0;
                     self.given = None;
@@ -2116,8 +2156,16 @@ impl App {
                     }];
                 }
                 // ←→ move over the choices, enter takes the one under the
-                // cursor, e shows the whole request (the bar's own row).
+                // cursor, e says the reason in the folder's row, ↓↑ page a long request.
                 match key.code {
+                    crossterm::event::KeyCode::Down | crossterm::event::KeyCode::Up
+                        if self.request.paged() =>
+                    {
+                        self.request
+                            .turn(key.code == crossterm::event::KeyCode::Down);
+                        self.given = Some(prompt.id);
+                        return Vec::new();
+                    }
                     crossterm::event::KeyCode::Left => {
                         self.consent_at = self.consent_at.checked_sub(1).unwrap_or(4);
                         self.given = Some(prompt.id);

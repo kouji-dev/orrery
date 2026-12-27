@@ -17,8 +17,10 @@ Automated: `python scripts/consent.py --bin <orrery.exe>
 
 - [ ] A write into `docs/` → consent bar above the input: who, the rule, the
   resolved target, `60 s left`, and `y` allow once, `a` allow always, `n`
-  deny, `d` deny always, `e` explain (five rows stacked at 40 columns, the
+  deny, `d` deny always, `e` explain (two answers a row at 40 columns, the
   countdown its last row, `[permission]` in mono).
+- [ ] A command longer than the window → `rows 1-8 of 41`; `y` does nothing
+  until `↓` has shown its last row; `n` denies at once.
 - [ ] The file is not written while the bar is up.
 - [ ] `y` → written, run finishes, bar gone.
 - [ ] `a` → written; the next write into `docs/` asks nothing.

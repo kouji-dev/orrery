@@ -93,3 +93,12 @@ Each shared pattern, when to use it, and where it is used.
 - **Where:** `bar_has_keys` in the terminal client (`harness/clients/ratatui/src/app.rs`), the web chat's
   `consent.component.ts`. Still to do: lists of choices an extension opens (`Fmy5zweqr2q`).
 - **Limit:** the first letter of a message begun at an open question still answers it.
+
+## A yes counts only for what was shown to its end
+
+- **What:** a question wraps the whole request. One that does not fit is paged; allowing does nothing until every row was drawn,
+  and does not turn the page, so a key held down never allows. Deny works at once. Characters that would not show are written out.
+- **When:** anything a person allows from text somebody else wrote.
+- **Where:** `Request` in `harness/clients/ratatui/src/app/screen.rs`, `request_rows` in `cells` and `cells-ts`. Still to do: the
+  keys of the web and desktop cards (`Fmy64je8ad9`).
+- **Limit:** shown is not read.

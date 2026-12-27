@@ -75,6 +75,9 @@ function editable(target: EventTarget | null): boolean {
         }
       </div>
       <code class="o-consent__cmd">$ {{ item().cmd }}</code>
+      @if (item().detail !== item().cmd) {
+        <div class="detail">{{ item().detail }}</div>
+      }
       <div class="o-consent__actions">
         <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')"><orr-icon name="check" [size]="15" />Allow once</kj-button>
         <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-always'" (click)="choose('allow-always')">{{ alwaysLabel() }}</kj-button>
@@ -132,8 +135,8 @@ function editable(target: EventTarget | null): boolean {
       .left, .queued { font: 12px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
       .every { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-      .cmd { padding: 9px 11px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 13px/18px var(--font-mono); overflow-wrap: anywhere; }
-      .detail { color: var(--ink-4); font-size: 12px; }
+      .cmd { padding: 9px 11px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 13px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+      .detail { color: var(--ink-4); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .keys { margin-left: auto; display: flex; gap: 6px; }
       .wait { font: 12px var(--font-mono); color: var(--ink-3); }

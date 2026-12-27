@@ -77,7 +77,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `shift+↑` | Select your last prompt: `c` copy, `r` retry, `e` edit. |
 | `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
 | `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
-| `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. With text in the input they are letters of your message. |
+| `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, explain. `↓` `↑` move through a request longer than the window, and allowing one waits for its end. With text in the input they are letters of your message. |
 | `tab` · `shift+tab` (a question is waiting) | Give the consent bar the keys while you type · give them back ([Permissions](permissions.md#consent)). |
 | `f6` | Move the keys into the placed surfaces, one at a time, then back to the input. |
 | `↑↓` · `pgup` · `pgdn` (a placed surface focused) | Scroll its pane, or move along the band. |
@@ -210,7 +210,7 @@ screenReader = true    # default false
 ```
 
 - `ui.motion = "reduced"` (or `ORRERY_REDUCED_MOTION=1`): the mark holds one still frame per state, the spinner is one `✻`, the banner has no intro and nothing blinks. A state change still shows at once; a turn's elapsed seconds update once a second; toasts appear and leave without moving.
-- `ui.screenReader = true` (or `ORRERY_SCREEN_READER=1`): reduced motion, the `mono` palette (words for marks, never colour alone), and the inline screen: settled turns go to the terminal's scrollback, nothing is redrawn fullscreen. The status row is not drawn; each state change is printed once as a new line: `thinking`, `executing`, `needs approval`, `done · 4s`.
+- `ui.screenReader = true` (or `ORRERY_SCREEN_READER=1`): reduced motion, the `mono` palette (words for marks, never colour alone), and the inline screen: settled turns go to the terminal's scrollback, nothing is redrawn fullscreen. The status row is not drawn; each state change is printed once as a new line: `thinking`, `executing`, `needs approval`, `done · 4s`. A permission question also prints its whole request once.
 - The key wins over the variable when both are set: `motion = "full"` turns off a shell's `ORRERY_REDUCED_MOTION=1`.
 
 ### Limits

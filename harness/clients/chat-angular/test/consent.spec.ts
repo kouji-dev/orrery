@@ -25,11 +25,12 @@ function card(answering = false): ConsentItem {
 @Component({
   standalone: true,
   imports: [OrreryConsentComponent],
-  template: `<orrery-consent [item]="item()" [keys]="keys()" (answer)="answers.push($event)" />`,
+  template: `<orrery-consent [item]="item()" [keys]="keys()" [flat]="flat()" (answer)="answers.push($event)" />`,
 })
 class Host {
   readonly item = signal<ConsentItem>(card());
   readonly keys = signal(true);
+  readonly flat = signal(false);
   readonly answers: { prompt: string; answer: ConsentAnswer }[] = [];
 }
 
@@ -64,6 +65,22 @@ describe("orrery-consent", () => {
     const buttons = [...el.querySelectorAll("button")].map((b) => b.textContent!.trim());
     expect(buttons).toEqual(["Allow once", "Always allow", "Deny"]);
     expect([...el.querySelectorAll("kbd")].map((k) => k.textContent!.trim())).toEqual(["Y", "A", "N"]);
+  });
+
+  it("shows a command of three lines whole, in the flat card and the full one", () => {
+    const item: ConsentItem = { ...card(), cmd: "first\nsecond\nthird", detail: "first\nsecond\nthird asks: rule" };
+    const full = mount(item);
+    expect(full.el.querySelector(".cmd .line")!.textContent).toContain("third");
+    expect(full.el.querySelector(".detail")!.textContent).toContain("third asks");
+    full.fixture.destroy();
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.item.set(item);
+    fixture.componentInstance.flat.set(true);
+    fixture.detectChanges();
+    const flat = (fixture.nativeElement as HTMLElement).querySelector("orrery-consent") as HTMLElement;
+    expect(flat.querySelector(".o-consent__cmd")!.textContent).toContain("third");
+    expect(flat.querySelector(".detail")!.textContent).toContain("third asks");
+    fixture.destroy();
   });
 
   it("emits the answer a click picks", () => {

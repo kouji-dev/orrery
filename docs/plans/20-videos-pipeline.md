@@ -347,7 +347,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `providers-cli` · use/providers.md · List the providers and their keys
 - [ ] `providers-tui` · use/providers.md · Set up a provider in the TUI · to render: the provider list now shows Orrery's providers that are not installed (plan 52 B2)
 - [x] `model-switch` · use/providers.md · Pick a model in the TUI
-- [x] `consent-a-write` · use/permissions.md · Answer a consent prompt
+- [ ] `consent-a-write` · use/permissions.md · Answer a consent prompt · to render: the question now names the workspace and shows the whole request
 - [x] `permissions-explain` · use/permissions.md · Ask why a call is allowed or asked
 - [x] `ledger` · use/permissions.md · Read the ledger of decisions
 - [x] `session-inspect` · use/sessions.md · List sessions and inspect one

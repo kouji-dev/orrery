@@ -43,6 +43,8 @@ fn app_awaiting_consent() -> App {
         app.apply(&frame);
     }
     assert!(app.prompt().is_some(), "the fixture raised a prompt");
+    // Only a request that was on screen can be allowed.
+    screen(&mut app, 60, 16);
     app
 }
 
@@ -70,19 +72,15 @@ fn consent_is_distinct_from_question() {
 
     assert_ne!(consent, question, "the two are not drawn the same way");
     assert!(
-        consent.contains("consent") && consent.contains("rm -rf target"),
-        "the consent bar is the client's own chrome and names the rule: {consent}"
-    );
-    assert!(
-        consent.contains("policy engine"),
-        "and says who minted it, which is never an extension: {consent}"
+        consent.contains("╭─ Allow ") && consent.contains("rm -rf target"),
+        "the consent bar is the client's own box and shows the request: {consent}"
     );
     assert!(
         question.contains("asked by q-1") && question.contains("Which crate?"),
         "a question is attributed to the surface that asked it: {question}"
     );
     assert!(
-        !question.contains("consent"),
+        !question.contains("╭─ Allow "),
         "and nothing an extension emits can draw the consent bar: {question}"
     );
     insta::assert_snapshot!("consent-bar", consent);
@@ -97,15 +95,18 @@ fn deadline_counts_down_and_locks() {
     assert_eq!(prompt.deadline_ms, 30_000);
 
     let fresh = screen(&mut app, 60, 16);
-    assert!(fresh.contains("30s"), "the countdown starts full: {fresh}");
     assert!(
-        fresh.contains("[y] allow once"),
+        fresh.contains("30 s left"),
+        "the countdown starts full: {fresh}"
+    );
+    assert!(
+        fresh.contains("y allow once"),
         "and it is taking answers: {fresh}"
     );
 
     app.advance(29_000);
     let late = screen(&mut app, 60, 16);
-    assert!(late.contains("1s"), "it counts down: {late}");
+    assert!(late.contains("│ 1 s left"), "it counts down: {late}");
 
     // `a` still answers while there is time left.
     let answered = app.key(KeyEvent::from(KeyCode::Char('y')));
@@ -124,7 +125,7 @@ fn deadline_counts_down_and_locks() {
         "past the deadline it says so: {expired}"
     );
     assert!(
-        !expired.contains("[y] allow once"),
+        !expired.contains("y allow once"),
         "and stops offering keys, because the kernel already used the fallback: {expired}"
     );
     assert!(

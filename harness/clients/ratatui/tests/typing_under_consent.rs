@@ -51,6 +51,8 @@ impl S {
     fn ask(&mut self, id: &str) {
         self.send(json!({ "type": "CUSTOM", "name": "orrery.consent.request",
             "value": { "prompt": { "id": id, "subject": "ext:builtin", "capabilities": [], "reason": "npm test" }, "deadline_ms": 60000 } }));
+        // Only a request that was on screen can be allowed.
+        self.screen(80);
     }
     fn resolve(&mut self, id: &str) {
         self.send(json!({ "type": "CUSTOM", "name": "orrery.consent.resolved",
@@ -171,6 +173,7 @@ fn a_second_press_never_answers_the_next_question() {
         // The host took its time to say the first one is closed.
         s.app.advance(3_000);
         s.resolve("p1");
+        s.screen(80);
         s.write("y");
         assert_eq!(s.text(), "y");
         s.app.advance(500);

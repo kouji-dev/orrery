@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::{
     Blk, BoxKind, BoxOpts, Fill, Item, Line, Seg, boxed, center, dim, fit, g, keys, len, lr, pad,
-    para, ps, rule_d, sel, sp, spin, t, tr_l, wrap,
+    para, ps, request_rows, rule_d, sel, sp, spin, t, tr_l, wrap,
 };
 
 use super::block::{Block, blocks};
@@ -693,6 +693,22 @@ pub struct ConsentView {
     /// Seconds left to answer, when the request has a deadline (plan 37).
     #[serde(default)]
     pub seconds: Option<u64>,
+    /// The part of a long command on screen (run9 §11); unset: the command is shown whole.
+    #[serde(default)]
+    pub more: Option<More>,
+}
+
+/// Rows `first` to `last` (1-based, inclusive) of a command of `total` rows are on screen.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct More {
+    /// The first row shown.
+    pub first: usize,
+    /// The last row shown.
+    pub last: usize,
+    /// The rows in the whole command.
+    pub total: usize,
+    /// No answer before the end was seen: `y` and `a` are dim.
+    pub wait: bool,
 }
 
 /// The consent bar: a box, the command, why, and the choices.
@@ -722,12 +738,29 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
         (None, Some(h)) => Some(vec![t(h, "d")]),
         (None, None) => None,
     };
-    let cmd = vec![t(&p.command, "i")];
+    // The box's inner width is `w - 4`: a row is never wider, so the box never re-wraps it.
+    let mut body: Vec<Line> = request_rows(&p.command, w.saturating_sub(4))
+        .into_iter()
+        .map(|r| vec![t(r, "i")])
+        .collect();
+    if let Some(more) = p.more {
+        let rest = if more.last == more.total {
+            "↑ for the start"
+        } else {
+            "↓ for the rest"
+        };
+        let row = format!(
+            "rows {}-{} of {} · {rest}",
+            more.first, more.last, more.total
+        );
+        body.push(vec![t(row, "d")]);
+    }
     let why = vec![t(&p.detail, "d")];
     let off = p.state == "no-allow";
+    let wait = p.more.is_some_and(|m| m.wait);
     let item = |i: usize, ch: &ConsentChoice| -> Line {
         let on = i == p.selected;
-        let dis = off && i < 2;
+        let dis = (off || wait) && i < 2;
         let s = vec![
             t(&ch.key, if dis { "dd" } else { "b" }),
             t(format!(" {}", ch.label), if dis { "dd" } else { "i" }),
@@ -742,47 +775,60 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
             l
         }
     };
-    let mut body = vec![cmd.clone(), why.clone(), vec![]];
     if p.state == "busy" {
-        body = vec![cmd, vec![spin("lv"), t(" allowed once · starting", "d")]];
-    } else if block {
-        body = vec![
-            cmd,
-            why,
-            vec![],
-            vec![t(
+        body.push(vec![spin("lv"), t(" allowed once · starting", "d")]);
+    } else {
+        body.push(why);
+        body.push(vec![]);
+        if block {
+            body.push(vec![t(
                 "Edit the policy, or tell Orrery another way. esc dismisses.",
                 "d",
-            )],
-        ];
-    } else if p.state == "held" {
-        let answer = vec![sp(2), t("tab", "b"), t(" answer", "i")];
-        let typing = t("or carry on", "d");
-        if wide {
-            body.push([answer, vec![t(" · ", "d"), typing]].concat());
+            )]);
+        } else if p.state == "held" {
+            let answer = vec![sp(2), t("tab", "b"), t(" answer", "i")];
+            let typing = t("or carry on", "d");
+            if wide {
+                body.push([answer, vec![t(" · ", "d"), typing]].concat());
+            } else {
+                body.push(answer);
+                body.push(vec![sp(2), typing]);
+                if let Some(s) = p.seconds {
+                    body.push(vec![t(format!("{s} s left"), "d")]);
+                }
+            }
+        } else if wide {
+            let mut l = Vec::new();
+            for (i, ch) in p.choices.iter().enumerate() {
+                if i > 0 {
+                    l.push(sp(2));
+                }
+                l.extend(item(i, ch));
+            }
+            body.push(l);
         } else {
-            body.push(answer);
-            body.push(vec![sp(2), typing]);
+            // Under 64 columns two choices a row (`y a` / `n d` / `e`) when both fit the box, else one.
+            let inner = w.saturating_sub(4);
+            let mut i = 0;
+            while i < p.choices.len() {
+                let mut l = item(i, &p.choices[i]);
+                if i + 1 < p.choices.len() {
+                    let b = item(i + 1, &p.choices[i + 1]);
+                    if len(&l) + 2 + len(&b) <= inner {
+                        l.push(sp(2));
+                        l.extend(b);
+                        body.push(l);
+                        i += 2;
+                        continue;
+                    }
+                }
+                body.push(l);
+                i += 1;
+            }
+            // Too narrow for the title to carry the countdown: it goes last.
             if let Some(s) = p.seconds {
                 body.push(vec![t(format!("{s} s left"), "d")]);
             }
-        }
-    } else if wide {
-        let mut l = Vec::new();
-        for (i, ch) in p.choices.iter().enumerate() {
-            if i > 0 {
-                l.push(sp(2));
-            }
-            l.extend(item(i, ch));
-        }
-        body.push(l);
-    } else {
-        for (i, ch) in p.choices.iter().enumerate() {
-            body.push(item(i, ch));
-        }
-        // Too narrow for the title to carry the countdown: it goes last.
-        if let Some(s) = p.seconds {
-            body.push(vec![t(format!("{s} s left"), "d")]);
         }
     }
     if off {

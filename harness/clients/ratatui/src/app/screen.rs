@@ -636,13 +636,18 @@ impl App {
         (rows, None, active)
     }
 
-    /// The consent bar's rows, when a prompt is waiting.
-    fn consent_rows(&self, w: usize) -> Vec<Line> {
-        let Some(p) = self.prompt() else {
+    /// The question's bar in `room` rows at most: its keys first, then as much of the request as is left, a page of it
+    /// when it does not fit. What it shows is what [`Request::seen`] goes by, so the caller draws every row of it.
+    pub(super) fn consent_rows(&mut self, w: usize, room: usize) -> Vec<Line> {
+        let Some(p) = self.prompt().cloned() else {
+            self.request = Request::default();
             return vec![];
         };
+        let p = &p;
+        let remaining = self.remaining_ms(p);
         // The tool the request is for is the call waiting on it: the newest
-        // running one. The reason is the command, in the policy's words.
+        // running one. The reason is the command, in the policy's words, and
+        // all of it goes below, where nothing is cut.
         let running = self.store.live().and_then(|t| {
             t.surfaces
                 .iter()
@@ -657,43 +662,44 @@ impl App {
                     _ => None,
                 })
         });
-        let (tool, command) = match running {
-            Some(name) => (name, p.reason.clone()),
-            None => split_reason(&p.reason),
+        // The bar's other words, on one row, with what would not show written out too.
+        let plain = |s: &str| orrery_cells::request_rows(s, usize::MAX).join(" ");
+        let tool = plain(running.as_deref().unwrap_or("this"));
+        let folder = plain(&tilde_ws(&self.workspace_path()));
+        let choice = |key: &str, label: &str| ConsentChoice {
+            key: key.into(),
+            label: label.into(),
         };
-        let v = ConsentView {
+        let mut v = ConsentView {
             tool,
-            command,
-            detail: if self.explain {
-                p.reason.clone()
+            command: String::new(),
+            detail: if folder.is_empty() {
+                folder
             } else {
-                tilde_ws(&self.workspace_path())
+                // One row, its end kept: the request needs the others.
+                let keep = w.saturating_sub(4 + "workspace …".len());
+                let mut from = folder.len();
+                let mut cells = 0;
+                for (i, c) in folder.char_indices().rev() {
+                    cells += orrery_cells::cw(c);
+                    if cells > keep {
+                        break;
+                    }
+                    from = i;
+                }
+                let cut = if from > 0 { "…" } else { "" };
+                format!("workspace {cut}{}", &folder[from..])
             },
             choices: vec![
-                ConsentChoice {
-                    key: "y".into(),
-                    label: "allow once".into(),
-                },
-                ConsentChoice {
-                    key: "a".into(),
-                    label: "allow always".into(),
-                },
-                ConsentChoice {
-                    key: "n".into(),
-                    label: "deny".into(),
-                },
-                ConsentChoice {
-                    key: "d".into(),
-                    label: "deny always".into(),
-                },
-                ConsentChoice {
-                    key: "e".into(),
-                    label: "explain".into(),
-                },
+                choice("y", "allow once"),
+                choice("a", "allow always"),
+                choice("n", "deny"),
+                choice("d", "deny always"),
+                choice("e", "explain"),
             ],
             state: if self.bar_waits() { "held" } else { "asking" }.into(),
             selected: self.consent_at,
-            seconds: Some(self.remaining_ms(p).div_ceil(1000)),
+            seconds: Some(remaining.div_ceil(1000)),
             queued: self
                 .store
                 .state()
@@ -703,8 +709,42 @@ impl App {
                 .filter(|q| q.resolved.is_none())
                 .count()
                 .saturating_sub(1),
+            more: None,
         };
-        lines_of(orrery_cells::soft(|| chrome::consent(&v, w, self.mono())))
+        // The host used the fallback: a key pressed now would answer nothing.
+        if remaining == 0 {
+            v.choices.clear();
+            v.detail = format!(
+                "the deadline passed: denied — no answer in {} s",
+                p.deadline_ms.div_ceil(1000)
+            );
+        }
+        let m = self.mono();
+        let bar = |v: &ConsentView| lines_of(orrery_cells::soft(|| chrome::consent(v, w, m)));
+        let before = self.request.hint();
+        self.request.cut(&p.id, &p.reason, w);
+        // The box around it, its folder and its keys: the rows of a bar with one row of request, less that row.
+        let around = bar(&v).len().saturating_sub(1);
+        if self.request.rows.len() + around > room {
+            // One more for the row that says where the page is.
+            v.more = Some(self.request.page(room.saturating_sub(around + 1)));
+        } else {
+            self.request.whole();
+            if self.explain {
+                // The whole reason in words, unless it would push the keys off.
+                let folder = std::mem::replace(&mut v.detail, plain(&p.reason));
+                v.command = self.request.text();
+                if bar(&v).len() > room {
+                    v.detail = folder;
+                }
+            }
+        }
+        v.command = self.request.text();
+        // The hints of the input and the footer were made before this: say it right in the next frame.
+        self.dirty |= self.request.hint() != before;
+        let mut rows = bar(&v);
+        rows.truncate(room);
+        rows
     }
 
     fn workspace_path(&self) -> String {
@@ -744,7 +784,11 @@ impl App {
         let lines: Vec<&str> = text.split('\n').collect();
         let busy = self.busy();
         let placeholder = match &node {
-            _ if consent => "answer the consent bar above to continue".to_owned(),
+            _ if consent => self
+                .request
+                .hint()
+                .map_or("answer the consent bar above to continue", |(_, say)| say)
+                .to_owned(),
             _ if self.choosing_elsewhere().is_some() => "Type to queue a message".to_owned(),
             Some((_, p)) if p != crate::app::PROMPT && p != "Type a message, or / for commands" => {
                 p.clone()
@@ -836,6 +880,9 @@ impl App {
         }
         if self.bar_waits() {
             return "tab answer|esc deny & stop".into();
+        }
+        if let Some((why, _)) = self.request.hint().filter(|_| consent) {
+            return format!("{why}|n deny|d never|esc deny & stop");
         }
         if consent {
             return "y allow|a always|n deny|d never|esc deny & stop".into();
@@ -1339,7 +1386,7 @@ impl App {
         let Some(doc) = self.store.ui().cloned() else {
             return;
         };
-        let consent = self.prompt().is_some() && !self.bar_waits();
+        let consent = self.answerable();
         // Placed surfaces (plan 41): panes beside the thread column, from the
         // top row to the footer; folded into band rows when narrow.
         let dismissed = self.dismissed.clone();
@@ -1383,7 +1430,7 @@ impl App {
             ..screen
         };
         let w = usize::from(area.width);
-        let band = orrery_cells::placed::band_rows(
+        let mut band = orrery_cells::placed::band_rows(
             &doc,
             &folded,
             &bp,
@@ -1392,15 +1439,14 @@ impl App {
             self.mono(),
         );
 
-        let (dock, hidden, docked_node) = self.dock_rows(&doc, w);
+        let (mut dock, hidden, docked_node) = self.dock_rows(&doc, w);
         // Keys go to the dock only when it asks something: a question, or the
         // node the host waits on. The tasks list takes its own keys
         // (decision 0027).
         let docked = hidden.is_some() || docked_node.is_some();
-        let mut consent_rows = self.consent_rows(w);
         // The host's notices (decision 0083 §2), newest on top, over the
         // client's own toasts.
-        consent_rows.extend(self.notice_lines(w));
+        let mut notes = self.notice_lines(w);
         // Toasts: right-aligned on the rows above the input, three seconds,
         // two at most (element L2·30).
         let now = self.now_ms;
@@ -1424,7 +1470,7 @@ impl App {
                 )
             })
             .collect();
-        consent_rows.extend(toasts);
+        notes.extend(toasts);
         let m = self.mono();
         let input_rows: Vec<Line> = match (&self.overlay, self.slash_view()) {
             (Some(Overlay::History { query, back }), _) => {
@@ -1490,6 +1536,18 @@ impl App {
             height: full.height - hh,
             ..full
         };
+        // The question first: the dock, the band and the notices give their rows when its request needs them. One row of
+        // the thread stays.
+        let room = usize::from(area.height).saturating_sub(1 + input_rows.len() + footer.len());
+        let mut consent_rows = self.consent_rows(w, room);
+        if !consent_rows.is_empty()
+            && consent_rows.len() + dock.len() + band.len() + notes.len() > room
+        {
+            dock.clear();
+            band.clear();
+            notes.clear();
+        }
+        consent_rows.extend(notes);
         let chrome_h =
             dock.len() + band.len() + consent_rows.len() + input_rows.len() + footer.len();
         // A cloud session's setup and changes, between the thread and the dock.
@@ -1968,10 +2026,94 @@ fn split_step(title: &str) -> (String, Option<String>) {
     }
 }
 
-/// A consent reason, `Bash: npm test -- webhooks`, as tool and command.
-fn split_reason(reason: &str) -> (String, String) {
-    match reason.split_once(": ") {
-        Some((tool, cmd)) if !tool.contains(' ') => (tool.to_owned(), cmd.to_owned()),
-        _ => ("this".to_owned(), reason.to_owned()),
+/// How much of a question's request was on screen.
+#[derive(Default)]
+pub(super) struct Request {
+    /// The question and the width the rows are cut for. A question's text never changes.
+    of: Option<(String, usize)>,
+    rows: Vec<String>,
+    /// The first row shown and how many are.
+    from: usize,
+    shown: usize,
+    /// The rows shown so far with no gap, from the first.
+    seen: usize,
+    /// The window has no room for one row of it.
+    low: bool,
+}
+
+impl Request {
+    /// The rows of `text` in a box `w` wide, cut once: another question or another width starts again.
+    fn cut(&mut self, id: &str, text: &str, w: usize) {
+        if self.of.as_ref().is_none_or(|(i, at)| i != id || *at != w) {
+            *self = Request {
+                of: Some((id.to_owned(), w)),
+                rows: orrery_cells::request_rows(text, w.saturating_sub(4)),
+                ..Request::default()
+            };
+        }
+    }
+
+    /// All of it is shown.
+    fn whole(&mut self) {
+        (self.from, self.shown, self.seen) = (0, self.rows.len(), self.rows.len());
+        self.low = false;
+    }
+
+    /// `n` rows of it are shown. With no room for one, the first is drawn past the window's end and counts as not seen.
+    fn page(&mut self, n: usize) -> chrome::More {
+        let last = self.rows.len().saturating_sub(n.max(1));
+        // At the end it stays at the end: a row less of room never hides the last one again.
+        let ended = self.shown > 0 && self.from + self.shown >= self.rows.len();
+        self.from = if ended { last } else { self.from.min(last) };
+        self.shown = n.max(1);
+        self.low = n == 0;
+        if n > 0 && self.from <= self.seen {
+            self.seen = self.seen.max(self.from + n);
+        }
+        chrome::More {
+            first: self.from + 1,
+            last: self.from + self.shown,
+            total: self.rows.len(),
+            wait: !self.seen(),
+        }
+    }
+
+    fn text(&self) -> String {
+        let end = (self.from + self.shown).min(self.rows.len());
+        self.rows[self.from..end].join("\n")
+    }
+
+    /// Whether every row of it was shown.
+    pub(super) fn seen(&self) -> bool {
+        self.of.is_some() && self.seen >= self.rows.len()
+    }
+
+    /// What to do before it can be allowed, when something is: for the footer, and for the input.
+    pub(super) fn hint(&self) -> Option<(&'static str, &'static str)> {
+        (self.of.is_some() && !self.seen()).then_some(if self.low {
+            (
+                "larger window to allow",
+                "make the window larger to allow · n deny",
+            )
+        } else {
+            ("↓ the rest", "↓ the rest of the request · n deny")
+        })
+    }
+
+    /// Whether only a part of it is on screen.
+    pub(super) fn paged(&self) -> bool {
+        self.shown < self.rows.len()
+    }
+
+    /// A page on or back, one row of the last one kept. Never past a row not drawn yet: several keys can come
+    /// between two frames.
+    pub(super) fn turn(&mut self, on: bool) {
+        let by = self.shown.saturating_sub(1).max(1);
+        let last = self.rows.len().saturating_sub(self.shown);
+        self.from = if on {
+            (self.from + by).min(last).min(self.seen)
+        } else {
+            self.from.saturating_sub(by)
+        };
     }
 }

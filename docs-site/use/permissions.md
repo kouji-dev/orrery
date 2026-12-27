@@ -143,11 +143,14 @@ When a call matches an `ask` rule, the run waits and a consent bar appears above
 | `a` | Allow always, for this session. |
 | `n` | Deny. |
 | `d` | Deny always, for this session. |
-| `e` | Show the whole request. |
+| `e` | Show the rule and its reason in words, when there is room. |
+| `↓` · `↑` | The rest of a request longer than the window, and back. |
 | `tab` | Give the question the keys while you are typing. `shift+tab` gives them back to your message. |
 | `esc` | Deny and stop the turn. |
 
 **It never takes the keys of a message you are typing.** With text in the input, letters and `enter` go on to your message (or to the list you have open), and the bar says `tab answer`. With an empty input it takes the keys half a second after it appears, or after your last key. A letter that is no answer starts a message.
+
+**It shows the whole request before you can allow it.** A long command wraps. One that does not fit in the window says `rows 1-8 of 41`: go on with `↓`. Until its last row was on screen, `y`, `a` and `enter` allow nothing; `n`, `d` and `esc` deny at once. A character that would not show, such as one that reverses the text, is written out (`\u{202e}`). The line `workspace ~/shop` is your workspace (a long path loses its start); a command that runs in another folder says so first.
 
 A prompt nobody answers is denied after 60 seconds. Any attached terminal or client that can draw the consent bar may answer; the first answer wins.
 
@@ -182,7 +185,10 @@ A run whose last tool call was denied exits with code 4.
 
 ## Limits
 
-- The 60 seconds of a question also run while you type.
+- The 60 seconds of a question also run while you type, and while you read a long request.
+- In a very small window (about 15 rows at 40 columns outside the full screen) there is no room for the request beside its keys: nothing can be allowed. Deny, or make the window larger.
+- Another width cuts the request into other rows, so a long one starts again from its first row.
+- `y` waits for the last row to be shown, not to be read. In the web chat and the desktop app the card shows the whole request, but the keys answer also when its end is below the window.
 - `tab` does not give the question the keys in the first half second after it appears.
 - A message you begin while a question is already on screen, with an empty input, is not protected in its first letter: `y`, `a`, `n`, `d` and `e` answer it.
 - Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.

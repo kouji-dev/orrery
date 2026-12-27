@@ -431,6 +431,114 @@ pub fn wrap(text: &str, n: isize) -> Vec<String> {
     out
 }
 
+/// The rows a request's text takes, `w` cells wide (run9 §11). `\r\n` and `\n` start a row; a tab is a
+/// space; a character that would not show (a control, a direction override, a zero-width one) is written
+/// out as `\u{hex}`, an emoji's joiner and variation selector too: terminals disagree on their width. A row breaks after the last space
+/// that fits, else at the cell limit, so no character is dropped and the rows joined back are the text.
+#[must_use]
+pub fn request_rows(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(1);
+    let parts: Vec<&str> = text.split('\n').collect();
+    let last = parts.len() - 1;
+    let mut rows = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let line = if i < last {
+            part.strip_suffix('\r').unwrap_or(part)
+        } else {
+            part
+        };
+        request_line(line, w, &mut rows);
+    }
+    rows
+}
+
+/// One character as drawn (or its written-out escape): its text, its cells, and whether it is a space
+/// (a row may break after it).
+struct ReqUnit {
+    text: String,
+    w: usize,
+    space: bool,
+}
+
+/// Characters that do not show as themselves: written out, never sent to the terminal.
+fn written(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c as u32,
+            0xAD | 0x34F
+                | 0x61C
+                | 0x115F..=0x1160
+                | 0x1680
+                | 0xA0
+                | 0x2000..=0x200A
+                | 0x202F
+                | 0x205F
+                | 0x2800
+                | 0x3000
+                | 0x3164
+                | 0xFE00..=0xFE0F
+                | 0xFFA0
+                | 0xE0100..=0xE01EF
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x2028..=0x202E
+                | 0x2060..=0x206F
+                | 0xFEFF
+                | 0xFFF9..=0xFFFB
+                | 0xE0000..=0xE007F
+        )
+}
+
+fn request_line(line: &str, w: usize, rows: &mut Vec<String>) {
+    let cs: Vec<char> = line.chars().collect();
+    if cs.is_empty() {
+        rows.push(String::new());
+        return;
+    }
+    let mut units: Vec<ReqUnit> = Vec::with_capacity(cs.len());
+    for &ch in &cs {
+        let (text, cells) = if ch == '\t' {
+            (" ".to_owned(), 1)
+        } else if written(ch) {
+            let esc = format!("\\u{{{:x}}}", ch as u32);
+            let n = esc.len();
+            (esc, n)
+        } else {
+            (ch.to_string(), cw(ch))
+        };
+        // A zero-width mark (a combining one, a joiner) stays with the character before it.
+        if cells == 0 && !units.is_empty() {
+            let last = units.len() - 1;
+            units[last].text.push_str(&text);
+            continue;
+        }
+        let space = text == " ";
+        units.push(ReqUnit {
+            text,
+            w: cells,
+            space,
+        });
+    }
+    let mut start = 0;
+    while start < units.len() {
+        let (mut end, mut used, mut brk) = (start, 0, None);
+        while end < units.len() && used + units[end].w <= w {
+            used += units[end].w;
+            end += 1;
+            if units[end - 1].space {
+                brk = Some(end);
+            }
+        }
+        let cut = if end == units.len() {
+            end
+        } else {
+            brk.unwrap_or(end.max(start + 1))
+        };
+        rows.push(units[start..cut].iter().map(|u| u.text.as_str()).collect());
+        start = cut;
+    }
+}
+
 // ── Boxes and rules ─────────────────────────────────────────────────────────
 
 /// Which box-drawing set.

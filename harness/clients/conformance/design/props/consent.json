@@ -46,6 +46,15 @@
   },
   "typing": {
    "state": "held"
+  },
+  "more": {
+   "command": "set -e\ncd ~/northwind/payments\nmkdir -p out/reports\nnpm ci --no-audit\nnpm run build -- --prod\nnode scripts/seed.js \\\n  --env staging \\\n  --rows 500",
+   "more": {
+    "first": 1,
+    "last": 8,
+    "total": 41,
+    "wait": true
+   }
   }
  }
 }

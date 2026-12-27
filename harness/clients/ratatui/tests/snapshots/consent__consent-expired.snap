@@ -8,13 +8,13 @@ expression: expired
 ⣾⠛⣝⡇ needs approval
 ⠻⠶⠾⠃
 
-
-┌ consent ─────────────────────────────────────────────────┐
-│ rule     rm -rf target                                   │
-│ asked by the policy engine, not an extension             │
+╭─ Allow builtin.shell? ───────────────────────────────────╮
+│ rm -rf target                                            │
 │ the deadline passed: denied — no answer in 30 s          │
-└──────────────────────────────────────────────────────────┘
+│                                                          │
+│ 0 s left                                                 │
+╰──────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────╮
-│ > answer above: y allow once · a always · n deny         │
+│ > type to queue a message · esc to interrupt             │
 ╰──────────────────────────────────────────────────────────╯
   esc to interrupt · ^C cancel        no model — /providers

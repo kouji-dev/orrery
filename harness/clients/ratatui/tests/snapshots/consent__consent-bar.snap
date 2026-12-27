@@ -2,18 +2,18 @@
 source: harness/clients/ratatui/tests/consent.rs
 expression: consent
 ---
-⏺ I will remove the build directory.
-     ▾ ▸ builtin.shell
      {"command":"rm -rf target","cwd":"."}
 ⣾⠛⢑⡄ needs approval
 ⠻⠶⠾⠃
-
-
-┌ consent ─────────────────────────────────────────────────┐
-│ rule     rm -rf target                                   │
-│ asked by the policy engine, not an extension             │
-│ [y] allow once  [a] always  [n] deny  [d] never      30s │
-└──────────────────────────────────────────────────────────┘
+╭─ Allow builtin.shell? ───────────────────────────────────╮
+│ rm -rf target                                            │
+│                                                          │
+│                                                          │
+│ ❯ y allow once    a allow always                         │
+│   n deny    d deny always                                │
+│   e explain                                              │
+│ 30 s left                                                │
+╰──────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────╮
 │ > answer above: y allow once · a always · n deny         │
 ╰──────────────────────────────────────────────────────────╯

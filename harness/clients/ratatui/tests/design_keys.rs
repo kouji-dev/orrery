@@ -419,6 +419,7 @@ fn ask_consent(s: &mut S) {
     s.send(serde_json::json!({ "type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "Bash" }));
     s.send(serde_json::json!({ "type": "CUSTOM", "name": "orrery.consent.request",
         "value": { "prompt": { "id": "p1", "subject": "ext:builtin", "capabilities": [], "reason": "npm test" }, "deadline_ms": 60000 } }));
+    s.screen();
 }
 
 #[test]

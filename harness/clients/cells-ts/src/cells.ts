@@ -308,6 +308,104 @@ export function wrap(text: string, n0: number): string[] {
 
 // ── Boxes and rules ─────────────────────────────────────────────────────────
 
+/**
+ * The rows a request's text takes, `w` cells wide: the twin of the Rust `request_rows` (run9 §11).
+ * A line break starts a row, a tab is a space, a character that would not show is written out as
+ * `\u{hex}`, and a row breaks after the last space that fits, else at the cell limit.
+ */
+export function requestRows(text: string, w: number): string[] {
+  const n = Math.max(w, 1);
+  const rows: string[] = [];
+  const parts = text.split("\n");
+  parts.forEach((part, i) => {
+    const line = i < parts.length - 1 && part.endsWith("\r") ? part.slice(0, -1) : part;
+    requestLine(line, n, rows);
+  });
+  return rows;
+}
+
+/** A character as drawn (or its escape), its cells, and whether a row may break after it. */
+interface RequestUnit {
+  text: string;
+  w: number;
+  space: boolean;
+}
+
+/** Characters that do not show as themselves: written out, never sent to the terminal. */
+function written(ch: string): boolean {
+  const c = ch.codePointAt(0) ?? 0;
+  return (
+    c < 0x20 ||
+    (c >= 0x7f && c <= 0x9f) ||
+    c === 0xad ||
+    c === 0xa0 ||
+    c === 0x34f ||
+    c === 0x115f ||
+    c === 0x1160 ||
+    c === 0x1680 ||
+    c === 0x205f ||
+    c === 0x202f ||
+    c === 0x2800 ||
+    c === 0x3000 ||
+    c === 0x3164 ||
+    c === 0xffa0 ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    (c >= 0xfe00 && c <= 0xfe0f) ||
+    (c >= 0xe0100 && c <= 0xe01ef) ||
+    c === 0x61c ||
+    c === 0x180e ||
+    c === 0xfeff ||
+    (c >= 0x200b && c <= 0x200f) ||
+    (c >= 0x2028 && c <= 0x202e) ||
+    (c >= 0x2060 && c <= 0x206f) ||
+    (c >= 0xfff9 && c <= 0xfffb) ||
+    (c >= 0xe0000 && c <= 0xe007f)
+  );
+}
+
+function requestLine(line: string, w: number, rows: string[]): void {
+  const cs = Array.from(line);
+  if (cs.length === 0) {
+    rows.push("");
+    return;
+  }
+  const units: RequestUnit[] = [];
+  cs.forEach((ch) => {
+    let text: string;
+    let cells: number;
+    if (ch === "\t") {
+      text = " ";
+      cells = 1;
+    } else if (written(ch)) {
+      text = `\\u{${(ch.codePointAt(0) ?? 0).toString(16)}}`;
+      cells = text.length;
+    } else {
+      text = ch;
+      cells = cw(ch);
+    }
+    // A zero-width mark (a combining one, a joiner) stays with the character before it.
+    if (cells === 0 && units.length > 0) {
+      units[units.length - 1].text += text;
+      return;
+    }
+    units.push({ text, w: cells, space: text === " " });
+  });
+  let start = 0;
+  while (start < units.length) {
+    let end = start;
+    let used = 0;
+    let brk = -1;
+    while (end < units.length && used + units[end].w <= w) {
+      used += units[end].w;
+      end++;
+      if (units[end - 1].space) brk = end;
+    }
+    const cut = end === units.length ? end : brk > 0 ? brk : Math.max(end, start + 1);
+    rows.push(units.slice(start, cut).map((u) => u.text).join(""));
+    start = cut;
+  }
+}
+
 /** Which box-drawing set. */
 export type BoxKind = "round" | "square" | "heavy" | "double" | "dashed";
 
