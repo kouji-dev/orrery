@@ -54,6 +54,15 @@ Each shared pattern, when to use it, and where it is used.
 - **Limit:** an agent that reports nothing cannot be guarded; the question warns only of what is known.
 - **Used by:** Ctrl+V, right click, nsh's own paste, dropped files, pasted images, `agent.send`, a surface's `prompt.send`, the first prompt.
 
+## A command is checked with its folder
+
+- **What:** a rule that names a command holds in the workspace. A command that runs elsewhere is a question of its own, which shows the folder.
+- **When:** anything that starts a command in a folder a model, a repo or an extension can choose.
+- **How:** `PendingCall::spawn(line).in_folder(real, roots)` with the folder from `real_path`, and start in that same folder. In the
+  harness `PolicyBroker` does both (`command` in `orrery-harness/src/broker.rs`): go through `spawn` or `spawn_background`.
+- **Not for:** a folder Orrery itself chose (a skill's own folder for its script).
+- **Used by:** `bash`, `tasks.start`, the git tools, graders, extensions, ACP terminals, `permissions explain`. Views have a check of their own (`check_exec_cwd`).
+
 ## One way to start a program
 
 - **What:** a program that may be a shell, a `.cmd` or a `.bat`, or that an agent or an extension chose, is started through `orrery_ext_api::proc::command` or `tokio_command`.

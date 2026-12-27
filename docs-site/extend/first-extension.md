@@ -160,7 +160,7 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.fs.list(path, { recursive, limit })` | What is under a folder. A path this call may not read is not named. |
 | `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes. |
 | `ctx.fs.write(path, text, { atomic })` | All or nothing by default; reverted if the call is cancelled. |
-| `ctx.proc.run(program, args, { cwd, timeoutMs, own })` | Run a program, contained and time-limited. A command an agent asked for is asked by default. Pass `own: true` (Rust: `SpawnRequest::own()`) only for your extension's own machinery, such as the CLI it wraps: with `spawn` declared and accepted at install, that start is not asked. |
+| `ctx.proc.run(program, args, { cwd, timeoutMs, own })` | Run a program, contained and time-limited. A command an agent asked for is asked by default. Pass `own: true` (Rust: `SpawnRequest::own()`) only for your extension's own machinery, such as the CLI it wraps: with `spawn` declared and accepted at install, that start is not asked. A `cwd` outside the workspace needs a rule that names the folder or allows every command, and a network path is refused ([permissions](../use/permissions.md)). |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. There is no `.chart`, `.raster` or `.image`: write those as objects ([surface kinds](placements.md#surface-kinds)). |

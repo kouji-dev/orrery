@@ -28,6 +28,8 @@ pub fn dispatch(cli: &Cli, command: &PermissionsCommand) -> ! {
     // shorthands in on both sides — so this explanation is of the rule set that
     // will actually decide, not of a second one that resembles it.
     let engine = PolicyEngine::new(layers::rules(cli, &resolved));
+    let pending =
+        in_its_folder(pending, engine.rules().root()).unwrap_or_else(|e| fail(Exit::Usage, e));
 
     let explanation = engine.explain(&pending, &subject);
     if layers::wants_json(cli) {
@@ -110,6 +112,13 @@ fn parse_call(text: &str) -> Result<PendingCall, String> {
             return Ok(PendingCall::new(aspect, rest.trim()));
         }
     }
+    // `spawn(git status, param:cwd=../other)`: the folder it runs in.
+    if aspect == Aspect::Spawn
+        && let Some((line, folder)) = inner.rsplit_once("param:cwd=")
+        && let Some(line) = line.trim_end().strip_suffix(',')
+    {
+        return Ok(PendingCall::new(aspect, line.trim()).with_param("cwd", folder.trim()));
+    }
     // `spawn(cargo: cargo test)`, `tool(git.status: …)` — an id and the tool's
     // own specifier.
     if matches!(aspect, Aspect::Tool | Aspect::Mcp | Aspect::Spawn) {
@@ -118,6 +127,32 @@ fn parse_call(text: &str) -> Result<PendingCall, String> {
         }
     }
     Ok(PendingCall::new(aspect, inner))
+}
+
+/// A command's folder as a run reads it: its links followed, inside the workspace or not.
+fn in_its_folder(call: PendingCall, root: &std::path::Path) -> Result<PendingCall, String> {
+    use orrery_policy::r#match::{is_network_or_device, real_path};
+    let Some(folder) = call.params.get("cwd").cloned() else {
+        return Ok(call);
+    };
+    if is_network_or_device(&folder) {
+        return Err(format!(
+            "`{folder}` is a network or device path: no command starts there"
+        ));
+    }
+    let real = real_path(&folder, root);
+    if real.as_os_str().is_empty() {
+        return Err(format!(
+            "`{folder}` leads to no folder: no command starts there"
+        ));
+    }
+    let call = call.in_folder(&real, &[root]);
+    if call.elsewhere && is_network_or_device(&real.to_string_lossy()) {
+        return Err(format!(
+            "`{folder}` leads to a network or device path: no command starts there"
+        ));
+    }
+    Ok(call)
 }
 
 /// `shell.exec: npm run build` splits; `C:\src\main.rs` does not.
@@ -193,6 +228,14 @@ mod tests {
         let spawn = parse_call("spawn(cargo: cargo test)").expect("a command call");
         assert_eq!(spawn.target, "cargo");
         assert_eq!(spawn.specifier.as_deref(), Some("cargo test"));
+    }
+
+    #[test]
+    fn a_command_can_name_its_folder() {
+        let call = parse_call("spawn(git log, param:cwd=..)").expect("a command call");
+        assert_eq!(call.target, "git log");
+        let call = in_its_folder(call, &std::env::temp_dir()).expect("a folder");
+        assert!(call.elsewhere, "{call:?}");
     }
 
     #[test]

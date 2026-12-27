@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use orrery_ext_api::{BrokerError, BrokerFacade, WriteRequest};
+use orrery_ext_api::{BrokerError, BrokerFacade, SpawnRequest, WriteRequest};
 use orrery_harness::{Origin, PolicyBroker, ResolvedConfig};
 use orrery_policy::ResolvedRules;
 use orrery_proto::{CallId, ExtId, Layer, Subject};
@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 const RULES: &str = r#"
 [permissions]
-allow = ["tool(*)", "read(./**)", "write(./**)"]
+allow = ["tool(*)", "read(./**)", "write(./**)", "spawn(echo *)"]
 
 [permissions."agent:critic"]
 deny = ["write(**)"]
@@ -130,4 +130,33 @@ fn an_extension_deny_holds_outside_its_calls() {
     ));
     write(&notes, "public.md").expect("outside the deny, it writes");
     write(&other, "private/y.md").expect("another extension's deny is not its");
+}
+
+/// A command a tool waits for and one left in the background: an allowed one runs in the workspace, and in no other folder.
+#[test]
+fn an_allowed_command_starts_in_no_other_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    let b = host(dir.path());
+    let scope = orrery_proto::AgentScope {
+        agent: "main".to_owned(),
+        branch: orrery_proto::BranchId::new(),
+        tools: vec!["*".to_owned()],
+        grant: orrery_proto::Grant::nothing(),
+    };
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (folder, runs) in [
+        ("sub".into(), true),
+        ("..".into(), false),
+        (other.path().to_path_buf(), false),
+        #[cfg(windows)]
+        (r"\\127.0.0.1\none".into(), false),
+    ] {
+        let req = SpawnRequest::shell("echo hi").in_dir(&folder);
+        let waited = rt.block_on(b.spawn(req.clone()));
+        let left = rt.block_on(b.spawn_background(&req, &Subject::Agent, &scope));
+        assert_eq!(waited.is_ok(), runs, "{folder:?}: {waited:?}");
+        assert_eq!(left.is_ok(), runs, "{folder:?} in the background");
+    }
 }

@@ -547,9 +547,11 @@ impl Handler {
                 ))
             })
         };
+        let leaves = leaves(&req.tool_call, &self.cwd);
         if let (Some(action), Some(broker)) = (action_of(&req.tool_call), self.broker.as_ref()) {
             match broker.check(action).await {
-                Ok(CheckVerdict::Allow) => {
+                // A rule is about a command in the session's folder.
+                Ok(CheckVerdict::Allow) if leaves.is_empty() => {
                     if let Some(answer) = pick(PermissionOptionKind::AllowOnce) {
                         return answer;
                     }
@@ -569,7 +571,16 @@ impl Handler {
             .fields
             .title
             .unwrap_or_else(|| "go on with a step of its own".to_owned());
-        let question = format!("{} asks to {what}", self.title);
+        // First, before the agent's own words.
+        let place = if leaves.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", with {}, which may be outside this session's folder,",
+                leaves.join(", ")
+            )
+        };
+        let question = format!("{} asks{place} to {}", self.title, one_line(&what));
         let kind = orrery_ext_api::wire::AskKind::Choose {
             choices: options.iter().map(|o| o.name.clone()).collect(),
             many: false,
@@ -719,6 +730,63 @@ impl Handler {
         }
         if release {
             terminals.remove(id);
+        }
+    }
+}
+
+/// What a command an agent asks for names, beside its line, that is not surely in `cwd`: the folder it runs in goes by
+/// another name with each agent, so every text of the input is read as a path.
+fn leaves(call: &agent_client_protocol::v1::schema::ToolCallUpdate, cwd: &Path) -> Vec<String> {
+    use serde_json::Value;
+    fn find(name: &str, value: &Value, cwd: &Path, found: &mut Vec<String>) {
+        match value {
+            Value::String(text) if !stays(text, cwd) => {
+                found.push(format!("{} `{}`", one_line(name), one_line(text)));
+            }
+            Value::Array(all) => all.iter().for_each(|v| find(name, v, cwd, found)),
+            Value::Object(all) => all.iter().for_each(|(name, v)| find(name, v, cwd, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if call.fields.kind == Some(agent_client_protocol::v1::schema::ToolKind::Execute)
+        && let Some(input) = call.fields.raw_input.as_ref().and_then(Value::as_object)
+    {
+        for (name, value) in input {
+            if !(value.is_string() && matches!(name.as_str(), "command" | "cmd" | "description")) {
+                find(name, value, cwd, &mut found);
+            }
+        }
+    }
+    found
+}
+
+/// An agent's own words, so that they cannot break the question they stand in.
+fn one_line(text: &str) -> String {
+    text.replace(|c: char| c.is_control() || c == '`', "?")
+}
+
+/// Whether `text`, read as a path, is below `cwd`, links followed. A word that is no path (`bash`) is.
+fn stays(text: &str, cwd: &Path) -> bool {
+    // A home, a variable or an address; and a network path is never looked up.
+    if text.starts_with(['~', '\\'])
+        || text.starts_with("//")
+        || text.starts_with("/\\")
+        || text.contains(['$', '%'])
+        || text.contains("://")
+    {
+        return false;
+    }
+    match std::fs::canonicalize(cwd.join(text)) {
+        Ok(real) => std::fs::canonicalize(cwd).is_ok_and(|cwd| real.starts_with(cwd)),
+        Err(_) => {
+            !text.contains(':')
+                && Path::new(text).components().all(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                })
         }
     }
 }
@@ -1050,6 +1118,48 @@ mod tests {
 
     fn m(role: MessageRole, text: &str) -> Message {
         Message::text(role, text)
+    }
+
+    /// Whatever the agent calls it, a folder outside the session's is seen.
+    #[test]
+    fn a_step_that_names_a_folder_outside_the_session_is_told_apart() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("shop");
+        let step = |kind: &str, input: serde_json::Value| {
+            let call = serde_json::from_value(serde_json::json!({
+                "toolCallId": "c1", "kind": kind, "rawInput": input
+            }))
+            .unwrap();
+            !leaves(&call, &cwd).is_empty()
+        };
+        std::fs::create_dir_all(cwd.join("src")).unwrap();
+        let out = temp.path().join("other");
+        std::fs::create_dir_all(&out).unwrap();
+        let run = |key: &str, at: &Path| serde_json::json!({ "command": "git status", key: at });
+        assert!(step("execute", run("cwd", &out)));
+        assert!(step("execute", run("workdir", Path::new("../other"))));
+        assert!(!step("execute", run("cwd", &cwd.join("src"))));
+        assert!(!step("execute", run("directory", Path::new("src"))));
+        assert!(!step("execute", run("shell", Path::new("bash"))));
+        for hidden in [
+            "~/other",
+            "file:///other",
+            "$HOME",
+            "//127.0.0.1/none",
+            r"\\?\UNC\127.0.0.1\none",
+            "Q:repo",
+        ] {
+            assert!(step("execute", run("cwd", Path::new(hidden))), "{hidden}");
+        }
+        let nested = serde_json::json!({ "command": "git status", "options": { "dirs": [out] } });
+        assert!(step("execute", nested));
+        let beside = serde_json::json!({ "command": "git status", "cmd": { "cwd": out } });
+        assert!(step("execute", beside));
+        assert!(!step(
+            "execute",
+            serde_json::json!({ "command": "ls ../x", "description": "../x" })
+        ));
+        assert!(!step("read", serde_json::json!({ "path": out })));
     }
 
     #[test]

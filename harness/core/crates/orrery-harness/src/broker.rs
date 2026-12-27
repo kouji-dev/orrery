@@ -484,14 +484,7 @@ impl PolicyBroker {
         subject: &Subject,
         scope: &AgentScope,
     ) -> BrokerResult<orrery_broker::Child> {
-        let mut spec = SpawnSpec::new(&req.program).args(req.args.clone());
-        spec.shell_line = req.shell_line;
-        spec = spec.cwd(
-            req.cwd
-                .as_ref()
-                .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
-        );
-        let mut call = PendingCall::spawn(spec.command_text());
+        let (spec, mut call) = self.command(req)?;
         if let Some(id) = self.call {
             call = call.in_call(id);
         }
@@ -511,6 +504,49 @@ impl PolicyBroker {
             memory_bytes: self.budget.memory_bytes,
         };
         self.broker.spawn(token, spec, &budget).await.map_err(io)
+    }
+
+    /// What `req` starts, and the call the rules are asked about. A folder it names is part of the question, and the command
+    /// starts in the folder that was checked, its links followed.
+    fn command(&self, req: &SpawnRequest) -> BrokerResult<(SpawnSpec, PendingCall)> {
+        use orrery_policy::r#match::{is_network_or_device, real_path};
+        let mut spec = SpawnSpec::new(&req.program).args(req.args.clone());
+        spec.shell_line = req.shell_line;
+        let call = PendingCall::spawn(spec.command_text());
+        let Some(asked) = &req.cwd else {
+            return Ok((spec.cwd(self.workspace.clone()), call));
+        };
+        let refused = |why: &str| {
+            BrokerError::denied(format!(
+                "a command cannot start in `{}`: {why}",
+                asked.display()
+            ))
+        };
+        let name = asked
+            .to_str()
+            .ok_or_else(|| refused("its name is not valid Unicode, so no rule can name it"))?;
+        if is_network_or_device(name) {
+            return Err(refused(
+                "it is a network or device path; copy it into the workspace first",
+            ));
+        }
+        let folder = real_path(name, &self.workspace);
+        if folder.as_os_str().is_empty() {
+            return Err(refused(
+                "its links go in circles, or Windows would read it as another name",
+            ));
+        }
+        let real = folder.to_str().ok_or_else(|| {
+            refused("it leads to a name that is not valid Unicode, so no rule can name it")
+        })?;
+        let network = is_network_or_device(real);
+        let call = call.in_folder(&folder, &[self.engine.rules().root(), &self.workspace]);
+        match (network, call.elsewhere) {
+            (false, _) => Ok((spec.cwd(folder), call)),
+            // The workspace is on a mapped drive: `cmd` starts in no `\\server` path, so it keeps the drive's letter.
+            (true, false) => Ok((spec.cwd(self.resolve(asked)), call)),
+            (true, true) => Err(refused("it leads to a network or device path")),
+        }
     }
 
     /// What a walk needs from this broker, owned, so it can run off the
@@ -909,16 +945,8 @@ impl BrokerFacade for PolicyBroker {
     }
 
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
-        let mut spec = SpawnSpec::new(&req.program).args(req.args.clone());
-        spec.shell_line = req.shell_line;
-        spec = spec.cwd(
-            req.cwd
-                .as_ref()
-                .map_or_else(|| self.workspace.clone(), |c| self.resolve(c)),
-        );
-        let token = self
-            .allow_as(PendingCall::spawn(spec.command_text()), req.own)
-            .await?;
+        let (spec, call) = self.command(&req)?;
+        let token = self.allow_as(call, req.own).await?;
         // `timeout_ms` shortens or lengthens the call's wall clock (decision
         // 0032 §3): the default is a default, not a ceiling. Esc still stops
         // the child at once through the cancel below.

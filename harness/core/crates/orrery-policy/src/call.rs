@@ -1,9 +1,11 @@
 //! What is being asked for, in the shape a rule can match.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use orrery_proto::{Aspect, CallId};
 
+use crate::r#match::{key, real_path, slashed};
 use crate::parse::aspect_word;
 
 /// One thing a subject wants to do, before anything has decided about it.
@@ -23,7 +25,13 @@ pub struct PendingCall {
     pub specifier: Option<String>,
     /// Named inputs a `param:` term can match.
     pub params: BTreeMap<String, String>,
+    /// For a command: whether it runs in a folder outside the workspace ([`Self::in_folder`]). An allow then covers it only
+    /// when it names the folder or allows every command.
+    pub elsewhere: bool,
 }
+
+/// The input a command's folder is matched as: `spawn(git *, param:cwd=../other)`.
+pub(crate) const CWD: &str = "cwd";
 
 impl PendingCall {
     /// A call with an aspect and a target.
@@ -35,6 +43,7 @@ impl PendingCall {
             target: target.into(),
             specifier: None,
             params: BTreeMap::new(),
+            elsewhere: false,
         }
     }
 
@@ -57,6 +66,33 @@ impl PendingCall {
     pub fn with_param(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.params.insert(key.into(), value.into());
         self
+    }
+
+    /// Say which folder a command runs in: `folder`, as [`real_path`] gave it, and whether that is below one of `roots`.
+    #[must_use]
+    pub fn in_folder(mut self, folder: &Path, roots: &[&Path]) -> Self {
+        let here = key(folder);
+        self.elsewhere = !roots
+            .iter()
+            .map(|root| key(&real_path(&root.to_string_lossy(), Path::new(""))))
+            .any(|root| Path::new(&here).starts_with(root));
+        self.with_param(CWD, slashed(folder))
+    }
+
+    /// Its folder, when that is outside the workspace: what a person has to see beside the command.
+    pub(crate) fn outside(&self) -> Option<&str> {
+        self.params
+            .get(CWD)
+            .filter(|_| self.elsewhere)
+            .map(String::as_str)
+    }
+
+    /// The same as words for a person, on one line: "in `<folder>`, outside the workspace: ", or nothing.
+    pub(crate) fn place(&self) -> String {
+        self.outside().map_or_else(String::new, |f| {
+            let f = f.replace(|c: char| c.is_control() || c == '`', "?");
+            format!("in `{f}`, outside the workspace: ")
+        })
     }
 
     /// Calling a namespaced tool.
@@ -119,7 +155,10 @@ impl PendingCall {
         }
         let program = self.target.split_whitespace().next().unwrap_or_default();
         let digest = orrery_audit::Digest::of_bytes(self.target.as_bytes());
-        format!("spawn({program} … {digest})")
+        let place = self
+            .outside()
+            .map_or_else(String::new, |f| format!(" in {f}"));
+        format!("spawn({program} … {digest}){place}")
     }
 }
 

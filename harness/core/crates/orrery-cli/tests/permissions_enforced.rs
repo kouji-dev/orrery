@@ -287,36 +287,11 @@ fn a_spawn_deny_stops_the_line_bash_runs_alone_or_chained() {
         let home = home(&format!("[permissions]\ndeny = [\"spawn({del} *)\"]\n"));
         let ws = common::workspace();
         std::fs::write(ws.path().join("doomed.txt"), "keep me").unwrap();
-        let streams = tempfile::tempdir().unwrap();
-        let write = |name: &str, evs: &[serde_json::Value]| {
-            let p = streams.path().join(name);
-            std::fs::write(&p, evs.iter().map(|e| format!("{e}\n")).collect::<String>()).unwrap();
-            format!("fixture:{}", p.display())
-        };
-        let call = "0192f3a0-0000-7000-8000-0000000000d1";
-        let bash = write(
-            "bash.jsonl",
-            &[
-                serde_json::json!({"t": "started", "id": "m1"}),
-                serde_json::json!({"t": "tool-use-start", "call": call, "name": "bash"}),
-                serde_json::json!({"t": "tool-use-delta", "call": call, "json_fragment": serde_json::json!({"command": line}).to_string()}),
-                serde_json::json!({"t": "tool-use-end", "call": call}),
-                serde_json::json!({"t": "done", "stop": "tool-use"}),
-            ],
+        let stdout = bash(
+            home.path(),
+            ws.path(),
+            &serde_json::json!({"command": line}),
         );
-        let text = write(
-            "text.jsonl",
-            &[
-                serde_json::json!({"t": "started", "id": "m2"}),
-                serde_json::json!({"t": "text-delta", "text": "Done."}),
-                serde_json::json!({"t": "done", "stop": "end-turn"}),
-            ],
-        );
-        let mut argv = base(ws.path(), &[]);
-        argv.extend(["--provider".to_owned(), bash, "--provider".to_owned(), text]);
-        argv.extend(["run", "-p", "clean up", "--json"].map(str::to_owned));
-        let out = orrery_in(home.path(), &argv);
-        let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
             ws.path().join("doomed.txt").is_file(),
             "`{line}` ran: {stdout}"
@@ -326,4 +301,113 @@ fn a_spawn_deny_stops_the_line_bash_runs_alone_or_chained() {
             "the refusal names the rule: {stdout}"
         );
     }
+}
+
+/// What a turn prints whose model calls `builtin.bash` once with `input`.
+fn bash(home: &Path, ws: &Path, input: &serde_json::Value) -> String {
+    let streams = tempfile::tempdir().unwrap();
+    let write = |name: &str, evs: &[serde_json::Value]| {
+        let p = streams.path().join(name);
+        std::fs::write(&p, evs.iter().map(|e| format!("{e}\n")).collect::<String>()).unwrap();
+        format!("fixture:{}", p.display())
+    };
+    let call = "0192f3a0-0000-7000-8000-0000000000d1";
+    let first = write(
+        "bash.jsonl",
+        &[
+            serde_json::json!({"t": "started", "id": "m1"}),
+            serde_json::json!({"t": "tool-use-start", "call": call, "name": "bash"}),
+            serde_json::json!({"t": "tool-use-delta", "call": call, "json_fragment": input.to_string()}),
+            serde_json::json!({"t": "tool-use-end", "call": call}),
+            serde_json::json!({"t": "done", "stop": "tool-use"}),
+        ],
+    );
+    let text = write(
+        "text.jsonl",
+        &[
+            serde_json::json!({"t": "started", "id": "m2"}),
+            serde_json::json!({"t": "text-delta", "text": "Done."}),
+            serde_json::json!({"t": "done", "stop": "end-turn"}),
+        ],
+    );
+    let mut argv = base(ws, &[]);
+    argv.extend([
+        "--provider".to_owned(),
+        first,
+        "--provider".to_owned(),
+        text,
+    ]);
+    argv.extend(["run", "-p", "clean up", "--json"].map(str::to_owned));
+    String::from_utf8_lossy(&orrery_in(home, &argv).stdout).into_owned()
+}
+
+/// An allowed command covers that command in the workspace: not in another folder, whose git config can name a program to
+/// run, and not with a file read into it.
+#[test]
+fn a_narrow_allow_covers_no_other_folder_and_no_file_read_into_it() {
+    let home = home("[permissions]\nallow = [\"spawn(git *)\"]\n");
+    let ws = common::workspace();
+    let other = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(other.path().join(".git/objects")).unwrap();
+    std::fs::create_dir_all(other.path().join(".git/refs")).unwrap();
+    std::fs::write(other.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        other.path().join(".git/config"),
+        "[alias]\n\thi = \"!echo RAN\"-OUTSIDE\n",
+    )
+    .unwrap();
+    // Through a link of the workspace too.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(other.path(), ws.path().join("link")).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(ws.path().join("link"))
+            .arg(other.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let ran = bash(
+        home.path(),
+        ws.path(),
+        &serde_json::json!({"command": "git hi", "cwd": "link"}),
+    );
+    assert!(
+        !ran.contains("RAN-OUTSIDE") && ran.contains("outside the workspace"),
+        "{ran}"
+    );
+
+    let secret = other.path().join("secret.txt");
+    std::fs::write(&secret, "THE-SECRET").unwrap();
+
+    let ran = bash(
+        home.path(),
+        ws.path(),
+        &serde_json::json!({"command": "git hi", "cwd": other.path()}),
+    );
+    assert!(
+        !ran.contains("RAN-OUTSIDE") && ran.contains("outside the workspace"),
+        "{ran}"
+    );
+
+    let line = format!("git hash-object --stdin < \"{}\"", secret.display());
+    let ran = bash(
+        home.path(),
+        ws.path(),
+        &serde_json::json!({"command": line}),
+    );
+    assert!(
+        ran.contains("spawn(*)"),
+        "the refusal names the rule: {ran}"
+    );
+
+    let ran = bash(
+        home.path(),
+        ws.path(),
+        &serde_json::json!({"command": "git --version", "cwd": ws.path()}),
+    );
+    assert!(ran.contains("git version"), "{ran}");
 }

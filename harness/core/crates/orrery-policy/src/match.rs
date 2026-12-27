@@ -23,7 +23,7 @@ use orrery_platform::{Os, Paths};
 use orrery_proto::Aspect;
 use regex::Regex;
 
-use crate::call::PendingCall;
+use crate::call::{CWD, PendingCall};
 use crate::error::PolicyError;
 use crate::rule::{Rule, RuleList, Selector, SelectorKind};
 
@@ -92,7 +92,13 @@ impl Compiled {
             .transpose()?;
         let mut params_m = Vec::with_capacity(params.len());
         for (k, v) in &params {
-            params_m.push((k.clone(), compile(SelectorKind::Name, v, root, &rule.text)?));
+            // A command's folder is a path, written as in a read rule.
+            let kind = if rule.aspect == Aspect::Spawn && k == CWD {
+                SelectorKind::Path
+            } else {
+                SelectorKind::Name
+            };
+            params_m.push((k.clone(), compile(kind, v, root, &rule.text)?));
         }
         let regex_m = regex
             .as_deref()
@@ -131,19 +137,31 @@ impl Compiled {
         if call.aspect != self.rule.aspect {
             return false;
         }
+        if call.elsewhere
+            && self.rule.list == RuleList::Allow
+            && !self.any_command()
+            && !self.params.iter().any(|(name, _)| name == CWD)
+        {
+            return false;
+        }
         if let Some(regex) = &self.regex {
-            return regex.is_match(&call.match_text());
+            return regex.is_match(&call.match_text())
+                && self
+                    .params
+                    .iter()
+                    .filter(|(name, _)| name == CWD)
+                    .all(|(name, want)| {
+                        call.params
+                            .get(name)
+                            .is_some_and(|got| want.is_match(&fold(got)))
+                    });
         }
         if call.aspect == Aspect::Spawn {
             if let Some(parts) = chained(&call.target) {
                 // An allow has to cover the whole line, and only `spawn(*)`
                 // does; a deny or an ask catches the line or any one part.
                 return match self.rule.list {
-                    RuleList::Allow => {
-                        matches!(self.primary, Matcher::Any)
-                            && self.specifier.is_none()
-                            && self.params.is_empty()
-                    }
+                    RuleList::Allow => self.any_command(),
                     _ => {
                         self.matches_target(call, &call.target, path)
                             || parts.iter().any(|p| self.matches_target(call, p, path))
@@ -163,6 +181,14 @@ impl Compiled {
                     .any(|p| self.matches_with(call, &call.target, Some(p), path));
         }
         self.matches_target(call, &call.target, path)
+    }
+
+    /// Whether it is about everything of its aspect: `spawn(*)`.
+    fn any_command(&self) -> bool {
+        matches!(self.primary, Matcher::Any)
+            && self.specifier.is_none()
+            && self.params.is_empty()
+            && self.regex.is_none()
     }
 
     /// The main pattern, the specifier and the params, against one target.
@@ -252,7 +278,7 @@ impl Names {
 
 /// The parts of a command line that does more than run one command: chained
 /// (`;`, `&`, `&&`, `|`, `||`, a newline), grouped or substituted (`( )`,
-/// `{ }`, `$( )`, backticks), or with a redirect. `None` for a plain command.
+/// `{ }`, `$( )`, backticks), or with a redirect (`<` or `>`). `None` for a plain command.
 /// What a group or a substitution runs is a part of its own, so a deny sees
 /// `rm x` in `echo $(rm x)`. Quotes are not read, so `git commit -m "a; b"`
 /// counts as chained: it is asked about, never let through.
@@ -265,7 +291,7 @@ pub fn chained(line: &str) -> Option<Vec<&str>> {
         .map(|p| p.trim().trim_end_matches(['$', '<']).trim())
         .filter(|p| !p.is_empty())
         .collect();
-    let plain = parts.len() <= 1 && !line.contains(CHAIN) && !line.contains('>');
+    let plain = parts.len() <= 1 && !line.contains(CHAIN) && !line.contains(['<', '>']);
     (!plain).then_some(parts)
 }
 
@@ -354,7 +380,12 @@ pub fn normalise_path(target: &str, root: &Path) -> String {
 /// without its `\\?\`, a Windows path can name another file.
 #[must_use]
 pub fn key(real: &Path) -> String {
-    fold(&slashes(&Os::plain(real).to_string_lossy()))
+    fold(&slashed(real))
+}
+
+/// [`key`] with its capitals kept, for a person to read.
+pub(crate) fn slashed(real: &Path) -> String {
+    slashes(&Os::plain(real).to_string_lossy())
 }
 
 /// The file `target` names, with every link and `..` followed. Open this one, never `target`: it is

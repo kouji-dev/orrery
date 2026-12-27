@@ -473,7 +473,8 @@ pub struct PolicyEngine {
     prompter: std::sync::RwLock<Option<Arc<dyn Prompter>>>,
     /// `allow always` / `deny always`, per rule, for this session (decision
     /// 0041 open question: the config write is a follow-up).
-    remembered: std::sync::Mutex<std::collections::HashMap<RuleId, ConsentAnswerKind>>,
+    remembered:
+        std::sync::Mutex<std::collections::HashMap<(RuleId, Option<PathBuf>), ConsentAnswerKind>>,
     /// The extensions whose manifest declares `spawn` and whose load granted it
     /// (decision 0132 §8): what [`PolicyEngine::check_own_spawn`] lets past the floor's ask.
     starts_own: std::sync::RwLock<std::collections::HashSet<ExtId>>,
@@ -768,9 +769,18 @@ impl PolicyEngine {
     /// called asks for its effect under the caller's rules, but the person
     /// should read `sub-1 wants to write …` (plan 37 task 6).
     pub async fn settle_as(&self, decision: Decision, asked_by: Option<Subject>) -> Decision {
-        let Decision::Ask { rule, prompt, .. } = &decision else {
+        let Decision::Ask {
+            rule,
+            prompt,
+            aspect,
+            scope,
+            ..
+        } = &decision
+        else {
             return decision;
         };
+        // An allow of every command in the workspace says nothing of another folder; a refusal holds everywhere.
+        let folder = scope.root.clone().filter(|_| *aspect == Aspect::Spawn);
         let (rule, mut prompt) = (*rule, (**prompt).clone());
         if let Some(who) = asked_by {
             // A sub-agent's ask reads as its own: `sub-1 wants — …`.
@@ -779,12 +789,13 @@ impl PolicyEngine {
             }
             prompt.subject = who;
         }
-        let remembered = self
-            .remembered
-            .lock()
-            .expect("remembered")
-            .get(&rule)
-            .copied();
+        let remembered = {
+            let kept = self.remembered.lock().expect("remembered");
+            kept.get(&(rule, None))
+                .filter(|kind| folder.is_none() || **kind == ConsentAnswerKind::DenyAlways)
+                .or_else(|| kept.get(&(rule, folder.clone())))
+                .copied()
+        };
         match remembered {
             Some(ConsentAnswerKind::DenyAlways) => {
                 self.audit_answer(&prompt, "deny-always");
@@ -814,10 +825,13 @@ impl PolicyEngine {
                     kind,
                     ConsentAnswerKind::AllowAlways | ConsentAnswerKind::DenyAlways
                 ) {
-                    self.remembered
-                        .lock()
-                        .expect("remembered")
-                        .insert(rule, kind);
+                    self.remembered.lock().expect("remembered").insert(
+                        (
+                            rule,
+                            folder.filter(|_| kind == ConsentAnswerKind::AllowAlways),
+                        ),
+                        kind,
+                    );
                 }
                 self.audit_answer(&prompt, answer_word(kind));
                 self.consent(decision, ConsentAnswer::Answered(kind))
@@ -1024,7 +1038,13 @@ impl PolicyEngine {
                     id: PromptId::new(),
                     subject: outcome.subject.clone(),
                     capabilities: vec![Capability::scoped(call.aspect, [call.target.clone()])],
-                    reason: format!("`{}` asks before `{}`", matched.text, call.match_text()),
+                    // The folder first: a narrow bar cuts the end.
+                    reason: format!(
+                        "{}`{}` asks before `{}`",
+                        call.place(),
+                        matched.text,
+                        call.match_text()
+                    ),
                     rule: Some(rule),
                     surface: None,
                 }),
@@ -1168,7 +1188,20 @@ fn allow_hint(call: &PendingCall) -> String {
                 let rest = if program.len() < line.len() { " *" } else { "" };
                 // Without `cmd: `, the `C:` of a path is read as the name before a pattern.
                 let cmd = if program.contains(':') { "cmd: " } else { "" };
-                format!("spawn({cmd}{program}{rest})")
+                let folder = match call.outside() {
+                    None => String::new(),
+                    // These mean something in a rule.
+                    Some(f)
+                        if f.trim() != f
+                            || f.contains(|c: char| {
+                                c.is_control() || "*?[]{}(),`\\".contains(c)
+                            }) =>
+                    {
+                        return "run it in the workspace, so a rule can name it".to_owned();
+                    }
+                    Some(f) => format!(", param:cwd={f}"),
+                };
+                format!("spawn({cmd}{program}{rest}{folder})")
             },
             "",
         ),
@@ -1235,7 +1268,8 @@ fn outcome<'r>(
             None => Outcome {
                 refusal: Some(if call.aspect == Aspect::Spawn {
                     format!(
-                        "no rule allows `{}` for `{subject}`: {}",
+                        "{}no rule allows `{}` for `{subject}`: {}",
+                        call.place(),
                         call.match_text(),
                         allow_hint(call)
                     )
@@ -1280,7 +1314,11 @@ fn resolved_scope(call: &PendingCall, rules: &ResolvedRules) -> ResolvedScope {
         ResolvedScope::new(crate::r#match::normalise_path(&call.target, rules.root()))
             .under(rules.root().to_path_buf())
     } else {
-        ResolvedScope::new(call.target.clone())
+        let scope = ResolvedScope::new(call.target.clone());
+        match call.outside() {
+            Some(folder) => scope.under(folder),
+            None => scope,
+        }
     }
 }
 

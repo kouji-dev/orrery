@@ -28,6 +28,7 @@ A rule names an aspect and a scope:
 | `read(./src/**)` | Reading paths under `src/` in the workspace. |
 | `write(./docs/**)` | Writing paths under `docs/`. |
 | `spawn(git *)` or `spawn(cmd: git *)` | Starting `git` with any arguments. For `bash`, the line it runs. |
+| `spawn(git *, param:cwd=../lib)` | The same, in the folder `../lib` (see below). |
 | `net(domain: docs.rs)` | Network requests to `docs.rs`. With no `net` rule, a tool's request is refused: `web.fetch` needs one ([Web](tools.md#web)). |
 | `creds(*)` | Reading any credential. |
 | `tool(builtin.bash)` | Calling one tool by name. |
@@ -36,7 +37,15 @@ A rule names an aspect and a scope:
 
 **Placements.** A `ui(...)` rule decides where an agent or an extension may put a surface. With no rule, a placement is allowed. An unknown placement name fails at start and lists the valid ones. An `ask` rule on a placement is refused when the call is made, because a placement cannot wait for an answer: use `allow` or `deny`. See [Show things: placements](../extend/placements.md).
 
-**Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
+**Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `<`, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
+
+**The folder a command runs in.** An agent can ask to run a command in another folder. A rule that names a command, such as `allow = ["spawn(git *)"]`, holds in the workspace and the folders in it, links followed. Anywhere else the command is refused, or you are asked, and the message starts with the folder: a repository's own settings can name programs that `git` runs. To allow it there:
+
+- `spawn(git *, param:cwd=../lib)`: `git` in that one folder. The path is written as in a `read` rule: absolute, or from the workspace.
+- `spawn(git *, param:cwd=../lib/**)`: in the folders below it.
+- `spawn(*)`: every command, everywhere.
+
+A `deny` or an `ask` holds in every folder. `deny = ["spawn(*, param:cwd=./vendor)", "spawn(*, param:cwd=./vendor/**)"]` refuses commands started in `vendor` and below it. `orrery permissions explain "spawn(git log, param:cwd=../lib)"` says what would happen.
 
 **Programs in the project's folder, on Windows.** `cmd` normally looks in the current folder before `PATH`, so a `git.bat` in a repository would run when you allowed `git`. Commands Orrery runs never do that, `!` lines included: a program in the folder needs its path, in the command and in the rule. Write `.\build`, not `build`, and `allow = ["spawn(.\\build)", "spawn(.\\build *)"]`: the second covers it with arguments.
 
@@ -63,7 +72,7 @@ A path outside the workspace root does not match `./**`, so it is refused. The f
 
 `builtin.bash`, a background task (`tasks.start`) and any tool that starts a process are asked about by default, because a command, once started, is not sandboxed (see Limits).
 
-- **At a terminal** the consent bar shows the command line. `y` allows this one; `a` allows every command for the rest of the session, because an answer is kept per rule and the floor is one rule.
+- **At a terminal** the consent bar shows the command line. `y` allows this one; `a` allows every command in the workspace for the rest of the session, because an answer is kept per rule and the floor is one rule. In a folder outside the workspace you are asked again, and `a` then holds for that folder. A "deny always" holds in every folder.
 - **Under `orrery run -p`** nobody can answer, so the command is denied, and the message names the rule that allows it (`add [permissions] allow = ["spawn(git *)"] to your config.toml, or pass --consent always`).
 - **A `!command` you type yourself** runs without asking: you typed it, so it is already your answer.
 - **To allow a command**, name it. Naming `spawn` in an `allow` or `ask` replaces the floor's ask, so whatever you do not name is denied:
@@ -172,8 +181,14 @@ A run whose last tool call was denied exits with code 4.
 - Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.
 - A part is split on the characters alone, so `(`, `{` or `}` inside an argument (`git log --format={x}`) makes a line chained too: a narrow allow no longer covers it and you are asked. A variable expanded into a command (`$CMD x`) is not seen through.
 - **An allowed command is not sandboxed.** Rules decide whether a process starts, not what it touches: once started it can reach the network and write outside the workspace, whatever `net(...)` and `write(...)` say. `curl https://example.com` and `echo x > /elsewhere/file` both work once `spawn` allows them. The broker bounds its time, its output and its process tree, nothing else.
+- **A command can name another folder itself.** `git -C ../lib log` and `make -f ../lib/Makefile` run in the workspace, so `spawn(git *)` and `spawn(make *)` cover them. Only the folder the agent asks for is checked. Allow narrower lines (`spawn(git status)`) where that matters.
+- A `param:cwd=` rule is about a folder the agent asks for: a command that asks for none runs where the session started, and no such rule matches it.
+- A folder that is, or leads to, a network or device path is refused, unless the workspace itself is on that drive.
+- Started in a subfolder that is its own workspace, `..` is outside it. A folder whose name holds `*`, `?`, `,` or a bracket gets no suggested rule.
+- An agent over ACP runs commands in its own program: when a step it asks about names anything that may be outside the session's folder, you are asked, whatever `allow` says. A step it does not ask about is not seen.
+- An extension's own program (see the default ask below) is not asked about its folder while only the default rules apply.
 - A rule matches the text of a command, not what it does: `spawn(rm *)` does not stop `/bin/rm x`, `sh -c "rm x"` or a script that deletes files.
-- The default asks before every command, so a long session asks often. Write the commands you trust as `allow` rules rather than answering `a`, which allows every command.
+- The default asks before every command, so a long session asks often. Write the commands you trust as `allow` rules rather than answering `a`, which allows every command in the workspace.
 - Under `run -p` and in CI a command nobody allowed is denied, so a script that ran on the old default needs `allow = ["spawn(...)"]` or `--consent always`.
 - `tool(<id>: <pattern>)` reads only a tool's `command` input. A tool without one never matches a rule with a pattern after the `:`.
 - An `ext:<id>` `allow` or `ask` does not change what that extension's tools may touch; only its `deny` does. The caller's own rules still apply on top.
