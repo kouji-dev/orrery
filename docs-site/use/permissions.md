@@ -48,6 +48,15 @@ ask   = ["spawn(*)"]
 
 A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor, so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor. `orrery permissions explain "spawn(bash)"` names `<built-in default>` and says Ask.
 
+### Orrery's own folder
+
+`~/.orrery` holds your settings, your sign-ins and what you trust, so an agent's file tools cannot reach those, whatever the rules say. This matters when you start `orrery` in your home folder, which contains it. `ORRERY_HOME` is closed too when you set it.
+
+- **Still readable**, when your rules allow it: `AGENTS.md`, `agents/`, `extensions/`, `mods/`, `skills/`, `output/`, `tasks/` and `tmp/paste/`.
+- `output/` and `tasks/` keep what earlier commands printed, from other sessions too: a key that a command printed can be read there.
+- **Read and write as in any workspace:** `node/workspaces/`, where a node's sessions work.
+- **To change your settings**, use `orrery` or an editor. A project's own `.orrery` folder is not affected.
+
 ### Shell commands
 
 `builtin.bash`, a background task (`tasks.start`) and any tool that starts a process are asked about by default, because a command, once started, is not sandboxed (see Limits).
@@ -167,5 +176,10 @@ A run whose last tool call was denied exits with code 4.
 - `tool(<id>: <pattern>)` reads only a tool's `command` input. A tool without one never matches a rule with a pattern after the `:`.
 - An `ext:<id>` `allow` or `ask` does not change what that extension's tools may touch; only its `deny` does. The caller's own rules still apply on top.
 - The default ask is for commands an agent starts. An extension that starts its own program (the Claude Code provider starting `claude`) is not asked, when it declared `spawn` and you accepted that at install. To be asked there too, write the rule yourself: `ask = ["spawn(*)"]` in `[permissions]`, or a `deny` under `[permissions."ext:<id>"]`.
-- On Windows, a network or device path (`\\server\share\file`, `\\.\pipe\name`) is refused for `read` and `write` whatever the rules say, before it is looked up. Copy the file into the workspace first.
+- **A command you allow can still read `~/.orrery`,** your stored keys included: only the file tools are kept out. Allow commands one by one when you work in your home folder.
+- Orrery's own folder cannot be opened with a rule. In a session started in `~/.orrery` itself almost every file is refused: start it in a project. A `node.workspaces` you set to another place inside `~/.orrery` is closed: put it elsewhere.
+- A file in `~/.orrery` that is a link counts as being where it points, so a `config.toml` linked into a dotfiles repository is protected only by that repository's rules. A hard link is not recognised, and neither is the folder mounted a second time under another path (a bind mount on Linux).
+- **Links are followed first.** A rule is about the file a link leads to, and that file is the one read or written: the link itself stays. A `deny` or an `ask` also holds for the link's own name. For a linked folder that is reached through a second link, write the rule for the folder it leads to.
+- A file whose name is not valid Unicode cannot be read or written: rename it.
+- On Windows, a network or device path (`\\server\share\file`, `\\.\pipe\name`) or a stream of a file (`file.txt:name`) is refused for `read` and `write` whatever the rules say, before it is looked up. Copy the file into the workspace first. A new file whose name, or a folder in its path, ends in a space or a dot is refused too: Windows would drop that character and use another name.
 - The record keeps a command's program and a digest of its whole line (`spawn(curl … blake3:…)`), never the line itself, which can hold a secret. `orrery permissions explain` shows the line you give it.

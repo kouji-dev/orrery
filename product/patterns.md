@@ -14,3 +14,14 @@ Each shared pattern, when to use it, and where it is used.
 - **Used by:** MCP tokens (`token_grant`), MCP headers (`drop_strays` in `cmd/mcp.rs`), the MCP SSE endpoint
   (`resolve_endpoint`), redirects (`same_origin_redirects` in `net.rs`), MCP sign-in (`login` in
   `orrery-harness/src/mcp.rs`).
+
+## Orrery's own folder is closed to file tools
+
+- **What:** settings, sign-ins and trust answers cannot be read or written by an agent's file tools, whatever the rules say.
+- **When:** anything that opens a file whose path a model, a repo or an extension can choose.
+- **How:** ask the policy engine; `outcome` refuses through `Homes` (`orrery-policy/src/home.rs`). Never compare the path yourself:
+  links, `..` and case are settled by `real_path`. Open what `real_path` gives, never the path as written: `LocalBroker` does it
+  for every tool. A new folder in Orrery's home is closed until it is added to `READABLE`, which only takes what holds no
+  setting and no sign-in.
+- **Limit:** an agent over ACP opens files in its own program; Orrery answers its question and cannot hold it to the answer.
+- **Used by:** every file tool, ACP agents, skills' scripts and mods' feeds. Views have a stricter check of their own (`guarded` in `view.rs`).

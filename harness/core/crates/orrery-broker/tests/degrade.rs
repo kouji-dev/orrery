@@ -305,3 +305,48 @@ fn the_decision_is_evidence() {
         "the audit must name the rule that produced the decision"
     );
 }
+
+/// A session started in Orrery's own folder, as the desktop app's node is: no rule opens its files,
+/// but the tools stay, so each call says why it is refused.
+#[test]
+fn orrerys_own_folder_takes_no_tool_away() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let rules = orrery_policy::PolicyBuilder::new(dir.path())
+        .homes([dir.path().to_path_buf()])
+        .layer_toml(RULES, "config.toml", orrery_proto::Layer::User, false)
+        .expect("the rules parse")
+        .build()
+        .expect("the rules compile");
+    let engine = orrery_policy::PolicyEngine::new(rules);
+    let scope = Fixture::scope();
+    let grant = grant_for(&engine, &ext(), &wants(), Consent::Always, &scope);
+    assert!(carries(&grant, Aspect::Read) && carries(&grant, Aspect::Write));
+    let refused = engine.check(
+        &orrery_policy::PendingCall::read("credentials"),
+        &orrery_proto::Subject::Agent,
+        &scope,
+    );
+    assert_eq!(refused.verdict(), orrery_policy::Verdict::Deny);
+}
+
+/// A deny takes the tools away there too, as anywhere.
+#[test]
+fn a_deny_still_wins_in_orrerys_own_folder() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let toml = "[permissions]\nallow = [\"read(*)\"]\n[permissions.\"ext:buildgraph\"]\ndeny = [\"read(*)\"]\n";
+    let rules = orrery_policy::PolicyBuilder::new(dir.path())
+        .homes([dir.path().to_path_buf()])
+        .layer_toml(toml, "config.toml", orrery_proto::Layer::User, false)
+        .expect("the rules parse")
+        .build()
+        .expect("the rules compile");
+    let engine = orrery_policy::PolicyEngine::new(rules);
+    let grant = grant_for(
+        &engine,
+        &ext(),
+        &wants(),
+        Consent::Always,
+        &Fixture::scope(),
+    );
+    assert!(!carries(&grant, Aspect::Read));
+}

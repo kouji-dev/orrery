@@ -44,7 +44,7 @@ The workspace is the [project root](../use/instructions.md#the-project-root). An
 
 Everything from your user layer: your providers, your extensions in `~/.orrery/extensions`, your skills, agents and `~/.orrery/AGENTS.md`. That is why setup guides put providers in `~/.orrery/config.toml`.
 
-Running `orrery` from your home folder, or above it, has no workspace layer at all: its `.orrery` would be your user folder.
+Running `orrery` from your home folder, or above it, has no workspace layer at all: its `.orrery` would be your user folder. The agent's file tools [cannot reach your settings and sign-ins there](../use/permissions.md#orrerys-own-folder).
 
 A workspace's own `.orrery/credentials` (where logins went before they moved to `~/.orrery/credentials`) is read only once you trust the workspace. A repo that commits one cannot sign your prompts with its token.
 

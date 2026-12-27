@@ -29,6 +29,9 @@ fn a_network_or_device_path_is_refused_whatever_the_rules() {
         "//evil.example/s/a",
         r"\\?\UNC\evil.example\s\a",
         r"\\.\pipe\x",
+        "//?//UNC/evil.example/s/a",
+        "//?/C:/../UNC/evil.example/s/a",
+        r"\\?\C:\..\UNC\evil.example\s\a",
     ] {
         let explained = engine.explain(&PendingCall::read(path), &Subject::Agent);
         assert_eq!(explained.verdict, Verdict::Deny, "{path}");
@@ -44,6 +47,10 @@ fn a_network_or_device_path_is_refused_whatever_the_rules() {
             .verdict,
         Verdict::Allow
     );
+    // A path that starts with `./` is below the workspace, whatever follows.
+    let below = orrery_policy::r#match::normalise_path(".///evil.example/s/a", ws.root());
+    let wanted = orrery_policy::r#match::normalise_path("evil.example/s/a", ws.root());
+    assert_eq!(below, wanted);
     assert!(!orrery_policy::r#match::is_network_or_device(
         r"\\?\C:\work\a.txt"
     ));

@@ -216,7 +216,7 @@ const BASELINE: &[Aspect] = &[Aspect::Tool, Aspect::Read, Aspect::Write, Aspect:
 /// the shell away. `spawn` is granted unless a deny covers it whole or no rule
 /// allows or asks about it; each start is still checked when it is made.
 /// `net` likewise (audit item 81): granted unless a deny covers it whole, each
-/// request checked per host when made.
+/// request checked per host when made. Files in Orrery's own folder too: each call is refused.
 #[must_use]
 pub fn grant_for(
     engine: &PolicyEngine,
@@ -270,6 +270,16 @@ fn grant_with(
         let targets = declared_targets(wants, aspect);
         let granted = targets.iter().all(|target| {
             let call = PendingCall::new(aspect, target.clone());
+            // A session started in Orrery's own folder: its file tools load, and each call is
+            // refused with the reason. Losing them here would say nothing. A deny still wins.
+            let here = PendingCall::new(aspect, ".");
+            if engine.rules().in_closed_home(&here) && engine.rules().in_closed_home(&call) {
+                return !engine
+                    .explain_in(&call, &subject, scope)
+                    .considered
+                    .iter()
+                    .any(|r| r.matched && r.list == orrery_policy::RuleList::Deny);
+            }
             let decision =
                 if shipped && shipped_grants(aspect) && wants.iter().any(|w| w.aspect == aspect) {
                     engine.check_granted(&call, &subject, scope)

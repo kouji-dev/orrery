@@ -29,7 +29,7 @@ function setup(t) {
   writeFileSync(join(builder, 'product', 'bucket.jsonl'), '');
   git(top, 'init', '-q', '--bare', remote);
   git(builder, 'init', '-q', '-b', 'main');
-  for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false']]) git(builder, 'config', k, v);
+  for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git(builder, 'config', k, v);
   git(builder, 'add', '-A');
   git(builder, 'commit', '-qm', 'first');
   git(builder, 'remote', 'add', 'origin', remote);

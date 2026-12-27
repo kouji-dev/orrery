@@ -52,6 +52,7 @@ pub mod error;
 pub mod explain;
 pub mod git;
 pub mod handler;
+mod home;
 pub mod r#match;
 pub mod parse;
 pub mod rule;

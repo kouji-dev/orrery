@@ -42,7 +42,7 @@ pub mod limit;
 pub mod net;
 pub mod proc;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -257,6 +257,37 @@ impl LocalBroker {
         Ok(())
     }
 
+    /// [`Self::redeem`] for a file, and the file to open: the one the token was given for, with its
+    /// links followed. Opening `path` instead could lead somewhere else than what was checked.
+    fn redeem_path(
+        &self,
+        token: &CapabilityToken,
+        wanted: Aspect,
+        path: &Path,
+    ) -> Result<PathBuf, BrokerError> {
+        use orrery_policy::r#match::{is_network_or_device, key, real_path};
+        let refused = |why: &str| {
+            BrokerError::io(
+                path,
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, why),
+            )
+        };
+        let name = path.to_str().ok_or_else(|| {
+            refused("this name is not valid Unicode, so it cannot be checked: rename the file")
+        })?;
+        if is_network_or_device(name) {
+            return Err(refused("this is not a file on this machine"));
+        }
+        let real = real_path(name, token.scope().root.as_deref().unwrap_or(Path::new("")));
+        if real.as_os_str().is_empty() {
+            return Err(refused(
+                "this name leads to no file: its links go in circles, or Windows would read it as another name",
+            ));
+        }
+        self.redeem(token, wanted, &key(&real))?;
+        Ok(real)
+    }
+
     fn record(&self, token: &CapabilityToken, what: &str, outcome: CallOutcome) {
         self.audit.append(AuditEvent::ToolCall {
             call: token.call(),
@@ -299,11 +330,7 @@ impl Broker for LocalBroker {
         path: &Path,
         budget: &ToolBudget,
     ) -> Result<LimitedReader<tokio::fs::File>, BrokerError> {
-        let normalised = orrery_policy::r#match::normalise_path(
-            &path.display().to_string(),
-            t.scope().root.as_deref().unwrap_or(Path::new("")),
-        );
-        self.redeem(&t, Aspect::Read, &normalised)?;
+        let path = &self.redeem_path(&t, Aspect::Read, path)?;
         let file = tokio::fs::File::open(path)
             .await
             .map_err(|e| BrokerError::io(path, e))?;
@@ -317,11 +344,7 @@ impl Broker for LocalBroker {
         path: &Path,
         atomic: bool,
     ) -> Result<WriteHandle, BrokerError> {
-        let normalised = orrery_policy::r#match::normalise_path(
-            &path.display().to_string(),
-            t.scope().root.as_deref().unwrap_or(Path::new("")),
-        );
-        self.redeem(&t, Aspect::Write, &normalised)?;
+        let path = &self.redeem_path(&t, Aspect::Write, path)?;
         let handle = WriteHandle::open(path, atomic).await?;
         self.record(&t, "broker.write", CallOutcome::Ok);
         Ok(handle)

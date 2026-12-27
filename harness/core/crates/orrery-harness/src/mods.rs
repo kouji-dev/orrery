@@ -723,12 +723,24 @@ pub(crate) async fn read_json(
 ) -> Result<Value, String> {
     let id = orrery_proto::ExtId::new(ext)
         .map_err(|e| format!("`{ext}` is not an extension id: {e}"))?;
-    let call = PendingCall::read(path.display().to_string());
+    let Some(name) = path.to_str() else {
+        return Err(format!(
+            "the name of `{file}` is not valid Unicode, so it cannot be checked: rename the file"
+        ));
+    };
+    let call = PendingCall::read(name);
+    if deps.engine.rules().in_closed_home(&call) {
+        return Err(format!(
+            "`{file}` is inside Orrery's own folder, which no mod may read: keep the file in the project, or remove this feed"
+        ));
+    }
     if deps.engine.explain(&call, &Subject::Ext(id)).verdict != Verdict::Allow {
         return Err(format!(
             "the policy does not let `{ext}` read `{file}`: allow `read($WORKSPACE/{file})` for `ext:{ext}` in your policy, or remove this feed"
         ));
     }
+    // The file the policy was asked about, whatever a link does meanwhile.
+    let path = &orrery_policy::r#match::real_path(name, deps.engine.rules().root());
     let meta = tokio::fs::metadata(path).await.map_err(|_| {
         format!("`{file}` is missing: create it in the workspace, or fix the feed's `file`")
     })?;

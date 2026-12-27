@@ -407,11 +407,12 @@ impl PolicyBroker {
     }
 
     /// A refusal no rule made that the person still cannot overrule: a network
-    /// or device path, or a call outside the caller's scope that a rule would
+    /// or device path, a file in Orrery's own folder, or a call outside the caller's scope that a rule would
     /// otherwise allow. Only the closed default is theirs to answer.
     fn refused_without_rule(&self, call: &PendingCall, subject: &Subject) -> bool {
         (orrery_policy::r#match::is_path_aspect(call.aspect)
             && orrery_policy::r#match::is_network_or_device(&call.target))
+            || self.engine.rules().in_closed_home(call)
             || self
                 .engine
                 .explain(call, subject)

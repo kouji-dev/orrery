@@ -453,6 +453,7 @@ async fn check_answers_from_the_rules_without_acting() {
     let dir = tempfile::tempdir().expect("a temporary workspace");
     let rules = "[permissions]\nallow = [\"read(./**)\"]\nask = [\"write(./docs/**)\"]\ndeny = [\"spawn(rm *)\"]\n";
     let rules = PolicyBuilder::new(dir.path())
+        .homes([dir.path().join("own")])
         .layer_toml(rules, "orrery.toml", Layer::Project, true)
         .expect("the rules parse")
         .build()
@@ -501,6 +502,13 @@ async fn check_answers_from_the_rules_without_acting() {
             check(CheckAction::Read(r"\\server\share\a.txt".into())).await,
             CheckVerdict::Deny { .. }
         ));
+    }
+    // Neither is Orrery's own folder: a yes would hand over the keys.
+    for action in [
+        CheckAction::Read("own/credentials".into()),
+        CheckAction::Write("own/trust.toml".into()),
+    ] {
+        assert!(matches!(check(action).await, CheckVerdict::Deny { .. }));
     }
     // Nothing was done: no file, no process.
     assert!(!dir.path().join("docs").exists());

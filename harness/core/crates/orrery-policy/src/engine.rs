@@ -13,6 +13,7 @@ use orrery_proto::{
 use crate::call::PendingCall;
 use crate::error::{PolicyError, Warning};
 use crate::explain::{Explanation, RuleMatch};
+use crate::home::{self, Homes};
 use crate::r#match::Compiled;
 use crate::parse::{self, LoadedLayer};
 use crate::rule::{Rule, RuleList};
@@ -223,6 +224,7 @@ pub enum ConsentAnswer {
 #[derive(Debug)]
 pub struct ResolvedRules {
     root: PathBuf,
+    homes: Homes,
     /// Compiled, in evaluation order: every deny, then every ask, then every
     /// allow. Within a list, layers run **closest first** and rules in the order
     /// they were written, so first match wins with specificity irrelevant.
@@ -236,6 +238,7 @@ impl ResolvedRules {
     pub fn empty(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
+            homes: Homes::current(),
             rules: Vec::new(),
             warnings: Vec::new(),
         }
@@ -276,11 +279,30 @@ impl ResolvedRules {
     /// Lists in order — deny, ask, allow — and **first match wins**: an allow
     /// can never carve an exception out of a deny, because the deny list has
     /// already been walked.
-    fn first_match(&self, call: &PendingCall, subject: &Subject) -> Option<&Compiled> {
-        let path = std::cell::OnceCell::new();
+    ///
+    /// `path` is the call's normalised path, shared by every subject one decision asks about.
+    fn first_match(
+        &self,
+        call: &PendingCall,
+        subject: &Subject,
+        path: &crate::r#match::Names,
+    ) -> Option<&Compiled> {
         self.rules
             .iter()
-            .find(|c| c.rule.subject == *subject && c.matches_in(call, &path))
+            .find(|c| c.rule.subject == *subject && c.matches_in(call, path))
+    }
+
+    /// Whether the call is about a file in Orrery's own folder, which no rule opens.
+    #[must_use]
+    pub fn in_closed_home(&self, call: &PendingCall) -> bool {
+        self.closed_home(call, &crate::r#match::Names::default())
+    }
+
+    fn closed_home(&self, call: &PendingCall, path: &crate::r#match::Names) -> bool {
+        crate::r#match::is_path_aspect(call.aspect)
+            && self
+                .homes
+                .closed(call.aspect, path.real(&call.target, &self.root))
     }
 
     /// Whether this subject has any rules written about it at all.
@@ -297,7 +319,7 @@ impl ResolvedRules {
 
     /// Every rule that was looked at for this subject, matched or not.
     fn considered(&self, call: &PendingCall, subject: &Subject) -> Vec<RuleMatch> {
-        let path = std::cell::OnceCell::new();
+        let path = crate::r#match::Names::default();
         self.rules
             .iter()
             .filter(|c| c.rule.subject == *subject && c.rule.aspect == call.aspect)
@@ -315,6 +337,7 @@ impl ResolvedRules {
 #[derive(Debug)]
 pub struct PolicyBuilder {
     root: PathBuf,
+    homes: Homes,
     loaded: Vec<LoadedLayer>,
     forbid_regex: bool,
 }
@@ -330,9 +353,17 @@ impl PolicyBuilder {
             dunce::canonicalize(root.as_ref()).unwrap_or_else(|_| root.as_ref().to_path_buf());
         Self {
             root,
+            homes: Homes::current(),
             loaded: Vec::new(),
             forbid_regex: false,
         }
+    }
+
+    /// Use these as Orrery's own folders, instead of `ORRERY_HOME` and the one in the person's home.
+    #[must_use]
+    pub fn homes(mut self, folders: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.homes = Homes::of(folders);
+        self
     }
 
     /// Forbid the `re:` escape hatch outright.
@@ -412,6 +443,7 @@ impl PolicyBuilder {
         }
         Ok(ResolvedRules {
             root: self.root,
+            homes: self.homes,
             rules,
             warnings,
         })
@@ -654,7 +686,7 @@ impl PolicyEngine {
     /// matches — `deny`, `ask` or `allow` — still decides, so a deny always
     /// wins. The agent's scope ceiling is not asked: the grant is the host's
     /// for an extension, not the agent's (the main agent's ceiling carries no
-    /// `net` at all).
+    /// `net` at all). A file is never granted this way.
     #[must_use]
     pub fn check_granted(
         &self,
@@ -666,7 +698,7 @@ impl PolicyEngine {
         let rules = self.rules.load();
         let out = outcome(&rules, call, subject, None);
         let mut decision = match out.rule {
-            None => Decision::Allow {
+            None if !crate::r#match::is_path_aspect(call.aspect) => Decision::Allow {
                 token: self.minter.mint(
                     call.call,
                     call.aspect,
@@ -675,7 +707,7 @@ impl PolicyEngine {
                 ),
                 rule: no_rule(),
             },
-            Some(_) => self.dress(&rules, call, &out),
+            _ => self.dress(&rules, call, &out),
         };
         if matches!(decision, Decision::Ask { .. }) {
             match self.consent_mode() {
@@ -1116,7 +1148,7 @@ fn outcome<'r>(
     {
         return Outcome {
             refusal: Some(format!(
-                "`{}` is a network or device path: Orrery reads and writes files on this machine only; copy the file into the workspace first",
+                "`{}` is a network or device path, or a stream of a file: Orrery reads and writes files on this machine only; copy the file into the workspace first",
                 call.match_text()
             )),
             subject: subject.clone(),
@@ -1124,9 +1156,18 @@ fn outcome<'r>(
             verdict: Verdict::Deny,
         };
     }
+    let path = crate::r#match::Names::default();
+    if rules.closed_home(call, &path) {
+        return Outcome {
+            refusal: Some(home::refusal(&call.match_text())),
+            subject: subject.clone(),
+            rule: None,
+            verdict: Verdict::Deny,
+        };
+    }
     let mut best: Option<Outcome<'r>> = None;
     for subject in subjects_for(rules, subject) {
-        let next = match rules.first_match(call, &subject) {
+        let next = match rules.first_match(call, &subject, &path) {
             Some(matched) => Outcome {
                 subject,
                 rule: Some(&matched.rule),
