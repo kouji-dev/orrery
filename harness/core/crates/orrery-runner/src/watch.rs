@@ -381,7 +381,11 @@ pub fn watch(
             let mut said_full = false;
             loop {
                 if rescan.swap(false, Ordering::SeqCst) {
-                    let found = scan(&root);
+                    let found = scan_unless(&root, &stop);
+                    // Cut short: what is missing from it is not a change.
+                    if stop.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     let mut guard = set.lock().expect("change set lock");
                     let changed = reseed(&mut guard, found);
                     if !changed.is_empty() {
@@ -469,6 +473,11 @@ pub fn watch(
 /// a git repository.
 #[must_use]
 pub fn scan(root: &Path) -> Vec<FileChanged> {
+    scan_unless(root, &AtomicBool::new(false))
+}
+
+/// [`scan`], given up as soon as `stop` is set: what it had found by then.
+fn scan_unless(root: &Path, stop: &AtomicBool) -> Vec<FileChanged> {
     use gix::status::index_worktree::Item;
     let Some(repo) = Repo::open(root) else {
         return Vec::new();
@@ -485,6 +494,9 @@ pub fn scan(root: &Path) -> Vec<FileChanged> {
     };
     let mut rels: Vec<String> = Vec::new();
     for item in iter.flatten() {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
         let rel = match &item {
             Item::Modification { rela_path, .. } => rela_path.to_str_lossy().into_owned(),
             Item::DirectoryContents { entry, .. } => {
@@ -507,7 +519,7 @@ pub fn scan(root: &Path) -> Vec<FileChanged> {
     rels.dedup();
     let mut out = Vec::new();
     for rel in rels {
-        if out.len() >= MAX_TRACKED {
+        if out.len() >= MAX_TRACKED || stop.load(Ordering::SeqCst) {
             break;
         }
         // The content decides, as for an event: a stale stat is not a change.
@@ -858,6 +870,17 @@ fn counts(old: &[u8], new: &[u8]) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dropping a watch waits for its thread, which may be reading a large
+    /// workspace.
+    #[test]
+    fn a_scan_gives_up_when_the_watch_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        gix::init(dir.path()).unwrap();
+        std::fs::write(dir.path().join("new.txt"), "new").unwrap();
+        assert_eq!(scan(dir.path()).len(), 1);
+        assert!(scan_unless(dir.path(), &AtomicBool::new(true)).is_empty());
+    }
 
     #[test]
     fn harness_state_is_never_a_change() {

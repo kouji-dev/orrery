@@ -218,7 +218,7 @@ export function move<T>(list: readonly T[], active: number, i: number, by: numbe
 }
 
 /** Closing the tab asks first: an agent that works, waits for the person or reports no state (`closeTab`'s rule). */
-export const closeAsks = (kind: string, status: string) => kind === "agent" && ["running", "working", "needs-you"].includes(status);
+export const closeAsks = (kind: string, status: string) => kind !== "view" && ["running", "working", "needs-you"].includes(status);
 
 /** "1 agent" / "3 agents". */
 export const agents = (n: number) => `${n} agent${n === 1 ? "" : "s"}`;

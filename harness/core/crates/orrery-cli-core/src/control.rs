@@ -51,6 +51,8 @@ pub struct KernelControl {
     config: Option<ConfigSource>,
     /// An act on `/extensions` is running: one batch at a time.
     acting: Arc<std::sync::atomic::AtomicBool>,
+    /// [`KernelControl::end`] was called: nothing starts here any more.
+    ended: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -109,6 +111,7 @@ impl KernelControl {
             workspace,
             config: config_source,
             acting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ended: std::sync::atomic::AtomicBool::new(false),
         });
         let _ = control.me.set(Arc::downgrade(&control));
         // What extensions reach late (plan 40 W3.3): this session's run, and
@@ -150,6 +153,9 @@ impl KernelControl {
     /// screen, no model is set up or a run is starting: it waits for that
     /// (or main's next) turn instead.
     pub fn wake(&self, wake: &orrery_agents::Wake) -> bool {
+        if self.ended.load(Ordering::SeqCst) {
+            return false;
+        }
         if self
             .flows
             .as_ref()
@@ -687,6 +693,22 @@ impl KernelControl {
         if let Some(flows) = &self.flows {
             flows.cancel();
         }
+    }
+
+    /// The session is over (`sessions.end`): what runs is stopped as
+    /// [`Self::close_all`] stops it, and nothing starts again, whoever still
+    /// holds this control. Its history can still be read.
+    pub fn end(&self) {
+        {
+            // A turn registers under this lock: it is stopped below, or it
+            // sees the session ended.
+            let _registering = self.running.lock().expect("running turns");
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        if let Some(flows) = &self.flows {
+            flows.end();
+        }
+        self.close_all();
     }
 
     /// After [`Self::close_all`]: wait, at most `within`, for what ran to
@@ -1279,17 +1301,25 @@ impl KernelControl {
             _ => prompt,
         };
         let cancel = CancellationToken::new();
-        self.running
-            .lock()
-            .expect("running turns")
-            .insert(turn, cancel.clone());
+        {
+            let mut running = self.running.lock().expect("running turns");
+            if self.ended.load(Ordering::SeqCst) {
+                drop(running);
+                self.publisher.turn_started(turn);
+                self.publisher.error(SESSION_ENDED, ENDED, false);
+                self.publisher
+                    .turn_settled(turn, orrery_proto::Usage::default());
+                return turn;
+            }
+            running.insert(turn, cancel.clone());
+            self.turns.fetch_add(1, Ordering::SeqCst);
+        }
         let harness = self.harness.clone();
         let publisher = self.publisher.clone();
         let turns = self.turns.clone();
         let running = Arc::clone(&self.running);
         let current = Arc::clone(&self.current);
         *current.lock().expect("current run") = Some(turn);
-        turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
             let input = UserInput {
                 text: prompt,
@@ -1323,6 +1353,23 @@ impl ControlHandler for KernelControl {
         sender: &Sender,
         request: Request,
     ) -> Result<serde_json::Value, TransportError> {
+        // An ended session's client may still be attached. It reads what there
+        // is and switches views; it starts nothing.
+        if self.ended.load(Ordering::SeqCst)
+            && match &request {
+                Request::TurnSubmit { .. }
+                | Request::RunSend { .. }
+                | Request::Command { .. }
+                | Request::Intent { .. }
+                | Request::SessionHandoff { .. } => true,
+                Request::UiIntent { action, .. } => {
+                    !matches!(action.0.as_str(), "view.switch" | "dismiss")
+                }
+                _ => false,
+            }
+        {
+            return Err(TransportError::denied(SESSION_ENDED, ENDED));
+        }
         // Moving to another machine (platform decision 0014): what would start
         // work here is refused, so the move never leaves a fork behind.
         // Cancelling a turn, answering a question and attaching still work.
@@ -1484,6 +1531,11 @@ impl ControlHandler for KernelControl {
     }
 }
 
+/// The code new work is refused with in a session that was ended.
+pub const SESSION_ENDED: &str = "session_ended";
+
+pub(crate) const ENDED: &str = "this session has ended: start a new one";
+
 /// The code `session.handoff` is refused with while a turn runs and the
 /// request said neither `wait` nor `cancel`.
 pub const TURN_RUNNING: &str = "turn_running";
@@ -1597,6 +1649,9 @@ impl orrery_harness::facades::RunPort for ControlRun {
     ) -> Result<(), String> {
         use orrery_ext_api::wire::Shown;
         let control = self.0.upgrade().ok_or("the session has ended")?;
+        if control.ended.load(Ordering::SeqCst) {
+            return Err(ENDED.to_owned());
+        }
         if control
             .flows
             .as_ref()

@@ -187,7 +187,8 @@ input = {{ path = {target:?} }}
 ///
 /// This is the router in the product rather than in its own test suite: the
 /// rule denies the sub-agent rung, so the step fails with the router's words
-/// and nothing is paid for.
+/// and nothing is paid for. Only once the workspace is trusted: before, its
+/// rules are not read.
 #[test]
 fn a_declared_route_rule_reaches_the_run() {
     let dir = workspace();
@@ -204,17 +205,29 @@ fn a_declared_route_rule_reaches_the_run() {
     .expect("the workspace config is written");
     let file = write(dir.path(), "verify.toml", NEVER_PASSES);
 
-    let out = orrery(&args(
-        &base(dir.path(), &["text-turn.jsonl"]),
-        &["--json", "workflow", "run", &file],
-    ));
-    let report = jsonl(&out.stdout).pop().expect("a report");
-    assert_eq!(report["outcome"], "failed", "{report}");
-    assert!(
+    let run = || {
+        let out = orrery(&args(
+            &base(dir.path(), &["text-turn.jsonl"]),
+            &["--json", "workflow", "run", &file],
+        ));
+        jsonl(&out.stdout).pop().expect("a report")
+    };
+    let routed = |report: &serde_json::Value| {
         report["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("this workspace runs one agent"),
+            .contains("this workspace runs one agent")
+    };
+    let report = run();
+    assert!(!routed(&report), "not trusted yet: {report}");
+
+    let here = dir.path().display().to_string();
+    let trusted = orrery(&["--workspace", &here, "trust", "grant"].map(str::to_owned));
+    assert!(trusted.status.success(), "{trusted:?}");
+    let report = run();
+    assert_eq!(report["outcome"], "failed", "{report}");
+    assert!(
+        routed(&report),
         "the router's own words reach the person: {report}"
     );
 }

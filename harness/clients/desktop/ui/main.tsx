@@ -183,7 +183,7 @@ function App() {
     const d = shownDesk();
     if (d && viewKeyOf(d) && tabs()[i]?.kind === "view") return closeDeskTab(d.id);
     closing.set(i);
-    closeTab(i, true);
+    void closeTab(i, true);
   };
 
   // `--dev` only: a line written to the dev window's command file (docs: harness/docs/manual-testing.md), so a
@@ -292,7 +292,7 @@ function App() {
       <Each of={tabs().filter((t) => t.kind === "orrery")} key={(t: Tab) => t.id}>
         {(t: () => Tab) => (
           <View style={{ position: "absolute", left: agentShown(t()) ? bodyOf(t()).x : -8192, top: bodyOf(t()).y, width: bodyOf(t()).w, height: bodyOf(t()).h }}>
-            <OrreryTab id={t().id} session="new" visible={() => agentShown(t())} open={(key) => void wired.openView(key)} />
+            <OrreryTab id={t().id} session="new" folder={t().cwd || undefined} onStatus={(s) => t().status.set(s)} visible={() => agentShown(t())} open={(key) => void wired.openView(key)} />
           </View>
         )}
       </Each>

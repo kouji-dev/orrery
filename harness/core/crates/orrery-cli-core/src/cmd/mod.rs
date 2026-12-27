@@ -332,82 +332,40 @@ pub fn setup_from(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Setup 
         kernel.budget.max_micro_usd = Some(micro);
     }
 
-    // The `[[route]]` list lives beside `[permissions]`, in the workspace's own
-    // `orrery.toml`. One file a person already has, rather than a flag: a
-    // routing rule and a permission rule are the same kind of thing and belong
-    // in the same place.
-    let routing_toml = std::fs::read_to_string(workspace.join("orrery.toml")).ok();
-
-    // `--consent`, else the profile's `consent`, else the mode of the kind of
-    // run: a person at a terminal is asked, `run` has nobody to ask and denies.
-    let named = Some(resolved.profile.name.as_str()).filter(|n| !n.is_empty());
-    let consent = match cli.consent {
-        Some(flag) => orrery_config::profile::clamp_consent(&resolved.values, named, flag.into()),
-        None => orrery_config::profile::consent_of(&resolved.values, named).unwrap_or(
-            if matches!(cli.command, Some(crate::args::Command::Run { .. })) {
-                orrery_policy::ConsentMode::Never
-            } else {
-                orrery_policy::ConsentMode::Ask
-            },
-        ),
-    };
-
     let cwd = cli.cwd.clone().unwrap_or_else(|| workspace.clone());
     let mut top = orrery_harness::config::top_settings(resolved, &cwd);
     if let Some(append) = &cli.append_system_prompt {
         top.append = Some(append.clone());
     }
-    let (deferred_groups, declared_groups) =
-        orrery_harness::config::deferred_extensions(&resolved.values);
 
-    Setup {
-        consent,
+    let mut setup = Setup {
         workspace,
         top,
-        skills_index_share: orrery_harness::config::skills_index_share(
-            &resolved.values,
-            &resolved.profile.name,
-        ),
-        tools_defer_at: orrery_harness::config::tools_defer_at(
-            &resolved.values,
-            &resolved.profile.name,
-        ),
-        deferred_groups,
-        declared_groups,
-        named: orrery_harness::NamedParts::of(resolved),
         state_dir,
-        // `--profile`, else `[profiles] default`, else `default` (decision 0061).
-        profile: resolved.profile.name.clone(),
         provider,
-        routing_toml,
         kernel,
-        // What `orrery ext list` prints and what a turn can actually call have
-        // to be the same set, or installing an extension is theatre.
-        extensions: orrery_harness::extension_sources(resolved),
-        placements: resolved.placements.clone(),
-        // Same argument again, for plan 13: `orrery mcp tools <server>` did a
-        // real handshake and listed real tools, and a turn calling one of them
-        // got `no-such-tool` - because `orrery-cli` depended on `orrery-mcp`
-        // and `orrery-harness` did not, so the run path never saw a server.
-        // One list, read here, used by both.
-        mcp_servers: mcp::declared_in(resolved),
-        // And for the other half of plan 13: every skill found, since each
-        // agent's index holds what its own `scope` lets it load (decision 0117
-        // §3), which is the same answer `orrery skills list --agent` gives.
-        skills: skills::discover_in(resolved).skills.all().to_vec(),
+        // Set by `apply_layers` below.
+        consent: orrery_policy::ConsentMode::Ask,
+        skills_index_share: 0.0,
+        tools_defer_at: 0.0,
+        deferred_groups: Vec::new(),
+        declared_groups: Vec::new(),
+        named: orrery_harness::NamedParts::default(),
+        profile: String::new(),
+        routing_toml: None,
+        extensions: Vec::new(),
+        placements: orrery_config::Placements::default(),
+        mcp_servers: Vec::new(),
+        skills: Vec::new(),
+        tree: orrery_agents::AgentLimits::default(),
+        timing: orrery_agents::Timing::default(),
+        extension_params: std::collections::BTreeMap::new(),
+        driver: None,
+        router: None,
         // Same argument, for `[permissions]`: what `permissions explain` says
         // and what a turn is allowed to do have to be the one rule set, or a
         // denial the operator was shown is a denial nothing enforces.
         policy: std::sync::Arc::new(layers::rules(cli, resolved)),
-        tree: orrery_harness::tree_limits(&resolved.values, &resolved.profile.name),
-        timing: orrery_harness::agent_timing(&resolved.values, &resolved.profile.name),
-        // Personas discovery found go to the extension that reads them
-        // (decision 0013).
-        extension_params: orrery_harness::with_agent_files(
-            orrery_harness::extension_params(&resolved.values),
-            &resolved.manifest,
-            &resolved.root,
-        ),
         session: if cli.continue_session {
             orrery_harness::resume::SessionChoice::Continue
         } else if let Some(id) = &cli.resume {
@@ -415,8 +373,6 @@ pub fn setup_from(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Setup 
         } else {
             orrery_harness::resume::SessionChoice::New
         },
-        driver: resolved.values.str("driver").map(str::to_owned),
-        router: resolved.values.str("router").map(str::to_owned),
         endpoint: None,
         holder: match &cli.command {
             None => "interactive".to_owned(),
@@ -425,7 +381,69 @@ pub fn setup_from(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Setup 
             Some(crate::args::Command::Node { .. }) => "node".to_owned(),
             Some(_) => "run".to_owned(),
         },
+    };
+    apply_layers(&mut setup, resolved);
+    // `--consent` beats the profile's, and `run` has nobody to ask: it denies
+    // where a person at a terminal is asked.
+    let named = Some(resolved.profile.name.as_str()).filter(|n| !n.is_empty());
+    if let Some(flag) = cli.consent {
+        setup.consent = orrery_config::profile::clamp_consent(&resolved.values, named, flag.into());
+    } else if matches!(cli.command, Some(crate::args::Command::Run { .. })) {
+        setup.consent = orrery_config::profile::consent_of(&resolved.values, named)
+            .unwrap_or(orrery_policy::ConsentMode::Never);
     }
+    setup
+}
+
+/// Everything the layers alone decide about a session in `resolved.root`,
+/// replacing whatever `setup` held: what [`setup_from`] and a node's session
+/// in a folder share. Never exits, asks or prints. The provider, the kernel,
+/// the rules and the top are the caller's: flags and failures reach those.
+pub fn apply_layers(setup: &mut Setup, resolved: &orrery_config::ResolvedConfig) {
+    let (values, profile) = (&resolved.values, resolved.profile.name.as_str());
+    let named = Some(profile).filter(|n| !n.is_empty());
+    setup.consent = orrery_config::profile::consent_of(values, named)
+        .unwrap_or(orrery_policy::ConsentMode::Ask);
+    setup.skills_index_share = orrery_harness::config::skills_index_share(values, profile);
+    setup.tools_defer_at = orrery_harness::config::tools_defer_at(values, profile);
+    (setup.deferred_groups, setup.declared_groups) =
+        orrery_harness::config::deferred_extensions(values);
+    setup.named = orrery_harness::NamedParts::of(resolved);
+    // `--profile`, else `[profiles] default`, else `default` (decision 0061).
+    setup.profile = profile.to_owned();
+    // The `[[route]]` list lives beside `[permissions]`, in the workspace's own
+    // `orrery.toml`. One file a person already has, rather than a flag: a
+    // routing rule and a permission rule are the same kind of thing and belong
+    // in the same place. An untrusted workspace's is not read.
+    setup.routing_toml = resolved
+        .loads_workspace_layer()
+        .then(|| std::fs::read_to_string(resolved.root.join("orrery.toml")).ok())
+        .flatten();
+    // What `orrery ext list` prints and what a turn can actually call have
+    // to be the same set, or installing an extension is theatre.
+    setup.extensions = orrery_harness::extension_sources(resolved);
+    setup.placements = resolved.placements.clone();
+    // Same argument again, for plan 13: `orrery mcp tools <server>` did a
+    // real handshake and listed real tools, and a turn calling one of them
+    // got `no-such-tool` - because `orrery-cli` depended on `orrery-mcp`
+    // and `orrery-harness` did not, so the run path never saw a server.
+    // One list, read here, used by both.
+    setup.mcp_servers = mcp::declared_in(resolved);
+    // And for the other half of plan 13: every skill found, since each
+    // agent's index holds what its own `scope` lets it load (decision 0117
+    // §3), which is the same answer `orrery skills list --agent` gives.
+    setup.skills = skills::discover_in(resolved).skills.all().to_vec();
+    setup.tree = orrery_harness::tree_limits(values, profile);
+    setup.timing = orrery_harness::agent_timing(values, profile);
+    // Personas discovery found go to the extension that reads them
+    // (decision 0013).
+    setup.extension_params = orrery_harness::with_agent_files(
+        orrery_harness::extension_params(values),
+        &resolved.manifest,
+        &resolved.root,
+    );
+    setup.driver = values.str("driver").map(str::to_owned);
+    setup.router = values.str("router").map(str::to_owned);
 }
 
 /// Read the providers the installed and shipped extensions serve, once, so a
@@ -596,5 +614,92 @@ mod tests {
             None,
             "a fixture replays a file whatever it is asked for"
         );
+    }
+
+    /// A folder's layers as a node session reads them, with a user folder of
+    /// the test's own: nothing of the machine is read.
+    fn resolved_in(
+        base: &std::path::Path,
+        name: &str,
+        config: &str,
+        trusted: bool,
+    ) -> orrery_config::ResolvedConfig {
+        let folder = base.join(name);
+        std::fs::create_dir_all(folder.join(".orrery")).unwrap();
+        std::fs::create_dir_all(base.join("home")).unwrap();
+        std::fs::write(folder.join(".orrery/config.toml"), config).unwrap();
+        std::fs::write(folder.join("orrery.toml"), format!("# {name}\n")).unwrap();
+        let paths = orrery_config::ConfigPaths::sandboxed(&folder, base.join("home"));
+        orrery_config::resolve(&orrery_config::StartupCtx::new(paths).with_answer(trusted)).unwrap()
+    }
+
+    const NODES: &str = "consent = \"always\"\ndriver = \"nodes-driver\"\nrouter = \"nodes-router\"\n\
+        [mcp_servers.nodes]\ncommand = \"nodes-server\"\n\
+        [extensions.probe]\ndeferred = true\nfrom = \"node\"\n";
+    const FOLDERS: &str = "consent = \"never\"\ndriver = \"folders-driver\"\ncompactor = \"folders-compactor\"\n\
+        [mcp_servers.folders]\ncommand = \"folders-server\"\n\
+        [tree]\nmaxDepth = 1\n\
+        [extensions.probe]\ndeferred = false\nfrom = \"folder\"\nresident = true\n";
+
+    /// The setup of a node whose own workspace says [`NODES`].
+    fn nodes_setup(base: &std::path::Path) -> Setup {
+        let resolved = resolved_in(base, "node", NODES, true);
+        let workspace = base.join("node").display().to_string();
+        let cli =
+            <Cli as clap::Parser>::parse_from(["orrery", "--workspace", &workspace, "node", "run"]);
+        setup_from(&cli, &resolved)
+    }
+
+    /// A session on a folder runs on that folder's settings: each is the
+    /// folder's, and what only the node's own workspace said is gone.
+    #[test]
+    fn a_trusted_folders_layers_replace_the_nodes() {
+        let base = tempfile::tempdir().unwrap();
+        let mut setup = nodes_setup(base.path());
+        assert_eq!(setup.driver.as_deref(), Some("nodes-driver"));
+        apply_layers(
+            &mut setup,
+            &resolved_in(base.path(), "folder", FOLDERS, true),
+        );
+        assert_eq!(setup.consent, orrery_policy::ConsentMode::Never);
+        assert_eq!(setup.driver.as_deref(), Some("folders-driver"));
+        assert_eq!(setup.router, None, "the node's own stays behind");
+        assert_eq!(setup.named.compactor.as_deref(), Some("folders-compactor"));
+        assert_eq!(setup.routing_toml.as_deref(), Some("# folder\n"));
+        assert_eq!(setup.tree.max_depth, 1);
+        assert_eq!(setup.extension_params["probe"]["from"], "folder");
+        assert_eq!(setup.placements.resident.get("probe"), Some(&true));
+        assert!(
+            setup.deferred_groups.is_empty(),
+            "{:?}",
+            setup.deferred_groups
+        );
+        assert_eq!(setup.declared_groups, ["probe"]);
+        let servers: Vec<_> = setup.mcp_servers.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(servers, ["folders"]);
+    }
+
+    /// An untrusted folder's files change nothing, `orrery.toml` included, and
+    /// the node's own workspace does not speak for it either.
+    #[test]
+    fn an_untrusted_folders_layers_are_not_read() {
+        let base = tempfile::tempdir().unwrap();
+        let mut setup = nodes_setup(base.path());
+        apply_layers(
+            &mut setup,
+            &resolved_in(base.path(), "folder", FOLDERS, false),
+        );
+        assert_eq!(setup.consent, orrery_policy::ConsentMode::Ask);
+        assert_eq!((setup.driver, setup.router), (None, None));
+        assert_eq!(setup.named.compactor, None);
+        assert_eq!(setup.routing_toml, None);
+        assert_eq!(setup.tree, orrery_agents::AgentLimits::default());
+        assert!(
+            setup.extension_params.is_empty(),
+            "{:?}",
+            setup.extension_params
+        );
+        assert!(setup.deferred_groups.is_empty() && setup.declared_groups.is_empty());
+        assert!(setup.mcp_servers.is_empty(), "{:?}", setup.mcp_servers);
     }
 }

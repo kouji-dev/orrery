@@ -88,6 +88,9 @@ pub struct NodeSession {
     /// `/work`, answered by its own `serve` over the node's bridge (decision
     /// 0011: the person's actions run where the session's workspace is).
     pub workspace_via: Option<WorkspaceVia>,
+    /// The folder it was asked to work in (`sessions.new { folder }`), as the
+    /// node really uses it.
+    pub folder: Option<std::path::PathBuf>,
 }
 
 /// Answers a workspace request (the raw `workspace.*` request) elsewhere.
@@ -103,6 +106,10 @@ pub type WorkspaceVia = Arc<
         > + Send
         + Sync,
 >;
+
+fn no_session(id: &str) -> String {
+    format!("this node has no session `{id}`; `sessions.list` names them")
+}
 
 /// The repository a session was started on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -142,6 +149,7 @@ impl NodeSession {
             status: None,
             workspace: None,
             workspace_via: None,
+            folder: None,
         }
     }
 
@@ -179,6 +187,11 @@ pub struct NewSession {
     /// A first turn to submit once the session is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// An absolute path on the machine to work in as it is, on that folder's
+    /// own settings. Never with `repo` or `branch`. Absent: the node's
+    /// workspace, or `repo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 impl NewSession {
@@ -689,6 +702,19 @@ impl Sessions {
             .insert(session.id.clone(), session);
     }
 
+    /// Put `session` in the place of the one held under its id with its hub.
+    /// False, and nothing changes, when that one has ended or moved away.
+    #[must_use]
+    pub fn replace(&self, session: NodeSession) -> bool {
+        match self.table.lock().expect("sessions").get_mut(&session.id) {
+            Some(held) if held.hub.same(&session.hub) => {
+                *held = session;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// One session, by id.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<NodeSession> {
@@ -828,22 +854,32 @@ impl Sessions {
         self.table.lock().expect("sessions").shift_remove(id)
     }
 
-    /// End a session: out of the table, and whatever its `on_end` does.
+    /// End a session: out of the table, and whatever its `on_end` does. That
+    /// blocks until what ran is over: from a runtime's own threads, use
+    /// [`Self::end_and_wait`].
     ///
     /// # Errors
     ///
     /// No such session.
     pub fn end(&self, id: &str) -> Result<(), String> {
-        let gone = self
-            .table
-            .lock()
-            .expect("sessions")
-            .shift_remove(id)
-            .ok_or_else(|| {
-                format!("this node has no session `{id}`; `sessions.list` names them")
-            })?;
+        let gone = self.take(id).ok_or_else(|| no_session(id))?;
         if let Some(on_end) = &gone.on_end {
             on_end();
+        }
+        Ok(())
+    }
+
+    /// [`Self::end`], its `on_end` on a blocking thread; answers once it is over.
+    ///
+    /// # Errors
+    ///
+    /// No such session, or its `on_end` panicked.
+    pub async fn end_and_wait(&self, id: &str) -> Result<(), String> {
+        let gone = self.take(id).ok_or_else(|| no_session(id))?;
+        if let Some(on_end) = gone.on_end.clone() {
+            tokio::task::spawn_blocking(move || on_end())
+                .await
+                .map_err(|e| format!("session `{id}` left the node but did not end well: {e}"))?;
         }
         Ok(())
     }
@@ -1045,7 +1081,7 @@ impl Sessions {
                         "sessions.end names the `session` to end",
                     ));
                 };
-                Some(match self.end(id) {
+                Some(match self.end_and_wait(id).await {
                     Ok(()) => Reply::ok(req_id, serde_json::json!({ "ended": id })),
                     Err(why) => Reply::err(req_id, why),
                 })
@@ -1204,7 +1240,7 @@ impl Sessions {
             .map_err(|e| Failure::new(Code::Io, format!("{t} stopped before it finished: {e}")))?
     }
 
-    /// The answer to `sessions.new`: `{ id, machine, repo, branch, workspace }`.
+    /// The answer to `sessions.new`: `{ id, machine, repo, branch, workspace, folder }`.
     #[must_use]
     pub fn started_value(&self, made: &NodeSession) -> serde_json::Value {
         serde_json::json!({
@@ -1217,6 +1253,7 @@ impl Sessions {
                 .as_ref()
                 .map(|r| r.workspace.clone())
                 .or_else(|| made.label.clone()),
+            "folder": made.folder.as_ref().map(|f| f.display().to_string()),
         })
     }
 
@@ -1844,6 +1881,75 @@ mod tests {
                 .node_request(&serde_json::json!({ "t": "turn.submit" }))
                 .await
                 .is_none()
+        );
+    }
+
+    /// Works in the folder below the one asked for, so an answer that only
+    /// repeats the request is told from what was really used.
+    struct InFolder;
+    impl SessionFactory for InFolder {
+        fn create(&self) -> Result<NodeSession, String> {
+            self.create_with(&NewSession::default())
+        }
+        fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+            let mut made = session(&SessionId::new().to_string(), "made");
+            made.folder = spec
+                .folder
+                .as_ref()
+                .map(|f| std::path::Path::new(f).join("used"));
+            Ok(made)
+        }
+    }
+
+    #[tokio::test]
+    async fn sessions_new_answers_the_folder_really_used() {
+        let table = Sessions::new().with_factory(Arc::new(InFolder));
+        let ask = async |raw: serde_json::Value| {
+            let reply = table.node_request(&raw).await.expect("answered");
+            assert!(reply.ok, "{reply:?}");
+            reply.value.unwrap()
+        };
+        let value =
+            ask(serde_json::json!({ "t": SESSIONS_NEW, "id": "1", "folder": "/picked" })).await;
+        let used = std::path::Path::new("/picked").join("used");
+        assert_eq!(value["folder"], used.display().to_string());
+        let value = ask(serde_json::json!({ "t": SESSIONS_NEW, "id": "2" })).await;
+        assert!(value["folder"].is_null(), "none asked for: {value}");
+        assert!(
+            serde_json::to_value(NewSession::default())
+                .unwrap()
+                .get("folder")
+                .is_none(),
+            "a request without one is what it was"
+        );
+    }
+
+    /// Ending waits for what runs, which blocks: never on the listener's own
+    /// threads, where blocking on a runtime panics. The answer comes after.
+    #[tokio::test]
+    async fn sessions_end_answers_after_an_on_end_that_blocks() {
+        let table = Sessions::new();
+        let id = SessionId::new().to_string();
+        let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut held = session(&id, "held");
+        let done = Arc::clone(&over);
+        held.on_end = Some(Arc::new(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(tokio::time::sleep(std::time::Duration::from_millis(50)));
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+        table.insert(held);
+        let ended = table
+            .node_request(&serde_json::json!({ "t": SESSIONS_END, "id": "e1", "session": id }))
+            .await
+            .expect("answered");
+        assert!(ended.ok, "{ended:?}");
+        assert!(
+            over.load(std::sync::atomic::Ordering::SeqCst),
+            "answered before it was over"
         );
     }
 

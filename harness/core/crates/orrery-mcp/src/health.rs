@@ -105,9 +105,10 @@ struct Session {
     /// Held so the child is killed when the session is dropped, which is the
     /// whole of its job — there is nothing to read from it. `None` for a
     /// server reached by `url`.
-    #[allow(dead_code, reason = "held for its Drop: dropping it kills the child")]
     connection: Option<StdioConnection>,
 }
+
+const ENDED: &str = "its session has ended, so it is not started again";
 
 /// Every discovered server, and the ones that have been connected.
 ///
@@ -115,6 +116,8 @@ struct Session {
 pub struct Servers {
     specs: Vec<ServerSpec>,
     sessions: Mutex<BTreeMap<String, Session>>,
+    /// Set by [`Servers::stop_all`], under the `sessions` lock.
+    stopped: std::sync::atomic::AtomicBool,
     /// Whichever servers have died since they were connected.
     failed: Mutex<BTreeMap<String, String>>,
     /// How many processes this has ever started. The `discovered_but_not
@@ -143,6 +146,7 @@ impl Servers {
         Self {
             specs,
             sessions: Mutex::new(BTreeMap::new()),
+            stopped: std::sync::atomic::AtomicBool::new(false),
             failed: Mutex::new(BTreeMap::new()),
             started: AtomicUsize::new(0),
             handler: Arc::new(NoHandler),
@@ -265,6 +269,9 @@ impl Servers {
                 return Ok(session.client.clone());
             }
         }
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(McpError::transport(name, ENDED));
+        }
         // Dead, or never connected. Drop whatever is there and start again.
         if let Some(gone) = self.sessions.lock().remove(name) {
             drop(gone);
@@ -314,7 +321,12 @@ impl Servers {
         client.initialize().await?;
 
         self.failed.lock().remove(name);
-        self.sessions.lock().insert(
+        let mut sessions = self.sessions.lock();
+        // Stopped while this one was starting: dropping it kills its process.
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(McpError::transport(name, ENDED));
+        }
+        sessions.insert(
             name.to_owned(),
             Session {
                 client: client.clone(),
@@ -335,6 +347,19 @@ impl Servers {
     /// Stop a server and forget its session. It stays discovered.
     pub fn disconnect(&self, name: &str) {
         self.sessions.lock().remove(name);
+    }
+
+    /// Stop every server for good and wait until each process is gone: none
+    /// is connected again.
+    pub async fn stop_all(&self) {
+        let gone = {
+            let mut sessions = self.sessions.lock();
+            self.stopped.store(true, Ordering::SeqCst);
+            std::mem::take(&mut *sessions)
+        };
+        for mut connection in gone.into_values().filter_map(|s| s.connection) {
+            connection.kill().await;
+        }
     }
 }
 
@@ -504,6 +529,21 @@ mod tests {
 
         let local: ToolRef = "ripgrep.search".parse().unwrap();
         assert_eq!(server_of(&local), None);
+    }
+
+    /// Used after the end, a server would start again and outlive its session.
+    #[tokio::test]
+    async fn a_stopped_server_is_not_started_again() {
+        let spec = crate::transport::StdioSpec::new("no-such-program");
+        let servers = super::Servers::discover(vec![super::ServerSpec::stdio(
+            "s",
+            spec,
+            orrery_proto::Layer::User,
+        )]);
+        servers.stop_all().await;
+        let why = servers.connect("s").await.unwrap_err().to_string();
+        assert!(why.contains("ended"), "{why}");
+        assert_eq!(servers.started(), 0);
     }
 
     /// A server that never finishes starting.

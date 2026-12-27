@@ -25,3 +25,20 @@ Each shared pattern, when to use it, and where it is used.
   setting and no sign-in.
 - **Limit:** an agent over ACP opens files in its own program; Orrery answers its question and cannot hold it to the answer.
 - **Used by:** every file tool, ACP agents, skills' scripts and mods' feeds. Views have a stricter check of their own (`guarded` in `view.rs`).
+
+## A session's settings come from its own folder
+
+- **What:** a session in a folder runs on that folder's settings, trust and rules, as `orrery` started there would, and never on those of the program that hosts it.
+- **When:** anything that starts, resumes or reads settings for a session whose folder a person or a client chose.
+- **How:** `layer::locate` gives the project root and the working folder, `apply_layers` (`orrery-cli-core/src/cmd/mod.rs`) turns the
+  folder's layers into a setup, and `rules_for` (`orrery-node/src/cmd/node.rs`) the rules, by whether a profile was named at the start.
+  Settings that do not resolve refuse the session: never fall back to the host's. Trust is asked and stored for the project root.
+- **Used by:** the terminal's own start (`setup_from`), folder sessions at start and at resume, the desktop's trust answer (`trust` in `app/src/sessions.rs`).
+
+## Ending a session waits until it is over
+
+- **What:** an end is answered once nothing of the session runs: its turn, its processes, its servers. After it, no client can give it work.
+- **When:** anything that stops, deletes, moves or restarts a session, or removes the folder it works in.
+- **How:** node side `sessions.end` (`end_and_wait`, then `stop`), each part with a time limit. App side `end` in `app/ui/panels.tsx`;
+  `closeForGood` when what follows cannot be undone: it fails when the end fails, and the caller keeps the session and its folder.
+- **Used by:** Stop, Delete, Edit's restart, Stop all and quit, containers, Cloud's stop and handoff.

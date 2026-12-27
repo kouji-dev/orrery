@@ -1431,7 +1431,7 @@ export function DeskTab(p: { id: string; open?: (viewKey: string) => void; state
   const doc = () => !!p.state()?.ui?.root;
   const failedView = () => (
     <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 }}>
-      <Empty tone="error" icon="alert" text="Orrery is not attached" body={`${p.failed()} · Close this tab and open Orrery again; if it fails again, check that the node is running.`} />
+      <Empty tone="error" icon="alert" text="Orrery is not attached" body={`${p.failed()} · Press Start session above (Stop session first, when it still reads as running); if it fails again, check that the node is running.`} />
     </View>
   );
   // Made once, outside the layout below: placed among parts that are drawn again with the tab's state, the

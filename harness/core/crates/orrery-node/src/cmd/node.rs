@@ -73,6 +73,7 @@ use orrery_cli_core::args::{Cli, NodeCommand};
 pub use orrery_cli_core::cmd::cluster::{
     NodeFile, is_node, node_dir, node_file, read_node_file, running,
 };
+use orrery_cli_core::cmd::interactive::SETTLE;
 use orrery_cli_core::control::KernelControl;
 use orrery_cli_core::exit::{Exit, fail, fail_with};
 use orrery_cli_core::session::{Session, Setup};
@@ -262,16 +263,16 @@ pub fn existing_key() -> Option<NodeKey> {
 pub(crate) struct Hosting {
     setup: Setup,
     config: orrery_cli_core::flows::ConfigSource,
-    trusted: bool,
     /// The workspace's `.orrery` layer is in force (trusted, and a project): only then are its
     /// `.orrery/extensions` read for views (audit S1).
     workspace_layer: bool,
     refused: Vec<orrery_ext_api::ClientGrant>,
     known: BTreeSet<String>,
     workspace: String,
-    /// Every session built, kept for the life of the process: a session
-    /// owns a runtime, and dropping one on a runtime thread is a panic.
-    kept: Mutex<Vec<(Session, Arc<KernelControl>)>>,
+    /// Every session built, until it ends or moves away ([`Hosting::evict`]):
+    /// a session owns a runtime, and dropping one on a runtime thread is a
+    /// panic. By the id it was opened under: `/new` changes the session's own.
+    kept: Mutex<Vec<(String, Session, Arc<KernelControl>)>>,
     /// `[node]`: where sessions run, how long they idle.
     pub(crate) node: orrery_config::node::NodeSettings,
     /// `[session]`: the limits every container session starts with.
@@ -289,6 +290,8 @@ pub(crate) struct Hosting {
     provider_flagged: bool,
     /// `--max-turns` and `--budget`, put back over the layers read again.
     flag_budget: (Option<u32>, Option<u64>),
+    /// `--consent`, put back over a folder's own.
+    flag_consent: Option<orrery_policy::ConsentMode>,
     /// `orrery node run` only: the host sessions written down so a restart,
     /// an upgrade or a crash brings them back hibernated (`serve` keeps none).
     ledger: OnceLock<Arc<HostLedger>>,
@@ -331,7 +334,6 @@ impl Hosting {
             workspace: setup.workspace.display().to_string(),
             setup,
             config: orrery_cli_core::cmd::interactive::config_source(cli),
-            trusted: resolved.trust.is_trusted(),
             workspace_layer: resolved.loads_workspace_layer(),
             refused: orrery_cli_core::ui::managed_refused_grants(&resolved),
             known: orrery_cli_core::ui::known_elements(&resolved),
@@ -339,6 +341,7 @@ impl Hosting {
             profile: cli.profile.clone(),
             provider_flagged: !cli.provider.is_empty(),
             flag_budget: (cli.max_turns, cli.budget),
+            flag_consent: cli.consent.map(Into::into),
             ledger: OnceLock::new(),
             table: OnceLock::new(),
         }
@@ -367,11 +370,34 @@ impl Hosting {
         workspace: &Path,
         profile: Option<&str>,
     ) -> Result<(), String> {
+        let named = self.named(profile).is_some();
+        self.refresh_in(setup, workspace, workspace, profile, Some(named))
+    }
+
+    /// The profile somebody asked for: the session's, else `--profile`.
+    fn named(&self, profile: Option<&str>) -> Option<String> {
+        profile
+            .filter(|p| !p.trim().is_empty())
+            .or(self.profile.as_deref())
+            .map(str::to_owned)
+    }
+
+    /// [`Hosting::refresh`] for a session started in `cwd`; `named` as
+    /// [`rules_for`] takes it.
+    fn refresh_in(
+        &self,
+        setup: &mut Setup,
+        workspace: &Path,
+        cwd: &Path,
+        profile: Option<&str>,
+        named: Option<bool>,
+    ) -> Result<(), String> {
         // Whatever else happens, relative paths start in this session's folder.
-        setup.top.cwd = Some(workspace.to_path_buf());
+        setup.top.cwd = Some(cwd.to_path_buf());
         let profile = profile.filter(|p| !p.trim().is_empty());
-        let mut ctx =
-            orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
+        let mut ctx = orrery_config::StartupCtx::new(
+            orrery_config::ConfigPaths::for_workspace(workspace).with_cwd(cwd),
+        );
         if let Some(p) = profile.or(self.profile.as_deref()) {
             ctx = ctx.with_profile(p.to_owned());
         }
@@ -387,7 +413,7 @@ impl Hosting {
         // started (an editor's Extensions menu, `orrery install`) is there.
         setup.extensions = orrery_harness::extension_sources(&resolved);
         // What this session's project gives the model: its instructions and skills.
-        setup.top = orrery_harness::config::top_settings(&resolved, workspace);
+        setup.top = orrery_harness::config::top_settings(&resolved, cwd);
         setup.skills = orrery_cli_core::cmd::skills::discover_in(&resolved)
             .skills
             .all()
@@ -396,12 +422,7 @@ impl Hosting {
             setup.profile.clone_from(&resolved.profile.name);
             setup.mcp_servers = orrery_cli_core::cmd::mcp::declared_in(&resolved);
         }
-        let rules = if profile.or(self.profile.as_deref()).is_some() {
-            resolved.rules_in_force()
-        } else {
-            resolved.policy()
-        };
-        match rules {
+        match rules_for(&resolved, named) {
             Ok(rules) => setup.policy = Arc::new(rules),
             Err(why) => {
                 tracing::warn!(%why, "the rules do not resolve; the new session keeps the node's rules");
@@ -417,6 +438,91 @@ impl Hosting {
         Ok(())
     }
 
+    /// The settings of a session in `prepared`. One in a folder runs on that
+    /// folder's own layers, as bare `orrery` would there, and is refused when
+    /// they do not resolve.
+    /// `cwd` is where it started, `named` as [`rules_for`] takes it.
+    ///
+    /// # Errors
+    ///
+    /// What does not resolve, with its file and line.
+    fn settings_for(
+        &self,
+        setup: &mut Setup,
+        prepared: &Prepared,
+        cwd: Option<&Path>,
+        profile: Option<&str>,
+        named: Option<bool>,
+    ) -> Result<(), String> {
+        let cwd = cwd.unwrap_or(&prepared.workspace);
+        if prepared.cwd.is_none() {
+            return self.refresh_in(setup, &prepared.workspace, cwd, profile, named);
+        }
+        let config = self.config_in(&prepared.workspace, Some(cwd), profile);
+        let resolved = config.resolve().map_err(|e| e.to_string())?;
+        setup.policy = Arc::new(rules_for(&resolved, named).map_err(|e| e.to_string())?);
+        setup.top = orrery_harness::config::top_settings(&resolved, cwd);
+        orrery_cli_core::cmd::apply_layers(setup, &resolved);
+        if let Some(flag) = self.flag_consent {
+            let named = Some(setup.profile.as_str()).filter(|n| !n.is_empty());
+            setup.consent = orrery_config::profile::clamp_consent(&resolved.values, named, flag);
+        }
+        let (provider, mut kernel) =
+            orrery_cli_core::cmd::layered_provider(&resolved, self.flag_budget);
+        if self.provider_flagged {
+            kernel.model.clone_from(&setup.kernel.model);
+        } else {
+            setup.provider = provider;
+        }
+        setup.kernel = kernel;
+        Ok(())
+    }
+
+    /// Why a session did not open; for one in a folder, also where its
+    /// provider was named, since that is what usually does not.
+    fn not_opened(
+        &self,
+        prepared: &Prepared,
+        profile: &str,
+        why: &orrery_cli_core::session::SetupError,
+    ) -> String {
+        let named = prepared
+            .cwd
+            .as_deref()
+            .filter(|_| !self.provider_flagged)
+            .and_then(|cwd| {
+                self.config_in(&prepared.workspace, Some(cwd), Some(profile))
+                    .resolve()
+                    .ok()
+            })
+            .and_then(|resolved| {
+                ["provider.kind", "providers.default"]
+                    .iter()
+                    .find_map(|key| resolved.explain(key).winner().map(|c| c.origin.clone()))
+            });
+        named.map_or_else(
+            || why.to_string(),
+            |at| format!("{why} (its provider is named at {at})"),
+        )
+    }
+
+    /// Where a session in `workspace` reads and saves its settings, started
+    /// in `cwd`; `profile` wins over the node's `--profile`.
+    fn config_in(
+        &self,
+        workspace: &Path,
+        cwd: Option<&Path>,
+        profile: Option<&str>,
+    ) -> orrery_cli_core::flows::ConfigSource {
+        let mut config = self.config.clone();
+        config.workspace = workspace.to_path_buf();
+        config.cwd = cwd.map(Path::to_path_buf);
+        if let Some(profile) = profile.filter(|p| !p.trim().is_empty()) {
+            config.profile = Some(profile.to_owned());
+        }
+        config
+    }
+
     /// `extensions/status` (decision 0066 §9): every extension of every
     /// session this node holds in its own process, and the kernel's process.
     /// A container's sessions are not in it: their kernels are other processes.
@@ -426,7 +532,7 @@ impl Hosting {
             .lock()
             .expect("kept sessions")
             .iter()
-            .map(|(session, _)| session.harness().extension_rows())
+            .map(|(_, session, _)| session.harness().extension_rows())
             .collect();
         serde_json::to_value(orrery_harness::status::aggregate(rows)).unwrap_or_default()
     }
@@ -446,23 +552,83 @@ impl Hosting {
 
     /// Stop a session's live-changes watch.
     pub(crate) fn unwatch(&self, id: &str) {
-        self.watches
-            .lock()
-            .expect("watches")
-            .retain(|(w, _)| w != id);
+        let _gone: Vec<_> = {
+            let mut watches = self.watches.lock().expect("watches");
+            let (gone, stay) = std::mem::take(&mut *watches)
+                .into_iter()
+                .partition(|(w, _)| w == id);
+            *watches = stay;
+            gone
+        };
+        // Dropped here, after the lock: a watch waits for its thread, and every
+        // other session of the node would wait with it.
     }
 
-    /// Let go of the kernel `kernel` (a session that moved away, decision
-    /// 0014): out of [`Hosting::kept`], and its runtime dropped on a thread
-    /// of its own once nothing else holds it, never on a runtime's thread.
-    /// Still held after ten minutes, it is kept, as before this existed.
-    #[cfg(feature = "cloud")]
+    /// What ending a session does (`sessions.end`), blocking until it is done:
+    /// what runs is stopped and waited for, its processes go, its kernel is
+    /// let go, then what the node made for it is removed.
+    fn ends(self: &Arc<Self>, kernel: &str, prepared: Prepared) -> Arc<dyn Fn() + Send + Sync> {
+        let (hosting, kernel, keep) = (
+            Arc::downgrade(self),
+            kernel.to_owned(),
+            self.node.keep_workspace,
+        );
+        Arc::new(move || {
+            if let Some(h) = hosting.upgrade() {
+                h.stop(&kernel);
+            }
+            if !keep {
+                prepared.remove();
+            }
+        })
+    }
+
+    /// Stop the kernel `kernel` and all it runs, and let go of it. Its
+    /// processes are stopped here and not with the kernel, which a client
+    /// still attached keeps alive: one of them may hold the session's folder.
+    fn stop(&self, kernel: &str) {
+        let found = self
+            .kept
+            .lock()
+            .expect("kept sessions")
+            .iter()
+            .find(|(id, ..)| id == kernel)
+            .map(|(_, session, control)| (session.harness(), Arc::clone(control)));
+        if let Some((harness, control)) = found {
+            control.end();
+            harness.handle().block_on(async {
+                let settled = async {
+                    control.settle(SETTLE).await;
+                    // A `!` command runs in a flow, which is no turn.
+                    while control.flows().is_some_and(|f| f.busy()) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                };
+                if tokio::time::timeout(SETTLE, settled).await.is_err() {
+                    tracing::warn!(%kernel, "the ended session is slow to settle");
+                }
+                if tokio::time::timeout(SETTLE, harness.stop_processes())
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(%kernel, "a process of the ended session is slow to stop");
+                }
+            });
+        }
+        self.unwatch(kernel);
+        self.evict(kernel);
+    }
+
+    /// Let go of the kernel `kernel` (a session that ended, or moved away,
+    /// decision 0014): out of [`Hosting::kept`], and its runtime dropped on a
+    /// thread of its own once nothing else holds it, never on a runtime's
+    /// thread.
     fn evict(&self, kernel: &str) {
-        let gone: Vec<(Session, Arc<KernelControl>)> = {
+        let gone: Vec<(String, Session, Arc<KernelControl>)> = {
             let mut kept = self.kept.lock().expect("kept sessions");
             let (gone, stay) = std::mem::take(&mut *kept)
                 .into_iter()
-                .partition(|(s, _)| s.id().to_string() == kernel);
+                .partition(|(id, ..)| id == kernel);
             *kept = stay;
             gone
         };
@@ -473,61 +639,48 @@ impl Hosting {
         let _ = std::thread::Builder::new()
             .name("orrery-node-evict".to_owned())
             .spawn(move || {
-                let until = Instant::now() + Duration::from_secs(600);
-                let held = |n: usize| n > 1 && Instant::now() < until;
-                for (session, control) in gone {
-                    // The clients that followed the move let go of it first.
-                    while held(Arc::strong_count(&control)) {
-                        std::thread::sleep(Duration::from_millis(200));
-                    }
-                    drop(control);
+                const OFTEN_FOR: Duration = Duration::from_secs(600);
+                for (_, session, control) in gone {
+                    // The clients still attached let go of it first.
+                    drop_alone(control, OFTEN_FOR);
                     let harness = session.harness();
                     drop(session);
-                    while held(Arc::strong_count(&harness)) {
-                        std::thread::sleep(Duration::from_millis(200));
-                    }
-                    if Arc::strong_count(&harness) == 1 {
-                        drop(harness);
-                        tracing::info!(%kernel, "evicted the moved session's kernel");
-                    } else {
-                        tracing::warn!(%kernel, "the moved session's kernel is still held; kept in memory");
-                        std::mem::forget(harness);
-                    }
+                    drop_alone(harness, OFTEN_FOR);
+                    tracing::info!(%kernel, "let go of the session's kernel");
                 }
             });
     }
 
     /// Put a built session on the node: its control surface, its declared
     /// screen, its consent gate and its history.
-    pub(crate) fn host(&self, session: Session) -> NodeSession {
+    pub(crate) fn host(self: &Arc<Self>, session: Session) -> NodeSession {
         let workspace = self.setup.workspace.clone();
         let kernel = session.id().to_string();
-        let mut node = self.host_in(session, &workspace, None);
+        let mut node = self.host_in_as(session, &workspace, self.config.cwd.as_deref(), None, true);
         // Turns, tokens, errors and the log the control plane shows (plan 07).
         crate::cmd::node_sessions::activity().track(&node.id, &node.hub, "started");
         let prepared = Prepared {
             workspace,
+            profile: self.profile.clone(),
             ..Prepared::default()
         };
-        let agent = self.setup.profile.clone();
-        let store = self.setup.state_dir.clone();
-        self.keep(&mut node, &kernel, &store, prepared, &agent, (false, None));
+        node.on_end = Some(self.ends(&kernel, prepared.clone()));
+        self.keep(&mut node, &kernel, &self.setup, prepared, (false, None));
         node
     }
 
     /// Write a host session down (`orrery node run` only) and keep its row
     /// current: a run marks it `ran`, every run moves its last activity, and
     /// ending it forgets it. `(ran, last_activity)` carry a resumed one's.
-    /// `kernel` and `store` are the session's own: a resumed one passes its
-    /// row's, never this node's (whose state directory follows its cwd), so
+    /// `kernel` and `setup` are the session's own: a resumed one's state
+    /// directory is its row's, never this node's (which follows its cwd), so
     /// it resumes after any number of restarts. The store is kept absolute.
     fn keep(
         &self,
         node: &mut NodeSession,
         kernel: &str,
-        store: &Path,
+        setup: &Setup,
         prepared: Prepared,
-        agent: &str,
         (ran, last_activity): (bool, Option<i64>),
     ) {
         let Some(ledger) = self.ledger.get() else {
@@ -537,9 +690,15 @@ impl Hosting {
             id: node.id.clone(),
             kernel: kernel.to_owned(),
             prepared,
-            agent: agent.to_owned(),
-            model: model_of(self.setup.provider.as_ref()),
-            store: std::path::absolute(store).unwrap_or_else(|_| store.to_path_buf()),
+            agent: setup.profile.clone(),
+            cwd: setup
+                .top
+                .cwd
+                .as_ref()
+                .map(|cwd| std::path::absolute(cwd).unwrap_or_else(|_| cwd.clone())),
+            model: model_of(setup.provider.as_ref()),
+            store: std::path::absolute(&setup.state_dir)
+                .unwrap_or_else(|_| setup.state_dir.clone()),
             started_ms: node.started_ms,
             last_activity,
             ran,
@@ -633,16 +792,44 @@ impl Hosting {
         setup.workspace.clone_from(&record.prepared.workspace);
         setup.state_dir.clone_from(&record.store);
         setup.profile.clone_from(&record.agent);
-        // A profile removed since keeps the node's setup: the history must stay reachable.
-        if let Err(why) = self.refresh(&mut setup, &record.prepared.workspace, Some(&record.agent))
-        {
+        // Whether its profile was named when it started; an older node's row
+        // (no `cwd`) with none does not say.
+        let named = match (&record.prepared.profile, &record.cwd) {
+            (Some(_), _) => Some(true),
+            (None, Some(_)) => Some(false),
+            (None, None) => None,
+        };
+        let cwd = record.cwd.as_deref().or(record.prepared.cwd.as_deref());
+        if let Err(why) = self.settings_for(
+            &mut setup,
+            &record.prepared,
+            cwd,
+            Some(&record.agent),
+            named,
+        ) {
+            if record.prepared.cwd.is_some() {
+                return Err(format!(
+                    "session `{}` is not resumed, its folder's settings do not resolve: {why}. Fix that, then attach again",
+                    record.id
+                ));
+            }
+            // A profile removed since keeps the node's setup: the history must stay reachable.
             tracing::warn!(session = %record.id, %why, "its profile does not resolve; resumed on the node's setup");
+            // Its workspace still says its rules, and allows nothing by a name that is gone.
+            let _ = self.settings_for(
+                &mut setup,
+                &record.prepared,
+                cwd,
+                None,
+                named.filter(|named| !named),
+            );
         }
         let session = Session::open_on(&setup, hub.clone()).map_err(|e| {
             format!(
-                "session `{}` could not be resumed from its store ({}): {e}",
+                "session `{}` could not be resumed from its store ({}): {}",
                 record.id,
-                record.store.display()
+                record.store.display(),
+                self.not_opened(&record.prepared, &setup.profile, &e)
             )
         })?;
         let harness = session.harness();
@@ -671,6 +858,7 @@ impl Hosting {
         let mut node = self.host_in_as(
             session,
             &record.prepared.workspace,
+            cwd,
             record.prepared.repo.as_ref(),
             false,
         );
@@ -680,26 +868,16 @@ impl Hosting {
         node.id.clone_from(&record.id);
         node.repo.clone_from(&record.prepared.repo);
         node.started_ms = record.started_ms;
-        let (hosting, prepared, keep) = (
-            Arc::downgrade(self),
-            record.prepared.clone(),
-            self.node.keep_workspace,
-        );
-        let watched = kernel.clone();
-        node.on_end = Some(Arc::new(move || {
-            if let Some(h) = hosting.upgrade() {
-                h.unwatch(&watched);
-            }
-            if !keep {
-                prepared.remove();
-            }
-        }));
+        node.on_end = Some(self.ends(&kernel, record.prepared.clone()));
+        if named.is_none() {
+            // Its row still does not say, so the next resume is as strict.
+            setup.top.cwd = None;
+        }
         self.keep(
             &mut node,
             &record.kernel,
-            &record.store,
+            &setup,
             record.prepared.clone(),
-            &record.agent,
             (record.ran, record.last_activity),
         );
         crate::cmd::node_sessions::activity().log(
@@ -723,15 +901,17 @@ impl Hosting {
         workspace: &Path,
         repo: Option<&orrery_transport::node::RepoInfo>,
     ) -> NodeSession {
-        self.host_in_as(session, workspace, repo, true)
+        self.host_in_as(session, workspace, None, repo, true)
     }
 
-    /// [`Hosting::host_in`]; `welcome` false for a session that resumes a
+    /// [`Hosting::host_in`], started in `cwd` when that is not `workspace`
+    /// itself; `welcome` false for a session that resumes a
     /// conversation: the first-run welcome (`firstrun`) is for an empty one.
     fn host_in_as(
         &self,
         session: Session,
         workspace: &Path,
+        cwd: Option<&Path>,
         repo: Option<&orrery_transport::node::RepoInfo>,
         welcome: bool,
     ) -> NodeSession {
@@ -745,10 +925,21 @@ impl Hosting {
         }
         // Its flows resolve the profile it runs, so an extension set picked
         // up mid-session keeps that profile's MCP servers (decision 0060 §5).
-        let mut config = self.config.clone();
-        if session.profile() != self.setup.profile {
-            config.profile = Some(session.profile().to_owned());
+        // Named, since the workspace may have another default; except where
+        // only the name is wrong, as in a worktree that does not have the
+        // profile the node's own workspace defines.
+        let mut config = self.config_in(workspace, cwd, Some(session.profile()));
+        if config.resolve().is_err() {
+            let unnamed = orrery_cli_core::flows::ConfigSource {
+                profile: None,
+                ..config.clone()
+            };
+            if unnamed.resolve().is_ok() {
+                config = unnamed;
+            }
         }
+        // The answer for its own workspace: the node's says nothing about another.
+        let trusted = config.resolve().is_ok_and(|r| r.trust.is_trusted());
         let control = KernelControl::with_flows(&session, config);
         // Flows and a declared screen, so a client that attaches gets the
         // same commands and the same screen a local one does (decision 0002).
@@ -761,7 +952,7 @@ impl Hosting {
                     dir: workspace.to_path_buf(),
                 });
             }
-            flows.declare_screen(env!("CARGO_PKG_VERSION"), self.trusted, welcome);
+            flows.declare_screen(env!("CARGO_PKG_VERSION"), trusted, welcome);
         }
         // Open for clients: extensions that watch the run start now (decision 0074 §4).
         control.start_subscribers();
@@ -785,7 +976,7 @@ impl Hosting {
         self.kept
             .lock()
             .expect("kept sessions")
-            .push((session, control));
+            .push((session.id().to_string(), session, control));
         node
     }
 
@@ -797,15 +988,13 @@ impl Hosting {
             .lock()
             .expect("kept sessions")
             .iter()
-            .map(|(_, c)| Arc::clone(c))
+            .map(|(.., c)| Arc::clone(c))
             .collect();
         for control in &controls {
             control.close_all();
         }
         for control in &controls {
-            control
-                .settle(orrery_cli_core::cmd::interactive::SETTLE)
-                .await;
+            control.settle(SETTLE).await;
         }
         // Every host session comes back hibernated on the next `node up`.
         if let Some(ledger) = self.ledger.get() {
@@ -844,28 +1033,77 @@ impl Sleeping {
             .upgrade()
             .ok_or_else(|| "the node is stopping".to_owned())?;
         let table = hosting.table.get().and_then(Weak::upgrade);
-        // Ended while hibernated (`sessions.end`, the sweep): a client that
-        // still held it does not bring it back.
-        if table
-            .as_ref()
-            .is_some_and(|t| t.get(&self.record.id).is_none())
-        {
+        // Ended while hibernated (`sessions.end`, the sweep), or moved away: a
+        // client that still held it does not bring it back.
+        if table.as_ref().is_some_and(|t| {
+            t.get(&self.record.id)
+                .is_none_or(|held| !held.hub.same(&self.hub))
+        }) {
             return Err("the session has ended".to_owned());
         }
         let (record, hub, h) = (self.record.clone(), self.hub.clone(), Arc::clone(&hosting));
         let node = std::thread::Builder::new()
             .name("orrery-node-resume".to_owned())
-            .spawn(move || h.resume(&record, &hub))
+            .spawn(move || {
+                let node = h.resume(&record, &hub)?;
+                match table {
+                    Some(table) => take_place(&table, node),
+                    None => Ok(node),
+                }
+            })
             .map_err(|e| format!("could not resume the session: {e}"))?
             .join()
             .map_err(|_| "resuming the session panicked".to_owned())??;
         tracing::info!(session = %node.id, "resumed after a node restart");
-        if let Some(table) = table {
-            table.insert(node.clone());
-        }
         *woken = Some(node.clone());
         self.awake.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(node)
+    }
+}
+
+/// Put a resumed session in the place of the one it was, unless that one
+/// ended while it was built: then it ends too, its ledger row with it. Blocks
+/// as `on_end` does.
+fn take_place(table: &Sessions, node: NodeSession) -> Result<NodeSession, String> {
+    if table.replace(node.clone()) {
+        return Ok(node);
+    }
+    if let Some(on_end) = &node.on_end {
+        on_end();
+    }
+    Err("the session has ended".to_owned())
+}
+
+/// Wait until nothing else holds `held` and drop it on this thread, however
+/// long that takes; looking less often once `often_for` has passed.
+fn drop_alone<T>(mut held: Arc<T>, often_for: Duration) {
+    let since = Instant::now();
+    while let Err(back) = Arc::try_unwrap(held) {
+        held = back;
+        std::thread::sleep(if since.elapsed() < often_for {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_secs(2)
+        });
+    }
+}
+
+/// The rules of a session: with its profile's permission shorthands when that
+/// profile was `named` as it started, as `--profile` does, and without when
+/// it is only the default. `None`, not known: the shorthands that deny and
+/// none that allow, which is no looser than either.
+fn rules_for(
+    resolved: &orrery_config::ResolvedConfig,
+    named: Option<bool>,
+) -> Result<orrery_policy::ResolvedRules, orrery_config::ConfigError> {
+    match named {
+        Some(true) => resolved.rules_in_force(),
+        Some(false) => resolved.policy(),
+        None => {
+            let mut profile = resolved.profile.clone();
+            profile.permissions.retain(|s| !s.allowed);
+            orrery_config::profile::rules(&profile, &resolved.root, &resolved.layers)
+        }
     }
 }
 
@@ -972,8 +1210,7 @@ impl crate::cmd::handoff::Host for MovedSessions {
         let Some(h) = self.0.upgrade() else { return };
         if let Some(ledger) = h.ledger.get() {
             if let Some(row) = ledger.rows().into_iter().find(|r| r.id == id) {
-                h.unwatch(&row.kernel);
-                h.evict(&row.kernel);
+                h.stop(&row.kernel);
             }
             ledger.forget(id);
         }
@@ -1083,7 +1320,9 @@ impl SessionFactory for NewSessions {
             .unwrap_or_else(|| orrery_proto::SessionId::new().to_string());
         // `session.worktree = false` (decision 0051): the repository named,
         // as it is, with no worktree of its own.
-        let mut prepared = if self.0.session.worktree {
+        let mut prepared = if let Some(folder) = &spec.folder {
+            crate::cmd::node_sessions::prepare_folder(folder, spec)?
+        } else if self.0.session.worktree {
             crate::cmd::node_sessions::prepare(
                 spec,
                 &self.0.workspaces_root(),
@@ -1098,14 +1337,18 @@ impl SessionFactory for NewSessions {
                 Some(&self.0.setup.workspace),
             )?
         };
+        prepared.profile = self.0.named(spec.agent.as_deref());
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
         // The profile the session names, resolved for it (decision 0061 §4).
-        if let Err(why) = self
-            .0
-            .refresh(&mut setup, &prepared.workspace, spec.agent.as_deref())
-        {
+        if let Err(why) = self.0.settings_for(
+            &mut setup,
+            &prepared,
+            prepared.cwd.as_deref(),
+            spec.agent.as_deref(),
+            Some(prepared.profile.is_some()),
+        ) {
             prepared.remove();
             return Err(why);
         }
@@ -1113,7 +1356,7 @@ impl SessionFactory for NewSessions {
             Ok(s) => s,
             Err(e) => {
                 prepared.remove();
-                return Err(e.to_string());
+                return Err(self.0.not_opened(&prepared, &setup.profile, &e));
             }
         };
         // The id the asker chose (the control plane's) is the one clients
@@ -1121,32 +1364,20 @@ impl SessionFactory for NewSessions {
         let kernel_id = session.id().to_string();
         let id = chosen.unwrap_or_else(|| kernel_id.clone());
         prepared.rename(&tag, &id);
-        let mut node = self
-            .0
-            .host_in(session, &prepared.workspace, prepared.repo.as_ref());
+        let mut node = self.0.host_in_as(
+            session,
+            &prepared.workspace,
+            prepared.cwd.as_deref(),
+            prepared.repo.as_ref(),
+            true,
+        );
         node.id.clone_from(&id);
         node.repo.clone_from(&prepared.repo);
+        node.folder.clone_from(&prepared.cwd);
         crate::cmd::node_sessions::activity().track(&id, &node.hub, "started on a repository");
-        let (hosting, keep, kept) = (
-            Arc::clone(&self.0),
-            self.0.node.keep_workspace,
-            prepared.clone(),
-        );
-        let kernel = kernel_id.clone();
-        node.on_end = Some(Arc::new(move || {
-            hosting.unwatch(&kernel_id);
-            if !keep {
-                prepared.remove();
-            }
-        }));
-        self.0.keep(
-            &mut node,
-            &kernel,
-            &setup.state_dir,
-            kept,
-            &setup.profile,
-            (false, None),
-        );
+        node.on_end = Some(self.0.ends(&kernel_id, prepared.clone()));
+        self.0
+            .keep(&mut node, &kernel_id, &setup, prepared, (false, None));
         if let Some(prompt) = spec.prompt.as_deref().filter(|p| !p.trim().is_empty())
             && let Ok(session) = id.parse()
         {
@@ -2879,6 +3110,107 @@ fn uninstall_service(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A session ended while it resumes stays ended: it ends again, with what
+    /// the resume wrote down.
+    #[test]
+    fn a_session_ended_while_it_resumes_does_not_come_back() {
+        struct Nothing;
+        impl ControlHandler for Nothing {
+            fn control(
+                &self,
+                _: orrery_proto::Request,
+            ) -> Result<serde_json::Value, orrery_transport::TransportError> {
+                Ok(serde_json::Value::Null)
+            }
+        }
+        let ended = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hub = orrery_transport::Hub::new("default");
+        let resumed = || {
+            let mut node = NodeSession::new("s1", hub.clone(), Arc::new(Nothing));
+            let ended = Arc::clone(&ended);
+            node.on_end = Some(Arc::new(move || {
+                ended.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+            node
+        };
+        let count = || ended.load(std::sync::atomic::Ordering::SeqCst);
+        let table = Sessions::new();
+        let Err(why) = take_place(&table, resumed()) else {
+            panic!("it has ended");
+        };
+        assert!(why.contains("ended"), "{why}");
+        assert!(table.get("s1").is_none(), "not back on the table");
+        assert_eq!(count(), 1, "and what it holds is let go");
+
+        table.insert(resumed());
+        assert!(take_place(&table, resumed()).is_ok(), "still there");
+        assert_eq!(count(), 1);
+
+        // Moved away meanwhile: what says where it went stays.
+        let stub = orrery_transport::Hub::new("s1");
+        table.insert(NodeSession::new("s1", stub.clone(), Arc::new(Nothing)));
+        assert!(take_place(&table, resumed()).is_err(), "it has moved");
+        assert!(table.get("s1").unwrap().hub.same(&stub));
+        assert_eq!(count(), 2);
+    }
+
+    /// A default profile's shorthands are not in force until it is named, so
+    /// a resume must not put them in force; an older row, which does not say,
+    /// is held to those that deny.
+    #[test]
+    fn a_profiles_shorthands_follow_whether_it_was_named() {
+        use orrery_policy::{PendingCall, PolicyEngine, Verdict};
+        let base = tempfile::tempdir().unwrap();
+        let (root, user) = (base.path().join("root"), base.path().join("home"));
+        std::fs::create_dir_all(root.join(".orrery")).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            root.join(".orrery/config.toml"),
+            "[profiles]\ndefault = \"p\"\n[profile.p]\npermissions = { spawn = true, read = false }\n",
+        )
+        .unwrap();
+        let ctx =
+            orrery_config::StartupCtx::new(orrery_config::ConfigPaths::sandboxed(&root, &user))
+                .with_answer(true);
+        let resolved = orrery_config::resolve(&ctx).unwrap();
+        let read = resolved.root.join("a.txt").display().to_string();
+        // May it run a command, and is reading a file refused.
+        let held = |named: Option<bool>| {
+            let engine = PolicyEngine::new(rules_for(&resolved, named).unwrap());
+            let says =
+                |call: &PendingCall| engine.explain(call, &orrery_proto::Subject::Agent).verdict;
+            (
+                says(&PendingCall::spawn("git")) == Verdict::Allow,
+                says(&PendingCall::read(read.clone())) == Verdict::Deny,
+            )
+        };
+        assert_eq!(held(Some(true)), (true, true), "named");
+        assert_eq!(held(Some(false)), (false, false), "only the default");
+        assert_eq!(held(None), (false, true), "not known");
+    }
+
+    /// Past the time it looks often it still waits, and drops it here: never
+    /// forgotten, never on the last holder's thread.
+    #[test]
+    fn what_is_held_for_long_is_still_dropped_on_the_waiting_thread() {
+        struct Says(std::sync::mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for Says {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().id());
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let held = Arc::new(Says(tx));
+        let client = Arc::clone(&held);
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(client);
+        });
+        drop_alone(held, Duration::ZERO);
+        holder.join().unwrap();
+        assert_eq!(rx.recv().unwrap(), std::thread::current().id());
+    }
 
     /// Audit S1: an untrusted workspace's `.orrery/extensions` is never a view's source.
     #[test]

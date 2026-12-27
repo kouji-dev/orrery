@@ -4,7 +4,7 @@ import * as nsh from "nsh";
 import { signal, untracked } from "nsh";
 import { ask, call, explain, params } from "app/orrery.js";
 import { LOCAL, alive, say, tabs, type Tab } from "app/state.js";
-import { closeTab, openAgent, type Launcher } from "app/panels.js";
+import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
 import { launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
@@ -16,8 +16,8 @@ export type { Run };
 
 const windows = () => String((nsh as any).platform?.os ?? "") === "windows" || /^[A-Za-z]:[\\/]/.test(home() || params.cwd);
 const sessionOf = (name: string) => sessions().find((s) => s.name === name);
-/** Its terminal, while it runs (Orrery's own agent is drawn natively: it runs while its tab is there). */
-const liveTab = (name: string): Tab | undefined => tabs().find((t) => t.kind !== "view" && t.name === name && (t.kind === "orrery" || alive(t.status())));
+/** Its terminal, or Orrery's own agent's tab, while it runs. */
+const liveTab = (name: string): Tab | undefined => tabs().find((t) => t.kind !== "view" && t.name === name && alive(t.status()));
 /** The launcher a session runs, with the `continue` the host answers. */
 const launcherOf = (s: Session) => (s.run ? (launchers().find((l) => l.id === s.run) as (Launcher & { continue?: string[] }) | undefined) : undefined);
 
@@ -30,21 +30,33 @@ export function keepFound(fresh: Launcher[] | null): Launcher[] {
 /** Reactive: read inside a computed or a component, it follows the terminal. */
 export function stateOf(session: string): Run {
   const t = liveTab(session);
-  return t ? runOf(t.kind === "orrery" ? "running" : t.status()) : "stopped";
+  return t ? runOf(t.status()) : "stopped";
 }
 
 /**
  * Starts `s`'s terminal (an agent through its launcher, else its shell, in its directory or the home folder) and
  * answers its tab's place; rejects with what to do. `extra`: New session's model and effort picks, or `continue`'s
- * arguments. The New session dialog calls this; everything else calls `start`.
+ * arguments. One already running, or on its way, is answered as it is: a session never has two. The New session dialog
+ * calls this; everything else calls `start`.
  */
 export function startSession(s: Session, extra: { picked?: string[]; model?: string } = {}): Promise<number> {
+  const live = liveTab(s.name);
+  if (live) return Promise.resolve(tabs().indexOf(live));
+  if (!starting.has(s.name)) starting.set(s.name, launch(s, extra).finally(() => starting.delete(s.name)));
+  return starting.get(s.name)!;
+}
+/** The sessions whose tab is not there yet, by name. */
+const starting = new Map<string, Promise<number>>();
+
+async function launch(s: Session, extra: { picked?: string[]; model?: string }): Promise<number> {
   const folder = s.dir || home() || params.cwd;
   const machine = s.machine ?? LOCAL;
   const size = terminalSize();
   // An exited terminal of the same name gives way to the new one: closed in the node too, or the next start of
   // the window brings it back as a second tab of that name, with its old screen.
-  const ended = (t: Tab) => t.kind !== "view" && t.kind !== "orrery" && t.name === s.name && !alive(t.status());
+  const ended = (t: Tab) => t.kind !== "view" && t.name === s.name && !alive(t.status());
+  // Orrery's own agent whose open failed may still run on the node: a second one starts only once it is over.
+  await Promise.all(tabs().filter((t) => t.kind === "orrery" && ended(t)).map(endTab));
   for (const t of tabs().filter(ended)) if (t.terminal) void ask(t.machine, { t: "terminal.close", terminal: t.terminal }).catch(() => undefined);
   tabs.update((l) => l.filter((t) => !ended(t)));
   if (s.run)
@@ -81,14 +93,14 @@ async function find(name: string): Promise<Session | undefined> {
   return s;
 }
 
-/** Starts its terminal fresh; one already running is left as it is. A failure is said with its fix. */
-export async function start(session: string): Promise<void> {
+/**
+ * Starts its terminal fresh; one already running is left as it is. A failure is said with its fix. Answers its tab's
+ * place, or -1 when it does not run.
+ */
+export async function start(session: string): Promise<number> {
   const s = await find(session);
-  if (!s || liveTab(session)) return;
-  await startSession(s).then(
-    () => {},
-    (e) => say(`✗ ${session} did not start: ${explain(e)}`),
-  );
+  if (!s) return -1;
+  return startSession(s).catch((e) => (say(`✗ ${session} did not start: ${explain(e)}`), -1));
 }
 
 /** Its launcher can pick up its last conversation: `continue`, or `resume` with the CLI's session id. */
@@ -115,12 +127,22 @@ export async function continueLast(session: string): Promise<void> {
   );
 }
 
-/** Closes its terminal through the tab's own close; the session stays. */
-function close(name: string): Promise<void> {
+/** Closes its terminal through the tab's own close, and resolves once it is over; the session stays. */
+async function close(name: string): Promise<void> {
   // An ended terminal of that name too: left in the node, it comes back as a tab at the next start of the window,
   // with no session to delete it from once the session is gone.
-  for (const t of tabs().filter((t) => t.kind !== "view" && t.name === name)) closeTab(tabs().indexOf(t), false);
-  return Promise.resolve();
+  await Promise.all(tabs().filter((t) => t.kind !== "view" && t.name === name).map((t) => closeTab(tabs().indexOf(t), false)));
+}
+
+/**
+ * As `close`, for a caller that goes on to something its agent must not see (its folder removed, a second agent):
+ * rejects when one could not be ended, whose tab stays.
+ */
+export async function closeForGood(name: string): Promise<void> {
+  // An ended terminal has nothing left to run; Orrery's own agent is asked of the host, which knows.
+  const over = (t: Tab) => t.kind !== "orrery" && !alive(t.status());
+  const mine = tabs().filter((t) => t.kind !== "view" && t.name === name);
+  await Promise.all(mine.map((t) => (over(t) ? closeTab(tabs().indexOf(t), false) : endTab(t))));
 }
 
 /** Every confirm question goes through here: one asked while another shows waits its turn (`asking.ts`). */
@@ -179,11 +201,11 @@ async function dropWorktree(dir: string, branch: string | undefined, machine: st
  */
 export function remove(session: string): Promise<void> {
   const s = sessionOf(session);
+  const over = () => closeForGood(session).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
   if (s && !s.worktree && deleteAsks(!!liveTab(session)) === "undo") {
     const before = nextInFolder(sessions(), session);
     // No live terminal here; an ended one of that name still goes (see `close`).
-    void close(session);
-    return removeSession(session).then(
+    return over().then(() => removeSession(session)).then(
       () =>
         offerUndo(`Deleted session ${session}`, () =>
           void saveSession(s)
@@ -205,7 +227,7 @@ export function remove(session: string): Promise<void> {
       ...(s?.worktree && s.dir ? { tick: `Also remove its worktree${s.branch ? ` and branch ${s.branch}` : ""}` } : {}),
       act: (alsoWorktree) => {
         // The terminal ends first: Windows keeps a folder a process runs in.
-        void close(session)
+        void over()
           .then(() => (alsoWorktree && s?.dir ? dropWorktree(s.dir, s.branch, s.machine ?? LOCAL) : undefined))
           .then(() => removeSession(session))
           .then(

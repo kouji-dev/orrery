@@ -11,7 +11,7 @@ export { CH, CW };
 /**
  * An agent's state (decision 0151): `running` (its process runs, nothing said
  * more), `working`, `needs-you`, `done` (its turn ended, it waits), `exited`;
- * `idle` is a view's own tab.
+ * `idle`: a view's own tab, or Orrery's own agent between turns.
  */
 export type Status = "running" | "working" | "needs-you" | "done" | "exited" | "idle";
 
@@ -33,7 +33,7 @@ export function askFrom(a: any): Ask | null {
 }
 /** Its process still runs. */
 export function alive(s: Status): boolean {
-  return s !== "exited" && s !== "idle";
+  return s !== "exited";
 }
 
 export interface Tab {

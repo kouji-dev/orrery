@@ -185,30 +185,52 @@ export function startModel(p: { size: () => { cols: number; rows: number }; open
   return { launchers, failed, pick, other, on, saved, remote, folder, goTo, step, look, choices, missing, own, resumes, problem, start, ready, model, effort, models, efforts, picked };
 }
 
-/** Closing a tab stops its agent: one that is working, or whose state is not known, asks first (decision 0146 §4). */
-export function closeTab(i: number, confirm: boolean) {
+/** The sessions of Orrery's own agent being ended, by tab: a second close waits for the first's answer. */
+const ending = new Map<string, Promise<unknown>>();
+
+/** Ends what a tab runs, its terminal or its session of Orrery's own agent, and resolves once it is over. */
+function end(t: Tab): Promise<unknown> {
+  if (t.kind !== "orrery") return ask(t.machine, { t: "terminal.close", terminal: t.terminal });
+  if (!ending.has(t.id)) ending.set(t.id, call("session.close", { key: t.id, end: true }).finally(() => ending.delete(t.id)));
+  return ending.get(t.id)!;
+}
+
+const drop = (t: Tab) => {
+  // By id: a rename meanwhile made the tab anew.
+  const at = tabs().findIndex((x) => x.id === t.id);
+  tabs.update((list) => list.filter((x) => x.id !== t.id));
+  // The tab shown stays shown: a tab before it moves it left by one; closing the last one shows the one before.
+  if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
+};
+
+/** Ends what `t` runs, then its tab goes; one that could not be ended keeps its tab, to try again, and rejects. */
+export async function endTab(t: Tab): Promise<void> {
+  await end(t);
+  drop(t);
+}
+
+/**
+ * Closing a tab stops its agent: one that is working, or whose state is not known, asks first (decision 0146 §4).
+ * Resolves once the agent is over and its tab gone. A failure is said: a terminal's tab goes all the same, the tab of
+ * Orrery's own agent stays, as the only way left to stop it.
+ */
+export async function closeTab(i: number, confirm: boolean): Promise<void> {
   const t = tabs()[i];
   if (!t) return;
   // `confirm`, not `ask`: `ask` is the node call used below. `running` is a CLI that reports no state: it may be
   // working. A finished (`done`) or idle one closes at once, as the board says.
-  if (confirm && t.kind === "agent" && ["running", "working", "needs-you"].includes(t.status())) return screen.set("close");
-  const drop = () => {
-    const at = tabs().indexOf(t);
-    tabs.update((list) => list.filter((x) => x !== t));
-    // The tab shown stays shown: a tab before it moves it left by one; closing the last one shows the one before.
-    if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
-  };
-  if (t.kind === "view" || t.kind === "orrery") return drop();
-  ask(t.machine, { t: "terminal.close", terminal: t.terminal }).then(drop, (e) => {
-    say(`✗ ${explain(e)}`);
-    drop();
+  if (confirm && t.kind !== "view" && ["running", "working", "needs-you"].includes(t.status())) return screen.set("close");
+  if (t.kind === "view") return drop(t);
+  await endTab(t).catch((e) => {
+    say(`✗ ${t.name} did not stop: ${explain(e)}`);
+    if (t.kind !== "orrery") drop(t);
   });
 }
 
 /** Stop's answer: close the tab at `index` without asking again. */
 export function stopTab(index: number) {
   screen.set(null);
-  closeTab(index, false);
+  void closeTab(index, false);
 }
 
 /** What is wrong with a name a person typed (the node checks the same), or null. */
@@ -285,16 +307,26 @@ export function answerSend(yes: boolean, always = false) {
 
 /** Quitting closes the screen, not the agents (decision 0146 §4). */
 export function quit(ask: boolean) {
-  const running = tabs().filter((t) => t.kind === "agent" && alive(t.status()));
+  const running = runningAgents();
+  notStopped.set([]);
   if (ask && running.length) return screen.set("quit");
   post("quit");
 }
 
 /** The agents that keep running when the screen quits. */
-export const runningAgents = () => tabs().filter((t) => t.kind === "agent" && alive(t.status()));
-/** Stops every running agent, then quits. */
-export function stopAllAndQuit() {
-  Promise.allSettled(runningAgents().map((t) => ask(t.machine, { t: "terminal.close", terminal: t.terminal }))).then(() => post("quit"));
+export const runningAgents = () => tabs().filter((t) => t.kind !== "view" && alive(t.status()));
+/** What "Stop all and quit" could not stop, a line each; empty when the question is asked anew. */
+export const notStopped = signal<string[]>([]);
+/** Stops every running agent, then quits; one that did not stop keeps the window open, and the question names it. */
+export async function stopAllAndQuit() {
+  notStopped.set([]);
+  // A tab of Orrery's own agent whose start failed too: the node may still be building it.
+  const all = tabs().filter((t) => t.kind === "orrery" || (t.kind !== "view" && alive(t.status())));
+  const ends = await Promise.allSettled(all.map(end));
+  if (ends.every((e) => e.status === "fulfilled")) return post("quit");
+  ends.forEach((e, i) => e.status === "fulfilled" && drop(all[i]));
+  notStopped.set(ends.flatMap((e, i) => (e.status === "rejected" ? [`${all[i].name} did not stop: ${explain(e.reason)}`] : [])));
+  screen.set("quit");
 }
 
 /** Every key, and what it does (decision 0146 §3). */

@@ -52,7 +52,7 @@ test("menus: moving a tab; the shown one follows", () => {
 
 test("menus: plurals, and who asks before closing", () => {
   eq([agents(1), agents(3), sessionsWord(1), sessionsWord(0)], ["1 agent", "3 agents", "1 session", "0 sessions"], "plural");
-  eq([closeAsks("agent", "working"), closeAsks("agent", "idle"), closeAsks("orrery", "working"), closeAsks("view", "running")], [true, false, false, false], "who asks first");
+  eq([closeAsks("agent", "working"), closeAsks("agent", "idle"), closeAsks("orrery", "working"), closeAsks("view", "running")], [true, false, true, false], "who asks first");
 });
 
 test("menus: named menus, the added group last under one rule, input from the subject", () => {

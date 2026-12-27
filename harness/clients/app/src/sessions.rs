@@ -151,8 +151,10 @@ pub fn trust(data: &Value) -> Result<Value, String> {
         .map(str::trim)
         .filter(|f| !f.is_empty())
         .ok_or("`orrery.trust` needs `folder`: the session's folder")?;
+    // As the node does for a session in `folder`: trust is asked for and kept by the project's root.
+    let (root, cwd) = orrery_config::layer::locate(None, Path::new(folder));
     trust_at(
-        &orrery_config::ConfigPaths::for_workspace(folder),
+        &orrery_config::ConfigPaths::for_workspace(root).with_cwd(cwd),
         data["op"].as_str().unwrap_or_default(),
     )
 }
@@ -160,9 +162,14 @@ pub fn trust(data: &Value) -> Result<Value, String> {
 /// [`trust`] over `paths` (a sandbox's in a test).
 fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, String> {
     let root = paths.workspace_root.clone();
+    // The root's own, or one in a folder between it and the session's.
+    let has_setup = || {
+        root.join(orrery_config::CONFIG_DIR).is_dir()
+            || paths.project_files().iter().any(|f| f.is_file())
+    };
     let state = || {
         let trusted = ade::trusted_at(paths);
-        let setup = root.join(orrery_config::CONFIG_DIR).is_dir();
+        let setup = has_setup();
         json!({ "folder": root.display().to_string(), "trusted": trusted, "hasSetup": setup && !trusted })
     };
     match op {
@@ -177,7 +184,7 @@ fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, Strin
             let dir = paths.user_dir.clone().ok_or(
                 "no user directory to keep the answer in: set ORRERY_HOME, or HOME / USERPROFILE",
             )?;
-            let had_setup = root.join(orrery_config::CONFIG_DIR).is_dir();
+            let had_setup = has_setup();
             orrery_config::TrustStore::open(&dir, &root)
                 .and_then(|mut s| s.record(&root, true))
                 .map_err(|e| {
@@ -1763,6 +1770,28 @@ mod tests {
                 .unwrap_err()
                 .contains("needs `folder`")
         );
+    }
+
+    /// The node asks about the project a folder is in: a subfolder's answer is its root's.
+    #[test]
+    fn a_subfolders_trust_is_its_projects() {
+        let repo = tempfile::tempdir().unwrap();
+        let picked = repo.path().join("pkg/web");
+        std::fs::create_dir_all(&picked).unwrap();
+        std::fs::create_dir(repo.path().join(".git")).unwrap();
+        std::fs::create_dir(repo.path().join(orrery_config::CONFIG_DIR)).unwrap();
+        let state = |folder: &Path| {
+            trust(&json!({ "op": "state", "folder": folder.display().to_string() })).unwrap()
+        };
+        assert_eq!(state(&picked), state(repo.path()));
+        assert_eq!(state(&picked)["hasSetup"], true);
+        // A setup of the subfolder's own is behind the same answer.
+        std::fs::remove_dir(repo.path().join(orrery_config::CONFIG_DIR)).unwrap();
+        assert_eq!(state(&picked)["hasSetup"], false);
+        let own = picked.join(orrery_config::CONFIG_DIR);
+        std::fs::create_dir(&own).unwrap();
+        std::fs::write(own.join(orrery_config::CONFIG_FILE), "").unwrap();
+        assert_eq!(state(&picked)["hasSetup"], true);
     }
 
     /// Audit A20: a view's tab is saved as its key and read back; audit A18: the worktree mark survives a rename and

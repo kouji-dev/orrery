@@ -713,6 +713,12 @@ impl Containers {
     ///
     /// The workspace could not be made.
     pub fn create(self: &Arc<Self>, spec: &NewSession) -> Result<NodeSession, String> {
+        if spec.folder.is_some() {
+            return Err(
+                "`folder` is refused on this node: it runs in containers, which do not see the machine's folders; name a `repo`, or set `node.sessions = \"host\"` there"
+                    .to_owned(),
+            );
+        }
         let id = chosen_id(spec)?.unwrap_or_else(|| SessionId::new().to_string());
         // Decision 0009 §2: a new session beyond `node.max_sessions` (or on a
         // full disk) is refused, naming the key and the count.
@@ -2519,6 +2525,7 @@ fn own_clone(p: &Prepared, root: &Path, id: &str) -> Result<Prepared, String> {
         source: None,
         made: true,
         profile: p.profile.clone(),
+        cwd: None,
     })
 }
 
@@ -2569,6 +2576,7 @@ impl Boxed {
                 .profile
                 .clone()
                 .unwrap_or_else(|| orrery_config::profile::DEFAULT_PROFILE.to_owned()),
+            cwd: None,
             model: None,
             store: self.host.state_dir.join(&self.id),
             started_ms: 0,
@@ -3376,6 +3384,28 @@ mod runner_tests {
             std::thread::sleep(Duration::from_millis(25));
         }
         panic!("never: {what}");
+    }
+
+    /// A folder of the machine is not in a container: refused with what to
+    /// name instead, before anything is made.
+    #[test]
+    fn a_container_node_refuses_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mock = Arc::new(Mock::default());
+        let n = node(dir.path(), &mock, false);
+        let why = n
+            .create(&NewSession {
+                folder: Some(dir.path().display().to_string()),
+                ..NewSession::default()
+            })
+            .unwrap_err();
+        assert!(
+            why.contains("`folder`") && why.contains("containers") && why.contains("`repo`"),
+            "{why}"
+        );
+        assert!(n.held.lock().unwrap().is_empty());
+        assert!(mock.said().is_empty(), "{:?}", mock.said());
+        assert!(!dir.path().join("ws").join("scratch").exists());
     }
 
     /// The claimed-pod path (plan 13's open item): the pod's `serve` watches

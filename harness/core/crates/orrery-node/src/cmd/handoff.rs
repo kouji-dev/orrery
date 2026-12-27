@@ -489,6 +489,8 @@ pub fn meta(
         "repo": prepared.repo.as_ref().map(|r| r.repo.clone()),
         "remote": git(ws, &["remote", "get-url", "origin"]).ok(),
         "agent": agent,
+        // The profile somebody named; `null`, as from an older node: not known.
+        "profile": prepared.profile,
         "model": model,
         "snapshot": snap.commit,
         "parent": snap.parent,
@@ -762,6 +764,7 @@ pub fn place(
         }),
         made: true,
         profile: None,
+        cwd: None,
     })
 }
 
@@ -885,9 +888,10 @@ pub trait Host: Send + Sync {
     fn root(&self) -> PathBuf;
     /// Hold `record` hibernated (the ledger and the table), `line` on its screen.
     fn adopt(&self, record: HostRecord, line: String);
-    /// Let `id` go: off the ledger, its kernel out of memory, its worktree
-    /// kept; in its place a stub that answers an attach with `moved` (this
-    /// [`MOVED_EVENT`] value) and refuses the rest.
+    /// Let `id` go, its move done: off the ledger, what it runs stopped (a
+    /// client still attached starts nothing here), its worktree kept; in its
+    /// place a stub that answers an attach with `moved` (this [`MOVED_EVENT`]
+    /// value) and refuses the rest. Blocking.
     fn release(&self, id: &str, moved: Value);
     /// `node.retain_days`: how long a worktree this node left is kept.
     fn retain_days(&self) -> u64 {
@@ -1389,8 +1393,9 @@ impl Node {
                 .await;
                 // The clients read `moved` before the session leaves the table.
                 tokio::time::sleep(Duration::from_millis(300)).await;
-                if let Some(host) = &self.host {
-                    host.release(&id, moved);
+                if let Some(host) = self.host.clone() {
+                    let id = id.clone();
+                    let _ = tokio::task::spawn_blocking(move || host.release(&id, moved)).await;
                 }
                 tracing::info!(session = %id, to = %target, "handed off");
                 Ok(())
@@ -1533,7 +1538,7 @@ impl Node {
             .to_owned();
         let source_name = job["source"]["name"].as_str().unwrap_or(&source).to_owned();
         let mut not_moved = None;
-        let prepared = if via == "none" {
+        let mut prepared = if via == "none" {
             let (root, id2, meta2, from) =
                 (root.clone(), id.clone(), meta.clone(), source_name.clone());
             let (prepared, said) =
@@ -1636,6 +1641,7 @@ impl Node {
             .to_owned();
         let by = job["requested_by"].as_str().unwrap_or("orrery").to_owned();
         let agent = meta["agent"].as_str().unwrap_or("default").to_owned();
+        prepared.profile = meta["profile"].as_str().map(str::to_owned);
         let kernel = orrery_proto::SessionId::new().to_string();
         let store = self
             .dir
@@ -1680,6 +1686,7 @@ impl Node {
             kernel,
             prepared,
             agent,
+            cwd: None,
             model: meta["model"].as_str().map(str::to_owned),
             store,
             started_ms: u64::try_from(now).unwrap_or_default() * 1000,
@@ -1781,6 +1788,7 @@ fn place_offline(root: &Path, session: &str, meta: &Value, source: &str) -> (Pre
                 }),
                 made: true,
                 profile: None,
+                cwd: None,
             };
             return (prepared, said);
         }

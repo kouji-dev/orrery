@@ -141,7 +141,11 @@ pub struct ConfigSource {
 impl ConfigSource {
     /// Resolve the layers again. Trust was decided when the session opened
     /// and is read back from the store; nothing here asks.
-    pub(crate) fn resolve(&self) -> Result<ResolvedConfig, FlowError> {
+    ///
+    /// # Errors
+    ///
+    /// The layers do not resolve: the file and the line.
+    pub fn resolve(&self) -> Result<ResolvedConfig, FlowError> {
         let mut paths = ConfigPaths::for_workspace(&self.workspace);
         paths.user_dir.clone_from(&self.user_dir);
         if let Some(cwd) = &self.cwd {
@@ -266,6 +270,8 @@ pub struct Flows {
     /// Something was installed or updated in this session and is not
     /// attached yet: closing the list says how (decision 0108).
     unattached: AtomicBool,
+    /// The session is over ([`Flows::end`]): no flow starts.
+    ended: AtomicBool,
 }
 
 /// The code an answer to another connection's question is refused with
@@ -350,6 +356,7 @@ impl Flows {
             requester: std::sync::Mutex::new(None),
             mcp_prompts: std::sync::RwLock::new(Vec::new()),
             unattached: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
         });
         // A removal elsewhere (`orrery remove` in another terminal) detaches
         // here within a tick, so its files are let go; nothing attaches by
@@ -361,6 +368,10 @@ impl Flows {
             loop {
                 tick.tick().await;
                 let Some(flows) = weak.upgrade() else { return };
+                // Applying a changed list would start its MCP servers again.
+                if flows.ended.load(Ordering::SeqCst) {
+                    return;
+                }
                 if let Err(e) = flows.apply_tools(false).await {
                     tracing::warn!(error = %e, "the extension set could not be read again; the tools stay");
                 }
@@ -965,6 +976,12 @@ impl Flows {
             .cancel();
     }
 
+    /// The session is over: the flow in flight closes and no other starts.
+    pub fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.cancel();
+    }
+
     /// The first thing an interactive session shows, and what follows it.
     ///
     /// Always the banner. Then, when nothing is set up, `/providers`; when
@@ -1065,6 +1082,13 @@ impl Flows {
         requester: Option<orrery_proto::Requester>,
     ) {
         let turn = TurnId::new();
+        if self.ended.load(Ordering::SeqCst) {
+            self.publisher.turn_started(turn);
+            self.publisher
+                .error(crate::control::SESSION_ENDED, crate::control::ENDED, false);
+            self.publisher.turn_settled(turn, Usage::default());
+            return;
+        }
         if self.turns.load(Ordering::SeqCst) > 0 {
             self.publisher.turn_started(turn);
             self.publisher.error(
@@ -1092,6 +1116,10 @@ impl Flows {
             .cancel
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = CancellationToken::new();
+        // Ended since the check above, so `end` cancelled the token before this one.
+        if self.ended.load(Ordering::SeqCst) {
+            self.cancel();
+        }
         *self
             .requester
             .lock()

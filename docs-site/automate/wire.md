@@ -61,6 +61,33 @@ curl -s -X POST http://127.0.0.1:<port>/control -H "content-type: application/js
   -d '{"t":"run.send","id":"r1","session":"<id>","input":{"text":"use vitest"},"target":"steer"}'
 ```
 
+`sessions.new` takes, all optional:
+
+| Field | Starts the session |
+|---|---|
+| `folder` | In this folder of the machine as it is, on the folder's own settings and rules. An absolute path. The answer has the `folder` used. |
+| `repo`, `branch` | On a git repository (a URL, or a path on the machine): in a worktree of its own, unless `session.worktree = false`. |
+| `agent` | On this profile. |
+| `prompt` | With this first turn. |
+| `session` | Under this id (a UUID). |
+
+`sessions.end` names the `session`. It stops what the session runs, and answers once that is over.
+
+```bash
+curl -s -X POST http://127.0.0.1:<port>/control -H "content-type: application/json" \
+  -d '{"t":"sessions.new","id":"r1","folder":"/home/me/app"}'
+```
+
+**Limits**
+
+- `folder` is refused, saying what to do, when it is relative, missing, a file or a network path, comes with `repo` or `branch`, or when the
+  folder's settings do not load. A node that runs its sessions in containers takes `repo` only.
+- A node older than this field ignores it, and its answer has no `folder`: check for it before you use the session.
+- Nobody is asked about trust: a folder you have not [trusted](../work-safely/trust.md) runs without its own settings.
+- Ending a session in a `folder` removes nothing there. It can take a few seconds. A client still attached can read the session,
+  not send it work.
+- The node's own `--consent` flag wins over the folder's `consent`, but not over a managed one.
+
 On a pipe or WebSocket, every request gets a reply:
 
 ```json

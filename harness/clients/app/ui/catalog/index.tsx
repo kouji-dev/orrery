@@ -11,6 +11,7 @@ import { call, explain, on } from "../orrery.js";
 import { CatalogNode } from "./node.js";
 import { color, muted } from "./look.js";
 import { pending, Screen, type Ctx, type Send } from "./screen.js";
+import type { Status } from "../state.js";
 import { desktop } from "../sdk/ui.js";
 import { DeskNode, DeskTab } from "./desktop.js";
 
@@ -23,10 +24,14 @@ export interface OrreryTabProps {
   id: string;
   /** A session id on the node, or `new` (the default) to start one. */
   session?: string;
+  /** The folder a new session works in; none: the node's own. */
+  folder?: string;
   /** Keys reach this tab only while it shows. */
   visible?: () => boolean;
   /** The session's id once attached, for the tab's name. */
   onSession?: (id: string) => void;
+  /** What its agent does, as it changes. */
+  onStatus?: (s: Status) => void;
   /** The shell's view opener (the desktop's "open changes →", the review card): a view's `<ext>:<surface>` key. */
   open?: (viewKey: string) => void;
 }
@@ -44,16 +49,24 @@ export function OrreryTab(p: OrreryTabProps) {
     if (f?.key !== p.id) return;
     conn.set(f.conn);
     state.set(f.state);
+    p.onStatus?.(pending(f.state).length ? "needs-you" : f.state?.live ? "working" : "idle");
   });
-  const stopLost = on("session.lost", (f: any) => f?.key === p.id && failed.set(f.why));
+  const stopLost = on("session.lost", (f: any) => {
+    if (f?.key !== p.id) return;
+    failed.set(f.why);
+    p.onStatus?.("idle");
+  });
   // A JSON surface's `prompt.stage` (decision 0155): the input of the tab that shows.
   const stopStage = on("surface.stage", (f: any) => visible() && typeof f?.text === "string" && draft.set(f.text));
-  call<any>("session.open", { key: p.id, session: p.session ?? "new" })
+  call<any>("session.open", { key: p.id, session: p.session ?? "new", folder: p.folder })
     .then((ack) => {
       if (ack?.conn != null) conn.set(ack.conn);
       if (ack?.session) p.onSession?.(ack.session);
     })
-    .catch((e) => failed.set(explain(e)));
+    .catch((e) => {
+      failed.set(explain(e));
+      p.onStatus?.("exited");
+    });
 
   const send: Send = (request) => {
     said.set(null);

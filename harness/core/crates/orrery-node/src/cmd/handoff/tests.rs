@@ -586,7 +586,8 @@ async fn two_nodes_move_a_session_there_and_back_and_a_crash_mid_move_keeps_it_h
                 workspace: ws.display().to_string(),
             }),
             made: true,
-            profile: None,
+            profile: Some("default".into()),
+            cwd: None,
         },
         agent: "default".into(),
         store: store.clone(),
@@ -668,6 +669,11 @@ async fn two_nodes_move_a_session_there_and_back_and_a_crash_mid_move_keeps_it_h
     assert!(
         line.starts_with("Moved here from pc by orrery at "),
         "{line}"
+    );
+    assert_eq!(
+        moved.prepared.profile.as_deref(),
+        Some("default"),
+        "it was named, so its rules are a named profile's there too"
     );
     let there = &moved.prepared.workspace;
     let snap_tree = tree_of(&ws, S, Untracked::Include).unwrap().0;
@@ -1066,6 +1072,7 @@ async fn a_session_asking_for_its_own_move_is_not_held_for_its_own_run() {
             repo: None,
             made: true,
             profile: None,
+            cwd: None,
         },
         agent: "default".into(),
         store,

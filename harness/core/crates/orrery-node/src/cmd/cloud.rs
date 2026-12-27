@@ -1956,6 +1956,7 @@ pub async fn run_commands(
                     // `sessions.new`'s `agent` is the profile the node runs.
                     agent: text("profile"),
                     prompt: c["prompt"].as_str().map(str::to_owned),
+                    folder: None,
                 };
                 // Until it is in the table, an early attach is told this.
                 let id = spec.session.clone();
@@ -2065,7 +2066,7 @@ pub async fn run_commands(
                 }
             },
             Some("stop_session") => match session {
-                Some(s) => sessions.end(&s).err(),
+                Some(s) => sessions.end_and_wait(&s).await.err(),
                 None => Some("stop_session names no session".to_owned()),
             },
             Some("restart") => {

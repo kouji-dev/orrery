@@ -478,7 +478,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       case "close":
         if (desktopCommands.close) return desktopCommands.close();
         closing.set(active());
-        return closeTab(active(), true);
+        return void closeTab(active(), true);
       case "extensions":
         return screen.set("extensions");
       case "machines":

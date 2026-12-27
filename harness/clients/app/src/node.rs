@@ -902,13 +902,19 @@ pub async fn address(given: Option<&str>) -> Result<String, String> {
     if let Some(given) = given {
         return ws_url(given);
     }
-    let dir = orrery_config::layer::user_dir()
-        .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
-        .join("node");
-    if let Some(url) = recorded(&dir) {
-        return Ok(url);
+    match known(None) {
+        Some(url) => Ok(url),
+        None => start(None).await,
     }
-    start(None).await
+}
+
+/// [`address`] without starting a node: none when none is recorded.
+#[must_use]
+pub fn known(given: Option<&str>) -> Option<String> {
+    match given {
+        Some(given) => ws_url(given).ok(),
+        None => recorded(&orrery_config::layer::user_dir()?.join("node")),
+    }
 }
 
 /// Starts this machine's node (`orrery node up`) and waits for the address it records. `stale` is an address

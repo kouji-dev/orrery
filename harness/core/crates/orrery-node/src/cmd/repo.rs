@@ -21,10 +21,15 @@ pub struct Prepared {
     pub repo: Option<RepoInfo>,
     /// Whether the node made the directory (and may remove it).
     pub made: bool,
-    /// The profile `sessions.new { agent }` named (decision 0061 §4), kept
-    /// so a resumed container session runs it again.
+    /// The profile `sessions.new { agent }` or the node's `--profile` named
+    /// (decision 0061 §4), kept so a resumed session runs it again, on the
+    /// rules a named profile gets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// The folder a session started with `sessions.new { folder }` works in,
+    /// `workspace` being its project root. `None`: any other session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
 }
 
 pub(super) fn git(cwd: Option<&Path>, args: &[&str]) -> Result<String, String> {
@@ -297,6 +302,7 @@ pub fn prepare_as(
         source: Some(source),
         made: true,
         profile: None,
+        cwd: None,
     })
 }
 
@@ -398,7 +404,95 @@ pub fn prepare_in_place(
         source: None,
         made: false,
         profile: None,
+        cwd: None,
     })
+}
+
+/// `sessions.new { folder }`: the session works in `folder` as it is, its
+/// root found as the CLI finds it there (decision 0116 §1). Nothing is made,
+/// so ending it removes nothing.
+///
+/// # Errors
+///
+/// A folder that cannot be used, with what to name instead.
+pub fn prepare_folder(folder: &str, spec: &NewSession) -> Result<Prepared, String> {
+    for (field, value) in [("repo", &spec.repo), ("branch", &spec.branch)] {
+        if value.as_deref().is_some_and(|v| !v.trim().is_empty()) {
+            return Err(format!(
+                "`folder` is worked in as it is and does not go with `{field}`: leave one of the two out"
+            ));
+        }
+    }
+    let path = Path::new(folder);
+    if !path.is_absolute() {
+        return Err(format!(
+            "`folder` must be an absolute path on the node's machine (got `{folder}`)"
+        ));
+    }
+    // Before the disk is asked: looking at a network path connects to it.
+    check_links(folder, path, &mut MAX_LINKS.clone())?;
+    match std::fs::metadata(path) {
+        Ok(found) if found.is_dir() => {}
+        Ok(_) => {
+            return Err(format!(
+                "`folder` names `{folder}`, which is not a folder: name the one that holds it"
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "`folder` names `{folder}`, which does not exist on the node's machine: make it, or name another"
+            ));
+        }
+        Err(e) => {
+            return Err(format!(
+                "`folder` names `{folder}`, which cannot be read ({e}): check its permissions, or name another"
+            ));
+        }
+    }
+    let (workspace, cwd) = orrery_config::layer::locate(None, path);
+    // A mapped drive is a network path once resolved.
+    check_local(folder, &cwd.to_string_lossy())?;
+    Ok(Prepared {
+        workspace,
+        cwd: Some(cwd),
+        ..Prepared::default()
+    })
+}
+
+/// The file tools refuse every network and device path, so a session there
+/// could read and write nothing.
+fn check_local(folder: &str, real: &str) -> Result<(), String> {
+    if orrery_policy::r#match::is_network_or_device(real) {
+        return Err(format!(
+            "`folder` names `{folder}`, a network or device path, or a drive mapped to one: Orrery works on this machine's own disks only; copy or clone it to one, and name that"
+        ));
+    }
+    Ok(())
+}
+
+const MAX_LINKS: u8 = 200;
+
+/// [`check_local`] for `path` and every link on the way to it, each read and
+/// not followed. A mapped drive is no link: only resolving it says so.
+fn check_links(folder: &str, path: &Path, left: &mut u8) -> Result<(), String> {
+    // The name Windows gives a volume mounted in a folder, which has no drive.
+    if !path
+        .as_os_str()
+        .to_string_lossy()
+        .starts_with(r"\\?\Volume{")
+    {
+        check_local(folder, &path.to_string_lossy())?;
+    }
+    let parts: Vec<&Path> = path.ancestors().collect();
+    for part in parts.into_iter().rev() {
+        if let Ok(to) = std::fs::read_link(part) {
+            *left = left.checked_sub(1).ok_or_else(|| {
+                format!("`folder` names `{folder}`, which goes through too many links: name the folder they lead to")
+            })?;
+            check_links(folder, &part.parent().unwrap_or(part).join(to), left)?;
+        }
+    }
+    Ok(())
 }
 
 fn has_branch(source: &Path, branch: &str) -> bool {
@@ -513,6 +607,7 @@ fn clone_for(
         source: None,
         made: true,
         profile: None,
+        cwd: None,
     })
 }
 
@@ -745,6 +840,48 @@ exit 1
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn a_network_or_device_folder_is_refused_without_looking_at_it() {
+        let started = std::time::Instant::now();
+        for folder in [
+            r"\\server.invalid\s\a",
+            "//server.invalid/s/a",
+            r"\\?\UNC\server.invalid\s\a",
+            r"\\.\pipe\x",
+        ] {
+            let said = prepare_folder(folder, &NewSession::default()).unwrap_err();
+            assert!(said.contains("network or device"), "{folder}: {said}");
+        }
+        // And a local link to one, itself or on the way.
+        let dir = tempfile::tempdir().unwrap();
+        let (link, second) = (dir.path().join("link"), dir.path().join("second"));
+        if std::os::windows::fs::symlink_dir(r"\\server.invalid\s", &link).is_ok() {
+            std::os::windows::fs::symlink_dir("link", &second).unwrap();
+            for folder in [link.join("a"), second.join("a"), second] {
+                let folder = folder.to_str().unwrap();
+                let said = prepare_folder(folder, &NewSession::default()).unwrap_err();
+                assert!(said.contains("network or device"), "{folder}: {said}");
+            }
+        } else {
+            eprintln!("skipped the links: this account may not make one");
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "it was looked for"
+        );
+        // A link that stays on this machine is a folder like any other.
+        let (real, local) = (dir.path().join("real"), dir.path().join("local"));
+        std::fs::create_dir(&real).unwrap();
+        if std::os::windows::fs::symlink_dir(&real, &local).is_ok() {
+            prepare_folder(local.to_str().unwrap(), &NewSession::default()).unwrap();
+        }
+        // What a mapped drive resolves to.
+        let said = check_local(r"Z:\work", r"\\?\UNC\server\share\work").unwrap_err();
+        assert!(said.contains(r"Z:\work"), "{said}");
+        check_local(r"C:\work", r"C:\work").unwrap();
+    }
+
     #[test]
     fn a_url_gets_one_clone_directory() {
         assert!(is_url("https://github.com/o/r.git"));
@@ -754,5 +891,91 @@ mod tests {
         assert!(a.starts_with("r-"), "{a}");
         assert_eq!(a, clone_dir_name("https://github.com/o/r.git"));
         assert_ne!(a, clone_dir_name("https://gitlab.com/o/r.git"));
+    }
+
+    /// The path as `prepare_folder` answers it.
+    fn canonical(dir: &Path) -> PathBuf {
+        orrery_config::layer::locate(Some(dir), dir).0
+    }
+
+    #[test]
+    fn a_plain_folder_is_its_own_root_worked_in_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "a").unwrap();
+        let folder = dir.path().display().to_string();
+        let made = prepare_folder(&folder, &NewSession::default()).unwrap();
+        let here = canonical(dir.path());
+        assert_eq!(
+            made,
+            Prepared {
+                workspace: here.clone(),
+                cwd: Some(here),
+                ..Prepared::default()
+            },
+            "in place: nothing made, no repository, no branch"
+        );
+        made.remove();
+        assert!(dir.path().join("a.txt").is_file(), "ending removes nothing");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_folder_in_a_repository_keeps_the_repository_as_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = dir.path().join("a/b");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let made = prepare_folder(&inner.display().to_string(), &NewSession::default()).unwrap();
+        assert_eq!(made.workspace, canonical(dir.path()));
+        assert_eq!(made.cwd, Some(canonical(&inner)));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_refused_with_the_fix() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "a").unwrap();
+        let here = dir.path().display().to_string();
+        let bare = NewSession::default();
+        let on_repo = NewSession {
+            repo: Some(here.clone()),
+            ..NewSession::default()
+        };
+        let on_branch = NewSession {
+            branch: Some("main".into()),
+            ..NewSession::default()
+        };
+        for (folder, spec, why) in [
+            ("", &bare, "absolute"),
+            ("some/folder", &bare, "absolute"),
+            ("--upload-pack=x", &bare, "absolute"),
+            (
+                &*dir.path().join("gone").display().to_string(),
+                &bare,
+                "does not exist",
+            ),
+            (&*file.display().to_string(), &bare, "not a folder"),
+            (&*here, &on_repo, "`repo`"),
+            (&*here, &on_branch, "`branch`"),
+        ] {
+            let said = prepare_folder(folder, spec).unwrap_err();
+            assert!(
+                said.contains("`folder`") && said.contains(why),
+                "{folder}: {said}"
+            );
+        }
+    }
+
+    /// The host ledger's rows: one written before `cwd` reads as none, and a
+    /// session on no folder writes no key an older node would not know.
+    #[test]
+    fn an_old_row_has_no_cwd_and_a_new_one_says_it_only_for_a_folder() {
+        let old = r#"{"workspace":"/w","source":null,"repo":null,"made":false}"#;
+        let mut row: Prepared = serde_json::from_str(old).unwrap();
+        assert_eq!(row.cwd, None);
+        assert!(serde_json::to_value(&row).unwrap().get("cwd").is_none());
+        row.cwd = Some(PathBuf::from("/w/inner"));
+        let text = serde_json::to_string(&row).unwrap();
+        assert_eq!(serde_json::from_str::<Prepared>(&text).unwrap(), row);
     }
 }

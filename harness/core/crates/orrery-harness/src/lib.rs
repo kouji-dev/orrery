@@ -256,6 +256,26 @@ impl Harness {
         }
     }
 
+    /// The session is over: every process its extensions and MCP servers run
+    /// in is stopped, whoever still holds this harness. For good: an
+    /// extension stopped here does not start again.
+    pub async fn stop_processes(&self) {
+        #[cfg(feature = "rpc-extensions")]
+        {
+            use orrery_host::ExtensionHost as _;
+            let hosts = self.hosts.lock().clone();
+            // Together: each is asked nicely first, and they do not wait for one another.
+            futures_util::future::join_all(hosts.iter().flat_map(|host| {
+                let loaded = orrery_host_rpc::RpcHost::status(host);
+                loaded
+                    .into_iter()
+                    .map(move |s| async move { host.unload(&s.ext).await })
+            }))
+            .await;
+        }
+        self.tools.lock().await.stop_servers().await;
+    }
+
     /// Restart a process extension (`/ext restart`, decision 0089): stopped,
     /// its crashes forgotten, started again. `None` when no process host has
     /// it loaded; `Some(Err)` with why when it did not come back up.

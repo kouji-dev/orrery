@@ -314,6 +314,10 @@ pub struct HostRecord {
     pub prepared: Prepared,
     /// The agent (profile) it runs.
     pub agent: String,
+    /// The folder it started in, when the node wrote it: relative names start
+    /// there again. A row without it is from an older node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
     /// The model it talked to, as the node named it (`fixture`,
     /// `ollama:qwen3`), for a listing. A resumed session talks to the node's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1108,6 +1112,7 @@ mod tests {
                 ..Prepared::default()
             },
             agent: "default".to_owned(),
+            cwd: None,
             model: Some("fixture".to_owned()),
             store: workspace.join("state"),
             started_ms: 1_700_000_000_000,

@@ -255,8 +255,8 @@ export const Dot = (p: { status: Status; size?: number }) => <StateMark state={(
  */
 export function markOf(session: string): Status | "stopped" {
   const own = tabs().filter((t) => t.kind !== "view" && t.name === session);
-  const live = own.find((t) => t.kind === "orrery" || alive(t.status()));
-  if (live) return live.kind === "orrery" ? "running" : live.status();
+  const live = own.find((t) => alive(t.status()));
+  if (live) return live.status();
   return own.some((t) => t.status() === "exited") ? "exited" : "stopped";
 }
 

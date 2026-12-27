@@ -1055,6 +1055,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         chosen: served_kind(&config.provider),
         runtimes: Arc::default(),
         mcp: None,
+        stopped: false,
         inputs: (
             config
                 .extensions
@@ -1660,6 +1661,8 @@ pub(crate) struct Tools {
         Arc<orrery_mcp::Servers>,
         tokio_util::sync::CancellationToken,
     )>,
+    /// [`Tools::stop_servers`] was called.
+    stopped: bool,
     /// What the registry was last built from (manifests asked for, MCP
     /// servers), so asking again with the same set changes nothing.
     inputs: (Vec<PathBuf>, Vec<orrery_mcp::ServerSpec>),
@@ -2021,6 +2024,16 @@ impl Tools {
         registry
     }
 
+    /// Stop the MCP servers for good and wait until their processes are gone:
+    /// [`Tools::reload`] starts none after this.
+    pub(crate) async fn stop_servers(&mut self) {
+        self.stopped = true;
+        if let Some((servers, stop)) = &self.mcp {
+            stop.cancel();
+            servers.stop_all().await;
+        }
+    }
+
     /// The registry over what is loaded now, the MCP servers already
     /// connected kept as they are: what an extension registering or
     /// disposing a tool after load needs (decision 0010 §2, plan 39 P8).
@@ -2127,13 +2140,16 @@ impl Tools {
     /// gone through the host's disposer and build the registry again over
     /// `mcp_servers`. With `attach` (`/extensions reload`), also load what is
     /// new, restart what was updated and retry what failed; without it, only a
-    /// removal takes effect. `None`: nothing changed.
+    /// removal takes effect. `None`: nothing changed, or the session ended.
     pub(crate) async fn reload(
         &mut self,
         extensions: &[ExtensionSource],
         mcp_servers: &[orrery_mcp::ServerSpec],
         attach: bool,
     ) -> (Option<Registry>, Reloaded) {
+        if self.stopped {
+            return (None, Reloaded::default());
+        }
         let listed = |path: &PathBuf| extensions.iter().any(|s| &s.manifest_path == path);
         let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.installed)
             .into_iter()

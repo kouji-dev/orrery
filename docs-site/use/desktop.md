@@ -396,8 +396,8 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 
 A session runs whether a tab shows it or not.
 
-- **Stop** (the red square: a pane's header, a session tab's menu) ends its terminal and
-  keeps the session. It asks first while an agent works or waits for you (a permission, a question): both end what
+- **Stop** (the red square: a pane's header, a session tab's menu) ends its terminal, or Orrery's own agent and what
+  it runs, and keeps the session. It asks first while an agent works or waits for you (a permission, a question): both end what
   it was doing. It does not ask for a shell or an agent sitting idle. A stopped pane shows **Stopped**, its directory and
   **Start**: its screen is gone.
 - **Start** (the play button) starts it again, fresh.
@@ -577,13 +577,35 @@ Each change is saved at once to `[layout]` in `config-ade.toml`.
 
 ### Orrery's own agent
 
-Orrery's own agent is a conversation, not a terminal. Beside what the terminal shows of it:
+Orrery's own agent is a conversation, not a terminal. It works in the session's **Directory**, or its new worktree: its
+files, commands and git are that folder's, and so are its instructions, skills, settings and rules, as when you run
+`orrery` there. In a subfolder of a repository, the repository is the project and the agent starts in the subfolder.
+
+The top of the conversation says whether the project is [trusted](../work-safely/trust.md). Until it is, its own settings are
+not loaded: trust it (the bottom strip offers it), then stop and start the session.
+
+Beside what the terminal shows of it:
 
 - **Attach a file:** the paperclip, or `@` typed in the message, lists the files of the agent's folder; type to
   narrow it, `↑` `↓` move, `enter` puts `@<path>` in the message, `esc` closes the list and keeps your text.
 - **open changes →** on the edited-files card opens the Changes view.
 - **Review:** when the Review view holds comments for this agent, a card above the message lists them, with
   **Send review** and **Discard**.
+
+**Limits**
+
+- **A folder it cannot use is said in the tab**, with what to do: it does not exist, it is a file, or its settings do not
+  load (the message names the file and the line). Put it right, then start the session again.
+- **A new conversation each time:** Start, or the app opened again, does not go on with the last one.
+- **Closing the window leaves it running**, like the other agents, but the app does not show that conversation again. Use
+  **Stop all and quit** to end it.
+- **Stop waits for it to end**, usually a few seconds: what it runs is stopped first. While it is still starting, or when the
+  background service does not answer, it can take half a minute. A program that one of its MCP servers started may go on.
+- **When it cannot be stopped, its tab stays and says why.** Press **Stop** again, or run **Restart service** (Commands) and then
+  **Stop**. Until it has ended, **Delete** keeps the session and its worktree.
+- **Not in a network folder** (`\\server\share`, or a drive letter mapped to one): its file tools do not work there.
+- **On this computer only.** On another machine Orrery's agent runs in a terminal.
+- **"Orrery's background service is older than the app":** run **Restart service** (Commands), then open the session again.
 
 ### Needs you
 

@@ -46,10 +46,21 @@ impl Drop for Node {
 }
 
 fn node(dir: &Path, home: &Path, streams: &[&str]) -> Node {
-    let mut args = base(dir, streams);
+    node_with(dir, home, streams, &[])
+}
+
+/// [`node`], with more global flags.
+fn node_with(dir: &Path, home: &Path, streams: &[&str], flags: &[&str]) -> Node {
+    node_started_in(dir, dir, home, streams, flags)
+}
+
+/// [`node_with`], started from `here`, a folder inside `dir`.
+fn node_started_in(here: &Path, dir: &Path, home: &Path, streams: &[&str], flags: &[&str]) -> Node {
+    let mut args = common::args(&base(dir, streams), flags);
     args.extend(["node".to_owned(), "run".to_owned()]);
     let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
         .args(&args)
+        .current_dir(here)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1293,4 +1304,628 @@ async fn slash_providers_opens_the_setup_in_a_node_session() {
         1,
         "no model pass for /providers: {seen:#?}"
     );
+}
+
+/// Every process start is allowed, so a shell call runs with nobody to ask.
+const ALLOW_SPAWN: &str = "[permissions]\nallow = [\"spawn(*)\"]\n";
+
+/// What `secret.txt` holds: shown in a frame only when the read was allowed.
+const SECRET: &str = "the-words-only-a-read-shows";
+
+/// A pass that calls `tool` with `input`, written into `dir`.
+fn calling(dir: &Path, n: u32, tool: &str, input: &serde_json::Value) -> String {
+    let path = dir.join(format!("call-{n}.jsonl"));
+    let call = format!("0192f3a0-0000-7000-8000-0000000000{n:02}");
+    let lines = [
+        serde_json::json!({ "t": "started", "id": format!("msg_{n}") }),
+        serde_json::json!({ "t": "tool-use-start", "call": call, "name": tool }),
+        serde_json::json!({ "t": "tool-use-delta", "call": call, "json_fragment": input.to_string() }),
+        serde_json::json!({ "t": "tool-use-end", "call": call }),
+        serde_json::json!({ "t": "done", "stop": "tool-use" }),
+    ];
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+/// `sessions.new { folder }` with `prompt`: the status and the body.
+fn new_in(node: &Node, folder: &Path, prompt: Option<&str>) -> (u16, String) {
+    post(
+        &node.http,
+        &serde_json::json!({
+            "t": "sessions.new",
+            "id": "f1",
+            "folder": folder.display().to_string(),
+            "prompt": prompt,
+        }),
+    )
+    .unwrap()
+}
+
+/// [`new_in`], started: the answer and the session's id.
+fn started_in(node: &Node, folder: &Path, prompt: Option<&str>) -> (serde_json::Value, String) {
+    let (status, body) = new_in(node, folder, prompt);
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    let id = made["id"].as_str().expect("an id").to_owned();
+    (made, id)
+}
+
+fn end(node: &Node, id: &str) {
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({ "t": "sessions.end", "id": "e1", "session": id }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+}
+
+/// The banner of the last whole screen in `frames`.
+fn banner(frames: &[serde_json::Value]) -> Option<serde_json::Value> {
+    frames.iter().rev().find_map(|f| {
+        f["snapshot"]["ui"]["nodes"]
+            .as_object()?
+            .values()
+            .find(|n| n["type"] == "banner")
+            .cloned()
+    })
+}
+
+/// Whether the path in `said` is the directory `dir`, however each is spelled.
+fn same(said: &serde_json::Value, dir: &Path) -> bool {
+    let dir = dir.canonicalize().expect("the directory is there");
+    said.as_str()
+        .and_then(|s| Path::new(s).canonicalize().ok())
+        .is_some_and(|s| s == dir)
+}
+
+/// Every file and directory under `dir`, with what each file holds.
+fn tree(dir: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.insert(path.clone(), Vec::new());
+            found.extend(tree(&path));
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            found.insert(path, bytes);
+        }
+    }
+    found
+}
+
+/// The project at `root` refuses to read `rule_path`, once it is trusted.
+fn denies_reading(root: &Path, rule_path: &str) {
+    std::fs::create_dir_all(root.join(".orrery")).unwrap();
+    std::fs::write(
+        root.join(".orrery/config.toml"),
+        format!("[permissions]\ndeny = [\"read({rule_path})\"]\n"),
+    )
+    .unwrap();
+}
+
+/// `orrery trust grant` for `dir`, in the sandboxed home.
+fn trust(home: &Path, dir: &Path) {
+    let out = common::orrery_in(
+        home,
+        &common::args(&common::quiet(dir), &["trust", "grant"]),
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A session on a folder that is no repository: the answer and the banner say
+/// that folder, its tools read its files, and ending it changes nothing there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_on_a_plain_folder_works_there_and_leaves_it_as_it_was() {
+    let (dir, home) = (workspace(), home_with(""));
+    let folder = tempfile::tempdir().unwrap();
+    // The node's own workspace has a `Cargo.toml` too: only this one is right.
+    std::fs::write(
+        folder.path().join(common::TARGET),
+        "[package]\nname = \"the-picked-folder\"\n",
+    )
+    .unwrap();
+    let before = tree(folder.path());
+    let node = node(
+        dir.path(),
+        home.path(),
+        &["tool-call.jsonl", "text-turn.jsonl"],
+    );
+
+    let (made, id) = started_in(&node, folder.path(), Some("read the manifest"));
+    assert!(same(&made["folder"], folder.path()), "{made}");
+    assert!(
+        made["repo"].is_null() && made["branch"].is_null(),
+        "in place, on no branch of its own: {made}"
+    );
+    let (client, seen) = attach_until(&node, &id, Duration::from_secs(30), |f| {
+        finished(f) >= 1 && banner(f).is_some()
+    })
+    .await;
+    let shown = banner(&seen).unwrap();
+    assert!(same(&shown["workspace"], folder.path()), "{shown}");
+    assert!(says(&seen, "the-picked-folder"), "{seen:#?}");
+    assert!(
+        !says(&seen, "the-file-the-tool-really-read"),
+        "the node's own workspace was read: {seen:#?}"
+    );
+    drop(client);
+
+    end(&node, &id);
+    assert!(listed_row(&node, &id).is_none(), "off the table");
+    assert!(
+        host_ledger(home.path())
+            .iter()
+            .all(|r| r["id"] != id.as_str()),
+        "and forgotten: a restart does not bring it back"
+    );
+    assert_eq!(tree(folder.path()), before, "nothing made, nothing removed");
+}
+
+/// A folder inside a repository, as `orrery` started there (decision 0116
+/// §1): the repository is the project, and file tools, the shell and `!`
+/// start in the folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_on_a_subfolder_has_the_repository_as_root_and_starts_in_the_folder() {
+    let (dir, home, repo) = (workspace(), home_with(ALLOW_SPAWN), a_repo());
+    let inner = repo.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    let shell = calling(
+        dir.path(),
+        1,
+        "builtin.bash",
+        &serde_json::json!({ "command": "echo hi > shell.txt" }),
+    );
+    let node = node(
+        dir.path(),
+        home.path(),
+        &["tool-call-write-docs.jsonl", &shell, "text-turn.jsonl"],
+    );
+
+    let (made, id) = started_in(&node, &inner, Some("write the notes"));
+    assert!(same(&made["folder"], &inner), "{made}");
+    let (_client, seen) = attach_until(&node, &id, Duration::from_secs(30), |f| {
+        finished(f) >= 1 && banner(f).is_some()
+    })
+    .await;
+    let shown = banner(&seen).unwrap();
+    assert!(same(&shown["workspace"], repo.path()), "{shown}");
+    assert_eq!(shown["branch"], "main", "as it is checked out: {shown}");
+
+    // The person's own `!`, in the same place. Asked again until it ran: it is
+    // refused while the turn's last work is still settling.
+    let started = Instant::now();
+    while !inner.join("typed.txt").is_file() && !repo.path().join("typed.txt").is_file() {
+        let (status, answer) = post(
+            &node.http,
+            &serde_json::json!({ "t": "command", "id": orrery_proto::ReqId::new().to_string(), "session": id, "name": "!", "args": "echo hi > typed.txt" }),
+        )
+        .unwrap();
+        assert_eq!(status, 200, "{answer}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "`!` wrote nothing in the repository"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    for made in ["docs/notes.md", "shell.txt", "typed.txt"] {
+        assert!(inner.join(made).is_file(), "{made} is in the folder");
+        assert!(!repo.path().join(made).exists(), "{made} is at the root");
+    }
+
+    end(&node, &id);
+    assert!(inner.join("docs/notes.md").is_file(), "its work stays");
+    assert!(
+        git(repo.path(), &["branch", "--list", "agent/*"]).is_empty(),
+        "no branch was made"
+    );
+}
+
+/// A folder that cannot be used is refused, each with what to do, and starts
+/// nothing.
+#[test]
+fn sessions_new_refuses_a_folder_it_cannot_use() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let count = || {
+        let (_, listed) = post(&node.http, &serde_json::json!({ "t": "sessions.list" })).unwrap();
+        let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        listed["sessions"].as_array().unwrap().len()
+    };
+    let before = count();
+    let here = repo.path().display().to_string();
+    let missing = repo.path().join("no-such-dir").display().to_string();
+    let file = repo.path().join("README.md").display().to_string();
+    for (asked, why) in [
+        (serde_json::json!({ "folder": "some/folder" }), "absolute"),
+        (serde_json::json!({ "folder": missing }), "does not exist"),
+        (serde_json::json!({ "folder": file }), "not a folder"),
+        (
+            serde_json::json!({ "folder": here, "repo": here }),
+            "`repo`",
+        ),
+        (
+            serde_json::json!({ "folder": here, "branch": "main" }),
+            "`branch`",
+        ),
+    ] {
+        let mut request = asked.clone();
+        request["t"] = "sessions.new".into();
+        request["id"] = "f1".into();
+        let (status, body) = post(&node.http, &request).unwrap();
+        assert_eq!(status, 422, "{asked}: {body}");
+        assert!(
+            body.contains("`folder`") && body.contains(why),
+            "{asked}: {body}"
+        );
+    }
+    assert_eq!(count(), before, "nothing was started");
+}
+
+/// Two folders with the same rules, one of them trusted: its rules hold and
+/// its banner says so; the other's files change nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folders_settings_apply_only_once_it_is_trusted() {
+    let (dir, home) = (workspace(), home_with(""));
+    let read = calling(
+        dir.path(),
+        1,
+        "builtin.read",
+        &serde_json::json!({ "path": "secret.txt" }),
+    );
+    let folder = || {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("secret.txt"), SECRET).unwrap();
+        denies_reading(folder.path(), "./secret.txt");
+        folder
+    };
+    let (trusted, untrusted) = (folder(), folder());
+    trust(home.path(), trusted.path());
+    let node = node(dir.path(), home.path(), &[&read, "text-turn.jsonl"]);
+
+    for (folder, is_trusted) in [(&trusted, true), (&untrusted, false)] {
+        let (_, id) = started_in(&node, folder.path(), Some("read the secret"));
+        let (_client, seen) = attach_until(&node, &id, Duration::from_secs(30), |f| {
+            finished(f) >= 1 && banner(f).is_some()
+        })
+        .await;
+        let shown = banner(&seen).unwrap();
+        assert_eq!(shown["trusted"], is_trusted, "{shown}");
+        assert_eq!(
+            says(&seen, SECRET),
+            !is_trusted,
+            "trusted: {is_trusted}; its deny rule holds only then: {seen:#?}"
+        );
+    }
+}
+
+/// A trusted folder whose settings do not resolve is refused with the file
+/// and the line: going on with the node's rules would drop its `deny`.
+#[test]
+fn a_folder_whose_settings_do_not_resolve_is_refused_until_they_are_fixed() {
+    let (dir, home) = (workspace(), home_with(""));
+    let folder = tempfile::tempdir().unwrap();
+    denies_reading(folder.path(), "./secret.txt");
+    trust(home.path(), folder.path());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+
+    for broken in [
+        "model = \"m\"\nconsent = = \n",
+        "[permissions]\ndeny = [\"read(./secret.txt\"]\n",
+    ] {
+        std::fs::write(folder.path().join(".orrery/config.toml"), broken).unwrap();
+        let (status, body) = new_in(&node, folder.path(), None);
+        assert_eq!(status, 422, "{broken}: {body}");
+        assert!(body.contains("config.toml:2"), "{broken}: {body}");
+    }
+
+    denies_reading(folder.path(), "./secret.txt");
+    started_in(&node, folder.path(), None);
+}
+
+/// After a restart the session resumes in its folder, on its folder's
+/// settings; while those do not resolve it is refused and kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_session_resumes_in_its_folder_with_its_settings() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let inner = repo.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    std::fs::write(inner.join("secret.txt"), SECRET).unwrap();
+    denies_reading(repo.path(), "./inner/secret.txt");
+    trust(home.path(), repo.path());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let (_, id) = started_in(&first, &inner, Some("what is in here?"));
+    wait_state(&first, &id, "done");
+    let row = || {
+        host_ledger(home.path())
+            .into_iter()
+            .find(|r| r["id"] == id.as_str())
+            .expect("written down")
+    };
+    assert!(same(&row()["prepared"]["cwd"], &inner), "{}", row());
+    down(first, home.path());
+
+    // Its settings broke meanwhile: refused with the place, and still there.
+    std::fs::write(repo.path().join(".orrery/config.toml"), "model = = \n").unwrap();
+    let read = calling(
+        dir.path(),
+        1,
+        "builtin.read",
+        &serde_json::json!({ "path": "secret.txt" }),
+    );
+    let second = node(
+        dir.path(),
+        home.path(),
+        &["tool-call-write-docs.jsonl", &read, "text-turn.jsonl"],
+    );
+    wait_state(&second, &id, "hibernated");
+    let submit = || {
+        post(
+            &second.http,
+            &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "again" } }),
+        )
+        .unwrap()
+    };
+    let (status, body) = submit();
+    assert_ne!(status, 200, "{body}");
+    assert!(body.contains("config.toml:1"), "{body}");
+    assert_eq!(
+        listed_row(&second, &id).expect("kept")["state"],
+        "hibernated"
+    );
+    assert!(same(&row()["prepared"]["cwd"], &inner), "{}", row());
+
+    denies_reading(repo.path(), "./inner/secret.txt");
+    let (status, body) = submit();
+    assert_eq!(status, 200, "fixed, it resumes: {body}");
+    let (_client, seen) = attach_until(&second, &id, Duration::from_secs(30), |f| {
+        finished(f) >= 2 && banner(f).is_some()
+    })
+    .await;
+    assert!(inner.join("docs/notes.md").is_file(), "it works there");
+    assert!(!says(&seen, SECRET), "its deny rule holds: {seen:#?}");
+    let shown = banner(&seen).unwrap();
+    assert_eq!(shown["trusted"], true, "{shown}");
+    assert!(same(&shown["workspace"], repo.path()), "{shown}");
+}
+
+fn submit(node: &Node, id: &str, text: &str) {
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": text } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+}
+
+/// A client still attached when its session ends reads on, and starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_session_takes_no_work_from_a_client_still_attached() {
+    let (dir, home) = (workspace(), home_with(ALLOW_SPAWN));
+    let folder = tempfile::tempdir().unwrap();
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let (_, id) = started_in(&node, folder.path(), None);
+    let (client, _) =
+        attach_until(&node, &id, Duration::from_secs(30), |f| banner(f).is_some()).await;
+    end(&node, &id);
+
+    let ask = |mut request: serde_json::Value| {
+        request["id"] = orrery_proto::ReqId::new().to_string().into();
+        request["session"] = id.as_str().into();
+        serde_json::from_value::<orrery_proto::Request>(request).expect("a request")
+    };
+    for request in [
+        serde_json::json!({ "t": "turn.submit", "input": { "text": "more" } }),
+        serde_json::json!({ "t": "run.send", "input": { "text": "more" } }),
+        serde_json::json!({ "t": "command", "name": "!", "args": "echo hi > late.txt" }),
+    ] {
+        let why = client
+            .request(&ask(request.clone()))
+            .await
+            .expect_err("the session is over")
+            .to_string();
+        assert!(why.contains("start a new one"), "{request}: {why}");
+    }
+    assert!(!folder.path().join("late.txt").exists());
+}
+
+/// The node's own session works where the node was started from, and still does after a restart from elsewhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_nodes_own_session_resumes_in_its_cwd() {
+    let (dir, home) = (workspace(), home_with(""));
+    let inner = dir.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    let first = node_started_in(&inner, dir.path(), home.path(), &["text-turn.jsonl"], &[]);
+    let (_, listed) = post(&first.http, &serde_json::json!({ "t": "sessions.list" })).unwrap();
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    let id = listed["sessions"][0]["id"].as_str().unwrap().to_owned();
+    submit(&first, &id, "hello");
+    wait_state(&first, &id, "done");
+    down(first, home.path());
+
+    let second = node(
+        dir.path(),
+        home.path(),
+        &["tool-call-write-docs.jsonl", "text-turn.jsonl"],
+    );
+    wait_state(&second, &id, "hibernated");
+    submit(&second, &id, "write the notes");
+    wait_state(&second, &id, "done");
+    assert!(inner.join("docs/notes.md").is_file(), "where it started");
+    assert!(!dir.path().join("docs/notes.md").exists());
+}
+
+/// A trusted folder's `[profiles] default` is `name`, declared as `body` says.
+fn defaults_to(root: &Path, name: &str, body: &str) {
+    std::fs::create_dir_all(root.join(".orrery")).unwrap();
+    std::fs::write(
+        root.join(".orrery/config.toml"),
+        format!("[profiles]\ndefault = \"{name}\"\n[profile.{name}]\n{body}\n"),
+    )
+    .unwrap();
+}
+
+/// A folder whose default profile allows commands: not in force for a session
+/// that named no profile, nor after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_is_held_to_the_rules_it_started_on() {
+    let (dir, home) = (workspace(), home_with("consent = \"never\"\n"));
+    let folder = tempfile::tempdir().unwrap();
+    defaults_to(folder.path(), "loose", "permissions = { spawn = true }");
+    trust(home.path(), folder.path());
+    let command = calling(
+        dir.path(),
+        1,
+        "builtin.bash",
+        &serde_json::json!({ "command": "echo hi > ran.txt" }),
+    );
+    let streams = [command.as_str(), "text-turn.jsonl"];
+    let first = node(dir.path(), home.path(), &streams);
+    let (_, id) = started_in(&first, folder.path(), Some("run it"));
+    wait_state(&first, &id, "done");
+    assert!(!folder.path().join("ran.txt").exists(), "as it started");
+    down(first, home.path());
+
+    let second = node(dir.path(), home.path(), &streams);
+    wait_state(&second, &id, "hibernated");
+    submit(&second, &id, "run it again");
+    wait_state(&second, &id, "done");
+    assert!(!folder.path().join("ran.txt").exists(), "as it resumed");
+}
+
+/// The profile a session was asked for is the one its screen and commands
+/// read, whatever the folder's default is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_session_keeps_the_profile_it_was_asked_for() {
+    let (dir, home) = (workspace(), home_with(""));
+    let folder = tempfile::tempdir().unwrap();
+    defaults_to(folder.path(), "review", "model = \"m\"");
+    trust(home.path(), folder.path());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({ "t": "sessions.new", "id": "f1", "folder": folder.path().display().to_string(), "agent": "default" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let id = made["id"].as_str().unwrap();
+    let (_client, seen) =
+        attach_until(&node, id, Duration::from_secs(30), |f| banner(f).is_some()).await;
+    let shown = banner(&seen).unwrap();
+    assert_eq!(shown["harness"], "default", "{shown}");
+}
+
+/// A node in a trusted repository whose own settings name a default profile
+/// and allow commands: a worktree of it, not trusted, has neither. Its
+/// commands work there, and it is held to its own rules after a restart too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_without_the_nodes_profile_works_on_its_own_settings() {
+    let (dir, home, repo) = (workspace(), home_with("consent = \"never\"\n"), a_repo());
+    defaults_to(
+        repo.path(),
+        "review",
+        "model = \"m\"\n[permissions]\nallow = [\"spawn(*)\"]",
+    );
+    trust(home.path(), repo.path());
+    let command = calling(
+        dir.path(),
+        1,
+        "builtin.bash",
+        &serde_json::json!({ "command": "echo hi > ran.txt" }),
+    );
+    let streams = [command.as_str(), "text-turn.jsonl"];
+    let first = node(repo.path(), home.path(), &streams);
+    let id = host_session_with_a_turn(&first, repo.path());
+    let row = listed_row(&first, &id).unwrap();
+    let ran = Path::new(row["repo"]["workspace"].as_str().unwrap()).join("ran.txt");
+    assert!(!ran.exists(), "as it started");
+    let (status, body) = post(
+        &first.http,
+        &serde_json::json!({ "t": "command", "id": orrery_proto::ReqId::new().to_string(), "session": id, "name": "profile" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let (client, _) = attach_until(&first, &id, Duration::from_secs(30), |f| {
+        says(f, "Profiles: ")
+    })
+    .await;
+    drop(client);
+    down(first, home.path());
+
+    let second = node(repo.path(), home.path(), &streams);
+    wait_state(&second, &id, "hibernated");
+    submit(&second, &id, "run it again");
+    wait_state(&second, &id, "done");
+    assert!(!ran.exists(), "as it resumed");
+}
+
+/// The long command started under the process `root`, when there is one yet.
+fn long_command_under(sys: &sysinfo::System, root: sysinfo::Pid) -> Option<sysinfo::Pid> {
+    let name = if cfg!(windows) { "PING.EXE" } else { "sleep" };
+    sys.processes().iter().find_map(|(pid, p)| {
+        if !p.name().to_string_lossy().eq_ignore_ascii_case(name) {
+            return None;
+        }
+        let mut up = p.parent();
+        for _ in 0..16 {
+            let parent = up?;
+            if parent == root {
+                return Some(*pid);
+            }
+            up = sys.process(parent)?.parent();
+        }
+        None
+    })
+}
+
+/// `sessions.end` answers when the session is over: the command it ran is
+/// gone, and the folder that command ran in can be removed at once, with a
+/// client still attached, as a tab is when the person deletes its session.
+#[tokio::test(flavor = "multi_thread")]
+async fn ending_a_session_stops_its_command_and_frees_its_folder() {
+    let (dir, home) = (workspace(), home_with(ALLOW_SPAWN));
+    let folder = tempfile::tempdir().unwrap();
+    let line = if cfg!(windows) {
+        "ping -n 600 127.0.0.1"
+    } else {
+        "sleep 600"
+    };
+    let long = calling(
+        dir.path(),
+        1,
+        "builtin.bash",
+        &serde_json::json!({ "command": line }),
+    );
+    let node = node(dir.path(), home.path(), &[&long, "text-turn.jsonl"]);
+    let (_, id) = started_in(&node, folder.path(), Some("wait for it"));
+    let (_client, _) =
+        attach_until(&node, &id, Duration::from_secs(30), |f| banner(f).is_some()).await;
+
+    let root = sysinfo::Pid::from_u32(node.child.id());
+    let mut sys = sysinfo::System::new();
+    let started = Instant::now();
+    let command = loop {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        if let Some(pid) = long_command_under(&sys, root) {
+            break pid;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the command never started under the node"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+
+    end(&node, &id);
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    assert!(sys.process(command).is_none(), "the command outlived it");
+    let path = folder.path().to_path_buf();
+    folder.close().expect("nothing holds the folder any more");
+    assert!(!path.exists());
 }

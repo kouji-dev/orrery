@@ -2,7 +2,7 @@
 // as dialogs. The acts are the app's (`app/panels.js`).
 import { cleanup, Text, View } from "nsh";
 import { Button, Modal, Muted, ds, keymap, palette, radius } from "@getorrery/app/ui";
-import { answerSend, pendingSend, runningAgents, stopAllAndQuit, stopTab } from "app/panels.js";
+import { answerSend, notStopped, pendingSend, runningAgents, stopAllAndQuit, stopTab } from "app/panels.js";
 import { post } from "app/orrery.js";
 import { screen, tabs } from "app/state.js";
 
@@ -41,6 +41,7 @@ export function Quit() {
       footer={[<Button text="Stop all and quit" onPress={stopAllAndQuit} />, <Button text="Close window" kind="primary" onPress={close} />]}
     >
       <Text style={{ color: palette.d2 }}>Your sessions run in Orrery's background service, not in this window. Open Orrery again and they are back as you left them: folders, sessions and what runs in them.</Text>
+      {notStopped().map((why) => <Text style={{ numberOfLines: 4, color: palette.er }}>{`✗ ${why}`}</Text>)}
       <View style={{ borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, flexDirection: "column", overflow: "hidden" }}>
         {running().slice(0, 8).map((t, i) => (
           <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderColor: ds.hair }}>

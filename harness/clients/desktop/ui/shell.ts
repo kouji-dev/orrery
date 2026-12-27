@@ -227,7 +227,7 @@ export const shownPanes = computed<Pane[]>(() => shownDesk()?.panes ?? []);
 /** A session's terminal: the running one, else the last with its name (an exited one); none while stopped. */
 export function termOf(session: string): Tab | undefined {
   const all = tabs().filter((t) => t.kind !== "view" && t.name === session);
-  return all.find((t) => t.kind === "orrery" || alive(t.status())) ?? all[all.length - 1];
+  return all.find((t) => alive(t.status())) ?? all[all.length - 1];
 }
 const standIns = new Map<string, Tab>();
 /**
@@ -237,7 +237,7 @@ const standIns = new Map<string, Tab>();
 export function sessionTab(session: string): Tab {
   // The running one first: an ended terminal of the same name (kept by an older build) must not hide it.
   const mine = tabs().filter((t) => t.kind !== "view" && t.name === session);
-  const live = mine.find((t) => t.kind === "orrery" || alive(t.status())) ?? mine[0];
+  const live = mine.find((t) => alive(t.status())) ?? mine[0];
   if (live) return live;
   let t = standIns.get(session);
   if (!t) {
@@ -559,7 +559,7 @@ export function watchFocus() {
     untracked(() => {
       for (const k of gone) {
         const i = tabs().findIndex((t) => t.kind === "view" && t.viewKey === k);
-        if (i >= 0) closeAppTab(i, false);
+        if (i >= 0) void closeAppTab(i, false);
       }
     });
   });

@@ -3,12 +3,12 @@
 // `new-agent`. A session and its terminal are matched by name. The launchers, model and effort are `startModel`'s.
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { AgentIcon, Button, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Toggle, cutMiddle, ds, keymap, palette, tip, radius } from "@getorrery/app/ui";
-import { askToSend, closeTab, nameProblem, renameAgent, startModel, type Launcher } from "app/panels.js";
+import { askToSend, nameProblem, renameAgent, startModel, type Launcher } from "app/panels.js";
 import { call, explain, typeTo } from "app/orrery.js";
 import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } from "app/state.js";
 import { newPrompt } from "app/wiring.js";
 import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
-import { startSession } from "../lifecycle.js";
+import { closeForGood, start, startSession } from "../lifecycle.js";
 import { FieldButton, PathField } from "../path-field.js";
 import { openSession, shownFolder, splitPane, swapPane } from "../tabs.js";
 import { landIn } from "../switcher.js";
@@ -270,12 +270,17 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       busy.set(false);
       done();
       if (editing) {
-        const i = tabs().findIndex((t) => t.kind !== "view" && t.name === editing.name);
-        if (i >= 0 && restarting) {
-          closeTab(i, false);
-          return void startSession(s).then(show, (e) => say(`✗ ${s.name} did not start again: ${explain(e)}`));
+        if (restarting && tabs().some((t) => t.kind !== "view" && t.name === editing.name)) {
+          const why = await closeForGood(editing.name).then(() => null, explain);
+          if (why === null) {
+            const at = await start(s.name);
+            if (at >= 0) show(at);
+            return;
+          }
+          say(`✗ ${editing.name} did not stop, so it runs on as it was: ${why}`);
         }
-        if (i >= 0 && s.name !== editing.name) void renameAgent(tabs()[i], s.name);
+        const t = tabs().find((x) => x.kind !== "view" && x.name === editing.name);
+        if (t && s.name !== editing.name) void renameAgent(t, s.name);
         return;
       }
       const l = launcher();

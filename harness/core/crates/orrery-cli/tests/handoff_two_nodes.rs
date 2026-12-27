@@ -544,6 +544,25 @@ async fn a_session_moves_between_two_real_nodes_and_back() {
     let pc_files = files(&pc_ws);
     let pc_history = history(&api, &id).await;
 
+    // A client attached to pc before the move, and still after it.
+    let http = line(&log, "pc's address", 30, |l| {
+        l.strip_prefix("[pc] ")
+            .filter(|l| l.starts_with("http://"))
+            .map(str::to_owned)
+    })
+    .await;
+    let mut stays = orrery_transport::listener::ws::connect(
+        &format!("{}/ws", http.trim().replace("http://", "ws://")),
+        orrery_transport::frame::Hello {
+            session: Some(id.clone()),
+            ..orrery_transport::frame::Hello::default()
+        },
+        None,
+    )
+    .await
+    .expect("attached to pc");
+    stays.next_frame().await.expect("it reads the session");
+
     // The move, while vps is not up yet: pc agrees and waits for it, and a
     // prompt on pc meanwhile is refused, not forked.
     let mover = {
@@ -645,8 +664,20 @@ async fn a_session_moves_between_two_real_nodes_and_back() {
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+    // What stayed attached starts nothing here: the session would fork.
+    let why = stays
+        .request(&orrery_proto::Request::TurnSubmit {
+            id: orrery_proto::ReqId::new(),
+            session: id.parse().unwrap(),
+            input: orrery_proto::UserInput::text("one for pc"),
+        })
+        .await
+        .expect_err("the session left pc")
+        .to_string();
+    assert!(why.contains("ended"), "{why}");
+    drop(stays);
     line(&log, "eviction", 30, |l| {
-        (l.starts_with("[pc]") && l.contains("evicted the moved session's kernel")).then_some(())
+        (l.starts_with("[pc]") && l.contains("let go of the session's kernel")).then_some(())
     })
     .await;
 

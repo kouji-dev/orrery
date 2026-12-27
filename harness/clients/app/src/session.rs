@@ -25,16 +25,31 @@
 //!   kept twice (store and scrollback) for the tab's life.
 //! - Extension segments are grouped by the host from the frames it saw: a
 //!   tab attached after a segment started draws its messages loose.
+//! - A session whose start was not answered is ended for a minute at most ([`Waits`]), then left with a log line.
 
 use parking_lot::Mutex;
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use futures_util::FutureExt as _;
 use orrery_bind::BindCtx;
 use orrery_client::SurfaceStore;
 use orrery_proto::NodeKind;
-use orrery_transport::{frame::Hello, listener::ws};
+use orrery_transport::{
+    TransportError,
+    frame::Hello,
+    listener::ws,
+    node::{SESSIONS_END, SESSIONS_LIST, SESSIONS_NEW},
+};
 use serde_json::{Map, Value, json};
+use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use crate::host::Core;
 
@@ -49,34 +64,96 @@ const SENT: &[&str] = &[
 ];
 
 struct Tab {
+    at: At,
     requests: ws::WsRequests,
     session: String,
     pump: tokio::task::AbortHandle,
 }
 
-type Tabs = Arc<Mutex<HashMap<String, Tab>>>;
+/// Where a closing tab's session's end is told.
+type Ended = oneshot::Sender<Result<(), String>>;
 
-/// The shell's session calls: `orrery.session.open {key, session?}` (an id,
-/// `new` by default), `orrery.session.send {key, request}`,
-/// and `orrery.session.close {key}`. `node` and `token` are the app's
-/// `--node` and `--token`.
+enum Slot {
+    /// Dropped: the tab was closed while it opened. Sent: closed, and the end is waited for.
+    Opening(oneshot::Sender<Ended>),
+    Open(Tab),
+    /// It may still run on the node: a close with `end` tries again.
+    Unended(Unended),
+}
+
+struct Unended {
+    at: At,
+    session: String,
+    /// Its start was not answered and is still waited for: the node may not list it yet.
+    starting: Arc<AtomicBool>,
+}
+
+impl Unended {
+    fn new(at: At, session: String, starting: bool) -> Self {
+        Self {
+            at,
+            session,
+            starting: Arc::new(AtomicBool::new(starting)),
+        }
+    }
+
+    async fn end(&self) -> Result<(), String> {
+        let starting = self.starting.load(Ordering::SeqCst);
+        self.at.end(&self.session, starting).await
+    }
+}
+
+type Tabs = Arc<Mutex<HashMap<String, Slot>>>;
+
+/// How long the node is waited for.
+#[derive(Clone, Copy, Debug)]
+pub struct Waits {
+    /// For one answer, reaching the node included: a start, an attach, an end.
+    pub answer: Duration,
+    /// Between two tries to end a session whose start was not answered.
+    pub again: Duration,
+    /// For all those tries.
+    pub give_up: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self {
+            answer: Duration::from_secs(30),
+            again: Duration::from_secs(3),
+            give_up: Duration::from_secs(60),
+        }
+    }
+}
+
+/// The shell's session calls: `orrery.session.open {key, session?, folder?}` (an id, `new` by default, started in
+/// `folder`), `orrery.session.send {key, request}`, and `orrery.session.close {key, end?}` (`end`: its session ends
+/// on the node too, answered once it is over). `node` and `token` are the app's `--node` and `--token`.
 pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
+    serve_with(core, node, token, Waits::default());
+}
+
+/// [`serve`], with its waits.
+pub fn serve_with(core: &Core, node: Option<String>, token: Option<String>, waits: Waits) {
     let tabs: Tabs = Arc::default();
     let ch = &core.shell;
 
     let (t, rt, shell) = (Arc::clone(&tabs), core.rt.clone(), core.shell.clone());
     ch.handle("orrery.session.open", move |call| {
-        let key = call.data()["key"].as_str().unwrap_or_default().to_owned();
-        let session = call.data()["session"].as_str().unwrap_or("new").to_owned();
-        let (tabs, shell, node, token, rt2) = (
-            Arc::clone(&t),
-            shell.clone(),
-            node.clone(),
-            token.clone(),
-            rt.clone(),
-        );
+        let text = |k: &str| call.data()[k].as_str().map(str::to_owned);
+        let key = text("key").unwrap_or_default();
+        let session = text("session").unwrap_or_else(|| "new".to_owned());
+        let folder = text("folder");
+        let (stop, stopped) = oneshot::channel();
+        // Before the task: a close that follows at once finds it.
+        if let Some(Slot::Open(old)) = t.lock().insert(key.clone(), Slot::Opening(stop)) {
+            old.pump.abort();
+        }
+        let (tabs, shell, node, token) =
+            (Arc::clone(&t), shell.clone(), node.clone(), token.clone());
         rt.spawn(async move {
-            match open(&key, &session, node.as_deref(), token, shell, &rt2, &tabs).await {
+            let opened = open(&session, folder.as_deref(), node.as_deref(), token, waits).await;
+            match settle(key, opened, stopped, &shell, &tabs).await {
                 Ok(ack) => call.resolve(ack),
                 Err(why) => call.reject(json!({ "error": why }).to_string()),
             }
@@ -86,13 +163,13 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
     let (t, rt) = (Arc::clone(&tabs), core.rt.clone());
     ch.handle("orrery.session.send", move |call| {
         let key = call.data()["key"].as_str().unwrap_or_default();
-        let found = t
-            .lock()
-            .get(key)
-            .map(|tab| (tab.requests.clone(), tab.session.clone()));
+        let found = match t.lock().get(key) {
+            Some(Slot::Open(tab)) => Some((tab.requests.clone(), tab.session.clone())),
+            _ => None,
+        };
         let Some((requests, session)) = found else {
             call.reject(
-                json!({ "error": "this tab has no session: close it and open Orrery again" })
+                json!({ "error": "this tab has no session: stop it, then start it again" })
                     .to_string(),
             );
             return;
@@ -112,31 +189,209 @@ pub fn serve(core: &Core, node: Option<String>, token: Option<String>) {
         });
     });
 
-    let t = Arc::clone(&tabs);
+    let (t, rt, shell) = (Arc::clone(&tabs), core.rt.clone(), core.shell.clone());
     ch.handle("orrery.session.close", move |call| {
-        let key = call.data()["key"].as_str().unwrap_or_default();
-        if let Some(tab) = t.lock().remove(key) {
-            tab.pump.abort();
+        let end = call.data()["end"] == true;
+        let key = call.data()["key"].as_str().unwrap_or_default().to_owned();
+        // Held to the end: an opening tab asks whether it was closed under the same lock.
+        let mut tabs = t.lock();
+        let slot = match tabs.remove(&key) {
+            Some(Slot::Open(tab)) => {
+                tab.pump.abort();
+                Some(Slot::Unended(Unended::new(tab.at, tab.session, false)))
+            }
+            slot => slot,
+        };
+        match slot {
+            Some(Slot::Unended(left)) if end => {
+                let (tabs, shell) = (Arc::clone(&t), shell.clone());
+                rt.spawn(async move {
+                    let ended = left.end().await;
+                    if let Err(why) = &ended {
+                        tabs.lock()
+                            .entry(key.clone())
+                            .or_insert(Slot::Unended(left));
+                        // A tab kept for a second try takes no more input: it says so.
+                        let _ = shell.send(
+                            "session.lost",
+                            json!({ "key": key, "why": format!("its session could not be ended: {why}") }),
+                        );
+                    }
+                    answer_end(call, ended);
+                });
+            }
+            Some(Slot::Opening(stop)) if end => {
+                let (tx, rx) = oneshot::channel();
+                let _ = stop.send(tx);
+                rt.spawn(async move { answer_end(call, rx.await.unwrap_or(Ok(()))) });
+            }
+            _ => call.resolve(Value::Null),
         }
-        call.resolve(Value::Null);
     });
 }
 
-/// Connect a tab to `session` and start forwarding its frames.
+fn answer_end(call: nsh_engine::HostCall, ended: Result<(), String>) {
+    match ended {
+        Ok(()) => call.resolve(Value::Null),
+        Err(why) => call.reject(json!({ "error": why }).to_string()),
+    }
+}
+
+/// The node a tab is on.
+#[derive(Clone)]
+struct At {
+    url: String,
+    /// The app's `--node`: none, and `url` is the one the node recorded when the tab opened.
+    node: Option<String>,
+    token: Option<String>,
+    waits: Waits,
+}
+
+impl At {
+    /// `work`, given up after [`Waits::answer`]: a node that hangs may take a connection and never say a word.
+    async fn within<T>(
+        &self,
+        work: impl Future<Output = Result<T, TransportError>>,
+    ) -> Result<T, TransportError> {
+        let limit = self.waits.answer;
+        tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
+            let why = format!("the node did not answer within {} s", limit.as_secs());
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, why).into())
+        })
+    }
+
+    async fn connect(&self, hello: Hello) -> Result<ws::WsClient, TransportError> {
+        let hello = Hello {
+            client: Some("orrery-app".to_owned()),
+            token: self.token.clone(),
+            ..hello
+        };
+        ws::connect(&self.url, hello, self.token.as_deref()).await
+    }
+
+    /// One request to the node itself, on a connection of its own: a session's own may close as it ends.
+    async fn ask(&self, mut request: Value) -> Result<Value, TransportError> {
+        request["id"] = json!(orrery_proto::ReqId::new().to_string());
+        self.within(async {
+            // The frames' half is kept: without it the client stops reading, replies too.
+            let (_frames, requests) = self.connect(Hello::default()).await?.into_split();
+            requests.raw(request).await
+        })
+        .await
+    }
+
+    /// Ends `session` on the node as it is now: one that restarted is at another address. No node, or one that does
+    /// not hold it, and it is over, unless its start is still waited for (`starting`).
+    async fn end(&self, session: &str, starting: bool) -> Result<(), String> {
+        let Some(url) = crate::node::known(self.node.as_deref()) else {
+            return Ok(());
+        };
+        let now = Self {
+            url,
+            ..self.clone()
+        };
+        let said = |e: TransportError| match e {
+            TransportError::Refused(_) | TransportError::Denied { .. } => e.to_string(),
+            e => format!("{e}: `orrery node status` says whether the node runs"),
+        };
+        self.within(async {
+            let held = match now.ask(json!({ "t": SESSIONS_LIST })).await {
+                Err(_) if now.nothing_listens().await => return Ok(()),
+                held => held?,
+            };
+            let list = held["sessions"].as_array();
+            if !starting && list.is_some_and(|l| l.iter().all(|s| s["id"] != session)) {
+                return Ok(());
+            }
+            now.ask(json!({ "t": SESSIONS_END, "session": session }))
+                .await
+                .map(drop)
+        })
+        .await
+        .map_err(said)
+    }
+
+    /// The machine itself says no program is at the address; anything else (a timeout, an unknown host) proves nothing.
+    async fn nothing_listens(&self) -> bool {
+        let host = self.url.split('/').nth(2).unwrap_or_default();
+        tokio::net::TcpStream::connect(host)
+            .await
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused)
+    }
+
+    /// Ends a session whose start was not answered. The node knows no such session while it builds it, so a refusal
+    /// is tried again.
+    async fn end_late(&self, session: &str) {
+        let tries = async {
+            while let Err(why) = self.end(session, true).await {
+                crate::log::info("session", &format!("`{session}` is not ended yet: {why}"));
+                tokio::time::sleep(self.waits.again).await;
+            }
+        };
+        if tokio::time::timeout(self.waits.give_up, tries)
+            .await
+            .is_err()
+        {
+            crate::log::warn(
+                "session",
+                &format!(
+                    "gave up ending `{session}`, whose start was not answered: `orrery node status` lists it if it runs"
+                ),
+            );
+        }
+    }
+}
+
+struct Opened {
+    at: At,
+    ack: Value,
+    conn: Value,
+    session: String,
+    /// This open started it.
+    started: bool,
+    frames: ws::WsFrames,
+    requests: ws::WsRequests,
+}
+
+/// What an open that failed leaves on the node.
+enum Left {
+    Nothing,
+    Session(At, String),
+    /// It may still start.
+    Maybe(At, String),
+}
+
+/// Starts the session in `folder` when asked for a new one there, and connects to it.
 async fn open(
-    key: &str,
     session: &str,
+    folder: Option<&str>,
     node: Option<&str>,
     token: Option<String>,
-    shell: crate::log::Shell,
-    rt: &tokio::runtime::Handle,
-    tabs: &Tabs,
-) -> Result<Value, String> {
-    let url = crate::node::address(node).await?;
+    waits: Waits,
+) -> Result<Opened, (String, Left)> {
+    let url = crate::node::address(node)
+        .await
+        .map_err(|why| (why, Left::Nothing))?;
+    let at = At {
+        url,
+        node: node.map(str::to_owned),
+        token,
+        waits,
+    };
+    let folder = folder.filter(|_| session == "new");
+    let id = match folder {
+        Some(folder) => start(&at, folder).await?,
+        None => session.to_owned(),
+    };
+    let failed = |why: String| {
+        let left = match folder {
+            Some(_) => Left::Session(at.clone(), id.clone()),
+            None => Left::Nothing,
+        };
+        (why, left)
+    };
     let hello = Hello {
-        session: Some(session.to_owned()),
-        client: Some("orrery-app".to_owned()),
-        token: token.clone(),
+        session: Some(id.clone()),
         // The app draws the whole Tier 1 set, consent included: its tabs answer prompts.
         draws: Some(
             orrery_ext_api::elements::REQUIRED_TO_RUN
@@ -146,37 +401,133 @@ async fn open(
         ),
         ..Hello::default()
     };
-    let client = ws::connect(&url, hello, token.as_deref())
-        .await
-        .map_err(|e| {
-            format!("could not attach to session `{session}` at {url} ({e}): `orrery node status` says whether the node runs")
-        })?;
+    let client = at.within(at.connect(hello)).await.map_err(|e| {
+        failed(format!("could not attach to session `{id}` at {} ({e}): `orrery node status` says whether the node runs", at.url))
+    })?;
     let ack = client.ack().clone();
     if let Some(why) = ack.refused {
-        return Err(why);
+        return Err(failed(why));
     }
-    let Some(id) = ack.session.clone() else {
-        return Err(format!(
-            "the node holds no session `{session}`: open the tab with `new` to start one"
-        ));
+    let Some(on) = ack.session else {
+        return Err(failed(format!(
+            "the node holds no session `{id}`: open the tab with `new` to start one"
+        )));
     };
     let conn = serde_json::to_value(ack.conn).unwrap_or(Value::Null);
     let (frames, requests) = client.into_split();
-    let pump = rt
-        .spawn(pump(frames, shell, key.to_owned(), conn.clone()))
-        .abort_handle();
-    let old = tabs.lock().insert(
-        key.to_owned(),
-        Tab {
-            requests,
-            session: id.clone(),
-            pump,
-        },
-    );
-    if let Some(old) = old {
-        old.pump.abort();
+    Ok(Opened {
+        ack: json!({ "session": on, "machine": ack.machine, "conn": conn }),
+        conn,
+        session: on,
+        started: session == "new",
+        frames,
+        requests,
+        at,
+    })
+}
+
+/// A new session in `folder`, under an id of the app's: it can be ended even when the node never answers.
+async fn start(at: &At, folder: &str) -> Result<String, (String, Left)> {
+    let id = orrery_proto::SessionId::new().to_string();
+    let asked = at.ask(json!({ "t": SESSIONS_NEW, "session": id, "folder": folder }));
+    let made = match asked.await {
+        Ok(made) => made,
+        Err(e @ (TransportError::Refused(_) | TransportError::Denied { .. })) => {
+            return Err((e.to_string(), Left::Nothing));
+        }
+        Err(e) => {
+            return Err((
+                format!(
+                    "the node did not say whether the agent started ({e}): `orrery node status` says whether it runs"
+                ),
+                Left::Maybe(at.clone(), id),
+            ));
+        }
+    };
+    if !made["folder"].is_string() {
+        return Err((
+            format!(
+                "Orrery's background service is older than the app and cannot start the agent in {folder}: run Restart service (Commands), then open it again"
+            ),
+            Left::Session(at.clone(), id),
+        ));
     }
-    Ok(json!({ "session": id, "machine": ack.machine, "conn": conn }))
+    Ok(id)
+}
+
+/// Gives the tab what [`open`] answered, or ends what it left when it failed or the tab was closed meanwhile.
+async fn settle(
+    key: String,
+    opened: Result<Opened, (String, Left)>,
+    mut stopped: oneshot::Receiver<Ended>,
+    shell: &crate::log::Shell,
+    tabs: &Tabs,
+) -> Result<Value, String> {
+    let (mut closing, opened) = {
+        let mut tabs = tabs.lock();
+        match (stopped.try_recv(), opened) {
+            (Err(TryRecvError::Empty), Ok(o)) => {
+                let pump = tokio::spawn(pump(o.frames, shell.clone(), key.clone(), o.conn));
+                let tab = Tab {
+                    at: o.at,
+                    requests: o.requests,
+                    session: o.session,
+                    pump: pump.abort_handle(),
+                };
+                tabs.insert(key.clone(), Slot::Open(tab));
+                return Ok(o.ack);
+            }
+            other => other,
+        }
+    };
+    let (why, left) = match opened {
+        Err(failed) => failed,
+        // One it did not start is ended only when asked.
+        Ok(o) if o.started || closing.is_ok() => (
+            "the tab was closed while it opened".to_owned(),
+            Left::Session(o.at, o.session),
+        ),
+        Ok(_) => return Err("the tab was closed while it opened".to_owned()),
+    };
+    let (ended, unended) = match left {
+        Left::Nothing => (Ok(()), None),
+        Left::Session(at, id) => {
+            let ended = at.end(&id, false).await.inspect_err(|e| {
+                crate::log::warn("session", &format!("`{id}` was not ended: {e}"));
+            });
+            let left = ended.is_err().then(|| Unended::new(at, id, false));
+            (ended, left)
+        }
+        Left::Maybe(at, id) => {
+            let left = Unended::new(at.clone(), id.clone(), true);
+            let starting = Arc::clone(&left.starting);
+            tokio::spawn(async move {
+                at.end_late(&id).await;
+                starting.store(false, Ordering::SeqCst);
+            });
+            (Err(why.clone()), Some(left))
+        }
+    };
+    {
+        let mut tabs = tabs.lock();
+        // Still opening until here: a close meanwhile waits for this end.
+        if matches!(closing, Err(TryRecvError::Empty)) {
+            closing = stopped.try_recv();
+            if matches!(closing, Err(TryRecvError::Empty)) {
+                tabs.remove(&key);
+            }
+        }
+        // A tab that closed with no end asked comes back to nothing.
+        if let Some(left) = unended
+            && !matches!(closing, Err(TryRecvError::Closed))
+        {
+            tabs.entry(key).or_insert(Slot::Unended(left));
+        }
+    }
+    if let Ok(closing) = closing {
+        let _ = closing.send(ended);
+    }
+    Err(why)
 }
 
 /// Frames in, `session.state` out: what arrived together is drawn once.
@@ -197,7 +548,7 @@ async fn pump(mut frames: ws::WsFrames, shell: crate::log::Shell, key: String, c
     }
     let _ = shell.send(
         "session.lost",
-        json!({ "key": key, "why": "the session's connection closed: open the tab again, or check `orrery node status`" }),
+        json!({ "key": key, "why": "the session's connection closed: `orrery node status` says whether the node runs" }),
     );
 }
 
