@@ -69,7 +69,7 @@
     return 'just now'
   }
   // The order of a day: what runs, what waits for a look, what comes next, and the rest closed
-  const GROUPS = [['yes', 'Waiting for your yes'], ['building', 'Building now'], ['review', 'Built, waiting for your review'], ['next', 'Up next'],
+  const GROUPS = [['building', 'Building now'], ['review', 'Built, waiting for your review'], ['next', 'Up next'],
     ['draft', 'Not judged yet'], ['later', 'Good, but not now'], ['closed', 'Closed']]
   const SHUT = ['later', 'closed']
   const shut = new Map(SHUT.map(g => [g, true]))
@@ -101,8 +101,6 @@
     const need = [], copy = (words, code, button) => need.push(el('li', {}, el('span', words), button ?? el('button', { className: 'btn', textContent: 'Copy command', onclick: async e => {
       await navigator.clipboard.writeText(code); e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy command', 1500) } }), code && el('code', code)))
     for (const q of data.questions) copy(`The loops ask: ${q.text.split('\n')[0].replace(/^#+ /, '')} Answer at the end of the file.`, `${q.dir}/product/approvals.md`, '')
-    for (const i of data.items.filter(i => i.group === 'yes')) copy(`Say yes to a big idea, or leave it: ${i.title}`, `node .orrery/bucket.mjs approve ${i.id}`,
-      el('button', { className: 'btn', textContent: 'Read it', onclick: () => choose(i.id) }))
     const runs = Object.entries(Object.groupBy(data.items.filter(i => i.group === 'review'), i => i.run)), b = data.loops.find(l => l.name === 'builder')
     for (const [run, list] of runs) copy(`Review ${run}, ${list[0].subject} (${list.length} ${list.length > 1 ? 'ideas' : 'idea'})${runs.length >= data.limit ? '. The builder waits for this' : ''}`,
       `git log -p --grep="Orrery-Run: ${run}$" ${b?.branch ?? ''}`.trim())
@@ -142,7 +140,8 @@
     if (!i) return box.replaceChildren(el('p', { className: 'soft', textContent: 'Choose an idea to read it. The arrow keys move through the list.' }))
     const to = id => el('p', {}, el('button', { className: 'link', type: 'button', textContent: find(id)?.title ?? id, onclick: () => choose(id) }))
     const links = [['Part of', [i.parent]], ['Merged into', [i.into]], ['Comes after', [i.after]], ['Its parts', data.items.filter(x => x.parent === i.id).map(x => x.id)],
-      ['Merged into it', data.items.filter(x => x.into === i.id).map(x => x.id)]].filter(([, ids]) => ids.some(Boolean))
+      ['Merged into it', data.items.filter(x => x.into === i.id).map(x => x.id)],
+      ['In the same group', i.group ? data.items.filter(x => x.group === i.group && x !== i).map(x => x.id) : []]].filter(([, ids]) => ids.some(Boolean))
     const past = [[i.time, `Found by ${i.source}`]]
     for (const h of i.history) {
       if (h.started) past.push([h.started, `Building started, in ${h.run}: ${h.subject}`])
@@ -151,7 +150,7 @@
     }
     box.replaceChildren(el('button', { id: 'close', className: 'btn', type: 'button', textContent: 'Close', onclick: () => choose('') }), el('h2', i.title),
       el('p', { className: 'soft', textContent: [WORDS[i.status], `P${i.priority}`, i.size === 'big' && 'Big', i.kind === 'security' ? 'Security, private to this computer' : cap(i.kind), products(i).map(cap).join(', ')].filter(Boolean).join(' · ') }),
-      ...story(i.detail), ...links.flatMap(([name, ids]) => [el('h3', name), ...ids.map(to)]),
+      ...story(i.detail), ...(i.hint ? [el('h3', 'Hint for the builder'), el('p', i.hint)] : []), ...links.flatMap(([name, ids]) => [el('h3', name), ...ids.map(to)]),
       el('h3', 'What happened'), el('ol', { className: 'past' }, ...past.reverse().map(([t, words]) => el('li', {}, words, el('div', { className: 'soft', title: new Date(t).toLocaleString(), textContent: ago(t) })))),
       el('p', { className: 'soft' }, el('code', i.id)))
   }

@@ -2,7 +2,7 @@
 // For you only: <builder|ideator> stop, and accept
 import fs from 'node:fs'
 import { execSync, execFileSync } from 'node:child_process'
-import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting, items, git, quiet, dirty, who, waitsForYes } from './lib.mjs'
+import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting, items, git, quiet, dirty, who, adoptRules, isFull, lacksFeatures, notCompared } from './lib.mjs'
 import { adopt, share, follow, news } from './sync.mjs'
 
 const [loop, cmd, why] = process.argv.slice(2)
@@ -25,7 +25,8 @@ if (loop === 'accept') {    // you accept vision.md and workflow.md as they are 
   process.exit(0)
 }
 
-// Vision and workflow must match the copies you approved
+// Vision and workflow must match the copies you approved. What you merged into main is approved too
+adoptRules()
 for (const f of ['vision', 'workflow']) {
   const ok = read(`${FILE.approved}/${f}.md`)
   if (!ok) fail('Not set up yet. Ask the user to start with: bash .orrery/start.sh')
@@ -39,15 +40,13 @@ if (cmd === 'start' && loop === 'builder' && [undefined, 'main'].includes(branch
   fail('The builder commits each run, so it needs a branch of its own. Ask the user to run: git worktree add ../orrery-builder -b builder-loop origin/main, and to start it there')
 
 const show = () => {
-  if (s.at === FIRST || s.at === 'I2') follow(loop)
-  else if (loop === 'builder') news()
-  if (s.at === 'I1') {
-    const all = items(), big = all.filter(i => i.status === 'new' && waitsForYes(i, all) === i)
-    if (big.length) console.log('Big ideas wait for the user\'s yes. Tell them, then carry on:\n' + big.map(i => `  ${i.id} ${i.title}`).join('\n'))
-  }
+  if ((s.at === FIRST || s.at === 'I2') && follow(loop))
+    return console.log(`The user changed the rules of the loops on main, and they are in place here now. Load the orrery-${loop} skill again, then run: node .orrery/step.mjs ${loop} show`)
+  if (loop === 'builder' && !['I1', 'I2'].includes(s.at)) news()
   const rest = resting(loop, s)
   if (rest) return console.log(`Resting: ${rest}. End your turn now. The half-hour pulse will wake you.`)
   if (read(noteFile(loop))) { console.log(read(noteFile(loop))); fs.rmSync(noteFile(loop)) }
+  if (s.at === 'D1' && isFull(items()) && lacksFeatures(items())) console.log('The bucket is full, but short of features. This round looks for features and big ideas only.')
   const n = steps[s.at]
   console.log(`Now at ${n.id} (${n.stage}): ${n.text}\n${n.detail}\n`
     + (n.skill ? `Load the ${n.skill} skill if it is not loaded yet.\n` : '')
@@ -82,6 +81,11 @@ else {
   if (!why) fail('Give a reason or a result')
   if (n.id === 'B11' && (dirty() || items().some(i => i.status === 'doing')))
     fail('First commit the run: node .orrery/step.mjs builder commit "what changed"')
+  if (n.id === 'D9') {
+    const left = notCompared(items()), drafts = items().some(i => i.status === 'draft')
+    if (left.length) fail(`${left.length} open idea(s) are not compared with the bucket yet: ${left.slice(0, 8).map(i => i.id).join(', ')}. See them with: node .orrery/bucket.mjs compare`)
+    if (cmd === 'yes' && !drafts) fail('Add the solution as a draft first, with the ids of the ideas it ends')
+  }
   let answer = cmd
   if (answer === 'yes' && config.proof?.[n.id]) {
     try { execSync(config.proof?.[n.id], { cwd: root, stdio: 'inherit' }) }

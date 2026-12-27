@@ -21,7 +21,8 @@ Orrery does not train models, and it never depends on a single company.
 ## Current
 
 - **First, two products people can rely on every day:** `orrery` in the terminal, and Orrery Desktop.
-- **Reliability before new features:** crashes, security, speed and memory come first.
+- **New features lead:** half of the work goes to big, innovative features. Security, enhancements and fixes share the
+  rest, and a crash always comes first.
 - **Easy to start:** a new user installs it, connects any model and finishes a first task without help.
 - **Easy to extend:** building and sharing an extension is simple and well documented.
 - **In the open:** a public repository, with every build and release made by GitHub.

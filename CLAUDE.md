@@ -214,6 +214,10 @@ None, not even a WIP commit, until the user has reviewed the working tree. Two e
 waiting for the review (`unreviewedRuns` in `.orrery/config.json`); the ideator's script sends its judged ideas to `main`, and only `product/bucket-ideator.jsonl` and
 `product/ideas.md`, never during a release.
 
+The loops also build without asking first, big features included, and the user reviews later. Where a feature conflicts with a
+decision, the builder writes the new one as **proposed** and leaves the old one untouched until the user accepts it. An
+invariant stays closed to them.
+
 **`main` stays up to date.** A reviewed commit reaches `main` in the same step as its branch:
 `git push origin HEAD:main`, fast-forward only and never forced, then the local branch too:
 `git fetch origin main:main`. A push is not done until local `main` and `origin/main` are the same

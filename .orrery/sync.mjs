@@ -1,14 +1,13 @@
 // .orrery/sync.mjs: how the loops meet. Each works on its own branch; main is where they exchange.
-//   The ideator sends its judged ideas to main in batches: at the end of a round, at once for a crash, or when five validated ones wait.
+//   The ideator sends its judged ideas to main at the end of a round, once they are compared with the whole bucket. Only a crash goes at once.
 //   Both take main in when they are between two pieces of work: the builder rebases before a run, the ideator before a round.
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { dir, root, read, FILE, BUCKET, config, items, combine, stamped, parseLines, git, quiet, dirty, mergedRuns } from './lib.mjs'
+import { dir, root, read, FILE, BUCKET, items, combine, stamped, parseLines, git, quiet, dirty, mergedRuns, fetchMain as fetch, adoptRules, unnamed } from './lib.mjs'
 
 const say = m => console.log(m)
 const IDEAS = 'product/ideas.md'
 const inMain = f => quiet(() => git('show', 'origin/main:' + f)) ?? ''
-const fetch = () => quiet(() => (git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'), true))
 const jsonl = lines => lines.map(l => JSON.stringify(l) + '\n').join('')
 
 // At the start: ideas an earlier version of the loops left uncommitted in the user's file go to this loop's own
@@ -35,7 +34,7 @@ export function table(all) {
   const cell = t => String(t ?? '').replace(/\s+/g, ' ').replaceAll('|', '/')
   return '# Validated ideas\n\nWritten by the loops. Do not edit.\n\n| Added | Priority | Product | Kind | Idea | Why it is worth it | Status | Run |\n|---|---|---|---|---|---|---|---|\n'
     + all.filter(i => i.valid && i.kind !== 'security').map(i =>
-      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status}${i.size === 'big' && !i.approved && i.status === 'new' ? ', big: waits for a yes' : ''} | ${cell(i.run && `${i.run}: ${i.subject}`)} |\n`).join('')
+      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status}${i.size === 'big' && i.status === 'new' ? ', big' : ''} | ${cell(i.run && `${i.run}: ${i.subject}`)} |\n`).join('')
 }
 
 // A harness release pushes its own commit to main, and one in between stops it (CLAUDE.md). It shows as a release/ branch,
@@ -53,11 +52,11 @@ function releasing() {
 export function share(step) {
   if (!['D6', 'D8'].includes(step)) return
   const drafts = new Set(items().filter(i => i.status === 'draft').map(i => i.id))
-  const mine = parseLines(read(`${root}/${BUCKET.ideator}`)).filter(l => !drafts.has(l.id))
+  const mine = parseLines(unnamed(read(`${root}/${BUCKET.ideator}`))).filter(l => !drafts.has(l.id))
   const waiting = () => { const there = new Set(inMain(BUCKET.ideator).split('\n')); return mine.filter(l => !there.has(JSON.stringify(l))) }
   const fresh = waiting(), valid = new Set(fresh.filter(l => l.valid).map(l => l.id))
   const crash = items().some(i => valid.has(i.id) && i.kind === 'crash')
-  if (!fresh.length || (step === 'D6' && !crash && valid.size < (config.shareAt ?? 5))) return
+  if (!fresh.length || (step === 'D6' && !crash)) return
   const later = why => say(`The ideas stay here for now: ${why}. The script tries again after the next verdicts.`)
   const index = FILE.gitDir + '/orrery-share-index'
   const env = { ...process.env, GIT_INDEX_FILE: index, GIT_TERMINAL_PROMPT: '0' }
@@ -81,14 +80,15 @@ export function share(step) {
   } catch (e) { later(String(e.stderr || e.message).trim().split('\n').at(-1)) } finally { fs.rmSync(index, { force: true }) }
 }
 
-// Bring this branch onto the latest main. Called only between two runs or two rounds.
+// Bring this branch onto the latest main. Called only between two runs or two rounds. True when the rules of the loops changed with it:
+// only the user merges into main, and the ideator's own commits there hold nothing but its two files (share), so those rules are theirs.
 export function follow(loop) {
   if (!fetch() || git('rev-list', '--count', 'HEAD..origin/main') === '0') return
   if (loop === 'builder' && items().some(i => i.status === 'doing')) return
   const again = 'git rebase --autostash origin/main, then bash .orrery/start.sh ' + loop
-  // The loop's own rules only change when the user starts the loop again
-  if (git('diff', '--name-only', 'HEAD...origin/main', '--', '.orrery', '.claude', 'product/vision.md'))
-    return say(`main has a newer vision, workflow or loop. Tell the user to run in this folder: ${again}`)
+  // By content, not by history: a change that both sides already have is no news
+  const touched = git('diff', '--name-only', 'HEAD...origin/main', '--', '.orrery', '.claude', 'product/vision.md').split('\n').filter(Boolean)
+  const rules = touched.length && git('diff', '--name-only', 'HEAD', 'origin/main', '--', ...touched)
   if (dirty()) return say('This folder has changes, so it was not brought up to main. Tell the user:\n' + dirty())
   const own = `${root}/${BUCKET[loop]}`, text = read(own), before = new Set(ready())
   try {
@@ -107,6 +107,8 @@ export function follow(loop) {
   } finally { if (text) fs.writeFileSync(own, text) }
   const more = ready().filter(id => !before.has(id)).length
   say(`This branch now sits on the latest main.${more ? ` ${more} new idea(s) came with it.` : ''}`)
+  if (rules) adoptRules()
+  return !!rules
 }
 const ready = () => items().filter(i => i.status === 'new').map(i => i.id)
 

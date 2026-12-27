@@ -3,10 +3,9 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { root, read, texts, combine, stamped, parse, git, quiet, mergedRuns, waitsForYes, reviewLimit, BUCKET, LOOPS } from '../../../.orrery/lib.mjs'
+import { root, read, texts, combine, stamped, parse, git, quiet, mergedRuns, laneOf, turn, reviewLimit, BUCKET, LOOPS } from '../../../.orrery/lib.mjs'
 
 const port = Number(process.argv[2]) || 4500
-const urgent = i => ['crash', 'security'].includes(i.kind) ? 0 : 1
 const worktrees = () => (quiet(() => git('worktree', 'list', '--porcelain')) ?? '').split('\n\n').filter(Boolean).map(w => ({
   dir: w.match(/^worktree (.*)$/m)?.[1], branch: w.match(/^branch refs\/heads\/(.*)$/m)?.[1] })).filter(w => w.dir && fs.existsSync(w.dir))
 
@@ -22,7 +21,7 @@ function bucket(trees) {
 function group(i, all, merged) {
   if (i.status === 'doing') return 'building'
   if (i.status === 'built') return merged.has(i.run) ? 'closed' : 'review'
-  if (i.status === 'new') return waitsForYes(i, all) === i ? 'yes' : 'next'
+  if (i.status === 'new') return 'next'
   return { draft: 'draft', later: 'later' }[i.status] ?? 'closed'
 }
 
@@ -31,9 +30,10 @@ function data() {
   const merged = all.some(i => i.status === 'built') ? mergedRuns() : new Set()
   const history = Object.groupBy(Object.values(lines).flatMap(stamped).sort((x, y) => x.at < y.at ? -1 : 1), l => l.id)
   const finished = id => { const i = all.find(x => x.id === id); return i?.into ? finished(i.into) : ['built', 'released', 'done'].includes(i?.status) }
+  const { lane } = turn(all.filter(i => i.status === 'new' && (!i.after || finished(i.after))), all), later = i => i.kind === 'crash' ? 0 : laneOf(i, all) === lane ? 1 : 2
   const items = all.map(i => ({ ...i, group: group(i, all, merged), history: history[i.id],
-    waits: i.after && !finished(i.after) ? i.after : i.status === 'new' && waitsForYes(i, all) !== i ? waitsForYes(i, all)?.id : undefined }))
-    .sort((x, y) => (x.waits ? 1 : 0) - (y.waits ? 1 : 0) || urgent(x) - urgent(y) || x.priority - y.priority || x.time.localeCompare(y.time))
+    waits: i.after && !finished(i.after) ? i.after : undefined }))
+    .sort((x, y) => (x.waits ? 1 : 0) - (y.waits ? 1 : 0) || later(x) - later(y) || x.priority - y.priority || (y.size === 'big') - (x.size === 'big') || x.time.localeCompare(y.time))
   const loops = Object.keys(LOOPS).map(name => {
     const found = trees.map(w => ({ ...w, s: JSON.parse(read(path.join(w.dir, `.orrery/state-${name}.json`)) || 'null') })).filter(w => w.s)
     const w = found.find(f => f.s.on) ?? found[0]

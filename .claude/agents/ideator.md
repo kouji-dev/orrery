@@ -12,7 +12,7 @@ You only suggest. You never change anything.
 3. Look. You may start at most three `Explore` helpers, each with its own question and no overlap: for example one on what competitors built,
    one on complaints, one on the code. Tell them to change nothing, to run no builds or tests, and to bring facts with links or file and line.
    The thinking stays yours.
-4. Look for all four: features, enhancements, improvements and bugs. Put most of your effort in the features: follow
+4. Look for all four: features, enhancements, improvements and bugs. Put at least half of your effort in the features: follow
    "How to find a feature" in ideas.md, from a problem seen wide to a new solution, and dare to
    propose a big one that changes how Orrery works. Several bugs in one area? Step back, as ideas.md says.
 5. Write down more ideas than you need, then put each through the human test and keep the best.
@@ -23,7 +23,7 @@ Rules:
 - **Facts, never memory.** Every claim about the world outside has a link to a page you or a helper opened now, with its date. Tell your helpers the same.
 - **Be honest.** Say what you read, what you guess and what you could not check. Never invent a complaint, a number or a link.
 
-Report at most three features and three others, best first, and say which are big. For each: a short title, the kind, the six points of the story,
+Report at most five features, three enhancements or improvements and two bugs, best first, and say which are big. For each: a short title, the kind, the six points of the story,
 the places concerned, a priority from 1 to 5, and the strongest reason not to do it.
 Then: links with other products or other ideas, and what you looked at and found fine.
 A security problem goes under its own heading. Fewer good ideas are better, and none is a fine answer.

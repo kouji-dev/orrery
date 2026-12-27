@@ -114,14 +114,14 @@ export function writes(text) {
 
 // Commands that change nothing by themselves. What they write through a redirect, writes() finds.
 const READS = /^(|cat|head|tail|ls|wc|grep|rg|diff|cmp|stat|cut|echo|printf|cd|pwd|uniq|tr|jq|test|\[|\[\[|true|false|nl|od|file|basename|dirname|realpath|tree|md5sum|sha256sum|date|sleep|get-content|get-childitem|select-string|select-object|test-path|measure-object)$/i
-const GIT_READS = /^(status|log|diff|show|blame|ls-files|ls-tree|rev-parse|rev-list|fetch|add|grep|cat-file|worktree list|branch --show-current)\b/
-const LOOP_SCRIPT = /^\.orrery\/(step\.mjs (builder|ideator) (start|show|yes|no|done|commit)|bucket\.mjs (add|set|edit|merge|run|next|list|scanned))\b/
+const GIT_READS = /^(status|log|diff|show|blame|ls-files|ls-tree|rev-parse|rev-list|merge-base|check-ignore|fetch|add|grep|cat-file|worktree list|branch --show-current)\b/
+const LOOP_SCRIPT = /^\.orrery\/(step\.mjs (builder|ideator) (start|show|yes|no|done|commit)|bucket\.mjs (add|set|edit|merge|group|alone|compare|run|next|list|scanned)|ask\.mjs)\b/
 export const onlyReads = text => commands(text).every(({ verb, args, code }) => {
   const all = args.join(' ')
   if (/^--(output|pre|upload-pack|exec)\b/m.test(args.join('\n'))) return false
   if (verb === 'node') return !code && (args[0] === '--check' || LOOP_SCRIPT.test(all) || /^~\/\.claude\/scripts\/cargo-shared-target\.mjs$/.test(args[0] ?? ''))
   if (verb === 'git') return GIT_READS.test(all)
-  if (verb === 'sed') return args[0] === '-n' && /^[\d,$]+p$/.test(args[1] ?? '')
+  if (verb === 'sed') return args[0] === '-n' && /^(\/[^/]*\/|\d+|\$)(,(\/[^/]*\/|\+?\d+|\$))?p$/.test(args[1] ?? '') && !args.slice(2).some(a => /^-/.test(a))
   if (verb === 'sort') return !args.some(a => /^-o|^--output/.test(a))
   if (verb === 'find') return !args.some(a => /^-(delete|exec|execdir|ok|okdir|fprint.*|fls)$/.test(a))
   if (verb === 'awk') return !/>|\||system|inplace|-f/.test(all)

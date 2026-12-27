@@ -15,13 +15,17 @@ const common = fs.existsSync(gitDir + '/commondir') ? path.resolve(gitDir, read(
 export const BUCKET = { user: 'product/bucket.jsonl', builder: 'product/bucket-builder.jsonl', ideator: 'product/bucket-ideator.jsonl' }
 export const FILE = { vision: root + '/product/vision.md', workflow: dir + '/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals', gitDir,
-  shared: common + '/orrery-loops', security: common + '/orrery-loops/security.jsonl', approved: gitDir + '/orrery-approved' }
+  shared: common + '/orrery-loops', notes: common + '/orrery-loops/notes.jsonl', security: common + '/orrery-loops/security.jsonl', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
 
 // Whose folder is this? A loop writes to its own file, a chat with the user to the user's
 export const who = () => Object.keys(LOOPS).find(l => JSON.parse(read(`${dir}/state-${l}.json`) || '{}').on) ?? 'user'
+
+// Products this repository never studies in public (scripts/public.test.mjs refuses them). The ideator may, so its ideas go to main without the name.
+export const RIVALS = /\b(Orc[a]|Conducto[r]|DeepSee[k] harness)\b/g    // spelled so that this line does not match itself
+export const unnamed = text => text.replace(RIVALS, 'another product')
 
 // Every line of every file, oldest first. A line from before they were stamped counts as old as the one above it.
 export const parseLines = text => text.split('\n').filter(Boolean).map(l => JSON.parse(l))
@@ -34,14 +38,29 @@ export function combine(texts) {
   const lines = Object.entries(texts).flatMap(([by, text]) => stamped(text).map(l => ({ l, by }))).sort((x, y) => x.l.at < y.l.at ? -1 : x.l.at > y.l.at ? 1 : 0)
   for (const { l, by } of lines) {
     if (by === 'ideator' && taken.has(l.id)) continue    // the builder has it: a change that crossed it on the way comes too late
+    if (by === 'ideator' && taken.has(l.into)) continue    // merged into one that is already being built without it: it stays an idea of its own
     if (by === 'builder' && l.status && l.status !== 'new') taken.add(l.id)
     all.set(l.id, { ...all.get(l.id), ...l })
   }
   return [...all.values()]
 }
-// A big idea changes how Orrery is built, so it and its parts wait for the user's yes. Gives the big one that waits.
-export function waitsForYes(i, all) {
-  for (let n = 0; i && n < 20; n++, i = all.find(x => x.id === i.parent)) if (i.size === 'big' && !i.approved) return i
+// What the builder works on, in runs out of ten. The user sets it in config.json.
+export const LANES = { features: 'big features', care: 'security and enhancements', fixes: 'bugs and fixes' }
+const mix = () => config.mix ?? { features: 5, care: 3, fixes: 2 }
+// A part belongs where the idea it comes from belongs
+export function laneOf(i, all) {
+  for (let n = 0, up; n < 20 && (up = all.find(x => x.id === i.parent)); n++) i = up
+  if (i.kind === 'crash') return 'fixes'
+  if (i.kind === 'security') return 'care'
+  return i.kind === 'feature' || i.size === 'big' ? 'features' : i.kind === 'bug' ? 'fixes' : 'care'
+}
+// Whose turn it is: the lane that is furthest behind its share of the last nine runs, among those with something ready.
+// Only runs that recorded their lane count, so the runs from before the mix do not weigh on it.
+export function turn(ready, all) {
+  const runs = [...new Map(all.filter(i => i.run && i.lane).map(i => [i.run, i.lane]))].sort((x, y) => x[0].slice(3) - y[0].slice(3)).map(([, l]) => l).slice(-9)
+  const open = new Set(ready.map(i => laneOf(i, all))), behind = l => (mix()[l] ?? 0) - runs.filter(r => r === l).length
+  const best = lanes => lanes.sort((x, y) => behind(y) - behind(x))[0]
+  return { lane: best(Object.keys(LANES).filter(l => open.has(l))), wanted: best(Object.keys(LANES)) }
 }
 export const texts = () => ({ ...Object.fromEntries(Object.entries(BUCKET).map(([by, f]) => [by, read(`${root}/${f}`)])), security: read(FILE.security) })
 export const items = () => combine(texts())
@@ -62,15 +81,45 @@ export function unreviewed() {
 }
 export const reviewLimit = () => config.unreviewedRuns ?? 2
 
+// Open ideas that nobody has compared with the rest of the bucket yet
+export const notCompared = all => all.filter(i => i.status === 'new' && !i.compared)
+
+// The ideator may always look for features while few of them wait, also when the bucket is full of other things
+export const isFull = all => all.filter(i => i.status === 'new').length >= (config.openIdeas ?? 20)
+export const lacksFeatures = all => all.filter(i => i.status === 'new' && laneOf(i, all) === 'features').length < (config.openFeatures ?? 20)
+
+// What was asked, answered and refused. Private: it stays in the git folder, and it never grows past half a megabyte.
+export const notes = () => parseLines(read(FILE.notes))
+export function logNote(n) {
+  fs.mkdirSync(FILE.shared, { recursive: true })
+  if (quiet(() => fs.statSync(FILE.notes).size) > 500000) {    // the questions and answers stay, old refusals go
+    const all = notes()
+    fs.writeFileSync(FILE.notes, all.filter((x, k) => ['question', 'answer'].includes(x.kind) || k > all.length / 2).map(x => JSON.stringify(x) + '\n').join(''))
+  }
+  fs.appendFileSync(FILE.notes, JSON.stringify({ at: new Date(), ...n }) + '\n')
+}
+
+// The vision and workflow on main are the user's word: only they merge there. So a version that is exactly the one on main
+// counts as approved. Main is fetched first, so a local ref that something else moved proves nothing.
+export const fetchMain = () => quiet(() => (git('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main'), true))
+export function adoptRules() {
+  const changed = ['vision', 'workflow'].filter(f => read(`${FILE.approved}/${f}.md`) && read(FILE[f]) !== read(`${FILE.approved}/${f}.md`))
+  if (!changed.length || !fetchMain()) return
+  for (const f of changed) if (quiet(() => (git('diff', '--quiet', 'origin/main', '--', path.relative(root, FILE[f]).replaceAll('\\', '/')), true)))
+    fs.writeFileSync(`${FILE.approved}/${f}.md`, read(FILE[f]))
+}
+
 // Why a loop should rest now, or nothing. The limits are in config.json.
 export function resting(loop, s) {
   if (s.restUntil > Date.now()) return 'nothing to do for the moment'
-  const open = items().filter(i => i.status === 'new').length
   if (['I1', 'I2'].includes(s.at)) {
     const wait = unreviewed()
     if (wait.length >= reviewLimit()) return `${wait.length} runs wait for the user's review: ${wait.join(', ')}. The next run starts once one is in origin/main`
   }
-  if (s.at === 'D1' && open >= (config.openIdeas ?? 20)) return `${open} ideas are already waiting`
+  if (s.at === 'D1') {
+    const all = items()
+    if (isFull(all) && !lacksFeatures(all)) return 'enough ideas and features are already waiting'
+  }
 }
 
 

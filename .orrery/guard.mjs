@@ -9,9 +9,11 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const said = JSON.stringify(input.tool_input ?? '')
 if (input.hook_event_name === 'PreToolUse' && !/orrery|claude|vision|workflow|approvals|guard|product|settings|[*?[$~]|\b(cd|rm|mv|del|ri|git)\b|remove-item|move-item/i.test(said)
   && !fs.readdirSync(import.meta.dirname).some(f => f.startsWith('session-'))) process.exit(0)
-const { dir, root, read, FILE, LOOPS, noteFile, blocks, idOf, merge, resting } = await import('./lib.mjs')
+const { dir, root, read, FILE, LOOPS, noteFile, blocks, idOf, merge, resting, adoptRules, logNote, quiet } = await import('./lib.mjs')
 const { commands, writes, onlyReads, sends } = await import('./writes.mjs')
-const block = m => { console.error(m); process.exit(2) }
+// Every refusal is recorded, so one that comes back again and again gets a rule instead (ask.mjs repeats)
+const refused = (kind, text) => quiet(() => logNote({ kind, text: text.split('\n')[0].slice(0, 200), what: (input.tool_input?.command ?? input.tool_input?.file_path ?? '').slice(0, 300) }))
+const block = m => { if (input.hook_event_name === 'PreToolUse') refused('block', m); console.error(m); process.exit(2) }
 const note = t => { for (const l in LOOPS) fs.appendFileSync(noteFile(l), t + '\n') }
 
 function change(target, text) {    // the full new file, or an error
@@ -23,6 +25,7 @@ function change(target, text) {    // the full new file, or an error
 }
 // Put back a locked file that was changed some other way, and keep the changed copy
 function restore() {
+  adoptRules()    // what the user merged into main is no change without approval
   for (const f of ['vision', 'workflow']) {
     const ok = read(`${FILE.approved}/${f}.md`)
     if (!ok || read(FILE[f]) === ok) continue
@@ -65,6 +68,12 @@ function approvals() {
 }
 
 const mine = Object.keys(LOOPS).find(l => read(`${dir}/session-${l}`) === input.session_id)   // leave other sessions alone
+
+// Auto mode refused a command of a loop: record it, and let it stand
+if (input.hook_event_name === 'PermissionDenied') {
+  if (mine) refused('denial', input.reason ?? 'no reason given')
+  process.exit(0)
+}
 
 // The user wrote to this loop: for half an hour a locked file is asked about, not refused.
 // Automatic messages do not count. If one slips through, the worst case is a question that waits.
@@ -143,11 +152,14 @@ const file = slash(t.file_path ?? t.notebook_path ?? '')
 if (mine && cmd && sends(cmd))
   block('The loops never push, publish, merge or switch branches by hand: the scripts exchange ideas through main, and the user does the rest in their own terminal. To save a finished run: node .orrery/step.mjs builder commit "what changed".')
 
+// The loops' own files in .orrery. Orrery itself keeps a config.toml in folders of that name, which is not theirs.
+const OWN = /\.orrery\/(step|bucket|guard|writes|lib|sync|ask|start|config\.json|workflow|security|state|session|stop|user|note|log|scans)\b|\.orrery\/[^\s/]*[*?[]|\.orrery\/?['"]/
+const NAMED = RegExp(`(?<![\\w-]\\/)(vision|workflow|approvals)\\.md|product\\/(vision|approvals)\\.md|bucket[\\w-]*\\.jsonl|orrery-(approved|loops)|${OWN.source}|\\.claude\\/(settings|hooks|plugins)`, 'i')
 let hit = (file ? [{ path: file }] : writes(cmd)).map(w => reached(w, cwd)).find(Boolean)
 // A program written in the command itself: it counts when it names a protected file and writes
 if (!hit && cmd) for (const { code } of commands(cmd))
   if (/writeFile|appendFile|copyFile|createWriteStream|write_text|write_bytes|\.write\(|rename|unlink|rmSync|rmtree|remove\(|shutil|open\([^)]*['"][wa+]/.test(code))
-    hit ??= list.find(([f]) => code.includes(f.startsWith(here) ? f.slice(here.length + 1) : f.slice(home.length + 1)))
+    hit ??= list.find(([f]) => f === here + '/.orrery' ? OWN.test(slash(code)) : code.includes(f.startsWith(here) ? f.slice(here.length + 1) : f.slice(home.length + 1)))
 
 if (alone) {    // a loop runs alone and reads text written by strangers
   if (hit) block(`Locked: ${hit[0].replace(here + '/', '')} is ${hit[1]}. Use bucket.mjs for the bucket. For the vision or workflow, write a file in product/proposals/.`)
@@ -155,13 +167,17 @@ if (alone) {    // a loop runs alone and reads text written by strangers
   if (file && mine === 'ideator' && full.startsWith(here.toLowerCase() + '/') && !/\/product\/proposals\/[^/]+\.md$/.test(full))
     block('The ideator only looks and suggests. The builder changes the product.')
   // A command whose effect the text does not show, on a file of the loops: not when nobody is watching
-  const named = cmd && !onlyReads(cmd) && slash(cmd).match(/(vision|workflow|approvals)\.md|bucket[\w-]*\.jsonl|orrery-(approved|loops)|\.orrery\/(step|bucket|guard|writes|lib|sync|start|config|security|state|session|user)|\.claude\/(settings|hooks|plugins)/i)
-  const known = c => /^(cp|mv|rm|touch|mkdir|tee)$/.test(c.verb) || onlyReads([c.verb, ...c.args.map(a => `'${a.replaceAll("'", '')}'`)].join(' '))
-  if (named && !commands(cmd).every(known)) block(`This command may change ${named[0]}, a file of the loops. Read it with cat, grep, git diff or the Read tool.`)
+  const known = c => /^(cp|mv|rm|touch|mkdir|tee)$/.test(c.verb) || (!c.code && onlyReads([c.verb, ...c.args.map(a => `'${a.replaceAll("'", '')}'`)].join(' ')))
+  const names = text => slash(text).match(NAMED)
+  // Judged one command at a time: what stands beside a harmless look does not make it a change.
+  // Not when the name reaches another command through a variable, $(...), xargs or a read loop: then all of them count.
+  const passed = names((cmd.match(/\b\w+=\S*|\$\([^)]*\)|`[^`]*`|<\([^)]*\)/g) ?? []).join('\n')) || (/\b(read|xargs)\b/.test(cmd) && names(cmd))
+  const named = cmd && commands(cmd).filter(c => !known(c)).map(c => passed || names([c.verb, ...c.args, c.code].join(' '))).find(Boolean)
+  if (cmd && commands(cmd).some(c => c.verb === 'node' && /\.orrery\/ask\.mjs answer\b/.test(slash(c.args.join(' '))))) block('Only the user answers, and they are not here. Carry on without the answer.')
+  if (named) block(`This command may change ${named[0]}, a file of the loops. Read it with cat, grep, git diff or the Read tool.`)
 } else {
-  const yes = cmd && commands(cmd).find(c => c.verb === 'node' && /\.orrery\/(step\.mjs (accept|\w+ stop)|bucket\.mjs approve)\b/.test(slash(c.args.join(' '))))
-  if (yes) ask(/approve/.test(yes.args.join(' ')) ? `Approve the big idea ${yes.args[2] ?? ''}, so the builder may build it?`
-    : /accept/.test(yes.args.join(' ')) ? 'Accept the vision and workflow as they are now, for the loops to follow?' : `Stop the ${yes.args[1]} loop?`)
+  const yes = cmd && commands(cmd).find(c => c.verb === 'node' && /\.orrery\/step\.mjs (accept|\w+ stop)\b/.test(slash(c.args.join(' '))))
+  if (yes) ask(/accept/.test(yes.args.join(' ')) ? 'Accept the vision and workflow as they are now, for the loops to follow?' : `Stop the ${yes.args[1]} loop?`)
   if (hit) ask(`This changes ${hit[0].replace(here + '/', '').replace(home, '~')}: ${hit[1]}. Allow it?`)
 }
 const start = cmd.match(/^node \.orrery\/step\.mjs (builder|ideator) start$/)?.[1]

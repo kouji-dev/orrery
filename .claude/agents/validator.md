@@ -16,7 +16,7 @@ Answer each question with yes or no and your evidence: a file, a link or a fact.
 2. **Useful?** Would this person really use it, how often, and what do they do today instead? "It would be nice" is a no.
 3. **Competition**: how do similar products handle it? Copying one is not a reason: say what makes ours better. Ignoring what users expect is a risk.
 4. **Possible?** Can it work with the code as it is? Name the files and the traps.
-   Big is not a no: judge whether the way there works step by step, and whether the gain is worth the change.
+   Big is not a no, and nobody else says yes to it before it is built: judge whether the way there works step by step, and whether the gain is worth the change.
 5. **Core vision?** Quote the part it serves. An idea that breaks an invariant of harness/docs/vision.md must say so, or it is a no.
 6. **Current vision?** Does it fit what Orrery is focusing on now?
 7. **Consistent?** Does it use the existing patterns, or name every place that must change with it?

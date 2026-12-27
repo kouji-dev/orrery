@@ -82,6 +82,7 @@ dist-ext/
 !/.orrery/guard.mjs
 !/.orrery/bucket.mjs
 !/.orrery/lib.mjs
+!/.orrery/ask.mjs
 !/.orrery/sync.mjs
 !/.orrery/writes.mjs
 !/.orrery/workflow.md

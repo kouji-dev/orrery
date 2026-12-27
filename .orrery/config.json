@@ -1,7 +1,8 @@
 {
   "openIdeas": 60,
   "unreviewedRuns": 1000,
-  "shareAt": 5,
+  "openFeatures": 20,
+  "mix": { "features": 5, "care": 3, "fixes": 2 },
   "proof": {
     "B3": "node --test \"scripts/**/*.test.mjs\""
   }

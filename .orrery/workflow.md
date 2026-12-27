@@ -5,12 +5,13 @@ Changed only through product/approvals.md.
 ## Ideation
 
 ### I1 ? Is there anything in the bucket we can work on?
-First add new GitHub issues, emails and requests, and set “later” items back to new if their reason is gone
+First add new GitHub issues, emails and requests, and set “later” items back to new if their reason is gone.
+Then `node .orrery/ask.mjs repeats`: what was refused five times needs a rule, or another way of working. Propose it, or change the way you work
 - yes -> I2
 - no -> I1: Wait about half an hour. The ideator is looking for more
 
 ### I2 Pick a run
-One to five items that share a subject or the same code, the highest priority first. A crash or a security problem runs alone. Merge the ones that are really one, then start the run
+One to five items that share a subject or the same code. Of ten runs, five are for big features, three for security and enhancements, two for bugs and fixes: `next` says whose turn it is, and the first item is one of those. Only a crash goes before its turn. A crash or a security problem runs alone. Look at its group and the hints first: merge what one change solves, take what belongs together into the same run, and split what is too big. A hint is advice: check it in the code. Then start the run
 - next -> I3
 
 ### I3 ? Is it a crash or a security problem?
@@ -133,7 +134,7 @@ At least two, scored on fit, performance, security and simplicity. For several b
 - next -> P9
 
 ### P9 ? Is there a way that breaks nothing?
-A big idea the user approved may change the architecture and the decisions it names, never more. Its design holds the draft of the new decision and the way over for what exists
+A big idea may change the architecture and the decisions it names, never more, and never an invariant. The run adds the new decision with the status proposed, and leaves the old one as it is until the user accepts. Its design holds the way over for what exists
 - yes -> P10
 - no -> I1: Mark it as later, with what blocks it
 
@@ -206,7 +207,7 @@ Use each item as a user would, and compare with P3
 - no -> P8: Choose another approach
 
 ### B11 Leave the work for review
-Write the files of each item in the design file. Commit the run on this branch with `node .orrery/step.mjs builder commit "what changed"`, and push nothing. It also marks each item as built, which puts it in the release bucket. The user reviews and merges it. After two runs without a merge, the loop rests
+Write the files of each item in the design file. Commit the run on this branch with `node .orrery/step.mjs builder commit "what changed"`, and push nothing. It also marks each item as built, which puts it in the release bucket. The user reviews and merges it later, and the loop does not wait for that. For a big idea, start the design file with what to look at first and how to take it out again
 - next -> R1
 
 ### B12 ? Does everything work together?
@@ -282,7 +283,7 @@ Every product, each with one or two ways to look that were not used last time
 - next -> D2
 
 ### D2 Send one scout per product
-Two scouts at a time, each with at most three helpers. They look for features first, big ones too, then enhancements, improvements and bugs. What they say about the outside comes from pages they opened now, never from memory
+Two scouts at a time, each with at most three helpers. Of ten ideas, five are features, big and new ones first, three make something better or safer, two are bugs. What they say about the outside comes from pages they opened now, never from memory
 - next -> D3
 
 ### D3 Write the drafts
@@ -291,15 +292,21 @@ Merge the ones that say the same, also across products. Drop the ones without a 
 
 ### D4 ? Is there a draft that has not been judged?
 - yes -> D5
-- no -> D7
+- no -> D9
 
 ### D5 Let the validators judge
 Up to three at the same time, one draft each. They did not have the idea, and they judge it as the person who would use it
 - next -> D6
 
 ### D6 Save each verdict
-New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. A big one then waits for the user's yes. Later if only the current vision says no. Skipped otherwise, with the reason
+New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. A big one needs nothing more. Later if only the current vision says no. Skipped otherwise, with the reason
 - next -> D4
+
+### D9 ? Would one new solution end a whole group of ideas?
+First compare every new idea with the whole bucket, old ideas too: `node .orrery/bucket.mjs compare`. The script does not go on while one is left.
+Merge what is the same idea. Group what one change would solve, or what belongs to the same feature, with the shared cause as the hint. Mark the rest as alone, with a hint when it should be split
+- yes -> D5: Draft that solution, with the ids of the ideas it ends, and let it be judged
+- no -> D7
 
 ### D7 ? Do several later ideas point the same way?
 - yes -> D8: Propose a change to the current vision

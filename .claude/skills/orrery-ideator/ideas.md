@@ -11,7 +11,8 @@ Orrery could do that makes theirs look small. Others let people add mods: Orrery
   changelog details say nothing about us. Our own bugs come from our own code, docs and issues.
 - **Put things together.** Two features of two products, or one of theirs with something only Orrery has, can be one better idea.
 - **Think big when it is worth it.** The best ideas may span several products, or change the architecture or a decision. Do not shrink them
-  to fit today's code. Mark them `--size big`: the user says yes before anyone builds them.
+  to fit today's code. Mark them `--size big`. They are built without another yes, so
+  say clearly what they change and how to get there.
 
 ## Facts, never memory
 

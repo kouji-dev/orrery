@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { RIVALS } from '../.orrery/lib.mjs';
 
 const SELF = 'scripts/public.test.mjs';
 /** The address Orrery Desktop sends feedback to is meant to be seen. */
@@ -16,7 +17,7 @@ const RULES = [
   { what: 'a personal email address', re: /[\w.+-]+@(gmail|outlook|hotmail|icloud|proton)\.\w+/gi, allow: FEEDBACK },
   { what: "a person's home folder", re: new RegExp(`[A-Z]:[\\\\/]+Users[\\\\/]+(?!(?:${PLACEHOLDER})\\b)[\\w.-]+`, 'gi') },
   { what: "a person's computer or name", re: /\bnarut\b|\bnajih\b(?!\.)|vectorgp66/gi, allow: FEEDBACK },
-  { what: 'a study of another product', re: /\b(Orca|Conductor|DeepSeek harness)\b/g },
+  { what: 'a study of another product', re: RIVALS },
 ];
 
 /** Every rule `text` breaks, as `line: what (match)`. */
