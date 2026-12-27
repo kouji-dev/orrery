@@ -936,11 +936,10 @@ impl Sessions {
             }
             return Some(NodeAnswer::Reply(match answered {
                 Ok(Ok(value)) => Reply::ok(req_id, value),
-                // `terminal.answer` to a question gone (decision 0173): the one coded refusal.
-                Ok(Err(why)) if why == orrery_proto::terminal::NOT_ASKING_MESSAGE => {
-                    Reply::failed(req_id, orrery_proto::terminal::NOT_ASKING, why)
-                }
-                Ok(Err(why)) => Reply::err(req_id, why),
+                Ok(Err(why)) => match orrery_proto::terminal::refusal_code(&why) {
+                    Some(code) => Reply::failed(req_id, code, why),
+                    None => Reply::err(req_id, why),
+                },
                 Err(e) => Reply::err(req_id, format!("{t} stopped before it finished: {e}")),
             }));
         }

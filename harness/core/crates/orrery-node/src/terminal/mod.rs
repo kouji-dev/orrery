@@ -665,8 +665,26 @@ impl Terminals for TerminalTable {
                 term.pty.write(&input).map_err(|e| no_input(&terminal, e))?;
                 Ok(json!({}))
             }
-            Ask::Input { terminal, data } => {
+            Ask::Input {
+                terminal,
+                data,
+                guard,
+            } => {
                 let term = self.terminals.get(&terminal)?;
+                // Checked and taken as typing under one lock, as an answer is: a question that opens after a client
+                // looked is still never answered by the text.
+                let mut refused = None;
+                term.shared.change(|live| {
+                    refused = guard
+                        .filter(|_| live.exit.is_none())
+                        .and_then(|g| live.signals.refuses(g));
+                    if refused.is_none() && !signals::only_reports(&data) {
+                        live.signals.typed();
+                    }
+                });
+                if let Some(why) = refused {
+                    return Err(why.to_owned());
+                }
                 if let Some(push) = &push {
                     let mut live = term.shared.lock();
                     if let Some(size) = live.sub_of(push).and_then(|sub| live.size.typed(sub)) {
@@ -674,7 +692,6 @@ impl Terminals for TerminalTable {
                         let _ = term.apply(&mut live, size);
                     }
                 }
-                term.shared.change(|live| live.signals.typed());
                 term.pty.write(&data).map_err(|e| no_input(&terminal, e))?;
                 Ok(json!({}))
             }

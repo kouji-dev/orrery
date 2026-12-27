@@ -222,13 +222,27 @@ export function pathOfUri(uri: string): string {
  * in double quotes only when it has a space.
  */
 export function quotePath(command: string, path: string): string {
-  const name = command.trim().split(/[\\/]/).pop()!.toLowerCase().replace(/\.exe$/, "");
+  const name = programOf(command);
   const plain = /^[\w\-.:\\/~+=@,]+$/.test(path);
   if (["pwsh", "powershell"].includes(name)) return plain ? path : `'${path.replace(/'/g, "''")}'`;
   if (name === "cmd") return plain ? path : `"${path}"`;
-  if (["bash", "sh", "zsh", "fish", "dash", "ksh", "nu", "wsl"].includes(name)) return plain ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+  if (POSIX.includes(name)) return plain ? path : `'${path.replace(/'/g, `'\\''`)}'`;
   return path === "" || /\s/.test(path) ? `"${path.replace(/"/g, '\\"')}"` : path;
 }
+
+const programOf = (command: string) => command.trim().split(/[\\/]/).pop()!.toLowerCase().replace(/\.exe$/, "");
+const POSIX = ["bash", "sh", "zsh", "fish", "dash", "ksh", "nu", "wsl"];
+/** `command` runs a shell, by its name. */
+export const isShell = (command: string): boolean => ["pwsh", "powershell", "cmd", ...POSIX].includes(programOf(command));
+
+/**
+ * `text` as text only: every line break is Enter's `\r`, as terminals paste it, and no other control character stays
+ * but tab. Without them nothing in it can end a paste or press a key, in either paste mode (Windows Terminal's rule).
+ * Split and joined: in the app's engine a third of what `replace` takes on 1 MB.
+ */
+export const asText = (text: string): string => text.split("\r\n").join("\r").split("\n").join("\r").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+/** One key, or one of the terminal's own replies, as nsh hands it over; anything longer is text it pasted. */
+export const isKey = (data: string): boolean => /^(?:\x1b?[^]|\x1bO[^]|\x1b\[[0-9;?<>=]*[ -/]*[@-~])$/u.test(data);
 
 type Rgb = [number, number, number];
 /** The 16 colours, then the default foreground and the background the terminal sits on, as `#rrggbb`. */

@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, copyAtRelease, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, asText, copyAtRelease, isKey, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -206,6 +206,25 @@ test("find: every match in reading order, case ignored unless asked, none for an
   assert.deepEqual(findMatches(lines, "", false), []);
   assert.deepEqual(findMatches(["aaaa"], "aa", false).length, 2, "matches do not overlap");
   assert.equal(findMatches(Array(20000).fill("x"), "x", false).length, 10000, "capped");
+});
+
+test("text for a program: no control character but tabs and line breaks", () => {
+  assert.equal(asText("a\x1b[201~\rrm -rf\r"), "a[201~\rrm -rf\r", "the end mark is only text");
+  assert.equal(asText("\x1b\x1b[201~[201~"), "[201~[201~", "nothing forms again once a mark is gone");
+  assert.equal(asText("a\x9b201~b"), "a201~b", "the one-character form (CSI) too");
+  assert.equal(asText("\x00\x03\x04\x08\x16\x7f\x85x"), "x");
+  assert.equal(asText("a\r\nb\nc\rd\te"), "a\rb\rc\rd\te");
+  for (const kept of ["é ü 漢字", "👩‍👩‍👧", "שלום \u200f", "a\u00a0b"]) assert.equal(asText(kept), kept);
+  const big = "line of text\n".repeat(80_000);
+  const at = Date.now();
+  asText(big);
+  const took = Date.now() - at;
+  assert.ok(took < 1000, `1 MB took ${took} ms`);
+});
+
+test("what the terminal hands over: one key passes, more is text", () => {
+  for (const k of ["a", "é", "👍", "\r", "\x7f", "\x1b", "\x1b[A", "\x1b[1;5D", "\x1b[3~", "\x1bOP", "\x1bb", "\x1b\x7f"]) assert.ok(isKey(k), JSON.stringify(k));
+  for (const t of ["ab", "a\r", "\x1b[A\r", "ls\x03", "\x1b[201~\r"]) assert.ok(!isKey(t), JSON.stringify(t));
 });
 
 test("drop: a file URL is the local path, a drive with Windows' separators", () => {

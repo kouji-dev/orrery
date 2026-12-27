@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Node, agent, start, view};
+use common::{Node, agent, settled, start, view};
 use nsh_testing::Headless;
 use serde_json::{Value, json};
 
@@ -54,9 +54,9 @@ fn agent_send_asks_the_person_first_then_pastes_and_enter() {
     let (node, mut app) = opened(|_| {});
     let send = |text: &str| json!({ "op": "run", "name": "agent.send", "args": ["t-01", text] });
     let pasted = |text: &str| {
-        node.calls("input").iter().any(|d| {
-            d["terminal"] == "t-01" && d["text"] == format!("\u{1b}[200~{text}\u{1b}[201~\r")
-        })
+        node.calls("terminalSend")
+            .iter()
+            .any(|d| d["terminal"] == "t-01" && d["text"] == format!("{text}\r"))
     };
 
     ask(&mut app, "a1", send("fix the review comments"));
@@ -66,6 +66,7 @@ fn agent_send_asks_the_person_first_then_pastes_and_enter() {
         !pasted("fix the review comments"),
         "nothing typed before yes"
     );
+    settled(&mut app);
     app.press("text:Send").unwrap();
     assert_eq!(answer(&node, &mut app, "a1")["ok"], true);
     assert!(pasted("fix the review comments"));
@@ -83,19 +84,14 @@ fn agent_send_asks_the_person_first_then_pastes_and_enter() {
     // Always for review: this one and the next go without a dialog.
     ask(&mut app, "a3", send("first"));
     app.wait_for("text:Send to claude · shop?").unwrap();
+    settled(&mut app);
     app.press("text:Always for review").unwrap();
     assert_eq!(answer(&node, &mut app, "a3")["ok"], true);
     ask(&mut app, "a4", send("second"));
     assert_eq!(answer(&node, &mut app, "a4")["ok"], true);
     assert!(pasted("second"));
 
-    let a = run(
-        &node,
-        &mut app,
-        "a5",
-        "agent.send",
-        json!(["t-99", "hi"]),
-    );
+    let a = run(&node, &mut app, "a5", "agent.send", json!(["t-99", "hi"]));
     assert!(
         a["ok"] == false
             && has(&a["refused"]["why"], "t-99")
@@ -176,10 +172,7 @@ fn a_saved_agent_that_cannot_open_is_refused_with_the_fix() {
 fn a_view_removes_a_saved_agent_or_a_project() {
     let (node, mut app) = opened(|_| {});
     let mut remove = |id: &str, args: Value| run(&node, &mut app, id, "saved.remove", args);
-    assert_eq!(
-        remove("r1", json!(["agent", "checkout-fix"]))["ok"],
-        true
-    );
+    assert_eq!(remove("r1", json!(["agent", "checkout-fix"]))["ok"], true);
     assert_eq!(remove("r2", json!(["project", "my shop"]))["ok"], true);
     let a = remove("r3", json!(["folder", "x"]));
     assert!(has(&a["error"], "saved.remove takes what and its name"));

@@ -42,3 +42,14 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** node side `sessions.end` (`end_and_wait`, then `stop`), each part with a time limit. App side `end` in `app/ui/panels.tsx`;
   `closeForGood` when what follows cannot be undone: it fails when the end fails, and the caller keeps the session and its folder.
 - **Used by:** Stop, Delete, Edit's restart, Stop all and quit, containers, Cloud's stop and handoff.
+
+## Text for a program goes through one door
+
+- **What:** text a person pastes or drops, or that a view, an extension or New session sends, reaches a program as text only: no control
+  character but tab and line breaks. Text plus Enter is never written while the program's agent asks something.
+- **When:** anything that writes to a terminal and is not a key the person pressed.
+- **How:** a paste: `forProgram(tab, text, true)` (`app/ui/terminal.tsx`), the only place that writes the paste marks. Text plus Enter:
+  `sendText` (`app/ui/panels.tsx`), which asks the person, then sends `terminal.input` with `guard`; the node checks it as it writes
+  (`Signals::refuses`). Never call `typeTo` with text, and never check only what the tab shows: it can be late.
+- **Limit:** an agent that reports nothing cannot be guarded; the question warns only of what is known.
+- **Used by:** Ctrl+V, right click, nsh's own paste, dropped files, pasted images, `agent.send`, a surface's `prompt.send`, the first prompt.

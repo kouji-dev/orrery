@@ -1,10 +1,11 @@
 // New session and Edit session (board: desktop.dc.html `new-session`, `new-session-repo`, `edit-session`), and the
 // rail's hooks (`act`: open, delete, "Shell in ~"). Starting a terminal is `lifecycle.ts`'s. The screen keeps the name
 // `new-agent`. A session and its terminal are matched by name. The launchers, model and effort are `startModel`'s.
+import * as nsh from "nsh";
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { AgentIcon, Button, Field, Icon, Modal, Muted, Notice, OnOff, Pick, Toggle, cutMiddle, ds, keymap, palette, tip, radius } from "@getorrery/app/ui";
-import { askToSend, nameProblem, renameAgent, startModel, type Launcher } from "app/panels.js";
-import { call, explain, typeTo } from "app/orrery.js";
+import { nameProblem, renameAgent, sendText, startModel, type Launcher } from "app/panels.js";
+import { call, explain } from "app/orrery.js";
 import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } from "app/state.js";
 import { newPrompt } from "app/wiring.js";
 import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
@@ -297,7 +298,13 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       // The first prompt types nothing by itself: the Send question asks first, as for any text sent to an agent.
       const text = prompt().trim();
       const t = tabs()[i];
-      if (text && l && t?.kind === "agent") askToSend({ ext: "New session", agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
+      if (text && l && t?.kind === "agent")
+        sendText("New session", t, text, (r) => {
+          if (r.ok || r.declined) return;
+          // The dialog that held it is gone: the person keeps their words.
+          Promise.resolve((nsh as any).Clipboard?.writeText(text)).catch(() => {});
+          say(`✗ The first prompt was not sent, it is on the clipboard: ${r.refused.why}. ${r.refused.fix}`);
+        }, true);
     } catch (e) {
       busy.set(false);
       failed.set(explain(e));

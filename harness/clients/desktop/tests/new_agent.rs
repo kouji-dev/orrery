@@ -554,12 +554,22 @@ fn the_first_prompt_is_sent_only_after_yes() {
         node.wait_call(&mut app, "request:terminal.open", |_| true)["command"],
         "claude"
     );
+    // Nothing to look at until its program is ready.
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(app.screen().id("text:Send to claude?").is_err());
+    app.send_host_event(
+        "terminal.output",
+        json!({ "terminal": "t-11", "seq": 1, "text": "\x1b[?2004h> " }),
+    )
+    .unwrap();
     app.wait_for("text:Send to claude?").unwrap();
-    node.never(&mut app, "input", |_| true);
+    node.never(&mut app, "terminalSend", |_| true);
+    settled(&mut app);
     app.press("text:Send").unwrap();
-    let typed = node.wait_call(&mut app, "input", |_| true);
+    let typed = node.wait_call(&mut app, "terminalSend", |_| true);
     assert_eq!(typed["terminal"], "t-11");
     assert_eq!(typed["text"], "\u{1b}[200~fix the login bug\u{1b}[201~\r");
+    node.never(&mut app, "input", |_| true);
 }
 
 #[test]
@@ -752,12 +762,29 @@ fn agent_new_with_a_prompt_seeds_the_first_prompt() {
         store.wait(&mut app, "sessionSave", |_| true)["session"]["dir"],
         "C:/p/shop"
     );
+    // Several lines wait for the program's paste mode, and so does the question: until then there is nothing to look at.
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(app.screen().id("text:Send to shop?").is_err());
+    view_run(&mut app, "c2", "agent.new", json!(["C:/p/other"]));
+    app.wait_for("text:Opens your shell in C:/p/other").unwrap();
+    app.send_host_event(
+        "terminal.output",
+        json!({ "terminal": "t-11", "seq": 1, "text": "\x1b[?2004h> " }),
+    )
+    .unwrap();
+    // A screen opened meanwhile is not replaced by the question: it comes once that one is closed.
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert!(app.screen().id("text:Send to shop?").is_err());
+    app.press("text:Cancel").unwrap();
     app.wait_for("text:Send to shop?").unwrap();
+    app.wait_for("text:/shop just started. If it is asking something/")
+        .unwrap();
+    settled(&mut app);
     app.press("text:Send").unwrap();
-    let typed = node.wait_call(&mut app, "input", |_| true);
+    let typed = node.wait_call(&mut app, "terminalSend", |_| true);
     assert_eq!(
         typed["text"],
-        "\u{1b}[200~Fix login\n\nUsers get a 500.\u{1b}[201~\r"
+        "\u{1b}[200~Fix login\r\rUsers get a 500.\u{1b}[201~\r"
     );
 }
 

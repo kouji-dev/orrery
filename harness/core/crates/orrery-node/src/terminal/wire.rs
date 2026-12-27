@@ -6,9 +6,9 @@
 
 use base64::Engine as _;
 use orrery_proto::terminal::{
-    AskKind as WireAskKind, AttachReply, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute,
-    TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk, TerminalFrame,
-    TerminalInfo, TerminalRequest, TerminalState,
+    AskKind as WireAskKind, AttachReply, InputGuard, NODE_PROCESSES, NOT_ASKING_MESSAGE,
+    StateRoute, TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk,
+    TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
 };
 use serde_json::{Value, json};
 
@@ -38,8 +38,12 @@ pub enum Ask {
         route: Route,
         session: Option<String>,
     },
-    /// Keys.
-    Input { terminal: String, data: Vec<u8> },
+    /// Keys, or with a `guard` text plus Enter.
+    Input {
+        terminal: String,
+        data: Vec<u8>,
+        guard: Option<InputGuard>,
+    },
     /// A size asked for.
     Resize {
         terminal: String,
@@ -113,8 +117,13 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             },
             session,
         },
-        TerminalRequest::Input { terminal, data } => Ask::Input {
+        TerminalRequest::Input {
             terminal,
+            data,
+            guard,
+        } => Ask::Input {
+            terminal,
+            guard,
             data: B64
                 .decode(data.as_bytes())
                 .map_err(|e| format!("terminal.input: `data` is not base64: {e}"))?,

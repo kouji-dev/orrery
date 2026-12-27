@@ -423,7 +423,9 @@ asks first.
   One that comes with Orrery has no Remove. A linked folder's newer build of the same version reads
   **Update (newer build)**.
 - **Sending a review asks you first.** The app shows which extension, which agent and the text, and types
-  nothing until you press Send; "Always for review" holds until you close the app. Cancel keeps your comments.
+  nothing until you press Send; "Always for review" holds until you close the app. Cancel keeps your comments, and so
+  does an agent that is asking for a permission: answer it first, then send
+  ([Text an extension sends to an agent](desktop.md#text-an-extension-sends-to-an-agent)).
 - **Worktrees opens New agent with the folder filled in**; you still press Start.
 - **A binary file has no lines to show** in Review.
 - **A sent review is typed into the agent's terminal** as one message, each comment on one line: a long review is

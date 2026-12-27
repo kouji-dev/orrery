@@ -747,6 +747,23 @@ impl Core {
                 core.forward_to(node, reply_to(call), request, |r| r);
             });
         });
+        // Text plus Enter for a program (`sendText`): `{ terminal, machine, text, guard }`, answered once the node wrote
+        // it, or refused it while the agent asks something.
+        let core = self.clone();
+        ch.handle("orrery.terminalSend", move |call| {
+            let d = call.data();
+            let request = json!({
+                "t": "terminal.input",
+                "terminal": d["terminal"],
+                "data": base64::engine::general_purpose::STANDARD.encode(d["text"].as_str().unwrap_or_default()),
+                "guard": d["guard"],
+            });
+            let node = match d["machine"].as_str() {
+                None | Some(crate::machines::LOCAL) => core.node(),
+                Some(m) => crate::machines::node(m),
+            };
+            core.forward_to(node, reply_to(call), request, |r| r);
+        });
         // The window's mouse on a terminal whose program reads it, encoded as xterm does (`mouse_text`).
         ch.handle("orrery.mouse", |call| {
             let text = mouse_text(call.data());

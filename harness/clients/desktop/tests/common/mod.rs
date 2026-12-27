@@ -78,6 +78,8 @@ const CALLS: &[&str] = &[
     "shellDefault",
     "tabs",
     "tabsSave",
+    // Text plus Enter for a program (`sendText`): taken, unless a test refuses it.
+    "terminalSend",
     "shellRemove",
     "shellSave",
     "session.open",
@@ -445,6 +447,11 @@ impl Node {
     }
 }
 
+/// A Send question takes no press in its first half second.
+pub fn settled(app: &mut Headless) {
+    app.wait(Duration::from_millis(600)).unwrap();
+}
+
 /// Sessions as the host lists them since decision 0179 (every one in a folder): `list` goes into the open folder `home`,
 /// in front; an empty list is no folder at all (the first-run empty state). Returns `(folders, sessions)`.
 pub fn homed(list: Value) -> (Value, Value) {
@@ -602,6 +609,8 @@ pub fn ready(app: &mut Headless) {
 
 /// Opens the Commands palette by its route, the leader then `:` (the app's wiring runs it).
 pub fn commands(app: &mut Headless) {
-    app.send_host_event("leader", json!({ "key": null })).unwrap();
-    app.send_host_event("leader", json!({ "key": ":" })).unwrap();
+    app.send_host_event("leader", json!({ "key": null }))
+        .unwrap();
+    app.send_host_event("leader", json!({ "key": ":" }))
+        .unwrap();
 }

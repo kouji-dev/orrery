@@ -3,7 +3,9 @@
 // quit, commands, keys).
 import { effect, signal } from "nsh";
 import { lookName } from "./sdk/ui.js";
-import { ask, call, explain, params, post } from "./orrery.js";
+import { ask, call, explain, params, post, refusal } from "./orrery.js";
+import { asText } from "./sgr.js";
+import { forProgram } from "./terminal.js";
 import { PLAIN } from "./state.js";
 import { onChange } from "./changed.js";
 import { LOCAL, active, alive, askFrom, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
@@ -40,7 +42,7 @@ export function addTab(t: { terminal: string; name: string; command: string; cwd
   const machine = t.machine ?? LOCAL;
   // Another machine's frames reach the shell as `<machine>/<terminal>` (machines.rs).
   const id = machine === LOCAL ? t.terminal : `${machine}/${t.terminal}`;
-  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), gen: signal(0) }
+  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), takesPaste: signal(false), gen: signal(0) }
   // Before the tab is listed: what follows the list reads it at once (a kept terminal must not take the front).
   if (typeof t.started === "number") tab.started = t.started;
   tabs.update((list) => [...list, tab]);
@@ -279,30 +281,133 @@ export function renameAgent(tab: Tab, name: string): Promise<string | null> {
 export const renaming = signal<Tab | null>(null);
 
 /**
- * A view's `agent.send` (decision 0153): nothing types into an agent until the
+ * The Send question (decision 0153): nothing types into an agent until the
  * person says yes, in a panel the app draws. "Always" holds for that extension
  * until the desktop app closes; it is never written anywhere.
  */
-type SendAsk = { ext: string; agent: string; text: string; go: () => void; no: () => void };
+type SendAsk = {
+  ext: string;
+  agent: string;
+  /** As it will be sent, a line break where it has one; its start only, with a note, when it is very long. */
+  text: string;
+  /** What to know before pressing Send; with one there is no "Always" and no key sends. */
+  notes: string[];
+  /** When it was shown, Unix ms. */
+  since: number;
+  go: () => void;
+  no: (declined: boolean) => void;
+};
 export const pendingSend = signal<SendAsk | null>(null);
 const sendAllowed = new Set<string>();
+/** `declined`: the person said no; else it could not be sent, and the caller still has its text. */
+export type Sent = { ok: true } | { ok: false; declined?: true; refused: { why: string; fix: string } };
+/** The most of a text the question draws. */
+const SHOWN = { chars: 20_000, lines: 2_000 };
+/** Empty lines enough to push what follows out of sight. */
+const GAP = /(?:\r[ \t]*){12}/;
+/** A question answers to nothing pressed sooner: a click or a key already under way was meant for what was there before. */
+const SETTLE_MS = 500;
+/** Characters that show as nothing or turn the text around: what is read is not what is seen. Emoji joiners and the marks of right-to-left text stay out of it. */
+const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180e\u200b\u202a-\u202e\u2060-\u2069\u3164\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
 
-export function askToSend(s: SendAsk) {
-  if (sendAllowed.has(s.ext)) return s.go();
-  pendingSend()?.no(); // one question at a time: an older one is declined
-  pendingSend.set(s);
-  screen.set("send");
+/**
+ * Text plus Enter for `t`'s program, the only way it is sent: cleaned (`asText`), after the person's yes, and never
+ * while its agent asks something: the node checks that as it writes. `first`: a new session's first prompt.
+ */
+export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => void, first = false) {
+  const no = (why: string, fix: string) => done({ ok: false, refused: { why, fix } });
+  const cleaned = asText(raw);
+  // Counted from the end: a pattern looks at every run of line breaks again and again.
+  let end = cleaned.length;
+  while (cleaned[end - 1] === "\r") end--;
+  const text = cleaned.slice(0, end);
+  const lines = text.includes("\r");
+  const paste = () => !!t.takesPaste?.();
+  const gone = () => t.status() === "exited" || !tabs().some((x) => x.id === t.id);
+  /** Why it cannot be sent now, said; what the tab shows is checked too, for a node that does not know the guard. */
+  const cannot = () => {
+    if (gone()) no(`${t.name} has stopped`, "start it again, then send");
+    else if (t.ask?.()) no(`${t.name} is asking you something`, "answer it in its tab, then send again");
+    else if (lines && !paste()) no(`${t.name} takes no paste of several lines: each line would be entered by itself`, "send one line, or paste it there yourself");
+    else return false;
+    return true;
+  };
+  const send = (guard: "asking" | "asked") => {
+    if (cannot()) return;
+    // Without paste mode a tab is a key: a shell completes on it.
+    const typed = paste() ? forProgram({ paste: true }, text, true) : text.replace(/\t/g, " ");
+    call("terminalSend", { machine: t.machine, terminal: t.terminal, text: `${typed}\r`, guard }).then(
+      () => done({ ok: true }),
+      (e) => {
+        const { code } = refusal(e);
+        if (code === "asking") no(`${t.name} is asking you something`, "answer it in its tab, then send again");
+        else if (code === "may_be_asking") show(true);
+        else no(`it was not confirmed as sent: ${explain(e)}`, `look at ${t.name} before you send it again`);
+      },
+    );
+  };
+  const show = (may: boolean) => {
+    let shown = text.slice(0, SHOWN.chars).replace(/\r/g, "\n");
+    if (shown.length > SHOWN.lines) shown = shown.split("\n").slice(0, SHOWN.lines).join("\n");
+    const notes = [
+      ...(may ? [`${t.name} says it needs you. If it is asking something, this and Enter would answer it: look first.`] : []),
+      ...(first && !may ? [`${t.name} just started. If it is asking something, such as whether to trust the folder, this and Enter would answer it: look first.`] : []),
+      ...(focusExtra.shell?.(t) ? ["This is a shell: it runs the text as a command."] : []),
+      ...(HIDDEN.test(text) ? ["This text has hidden characters: it may read differently from what you see."] : []),
+      ...(GAP.test(text) ? ["There is more text below the empty lines: scroll down."] : []),
+      ...(shown.length < text.length ? [`Only its start is shown: ${text.length - shown.length} more characters would be sent.`] : []),
+    ];
+    const guard = may ? "asked" : "asking";
+    if (!notes.length && sendAllowed.has(ext)) return send(guard);
+    // One question at a time, and never another in its place: a press meant for it would answer the new one.
+    if (pendingSend()) return no("another text waits for your answer", "answer that question, then send again");
+    pendingSend.set({
+      ext,
+      agent: t.name,
+      text: shown,
+      notes,
+      since: Date.now(),
+      go: () => send(guard),
+      no: (declined) =>
+        declined
+          ? done({ ok: false, declined, refused: { why: "the person declined to send it", fix: "nothing to fix: ask again when they want it sent" } })
+          : no("its question was closed by another screen", "send it again"),
+    });
+    screen.set("send");
+  };
+  const ask = () => cannot() || show(t.status() === "needs-you");
+  if (!text.trim()) return no("there is no text to send", "write it, then send again");
+  if (!first) return ask();
+  // A new session's program needs a moment: before it takes a paste there is nothing to look at, and what is typed
+  // would wait for whatever it draws first.
+  // shortcut: asked every 100 ms, 10 s at most. Upgrade when the program says it is ready.
+  // Never over a screen opened meanwhile: what is typed in it would be lost.
+  const ready = (left: number) => {
+    if (gone() || (paste() && !screen())) return void ask();
+    if (left) return void setTimeout(() => ready(left - 1), 100);
+    if (screen()) no("another screen was open when it was ready", "paste it there yourself");
+    else ask();
+  };
+  ready(100);
 }
 
 /** The answer to the pending send: yes (and always, for its extension) or no. */
 export function answerSend(yes: boolean, always = false) {
   const ask = pendingSend();
+  if (yes && ask && Date.now() - ask.since < SETTLE_MS) return;
   pendingSend.set(null);
   screen.set(null);
   if (!ask) return;
-  if (yes && always) sendAllowed.add(ask.ext);
+  if (yes && always && !ask.notes.length) sendAllowed.add(ask.ext);
   if (yes) ask.go();
-  else ask.no();
+  else ask.no(true);
+}
+
+/** The question's screen went away with no answer (another took its place): whoever asked hears so. */
+export function dropSend() {
+  const ask = pendingSend();
+  pendingSend.set(null);
+  ask?.no(false);
 }
 
 /** Quitting closes the screen, not the agents (decision 0146 §4). */
@@ -380,8 +485,9 @@ function described(t: Tab) {
  * and its branch, added to the tab a view is told of. The desktop's shell sets it.
  */
 /** `stopped`: the focused pane's session when it has no terminal (a stand-in with its name and folder), so its views read its folder without starting it. */
+/** `shell`: whether the tab is known to run a plain shell. */
 /** `desk`: the desktop's folders, tabs, panes and sessions as views read them (decision 0184 §4). */
-export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined; desk?: () => unknown } = {};
+export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined; desk?: () => unknown; shell?: (t: Tab) => boolean } = {};
 
 export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the

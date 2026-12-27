@@ -64,6 +64,8 @@ export interface Tab {
   gen: Signal<number>;
   /** What the program asked for in its output: bracketed paste (`?2004`), application cursor keys (`?1`). */
   paste?: boolean;
+  /** `paste` for whoever holds a renamed copy of the tab: the terminal writes `paste` on the one it opened with. */
+  takesPaste?: Signal<boolean>;
   appCursor?: boolean;
   /** It asked for mouse reports (`?1000`, `?1002` or `?1003`), in SGR (`?1006`). */
   mouse?: boolean;

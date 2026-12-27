@@ -162,7 +162,10 @@ The window cannot be made smaller than 640 by 400 points.
   ring and cannot be picked; the shells can. When the check ends each card says its own state: a card to pick, or
   dashed with "not installed". The cards all settle together: the check answers once, for every agent.
 - **Run**: your shells first (the default one picked, or your default **Run**), then the agents installed. With an
-  agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the agent). An
+  agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the
+  agent: look first whether the agent asks something, such as whether to trust the folder. It
+  asks once the agent is ready for text, or after 10 seconds, and never over another dialog; a prompt that could not be
+  sent is on the clipboard). An
   extension can open the dialog with a first prompt filled in (Backlog's **Start in a new session**); it shows even on
   a shell, and Create then asks you to pick an agent or clear it.
 
@@ -737,11 +740,41 @@ clipboard and no text: Orrery saves the image as a PNG under `<ORRERY_HOME>/tmp/
 you had typed it, and an agent CLI that reads image paths (Claude Code) attaches it. Drag files, folders or images from your file
 manager onto a session: their paths are typed, separated by spaces, also while the program reads the mouse. A path is quoted as the session's program
 reads it: PowerShell's single quotes, cmd's double quotes, a POSIX shell's single quotes; an agent CLI gets it in
-double quotes only when it has a space. Text pastes as before, as one bracketed paste when the program asked for
+double quotes only when it has a space. Text pastes as one bracketed paste when the program asked for
 one.
+
+What you paste or drop is only text: control characters are taken out, tabs and line breaks stay, so nothing hidden in
+it can press a key or end the paste early.
+
+### Text an extension sends to an agent
+
+Review, Changes, Backlog and other extensions can send text to a session. The app shows it first, and
+types nothing until you press **Send**. **Always** skips the question for that extension until the app closes, except
+when there is something to look at first; then no key sends, only a press on **Send**:
+
+- **The agent asks for a permission:** nothing is sent. Answer it in its tab, then send again; the extension keeps
+  its text.
+- **The agent needs you, and may be asking something:** the question says so. Look at its tab: the text and Enter would
+  answer what it asks.
+- **A plain shell:** the text runs as a command.
+- **Hidden characters, a screen of empty lines, or a very long text:** the question says what you do not see. It shows the first 20,000
+  characters, 2,000 lines at most.
+
+A question takes no press in its first half second, so a click or a key meant for something else sends nothing. While
+one waits for your answer, another text is refused and its extension keeps it.
 
 **Limits:**
 
+- **What was taken out is not shown,** in a paste or in a text sent.
+- **Some agents do not say that they ask.** Only an agent whose launcher uses hooks (Claude Code) says that it asks for
+  a permission. Others are known only by the bell or the notification they send, and some send none: look at the tab
+  before you send.
+- **After a bell or a notification, each send asks** until you type in the tab, also when the agent had only finished.
+  After a permission, each send asks until the agent finishes its turn.
+- **Several lines to a program that takes no bracketed paste** are refused: it would enter each line by itself. Your own
+  paste is not refused and runs line by line, as in any terminal.
+- **A new Orrery with an older background service** (or another machine's older one): only what the tab shows is
+  checked. Restart the service to have both.
 - **Files only:** text, links or images dragged from a browser or an editor are not taken; copy and paste them.
 - **Windows only for images:** on macOS and Linux an image paste says so; drop the saved file instead.
 - **PNG only:** an app that copies only a bitmap is refused with the fix (copy from the Snipping Tool or a browser,

@@ -2,7 +2,7 @@
 // and the leader's keys (decision 0163 §2).
 import * as nsh from "nsh";
 import { effect, signal, untracked, type Signal } from "nsh";
-import { call, explain, on, params, post, refusal, request, typeTo } from "./orrery.js";
+import { call, explain, on, params, post, refusal, request } from "./orrery.js";
 import {
   LOCAL,
   active,
@@ -31,7 +31,7 @@ import {
   type Tab,
   type ViewInfo,
 } from "./state.js";
-import { addTab, askToSend, closeTab, named, openAgent, quit, renaming, trackFocus, type Launcher } from "./panels.js";
+import { addTab, closeTab, named, openAgent, quit, renaming, sendText, trackFocus, type Launcher } from "./panels.js";
 import { checkMigration } from "./migrate.js";
 import { playCue } from "./cue.js";
 import { trackMachines } from "./machines.js";
@@ -201,7 +201,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     const t = current();
     const text = String(f?.text ?? "");
     if (t?.kind !== "agent" || t.status() === "exited") return say(`✗ ${f?.ext} wants to send a prompt: open an agent tab first`);
-    askToSend({ ext: String(f?.ext ?? "An extension"), agent: t.name, text, go: () => typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`), no: () => {} });
+    sendText(String(f?.ext ?? "An extension"), t, text, (r) => r.ok || r.declined || say(`✗ Not sent: ${r.refused.why}. ${r.refused.fix}`));
   });
   on("view.focus", (f) => viewFocus.set(f?.key ?? null));
   // Another client (or this one) renamed a terminal: its tab, or its plain terminal, shows the node's name.
@@ -326,18 +326,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         return { ok: false, refused: { why: `no agent ${agent ?? "(none given)"} is open`, fix: "pass an id from agents(): it lists the agents open now" } };
       if (t.status() === "exited")
         return { ok: false, refused: { why: `${t.name} has exited`, fix: "start it again with New agent, then send to the new one" } };
-      const text = rest.join(" ");
-      askToSend({
-        ext: ext || "An extension",
-        agent: t.name,
-        text,
-        // One bracketed paste, then Enter, in one input so nothing comes between.
-        go: () => {
-          typeTo(t.machine, t.terminal, `\x1b[200~${text}\x1b[201~\r`);
-          later({ ok: true, value: { agent: t.id } });
-        },
-        no: () => later({ ok: false, refused: { why: "the person declined to send it", fix: "nothing to fix: ask again when they want it sent" } }),
-      });
+      sendText(ext || "An extension", t, rest.join(" "), (r) => later(r.ok ? { ok: true, value: { agent: t.id } } : { ok: false, refused: r.refused }));
       return null;
     }
     // New agent filled in with a saved agent (decision 0159 §6); Start stays the person's.

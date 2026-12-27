@@ -766,3 +766,36 @@ async fn a_containers_serve_admits_only_its_nodes_bridge() {
         .expect("the bridge connects");
     server.shutdown();
 }
+
+/// A terminal's refusals a client acts on reach it as codes, not only as words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminals_refusals_carry_their_code() {
+    use orrery_proto::terminal as t;
+    struct Says(&'static str);
+    impl orrery_transport::node::Terminals for Says {
+        fn answer(
+            &self,
+            _: &serde_json::Value,
+            _: Option<orrery_transport::node::Push>,
+        ) -> Result<serde_json::Value, String> {
+            Err(self.0.to_owned())
+        }
+        fn cwds(&self) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+    }
+    for (says, code) in [
+        (t::NOT_ASKING_MESSAGE, Some("not_asking")),
+        (t::ASKING_MESSAGE, Some("asking")),
+        (t::MAY_BE_ASKING_MESSAGE, Some("may_be_asking")),
+        ("`t-1` takes no input", None),
+    ] {
+        let table = Sessions::new().with_terminals(Arc::new(Says(says)));
+        let raw =
+            serde_json::json!({ "t": "terminal.input", "id": "r1", "terminal": "t-1", "data": "" });
+        let reply = table.node_request(&raw).await.expect("answered");
+        let wire = serde_json::to_value(reply).unwrap();
+        assert_eq!(wire["code"].as_str(), code, "{wire}");
+        assert_eq!(wire["error"], says);
+    }
+}

@@ -1,8 +1,8 @@
 // Stop an agent, Quit, and Send (an extension's prompt, asked first): the terminal's panels' meaning and copy,
 // as dialogs. The acts are the app's (`app/panels.js`).
-import { cleanup, Text, View } from "nsh";
+import { cleanup, Text, untracked, View } from "nsh";
 import { Button, Modal, Muted, ds, keymap, palette, radius } from "@getorrery/app/ui";
-import { answerSend, notStopped, pendingSend, runningAgents, stopAllAndQuit, stopTab } from "app/panels.js";
+import { answerSend, dropSend, notStopped, pendingSend, runningAgents, stopAllAndQuit, stopTab } from "app/panels.js";
 import { post } from "app/orrery.js";
 import { screen, tabs } from "app/state.js";
 
@@ -57,8 +57,12 @@ export function Quit() {
 
 export function Send() {
   const s = () => pendingSend();
-  keys({ enter: () => answerSend(true), escape: () => answerSend(false), a: () => answerSend(true, true) });
-  const lines = () => (s()?.text ?? "").split(/\r?\n/);
+  const notes = () => s()?.notes ?? [];
+  const plain = () => !notes().length;
+  // With something to look at first, no key sends: the person may be typing as the question opens.
+  keys({ enter: () => plain() && answerSend(true), escape: () => answerSend(false), a: () => plain() && answerSend(true, true) });
+  // Answered, nothing is pending any more: this is another screen taking its place.
+  cleanup(() => untracked(dropSend));
   return (
     <Modal
       title={`Send to ${s()?.agent ?? "the agent"}?`}
@@ -66,14 +70,14 @@ export function Send() {
       onClose={() => answerSend(false)}
       footer={[
         <Button text="Cancel" onPress={() => answerSend(false)} />,
-        <Button text={`Always for ${s()?.ext ?? "it"}`} onPress={() => answerSend(true, true)} />,
+        plain() ? <Button text={`Always for ${s()?.ext ?? "it"}`} onPress={() => answerSend(true, true)} /> : null,
         <Button text="Send" kind="primary" onPress={() => answerSend(true)} />,
       ]}
     >
       <Text style={{ color: palette.d2 }}>{`${s()?.ext ?? "An extension"} wants to type this into ${s()?.agent ?? "the agent"}, then press Enter:`}</Text>
+      {notes().map((note) => <Text style={{ color: palette.at }}>{note}</Text>)}
       <View style={{ padding: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
-        <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{lines().slice(0, 12).join("\n")}</Text>
-        {lines().length > 12 ? <Muted style={{ fontSize: 12 }}>{`… ${lines().length - 12} more lines`}</Muted> : null}
+        <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{s()?.text ?? ""}</Text>
       </View>
     </Modal>
   );

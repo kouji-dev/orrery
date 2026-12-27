@@ -4,6 +4,8 @@
 //! Knows nothing of streams, screens or the wire: it is fed bytes and told of
 //! input, and answers an [`Activity`].
 
+use orrery_proto::terminal::{ASKING_MESSAGE, InputGuard, MAY_BE_ASKING_MESSAGE};
+
 /// What a terminal is doing.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Activity {
@@ -59,6 +61,11 @@ pub struct Signals {
     asked: Option<Asked>,
     /// The last [`Asked::id`] given.
     last_ask: u64,
+    /// A question was open and nothing said its turn ended: typing (an arrow does not answer it, `1` does) and a
+    /// `working` (another tool of the same agent may have finished) both leave it open for all we know.
+    unsure: bool,
+    /// The needs-you is a bell's: it may be a finished turn, and typing ends it.
+    rang: bool,
 }
 
 impl Signals {
@@ -82,15 +89,22 @@ impl Signals {
         }
     }
 
-    /// Take `said` as what the terminal is doing; whatever was asked is gone.
+    /// Take `said` as what the terminal is doing; whatever was asked is gone, for certain only once `done`.
     pub fn say(&mut self, said: Activity) {
+        self.unsure = said != Activity::Done && (self.unsure || self.open());
         self.asked = None;
+        self.rang = false;
         if said == Activity::NeedsYou {
             self.needs_you = true;
         } else {
             self.needs_you = false;
             self.reported = Some(said);
         }
+    }
+
+    /// A question is open: one with its `ask`, or one the hooks reported without (an elicitation).
+    fn open(&self) -> bool {
+        self.asked.is_some() || (self.route == Route::Hooks && self.needs_you && !self.rang)
     }
 
     /// A needs-you that asks `kind`, under a new id.
@@ -110,8 +124,21 @@ impl Signals {
         self.asked.as_ref()
     }
 
+    /// Why text under `guard` is not written now.
+    #[must_use]
+    pub fn refuses(&self, guard: InputGuard) -> Option<&'static str> {
+        if self.asked.is_some() {
+            Some(ASKING_MESSAGE)
+        } else if guard == InputGuard::Asking && (self.needs_you || self.unsure) {
+            Some(MAY_BE_ASKING_MESSAGE)
+        } else {
+            None
+        }
+    }
+
     /// The person typed: whatever needed them is answered.
     pub fn typed(&mut self) {
+        self.unsure |= self.open();
         self.needs_you = false;
         self.asked = None;
     }
@@ -124,7 +151,10 @@ impl Signals {
             match signal {
                 // A bell under a standing ask (a CLI that rings with its prompt) keeps it.
                 Signal::Bell if self.asked.is_some() => {}
-                Signal::Bell => self.say(Activity::NeedsYou),
+                Signal::Bell => {
+                    self.say(Activity::NeedsYou);
+                    self.rang = true;
+                }
                 Signal::Osc(body) if self.route == Route::Osc => {
                     if let Some(said) = osc_state(&body) {
                         self.say(said);
@@ -134,6 +164,63 @@ impl Signals {
             }
         }
     }
+}
+
+/// `data` is what a terminal sends by itself and no typing: focus, mouse moves, the wheel, a button let go, and its
+/// answers to the program (cursor, status, device, colours). A button pressed is typing: a prompt can be clicked.
+#[must_use]
+pub fn only_reports(mut data: &[u8]) -> bool {
+    while !data.is_empty() {
+        let Some(len) = report(data) else {
+            return false;
+        };
+        data = &data[len..];
+    }
+    true
+}
+
+/// The length of the report `data` starts with.
+fn report(data: &[u8]) -> Option<usize> {
+    /// A move, or the wheel.
+    const MOVES: u16 = 32 | 64;
+    let rest = data.strip_prefix(b"\x1b")?;
+    if let Some(osc) = rest.strip_prefix(b"]") {
+        let end = osc.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
+        let mark = if osc[end] == 0x07 {
+            1
+        } else {
+            osc[end..].starts_with(b"\x1b\\").then_some(2)?
+        };
+        return Some(2 + end + mark);
+    }
+    let csi = rest.strip_prefix(b"[")?;
+    // The old mouse form: the button, the column and the row, a byte each, 32 added; past 95, UTF-8's two bytes.
+    if let [b'M', button, at @ ..] = csi {
+        let button = u16::from(button.checked_sub(32)?);
+        let one = |at: &[u8]| match at {
+            [0xc2..=0xdf, 0x80..=0xbf, ..] => Some(2),
+            [_, ..] => Some(1),
+            [] => None,
+        };
+        let col = one(at)?;
+        let row = one(&at[col..])?;
+        return (button & MOVES != 0 || button & 3 == 3).then_some(4 + col + row);
+    }
+    let end = csi.iter().position(|b| (0x40..=0x7e).contains(b))?;
+    let body = std::str::from_utf8(&csi[..end]).ok()?;
+    let is = match csi[end] {
+        b'I' | b'O' => body.is_empty(),
+        b'M' => {
+            let button = body.strip_prefix('<')?.split(';').next()?;
+            button.parse::<u16>().ok()? & MOVES != 0
+        }
+        b'm' => body.starts_with('<'),
+        b'R' => body.contains(';'),
+        b'n' => body == "0",
+        b'c' => body.starts_with('?'),
+        _ => false,
+    };
+    is.then_some(3 + end)
 }
 
 /// Where the escape scanner is between chunks.
@@ -298,6 +385,29 @@ mod tests {
         s.ask(AskKind::Permission, None);
         s.say(Activity::Working);
         assert!(s.asked().is_none(), "a later notify ends it");
+        assert_eq!(
+            s.refuses(InputGuard::Asking),
+            Some(MAY_BE_ASKING_MESSAGE),
+            "another tool of the same agent may have finished"
+        );
+        s.say(Activity::Done);
+        assert_eq!(s.refuses(InputGuard::Asking), None, "its turn ended");
+        s.say(Activity::NeedsYou);
+        s.typed();
+        assert_eq!(
+            s.refuses(InputGuard::Asking),
+            Some(MAY_BE_ASKING_MESSAGE),
+            "a question its hooks reported without an ask, typed at"
+        );
+        s.say(Activity::Done);
+        s.read(b"\x07");
+        assert_eq!(s.refuses(InputGuard::Asking), Some(MAY_BE_ASKING_MESSAGE));
+        s.typed();
+        assert_eq!(
+            s.refuses(InputGuard::Asking),
+            None,
+            "a finished agent that rang, typed at"
+        );
         s.ask(AskKind::Permission, None);
         s.say(Activity::NeedsYou);
         assert!(

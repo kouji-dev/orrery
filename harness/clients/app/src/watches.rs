@@ -135,6 +135,15 @@ pub fn failure(e: &CallError, older: bool) -> Failure {
         CallError::Fault {
             code: Some(code), ..
         } if code == orrery_transport::reply::MISSING => Failure::Missing,
+        CallError::Fault {
+            code: Some(code), ..
+        } if matches!(
+            code.as_str(),
+            orrery_proto::terminal::ASKING | orrery_proto::terminal::MAY_BE_ASKING
+        ) =>
+        {
+            Failure::Refused
+        }
         CallError::Fault { .. } if older => Failure::Older,
         CallError::Fault { .. } => Failure::Fault,
     }
@@ -277,6 +286,14 @@ mod tests {
         );
         assert_eq!(failure(&manifest, true), Failure::Older);
         assert_eq!(failure(&manifest, false), Failure::Fault);
+        for code in ["asking", "may_be_asking"] {
+            let asking = read(json!({ "error": "the agent is asking", "code": code }));
+            assert_eq!(
+                failure(&asking, false),
+                Failure::Refused,
+                "an answer to a send, not a fault to report"
+            );
+        }
         let gone =
             read(json!({ "error": "could not read `b.json`: not found", "code": "missing" }));
         assert_eq!(failure(&gone, false), Failure::Missing);

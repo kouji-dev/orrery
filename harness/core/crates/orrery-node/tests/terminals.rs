@@ -423,6 +423,125 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         .expect("closed");
 }
 
+/// Text plus Enter with `guard`: refused while a question is open, or may be, and nothing of it is written. Focus, moves
+/// and the wheel are no typing; a key and a mouse button are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guarded_input_never_answers_a_question() {
+    use orrery_proto::terminal::{ASKING_MESSAGE, MAY_BE_ASKING_MESSAGE};
+    let table = TerminalTable::new();
+    // A shell that echoes what it takes: the refused text must never show.
+    let (command, args) = shell();
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "state": "hooks" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let notify = |state: &str, ask: bool| {
+        let mut n = json!({ "t": "terminal.notify", "terminal": id, "state": state });
+        if ask {
+            n["ask"] = json!("permission");
+        }
+        table.answer(&n, None).expect("taken");
+    };
+    let send = |text: &str, guard: &str| {
+        table.answer(
+            &json!({ "t": "terminal.input", "terminal": id, "data": B64.encode(line(text)), "guard": guard }),
+            None,
+        )
+    };
+    let row = || {
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()["terminals"][0]
+            .clone()
+    };
+
+    // Known to be asking: both guards refuse, and the question stands.
+    notify("needs-you", true);
+    for guard in ["asking", "asked"] {
+        assert_eq!(send("echo refused-one", guard).unwrap_err(), ASKING_MESSAGE);
+    }
+    // Focus in and out, a move, the wheel (SGR and the old form), the terminal's own replies: no typing.
+    for report in [
+        "\x1b[I",
+        "\x1b[O",
+        "\x1b[<35;3;4M",
+        "\x1b[<64;3;4M",
+        "\x1b[<0;3;4m",
+        "\x1b[M\x43!!",
+        "\x1b[M\x60\u{a0}\u{85}",
+        "\x1b[12;5R",
+        "\x1b]11;rgb:1212/1313/1515\x07",
+        "\x1b[I\x1b[<35;3;4M",
+    ] {
+        input(&table, &id, None, report);
+        assert_eq!(row()["ask"]["id"], 1, "{report:?} is no typing");
+    }
+    // Another tool of the agent went on: the question may still be open, and only the end of the turn settles it.
+    notify("working", false);
+    assert_eq!(row()["state"], "working");
+    assert_eq!(
+        send("echo refused-two", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    notify("done", false);
+    notify("needs-you", true);
+
+    // An arrow at the prompt: nobody knows whether it was answered, whatever another tool reports.
+    input(&table, &id, None, "\x1b[B");
+    assert!(row().get("ask").is_none());
+    assert_eq!(
+        send("echo refused-three", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    notify("working", false);
+    assert_eq!(
+        send("echo refused-three", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    notify("done", false);
+    send("echo taken-one", "asking").expect("its turn ended");
+    // A question its hooks report without saying what it asks.
+    notify("needs-you", false);
+    notify("working", false);
+    assert_eq!(
+        send("echo refused-six", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    // A click may answer it too.
+    notify("needs-you", true);
+    input(&table, &id, None, "\x1b[<0;3;4M");
+    assert_eq!(
+        send("echo refused-four", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    // The person looked and said yes.
+    send("echo taken-two", "asked").expect("sent on purpose");
+
+    // A bell alone may be a finished agent: asked once more, then taken.
+    notify("done", false);
+    notify("needs-you", false);
+    assert_eq!(
+        send("echo refused-five", "asking").unwrap_err(),
+        MAY_BE_ASKING_MESSAGE
+    );
+    send("echo taken-three", "asked").expect("sent on purpose");
+    assert_eq!(row()["state"], "done", "a send that passes is typing");
+
+    until_shown(&table, &id, "taken-three").await;
+    let (push, _rx) = connection();
+    let screen = text(&drawn(&attach_v2(&table, &id, &push)));
+    assert!(!screen.contains("refused"), "{screen}");
+    let wrong = send("x", "maybe").unwrap_err();
+    assert!(wrong.contains("asking"), "{wrong}");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
 /// A bell rung with the CLI's prompt keeps the question standing (decision 0173).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bell_keeps_a_standing_ask() {

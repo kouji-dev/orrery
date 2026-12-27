@@ -151,6 +151,10 @@ pub enum TerminalRequest {
         terminal: String,
         /// The bytes, base64.
         data: String,
+        /// Text plus Enter: refused, with nothing written, while the agent asks something
+        /// ([`ASKING`], [`MAY_BE_ASKING`]). None: keys, always written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        guard: Option<InputGuard>,
     },
     /// A new size. Answers `{}`.
     #[serde(rename = "terminal.resize")]
@@ -225,6 +229,40 @@ pub const NOT_ASKING: &str = "not_asking";
 
 /// What a `terminal.answer` whose question is no longer asked says.
 pub const NOT_ASKING_MESSAGE: &str = "the question is gone: it was answered or the agent moved on";
+
+/// What refuses a `terminal.input` that is text and not keys.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputGuard {
+    /// A question that is open, or may be.
+    Asking,
+    /// Only one known to be open: the person was told that one may be, and said yes.
+    Asked,
+}
+
+/// The code of a guarded `terminal.input` while the agent asks something.
+pub const ASKING: &str = "asking";
+
+/// What it says.
+pub const ASKING_MESSAGE: &str =
+    "the agent is asking the person something: nothing was sent. Answer it first, then send again";
+
+/// The code of a guarded `terminal.input` while nobody can tell whether the agent asks something.
+pub const MAY_BE_ASKING: &str = "may_be_asking";
+
+/// What it says.
+pub const MAY_BE_ASKING_MESSAGE: &str = "the agent may be asking the person something: nothing was sent. Look at it first, then send with `guard: \"asked\"`";
+
+/// The code a client acts on, for a terminal's refusal that has one.
+#[must_use]
+pub fn refusal_code(why: &str) -> Option<&'static str> {
+    match why {
+        NOT_ASKING_MESSAGE => Some(NOT_ASKING),
+        ASKING_MESSAGE => Some(ASKING),
+        MAY_BE_ASKING_MESSAGE => Some(MAY_BE_ASKING),
+        _ => None,
+    }
+}
 
 /// What a needs-you asks (decision 0173).
 #[non_exhaustive]

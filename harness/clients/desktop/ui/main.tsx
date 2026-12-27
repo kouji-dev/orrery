@@ -5,13 +5,14 @@ import { computed, effect, mount, signal, untracked, Text, View } from "nsh";
 import { Button, Icon, ds, look, palette, setLook, windowText, fs, radius } from "@getorrery/app/ui";
 import { ask, call, explain, on, params, post, request } from "app/orrery.js";
 import { onChange } from "app/changed.js";
+import { isShell } from "app/sgr.js";
 import { LOCAL, PLAIN, active, current, machines, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
 import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/panels.js";
 import { AgentTerminal } from "app/terminal.js";
 import { wire } from "app/wiring.js";
 import { OrreryTab } from "app/catalog/index.js";
-import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
+import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, sessionOf, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
 import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
@@ -115,6 +116,7 @@ function App() {
     }
   });
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
+  focusExtra.shell = (t) => (sessionOf(t) ? runOf(t) === null : isShell(t.command));
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
   focusExtra.stopped = () => {
     const d = shownDesk();

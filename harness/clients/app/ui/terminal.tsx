@@ -10,12 +10,13 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { alive, CH, CW, askFrom, fromNode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, asText, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, isKey, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
 function modes(tab: Tab, text: string) {
   if (trackModes(tab, text)) modesRev.update((n) => n + 1);
+  tab.takesPaste?.set(!!tab.paste);
 }
 /** Rises when a program changes what its mouse reads: the terminal reads its modes again. */
 export const modesRev = signal(0);
@@ -95,7 +96,10 @@ export const windowKeys: [string, string][] = [
 
 /** Text pasted or typed for the person, as this tab's program reads it. */
 export function forProgram(tab: Pick<Tab, "paste" | "appCursor">, text: string, paste: boolean): string {
-  if (paste) return tab.paste ? `\x1b[200~${text}\x1b[201~` : text;
+  if (paste) {
+    const clean = asText(text);
+    return clean && tab.paste ? `\x1b[200~${clean}\x1b[201~` : clean;
+  }
   return tab.appCursor ? text.replace(/\x1b\[([ABCDHF])/g, "\x1bO$1") : text;
 }
 
@@ -505,7 +509,8 @@ export function AgentTerminal(p: {
 
   // ── Paste an image, drop files (the desktop's): their paths typed as the session's program reads them ──────────
   const away = () => tab.machine !== LOCAL && (say(`✗ The file is on this computer and ${tab.name} runs on ${tab.machine}: copy it there, then type its path`), true);
-  const typePaths = (paths: string[]) => typeTo(tab.machine, tab.terminal, forProgram(tab, paths.map((x) => quotePath(tab.command, x)).join(" ") + " ", true));
+  // A line break in a file's name (macOS and Linux allow it) would be Enter without paste mode: a space, one path one line.
+  const typePaths = (paths: string[]) => typeTo(tab.machine, tab.terminal, forProgram(tab, paths.map((x) => quotePath(tab.command, x.replace(/[\r\n]+/g, " "))).join(" ") + " ", true));
   // A paste with no text: nsh's Terminal reads the clipboard's text only, so a bracketed paste of nothing is an
   // image (or files) on the clipboard. The host saves the image and the path is typed instead.
   // shortcut: a program that asked for no bracketed paste hears nothing of an empty paste, so it gets no image.
@@ -560,11 +565,18 @@ export function AgentTerminal(p: {
   };
   const pasteClipboard = () =>
     Promise.resolve(clip()?.readText()).then(
-      (t: unknown) => (t ? typed(forProgram(tab, String(t).replace(/\r?\n/g, "\r"), true)) : pasteImage()),
+      (t: unknown) => (t ? typed(forProgram(tab, String(t), true)) : pasteImage()),
       (e: unknown) => say(`✗ Not pasted: ${explain(e)}`),
     );
-  /** What the person typed (nsh's `onData`, or a key of `windowKeys`), to the program. */
+  /** What nsh's Terminal hands over: keys and its own replies as they are; a paste of its own (its paste keys, its menu) cleaned as ours is. */
+  const handed = (data: string) => {
+    // Cut by position: a pattern over the whole paste keeps a record for each character.
+    if (data.length > 12 && data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) typed(forProgram(tab, data.slice(6, -6), true));
+    else typed(data === "\x1b[200~\x1b[201~" || isKey(data) ? data : asText(data));
+  };
+  /** What the person typed (`handed`, or a key of `windowKeys`), to the program. */
   function typed(data: string) {
+    if (!data) return;
     // nsh's emulator's own answers (cursor position, status, device) come through `onData` too: they are no typing,
     // so a "needs you" holds and the size is not taken back.
     if (/^\x1b\[(?:\d+;\d+R|0n|\?62;22c)$/.test(data)) return void typeTo(tab.machine, tab.terminal, data);
@@ -621,7 +633,7 @@ export function AgentTerminal(p: {
         if (wants()) focusSoon();
       }}
       {...(desktop ? { onFileDrop: dropped, testID: `term:${id}` } : {})}
-      onData={({ data }: { data: string }) => typed(data)}
+      onData={({ data }: { data: string }) => handed(data)}
       onResize={({ cols, rows }: { cols: number; rows: number }) => {
         grid = { cols, rows };
         if (!laid) {

@@ -108,7 +108,7 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.attach` with `"v": 2` | `terminal`, `v` | `{ terminal, sub, seq, state, size: { cols, rows }, snapshot }`, then its frames, each with `sub` (below) |
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
 | `terminal.detach` | `sub` | `{}` (also for a subscription already ended) |
-| `terminal.input` | `terminal`, `data` (base64) | `{}` |
+| `terminal.input` | `terminal`, `data` (base64), `guard?` (`asking`, `asked`) | `{}`, or the code `asking` or `may_be_asking` (below) |
 | `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?` | `{}`: what `orrery node notify` sends from a CLI's hooks |
 | `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
@@ -135,9 +135,26 @@ A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "ne
 {"t":"reply","reqId":"r9","ok":true,"value":{}}
 ```
 
-- **What ends an ask:** any input, an answer, a later notify of any state (one with `ask` replaces it under a new `id`), an OSC notification, and the process's exit. An answer after any of these is refused, with nothing typed. A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
+- **What ends an ask:** any input that is typing, an answer, a later notify of any state (one with `ask` replaces it under a new `id`), an OSC notification, and the process's exit. An answer after any of these is refused, with nothing typed. A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
 - `text` is cut to 300 characters; control characters are dropped (line breaks and tabs become spaces). An `ask` with another state than `needs-you` is ignored; an unknown `ask` is refused with the ones that exist.
 - An unknown or exited terminal answers what `terminal.input` would.
+
+### Send text, not keys
+
+`terminal.input` writes keys, always. For text plus Enter, add `guard`: the node writes it only when it answers nothing the agent asks, checked as it is written. The reply is else `ok: false`, with nothing written:
+
+- `code: "asking"`: a question is open (it has an `ask`). Both guards refuse it.
+- `code: "may_be_asking"`: a needs-you without an `ask` (a bell, a notification), or a question that ended with anything but `done`: somebody typed at it, or another tool of the same agent reported `working`. `guard: "asking"` refuses it; send again with `guard: "asked"` once the person has looked.
+
+```json
+{"t":"terminal.input","id":"r10","terminal":"t-01","data":"Zml4IGl0DQ==","guard":"asking"}
+{"t":"reply","reqId":"r10","ok":false,"code":"asking","error":"the agent is asking the person something: nothing was sent. Answer it first, then send again"}
+```
+
+- **What is no typing:** focus reports, mouse moves, the wheel, a button let go, and a terminal's own answers (cursor, status, device, colours). They are written and end no ask. A button pressed is typing.
+- After a permission is allowed, `may_be_asking` holds until the CLI reports `done`: nothing tells an answered question from one still open.
+- The node does not clean the text: take the control characters out before you send it.
+- A CLI that reports nothing cannot be guarded, and one that reports does so just after its question shows. A node from before `guard` ignores it.
 
 ### Attach with a snapshot (`"v": 2`)
 
