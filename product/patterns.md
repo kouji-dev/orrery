@@ -53,3 +53,14 @@ Each shared pattern, when to use it, and where it is used.
   (`Signals::refuses`). Never call `typeTo` with text, and never check only what the tab shows: it can be late.
 - **Limit:** an agent that reports nothing cannot be guarded; the question warns only of what is known.
 - **Used by:** Ctrl+V, right click, nsh's own paste, dropped files, pasted images, `agent.send`, a surface's `prompt.send`, the first prompt.
+
+## One way to start a program
+
+- **What:** a program that may be a shell, a `.cmd` or a `.bat`, or that an agent or an extension chose, is started through `orrery_ext_api::proc::command` or `tokio_command`.
+  It opens no console window, and on Windows `cmd` never takes a program from the current folder (a `git.bat` in a repository).
+- **When:** any new launch. After `env_clear` or a whole new environment, call `no_current_dir_lookup` again.
+- **Not for:** a person's own shell in a terminal, which stays as Windows made it. So the node itself starts without the variable
+  (`detached` in `orrery-node/src/cmd/node.rs`), and `Pty::start` sets it only for a `.cmd` or `.bat`: an agent's npm launcher.
+- **Also not needed for:** an `.exe` we name ourselves (`git`, `explorer`): Rust never looks for it in the current folder.
+- **Look a name up** without the empty entries of `PATH` (they name the current folder), and refuse a bare name found nowhere.
+- **Used by:** the broker, extensions, tool and language servers, ACP agents, terminals, views' programs, the check for installed agents.

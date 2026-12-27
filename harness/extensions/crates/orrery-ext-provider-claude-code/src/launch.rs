@@ -182,11 +182,6 @@ pub fn command(program: &Path, args: &[String], cwd: &Path) -> tokio::process::C
     for (name, value) in ENV {
         cmd.env(name, value);
     }
-    // cmd looks for a bare `node` in the current folder before PATH: a repo's
-    // own `node.exe` would start in its place. This stops that.
-    if let Some((name, value)) = <Os as orrery_platform::Env>::NO_CURRENT_DIR_LOOKUP {
-        cmd.env(name, value);
-    }
     for name in REMOVED {
         cmd.env_remove(name);
     }

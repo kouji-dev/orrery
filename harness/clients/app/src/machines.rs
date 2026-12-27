@@ -58,7 +58,7 @@ impl Ssh {
     /// `ssh -o BatchMode=yes -o ConnectTimeout=10 -- <address> <remote…>`:
     /// keys and agent only, never a password prompt nobody would see.
     fn command(&self, address: &str, remote: &[&str]) -> tokio::process::Command {
-        let mut c = tokio::process::Command::new(&self.program);
+        let mut c = orrery_ext_api::proc::tokio_command(&self.program);
         c.args(&self.pre)
             .args([
                 "-o",

@@ -2385,10 +2385,8 @@ fn spawn_detached_env(
     vars: &[(&str, &str)],
 ) -> std::io::Result<std::process::Child> {
     let command = |breakaway: bool| -> std::io::Result<std::process::Child> {
-        let mut cmd = orrery_ext_api::proc::command(exe);
-        cmd.env_remove(HOP_ENV).envs(vars.iter().copied());
-        cmd.args(args)
-            .current_dir(cwd)
+        let mut cmd = detached(exe, args, vars);
+        cmd.current_dir(cwd)
             .stdin(std::process::Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log.try_clone()?);
@@ -2398,6 +2396,20 @@ fn spawn_detached_env(
     // Out of whatever job started this shell, when that job allows it; in
     // it otherwise (it then lasts as long as that job does).
     command(true).or_else(|_| command(false))
+}
+
+/// The command that starts the node. Never with the variable that keeps `cmd`
+/// from looking for programs in its folder, whoever starts it: the node's
+/// terminals would inherit it, and a person's own `cmd` is left as it is.
+fn detached(exe: &Path, args: &[String], vars: &[(&str, &str)]) -> std::process::Command {
+    let mut cmd = orrery_ext_api::proc::command(exe);
+    cmd.args(args)
+        .env_remove(HOP_ENV)
+        .envs(vars.iter().copied());
+    if let Some((name, _)) = <Os as orrery_platform::Env>::NO_CURRENT_DIR_LOOKUP {
+        cmd.env_remove(name);
+    }
+    cmd
 }
 
 /// `orrery node down`.
@@ -3110,6 +3122,17 @@ fn uninstall_service(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An agent's command that starts the node has the variable: the node does not keep it for its terminals.
+    #[cfg(windows)]
+    #[test]
+    fn the_node_starts_without_the_program_lookup_variable() {
+        let cmd = detached(Path::new("orrery.exe"), &[], &[]);
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == "NoDefaultCurrentDirectoryInExePath" && v.is_none())
+        );
+    }
 
     /// A session ended while it resumes stays ended: it ends again, with what
     /// the resume wrote down.

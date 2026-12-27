@@ -773,15 +773,13 @@ pub async fn files(folder: &Path) -> Result<Value, String> {
         ));
     }
     let run = |cmd: &'static str, args: &'static [&'static str]| async move {
-        let mut c = tokio::process::Command::new(cmd);
+        let mut c = orrery_ext_api::proc::tokio_command(cmd);
         c.args(args)
             .current_dir(folder)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
-        #[cfg(windows)]
-        c.creation_flags(0x0800_0000);
         let mut child = c.spawn()?;
         let budget = AtomicUsize::new(VIEW_CAP_BYTES);
         let read = async {
@@ -885,7 +883,8 @@ async fn to_trash(path: PathBuf) -> Result<(), String> {
 }
 
 async fn exec(cmd: &str, args: &[String], cwd: Option<&Path>) -> Result<Value, ViewFailure> {
-    let mut command = tokio::process::Command::new(cmd);
+    // Opens no console (a detached node has none), and takes no program from `cwd`.
+    let mut command = orrery_ext_api::proc::tokio_command(cmd);
     command
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -902,9 +901,6 @@ async fn exec(cmd: &str, args: &[String], cwd: Option<&Path>) -> Result<Value, V
         }
         command.current_dir(cwd);
     }
-    // A detached node has no console; the program must not open one.
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
     let mut child = command.spawn().map_err(|e| {
         format!("could not run `{cmd}`: {e}; check it is installed and on the PATH of the node's machine")
     })?;

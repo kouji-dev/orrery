@@ -5,7 +5,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -483,7 +483,10 @@ fn on_path(command: &str) -> String {
     #[cfg(windows)]
     if Path::new(command).extension().is_none() && Path::new(command).components().count() == 1 {
         let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        // An empty entry names the current folder: left out.
+        for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|d| !d.as_os_str().is_empty())
+        {
             for ext in exts.split(';').filter(|e| !e.is_empty()) {
                 let candidate = d.join(format!("{command}{ext}"));
                 if candidate.is_file() {
@@ -543,15 +546,13 @@ fn detect(l: &LauncherDecl, dir: &Path) -> bool {
     let Some((first, rest)) = l.detect.split_first() else {
         return true;
     };
-    let mut probe = Command::new(on_path(&program(first, dir)));
+    // No console window flashes up over the app for a `.cmd`, and it starts no program of the app's own folder.
+    let mut probe = orrery_ext_api::proc::command(on_path(&program(first, dir)));
     probe
         .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // No console window flashes up over the app for a `.cmd` (CREATE_NO_WINDOW).
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut probe, 0x0800_0000);
     let Ok(mut child) = probe.spawn() else {
         return false;
     };

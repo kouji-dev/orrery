@@ -38,6 +38,8 @@ A rule names an aspect and a scope:
 
 **Shell lines.** A `spawn` rule is matched against the line `bash` runs (`rm -rf x`), never the shell around it (`cmd /C`, `/bin/sh -c`). `spawn(cmd: git *)` is the same rule as `spawn(git *)`. A line that chains, groups, substitutes or redirects (`;`, `&`, `&&`, `||`, `|`, a newline, `>`, `( )`, `{ }`, a backtick, `$(`, `<(`) is checked part by part, what runs inside a group or a substitution being a part of its own: a `deny` or `ask` that matches the line or any part applies, and only `spawn(*)` can allow it, so `allow = ["spawn(git *)"]` does not cover `git add . && rm -rf x` and you are asked, and `deny = ["spawn(rm *)"]` catches `echo $(rm x)`. A `deny` or `ask` on a tool's command (`tool(builtin.bash: rm *)`) is read part by part the same way.
 
+**Programs in the project's folder, on Windows.** `cmd` normally looks in the current folder before `PATH`, so a `git.bat` in a repository would run when you allowed `git`. Commands Orrery runs never do that, `!` lines included: a program in the folder needs its path, in the command and in the rule. Write `.\build`, not `build`, and `allow = ["spawn(.\\build)", "spawn(.\\build *)"]`: the second covers it with arguments.
+
 **The floor.** With no rules at all, the agent may read and write inside the workspace and call every registered tool, and you are asked before any command starts:
 
 ```toml
@@ -182,4 +184,5 @@ A run whose last tool call was denied exits with code 4.
 - **Links are followed first.** A rule is about the file a link leads to, and that file is the one read or written: the link itself stays. A `deny` or an `ask` also holds for the link's own name. For a linked folder that is reached through a second link, write the rule for the folder it leads to.
 - A file whose name is not valid Unicode cannot be read or written: rename it.
 - On Windows, a network or device path (`\\server\share\file`, `\\.\pipe\name`) or a stream of a file (`file.txt:name`) is refused for `read` and `write` whatever the rules say, before it is looked up. Copy the file into the workspace first. A new file whose name, or a folder in its path, ends in a space or a dot is refused too: Windows would drop that character and use another name.
+- On Windows, a batch file that calls another one in the same folder by its bare name (`call helper`) stops finding it under Orrery: write `.\helper` or `%~dp0helper`. A `PATH` that itself holds `.` or a folder of the project is still searched. A rule on `git *` does not check which `git` your `PATH` finds.
 - The record keeps a command's program and a digest of its whole line (`spawn(curl … blake3:…)`), never the line itself, which can hold a secret. `orrery permissions explain` shows the line you give it.

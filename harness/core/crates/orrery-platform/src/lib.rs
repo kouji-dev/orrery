@@ -132,6 +132,8 @@ pub trait Shell {
     const LINE_DESCRIPTION: &'static str;
     /// The shell line that prints the working folder.
     const PRINT_CWD: &'static str = "pwd";
+    /// Whether a `\` in a line escapes the next character, rather than separate folders.
+    const BACKSLASH_ESCAPES: bool = true;
     /// Hand a shell line (flags, then the line) to the command.
     fn line_args(cmd: &mut Command, args: &[String]) {
         cmd.args(args);
@@ -146,6 +148,12 @@ pub trait Shell {
     /// Extensions to try for a bare program name, best first.
     fn exe_extensions() -> Vec<String> {
         vec![String::new()]
+    }
+    /// The file to start in a terminal for `command`, a name or a path: a name is found in `path`, then in this process's
+    /// own `PATH`; `None` when it is in neither. As written where the terminal looks it up itself.
+    fn program_in(command: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+        let _ = path;
+        Some(PathBuf::from(command))
     }
     /// One argument, quoted for this platform's shell line ([`Shell::LINE`]).
     fn quote_arg(arg: &str) -> String {

@@ -194,6 +194,8 @@ impl Child {
         } else {
             command.env_clear().envs(&spec.env);
         }
+        // Last: neither a hidden name nor a given environment takes it away.
+        orrery_ext_api::proc::no_current_dir_lookup(command.as_std_mut());
 
         let prepared = contain(
             &mut command,

@@ -17,7 +17,7 @@
 //!   only; a machine in a workspace's file is edited there.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use orrery_config::ade;
 
@@ -113,7 +113,7 @@ fn answers_orrery(stdout: &[u8]) -> bool {
 
 /// `ssh <address> <command…>`, with no prompt and a 10 s connect timeout.
 fn over_ssh(ssh: &str, command: &[&str]) -> std::io::Result<std::process::Output> {
-    Command::new("ssh")
+    orrery_ext_api::proc::command("ssh")
         .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ssh])
         .args(command)
         .stdin(Stdio::null())

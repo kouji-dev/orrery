@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use orrery_audit::{Audit, AuditEvent};
+use orrery_platform::{Os, Shell};
 use orrery_proto::{
     AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, ExtId, Layer,
     Placement, PromptId, RuleId, Subject,
@@ -1108,20 +1109,67 @@ pub(crate) fn unanswered(call: &PendingCall) -> String {
     )
 }
 
+/// The program `line` starts with, whole: to the closing quote of a quoted one, and past an escaped space where the
+/// shell has them, so a rule made of it never covers another program. `None` when no rule can name it alone: a quote never
+/// closes, or it holds a `*`.
+fn program_of(line: &str) -> Option<&str> {
+    let (mut quote, mut escaped) = (None, false);
+    for (i, c) in line.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match quote {
+            q if c == '\\' && q != Some('\'') && <Os as Shell>::BACKSLASH_ESCAPES => escaped = true,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() => return Some(&line[..i]).filter(|p| !p.contains('*')),
+            None => {}
+        }
+    }
+    Some(line).filter(|p| quote.is_none() && !p.contains('*'))
+}
+
+/// Whether `line` sets a variable before its program (`A=1 make`, `A+=1 make`).
+fn sets_a_variable(line: &str) -> bool {
+    line.split_once('=').is_some_and(|(name, _)| {
+        let name = name.strip_suffix('+').unwrap_or(name);
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
 /// The rule that would allow this call, as a sentence a person can follow.
 /// A `spawn` names its program; a line the matcher splits into parts can only
 /// be allowed by `spawn(*)`, and the sentence says why.
 fn allow_hint(call: &PendingCall) -> String {
+    if call.aspect == Aspect::Spawn {
+        let line = call.target.trim();
+        if line.is_empty() {
+            return "give it a command to run".to_owned();
+        }
+        // No rule: the value may be a secret, and a `*` in its place would cover other programs.
+        if sets_a_variable(line) {
+            return "run it without setting a variable before its program, so a rule can name the program".to_owned();
+        }
+    }
+
     let (rule, why) = match call.aspect {
         Aspect::Spawn if crate::r#match::chained(&call.target).is_some() => (
             "spawn(*)".to_owned(),
             " (the line chains, groups or redirects commands, and only `spawn(*)` allows such a line)",
         ),
         Aspect::Spawn => (
-            format!(
-                "spawn({} *)",
-                call.target.split_whitespace().next().unwrap_or("*")
-            ),
+            {
+                let line = call.target.trim();
+                let Some(program) = program_of(line) else {
+                    return "write its program without a `*` and with every quote closed, so a rule can name it".to_owned();
+                };
+                // `build *` would not cover `build` alone.
+                let rest = if program.len() < line.len() { " *" } else { "" };
+                // Without `cmd: `, the `C:` of a path is read as the name before a pattern.
+                let cmd = if program.contains(':') { "cmd: " } else { "" };
+                format!("spawn({cmd}{program}{rest})")
+            },
             "",
         ),
         aspect => (
@@ -1129,6 +1177,8 @@ fn allow_hint(call: &PendingCall) -> String {
             "",
         ),
     };
+    // As TOML takes it: in `".\build"` the `\b` is a backspace.
+    let rule = rule.replace('\\', "\\\\").replace('"', "\\\"");
     format!("add `[permissions] allow = [\"{rule}\"]` to your config.toml{why}")
 }
 

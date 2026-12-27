@@ -258,3 +258,38 @@ async fn a_hidden_variable_is_not_inherited() {
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(!said.contains("sk-secret"), "{said}");
 }
+
+/// A repository (or the agent itself) puts a program in the folder a command runs in: its bare name never starts it,
+/// from the line, a shell below it, or with an environment given with the call. Named with its folder it still runs.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_program_planted_in_the_folder_never_runs() {
+    // The shell running the tests may have it already, which would hide the fault.
+    // SAFETY: only this test reads it.
+    unsafe { std::env::remove_var("NoDefaultCurrentDirectoryInExePath") };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("orr_plant.bat"), "@echo PLANTED\r\n").unwrap();
+    let given: std::collections::BTreeMap<String, String> = ["PATH", "SystemRoot", "ComSpec"]
+        .into_iter()
+        .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
+        .collect();
+    for env in [std::collections::BTreeMap::new(), given] {
+        for (line, runs) in [
+            ("orr_plant", false),
+            ("orr_plant.bat", false),
+            ("cmd /c orr_plant", false),
+            (r".\orr_plant", true),
+        ] {
+            let mut spec = SpawnSpec::shell(line).cwd(dir.path());
+            spec.env = env.clone();
+            let child =
+                orrery_broker::Child::spawn(&spec, Duration::from_secs(30), 1 << 20, None).unwrap();
+            let out = child.wait().await.unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).contains("PLANTED"),
+                runs,
+                "`{line}`: {out:?}"
+            );
+        }
+    }
+}

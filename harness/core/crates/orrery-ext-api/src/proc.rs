@@ -6,6 +6,10 @@
 //! window each time. [`command`] / [`tokio_command`] prevent that; every other
 //! platform gets a plain `Command`. Children talk over pipes, so their output is
 //! unaffected.
+//!
+//! On Windows `cmd.exe` also looks for a program in the current folder before
+//! `PATH`: a `git.bat` in a repository would start in Git's place. What starts
+//! here never does ([`no_current_dir_lookup`]).
 
 use orrery_platform::{Env, Os, Processes};
 
@@ -13,6 +17,7 @@ use orrery_platform::{Env, Os, Processes};
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     Os::no_console(&mut cmd);
+    no_current_dir_lookup(&mut cmd);
     cmd
 }
 
@@ -20,7 +25,17 @@ pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
 pub fn tokio_command<S: AsRef<std::ffi::OsStr>>(program: S) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(program);
     Os::no_console(cmd.as_std_mut());
+    no_current_dir_lookup(cmd.as_std_mut());
     cmd
+}
+
+/// Keep `cmd`, and every shell below it, from starting a program of its
+/// current folder by a bare name. [`command`] and [`tokio_command`] do it: call
+/// it again after clearing or replacing the environment.
+pub fn no_current_dir_lookup(cmd: &mut std::process::Command) {
+    if let Some((name, value)) = <Os as Env>::NO_CURRENT_DIR_LOOKUP {
+        cmd.env(name, value);
+    }
 }
 
 /// Inherited on every platform.
@@ -59,6 +74,7 @@ pub fn guest_env(cmd: &mut tokio::process::Command, tty: bool) {
             cmd.env(name, value);
         }
     }
+    no_current_dir_lookup(cmd.as_std_mut());
 }
 
 #[cfg(test)]
@@ -161,6 +177,21 @@ mod guest_env_tests {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    /// What starts through here, an extension with its own environment included, takes no program from its folder.
+    #[test]
+    fn no_child_looks_for_programs_in_its_folder() {
+        let set = |cmd: &std::process::Command| {
+            cmd.get_envs().any(|(k, v)| {
+                k == "NoDefaultCurrentDirectoryInExePath" && v == Some(std::ffi::OsStr::new("1"))
+            })
+        };
+        assert!(set(&command("cmd")));
+        let mut guest = tokio_command("cmd");
+        assert!(set(guest.as_std()));
+        guest_env(&mut guest, false);
+        assert!(set(guest.as_std()), "after its environment was cleared");
+    }
 
     /// A console child spawned through the helper really has no console window:
     /// `cmd /c exit 0` runs and its piped output still comes back.

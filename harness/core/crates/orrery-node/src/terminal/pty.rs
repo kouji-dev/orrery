@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use orrery_platform::{Env as _, Os, Shell as _};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 
 use super::size::TerminalSize;
@@ -81,7 +82,7 @@ impl Pty {
         let pair = portable_pty::native_pty_system()
             .openpty(pty_size(spec.size))
             .map_err(|e| format!("could not open a pseudo-terminal: {e}"))?;
-        let mut cmd = CommandBuilder::new(program(spec.command));
+        let mut cmd = CommandBuilder::new(spec.command);
         cmd.args(spec.args);
         cmd.cwd(cwd);
         // What its hooks name it by (`orrery node notify`, decision 0151).
@@ -113,6 +114,17 @@ impl Pty {
             cmd.env("TERM", "xterm-256color");
         }
         let command = spec.command;
+        let path = cmd.get_env("PATH").unwrap_or_default().to_os_string();
+        let program = Os::program_in(command, &path).ok_or_else(|| {
+            format!("could not start `{command}`: it is not on the PATH of the node's machine; check it is installed")
+        })?;
+        // An agent's npm launcher starts `node` by name: never one of the folder it opens in. A person's own `cmd` keeps
+        // looking there.
+        if let Some((name, value)) = Os::NO_CURRENT_DIR_LOOKUP.filter(|_| Os::needs_shell(&program))
+        {
+            cmd.env(name, value);
+        }
+        cmd.get_argv_mut()[0] = program.into_os_string();
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
             format!("could not start `{command}`: {e}; check it is installed and on the PATH of the node's machine")
         })?;
@@ -216,28 +228,6 @@ fn own_first(dir: &Path, base: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
     // An empty entry (an empty PATH, a doubled separator) names the current folder: left out.
     let rest = std::env::split_paths(base).filter(|d| d != dir && !d.as_os_str().is_empty());
     std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(rest)).ok()
-}
-
-/// The program to start. On Windows a bare name is looked up with `PATHEXT`
-/// first: npm puts an extensionless shell script beside `claude.cmd`, and
-/// that script is no program Windows can start.
-fn program(command: &str) -> std::ffi::OsString {
-    #[cfg(windows)]
-    {
-        let bare = Path::new(command);
-        if bare.extension().is_none() && bare.components().count() == 1 {
-            let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-            for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-                for ext in exts.split(';').filter(|e| !e.is_empty()) {
-                    let candidate = dir.join(format!("{command}{ext}"));
-                    if candidate.is_file() {
-                        return candidate.into_os_string();
-                    }
-                }
-            }
-        }
-    }
-    command.into()
 }
 
 #[cfg(test)]

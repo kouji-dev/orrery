@@ -102,6 +102,7 @@ impl Shell for Windows {
     const LINE: (&'static str, &'static str) = ("cmd", "/C");
     const LINE_DESCRIPTION: &'static str = "One cmd.exe command line, passed as written.";
     const PRINT_CWD: &'static str = "cd";
+    const BACKSLASH_ESCAPES: bool = false;
 
     #[cfg(windows)]
     fn line_args(cmd: &mut std::process::Command, args: &[String]) {
@@ -120,7 +121,8 @@ impl Shell for Windows {
 
     fn tool_note() -> String {
         "This machine is Windows and the command runs in cmd.exe (`cmd /C`): use cmd \
-         syntax (dir, type, findstr, where, set), not du, ls, grep or cat. For PowerShell, \
+         syntax (dir, type, findstr, where, set), not du, ls, grep or cat. A program in the \
+         current folder needs its path: .\\build.bat, not build.bat. For PowerShell, \
          call it: powershell -NoProfile -Command \"<script>\"."
             .to_owned()
     }
@@ -195,6 +197,32 @@ impl Shell for Windows {
         }
         exts.push(String::new());
         exts
+    }
+
+    /// Its extension is completed for a path too (`bin\agent` is `agent.cmd`), so [`Shell::needs_shell`] can tell. A name
+    /// found nowhere is refused: Windows would start a file of that name in this process's own folder.
+    fn program_in(command: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+        let asked = Path::new(command);
+        // Not a `.ps1` or an extensionless script: a terminal cannot start one.
+        let mut exts = Self::exe_extensions();
+        exts.retain(|e| !e.is_empty() && e != ".ps1");
+        if asked.extension().is_some() {
+            exts.insert(0, String::new());
+        }
+        let in_dir = |dir: PathBuf| {
+            exts.iter()
+                .map(|ext| dir.join(format!("{command}{ext}")))
+                .find(|p| p.is_file())
+        };
+        if asked.components().count() != 1 {
+            return in_dir(PathBuf::new()).or_else(|| Some(asked.to_path_buf()));
+        }
+        let own = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(path)
+            .chain(std::env::split_paths(&own))
+            // An empty entry names the current folder.
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .find_map(in_dir)
     }
 
     /// A `.cmd`/`.bat` goes through `cmd.exe /c call`, a `.ps1` through PowerShell,

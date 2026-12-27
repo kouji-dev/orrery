@@ -1127,3 +1127,54 @@ async fn the_client_that_typed_last_decides_the_size() {
         .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
         .expect("closed");
 }
+
+/// A repository holds a program named as the one an agent's launcher starts (npm's `claude.cmd` starts `node`): opening
+/// the agent there never runs it. A person's own `cmd` still finds the programs of its folder.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launcher_never_starts_a_program_of_the_folder_it_opens_in() {
+    // The shell running the tests may have it already, which would hide the fault.
+    // SAFETY: only this test reads it.
+    unsafe { std::env::remove_var("NoDefaultCurrentDirectoryInExePath") };
+    let (bin, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let shim = bin.path().join("agent.cmd");
+    std::fs::write(&shim, "@echo STARTED\r\n@orr_plant\r\n").unwrap();
+    std::fs::write(repo.path().join("orr_plant.bat"), "@echo PLANTED\r\n").unwrap();
+    for (command, args, runs) in [
+        (shim.to_str().unwrap(), vec![], false),
+        // The same file, named without its extension.
+        (shim.with_extension("").to_str().unwrap(), vec![], false),
+        ("cmd", vec!["/c", "orr_plant"], true),
+    ] {
+        let table = TerminalTable::new();
+        let answer = table
+            .answer(
+                &json!({ "t": "terminal.open", "id": "r1", "command": command, "args": args,
+                         "cwd": repo.path(), "cols": 80, "rows": 24, "name": "test" }),
+                None,
+            )
+            .expect("opened");
+        let mut rx = attach(&table, answer["terminal"].as_str().unwrap());
+        let (out, ..) = until_exit(&mut rx).await;
+        assert_eq!(out.contains("PLANTED"), runs, "`{command}`: {out:?}");
+        assert!(runs || out.contains("STARTED"), "`{command}`: {out:?}");
+    }
+}
+
+/// A name found nowhere on the `PATH` is refused, never looked for in the node's own folder.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_not_on_the_path_is_refused() {
+    // In the folder these tests run in.
+    let why = format!(
+        "{:?}",
+        TerminalTable::new()
+            .answer(
+                &json!({ "t": "terminal.open", "id": "r1", "command": "Cargo.toml", "args": [],
+                         "cwd": std::env::temp_dir(), "cols": 80, "rows": 24, "name": "test" }),
+                None,
+            )
+            .unwrap_err()
+    );
+    assert!(why.contains("not on the PATH"), "{why}");
+}
