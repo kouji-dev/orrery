@@ -144,6 +144,10 @@ When a call matches an `ask` rule, the run waits and a consent bar appears above
 | `n` | Deny. |
 | `d` | Deny always, for this session. |
 | `e` | Show the whole request. |
+| `tab` | Give the question the keys while you are typing. `shift+tab` gives them back to your message. |
+| `esc` | Deny and stop the turn. |
+
+**It never takes the keys of a message you are typing.** With text in the input, letters and `enter` go on to your message (or to the list you have open), and the bar says `tab answer`. With an empty input it takes the keys half a second after it appears, or after your last key. A letter that is no answer starts a message.
 
 A prompt nobody answers is denied after 60 seconds. Any attached terminal or client that can draw the consent bar may answer; the first answer wins.
 
@@ -178,6 +182,9 @@ A run whose last tool call was denied exits with code 4.
 
 ## Limits
 
+- The 60 seconds of a question also run while you type.
+- `tab` does not give the question the keys in the first half second after it appears.
+- A message you begin while a question is already on screen, with an empty input, is not protected in its first letter: `y`, `a`, `n`, `d` and `e` answer it.
 - Quotes are not read when a shell line is split: `git commit -m "a; b"` counts as chained, so a narrow `allow` such as `spawn(git *)` does not cover it and you are asked.
 - A part is split on the characters alone, so `(`, `{` or `}` inside an argument (`git log --format={x}`) makes a line chained too: a narrow allow no longer covers it and you are asked. A variable expanded into a command (`$CMD x`) is not seen through.
 - **An allowed command is not sandboxed.** Rules decide whether a process starts, not what it touches: once started it can reach the network and write outside the workspace, whatever `net(...)` and `write(...)` say. `curl https://example.com` and `echo x > /elsewhere/file` both work once `spawn` allows them. The broker bounds its time, its output and its process tree, nothing else.

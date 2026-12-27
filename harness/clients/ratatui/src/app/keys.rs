@@ -399,7 +399,7 @@ impl App {
                     self.slash_at = if n == 0 { 0 } else { (self.slash_at + 1) % n };
                     return Some(Vec::new());
                 }
-                KeyCode::Tab => {
+                KeyCode::Tab if n > 0 || self.prompt().is_none() => {
                     if let Some(name) = self.slash_pick() {
                         self.composer.set_text(format!("{name} "));
                     }
@@ -416,7 +416,8 @@ impl App {
                     }
                     self.slash_at = 0;
                 }
-                KeyCode::Esc => {
+                // Stopping outranks closing the list while a question waits.
+                KeyCode::Esc if self.prompt().is_none() => {
                     self.composer.set_text(String::new());
                     self.slash_at = 0;
                     return Some(Vec::new());

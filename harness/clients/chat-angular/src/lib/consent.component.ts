@@ -5,7 +5,9 @@
  * and, inside an `orrery-chat`, only while that chat holds the focus and is
  * shown (a hidden tab's prompt is never answered from elsewhere). When the
  * card becomes the one the keys answer in the chat the person is in, it takes
- * the focus so `Y` `A` `N` work at once, and gives it back when it goes.
+ * the focus so `Y` `A` `N` work, and gives it back when it goes or when another
+ * letter is typed. Never from someone who is typing: not from a field that holds
+ * text, and neither focus nor keys until half a second passed without a key.
  * Asked on every screen; the first answer wins and every screen shows it
  * settled, so after a click the card waits for the host's word rather than
  * deciding by itself.
@@ -32,6 +34,9 @@ import { holdsFocus, shown } from "./focus";
 import type { TranscriptItem } from "./transcript";
 
 type ConsentItem = Extract<TranscriptItem, { kind: "consent" }>;
+
+/** How long nobody typed before the card takes the keys: one may be on its way to a message. */
+const QUIET_MS = 500;
 
 /** The keys, as the design draws them. */
 export const CONSENT_KEYS: Record<string, ConsentAnswer> = { y: "allow-once", a: "allow-always", n: "deny" };
@@ -165,6 +170,9 @@ export class OrreryConsentComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /** Where the focus was when the card took it, to give it back. */
   private returnTo: HTMLElement | null = null;
+  /** Whether the keys answer: nobody typed for a moment. */
+  private live = false;
+  private quiet: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     const destroy = inject(DestroyRef);
@@ -172,10 +180,9 @@ export class OrreryConsentComponent {
       const id = setInterval(() => this.now.set(Date.now()), 1000);
       destroy.onDestroy(() => clearInterval(id));
     }
-    // The keys moved to this card: take the focus if its chat holds it.
-    effect(() => {
-      if (!this.keys()) return;
-      queueMicrotask(() => this.takeFocus());
+    effect((cleanup) => {
+      if (this.keys()) this.wait();
+      cleanup(() => this.stopWaiting());
     });
     destroy.onDestroy(() => this.giveFocusBack());
   }
@@ -185,11 +192,27 @@ export class OrreryConsentComponent {
     return this.host.nativeElement.closest<HTMLElement>("orrery-chat");
   }
 
+  /** After a moment without a key, the keys answer this card and it takes the focus if its chat holds it. */
+  private wait(): void {
+    this.stopWaiting();
+    this.quiet = setTimeout(() => {
+      this.live = true;
+      this.takeFocus();
+    }, QUIET_MS);
+  }
+
+  private stopWaiting(): void {
+    clearTimeout(this.quiet);
+    this.live = false;
+  }
+
   private takeFocus(): void {
     const el = this.host.nativeElement;
     const chat = this.chat();
     if (!this.keys() || !chat || !holdsFocus(chat) || el.contains(document.activeElement)) return;
-    this.returnTo = document.activeElement as HTMLElement;
+    const from = document.activeElement as HTMLElement;
+    if (editable(from) && ((from as HTMLInputElement).value ?? from.textContent ?? "").trim()) return;
+    this.returnTo = from;
     el.focus({ preventScroll: true });
   }
 
@@ -209,9 +232,16 @@ export class OrreryConsentComponent {
   }
 
   onKey(e: KeyboardEvent): void {
-    if (!this.keys() || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return;
+    if (!this.keys()) return;
+    if (!this.live || editable(e.target)) return this.wait();
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !this.mine()) return;
     const a = CONSENT_KEYS[e.key.toLowerCase()];
-    if (!a || !this.mine()) return;
+    if (!a) {
+      if (e.key.length !== 1 || e.key === " ") return;
+      // A message begins: the field the focus came from gets this letter.
+      if (e.target === this.host.nativeElement) this.giveFocusBack();
+      return this.wait();
+    }
     e.preventDefault();
     this.choose(a);
   }

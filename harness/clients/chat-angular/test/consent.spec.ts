@@ -6,7 +6,7 @@
 
 import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type ConsentAnswer, OrreryConsentComponent, type TranscriptItem, transcript } from "../src/public-api";
 import { storeAt } from "./fixtures";
@@ -46,7 +46,11 @@ function press(key: string, target: EventTarget = document.body): void {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 }
 
-afterEach(() => TestBed.resetTestingModule());
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  TestBed.resetTestingModule();
+  vi.useRealTimers();
+});
 
 describe("orrery-consent", () => {
   it("renders the title, the command, why it asks, the queue and the keys", () => {
@@ -72,6 +76,10 @@ describe("orrery-consent", () => {
   it("answers by key: y once, a always, n deny", () => {
     for (const [key, answer] of [["y", "allow-once"], ["A", "allow-always"], ["n", "deny"]] as const) {
       const { answers, fixture } = mount(card());
+      vi.advanceTimersByTime(499);
+      press(key);
+      expect(answers, "a key already on its way").toEqual([]);
+      vi.advanceTimersByTime(500);
       press(key);
       expect(answers).toEqual([{ prompt: "prompt-1", answer }]);
       fixture.destroy();
@@ -80,6 +88,7 @@ describe("orrery-consent", () => {
 
   it("leaves keys typed in a text field alone, and keys off on a card that is not first", () => {
     const { answers, fixture } = mount(card());
+    vi.advanceTimersByTime(500);
     const ta = document.createElement("textarea");
     document.body.append(ta);
     press("y", ta);
@@ -87,13 +96,45 @@ describe("orrery-consent", () => {
     ta.remove();
     fixture.destroy();
     const off = mount(card(), false);
+    vi.advanceTimersByTime(500);
     press("y");
     expect(off.answers).toEqual([]);
     expect(off.el.querySelector("kbd")).toBeNull();
   });
 
+  it("a card that waited behind another starts its half second when its turn comes", () => {
+    const { answers, fixture } = mount(card(), false);
+    vi.advanceTimersByTime(20_000);
+    fixture.componentInstance.keys.set(true);
+    fixture.detectChanges();
+    press("y");
+    expect(answers).toEqual([]);
+    vi.advanceTimersByTime(500);
+    press("y");
+    expect(answers).toHaveLength(1);
+  });
+
+  it("a key typed elsewhere starts the half second again, and a held key answers nothing", () => {
+    const { answers } = mount(card());
+    const ta = document.createElement("textarea");
+    document.body.append(ta);
+    vi.advanceTimersByTime(450);
+    press("x", ta);
+    vi.advanceTimersByTime(100);
+    press("a");
+    expect(answers).toEqual([]);
+    vi.advanceTimersByTime(500);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true, repeat: true }));
+    expect(answers).toEqual([]);
+    // A word begun at the card: its other letters answer nothing.
+    for (const k of "the any") press(k);
+    expect(answers).toEqual([]);
+    ta.remove();
+  });
+
   it("once answered, waits for the session: buttons off, no second answer", () => {
     const { el, answers } = mount(card(true));
+    vi.advanceTimersByTime(500);
     expect(el.getAttribute("aria-busy")).toBe("true");
     expect(el.querySelector(".wait")!.textContent).toContain("waiting for the session");
     press("y");

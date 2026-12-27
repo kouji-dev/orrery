@@ -150,7 +150,8 @@ pub fn answer(surface: &Surface, selection: &Selection) -> Option<serde_json::Va
 /// How many rows [`consent_bar`] needs.
 pub const CONSENT_HEIGHT: u16 = 5;
 
-/// Draw the client's own consent bar.
+/// Draw the client's own consent bar. `held`: someone is typing, so the keys are not its own and
+/// it says how to get to it.
 ///
 /// `remaining_ms` is what is left of the deadline. At zero the bar says so and
 /// stops offering keys: the kernel has already resolved the prompt to its
@@ -159,6 +160,7 @@ pub const CONSENT_HEIGHT: u16 = 5;
 pub fn consent_bar(
     prompt: &orrery_client::PromptView,
     remaining_ms: u64,
+    held: bool,
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
@@ -198,12 +200,16 @@ pub fn consent_bar(
             ),
         }
     } else {
-        const KEYS: &str = "[y] allow once  [a] always  [n] deny  [d] never";
+        let keys = if held {
+            "[tab] answer  or carry on"
+        } else {
+            "[y] allow once  [a] always  [n] deny  [d] never"
+        };
         let clock = format!("{}s", remaining_ms.div_ceil(1000));
         let pad = inner
-            .saturating_sub(KEYS.chars().count() + clock.chars().count())
+            .saturating_sub(keys.chars().count() + clock.chars().count())
             .max(1);
-        format!("{KEYS}{}{clock}", " ".repeat(pad))
+        format!("{keys}{}{clock}", " ".repeat(pad))
     };
     super::put(buf, area, 3, &row(&keys), theme.text(None));
     super::put(

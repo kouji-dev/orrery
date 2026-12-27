@@ -135,7 +135,7 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel setup'],
 /* 7 Consent bar */
 def({id:'consent',list:1,no:'7',name:'Consent bar',grp:G,
 desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.',
-node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "resolving" | "blocked"'}],
+node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "held" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
  const t=M?[['[permission]','b'],[' Allow Bash?','b']]:[['Allow Bash?','b '+c]];
@@ -148,6 +148,7 @@ fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
  let body=[cmd,why,[]];
  if(p.v==='busy')body=[cmd,[spin('lv'),[' allowed once · starting','d']]];
  else if(p.v==='block')body=[cmd,why,[],[['Edit the policy, or tell Orrery another way. esc dismisses.','d']]];
+ else if(p.v==='held'){const a=[sp(2),['tab','b'],[' answer','i']],y=['or carry on','d'];if(wide)body.push([...a,[' · ','d'],y]);else body.push(a,[sp(2),y])}
  else if(wide){const l=[];ch.forEach((x,i)=>{if(i)l.push(sp(2));l.push(...item(x[0],x[1],i))});body.push(l)}
  else ch.forEach((x,i)=>body.push(item(x[0],x[1],i)));
  if(off)body.push([['allow is disabled by org policy · n or esc','d']]);
@@ -158,7 +159,8 @@ st:[['default',{},'y allow once|a always|n deny|e explain|esc deny & stop'],
 ['empty',null,'','Never empty: the host only mints a bar with a real request.'],
 ['error',{v:'block'},'esc dismiss'],
 ['disabled',{v:'noallow',sel:2},'n deny|esc deny & stop'],
-['queued',{q:2},'y allow|n deny|esc deny all & stop','Parallel tool calls queue; the count sits on the border and the next request replaces this one in place.']]});
+['queued',{q:2},'y allow|n deny|esc deny all & stop','Parallel tool calls queue; the count sits on the border and the next request replaces this one in place.'],
+['typing',{v:'held'},'tab answer|esc deny & stop','Someone was typing when the question came: the letters stay in the message, and tab gives the question the keys. With an empty input it has them after half a second.']]});
 
 /* 8 Input */
 def({id:'input',list:1,no:'8',name:'Input',grp:G,

@@ -691,7 +691,7 @@ impl App {
                     label: "explain".into(),
                 },
             ],
-            state: "asking".into(),
+            state: if self.bar_waits() { "held" } else { "asking" }.into(),
             selected: self.consent_at,
             seconds: Some(self.remaining_ms(p).div_ceil(1000)),
             queued: self
@@ -726,7 +726,9 @@ impl App {
         let (label, hint) = self.input_words();
         let secret = self.answering_secret()
             || (self.asking().is_none() && matches!(node, Some((InputMode::Secret, _))));
-        let disabled = consent || matches!(node, Some((InputMode::Disabled, _)));
+        // What was typed stays in sight while the question has the keys.
+        let disabled = (consent && self.composer.text().trim().is_empty())
+            || matches!(node, Some((InputMode::Disabled, _)));
         let full = self.composer.text();
         // A pasted block still in the input shows as its chip; what is typed
         // around it shows as text.
@@ -762,7 +764,11 @@ impl App {
                 "enter send|shift+enter newline|↑ history".into()
             }
         });
-        let hint = hint.replace(" · ", "|");
+        let hint = if consent && !disabled && self.box_takes_typing() {
+            "shift+tab back to your message".into()
+        } else {
+            hint.replace(" · ", "|")
+        };
         InputView {
             focus: !self.thread_focus && self.overlay.is_none() && !consent,
             disabled,
@@ -827,6 +833,9 @@ impl App {
                 Overlay::History { .. } => "ctrl+r older|enter use|esc cancel".into(),
                 Overlay::Panes { .. } => "↑↓ move|space show/hide|esc close".into(),
             };
+        }
+        if self.bar_waits() {
+            return "tab answer|esc deny & stop".into();
         }
         if consent {
             return "y allow|a always|n deny|d never|esc deny & stop".into();
@@ -1330,7 +1339,7 @@ impl App {
         let Some(doc) = self.store.ui().cloned() else {
             return;
         };
-        let consent = self.prompt().is_some();
+        let consent = self.prompt().is_some() && !self.bar_waits();
         // Placed surfaces (plan 41): panes beside the thread column, from the
         // top row to the footer; folded into band rows when narrow.
         let dismissed = self.dismissed.clone();
@@ -1835,7 +1844,7 @@ impl App {
         }
         self.caret = self
             .input_caret(input_top, area, caret)
-            .filter(|_| self.takes_typing() && self.overlay.is_none() && !self.thread_focus);
+            .filter(|_| self.shows_caret() && self.overlay.is_none() && !self.thread_focus);
     }
 
     /// An image box opening on row `l` at (`x`, `y`): reserved for the picture

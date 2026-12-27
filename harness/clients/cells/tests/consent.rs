@@ -80,3 +80,16 @@ fn a_queued_request_says_so_beside_the_countdown() {
 fn no_deadline_draws_no_countdown() {
     assert!(!text(&view(None, 0), 100, false).contains("s left"));
 }
+
+#[test]
+fn held_says_how_to_answer_and_where_typing_goes() {
+    for (w, mono) in [(100, false), (40, true)] {
+        let mut v = view(Some(9), 0);
+        v.state = "held".into();
+        let t = text(&v, w, mono);
+        for word in ["tab answer", "or carry on", "9 s left"] {
+            assert!(t.contains(word), "{word} in:\n{t}");
+        }
+        assert!(!t.contains("allow once"), "its letters do not work:\n{t}");
+    }
+}

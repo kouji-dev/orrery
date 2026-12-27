@@ -43,6 +43,9 @@
   },
   "queued": {
    "queued": 2
+  },
+  "typing": {
+   "state": "held"
   }
  }
 }

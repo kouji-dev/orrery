@@ -431,6 +431,7 @@ fn the_consent_bar_answers_with_the_designs_letters() {
     ] {
         let mut s = S::new();
         ask_consent(&mut s);
+        s.app.advance(500);
         let screen = s.screen();
         assert!(
             screen.contains("Allow Bash?") && screen.contains("npm test"),
@@ -452,6 +453,7 @@ fn the_consent_bar_answers_with_the_designs_letters() {
     }
     let mut s = S::new();
     ask_consent(&mut s);
+    s.app.advance(500);
     let _ = s.key(KeyCode::Right);
     assert_eq!(
         s.key(KeyCode::Enter),

@@ -369,6 +369,9 @@ describe("orrery-chat consent keys", () => {
     (target ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   }
 
+  /** The half second in which a card that appeared leaves the keys alone. */
+  const quiet = () => new Promise((r) => setTimeout(r, 520));
+
   async function two(a: FixtureConnection, b: FixtureConnection) {
     const fixture = TestBed.createComponent(TwoChats);
     fixture.componentInstance.a.set(a);
@@ -382,7 +385,9 @@ describe("orrery-chat consent keys", () => {
       await settle();
       fixture.detectChanges();
       await settle();
+      await quiet();
     };
+    await quiet();
     const answers = (c: FixtureConnection) => c.sent.filter((x) => x.t === "answer");
     return { fixture, el, refresh, answers };
   }
@@ -402,6 +407,7 @@ describe("orrery-chat consent keys", () => {
     expect([answers(a).length, answers(b).length]).toEqual([0, 0]);
     // In b's transcript: b's prompt, not a's.
     el.querySelector<HTMLElement>("#b .thread")!.focus();
+    await refresh();
     press("n");
     await refresh();
     expect(answers(a)).toEqual([]);
@@ -445,6 +451,29 @@ describe("orrery-chat consent keys", () => {
     await refresh();
     expect(el.querySelector("#a orrery-consent")).toBeNull();
     expect(document.activeElement).toBe(ta);
+  });
+
+  it("never takes the focus from a message being typed, and gives it back to one that begins", async () => {
+    const f = frames("ui-consent");
+    for (const [typed, holder] of [["and", "textarea"], ["", "orrery-consent"]] as const) {
+      const a = new FixtureConnection(f.slice(0, 4));
+      const { fixture, el, refresh, answers } = await two(a, new FixtureConnection(f.slice(0, 4)));
+      const ta = el.querySelector<HTMLTextAreaElement>("#a textarea")!;
+      ta.focus();
+      ta.value = typed;
+      a.push(f[4]!, f[5]!);
+      await refresh();
+      expect(document.activeElement).toBe(el.querySelector(`#a ${holder}`));
+      press("t");
+      expect(document.activeElement).toBe(ta);
+      press("a");
+      expect(answers(a)).toEqual([]);
+      // Sent: the box is empty, and after a moment the card has the focus.
+      ta.value = "";
+      await refresh();
+      expect(document.activeElement).toBe(el.querySelector("#a orrery-consent"));
+      fixture.destroy();
+    }
   });
 });
 
@@ -549,6 +578,13 @@ describe("orrery-chat empty state (platform decision 0012 §7)", () => {
     ta().dispatchEvent(new Event("input", { bubbles: true }));
     conn.push({ seq: 2, type: "STATE_DELTA", delta: [{ op: "replace", path: "/ui/nodes/input/placeholder", value: "Type" }] } as never);
     await refresh();
+    expect(ta().value).toBe("my own words");
+    // Not emptied while a question waits: the next letter would answer it.
+    conn.push({ seq: 3, type: "RUN_STARTED", threadId: "s", runId: "r" } as never);
+    conn.push({ seq: 4, type: "CUSTOM", name: "orrery.consent.request", value: { prompt: { id: "p1", subject: "ext:builtin", capabilities: [], reason: "npm test" }, deadline_ms: 60000 } } as never);
+    conn.push({ seq: 5, type: "STATE_DELTA", delta: [{ op: "replace", path: "/ui/nodes/input/staged", value: { text: " ", by: "ext:pr-board", seq: 2 } }] } as never);
+    await refresh();
+    expect(el.querySelector("orrery-consent")).not.toBeNull();
     expect(ta().value).toBe("my own words");
   });
 

@@ -248,6 +248,12 @@ pub struct App {
     explain: bool,
     /// The consent bar's cursor.
     consent_at: usize,
+    /// The question that was given the keys: with Tab, or by moving its cursor.
+    given: Option<String>,
+    /// The question on screen, and since when.
+    on_screen: (Option<String>, u64),
+    /// When a key or a paste last went anywhere but to the consent bar.
+    other_key: u64,
     /// What is wrong with what was typed (a paste too big).
     input_error: Option<String>,
     /// What the terminal should do outside the screen: copy, title, bell.
@@ -287,6 +293,9 @@ pub struct App {
 
 /// The largest paste the input takes (element L1·8).
 const PASTE_LIMIT: usize = 1_000_000;
+
+/// How long nobody typed before a question that appeared takes the keys.
+const QUIET_MS: u64 = 500;
 /// A paste longer than this many lines shows as a chip.
 const PASTE_CHIP_LINES: usize = 20;
 
@@ -402,6 +411,9 @@ impl App {
             seen_items: 0,
             explain: false,
             consent_at: 0,
+            given: None,
+            on_screen: (None, 0),
+            other_key: 0,
             input_error: None,
             effects: Vec::new(),
             focused: true,
@@ -1063,8 +1075,6 @@ impl App {
                     self.raised.insert(prompt, self.now_ms);
                 }
                 StoreChange::PromptResolved { prompt } => {
-                    self.consent_at = 0;
-                    self.explain = false;
                     // Nobody answered in time: say what happened, in words
                     // that name the wait (plan 37).
                     let lapsed = self
@@ -1086,6 +1096,14 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        // Another question on screen starts afresh: no keys, no cursor.
+        let current = self.prompt().map(|p| p.id.clone());
+        if current != self.on_screen.0 {
+            self.on_screen = (current, self.now_ms);
+            self.given = None;
+            self.consent_at = 0;
+            self.explain = false;
         }
         if rebind {
             self.rebind_data();
@@ -1120,6 +1138,10 @@ impl App {
         });
         if let Some(s) = staged.filter(|s| s.seq > self.staged_seq) {
             self.staged_seq = s.seq;
+            // Emptied under a question, a message being typed would lose its keys to it.
+            if s.text.trim().is_empty() && self.on_screen.0.is_some() {
+                return;
+            }
             self.composer.set_text(s.text);
         }
     }
@@ -1186,6 +1208,8 @@ impl App {
 
     /// Take a pasted block into the composer, whatever is being answered.
     pub fn paste(&mut self, text: &str) {
+        self.given = None;
+        self.other_key = self.now_ms;
         // A list of choices is answered with the cursor; a paste there would
         // wait in the input box and become the answer to the next question.
         if self.choosing_elsewhere().is_none()
@@ -1339,6 +1363,33 @@ impl App {
         prompt
             .deadline_ms
             .saturating_sub(self.now_ms.saturating_sub(raised))
+    }
+
+    /// Whether keys answer the question on screen. Not while someone types: a letter meant for
+    /// the message would allow or deny for them. Tab gives the question the keys.
+    fn bar_has_keys(&self) -> bool {
+        let quiet = self.now_ms.saturating_sub(self.other_key) >= QUIET_MS;
+        self.on_screen.0.is_some()
+            && (self.given == self.on_screen.0 || (self.settled() && quiet && !self.typing()))
+            && self
+                .prompt()
+                .is_some_and(|p| widgets::question::accepts_answer(p, self.remaining_ms(p)))
+    }
+
+    /// Whether the question has been on screen long enough for a key to be meant for it.
+    fn settled(&self) -> bool {
+        self.now_ms.saturating_sub(self.on_screen.1) >= QUIET_MS
+    }
+
+    /// Whether something is half written, in the message or in a search. The message counts under
+    /// a list too: one that opens by itself in mid-word must not hand the question the next letter.
+    fn typing(&self) -> bool {
+        self.searching() || !self.composer.text().trim().is_empty()
+    }
+
+    /// Whether the question waits beside a message being typed, and says how to get to it.
+    fn bar_waits(&self) -> bool {
+        self.on_screen.0.is_some() && self.given != self.on_screen.0 && self.typing()
     }
 
     /// Print every settled turn that has not been printed yet.
@@ -1624,7 +1675,14 @@ impl App {
         }
         if let Some(prompt) = &prompt {
             let remaining = self.remaining_ms(prompt);
-            widgets::question::consent_bar(prompt, remaining, row(y, consent_h), buf, &self.theme);
+            widgets::question::consent_bar(
+                prompt,
+                remaining,
+                self.bar_waits(),
+                row(y, consent_h),
+                buf,
+                &self.theme,
+            );
             y = y.saturating_add(consent_h);
         }
         let placeholder = self.placeholder(asking.as_ref().map(|(_, s)| s));
@@ -1637,7 +1695,7 @@ impl App {
         let caret = self
             .composer
             .render_boxed(row(y, composer_h), buf, &self.theme, &boxed);
-        self.caret = caret.filter(|_| self.takes_typing());
+        self.caret = caret.filter(|_| self.shows_caret());
         y = y.saturating_add(composer_h);
         if hint_h > 0 {
             self.draw_suggestions(&suggestions, y, area, buf);
@@ -1935,7 +1993,7 @@ impl App {
 
     /// What the empty input box says, which is what the keys do right now.
     fn placeholder(&self, asking: Option<&orrery_proto::Surface>) -> &'static str {
-        if self.prompt().is_some() {
+        if self.prompt().is_some() && !self.bar_waits() {
             return "answer above: y allow once · a always · n deny";
         }
         if self.choosing_elsewhere().is_some() {
@@ -1962,6 +2020,12 @@ impl App {
 
     /// Feed one key.
     pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
+        let out = self.press(key);
+        self.other_key = self.now_ms;
+        out
+    }
+
+    fn press(&mut self, key: KeyEvent) -> Vec<Outgoing> {
         self.dirty = true;
         if let Some(out) = self.placed_key(key) {
             return out;
@@ -2009,9 +2073,7 @@ impl App {
             self.toggle_newest_fold();
             return Vec::new();
         }
-        // A consent bar takes the keys while it is live: it is the client's own
-        // chrome, and typing into the composer under it would be answering a
-        // question nobody asked.
+        // A question takes the keys only when nobody is typing, or once Tab gave them.
         if let Some(prompt) = self.prompt().cloned() {
             let remaining = self.remaining_ms(&prompt);
             if widgets::question::accepts_answer(&prompt, remaining) {
@@ -2034,10 +2096,19 @@ impl App {
                         self.running = false;
                         return vec![Outgoing::Exit];
                     }
+                    crossterm::event::KeyCode::Tab
+                        if self.settled() && !self.bar_has_keys() && !self.completing() =>
+                    {
+                        self.given = Some(prompt.id);
+                        return Vec::new();
+                    }
                     _ => {}
                 }
+            }
+            if self.bar_has_keys() {
                 if let Some(answer) = consent_key(key) {
                     self.consent_at = 0;
+                    self.given = None;
                     self.explain = false;
                     return vec![Outgoing::Consent {
                         prompt: prompt.id,
@@ -2049,14 +2120,21 @@ impl App {
                 match key.code {
                     crossterm::event::KeyCode::Left => {
                         self.consent_at = self.consent_at.checked_sub(1).unwrap_or(4);
+                        self.given = Some(prompt.id);
                         return Vec::new();
                     }
                     crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Tab => {
                         self.consent_at = (self.consent_at + 1) % 5;
+                        self.given = Some(prompt.id);
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::BackTab => {
+                        self.given = None;
                         return Vec::new();
                     }
                     crossterm::event::KeyCode::Char('e') => {
                         self.explain = !self.explain;
+                        self.given = Some(prompt.id);
                         return Vec::new();
                     }
                     crossterm::event::KeyCode::Enter => {
@@ -2066,11 +2144,13 @@ impl App {
                             3 => orrery_proto::ConsentAnswerKind::DenyAlways,
                             4 => {
                                 self.explain = !self.explain;
+                                self.given = Some(prompt.id);
                                 return Vec::new();
                             }
                             _ => orrery_proto::ConsentAnswerKind::Deny,
                         };
                         self.consent_at = 0;
+                        self.given = None;
                         self.explain = false;
                         return vec![Outgoing::Consent {
                             prompt: prompt.id,
@@ -2079,8 +2159,17 @@ impl App {
                     }
                     _ => {}
                 }
-                // Anything else is swallowed; the bar is modal by design.
-                return Vec::new();
+                // A letter that is no answer starts a message. A list or a pane behind the
+                // question never gets it: there it could remove or stop something.
+                let letter = matches!(key.code, crossterm::event::KeyCode::Char(_))
+                    && !key.modifiers.intersects(
+                        crossterm::event::KeyModifiers::CONTROL
+                            | crossterm::event::KeyModifiers::ALT,
+                    );
+                if !letter || !self.box_takes_typing() {
+                    return Vec::new();
+                }
+                self.given = None;
             }
         }
         // The tasks list has the keys while it is open (decision 0027).
@@ -2251,6 +2340,21 @@ impl App {
         }
     }
 
+    /// Whether Tab has a command to complete.
+    fn completing(&self) -> bool {
+        let text = self.composer.text();
+        text.starts_with('/')
+            && !text.contains(char::is_whitespace)
+            && self.box_takes_typing()
+            && !self.suggestions().is_empty()
+    }
+
+    /// Whether the caret is drawn: from the first frame, a question with an empty message
+    /// under it is drawn as the one that has the keys.
+    fn shows_caret(&self) -> bool {
+        self.takes_typing() && (self.on_screen.0.is_none() || self.bar_waits())
+    }
+
     /// Put the cursor on the first choice whose label or value starts with
     /// what has been typed. Nothing matching leaves it where it is.
     fn jump_to(&mut self, choices: &[orrery_proto::Choice]) {
@@ -2270,9 +2374,11 @@ impl App {
     /// keys, and not when the host disabled the box: a caret there would say
     /// typing goes where it does not.
     fn takes_typing(&self) -> bool {
-        if self.prompt().is_some() {
-            return false;
-        }
+        !self.bar_has_keys() && self.box_takes_typing()
+    }
+
+    /// [`takes_typing`](Self::takes_typing), were there no consent prompt.
+    fn box_takes_typing(&self) -> bool {
         if self.choosing_elsewhere().is_some() {
             return true;
         }

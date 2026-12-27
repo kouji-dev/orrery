@@ -152,6 +152,7 @@ def host(s, cols):
         check("both terminals gone: the node holds the prompt (not denied)", n.get("needs_you") is True and n.get("clients") == 0, n)
         c = attach(s, sid, log, cols)
         check("terminal C attaches late and is shown the open prompt", c.wait_for(ASKED, 25), c.text()[-800:])
+        c.pump(1)  # the bar takes the keys half a second after it appears (decision 0199)
         c.proc.write("y")
         check("C answers it: the turn goes on", c.wait_for(AFTER, 25), c.text()[-800:])
 
@@ -163,6 +164,7 @@ def host(s, cols):
         check("…and the key that allows it", "tool(git.commit)" in c.text(), c.text()[-800:])
         d = attach(s, sid, log, cols)
         check("terminal D attaches and sees the same prompt", d.wait_for("git commit", 25), d.text()[-800:])
+        d.pump(1)
         d.proc.write("y")
         committed = wait(lambda: git(work, "log", "-1", "--format=%s") == "add note", 15)
         check("allowed from D: the commit is on the session's branch", committed,
@@ -172,6 +174,7 @@ def host(s, cols):
         type_line(d, "push it")
         check("git.push asks (no rule names it), drawn in D", d.wait_for("git push", 25), d.text()[-800:])
         check("…and in C", c.wait_for("git push", 10), c.text()[-800:])
+        c.pump(1)
         c.proc.write("n")
         c.pump(3)
         d.pump(3)

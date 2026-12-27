@@ -84,6 +84,7 @@ def scenario(out, exe, key, cols, fails):
         asked = tui.wait_for("git commit", 20)
         check("the consent bar shows the exact command", asked, tui.text()[-1200:])
         check("...and the key that allows it", "tool(git.commit)" in tui.text(), tui.text()[-1200:])
+        tui.pump(1)  # the bar takes the keys half a second after it appears (decision 0199)
         tui.proc.write("y" if key == "allow" else "n")
         tui.wait_for(TAIL, 20)
         subject = git(ws, "log", "-1", "--format=%s")

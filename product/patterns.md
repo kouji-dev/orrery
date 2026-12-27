@@ -73,3 +73,12 @@ Each shared pattern, when to use it, and where it is used.
 - **Also not needed for:** an `.exe` we name ourselves (`git`, `explorer`): Rust never looks for it in the current folder.
 - **Look a name up** without the empty entries of `PATH` (they name the current folder), and refuse a bare name found nowhere.
 - **Used by:** the broker, extensions, tool and language servers, ACP agents, terminals, views' programs, the check for installed agents.
+
+## A question that appears by itself does not take the keys of someone who is typing
+
+- **What:** with text in the message, keys go on to the message and a key (Tab) hands them to the question. With an
+  empty message the question has them after half a second without a key. Esc and Ctrl+C still stop.
+- **When:** anything that asks and was not opened by the person's own key.
+- **Where:** `bar_has_keys` in the terminal client (`harness/clients/ratatui/src/app.rs`), the web chat's
+  `consent.component.ts`. Still to do: lists of choices an extension opens (`Fmy5zweqr2q`).
+- **Limit:** the first letter of a message begun at an open question still answers it.

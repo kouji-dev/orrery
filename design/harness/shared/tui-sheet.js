@@ -211,7 +211,7 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel setup'],
 /* 7 Consent bar */
 def({id:'consent',list:1,no:'7',name:'Consent bar',grp:G,
 desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.',
-node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "resolving" | "blocked"'}],
+node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "held" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
  const tn=p.sh?'Allow spawn?':'Allow Bash?';const t=M?[['[permission]','b'],[' '+tn,'b']]:[[tn,'b '+c]];
@@ -224,6 +224,7 @@ fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;
  let body=[cmd,why,[]];
  if(p.v==='busy')body=[cmd,[spin('lv'),[' allowed once · starting','d']]];
  else if(p.v==='block')body=[cmd,why,[],[['Edit the policy, or tell Orrery another way. esc dismisses.','d']]];
+ else if(p.v==='held'){const a=[sp(2),['tab','b'],[' answer','i']],y=['or carry on','d'];if(wide)body.push([...a,[' · ','d'],y]);else body.push(a,[sp(2),y])}
  else if(wide){const l=[];ch.forEach((x,i)=>{if(i)l.push(sp(2));l.push(...item(x[0],x[1],i))});body.push(l)}
  else ch.forEach((x,i)=>body.push(item(x[0],x[1],i)));
  if(off)body.push([['allow is disabled by org policy · n or esc','d']]);
@@ -235,6 +236,7 @@ st:[['default',{},'y allow once|a always|n deny|e explain|esc deny & stop'],
 ['error',{v:'block'},'esc dismiss'],
 ['disabled',{v:'noallow',sel:2},'n deny|esc deny & stop'],
 ['queued',{q:2},'y allow|n deny|esc deny all & stop','Parallel tool calls queue; the count sits on the border and the next request replaces this one in place.'],
+['typing',{v:'held'},'tab answer|esc deny & stop','Someone was typing when the question came: the letters stay in the message, and tab gives the question the keys. With an empty input it has them after half a second.'],
 ['shell command',{sh:1},'y allow once|a always|n deny|e explain|esc deny & stop','Every process a tool starts (git, a task, a hook) is asked by default, as a spawn call. a always writes spawn(git *): the program, never the whole line, which can hold a secret. [permissions] shell = "allow" allows them all. Under orrery run -p nobody answers, so the call is refused (board 2.13, refused · run -p).']]});
 
 /* 8 Input */

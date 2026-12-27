@@ -158,15 +158,6 @@ fn answer_becomes_an_intent() {
 }
 
 #[test]
-fn a_consent_bar_swallows_the_composers_keys() {
-    let mut app = app_awaiting_consent();
-    // Typing under a live consent bar must not land in the composer: the bar is
-    // modal, and a stray keystroke there is an answer to a question nobody read.
-    assert!(app.key(KeyEvent::from(KeyCode::Char('z'))).is_empty());
-    assert_eq!(app.composer().text(), "");
-}
-
-#[test]
 fn a_question_widget_is_not_a_consent_bar() {
     let surface = as_surface(&orrery_client::SurfaceView {
         note: None,
@@ -217,6 +208,7 @@ fn esc_on_consent_denies_and_stops_and_a_chord_is_not_a_letter() {
         "^D leaves without answering: the host closes the run (decision 0028)"
     );
     let mut app = app_awaiting_consent();
+    app.advance(500);
     assert!(
         app.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT))
             .is_empty(),
@@ -236,6 +228,7 @@ fn four_answers_each_on_a_key() {
         ('d', DenyAlways),
     ] {
         let mut app = app_awaiting_consent();
+        app.advance(500);
         let id = app.prompt().unwrap().id.clone();
         assert_eq!(
             app.key(KeyEvent::from(KeyCode::Char(ch))),
@@ -248,6 +241,7 @@ fn four_answers_each_on_a_key() {
     }
     // The cursor: right, right, right lands on deny always; enter takes it.
     let mut app = app_awaiting_consent();
+    app.advance(500);
     let id = app.prompt().unwrap().id.clone();
     for _ in 0..3 {
         assert!(app.key(KeyEvent::from(KeyCode::Right)).is_empty());

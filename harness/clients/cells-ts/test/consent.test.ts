@@ -41,6 +41,14 @@ describe("the consent element", () => {
     expect(rows[rows.length - 2]).toContain("7 s left");
   });
 
+  it("held says how to answer and where typing goes", () => {
+    for (const [w, mono] of [[100, false], [40, true]] as const) {
+      const t = text({ ...view(9), state: "held" }, w, mono);
+      for (const word of ["tab answer", "or carry on", "9 s left"]) expect(t).toContain(word);
+      expect(t).not.toContain("allow once");
+    }
+  });
+
   it("says queued beside the countdown", () => {
     expect(text(view(30, 2), 100, false)).toContain("30 s left · +2 queued");
   });

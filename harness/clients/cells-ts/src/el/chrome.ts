@@ -408,6 +408,14 @@ export function consent(p: ConsentView, w: number, m: boolean): Item[] {
     body = [cmd, [spin("lv"), t(" allowed once · starting", "d")]];
   } else if (block) {
     body = [cmd, why, [], [t("Edit the policy, or tell Orrery another way. esc dismisses.", "d")]];
+  } else if (state === "held") {
+    const answer: Line = [sp(2), t("tab", "b"), t(" answer", "i")];
+    const typing = t("or carry on", "d");
+    if (wide) body.push([...answer, t(" · ", "d"), typing]);
+    else {
+      body.push(answer, [sp(2), typing]);
+      if (p.seconds != null) body.push([t(`${p.seconds} s left`, "d")]);
+    }
   } else if (wide) {
     const l: Line = [];
     p.choices.forEach((ch, i) => {

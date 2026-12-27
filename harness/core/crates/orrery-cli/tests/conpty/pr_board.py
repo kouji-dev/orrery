@@ -129,6 +129,7 @@ def scenario(out, exe, shipped, repo, ui, fails):
         tui.pump(0.5)
         tui.proc.write("\r")
         if tui.wait_for("Allow", 8):
+            tui.pump(1)  # the bar takes the keys half a second after it appears (decision 0199)
             tui.proc.write("y")
         check("the agent's bash call runs and the turn ends", tui.wait_for("Ran it.", 40), tui.text())
         check("the exit-code line hangs under the bash row", tui.wait_for("ok · exit 0", 10) and "Exit code" in tui.text(), tui.text())

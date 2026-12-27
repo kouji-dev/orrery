@@ -903,7 +903,10 @@ export class OrreryChatComponent {
       const staged = this.inputNode()?.staged;
       if (staged && staged.seq > this.stagedSeq) {
         this.stagedSeq = staged.seq;
-        untracked(() => this.draft.set(staged.text));
+        // Emptied under a question, a message being typed would lose its keys to it.
+        untracked(() => {
+          if (staged.text.trim() || !this.firstPending()) this.draft.set(staged.text);
+        });
       }
     });
     const destroy = inject(DestroyRef);

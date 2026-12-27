@@ -681,7 +681,7 @@ pub struct ConsentView {
     pub detail: String,
     /// `y` allow once, `a` always (scoped), `n` deny, `e` explain.
     pub choices: Vec<ConsentChoice>,
-    /// `asking`, `busy`, `blocked`, `no-allow`.
+    /// `asking`, `held` (someone is typing: Tab gives it the keys), `busy`, `blocked`, `no-allow`.
     #[serde(default = "asking")]
     pub state: String,
     /// The cursor.
@@ -755,6 +755,18 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
                 "d",
             )],
         ];
+    } else if p.state == "held" {
+        let answer = vec![sp(2), t("tab", "b"), t(" answer", "i")];
+        let typing = t("or carry on", "d");
+        if wide {
+            body.push([answer, vec![t(" · ", "d"), typing]].concat());
+        } else {
+            body.push(answer);
+            body.push(vec![sp(2), typing]);
+            if let Some(s) = p.seconds {
+                body.push(vec![t(format!("{s} s left"), "d")]);
+            }
+        }
     } else if wide {
         let mut l = Vec::new();
         for (i, ch) in p.choices.iter().enumerate() {

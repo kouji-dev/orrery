@@ -621,6 +621,25 @@ impl App {
         }
     }
 
+    /// Whether the extensions list is open with words in its search, which has the keys.
+    pub(super) fn searching(&self) -> bool {
+        self.ext_focus == "search"
+            && self
+                .ext_query
+                .as_deref()
+                .is_some_and(|q| !q.trim().is_empty())
+            && self.store.ui().is_some_and(|doc| {
+                doc.nodes
+                    .values()
+                    .filter(|n| matches!(n.kind, NodeKind::Overlay {}))
+                    .flat_map(|n| &n.children)
+                    .any(|id| {
+                        matches!(doc.nodes.get(id).map(|n| &n.kind),
+                            Some(NodeKind::Element { el, .. }) if el == "extensions")
+                    })
+            })
+    }
+
     /// `/extensions` (decisions 0100, 0107 §3): the focus moves between the
     /// filters, the search box and the list, top to bottom. ←→ (and Tab)
     /// send `filter` with the previous or next name, except in the search

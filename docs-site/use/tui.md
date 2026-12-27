@@ -77,7 +77,8 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `shift+↑` | Select your last prompt: `c` copy, `r` retry, `e` edit. |
 | `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
 | `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
-| `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. |
+| `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. With text in the input they are letters of your message. |
+| `tab` · `shift+tab` (a question is waiting) | Give the consent bar the keys while you type · give them back ([Permissions](permissions.md#consent)). |
 | `f6` | Move the keys into the placed surfaces, one at a time, then back to the input. |
 | `↑↓` · `pgup` · `pgdn` (a placed surface focused) | Scroll its pane, or move along the band. |
 | `x` · `delete` (a placed surface focused) | Dismiss it for this session. |

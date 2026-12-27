@@ -26,6 +26,9 @@ Automated: `python scripts/consent.py --bin <orrery.exe>
   denial value, run continues.
 - [ ] `d` → not written; the next write into `docs/` is refused without
   asking.
+- [ ] Type a word while the bar comes up → every letter is in the message, the
+  bar says `tab answer · or carry on`; `tab` then `y` answers, `shift+tab` goes
+  back to the message (decision 0199).
 - [ ] No key for 60 s → the bar goes and a toast says `denied — no answer in
   60 s`; the run continues.
 - [ ] Two writes in one turn → one bar at a time.

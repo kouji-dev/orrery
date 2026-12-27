@@ -102,7 +102,7 @@ def exists(ws, name):
     return os.path.exists(os.path.join(ws, "docs", name))
 
 
-def scenario(ui, cols, mono, out, binary, key, turns, steps, timeout=15):
+def scenario(ui, cols, mono, out, binary, key, turns, steps, timeout=90):  # every staged extension starts first
     rows = 32
     args, env, ws = session(out, key, binary, turns)
     env = dict(env, COLUMNS=str(cols))
@@ -139,7 +139,9 @@ def press(tui, ch, settle=0.6):
 
 
 def asked(tui, timeout):
-    return tui.wait_for("Allow", timeout)
+    seen = tui.wait_for("Allow", timeout)
+    tui.pump(1)  # the bar takes the keys half a second after it appears (decision 0199)
+    return seen
 
 
 def ask_once(tui, check, ws, timeout):
@@ -207,6 +209,20 @@ def ask_queued(tui, check, ws, timeout):
     check("one written, one not", exists(ws, "a.md") != exists(ws, "b.md"))
 
 
+def ask_typing(tui, check, ws, timeout):
+    tui.type("write it")
+    check("the bar comes up", asked(tui, timeout))
+    for ch in "then any":
+        press(tui, ch, 0.1)
+    tui.dump("typed under the bar")
+    text = tui.text()
+    check("the message holds every letter", "then any" in text)
+    check("nothing is answered, and the bar says how to", "tab" in text and "Allow" in text and not exists(ws, "a.md"))
+    press(tui, "\t")
+    press(tui, "y", 1.5)
+    check("tab, then y writes the file", tui.wait_until(lambda: exists(ws, "a.md"), 10))
+
+
 def ask_expiry(tui, check, ws, timeout):
     tui.type("write it")
     check("the bar comes up", asked(tui, timeout))
@@ -224,6 +240,7 @@ SCENARIOS = {
     "deny": ([["docs/a.md"]], ask_deny),
     "never": ([["docs/a.md"], ["docs/b.md"]], ask_never),
     "queued": ([["docs/a.md", "docs/b.md"]], ask_queued),
+    "typing": ([["docs/a.md"]], ask_typing),
     "expiry": ([["docs/a.md"]], ask_expiry),
 }
 
