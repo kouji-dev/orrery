@@ -20,6 +20,9 @@ function setup(t) {
   mkdirSync(join(builder, '.orrery'), { recursive: true });
   mkdirSync(join(builder, 'product'));
   for (const f of SCRIPTS) cpSync(join(repo, '.orrery', f), join(builder, '.orrery', f));
+  // A limit of its own, so the real one can change.
+  const config = join(builder, '.orrery', 'config.json');
+  writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), unreviewedRuns: 2 }));
   writeFileSync(join(builder, '.gitignore'), SCRIPTS.reduce((s, f) => `${s}!/.orrery/${f}\n`, '/.orrery/*\n'));
   writeFileSync(join(builder, 'product', 'vision.md'), '# Vision\n\n## Current\nx\n');
   writeFileSync(join(builder, 'product', 'bucket.jsonl'), '');

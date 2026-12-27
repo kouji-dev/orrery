@@ -9,8 +9,8 @@ description: Build Orrery, one run of related items at a time. Only when the use
 
 Rules:
 - .orrery/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
-- The loop has no end and no daily limit. When a run is ready for review, start the next one at once, until two runs wait for my review:
-  then it rests until one is in origin/main. Only I stop it.
+- The loop has no end and no daily limit. When a run is ready for review, start the next one at once: I review later, in my own time
+  (`unreviewedRuns` in .orrery/config.json is the most that may wait). Only I stop it.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - The bucket holds every idea. Use it only through `node .orrery/bucket.mjs`:
   - `next 15` shows the items to choose from, the most important first. `list` or `list later` shows the others.

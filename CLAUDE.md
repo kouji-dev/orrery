@@ -210,8 +210,8 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
 ## Commits
 
 None, not even a WIP commit, until the user has reviewed the working tree. Two exceptions, both in the loops
-(`.orrery/`): the builder makes one local commit per run on its own branch, never pushed, and rests while two wait for
-review; the ideator's script sends its judged ideas to `main`, and only `product/bucket-ideator.jsonl` and
+(`.orrery/`): the builder makes one local commit per run on its own branch, never pushed, and carries on without
+waiting for the review (`unreviewedRuns` in `.orrery/config.json`); the ideator's script sends its judged ideas to `main`, and only `product/bucket-ideator.jsonl` and
 `product/ideas.md`, never during a release.
 
 **`main` stays up to date.** A reviewed commit reaches `main` in the same step as its branch:
