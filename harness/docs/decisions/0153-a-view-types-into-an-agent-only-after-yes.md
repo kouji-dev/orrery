@@ -1,6 +1,7 @@
 # 0153 · A view types into an agent only after the person says yes
 
-**Status.** accepted · 2026-11-22 (decided in session while building [plan 53](../plans/53-one-product-on-native-shell.md) wave 3)
+**Status.** accepted · 2026-11-22 (decided in session while building [plan 53](../plans/53-one-product-on-native-shell.md) wave 3);
+§1, §3 and §5 amended by [0197](0197-text-sent-to-an-agent-never-answers-its-questions.md)
 **Date.** 2026-11-22
 **Amends.** decision [0143](0143-the-client-runtime-getorrery-app.md) §1 (the `run` command `agent.send`); decision
 [0145](0145-the-node-hosts-terminals.md) §3 (only the person opens a terminal: only the person lets a view type in one)

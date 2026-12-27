@@ -1,4 +1,3 @@
-/// <reference path="./monaco-edcore.d.ts" />
 /**
  * Monaco for every Orrery front end (the desktop app's IDE mode, the changes view in Agent mode and Cloud):
  * one loader, one token-matched theme, one path → language map. Moved from the desktop app so a diff reads
@@ -8,12 +7,12 @@ import type * as monacoApi from "monaco-editor";
 
 /**
  * Lazy loader for Monaco (B1.1 editor migration). Unlike the CodeMirror setup
- * in `code-lang.ts` (esm.sh at runtime), Monaco is BUNDLED: `edcore.main.js`
- * — the editor plus every editor contribution (find widget, folding, bracket
+ * in `code-lang.ts` (esm.sh at runtime), Monaco is BUNDLED: its editor
+ * plus every editor feature (find widget, folding, bracket
  * matching, multi-cursor, diff editor) but NONE of the language services — is
  * pulled in through a dynamic import, so it lands in its own lazy chunk that
  * loads the first time an editor mounts. Highlighting is Monarch-only via the
- * per-language `basic-languages` contributions, themselves lazy chunks.
+ * per-language `languages/definitions` files, themselves lazy chunks.
  */
 export type MonacoApi = typeof monacoApi;
 
@@ -54,9 +53,12 @@ export function loadMonaco(): Promise<MonacoApi> {
         return makeWorker();
       },
     };
-    corePromise = import(
-      "monaco-editor/esm/vs/editor/edcore.main.js"
-    ) as unknown as Promise<MonacoApi>;
+    // The editor and its features, without the language services. `register.all` has no
+    // "paste as", "move selection left/right" or semantic tokens.
+    corePromise = Promise.all([
+      import("monaco-editor/editor.js"),
+      import("monaco-editor/features/register.all.js"),
+    ]).then(([editor]) => editor as unknown as MonacoApi);
     corePromise.catch(() => (corePromise = null));
   }
   return corePromise;
@@ -216,7 +218,7 @@ export function monacoScrollbarOptions(): {
  * langId() canonical tag → Monaco language. `load` imports the Monarch
  * contribution (static specifiers so each becomes a bundled lazy chunk); `id`
  * is the Monaco language id the model should be set to. Tags with no Monarch
- * grammar in `basic-languages` (haskell, erlang, nginx, wast, diff) render
+ * grammar in `languages/definitions` (haskell, erlang, nginx, wast, diff) render
  * plain — same graceful degradation as the CM loader.
  */
 interface MonacoLang {
@@ -229,57 +231,57 @@ const ML = (id: string, load: () => Promise<unknown>): MonacoLang => ({ id, load
 const LANGS: Record<string, MonacoLang> = {
   // TS tokenizer covers JS; langId collapses js/ts/jsx/tsx into one tag.
   javascript: ML("typescript", () =>
-    import("monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution.js")),
+    import("monaco-editor/languages/definitions/typescript/register.js")),
   // no Monarch json grammar without the json language service — the TS
   // tokenizer highlights strings/numbers/braces correctly for JSON.
   json: ML("typescript", () =>
-    import("monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution.js")),
-  css: ML("css", () => import("monaco-editor/esm/vs/basic-languages/css/css.contribution.js")),
-  sass: ML("scss", () => import("monaco-editor/esm/vs/basic-languages/scss/scss.contribution.js")),
-  less: ML("less", () => import("monaco-editor/esm/vs/basic-languages/less/less.contribution.js")),
-  html: ML("html", () => import("monaco-editor/esm/vs/basic-languages/html/html.contribution.js")),
-  vue: ML("html", () => import("monaco-editor/esm/vs/basic-languages/html/html.contribution.js")),
-  angular: ML("html", () => import("monaco-editor/esm/vs/basic-languages/html/html.contribution.js")),
-  xml: ML("xml", () => import("monaco-editor/esm/vs/basic-languages/xml/xml.contribution.js")),
+    import("monaco-editor/languages/definitions/typescript/register.js")),
+  css: ML("css", () => import("monaco-editor/languages/definitions/css/register.js")),
+  sass: ML("scss", () => import("monaco-editor/languages/definitions/scss/register.js")),
+  less: ML("less", () => import("monaco-editor/languages/definitions/less/register.js")),
+  html: ML("html", () => import("monaco-editor/languages/definitions/html/register.js")),
+  vue: ML("html", () => import("monaco-editor/languages/definitions/html/register.js")),
+  angular: ML("html", () => import("monaco-editor/languages/definitions/html/register.js")),
+  xml: ML("xml", () => import("monaco-editor/languages/definitions/xml/register.js")),
   markdown: ML("markdown", () =>
-    import("monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js")),
-  rust: ML("rust", () => import("monaco-editor/esm/vs/basic-languages/rust/rust.contribution.js")),
+    import("monaco-editor/languages/definitions/markdown/register.js")),
+  rust: ML("rust", () => import("monaco-editor/languages/definitions/rust/register.js")),
   python: ML("python", () =>
-    import("monaco-editor/esm/vs/basic-languages/python/python.contribution.js")),
-  java: ML("java", () => import("monaco-editor/esm/vs/basic-languages/java/java.contribution.js")),
-  groovy: ML("java", () => import("monaco-editor/esm/vs/basic-languages/java/java.contribution.js")),
-  yaml: ML("yaml", () => import("monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js")),
-  sql: ML("sql", () => import("monaco-editor/esm/vs/basic-languages/sql/sql.contribution.js")),
-  cpp: ML("cpp", () => import("monaco-editor/esm/vs/basic-languages/cpp/cpp.contribution.js")),
-  php: ML("php", () => import("monaco-editor/esm/vs/basic-languages/php/php.contribution.js")),
-  go: ML("go", () => import("monaco-editor/esm/vs/basic-languages/go/go.contribution.js")),
+    import("monaco-editor/languages/definitions/python/register.js")),
+  java: ML("java", () => import("monaco-editor/languages/definitions/java/register.js")),
+  groovy: ML("java", () => import("monaco-editor/languages/definitions/java/register.js")),
+  yaml: ML("yaml", () => import("monaco-editor/languages/definitions/yaml/register.js")),
+  sql: ML("sql", () => import("monaco-editor/languages/definitions/sql/register.js")),
+  cpp: ML("cpp", () => import("monaco-editor/languages/definitions/cpp/register.js")),
+  php: ML("php", () => import("monaco-editor/languages/definitions/php/register.js")),
+  go: ML("go", () => import("monaco-editor/languages/definitions/go/register.js")),
   shell: ML("shell", () =>
-    import("monaco-editor/esm/vs/basic-languages/shell/shell.contribution.js")),
-  toml: ML("ini", () => import("monaco-editor/esm/vs/basic-languages/ini/ini.contribution.js")),
-  properties: ML("ini", () => import("monaco-editor/esm/vs/basic-languages/ini/ini.contribution.js")),
-  ruby: ML("ruby", () => import("monaco-editor/esm/vs/basic-languages/ruby/ruby.contribution.js")),
+    import("monaco-editor/languages/definitions/shell/register.js")),
+  toml: ML("ini", () => import("monaco-editor/languages/definitions/ini/register.js")),
+  properties: ML("ini", () => import("monaco-editor/languages/definitions/ini/register.js")),
+  ruby: ML("ruby", () => import("monaco-editor/languages/definitions/ruby/register.js")),
   csharp: ML("csharp", () =>
-    import("monaco-editor/esm/vs/basic-languages/csharp/csharp.contribution.js")),
+    import("monaco-editor/languages/definitions/csharp/register.js")),
   kotlin: ML("kotlin", () =>
-    import("monaco-editor/esm/vs/basic-languages/kotlin/kotlin.contribution.js")),
+    import("monaco-editor/languages/definitions/kotlin/register.js")),
   scala: ML("scala", () =>
-    import("monaco-editor/esm/vs/basic-languages/scala/scala.contribution.js")),
-  dart: ML("dart", () => import("monaco-editor/esm/vs/basic-languages/dart/dart.contribution.js")),
+    import("monaco-editor/languages/definitions/scala/register.js")),
+  dart: ML("dart", () => import("monaco-editor/languages/definitions/dart/register.js")),
   objectivec: ML("objective-c", () =>
-    import("monaco-editor/esm/vs/basic-languages/objective-c/objective-c.contribution.js")),
+    import("monaco-editor/languages/definitions/objective-c/register.js")),
   swift: ML("swift", () =>
-    import("monaco-editor/esm/vs/basic-languages/swift/swift.contribution.js")),
-  lua: ML("lua", () => import("monaco-editor/esm/vs/basic-languages/lua/lua.contribution.js")),
-  perl: ML("perl", () => import("monaco-editor/esm/vs/basic-languages/perl/perl.contribution.js")),
-  r: ML("r", () => import("monaco-editor/esm/vs/basic-languages/r/r.contribution.js")),
+    import("monaco-editor/languages/definitions/swift/register.js")),
+  lua: ML("lua", () => import("monaco-editor/languages/definitions/lua/register.js")),
+  perl: ML("perl", () => import("monaco-editor/languages/definitions/perl/register.js")),
+  r: ML("r", () => import("monaco-editor/languages/definitions/r/register.js")),
   clojure: ML("clojure", () =>
-    import("monaco-editor/esm/vs/basic-languages/clojure/clojure.contribution.js")),
+    import("monaco-editor/languages/definitions/clojure/register.js")),
   julia: ML("julia", () =>
-    import("monaco-editor/esm/vs/basic-languages/julia/julia.contribution.js")),
+    import("monaco-editor/languages/definitions/julia/register.js")),
   powershell: ML("powershell", () =>
-    import("monaco-editor/esm/vs/basic-languages/powershell/powershell.contribution.js")),
+    import("monaco-editor/languages/definitions/powershell/register.js")),
   dockerfile: ML("dockerfile", () =>
-    import("monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution.js")),
+    import("monaco-editor/languages/definitions/dockerfile/register.js")),
 };
 
 const loadedLangs = new Set<string>();

@@ -36,7 +36,7 @@
     "@kouji-ui/themes": "^0.1.2",
     "@types/node": "^22.20.3",
     "jsdom": "^29.1.1",
-    "monaco-editor": "^0.55.1",
+    "monaco-editor": "^0.58.0",
     "rxjs": "~7.8.2",
     "typescript": "~6.0.3",
     "vitest": "^4.1.8"
@@ -51,7 +51,7 @@
     "@kouji-ui/core": "^0.13.0",
     "@kouji-ui/themes": "^0.1.2",
     "rxjs": "~7.8.2",
-    "monaco-editor": "^0.55.1"
+    "monaco-editor": "^0.58.0"
   },
   "publishConfig": {
     "access": "public"

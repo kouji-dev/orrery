@@ -26,10 +26,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ag-ui/client": "^1.0.0",
-    "@ag-ui/core": "^1.0.0",
+    "@ag-ui/client": "^1.0.8",
+    "@ag-ui/core": "^1.0.8",
     "@getorrery/ext": "workspace:*",
-    "@getorrery/protocol": "workspace:*"
+    "@getorrery/protocol": "workspace:*",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

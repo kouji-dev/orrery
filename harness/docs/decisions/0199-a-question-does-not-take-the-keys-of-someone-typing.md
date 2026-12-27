@@ -1,6 +1,6 @@
 # 0199 · A question does not take the keys of someone who is typing
 
-**Status.** proposed (builder loop, run 7): waits for the user
+**Status.** accepted · 2026-12-27 (the user, in session: "I accept those")
 **Date.** 2026-12-27
 **Amends.** the keys of the consent bar as built by [plan 37](../plans/37-consent-flow.md): it is no longer modal while a message is being typed
 
@@ -28,6 +28,6 @@ the session with its `a`, and the other letters were lost. The web chat's card p
 
 ## Open questions
 
-- Should `a` and `d`, which hold for the session, ask for a second key? It would close the last case, at the price of a
-  key each time. Not done.
+- Settled with the acceptance: `a` and `d`, which hold for the session, stay one key press. A second would cost a key each
+  time to close one rare case.
 - The time to answer runs while someone types (bucket item `Fmy4x8q1bpj`).

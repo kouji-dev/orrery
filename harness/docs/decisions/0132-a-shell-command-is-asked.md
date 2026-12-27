@@ -1,7 +1,8 @@
 # 0132 · A shell command is asked by default
 
 **Status.** accepted · 2026-11-13 (the user, in session: asked for every item of the 2026-11-12 audit to be fixed and
-its decision written; this is item 69)
+its decision written; this is item 69); §2 amended by
+[0198](0198-an-allowed-command-is-allowed-in-the-workspace.md)
 **Date.** 2026-11-13
 **Amends.** `plans/10-config-layers.md` and `plans/07-policy-broker-audit.md` (the default floor, decided 2026-09-19);
 `architecture.md` §4 (the "OS sandbox" row).

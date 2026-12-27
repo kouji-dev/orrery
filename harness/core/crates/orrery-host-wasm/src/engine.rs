@@ -5,6 +5,8 @@
 //! | `wasm_component_model(true)` | We bind components, not core modules. |
 //! | async imports (`imports: { default: async }`) | The broker is async. A blocking import would block the whole runtime. |
 //! | `epoch_interruption(true)` + [`Ticker`] | Wall-clock ceiling. Traps at loop backedges. |
+//! | `concurrency_support(false)` | Our interfaces have no async function: less for a guest to reach, and faster calls. |
+//! | `wasm_gc`, `wasm_exceptions`, `wasm_function_references` `(false)` | Our guests use none, and a GC heap has a ceiling of its own. |
 //! | `consume_fuel` **only under the eval runner** | Determinism for reproducible runs; it costs throughput, so it is off normally. |
 //! | `Store::limiter` from the budget | Memory ceiling, enforced by wasmtime rather than hoped for. |
 //! | One `Store` per instance | Isolation, and it makes "discard on trap" complete cleanup. |
@@ -89,6 +91,10 @@ impl WasmHost {
         let mut config = Config::new();
         config.wasm_component_model(true);
         config.epoch_interruption(true);
+        config.concurrency_support(false);
+        config.wasm_gc(false);
+        config.wasm_exceptions(false);
+        config.wasm_function_references(false);
         config.consume_fuel(opts.fuel);
 
         let engine = Engine::new(&config).map_err(HostError::Engine)?;
@@ -191,9 +197,7 @@ impl WasmHost {
                 return Err(wasmtime::Error::msg(CANCELLED));
             }
             if state.started.elapsed() > state.wall_clock {
-                return Err(wasmtime::Error::msg(
-                    "the extension ran past its wall-clock ceiling and was stopped",
-                ));
+                return Err(wasmtime::Error::msg(OVERTIME));
             }
             Ok(wasmtime::UpdateDeadline::Continue(1))
         });
@@ -206,11 +210,15 @@ impl WasmHost {
                 .map_err(HostError::Engine)?;
         }
 
-        let instance = self
-            .linker
-            .instantiate_async(&mut store, component)
-            .await
-            .map_err(HostError::Instantiate)?;
+        let instance = match self.linker.instantiate_async(&mut store, component).await {
+            Ok(instance) => instance,
+            // The guest already runs while it starts, so a cancel can land here too.
+            Err(_) if cancel.is_cancelled() => return Ok(Outcome::Cancelled),
+            Err(e) if trap_of(&e).is_some() || root(&e) == OVERTIME => {
+                return Ok(Outcome::Trapped(describe(&e)));
+            }
+            Err(e) => return Err(HostError::Instantiate(e)),
+        };
         let world = crate::bindings::OrreryExtension::new(&mut store, &instance)
             .map_err(|source| HostError::NotOurComponent { source })?;
 
@@ -257,6 +265,9 @@ impl WasmHost {
 /// way back out, so a cancellation is never reported as a ceiling.
 const CANCELLED: &str = "orrery: the turn was cancelled";
 
+/// What it says when a call ran too long.
+const OVERTIME: &str = "the extension ran past its wall-clock ceiling and was stopped";
+
 /// A trap, said in a way a person can act on.
 ///
 /// wasmtime wraps the real cause in a wasm backtrace, so this walks the chain
@@ -264,9 +275,7 @@ const CANCELLED: &str = "orrery: the turn was cancelled";
 fn describe(e: &wasmtime::Error) -> String {
     if let Some(trap) = trap_of(e) {
         return match trap {
-            wasmtime::Trap::Interrupt => {
-                "the extension ran past its wall-clock ceiling and was stopped".to_owned()
-            }
+            wasmtime::Trap::Interrupt => OVERTIME.to_owned(),
             wasmtime::Trap::OutOfFuel => {
                 "the extension ran past its fuel budget and was stopped".to_owned()
             }

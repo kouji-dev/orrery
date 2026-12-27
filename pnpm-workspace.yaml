@@ -38,8 +38,8 @@ minimumReleaseAgeExclude:
   - '@kouji-ui/components'
   - '@kouji-ui/core'
   - '@kouji-ui/themes'
-  - '@ag-ui/client@1.0.0'
-  - '@ag-ui/core@1.0.0'
-  - '@ag-ui/encoder@1.0.0'
-  - '@ag-ui/proto@1.0.0'
 
+# `@kouji-ui/core` names monaco-editor 0.55 as its peer, whose own copy of DOMPurify has known holes. We never use its
+# editor, which would not work with 0.58 (moved files). Drop this once its peer range names a newer one.
+overrides:
+  monaco-editor: ^0.58.0

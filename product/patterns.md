@@ -102,3 +102,19 @@ Each shared pattern, when to use it, and where it is used.
 - **Where:** `Request` in `harness/clients/ratatui/src/app/screen.rs`, `request_rows` in `cells` and `cells-ts`. Still to do: the
   keys of the web and desktop cards (`Fmy64je8ad9`).
 - **Limit:** shown is not read.
+
+## One sandbox for WebAssembly, with every limit in one place
+
+- **What:** one engine and one set of ceilings for tools and views. A limit counts for the whole guest, not for one part of it: one memory, a
+  capped table. Language features our guests do not use are off, and stay off when a new version turns them on.
+- **When:** anything that runs a component somebody else built.
+- **Where:** `WasmHost` and `Ceilings` in `harness/core/crates/orrery-host-wasm`; the desktop's views use both
+  (`harness/clients/app/src/wasm_views.rs`).
+- **Limit:** a new version of `wasmtime` needs its new defaults read, and even dozens (48) are the versions that get fixes for two years.
+
+## A security update is checked where the code runs
+
+- **What:** after an update, look for the old copy in what is built: a library can carry its own copy that a lock file does not show
+  (Monaco has its own DOMPurify). Never force a version to quiet a report.
+- **When:** any update made for a security report.
+- **Where:** `product/designs/run10.md`. A check that does this for every change: `Fmy68o8t743`.

@@ -12,5 +12,5 @@ repository.workspace = true
 # NOT `workspace = true`: the root pins 0.36, whose generated `export!` emits
 # edition-2021 attribute syntax and will not compile in an edition-2024 guest.
 # See the note in plan 14. Move this back to the workspace pin once the root
-# moves to 0.53 (0.53: the wit-parser 0.245 wasmtime 43 links, one copy).
+# moves to 0.53.
 wit-bindgen = "0.53"

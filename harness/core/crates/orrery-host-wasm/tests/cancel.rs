@@ -148,6 +148,45 @@ async fn a_cancelled_call_starts_no_more_work() {
     assert!(matches!(outcome, Outcome::Cancelled), "{outcome:?}");
 }
 
+/// A guest already runs while it starts, so a cancel, the wall clock and a trap can land there too: each settles as it
+/// does later, never as a component that does not load.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_stopped_while_it_starts_settles_like_any_other() {
+    let host = WasmHost::new().expect("the engine builds");
+    let starts_with = |body: &str| {
+        let wat = format!(
+            "(component (core module $m (func $f {body}) (start $f)) (core instance (instantiate $m)))"
+        );
+        host.compile(wat.as_bytes()).expect("it loads")
+    };
+    let call = async |component, cancel| {
+        let quick = Ceilings {
+            wall_clock_ms: 200,
+            ..Ceilings::DEFAULT
+        };
+        let broker = Arc::new(common::Fake::denying());
+        host.call(component, quick, broker, cancel, "x", "").await
+    };
+    let spins = starts_with("(loop (br 0))");
+
+    let cancel = host.cancel_handle();
+    cancel.cancel();
+    let cancelled = call(&spins, cancel).await;
+    assert!(matches!(cancelled, Ok(Outcome::Cancelled)), "{cancelled:?}");
+
+    let late = call(&spins, host.cancel_handle()).await;
+    assert!(
+        matches!(&late, Ok(Outcome::Trapped(why)) if why.contains("wall-clock")),
+        "{late:?}"
+    );
+
+    let trapped = call(&starts_with("unreachable"), host.cancel_handle()).await;
+    assert!(
+        matches!(&trapped, Ok(Outcome::Trapped(why)) if why.contains("abruptly")),
+        "{trapped:?}"
+    );
+}
+
 /// The coarseness is readable as data, so a client can say the true thing
 /// rather than implying a graceful stop.
 #[test]

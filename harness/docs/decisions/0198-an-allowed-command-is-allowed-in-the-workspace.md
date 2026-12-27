@@ -1,7 +1,6 @@
 # 0198 · An allowed command is allowed in the workspace
 
-**Status.** proposed · written by the builder loop (run6) with the change that acts on it; its row in the decision
-index is added when the maintainer accepts it
+**Status.** accepted · 2026-12-27 (the user, in session: "I accept those")
 **Date.** 2026-12-27
 **Amends.** decision [0132](0132-a-shell-command-is-asked.md) §2 (what `allow = ["spawn(git *)"]` allows) and decision
 [0041](0041-consent-as-built-and-who-answers.md) (what "allow always" covers)

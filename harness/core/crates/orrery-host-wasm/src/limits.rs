@@ -59,7 +59,10 @@ impl Ceilings {
     #[must_use]
     pub fn limiter(&self) -> wasmtime::StoreLimits {
         wasmtime::StoreLimitsBuilder::new()
+            // Each limit is per memory and per table: with one memory it is the guest's, and tables stay a few MiB in all.
+            .memories(1)
             .memory_size(self.memory_bytes)
+            .table_elements(64 * 1024)
             .instances(self.instances)
             .tables(self.instances)
             // A trap, not a `None` from `memory.grow`: the guest asked for more

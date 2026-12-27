@@ -1,7 +1,6 @@
 # 0197 · Text sent to an agent never presses keys, and never answers its questions
 
-**Status.** proposed · written by the builder loop (run4) with the change that acts on it; its row in the decision
-index is added when the maintainer accepts it
+**Status.** accepted · 2026-12-27 (the user, in session: "I accept those")
 **Date.** 2026-12-27
 **Amends.** decision [0153](0153-a-view-types-into-an-agent-only-after-yes.md) §1 (the text shown), §3 ("Always") and
 §5 (a second question)

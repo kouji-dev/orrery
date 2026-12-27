@@ -17,7 +17,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
  && pnpm --filter @getorrery/cloud-web build
 
 # ---------------------------------------------------------------- server + relay
-# Latest stable: the workspace needs >= 1.86 (edition 2024) and the lockfile may ask for more.
+# Latest stable: `rust-toolchain.toml` names the exact one, which rustup fetches.
 FROM rust:1-bookworm AS server
 WORKDIR /src
 COPY . .

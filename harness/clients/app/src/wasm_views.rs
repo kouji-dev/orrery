@@ -588,13 +588,9 @@ fn start(path: &Path, bridge: Bridge) -> Result<(Store<Guest>, bindings::View, V
             UpdateDeadline::Continue(1)
         })
     });
-    let view = bindings::View::instantiate(&mut store, &component, linker().map_err(Failure::Trap)?)
-        .map_err(|e| {
-            Failure::Trap(format!(
-                // The whole chain: its first part names the import this host does not have.
-                "`{shown}` is not an orrery:view@1.0.0 component ({e:#}): build it with the orrery-view crate of this Orrery"
-            ))
-        })?;
+    let view =
+        bindings::View::instantiate(&mut store, &component, linker().map_err(Failure::Trap)?)
+            .map_err(|e| Failure::Trap(not_started(&key, &shown, &e)))?;
     call(&mut store, |s| view.call_init(s, &props))
         .map_err(|e| Failure::Trap(stopped(&key, &e)))?;
     let first = render(&mut store, &view, &key)?;
@@ -676,10 +672,7 @@ pub(crate) fn to_json(tree: Tree) -> Result<Value, String> {
 
 /// A trap, deadline or failed call, said with what to do.
 fn stopped(key: &str, e: &wasmtime::Error) -> String {
-    let why = match e
-        .chain()
-        .find_map(|c| c.downcast_ref::<wasmtime::Trap>().copied())
-    {
+    let why = match trap_of(e) {
         Some(wasmtime::Trap::Interrupt) => format!(
             "it ran for more than {} s in one call",
             Ceilings::DEFAULT.wall_clock_ms / 1000
@@ -693,6 +686,23 @@ fn stopped(key: &str, e: &wasmtime::Error) -> String {
     format!(
         "{key} stopped: {why}. Fix the view and build it again (a linked view reloads on save), or press Reload"
     )
+}
+
+/// Why a view did not start: its own code runs then too, so a trap is the view's, and anything else is a wrong build.
+fn not_started(key: &str, shown: &str, e: &wasmtime::Error) -> String {
+    if trap_of(e).is_some() {
+        return stopped(key, e);
+    }
+    // The whole chain: its first part names the import this host does not have.
+    format!(
+        "`{shown}` is not an orrery:view@1.0.0 component ({e:#}): build it with the orrery-view crate of this Orrery"
+    )
+}
+
+/// The trap somewhere in this error's chain, if there is one.
+fn trap_of(e: &wasmtime::Error) -> Option<wasmtime::Trap> {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<wasmtime::Trap>().copied())
 }
 
 /// The deepest cause, where the guest's or our own words end up.
@@ -782,7 +792,7 @@ fn link_wasi(l: &mut Linker<Guest>) -> wasmtime::Result<()> {
     // std's `Instant` and `SystemTime` import it: a view that reads the time did not load without it.
     clocks::wall_clock::add_to_linker::<Guest, WasiClocks>(l, Guest::clocks)?;
     random::insecure_seed::add_to_linker::<Guest, WasiRandom>(l, |g| g.wasi.random())?;
-    cli::exit::add_to_linker::<Guest, WasiCli>(l, &Default::default(), Guest::cli)?;
+    cli::exit::add_to_linker::<Guest, WasiCli>(l, Guest::cli)?;
     cli::environment::add_to_linker::<Guest, WasiCli>(l, Guest::cli)?;
     cli::stdin::add_to_linker::<Guest, WasiCli>(l, Guest::cli)?;
     cli::stdout::add_to_linker::<Guest, WasiCli>(l, Guest::cli)?;
@@ -1249,6 +1259,16 @@ mod tests {
             theme(true, &Value::Null),
             json!({ "name": "desktop", "dark": true, "colour": true })
         );
+    }
+
+    #[test]
+    fn a_view_that_traps_while_it_starts_is_not_called_a_wrong_build() {
+        let trap = wasmtime::Error::from(wasmtime::Trap::UnreachableCodeReached);
+        let why = not_started("fx:panel", "panel.wasm", &trap.context("starting"));
+        assert!(why.contains("fx:panel stopped: it panicked"), "{why}");
+        let build = wasmtime::Error::msg("no export `handle` found");
+        let why = not_started("fx:panel", "panel.wasm", &build);
+        assert!(why.contains("build it with the orrery-view crate"), "{why}");
     }
 
     #[test]

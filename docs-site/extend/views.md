@@ -1260,6 +1260,9 @@ hand does the same.
   cannot bring a native widget. An unknown name shows its text and a note.
 - **A Rust view needs the `wasm32-wasip2` target** (`rustup target add wasm32-wasip2`) and cargo on the machine
   that builds it.
+- **A Rust view gets one memory of 64 MB and 30 seconds a call.** Past either it is stopped, and says so in its place. A
+  component made of several modules with a memory each, a table over 65,536 entries, or one that needs the WebAssembly
+  GC, exceptions, typed function references or async does not load. A crate built with `orrery-view` needs none of them.
 - **`orrery-view` is pulled from crates.io** by the version of this `orrery`; until it is published there, point
   the scaffold's `Cargo.toml` at a checkout (its comment says how).
 - **One sandbox per view** costs memory: up to 256 MB each, a call 2 s, loading the module 10 s. A view over its

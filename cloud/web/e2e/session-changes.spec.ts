@@ -20,6 +20,10 @@ test.describe("desktop", () => {
     const panel = page.locator("orr-changes-panel");
     await expect(panel.locator("orr-monaco-diff")).toBeVisible();
     await expect(panel.locator("orr-diff")).toHaveCount(0);
+    // Really drawn: the language file gives the keywords a colour of their own, and the worker answers with the added line.
+    const line = panel.locator("orr-monaco-diff .view-line", { hasText: "sessions" });
+    await expect(line.locator("span[class*=mtk]").nth(1)).toBeVisible({ timeout: 15_000 });
+    await expect(panel.locator("orr-monaco-diff .line-insert").first()).toBeVisible();
     await panel.locator('.o-tree__row[data-path="api/routes/users.rs"]').click();
     await expect(panel.locator("orr-diff")).toBeVisible();
   });

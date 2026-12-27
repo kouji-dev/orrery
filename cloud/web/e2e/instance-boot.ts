@@ -76,11 +76,11 @@ function linuxBin(tmp: string, say: (l: string) => void): string {
   }
   const out = join(tmp, "linux");
   mkdirSync(out, { recursive: true });
-  say("building a Linux orrery in Docker (rust:1.95-bookworm, volume orrery-stack-target) ...");
+  say("building a Linux orrery in Docker (rust:1.97-bookworm, volume orrery-stack-target) ...");
   const r = spawnSync(
     "docker",
     ["run", "--rm", "--label", `${LABEL_KEY}=build`, "-v", `${REPO}:/src:ro`, "-v", "orrery-stack-cargo:/usr/local/cargo/registry", "-v", "orrery-stack-target:/target",
-      "-v", `${out}:/out`, "-e", "CARGO_TARGET_DIR=/target", "-w", "/src", "rust:1.95-bookworm", "sh", "-c",
+      "-v", `${out}:/out`, "-e", "CARGO_TARGET_DIR=/target", "-w", "/src", "rust:1.97-bookworm", "sh", "-c",
       "cargo build -p orrery-cli --bin orrery && cp /target/debug/orrery /out/orrery"],
     { encoding: "utf8", timeout: 3_600_000, maxBuffer: 256 << 20 },
   );

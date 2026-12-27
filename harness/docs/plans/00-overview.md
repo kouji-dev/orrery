@@ -330,7 +330,7 @@ wasm: one `Store` per instance, memory capped by `ResourceLimiter`, wall clock b
 | `interprocess` | One API over named pipes and UDS. The alternative is two `cfg` paths in a Windows-primary repo. |
 | `axum` | The AG-UI HTTP/SSE listener. `tower` at the HTTP edge only. |
 | `tokio-rustls` | TLS on the existing rustls/ring setup. |
-| `wasmtime`, `wasmtime-wasi` ≥ 43 | The only production component-model runtime. Epoch interruption and `ResourceLimiter` *are* the wasm isolation story. |
+| `wasmtime`, `wasmtime-wasi` 48 (even dozens are the long-support lines) | The only production component-model runtime. Epoch interruption and `ResourceLimiter` *are* the wasm isolation story. |
 | `wit-bindgen` | The guest SDK. |
 | `toml` | Manifest deserialize (`toml_edit` for writes). |
 | `serde_yaml_ng` | SKILL.md front matter. `serde_yaml` is unmaintained. |
