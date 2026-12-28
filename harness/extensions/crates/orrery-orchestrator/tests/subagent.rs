@@ -272,7 +272,17 @@ async fn runs_on_a_branch() {
             .all(|r| matches!(r.kind, TurnKind::Assistant { .. })),
         "ordinary turns in the tree"
     );
-    assert_eq!(rows[1].seq, orrery_proto::Seq(2), "contiguous, from one");
+    let forked = w
+        .store
+        .rows(w.root)
+        .iter()
+        .find(|r| r.id == w.at)
+        .unwrap()
+        .seq
+        .0;
+    for (i, row) in (1..).zip(&rows) {
+        assert_eq!(row.seq.0, forked + i, "on from the fork, with no gap");
+    }
     assert!(w.store.is_closed(result.branch), "and the branch is closed");
 
     // The session knows about the branch, so a client can walk to it.

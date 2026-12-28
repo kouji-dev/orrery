@@ -408,6 +408,27 @@ test("ctx.agents.spawn / join, ctx.person.ask and ctx.config.get", async () => {
   await h.served;
 });
 
+// A call cut at its limit stops waiting for the agent it started, so the host can hand the report over.
+test("ctx.agents.join: a cancelled call sends $/cancel for its wait", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: { review: { run: (_input, ctx) => ctx.agents.join("sub-1") } },
+  });
+  const h = host(ext);
+  let refuse;
+  h.onGuestRequest(() => new Promise((_, reject) => (refuse = reject)));
+  const answer = h.ask("tool/call", { call: "c1", tool: "review", input: {}, budget: BUDGET });
+  while (!refuse) await new Promise((r) => setImmediate(r));
+  h.tell("$/cancel", { call: "c1" });
+  const cancel = () => h.requests.find((m) => m.method === "$/cancel");
+  while (!cancel()) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(cancel().params, { id: h.requests.find((m) => m.method === "agents/join").id });
+  refuse(Object.assign(new Error("cancelled"), { code: -32800 }));
+  assert.equal((await answer).result.outcome.t, "cancelled");
+  h.close();
+  await h.served;
+});
+
 // Decision 0032 §2: `ctx.agents` reaches the host's `agents/*` calls, and a
 // refusal (not one of its agents) reaches the tool as an error it can read.
 test("ctx.agents lists, inspects, messages and stops the extension's agents", async () => {

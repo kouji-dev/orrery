@@ -42,7 +42,7 @@ use orrery_proto::{
     AgentInfo, AgentScope, AgentStatus, Availability, BranchId, Budget, GrantSpec, InputSource,
     MessageMode, RunStop, SendTarget, SessionId, Subject, UserInput,
 };
-use orrery_session::SessionStore;
+use orrery_session::{SessionStore, TurnKind};
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::{Semaphore, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -173,6 +173,9 @@ pub enum WaitError {
     /// The run stopped meanwhile.
     #[error("the run stopped")]
     Stopped,
+    /// The question was refused; why.
+    #[error("{0}")]
+    Refused(String),
 }
 
 /// What happened to a message.
@@ -184,6 +187,17 @@ pub struct Delivery {
     pub mode: MessageMode,
     /// Whether it landed as asked (`false`: queued instead of steered).
     pub as_asked: bool,
+    /// Why the agent had stopped, when this message started it again.
+    pub resumed: Option<String>,
+}
+
+/// The end of a joined agent's run, until its join takes it.
+struct Kept {
+    report: String,
+    headline: String,
+    /// Nobody asked for this stop by name: whoever joined it is stopping too,
+    /// and its producer is not told.
+    quiet: bool,
 }
 
 /// An agent of an interrupted run, as the session log recorded it.
@@ -469,11 +483,11 @@ struct RunState {
     slots: Arc<Semaphore>,
     /// Which extension spawned each agent (decision 0014 §6).
     owners: HashMap<String, String>,
-    /// Agents someone is joining: their report goes to the joiner, not their
-    /// creator's inbox.
-    attached: std::collections::HashSet<String>,
+    /// Agents someone is joining, or will, and how many joins wait: their
+    /// report goes to the joiner, not their creator's inbox.
+    attached: HashMap<String, u32>,
     /// Reports of joined agents whose runs ended, by agent.
-    reports: HashMap<String, String>,
+    reports: HashMap<String, Kept>,
     /// Each sub-agent's resolved cap and where it came from (decision 0029).
     caps: HashMap<String, budget::Cap>,
     /// Micro-USD promised to children, by parent, out of its cost cap.
@@ -800,7 +814,7 @@ impl Agents {
             next_ask: 1,
             slots: Arc::new(Semaphore::new(self.ceiling.max_concurrent as usize)),
             owners: HashMap::new(),
-            attached: std::collections::HashSet::new(),
+            attached: HashMap::new(),
             reports: HashMap::new(),
             caps: HashMap::new(),
             spawning: HashMap::new(),
@@ -927,35 +941,200 @@ impl Agents {
 
     /// Wait until `id`'s run ends and take its report (decision 0014 §3): its
     /// `agent_done` summary, or why it stopped. The report comes here instead
-    /// of its creator's inbox. Suspended meanwhile.
+    /// of its creator's inbox. Suspended meanwhile. An agent that is done
+    /// answers what it said last. A caller that gives up calls
+    /// [`Agents::leave`], or the report stays here unread.
     ///
     /// # Errors
     ///
     /// When there is no such agent, or the run ends first.
     pub async fn join(&self, id: &str) -> Result<String, String> {
+        // One wait on `id` is over: the others still count.
+        fn done(run: &mut RunState, id: &str) {
+            if let Some(joins) = run.attached.get_mut(id) {
+                *joins = joins.saturating_sub(1);
+                if *joins == 0 {
+                    run.attached.remove(id);
+                }
+            }
+        }
         {
             let mut run = self.run.lock();
             let run = run.as_mut().ok_or_else(|| "no run is going".to_owned())?;
             if !run.nodes.contains_key(id) {
                 return Err(format!("no agent `{id}` in this run"));
             }
-            run.attached.insert(id.to_owned());
+            *run.attached.entry(id.to_owned()).or_insert(0) += 1;
         }
         let mut rx = self.changed.subscribe();
         loop {
-            {
+            let answered = {
                 let mut run = self.run.lock();
                 let Some(run) = run.as_mut() else {
                     return Err(format!("the run ended before `{id}` did"));
                 };
-                if let Some(report) = run.reports.remove(id) {
-                    run.attached.remove(id);
-                    return Ok(report);
+                if let Some(kept) = run.reports.remove(id) {
+                    done(run, id);
+                    return Ok(kept.report);
                 }
+                // Read already, by another join or by its producer.
+                if let Some(node) = run.nodes.get_mut(id)
+                    && is_done(&node.status)
+                    && let Some(ended) = &node.watch.ended
+                {
+                    let how = match &node.status {
+                        AgentStatus::Stopped { reason } => reason.as_str(),
+                        _ => "completed",
+                    };
+                    let report = format!("[{id} finished · {how}] {}", ended.body());
+                    let queued = node.watch.queued.take();
+                    done(run, id);
+                    Some((report, queued))
+                } else {
+                    None
+                }
+            };
+            if let Some((report, queued)) = answered {
+                // Its producer has it from this wait, not a second time.
+                if let Some((_, inbox, queued)) = queued {
+                    inbox.withdraw(queued);
+                }
+                return Ok(report);
             }
             if rx.changed().await.is_err() {
                 return Err(format!("the run ended before `{id}` did"));
             }
+        }
+    }
+
+    /// A join of `id` ended without its report: the call that waited was cut
+    /// or stopped. With no other join, the agent is its producer's again
+    /// (decision 0032 §1): a report already here goes there, and a busy
+    /// producer is told of one that still works, once per run of it. Nobody is
+    /// told of an agent that was stopped with its join. The caller's other
+    /// agents that nothing waits for yet go the same way: it joins one after
+    /// the other, and will not reach them.
+    pub fn leave(self: &Arc<Self>, id: &str) {
+        let (told, unread) = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            let Some(joins) = run.attached.get_mut(id) else {
+                return;
+            };
+            *joins = joins.saturating_sub(1);
+            if *joins > 0 {
+                return;
+            }
+            let of = |a: &str| {
+                let parent = run.nodes.get(a).and_then(|n| n.parent.as_ref());
+                (run.owners.get(a), parent)
+            };
+            let (unread, working): (Vec<String>, Vec<String>) = run
+                .attached
+                .iter()
+                .filter(|(a, joins)| **joins == 0 && of(a) == of(id))
+                .map(|(a, _)| a.clone())
+                .partition(|a| run.reports.contains_key(a));
+            let mut told = Vec::new();
+            for a in working {
+                run.attached.remove(&a);
+                let inbox = run
+                    .nodes
+                    .get(&a)
+                    .filter(|n| is_working(&n.status) && !n.cancel.is_cancelled() && !n.watch.told)
+                    .and_then(|n| run.nodes.get(n.parent.as_ref()?)?.inbox.clone());
+                if let (Some(inbox), Some(node)) = (inbox, run.nodes.get_mut(&a)) {
+                    node.watch.told = true;
+                    told.push((a, inbox));
+                }
+            }
+            (told, unread)
+        };
+        for (a, inbox) in told {
+            inbox.send(
+                UserInput::text(format!(
+                    "[{a} goes on in the background] The call that waited for it ended. Its report arrives when it is done: do not start it again."
+                )),
+                InputSource::Agent { id: a },
+                SendTarget::Steer,
+            );
+        }
+        for a in &unread {
+            self.hand_over(a);
+        }
+        self.bump(id);
+        self.close_if_settled();
+    }
+
+    /// Give the report nobody joined for any more to `id`'s producer: into
+    /// its run, or to wake it. `id` stays attached until then, so the tree
+    /// cannot end in between. Nobody is told of one that Esc stopped since.
+    fn hand_over(self: &Arc<Self>, id: &str) {
+        let source = InputSource::Agent { id: id.to_owned() };
+        let (kept, parent, inbox) = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            let over = run.stopping
+                || run
+                    .nodes
+                    .get(id)
+                    .is_none_or(|n| n.cancel.is_cancelled() && n.watch.stopped_by.is_none());
+            let Some(kept) = run.reports.remove(id).filter(|k| !k.quiet && !over) else {
+                run.attached.remove(id);
+                return;
+            };
+            let Some(parent) = run.nodes.get(id).and_then(|n| n.parent.clone()) else {
+                run.attached.remove(id);
+                return;
+            };
+            let inbox = run.nodes.get(&parent).and_then(|p| p.inbox.clone());
+            (kept, parent, inbox)
+        };
+        let queued = inbox.and_then(|inbox| {
+            inbox
+                .send_tracked(
+                    UserInput::text(kept.report.clone()),
+                    source.clone(),
+                    SendTarget::Steer,
+                )
+                .map(|pid| (parent.clone(), inbox, pid))
+        });
+        let joined = queued.is_some();
+        let woke_sub = !joined
+            && parent != MAIN
+            && self.start_if_idle(&parent, UserInput::text(kept.report.clone()));
+        let waker = self.waker.read().clone();
+        let to_main = {
+            let mut guard = self.run.lock();
+            let Some(run) = guard.as_mut() else { return };
+            run.attached.remove(id);
+            if let Some(node) = run.nodes.get_mut(id) {
+                node.watch.queued = queued;
+            }
+            (!joined && parent == MAIN).then(|| {
+                let to_main = route_to_main(run, waker.is_some(), &kept.report, &source);
+                if to_main == ToMain::Queued {
+                    run.main_heads.push((id.to_owned(), kept.headline.clone()));
+                }
+                to_main
+            })
+        };
+        let woke = woke_sub || to_main == Some(ToMain::Wake);
+        if joined || woke {
+            self.record(AgentEvent::Reported {
+                from: id.to_owned(),
+                to: parent,
+                headline: kept.headline.clone(),
+                woke,
+            });
+        }
+        if to_main == Some(ToMain::Wake) {
+            let wake = Wake {
+                from: id.to_owned(),
+                headline: kept.headline,
+                text: kept.report,
+            };
+            self.call_waker(waker, wake, source);
         }
     }
 
@@ -1207,7 +1386,7 @@ impl Agents {
         self.run
             .lock()
             .as_ref()
-            .is_some_and(|run| run.attached.contains(id))
+            .is_some_and(|run| run.attached.contains_key(id))
     }
 
     /// Change an agent's own availability.
@@ -1365,21 +1544,22 @@ impl Agents {
         // its parent is now — a parent with nothing said yet has nothing to
         // fork, and its child starts empty too.
         let made: Result<(bool, BranchId), SpawnError> = async {
-            let from = self
+            let said = self
                 .store
-                .turns(parent_branch)
+                .turns_shared(parent_branch)
                 .await
-                .map_err(|e| SpawnError::Store(e.to_string()))?
-                .last()
-                .map(|t| t.id);
+                .map_err(|e| SpawnError::Store(e.to_string()))?;
             // A brief (decision 0026) is written from the parent's
             // conversation: a parent that has said nothing has nothing to
             // brief, and its child starts with its task alone.
-            let briefed = spec.brief_prompt.is_some() && from.is_some();
+            let briefed = spec.brief_prompt.is_some() && !said.is_empty();
             let fork = !spec.fresh && spec.brief_prompt.is_none();
+            let from = if fork { settled(&said) } else { None };
+            // Held longer, the parent's next row would copy them all.
+            drop(said);
             let branch = match from {
-                Some(from) if fork => self.store.branch(from, &id).await,
-                _ => self.store.fresh_branch(session, &id).await,
+                Some(from) => self.store.branch(from, &id).await,
+                None => self.store.fresh_branch(session, &id).await,
             }
             .map_err(|e| SpawnError::Store(e.to_string()))?;
             Ok((briefed, branch))
@@ -1515,7 +1695,7 @@ impl Agents {
             run.owners.insert(id.to_owned(), owner.clone());
         }
         if SPAWN_ATTACHED.try_with(|j| *j).unwrap_or(false) {
-            run.attached.insert(id.to_owned());
+            run.attached.insert(id.to_owned(), 0);
         }
         Ok(cancel)
     }
@@ -1703,23 +1883,34 @@ impl Agents {
     /// Start a run for an agent that has none: its first task, or a message
     /// that wakes it from idle or parked.
     fn start(self: &Arc<Self>, id: &str, input: UserInput) {
-        self.start_when(id, input, false);
+        self.start_when(id, input, |_| true);
     }
 
     /// [`Agents::start`], only if the agent is idle or parked — checked with
     /// the start itself — and the tree is not stopping (decision 0032 §1).
     fn start_if_idle(self: &Arc<Self>, id: &str, input: UserInput) -> bool {
-        self.start_when(id, input, true)
+        self.start_when(id, input, |run| {
+            !run.stopping
+                && run
+                    .nodes
+                    .get(id)
+                    .is_some_and(|n| matches!(n.status, AgentStatus::Idle | AgentStatus::Parked))
+        })
     }
 
-    fn start_when(self: &Arc<Self>, id: &str, input: UserInput, only_if_idle: bool) -> bool {
+    /// `may` is asked under the lock the start itself takes.
+    fn start_when(
+        self: &Arc<Self>,
+        id: &str,
+        input: UserInput,
+        may: impl FnOnce(&RunState) -> bool,
+    ) -> bool {
         let prepared = {
             let mut guard = self.run.lock();
             let Some(run) = guard.as_mut() else {
                 return false;
             };
-            let idle = |n: &Node| matches!(n.status, AgentStatus::Idle | AgentStatus::Parked);
-            if only_if_idle && (run.stopping || !run.nodes.get(id).is_some_and(idle)) {
+            if !may(run) {
                 return false;
             }
             // Spent out: woken, it would start over on a whole new budget.
@@ -1746,6 +1937,7 @@ impl Agents {
             };
             node.watch.started = Some(std::time::Instant::now());
             node.watch.stopped_by = None;
+            node.watch.told = false;
             // A sub-agent's run stays open while its children work: it
             // reports once, for everything under it. Main's does not
             // (decision 0032 §1): its turn ends, and a report starts the next.
@@ -1951,6 +2143,15 @@ impl Agents {
             // 0032 §1). A named stop (the task list, an extension) is told.
             let quiet = matches!(stop, RunStop::Cancelled { .. } | RunStop::Closed { .. })
                 && node.watch.stopped_by.is_none();
+            if !node.watch.spent_out
+                && !matches!(outcome.outcome, OutcomeKind::Report)
+                && matches!(
+                    stop,
+                    RunStop::BudgetExhausted { .. } | RunStop::Failed { .. }
+                )
+            {
+                outcome.next = Some(format!("a message to {id} continues it where it stopped"));
+            }
             let report = format!("[{id} finished · {}] {}", stop.kind(), outcome.body());
             let parent = node.parent.clone();
             let parent_inbox = parent
@@ -1965,7 +2166,7 @@ impl Agents {
                 .map(|(t, _)| t.clone())
                 .collect();
             run.claims.retain(|_, holder| holder != id);
-            let attached = run.attached.contains(id);
+            let attached = run.attached.contains_key(id);
             (outcome, report, parent, parent_inbox, attached, held, quiet)
         };
         for target in released {
@@ -1996,11 +2197,22 @@ impl Agents {
             .is_some_and(|p| self.start_if_idle(p, UserInput::text(report.clone())));
         let waker = self.waker.read().clone();
         let source = InputSource::Agent { id: id.to_owned() };
+        let mut left = false;
         let to_main = {
             let mut guard = self.run.lock();
             let Some(run) = guard.as_mut() else { return };
             if attached {
-                run.reports.insert(id.to_owned(), report.clone());
+                run.reports.insert(
+                    id.to_owned(),
+                    Kept {
+                        report: report.clone(),
+                        headline: format!("{id} finished · {}", stop.kind()),
+                        quiet,
+                    },
+                );
+                // Its join ended since: attached again until it is handed over.
+                left = !run.attached.contains_key(id);
+                run.attached.entry(id.to_owned()).or_insert(0);
             }
             let to_main = idle_producer.as_deref().filter(|p| *p == MAIN).map(|_| {
                 let to_main = route_to_main(run, waker.is_some(), &report, &source);
@@ -2031,6 +2243,9 @@ impl Agents {
             node.watch.started = None;
             to_main
         };
+        if left {
+            self.hand_over(id);
+        }
         self.bump(id);
         if let (false, Some(parent)) = (attached, parent) {
             let headline = format!("{id} finished · {}", stop.kind());
@@ -2189,21 +2404,22 @@ impl Agents {
                     target = next;
                 }
                 Route::Reject { reason } => {
-                    self.record(AgentEvent::Message {
-                        from: from.to_owned(),
-                        to: target,
-                        mode,
-                        result: "rejected".to_owned(),
-                        text: text.to_owned(),
-                    });
-                    return Err(MessageError::Rejected(reason));
+                    return Err(self.rejected(from, target, mode, text, reason));
                 }
             }
         }
         let asked = mode;
+        let mut resumed = None;
         let inbox = {
-            let guard = self.run.lock();
-            let run = guard.as_ref().ok_or(MessageError::NoRun)?;
+            let mut guard = self.run.lock();
+            let run = guard.as_mut().ok_or(MessageError::NoRun)?;
+            if target != MAIN
+                // Where a router sent it is not where the person wrote.
+                && let Err(why) = may_continue(run, &target, from == "person" && target == to)
+            {
+                drop(guard);
+                return Err(self.rejected(from, target, mode, text, why));
+            }
             let node = run
                 .nodes
                 .get(&target)
@@ -2214,16 +2430,9 @@ impl Agents {
             match node.availability {
                 Availability::Closed if !privileged => {
                     drop(guard);
-                    self.record(AgentEvent::Message {
-                        from: from.to_owned(),
-                        to: target.clone(),
-                        mode,
-                        result: "rejected".to_owned(),
-                        text: text.to_owned(),
-                    });
-                    return Err(MessageError::Rejected(format!(
-                        "`{target}` is closed: only its parent or the person reach it"
-                    )));
+                    let why =
+                        format!("`{target}` is closed: only its parent or the person reach it");
+                    return Err(self.rejected(from, target, mode, text, why));
                 }
                 Availability::Focused if mode == MessageMode::Steer && !privileged => {
                     mode = MessageMode::Queue;
@@ -2232,16 +2441,13 @@ impl Agents {
             }
             if node.watch.spent_out && node.inbox.is_none() {
                 drop(guard);
-                self.record(AgentEvent::Message {
-                    from: from.to_owned(),
-                    to: target.clone(),
-                    mode,
-                    result: "rejected".to_owned(),
-                    text: text.to_owned(),
-                });
-                return Err(MessageError::Rejected(format!(
+                let why = format!(
                     "`{target}` spent its budget and stopped: start a new agent for this, with the budget it needs"
-                )));
+                );
+                return Err(self.rejected(from, target, mode, text, why));
+            }
+            if let AgentStatus::Stopped { reason } = &node.status {
+                resumed = Some(reason.clone());
             }
             // Its brief is being written (decision 0034 §1): nothing runs
             // to steer, so the message waits for its first run.
@@ -2285,10 +2491,28 @@ impl Agents {
                 if from == "person" || !self.to_main(wake, source.clone()) {
                     return Err(MessageError::NoRun);
                 }
-            } else {
-                // Idle or parked: the message wakes it, as its next task.
-                self.start(&target, UserInput::text(body));
+            } else if !self.start_when(&target, UserInput::text(body.clone()), |run| {
+                run.nodes
+                    .get(&target)
+                    .is_some_and(|n| n.inbox.is_none() && is_done(&n.status))
+            }) {
+                // Another message started it first: this one joins that run.
+                resumed = None;
+                let inbox = self
+                    .run
+                    .lock()
+                    .as_ref()
+                    .and_then(|r| r.nodes.get(&target))
+                    .and_then(|n| n.inbox.clone());
+                if !inbox
+                    .is_some_and(|i| i.send(UserInput::text(body), source.clone(), mode.target()))
+                {
+                    let why = format!("`{target}` is finishing: send it again in a moment");
+                    return Err(self.rejected(from, target, mode, text, why));
+                }
             }
+        } else {
+            resumed = None;
         }
         let result = if redirected {
             "redirected"
@@ -2308,7 +2532,27 @@ impl Agents {
             to: target,
             mode,
             as_asked: mode == asked,
+            resumed,
         })
+    }
+
+    /// Log a message that did not go, and say why.
+    fn rejected(
+        &self,
+        from: &str,
+        to: String,
+        mode: MessageMode,
+        text: &str,
+        why: String,
+    ) -> MessageError {
+        self.record(AgentEvent::Message {
+            from: from.to_owned(),
+            to,
+            mode,
+            result: "rejected".to_owned(),
+            text: text.to_owned(),
+        });
+        MessageError::Rejected(why)
     }
 
     /// Ask another agent a question and wait, suspended, for its reply.
@@ -2345,6 +2589,7 @@ impl Agents {
             }
             return Err(match e {
                 MessageError::NoSuchAgent(a) => WaitError::NoSuchAgent(a),
+                MessageError::Rejected(why) => WaitError::Refused(why),
                 _ => WaitError::Stopped,
             });
         }
@@ -2492,6 +2737,7 @@ impl Agents {
                             since_secs: None,
                             processes: Vec::new(),
                             note: n.watch.note.clone(),
+                            next: None,
                         });
                         Seen::Ended(ended, queued)
                     }
@@ -2532,6 +2778,7 @@ impl Agents {
                     since_secs: None,
                     processes: Vec::new(),
                     note: None,
+                    next: None,
                 }),
             }
         }
@@ -3070,6 +3317,74 @@ fn child_budget(parent: &Node, asked: Option<Budget>) -> Result<Budget, SpawnErr
         b.max_tokens = want;
     }
     Ok(b)
+}
+
+/// The last row with every tool call before it answered. A copy that ended on
+/// an open call, as the one that spawns is, would be refused by a provider.
+fn settled(rows: &[orrery_session::TurnRow]) -> Option<orrery_proto::TurnId> {
+    let mut open = std::collections::HashSet::new();
+    let mut last = None;
+    for row in rows {
+        match &row.kind {
+            TurnKind::Assistant { content, .. } => {
+                open.extend(content.iter().filter_map(|b| match b {
+                    orrery_proto::ContentBlock::ToolUse { call, .. } => Some(*call),
+                    _ => None,
+                }));
+            }
+            TurnKind::ToolResult { call, .. } => {
+                open.remove(call);
+            }
+            _ => {}
+        }
+        if open.is_empty() {
+            last = Some(row.id);
+        }
+    }
+    last
+}
+
+/// Whether a message may reach `id`, given that someone may have stopped it.
+/// Only the person continues a stopped agent: it gets a cancel token its
+/// producer's stop still reaches. One stopped while it did nothing keeps its
+/// status, so the token says it.
+fn may_continue(run: &mut RunState, id: &str, person: bool) -> Result<(), String> {
+    let Some(node) = run.nodes.get(id) else {
+        return Ok(());
+    };
+    let cancelled =
+        matches!(&node.status, AgentStatus::Stopped { reason } if reason == "cancelled");
+    if !cancelled && !node.cancel.is_cancelled() {
+        return Ok(());
+    }
+    if !is_done(&node.status) {
+        return Err(format!("`{id}` is stopping: send it again in a moment"));
+    }
+    if !person {
+        let ended = node.watch.ended.as_ref().filter(|_| cancelled);
+        let by = ended.and_then(|o| o.why.as_deref());
+        return Err(format!(
+            "`{id}` was stopped by {}: only the person can continue it. Start a new agent for more work",
+            by.unwrap_or("a stop request")
+        ));
+    }
+    let parent = node.parent.clone().unwrap_or_else(|| MAIN.to_owned());
+    let above = match run.nodes.get(&parent) {
+        // Main is idle: its last run's token says nothing of the next.
+        Some(p) if parent == MAIN && p.inbox.is_none() => &run.tree,
+        Some(p) => &p.cancel,
+        None => &run.tree,
+    };
+    if above.is_cancelled() {
+        return Err(format!(
+            "`{parent}`, which started `{id}`, was stopped too: write to `{parent}` first"
+        ));
+    }
+    let cancel = above.child_token();
+    if let Some(node) = run.nodes.get_mut(id) {
+        node.cancel = cancel;
+    }
+    Ok(())
 }
 
 /// Whether an agent's run is over, for now or for good.

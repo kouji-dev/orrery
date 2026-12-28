@@ -116,6 +116,67 @@ fn the_main_agent_runs_an_agent_attached_and_gets_its_result() {
     );
 }
 
+/// The agent works longer than a tool call may: the call ends, main is told the
+/// agent goes on, and its report reaches main before the program ends.
+#[test]
+fn an_agent_that_outlives_its_call_still_reports() {
+    let home = agents_home();
+    let config = home.path().join(".orrery/config.toml");
+    let mut set = std::fs::read_to_string(&config).unwrap();
+    set.push_str("\n[budget]\ntoolTimeoutMs = 500\n");
+    std::fs::write(&config, set).unwrap();
+    let dir = common::workspace();
+    let first = calling(
+        dir.path(),
+        &serde_json::json!({ "name": "code-reviewer", "task": "review the diff", "context": "fork" }),
+    );
+    let review = reviewing(dir.path());
+    let slow = std::fs::read_to_string(&review).unwrap().replace(
+        r#"{"t":"text-delta","#,
+        r#"{"delay_ms":12000,"t":"text-delta","#,
+    );
+    std::fs::write(&review, slow).unwrap();
+    let base = base(
+        dir.path(),
+        &[&first, &review, "text-turn.jsonl", "text-turn.jsonl"],
+    );
+    let out = orrery_in(
+        home.path(),
+        &args(&base, &["run", "-p", "review my code", "--json"]),
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    let all = format!("{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{all}");
+    assert!(
+        !text.contains("[code-reviewer-1 done]"),
+        "the call was cut: {all}"
+    );
+    let store = orrery_harness::features::open_store(&dir.path().join(".orrery")).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let main = rt.block_on(async {
+        let session = store.list_sessions().await.unwrap()[0].session;
+        let root = store.open(session).await.unwrap().root;
+        format!("{:?}", store.turns(root).await.unwrap())
+    });
+    assert_eq!(
+        main.matches("[code-reviewer-1 goes on in the background]")
+            .count(),
+        1,
+        "{main}"
+    );
+    assert_eq!(
+        main.matches("[code-reviewer-1 finished").count(),
+        1,
+        "{main}"
+    );
+    assert!(
+        main.contains("Two findings: the retry never backs off."),
+        "{main}"
+    );
+}
+
 /// An unknown agent is refused, naming the ones there are.
 #[test]
 fn an_unknown_agent_is_refused_naming_the_ones_there_are() {

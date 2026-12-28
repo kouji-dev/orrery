@@ -130,6 +130,40 @@ fn watermark_replaces_the_prefix() {
     assert_eq!(rows[0].seq, Seq(1));
 }
 
+/// A fork stored by an older version numbers its rows from 1 again. Rows stay in
+/// ancestry order, and a mark from above such a fork reaches nothing below it.
+#[test]
+fn a_mark_is_not_inherited_past_a_fork_numbered_from_one() {
+    let summary = TurnKind::Summary {
+        covers: (Seq(1), Seq(2)),
+        text: "s".into(),
+        usage: Usage::default(),
+    };
+    let root = rows(vec![user("a"), user("b"), summary, user("c")]);
+    let old = rows(vec![user("d"), user("e")]);
+    let mut new = rows(vec![user("f")]);
+    new[0].seq = Seq(3);
+    let (old_branch, new_branch) = (old[0].branch, new[0].branch);
+
+    // A fork with no row yet will number on, so it inherits.
+    assert_eq!(
+        algebra::effective_mark(&root, old_branch, None),
+        Some(Seq(2))
+    );
+    let mut all = [root, old].concat();
+    assert_eq!(algebra::effective_mark(&all, old_branch, None), None);
+    all.extend(new);
+    assert_eq!(algebra::effective_mark(&all, new_branch, None), None);
+    assert_eq!(
+        algebra::effective_mark(&all, new_branch, Some(Seq(1))),
+        Some(Seq(1))
+    );
+
+    let out = algebra::materialise(&all, None, unbounded(), &CharsOverFour);
+    let texts: Vec<String> = out.messages.iter().map(text_of).collect();
+    assert_eq!(texts, ["a", "b", "s", "c", "d", "e", "f"]);
+}
+
 #[test]
 fn the_most_recent_turn_survives_any_budget() {
     let rows = rows(vec![user(&"a".repeat(400)), user(&"b".repeat(400))]);

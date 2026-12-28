@@ -19,7 +19,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use orrery_proto::{CallId, ContentBlock, Outcome, Seq, TokenBudget, ToolRef, Usage, UserInput};
+use orrery_proto::{
+    BranchId, CallId, ContentBlock, Outcome, Seq, TokenBudget, ToolRef, Usage, UserInput,
+};
 
 use crate::algebra::CharsOverFour;
 use crate::error::SessionError;
@@ -42,6 +44,7 @@ pub async fn run_conformance(store: Arc<dyn SessionStore>) {
     child_close_does_not_deadlock_the_parent(&*store).await;
     a_session_can_be_deleted(&*store).await;
     turns_come_back_in_order(&*store).await;
+    a_fork_reads_its_parent_then_itself(&*store).await;
 }
 
 fn user(text: &str) -> NewTurn {
@@ -56,6 +59,14 @@ fn assistant(text: &str) -> NewTurn {
         content: vec![ContentBlock::Text { text: text.into() }],
         usage: Usage::default(),
         by: orrery_proto::Origin::Main,
+    })
+}
+
+fn summary(upto: Seq, text: &str) -> NewTurn {
+    NewTurn::new(TurnKind::Summary {
+        covers: (Seq(1), upto),
+        text: text.into(),
+        usage: Usage::default(),
     })
 }
 
@@ -669,4 +680,83 @@ pub async fn turns_come_back_in_order(store: &dyn SessionStore) {
         }
         other => panic!("the third row is a tool result, not {other:?}"),
     }
+}
+
+/// What the model reads on `branch`, one text a message.
+async fn texts_on(store: &dyn SessionStore, branch: BranchId) -> Vec<String> {
+    store
+        .materialise(branch, unbounded(), &CharsOverFour)
+        .await
+        .expect("materialise")
+        .messages
+        .iter()
+        .map(text_of)
+        .collect()
+}
+
+/// A fork reads its parent up to the fork, then its own rows, under the summary
+/// its parent had made by then. Nothing the parent does later changes that.
+pub async fn a_fork_reads_its_parent_then_itself(store: &dyn SessionStore) {
+    let session = store.create("/ws", "default").await.expect("create");
+    let root = store.open(session).await.expect("open").root;
+    let parent = store.lease(root).await.expect("lease");
+    store.append(&parent, user("p1")).await.expect("append");
+    store.append(&parent, user("p2")).await.expect("append");
+    let p3 = store.append(&parent, user("p3")).await.expect("append");
+
+    let child = store.branch(p3, "child").await.expect("branch");
+    let lease = store.lease(child).await.expect("lease");
+    assert_eq!(lease.next_seq(), Seq(4), "numbers go on from the fork");
+    store.append(&lease, user("c1")).await.expect("append");
+    store.append(&lease, user("c2")).await.expect("append");
+    drop(lease);
+    assert_eq!(texts_on(store, child).await, ["p1", "p2", "p3", "c1", "c2"]);
+
+    // A summary made before the fork stands for the rows it covers.
+    store
+        .compact(&parent, Seq(2), summary(Seq(2), "first"))
+        .await
+        .expect("compact");
+    let p4 = store.append(&parent, user("p4")).await.expect("append");
+    let child = store.branch(p4, "after a summary").await.expect("branch");
+    assert_eq!(
+        texts_on(store, child).await,
+        ["first", "p3", "p4"],
+        "a fork with no row of its own"
+    );
+    let lease = store.lease(child).await.expect("lease");
+    let c1 = store.append(&lease, user("c1")).await.expect("append");
+    assert_eq!(texts_on(store, child).await, ["first", "p3", "p4", "c1"]);
+
+    // The parent summarises the same rows again: not the child's business.
+    store
+        .compact(&parent, Seq(2), summary(Seq(2), "second"))
+        .await
+        .expect("compact");
+    assert_eq!(texts_on(store, child).await, ["first", "p3", "p4", "c1"]);
+
+    // A fork of the fork reads all three, and the summary still counts.
+    let nested = store.branch(c1, "nested").await.expect("branch");
+    let nested_lease = store.lease(nested).await.expect("lease");
+    store
+        .append(&nested_lease, user("n1"))
+        .await
+        .expect("append");
+    assert_eq!(
+        texts_on(store, nested).await,
+        ["first", "p3", "p4", "c1", "n1"]
+    );
+
+    // The child's own summary wins over the one it inherited, on the child only.
+    let upto = Seq(lease.next_seq().0 - 1);
+    store
+        .compact(&lease, upto, summary(upto, "own"))
+        .await
+        .expect("compact");
+    store.append(&lease, user("c2")).await.expect("append");
+    assert_eq!(texts_on(store, child).await, ["own", "c2"]);
+    assert_eq!(
+        texts_on(store, nested).await,
+        ["first", "p3", "p4", "c1", "n1"]
+    );
 }

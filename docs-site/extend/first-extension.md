@@ -166,8 +166,8 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. There is no `.chart`, `.raster` or `.image`: write those as objects ([surface kinds](placements.md#surface-kinds)). |
 | `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table, live; `get` reads one key. |
 | `ctx.agents.spawn({ task, name, tools, model, maxTurns, attached, … })` | Start an agent under the calling one; answers its id. |
-| `ctx.agents.join(id)` | Wait for one of its agents to end; answers its report. |
-| `ctx.agents.children()` · `.inspect(id)` · `.message(id, text)` · `.stop(id)` | The agents it spawned, and only those. |
+| `ctx.agents.join(id)` | Wait for one of its agents to end; answers its report. When the call is cancelled or cut at its limit, the agent goes on and its report goes to the agent it works for ([sub-agents](../use/sub-agents.md)). |
+| `ctx.agents.children()` · `.inspect(id)` · `.message(id, text)` · `.stop(id)` | The agents it spawned, and only those. `message` answers `{ to, mode, asAsked, resumed? }`: `resumed` is why the agent had stopped, when the message started it again. It rejects for one that was stopped: only the person continues it. |
 | `ctx.person.ask(question, choices?)` | Ask the person; answers their answer. Rejects in a non-interactive run (`orrery run -p`). |
 | `ctx.person.ask(question, { kind: "confirm", detail })` | Ask for a kind of answer: `choose { choices, many }`, `confirm`, `text { placeholder, multiline }`, `form { fields }`. |
 | `ctx.model.complete({ prompt, system, model, maxOutputTokens }, { onEvent })` | One completion through the host, no tools: the caller's model unless `model` names `"session"`, `{ config: key }`, `{ role }` or `{ named }`. Answers `{ text, model, usage, … }`; `onEvent` streams it. `ctx.model.list()` lists what it may name. |

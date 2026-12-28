@@ -135,7 +135,7 @@ impl orrery_provider::Provider for Replay {
             return gated(Arc::clone(&self.child_gate), inner);
         }
         self.main_saw.lock().push(seen.clone());
-        if seen.contains("[sub-1 finished") {
+        if seen.contains(" finished · ") {
             return self.answer.stream(req, cancel);
         }
         if last_user(&req.messages).trim() == "hello" {
@@ -380,4 +380,171 @@ fn a_busy_main_gets_the_report_in_its_run() {
         saw.last().is_some_and(|t| t.contains(FOUND)),
         "main read the report: {saw:?}"
     );
+}
+
+/// An agent an extension starts and waits for, as `/code-reviewer` does, while
+/// main is idle. Its pass waits at the child's gate.
+fn waited_for(s: &Setup) -> (Arc<dyn orrery_ext_api::offer::AgentsFacade>, String) {
+    let ctx =
+        orrery_ext_api::offer::ExtCtx::new(s.h.offers().clone(), "agents", serde_json::json!({}));
+    let agents = ctx.agents_handle().get().expect("a tree");
+    let id =
+        s.h.block_on(agents.spawn(
+            orrery_agents::MAIN,
+            orrery_ext_api::offer::SpawnRequest {
+                task: "## Your task\nReview it.".into(),
+                attached: true,
+                ..Default::default()
+            },
+        ))
+        .expect("spawned");
+    (agents, id)
+}
+
+fn until(h: &Harness, id: &str, done: impl Fn(&AgentStatus) -> bool) {
+    let started = std::time::Instant::now();
+    while !status(h, id).is_some_and(|s| done(&s)) {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{id}: {:?}",
+            status(h, id)
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn next_wake(s: &mut Setup, within: Duration) -> Option<Wake> {
+    s.h.block_on(async { tokio::time::timeout(within, s.wakes.recv()).await })
+        .ok()
+        .flatten()
+}
+
+/// The call that waited was cut at its limit while the agent worked: the
+/// report wakes main when it comes, once, and the tree ends after it.
+#[test]
+fn a_report_whose_wait_was_cut_wakes_main() {
+    let mut s = setup(false);
+    let (agents, id) = waited_for(&s);
+    let cut = s.h.block_on(async {
+        tokio::time::timeout(Duration::from_millis(50), agents.join(&id)).await
+    });
+    assert!(cut.is_err(), "still working");
+    s.provider.child_gate.add_permits(1);
+    let wake = next_wake(&mut s, Duration::from_secs(10)).expect("the report wakes main");
+    assert_eq!(wake.from, id);
+    assert!(wake.text.contains(FOUND), "{}", wake.text);
+    assert!(
+        next_wake(&mut s, Duration::from_millis(200)).is_none(),
+        "once"
+    );
+    run(&s.h, &wake.text);
+    assert!(!s.h.agents().in_run(), "nothing keeps the tree open");
+}
+
+/// The agent ended, and the wait was cut before it read the report.
+#[test]
+fn a_report_left_unread_by_its_wait_wakes_main() {
+    let mut s = setup(false);
+    let (agents, id) = waited_for(&s);
+    let mut join = Box::pin(agents.join(&id));
+    assert!(
+        s.h.block_on(async { futures_util::poll!(join.as_mut()) })
+            .is_pending()
+    );
+    s.provider.child_gate.add_permits(1);
+    until(&s.h, &id, |s| matches!(s, AgentStatus::Idle));
+    drop(join);
+    let wake = next_wake(&mut s, Duration::from_secs(10)).expect("the report wakes main");
+    assert!(wake.text.contains(FOUND), "{}", wake.text);
+}
+
+/// Esc: the agent and its wait end together, and nobody is told.
+#[test]
+fn a_wait_ended_by_esc_wakes_nobody() {
+    let mut s = setup(false);
+    let (agents, id) = waited_for(&s);
+    let mut join = Box::pin(agents.join(&id));
+    assert!(
+        s.h.block_on(async { futures_util::poll!(join.as_mut()) })
+            .is_pending()
+    );
+    assert!(s.h.agents().cancel(&id));
+    until(&s.h, &id, |s| matches!(s, AgentStatus::Stopped { .. }));
+    drop(join);
+    assert!(next_wake(&mut s, Duration::from_millis(300)).is_none());
+    assert!(!s.h.agents().in_run(), "the tree ended");
+}
+
+/// Two agents, waited for one after the other, and the call is cut at the
+/// first: both reports reach main, and the tree ends.
+#[test]
+fn an_agent_the_cut_call_never_reached_reports_too() {
+    let mut s = setup(false);
+    let (agents, first) = waited_for(&s);
+    let (_, second) = waited_for(&s);
+    let cut = s.h.block_on(async {
+        tokio::time::timeout(Duration::from_millis(50), agents.join(&first)).await
+    });
+    assert!(cut.is_err(), "still working");
+    s.provider.child_gate.add_permits(2);
+    let wake = next_wake(&mut s, Duration::from_secs(10)).expect("a report wakes main");
+    for id in [&first, &second] {
+        until(&s.h, id, |s| matches!(s, AgentStatus::Idle));
+    }
+    run(&s.h, &wake.text);
+    let saw = s.provider.main_saw.lock().join("\n");
+    for id in [&first, &second] {
+        assert!(saw.contains(&format!("[{id} finished")), "{id}: {saw}");
+    }
+    assert!(!s.h.agents().in_run(), "nothing keeps the tree open");
+}
+
+/// The report was there, unread, when the person pressed Esc: nobody is woken.
+#[test]
+fn a_report_unread_at_esc_wakes_nobody() {
+    let mut s = setup(false);
+    let agents = Arc::clone(s.h.agents());
+    let (facade, id) = waited_for(&s);
+    let mut join = Box::pin(facade.join(&id));
+    assert!(
+        s.h.block_on(async { futures_util::poll!(join.as_mut()) })
+            .is_pending()
+    );
+    s.provider.child_gate.add_permits(1);
+    until(&s.h, &id, |s| matches!(s, AgentStatus::Idle));
+    assert!(agents.cancel(orrery_agents::MAIN));
+    drop(join);
+    assert!(next_wake(&mut s, Duration::from_millis(300)).is_none());
+    assert!(!agents.in_run(), "the tree ended");
+}
+
+/// Quitting while an agent works on after its call was cut: its run is closed
+/// as one that left agents working, so the next start carries it on.
+#[test]
+fn a_quit_after_a_cut_wait_keeps_the_agent() {
+    let s = setup(false);
+    let (agents, id) = waited_for(&s);
+    let cut = s.h.block_on(async {
+        tokio::time::timeout(Duration::from_millis(50), agents.join(&id)).await
+    });
+    assert!(cut.is_err(), "still working");
+    assert!(s.h.recorder().close_tree().is_some());
+}
+
+/// Stopped by name while something waited for it, and the wait was cut before
+/// it read that: main hears that it was stopped, and by whom.
+#[test]
+fn an_agent_stopped_by_name_is_told_after_its_wait() {
+    let mut s = setup(false);
+    let (agents, id) = waited_for(&s);
+    let mut join = Box::pin(agents.join(&id));
+    assert!(
+        s.h.block_on(async { futures_util::poll!(join.as_mut()) })
+            .is_pending()
+    );
+    assert!(s.h.agents().cancel_by(&id, Some("the person")));
+    until(&s.h, &id, |s| matches!(s, AgentStatus::Stopped { .. }));
+    drop(join);
+    let wake = next_wake(&mut s, Duration::from_secs(10)).expect("main is told");
+    assert!(wake.text.contains("the person"), "{}", wake.text);
 }

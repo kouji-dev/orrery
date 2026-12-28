@@ -66,14 +66,18 @@ export class Peer {
     });
   }
 
-  /** Ask the host something and wait for its answer. */
-  request(method, params) {
+  /** Ask the host something and wait for its answer. `signal` tells the host nobody waits any more. */
+  request(method, params, signal) {
     const id = this.#nextId++;
     const waiting = new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
     });
     this.#send({ jsonrpc: "2.0", id, method, params });
-    return waiting;
+    if (!signal) return waiting;
+    const stop = () => this.notify("$/cancel", { id });
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+    return waiting.finally(() => signal.removeEventListener("abort", stop));
   }
 
   /** Tell the host something. No answer. */

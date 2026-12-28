@@ -264,11 +264,11 @@ impl SessionStore for MemoryStore {
     async fn branch(&self, from: TurnId, label: &str) -> Result<BranchId, SessionError> {
         let child = BranchId::new();
         let mut inner = self.inner.lock().unwrap();
-        let parent = inner
+        let (parent, at) = inner
             .turns
             .iter()
             .find(|r| r.id == from)
-            .map(|r| r.branch)
+            .map(|r| (r.branch, r.seq))
             .ok_or(SessionError::NoSuchTurn { turn: from })?;
         let session = inner.branches[&parent].session;
         inner.branches.insert(
@@ -288,7 +288,8 @@ impl SessionStore for MemoryStore {
             .branches
             .push(child);
         drop(inner);
-        self.leases.register(child, Seq(1), BranchStatus::Open);
+        self.leases
+            .register(child, Seq(at.0 + 1), BranchStatus::Open);
         Ok(child)
     }
 
@@ -321,7 +322,7 @@ impl SessionStore for MemoryStore {
     ) -> Result<Materialised, SessionError> {
         let inner = self.inner.lock().unwrap();
         let rows = Self::ancestry(&inner, branch)?;
-        let mark = Self::watermark(&inner, branch);
+        let mark = algebra::effective_mark(&rows, branch, Self::watermark(&inner, branch));
         drop(inner);
         Ok(algebra::materialise(&rows, mark, budget, counter))
     }

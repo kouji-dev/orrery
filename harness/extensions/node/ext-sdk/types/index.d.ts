@@ -497,12 +497,18 @@ export interface AgentSpawnParams {
 export interface Agents {
   /** Start an agent (decision 0073); answers its id. */
   spawn(params: AgentSpawnParams): Promise<string>;
-  /** Wait for one of its agents to end; answers its report. */
+  /**
+   * Wait for one of its agents to end; answers its report. When the tool call is cancelled or cut at its
+   * limit the wait ends, the agent goes on, and its report goes to the agent it works for.
+   */
   join(id: string): Promise<string>;
   children(): Promise<AgentInfo[]>;
   inspect(id: string, opts?: { thread?: boolean }): Promise<Inspection>;
-  /** Steers a working agent; wakes an idle one. */
-  message(id: string, text: string): Promise<{ to: string; mode: string; asAsked: boolean }>;
+  /**
+   * Steers a working agent; wakes an idle one. `resumed` says why it had stopped, when the message
+   * started it again. Refused when someone stopped it: only the person continues that one.
+   */
+  message(id: string, text: string): Promise<{ to: string; mode: string; asAsked: boolean; resumed?: string }>;
   /** Stops it and everything under it. */
   stop(id: string): Promise<{ stopped: true }>;
 }

@@ -311,7 +311,7 @@ export function hostOver(peer, { call = null, at = null } = {}) {
  * them, look at one, message one, stop one. Core checks each call: an
  * extension reaches only its own agents, and a refusal names the ones it has.
  */
-export function agentsOver(peer, caller = null) {
+export function agentsOver(peer, caller = null, signal = undefined) {
   return {
     /**
      * Start an agent; answers its id. `params` is the Rust SDK's
@@ -325,8 +325,11 @@ export function agentsOver(peer, caller = null) {
       }
       return (await peer.request(METHOD.agentsSpawn, wire)).id;
     },
-    /** Wait for one of its agents to end; answers its report. */
-    join: async (id) => (await peer.request(METHOD.agentsJoin, { id })).report,
+    /**
+     * Wait for one of its agents to end; answers its report. When the call is
+     * cancelled the wait ends, and the report goes to whoever the agent works for.
+     */
+    join: async (id) => (await peer.request(METHOD.agentsJoin, { id }, signal)).report,
     /** Its agents: `{ id, parent, depth, status, availability }` each. */
     children: () => peer.request(METHOD.agentsChildren, {}),
     /** State, current call, last steps, turns, cost, outcome; `thread` adds its thread. */
@@ -498,7 +501,7 @@ export function makeCtx(peer, { call, tool, budget, caller = null, at = null, si
     },
     watch,
     events,
-    agents: agentsOver(peer, caller),
+    agents: agentsOver(peer, caller, signal),
     // Decisions 0073, 0083: put a question to the person; answers their answer.
     person: host.person,
     // Another extension's tool, through the host (decision 0010 §4): `ctx.call("<ext>.<tool>", input)`.

@@ -110,6 +110,9 @@ pub struct AgentOutcome {
     /// (decision 0034 §2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What the producer can still do with it, when it did not finish.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 /// A background process an agent started that outlived its run.
@@ -188,6 +191,9 @@ impl AgentOutcome {
                 each.join("; ")
             ));
         }
+        if let Some(next) = &self.next {
+            lines.push(next.clone());
+        }
         lines.join("\n")
     }
 }
@@ -244,6 +250,8 @@ pub(crate) struct Watch {
     pub stopped_by: Option<String>,
     /// It called `agent_fail`.
     pub failed: bool,
+    /// Its producer was told that this run goes on after its wait ended.
+    pub told: bool,
     /// How often a producer waiting on it is woken.
     pub check_in: Option<Duration>,
     /// How its last run ended.
@@ -589,6 +597,7 @@ pub(crate) fn ended(
         since_secs: None,
         processes: Vec::new(),
         note: None,
+        next: None,
     };
     // `agent_fail` wins over how the run ended; `agent_done` over a later stop.
     if watch.failed {
@@ -710,6 +719,7 @@ pub(crate) fn digest(
         since_secs: since,
         processes: Vec::new(),
         note: watch.note.clone(),
+        next: None,
     }
 }
 

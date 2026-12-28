@@ -35,7 +35,8 @@ pub mod store;
 pub mod turn;
 
 pub use algebra::{
-    Appended, CharsOverFour, Fitted, Materialised, TokenCounter, View, in_pairs, materialise,
+    Appended, CharsOverFour, Fitted, Materialised, TokenCounter, View, effective_mark, in_pairs,
+    materialise,
 };
 pub use chain::{CONTINUATION, Continuation};
 pub use entry::{Entry, EntryKind, Holder};

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use orrery_ext_session_sqlite::SqliteSessionStore;
+use orrery_ext_session_sqlite::{SqliteSessionStore, writer};
 use orrery_proto::{Seq, TokenBudget, Usage, UserInput};
 use orrery_session::algebra::CharsOverFour;
 use orrery_session::conformance;
@@ -32,6 +32,21 @@ fn unbounded() -> TokenBudget {
     }
 }
 
+/// What the model reads on `branch`, one text a message.
+async fn texts_on(store: &SqliteSessionStore, branch: orrery_proto::BranchId) -> Vec<String> {
+    let out = store
+        .materialise(branch, unbounded(), &CharsOverFour)
+        .await
+        .expect("materialise");
+    out.messages
+        .iter()
+        .map(|m| match m.content.as_slice() {
+            [orrery_proto::ContentBlock::Text { text }] => text.clone(),
+            other => panic!("one text a message, got {other:?}"),
+        })
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sqlite_passes_the_conformance_suite() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -51,6 +66,71 @@ async fn second_lease_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = store(&dir);
     conformance::second_lease_is_refused(&*store).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_reads_its_parent_then_itself() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store(&dir);
+    conformance::a_fork_reads_its_parent_then_itself(&*store).await;
+}
+
+/// A fork stored by an older version, its rows numbered from 1: read after its
+/// parent's, without its parent's summary, which could cover them by number, and
+/// going on above the turn it left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_numbered_from_one_still_reads_in_order() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let child;
+    {
+        let store = concrete(&dir);
+        let session = store.create("/ws", "default").await.expect("create");
+        let root = store.open(session).await.expect("open").root;
+        let lease = store.lease(root).await.expect("lease");
+        for text in ["p1", "p2", "p3"] {
+            store.append(&lease, user(text)).await.expect("append");
+        }
+        let summary = NewTurn::new(TurnKind::Summary {
+            covers: (Seq(1), Seq(2)),
+            text: "summary".into(),
+            usage: Usage::default(),
+        });
+        store
+            .compact(&lease, Seq(2), summary)
+            .await
+            .expect("compact");
+        let at = store.append(&lease, user("p5")).await.expect("append");
+        child = store.branch(at, "old").await.expect("branch");
+        // Straight to the writer: the lease would number them on from the fork.
+        for (seq, text) in [(1, "c1"), (2, "c2")] {
+            let (reply, rx) = tokio::sync::oneshot::channel();
+            store
+                .writer_for(session)
+                .expect("writer")
+                .send(writer::WriteOp::Append {
+                    session,
+                    branch: child,
+                    seq: Seq(seq),
+                    id: orrery_proto::TurnId::new(),
+                    kind: user(text).kind,
+                    reply,
+                })
+                .expect("send");
+            writer::wait(rx).await.expect("the old row");
+        }
+    }
+
+    let store = concrete(&dir);
+    let mut expected = vec!["p1", "p2", "p3", "summary", "p5", "c1", "c2"];
+    assert_eq!(texts_on(&store, child).await, expected);
+
+    let lease = store.lease(child).await.expect("lease");
+    assert_eq!(lease.next_seq(), Seq(6), "above the turn it forked at");
+    for text in ["c3", "c4"] {
+        store.append(&lease, user(text)).await.expect("append");
+        expected.push(text);
+        assert_eq!(texts_on(&store, child).await, expected);
+    }
 }
 
 /// Task 7 · `compact` writes. Reads the `turns` table directly, because the

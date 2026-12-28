@@ -501,11 +501,14 @@ impl Guest {
         ctx.caller = p.caller;
         let ext = self.id.as_str();
         let answer = if self.registry.has_tool(ext, &p.tool) {
-            // shortcut: a runtime tool gets no cancel token, so `$/cancel` cannot stop it.
+            // shortcut: a runtime tool gets no token. `$/cancel` ends what it asks of
+            // the host (its agents, the person, the model), so a wait for an agent is
+            // given up; its own work goes on.
             // `run`, not `call`: the host's dispatch already checked it, and
             // `call` would send it back up as an `ext/call`.
             let caller = caller_of(ctx.caller.as_deref());
-            match self.registry.run(&caller, ext, &p.tool, p.input).await {
+            let run = self.registry.run(&caller, ext, &p.tool, p.input);
+            match crate::agents::scoped(ctx.cancel.clone(), run).await {
                 Ok(value) => {
                     // A tool may give a client something to draw beside what
                     // the model reads (decision 0021), as the native path splits it.

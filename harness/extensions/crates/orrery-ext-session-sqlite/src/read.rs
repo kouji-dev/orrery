@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use orrery_proto::{BranchId, Seq, SessionId, TokenBudget, TurnId};
 use orrery_session::SessionError;
-use orrery_session::algebra::{Fitted, TokenCounter, View};
+use orrery_session::algebra::{Fitted, TokenCounter, View, effective_mark};
 use orrery_session::lease::BranchStatus;
 use orrery_session::turn::{SessionHandle, SessionSummary, StoredEvent, TurnRow};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -110,13 +110,13 @@ fn poisoned(what: &str) -> SessionError {
     }
 }
 
-/// A branch's ancestry as shared rows, and the highest watermark over it.
+/// A branch's ancestry as shared rows, and its own highest watermark.
 #[derive(Debug)]
 pub struct Ancestry {
     /// Root first: a branch's rows, how many of them this read saw, and the
     /// last seq kept (where the branch below forked), `None` for the leaf.
     parts: Vec<(Arc<Vec<TurnRow>>, usize, Option<Seq>)>,
-    /// The highest watermark on the branch.
+    /// The highest watermark on the branch itself, not one it inherits.
     pub watermark: Option<Seq>,
 }
 
@@ -185,8 +185,14 @@ impl Reader {
         let mut views = self.views.lock().map_err(|_| poisoned("view"))?;
         let leaf = ancestry.leaf();
         // Rows before the leaf's never change: a branch's parent and fork point are fixed.
+        // Nor does a mark inherited from them: only one of the branch's own replaces it.
+        let same_mark = |v: &Viewed| {
+            ancestry
+                .watermark
+                .is_none_or(|m| v.view.watermark() == Some(m))
+        };
         let extended = match views.get(branch) {
-            Some(v) if v.view.watermark() == ancestry.watermark && v.leaf <= leaf.len() => {
+            Some(v) if same_mark(v) && v.leaf <= leaf.len() => {
                 let added = v.view.extend(&leaf[v.leaf..], counter);
                 v.leaf = leaf.len();
                 added
@@ -194,7 +200,9 @@ impl Reader {
             _ => false,
         };
         if !extended {
-            let view = View::new(ancestry.rows(), ancestry.watermark, counter);
+            let rows = ancestry.rows();
+            let mark = effective_mark(rows.iter().copied(), branch, ancestry.watermark);
+            let view = View::new(rows, mark, counter);
             views.put(
                 branch,
                 Viewed {
@@ -281,8 +289,8 @@ impl Reader {
         self.with(move |c| turn_branch_blocking(c, turn)).await
     }
 
-    /// A branch's whole ancestry, oldest first, and the highest watermark over
-    /// it. One call, because `materialise` needs both and two round trips could
+    /// A branch's whole ancestry, oldest first, and its own highest watermark.
+    /// One call, because `materialise` needs both and two round trips could
     /// straddle a compaction.
     pub async fn ancestry(&self, branch: BranchId) -> Result<Ancestry, SessionError> {
         let cache = Arc::clone(&self.rows);
@@ -473,11 +481,15 @@ pub fn branch_blocking(c: &Connection, branch: BranchId) -> Result<BranchRow, Se
     })
 }
 
-/// See [`Reader::next_seq`].
+/// See [`Reader::next_seq`]. After the branch's last turn and after the one it
+/// forked at: a fork stored by an older version has numbers below that one.
 pub fn next_seq_blocking(c: &Connection, branch: BranchId) -> Result<Seq, SessionError> {
     let max: i64 = c
         .query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM turns WHERE branch = ?1",
+            "SELECT MAX( \
+               COALESCE((SELECT MAX(seq) FROM turns WHERE branch = ?1), 0), \
+               COALESCE((SELECT t.seq FROM branches b JOIN turns t ON t.id = b.forked_at_turn \
+                         WHERE b.id = ?1), 0))",
             params![convert::id_str(&branch)],
             |r| r.get(0),
         )
@@ -694,8 +706,9 @@ mod tests {
             *store.turns_shared(branch).await.expect("shared rows"),
             rows
         );
-        let mark = watermark_blocking(c, branch).expect("mark");
+        let own = watermark_blocking(c, branch).expect("mark");
         let all = ancestry_blocking(c, branch).expect("all rows");
+        let mark = effective_mark(&all, branch, own);
         let counters: [&dyn TokenCounter; 2] = [&Kept, &CharsOverFour];
         for counter in counters {
             for max in [u64::MAX, 12] {
@@ -757,7 +770,7 @@ mod tests {
             same_as_uncached(&store, &c, root).await;
         }
         store
-            .compact(&child_lease, Seq(3), summary(3))
+            .compact(&child_lease, Seq(11), summary(11))
             .await
             .expect("compact");
         store

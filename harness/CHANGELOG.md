@@ -28,6 +28,9 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - An extension attached with `/extensions reload` works as in a new session: its guards are asked and it reads its settings. Before,
   its guards were never asked, and it could use the network after you refused that when you installed it for yourself. An open node or editor had the same
   gap for an extension installed after it started.
+- A sub-agent that works longer than five minutes still delivers its report. The call that waited fails as before, and the report comes when it is done.
+- An agent with `context: fork` reads the conversation in order. Its messages were mixed with those of the main agent, and a provider could refuse them.
+- A sub-agent out of turns says that a message continues it. A message to one you stopped starts it again. It was lost.
 - `orrery run --until "<command>"` goes on until that command passes.
 - `orrery machine`: the other computers Orrery Desktop reaches over SSH.
 - `orrery command`: list, show and run what the desktop app and its extensions offer, from a session's terminal.
@@ -38,4 +41,6 @@ person updating: what they see, can do, or must change now. The desktop app has 
 **For extension authors**
 
 - `orrery-view` is a new crate: views written in Rust.
+- `ctx.agents.message` rejects for an agent someone stopped, and answers `resumed` when it started one again. A wait for an agent ends with its call:
+  build with this version of `orrery-ext-sdk` or `@getorrery/ext`, or the report of a call cut at its limit is lost as before.
 - `orrery ext check` checks an extension before you publish it.

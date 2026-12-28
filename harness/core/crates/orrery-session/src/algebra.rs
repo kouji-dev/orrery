@@ -19,7 +19,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use orrery_proto::{CallId, ContentBlock, Message, MessageRole, Seq, TokenBudget, TurnId};
+use orrery_proto::{
+    BranchId, CallId, ContentBlock, Message, MessageRole, Seq, TokenBudget, TurnId,
+};
 
 use crate::turn::{TurnKind, TurnRow};
 
@@ -99,9 +101,9 @@ pub struct Materialised {
 
 /// Walk the rows, apply the watermark, fit the budget.
 ///
-/// `rows` is one branch's ancestry, oldest first; out-of-order input is sorted
-/// rather than rejected, because a backend's `ORDER BY` is not this function's
-/// problem.
+/// `rows` is one branch's ancestry, oldest first, and is read in the order given:
+/// a fork stored by an older version numbers its own rows from 1 again, so a sort
+/// would mix them with its parent's. `watermark` is its [`effective_mark`].
 #[must_use]
 pub fn materialise(
     rows: &[TurnRow],
@@ -123,6 +125,39 @@ pub fn materialise_refs(
     // The view is dropped at the end of the statement, so the messages leave it uncopied.
     let fitted = View::new(ordered, watermark, counter).fit(budget, counter);
     fitted.into()
+}
+
+/// The mark a branch's view sits on: `own`, the highest it compacted to, or with
+/// none, the highest a summary in its ancestry covers.
+///
+/// `rows` is `branch`'s ancestry, oldest first. Read from the rows because a
+/// store may keep only the newest summary of a mark, which can come after the
+/// fork. The ancestry counts only as far up as the numbers go down: a fork stored
+/// by an older version starts again at 1, and its rows could fall below a mark
+/// from above it.
+#[must_use]
+pub fn effective_mark<'r>(
+    rows: impl IntoIterator<Item = &'r TurnRow, IntoIter: DoubleEndedIterator>,
+    branch: BranchId,
+    own: Option<Seq>,
+) -> Option<Seq> {
+    if own.is_some() {
+        return own;
+    }
+    let mut mark = None;
+    let mut below: Option<Seq> = None;
+    for row in rows.into_iter().rev() {
+        if below.is_some_and(|b| b <= row.seq) {
+            break;
+        }
+        below = Some(row.seq);
+        if let TurnKind::Summary { covers, .. } = &row.kind
+            && row.branch != branch
+        {
+            mark = mark.max(Some(covers.1));
+        }
+    }
+    mark
 }
 
 /// [`Materialised`], its messages shared with the [`View`] they came from.
@@ -165,20 +200,16 @@ pub struct View {
     counts: Vec<u64>,
     total: u64,
     counted_by: Option<u64>,
-    /// The highest seq read, kept or not: a row below it would sort inside the view.
+    /// The seq of the last row read, kept or not: a row below it was not written after it.
     last: Option<Seq>,
     watermark: Option<Seq>,
 }
 
 impl View {
-    /// Build from one branch's ancestry, in any order, under `watermark`.
+    /// Build from one branch's ancestry, oldest first and kept in that order,
+    /// under `watermark`, its [`effective_mark`].
     #[must_use]
-    pub fn new(
-        mut rows: Vec<&TurnRow>,
-        watermark: Option<Seq>,
-        counter: &dyn TokenCounter,
-    ) -> Self {
-        rows.sort_by_key(|r| r.seq);
+    pub fn new(rows: Vec<&TurnRow>, watermark: Option<Seq>, counter: &dyn TokenCounter) -> Self {
         let mut view = Self {
             last: rows.last().map(|r| r.seq),
             watermark,
@@ -220,8 +251,8 @@ impl View {
     }
 
     /// Add rows written after the ones this view was built from, oldest first.
-    /// `false` when one cannot simply be added (a summary, or a row that sorts
-    /// before the last one read): the view is then part-changed, to be built again.
+    /// `false` when one cannot simply be added (a summary, or a row numbered
+    /// below the last one read): the view is then part-changed, to be built again.
     pub fn extend<'r>(
         &mut self,
         rows: impl IntoIterator<Item = &'r TurnRow>,

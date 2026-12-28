@@ -646,7 +646,12 @@ fn deliver(
     agents
         .send(me, to, message, mode)
         .map(|d| {
-            text(if d.as_asked {
+            text(if let Some(why) = d.resumed {
+                format!(
+                    "{} had stopped ({why}): your message started it again",
+                    d.to
+                )
+            } else if d.as_asked {
                 format!("delivered to {}", d.to)
             } else {
                 format!("{} is focused: queued for after its current task", d.to)

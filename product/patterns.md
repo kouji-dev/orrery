@@ -169,3 +169,19 @@ Each shared pattern, when to use it, and where it is used.
   and keeps that answer for the pass (`build_context` in `orrery-kernel/src/turn.rs`).
 - **Used by:** interceptors and their rules, tools, commands, providers.
 - **Limit:** context sections, and the context, router and driver taken by name, are still taken once at the start.
+
+## A wait that ends hands over what it waited for
+
+- **What:** a call can wait for long work. When the call ends first, the result is not kept for it: it goes where background results go.
+- **When:** any call that waits for something that goes on without it: an agent now, a background command next.
+- **How:** a guard dropped with the wait (`Joining` in `orrery-harness/src/build.rs`) calls `Agents::leave`, and `hand_over` gives the report to the producer,
+  busy or idle. A stop that ended both is silent: the end is stored with `quiet`. The state is read again under the lock that marks the work done.
+- **Used by:** `agents.join`, for Rust and Node extensions and typed commands.
+- **Limit:** a wait that never began hands over nothing.
+
+## A branch numbers on from where it forked
+
+- **What:** a row's number rises along its whole ancestry, so "up to here" means the same for a parent and a fork. The order is the ancestry's, never a sort by number.
+- **When:** any store of sessions, and any code that compares numbers of rows.
+- **How:** `next_seq` in the store, `effective_mark` in `orrery-session/src/algebra.rs` for the summary a branch stands on, the conformance suite for every store.
+- **Limit:** forks stored before 0.6.0 number from 1.

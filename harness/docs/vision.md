@@ -362,6 +362,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0201](decisions/0201-a-run-goes-on-until-a-command-passes.md) | Proposed. `orrery run --until "<command>"` goes on until the command passes, at most `--tries` times and within one budget, exit 1 when it never does; an agent that repeats the same calls with the same results is told, then stopped (`[tools] repeatLimit`). Amends 0009 and 0029. |
 | [0202](decisions/0202-a-command-no-rule-names-is-asked.md) | Proposed. A command no rule names is asked, also beside a list of allowed ones; a managed list and `shell = "listed"` stay closed; "allow always" on a command is that exact line in that folder; `git *` covers `git`. Amends 0132 and 0198. |
 | [0203](decisions/0203-no-session-on-settings-that-do-not-read.md) | Proposed. A node opens or resumes no session while the settings do not read, and says the file and the line; a limit Orrery Cloud delivers that cannot be read is left out. Amends 0052 §4. |
+| [0204](decisions/0204-a-report-outlives-its-wait.md) | Proposed. When the call that waited for an agent ends first, the agent goes on and its report goes to its producer; only the person continues an agent that was stopped; a fork ends at the last answered tool call and numbers on from there. Amends 0021 and 0011. |
 
 ## 6 · Open questions
 

@@ -25,7 +25,9 @@ use crate::turn::{
 ///   branches.
 /// - **`append` takes a `&BranchLease`** it cannot forge, and allocates the
 ///   next [`Seq`] from that lease. Sequence numbers on one branch are
-///   one-based, contiguous and never reused.
+///   contiguous and never reused. They start at 1, or on a fork right after the
+///   number of the turn it left, so they only grow along an ancestry. A fork
+///   stored by an older version started at 1 too, and has one gap when it goes on.
 /// - **`close_branch` writes only to the child.** It takes the lease by value,
 ///   consuming it, and it never touches the parent. The parent writes its own
 ///   [`BranchResult`](crate::turn::TurnKind::BranchResult) under its own lease.
@@ -107,8 +109,9 @@ pub trait SessionStore: Send + Sync + 'static {
         outcome: BranchOutcome,
     ) -> Result<(), SessionError>;
 
-    /// Build the messages for a branch: its whole ancestry, under the highest
-    /// watermark, fitted to a budget by `counter`.
+    /// Build the messages for a branch: its whole ancestry, under its
+    /// [`effective_mark`](crate::algebra::effective_mark), fitted to a budget by
+    /// `counter`.
     async fn materialise(
         &self,
         branch: BranchId,

@@ -16,7 +16,7 @@ use orrery_agents::{
 };
 use orrery_ext_api::offer::SpawnCap;
 use orrery_kernel::{Inbox, Kernel, KernelConfig};
-use orrery_proto::{AgentStatus, ExtId, Layer, UserInput};
+use orrery_proto::{AgentStatus, ExtId, Layer, MessageMode, UserInput};
 use orrery_session::{NewTurn, TurnKind};
 use tokio_util::sync::CancellationToken;
 
@@ -376,4 +376,325 @@ async fn inspect_shows_where_an_agent_is_and_its_thread() {
             .unwrap_err()
             .contains("there are: main")
     );
+}
+
+/// Until it is stopped, then what it is.
+async fn stopped(agents: &Agents, id: &str) {
+    until_done(agents, id).await;
+    assert!(
+        matches!(
+            agents.get(id).map(|a| a.status),
+            Some(AgentStatus::Stopped { .. })
+        ),
+        "{:?}",
+        agents.get(id)
+    );
+}
+
+async fn never_ending(t: &Tree) -> String {
+    let id = t.agents.spawn(MAIN, spec("never finish")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    id
+}
+
+/// A stopped agent is the person's to continue: an agent's message is refused
+/// with who stopped it, the person's starts it again.
+#[tokio::test]
+async fn only_the_person_continues_an_agent_that_was_stopped() {
+    let t = tree(Passes::repeating(fixture("never-ends.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = never_ending(&t).await;
+    assert!(t.agents.cancel_by(&id, Some("the person")));
+    stopped(&t.agents, &id).await;
+
+    for from in [MAIN, "ext:agents"] {
+        let refused = t
+            .agents
+            .send(from, &id, "go on", MessageMode::Steer)
+            .expect_err("refused");
+        assert!(
+            refused.to_string().contains("was stopped by the person"),
+            "{refused}"
+        );
+    }
+    let asked = t
+        .agents
+        .ask(MAIN, &id, "well?", Some(Duration::from_secs(5)))
+        .await
+        .expect_err("refused");
+    assert!(asked.to_string().contains("only the person"), "{asked}");
+
+    let sent = t
+        .agents
+        .send("person", &id, "go on", MessageMode::Steer)
+        .expect("delivered");
+    assert_eq!(sent.resumed.as_deref(), Some("cancelled"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        matches!(
+            t.agents.get(&id).map(|a| a.status),
+            Some(AgentStatus::Busy { .. })
+        ),
+        "it works again: {:?}",
+        t.agents.get(&id)
+    );
+    // And it can be stopped again.
+    assert!(t.agents.cancel_by(&id, Some("the person")));
+    stopped(&t.agents, &id).await;
+}
+
+/// An agent under one that was stopped names the one to continue first.
+#[tokio::test]
+async fn an_agent_under_a_stopped_one_names_it() {
+    let t = tree(Passes::repeating(fixture("never-ends.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let parent = never_ending(&t).await;
+    let child = t.agents.spawn(&parent, spec("part of it")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(t.agents.cancel_by(&parent, Some("the person")));
+    stopped(&t.agents, &child).await;
+    stopped(&t.agents, &parent).await;
+    let refused = t
+        .agents
+        .send("person", &child, "go on", MessageMode::Steer)
+        .expect_err("refused");
+    assert!(refused.to_string().contains(&parent), "{refused}");
+}
+
+/// Out of turns: its report says a message continues it, and the message says
+/// it started again.
+#[tokio::test]
+async fn an_agent_out_of_turns_says_a_message_continues_it() {
+    let t = tree(Passes::repeating(fixture("tool-call.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = t
+        .agents
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                call_cap: SpawnCap {
+                    max_turns: Some(1),
+                    ..SpawnCap::default()
+                },
+                ..spec("look at the manifest, forever")
+            },
+        )
+        .await
+        .unwrap();
+    let (_, o) = wait_one(&t, &id, None).await;
+    assert_eq!(o.outcome, OutcomeKind::BudgetStop, "{o:?}");
+    assert!(
+        o.body()
+            .contains(&format!("a message to {id} continues it")),
+        "{}",
+        o.body()
+    );
+    let sent = t
+        .agents
+        .send(MAIN, &id, "one more", MessageMode::Steer)
+        .expect("delivered");
+    assert_eq!(sent.resumed.as_deref(), Some("budget-exhausted"));
+    until_done(&t.agents, &id).await;
+}
+
+/// Two messages at once to an idle agent: one run, and neither is lost.
+#[tokio::test]
+async fn two_messages_to_an_idle_agent_share_one_run() {
+    let t = tree(Passes::repeating(fixture("text-turn.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = t.agents.spawn(MAIN, spec("first")).await.unwrap();
+    until_done(&t.agents, &id).await;
+    let gate = Arc::new(std::sync::Barrier::new(8));
+    let sends: Vec<_> = (0..8)
+        .map(|n| {
+            let (agents, id, gate) = (Arc::clone(&t.agents), id.clone(), Arc::clone(&gate));
+            let on = tokio::runtime::Handle::current();
+            std::thread::spawn(move || {
+                let _on = on.enter();
+                gate.wait();
+                agents
+                    .send("person", &id, &format!("message {n}"), MessageMode::Steer)
+                    .expect("delivered");
+            })
+        })
+        .collect();
+    for s in sends {
+        s.join().unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    until_done(&t.agents, &id).await;
+    let branch = orrery_agents::branch_of(&t.agents, &id).unwrap();
+    let said = t._rig.store.turns(branch).await.unwrap();
+    for n in 0..8 {
+        assert!(
+            said.iter().any(|r| matches!(&r.kind, TurnKind::User { input, .. } if input.text.contains(&format!("message {n}")))),
+            "message {n} was lost"
+        );
+    }
+}
+
+/// A copy of the conversation taken inside a tool call leaves that call out:
+/// a provider refuses a call with no result.
+#[tokio::test]
+async fn a_forked_agent_never_sees_a_call_without_its_result() {
+    let t = tree(Passes::repeating(fixture("text-turn.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let call = orrery_proto::CallId::new();
+    {
+        let lease = t._rig.lease().await;
+        t._rig
+            .store
+            .append(
+                &lease,
+                NewTurn::new(TurnKind::Assistant {
+                    content: vec![orrery_proto::ContentBlock::ToolUse {
+                        call,
+                        name: "agents.run".into(),
+                        input: serde_json::json!({}),
+                    }],
+                    usage: orrery_proto::Usage::default(),
+                    by: orrery_proto::Origin::Main,
+                }),
+            )
+            .await
+            .unwrap();
+    }
+    let id = t.agents.spawn(MAIN, spec("the copy's task")).await.unwrap();
+    until_done(&t.agents, &id).await;
+    let seen = t
+        ._rig
+        .store
+        .materialise(
+            orrery_agents::branch_of(&t.agents, &id).unwrap(),
+            orrery_proto::TokenBudget {
+                max: 1_000_000,
+                reserve: 0,
+            },
+            &orrery_session::CharsOverFour,
+        )
+        .await
+        .unwrap();
+    let all = format!("{:?}", seen.messages);
+    assert!(
+        all.contains("start") && all.contains("the copy's task"),
+        "{all}"
+    );
+    assert!(!all.contains("ToolUse"), "{all}");
+}
+
+/// Waiting again for an agent that is done answers what it said, at once.
+#[tokio::test]
+async fn waiting_again_for_an_agent_that_is_done_answers() {
+    let t = tree(Passes::repeating(fixture("text-turn.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = t.agents.spawn(MAIN, spec("count")).await.unwrap();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.push(
+            tokio::time::timeout(Duration::from_secs(10), t.agents.join(&id))
+                .await
+                .expect("it answers")
+                .expect("a report"),
+        );
+    }
+    assert_eq!(said[0], said[1]);
+}
+
+/// The wait was cut while main works: main is told the agent goes on, by its
+/// id, then gets the report in the same run.
+#[tokio::test]
+async fn a_busy_main_is_told_the_agent_goes_on() {
+    let t = tree(Passes::repeating(fixture("never-ends.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = never_ending(&t).await;
+    let cut = tokio::time::timeout(Duration::from_millis(30), t.agents.join(&id)).await;
+    assert!(cut.is_err());
+    t.agents.leave(&id);
+    t.agents.leave(&id);
+    let said: Vec<String> = t
+        .inbox
+        .take_next_step()
+        .into_iter()
+        .map(|p| p.input.text)
+        .collect();
+    assert_eq!(said.len(), 1, "told once: {said:?}");
+    assert!(
+        said[0].contains(&id) && said[0].contains("goes on"),
+        "{said:?}"
+    );
+    assert!(t.agents.cancel_by(&id, Some("the person")));
+    stopped(&t.agents, &id).await;
+    let (_, report) = wait_one(&t, &id, None).await;
+    assert_eq!(report.outcome, OutcomeKind::Cancelled);
+    assert_eq!(t.inbox.pending(), (0, 0), "handed over once");
+}
+
+/// Waiting again and again tells main once.
+#[tokio::test]
+async fn cutting_the_wait_again_and_again_tells_main_once() {
+    let t = tree(Passes::repeating(fixture("never-ends.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = never_ending(&t).await;
+    for _ in 0..5 {
+        let cut = tokio::time::timeout(Duration::from_millis(10), t.agents.join(&id)).await;
+        assert!(cut.is_err());
+        t.agents.leave(&id);
+    }
+    assert_eq!(t.inbox.take_next_step().len(), 1);
+}
+
+struct To(String);
+
+impl orrery_agents::Router for To {
+    fn route(
+        &self,
+        _: &orrery_agents::Envelope,
+        view: &orrery_agents::RunView,
+    ) -> orrery_agents::Route {
+        match view.get(&self.0) {
+            Some(_) => orrery_agents::Route::Redirect(self.0.clone()),
+            None => orrery_agents::Route::Deliver,
+        }
+    }
+}
+
+/// The person wrote to another agent: a router cannot use that to start the
+/// one they stopped.
+#[tokio::test]
+async fn a_router_cannot_continue_a_stopped_agent_for_the_person() {
+    let t = tree(Passes::repeating(fixture("never-ends.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = never_ending(&t).await;
+    let other = never_ending(&t).await;
+    assert!(t.agents.cancel_by(&id, Some("the person")));
+    stopped(&t.agents, &id).await;
+    t.agents.set_router(Arc::new(To(id.clone())));
+    let refused = t
+        .agents
+        .send("person", &other, "go on", MessageMode::Steer)
+        .expect_err("refused");
+    assert!(refused.to_string().contains("only the person"), "{refused}");
+    stopped(&t.agents, &id).await;
+}
+
+/// Stopped while it had nothing to do: a message is refused or runs, never
+/// lost.
+#[tokio::test]
+async fn an_idle_agent_that_was_stopped_is_the_persons_too() {
+    let t = tree(Passes::repeating(fixture("text-turn.jsonl"))).await;
+    let _hold = t.inbox.hold("the test is main");
+    let id = t.agents.spawn(MAIN, spec("count")).await.unwrap();
+    until_done(&t.agents, &id).await;
+    t.agents.cancel_by(&id, Some("the person"));
+    let refused = t
+        .agents
+        .send(MAIN, &id, "go on", MessageMode::Steer)
+        .expect_err("refused");
+    assert!(refused.to_string().contains("only the person"), "{refused}");
+    t.agents
+        .send("person", &id, "go on", MessageMode::Steer)
+        .expect("it runs");
+    until_done(&t.agents, &id).await;
+    let (_, report) = wait_one(&t, &id, None).await;
+    assert_eq!(report.outcome, OutcomeKind::Report, "{report:?}");
 }

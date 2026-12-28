@@ -276,8 +276,8 @@ impl SessionStore for SqliteSessionStore {
         })?;
         wait(rx).await?;
 
+        // Registered by its first lease, which reads where its numbers start.
         self.branch_session.insert(child, session);
-        self.leases.register(child, Seq(1), BranchStatus::Open);
         Ok(child)
     }
 

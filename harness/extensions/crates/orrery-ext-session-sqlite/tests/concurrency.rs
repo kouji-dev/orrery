@@ -177,7 +177,8 @@ async fn two_branches_append_at_once() {
         assert_eq!(rows.len(), 25);
         assert_eq!(
             rows.iter().map(|r| r.seq.0).collect::<Vec<_>>(),
-            (1..=25).collect::<Vec<u64>>()
+            (2..=26).collect::<Vec<u64>>(),
+            "a fork numbers on from the turn it left"
         );
     }
 

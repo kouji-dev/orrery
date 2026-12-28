@@ -2551,7 +2551,7 @@ struct TreeFacade {
     scope: AgentScope,
     /// The agent a run was opened for, when this facade opened one: the run
     /// ends when that agent's result is taken (decision 0021).
-    opened: parking_lot::Mutex<Option<String>>,
+    opened: parking_lot::Mutex<Option<(String, Arc<orrery_kernel::Inbox>)>>,
     /// The tools this harness has (its registry in force), for an extension
     /// that names them to an agent it spawns (decision 0023).
     kernel: Arc<Kernel>,
@@ -2569,15 +2569,16 @@ impl TreeFacade {
         &self,
         parent: &str,
         request: &orrery_ext_api::offer::SpawnRequest,
-    ) -> bool {
+    ) -> Option<Arc<orrery_kernel::Inbox>> {
         if !request.attached || parent != orrery_agents::MAIN || self.agents.in_run() {
-            return false;
+            return None;
         }
+        let inbox = Arc::new(orrery_kernel::Inbox::new());
         let (session, _) = *self.conversation.read();
         self.agents.begin_run(
             session,
             self.scope.clone(),
-            Arc::new(orrery_kernel::Inbox::new()),
+            Arc::clone(&inbox),
             tokio_util::sync::CancellationToken::new(),
         );
         let run = format!(
@@ -2586,11 +2587,23 @@ impl TreeFacade {
             orrery_proto::TurnId::new()
         );
         self.recorder.run_start(&run, &request.task);
-        true
+        Some(inbox)
     }
 
-    /// The run this facade opened ends `stop`: recorded, then ended.
-    fn end_attached(&self, stop: &str) {
+    /// The run this facade opened for `id`, when it did, ends `stop`.
+    fn end_opened(&self, id: &str, stop: &str) {
+        let mine = {
+            let mut opened = self.opened.lock();
+            opened.take_if(|(of, _)| of == id)
+        };
+        if let Some((_, inbox)) = mine {
+            self.end_attached(&inbox, stop);
+        }
+    }
+
+    /// The run whose inbox this is ends `stop`: recorded, then ended. One a
+    /// person started since is left alone.
+    fn end_attached(&self, inbox: &Arc<orrery_kernel::Inbox>, stop: &str) {
         if let Some(run) = self
             .recorder
             .current_run()
@@ -2598,7 +2611,26 @@ impl TreeFacade {
         {
             self.recorder.run_stop(&run, stop);
         }
-        self.agents.end_run();
+        self.agents.end_main_run(inbox);
+    }
+}
+
+/// A join in progress. Dropped before its report came (the call was cut or
+/// stopped), the agent is its producer's again: the run opened for it ends
+/// first, or the report would land in an inbox nobody reads.
+struct Joining<'a> {
+    tree: &'a TreeFacade,
+    id: &'a str,
+    answered: bool,
+}
+
+impl Drop for Joining<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            // `completed`, as any run whose agents go on: a quit carries them.
+            self.tree.end_opened(self.id, "completed");
+            self.tree.agents.leave(self.id);
+        }
     }
 }
 
@@ -2675,10 +2707,10 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
             )
             .await
             .map_err(|e| e.to_string());
-        if opened {
+        if let Some(inbox) = opened {
             match &spawned {
-                Ok(id) => *self.opened.lock() = Some(id.clone()),
-                Err(_) => self.end_attached("failed"),
+                Ok(id) => *self.opened.lock() = Some((id.clone(), inbox)),
+                Err(_) => self.end_attached(&inbox, "failed"),
             }
         }
         spawned
@@ -2716,17 +2748,22 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
     }
 
     async fn join(&self, id: &str) -> Result<String, String> {
+        let mut joining = Joining {
+            tree: self,
+            id,
+            answered: false,
+        };
         let result = self.agents.join(id).await;
+        joining.answered = true;
         // The run opened for this agent ends with its result (decision 0021).
-        let mine = self.opened.lock().as_deref() == Some(id);
-        if mine {
-            *self.opened.lock() = None;
-            self.end_attached(if result.is_ok() {
+        self.end_opened(
+            id,
+            if result.is_ok() {
                 "completed"
             } else {
                 "failed"
-            });
-        }
+            },
+        );
         result
     }
 
@@ -2750,7 +2787,13 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
     fn message(&self, from: &str, id: &str, text: &str) -> Result<serde_json::Value, String> {
         self.agents
             .send(from, id, text, orrery_proto::MessageMode::Steer)
-            .map(|d| serde_json::json!({ "to": d.to, "mode": d.mode.as_str(), "asAsked": d.as_asked }))
+            .map(|d| {
+                let mut sent = serde_json::json!({ "to": d.to, "mode": d.mode.as_str(), "asAsked": d.as_asked });
+                if let Some(why) = d.resumed {
+                    sent["resumed"] = why.into();
+                }
+                sent
+            })
             .map_err(|e| e.to_string())
     }
 

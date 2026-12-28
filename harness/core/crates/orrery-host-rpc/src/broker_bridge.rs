@@ -395,7 +395,16 @@ impl BrokerBridge {
     ) -> Result<Value, RpcError> {
         let p: protocol::AgentParams = serde_json::from_value(params).map_err(bad_params)?;
         let agents = self.agents()?;
+        let peer = self.peer.lock().clone();
+        // The extension went away: nobody reads the answer.
+        let gone = async {
+            match &peer {
+                Some(peer) => peer.closed().await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
+            () = gone => Err(RpcError::Closed),
             report = agents.join(&p.id) => {
                 let report = report.map_err(RpcError::invalid_params)?;
                 Ok(serde_json::to_value(protocol::AgentJoinReply { report }).expect("a report always serialises"))
@@ -1193,9 +1202,10 @@ mod tests {
     }
 
     /// A `$/cancel` naming an `agents/join` ends that wait: the guest's
-    /// tool call was stopped, so nothing waits for the answer.
+    /// tool call was stopped, so nothing waits for the answer. So does the
+    /// guest going away.
     #[tokio::test]
-    async fn a_cancel_ends_a_join() {
+    async fn a_cancel_or_a_guest_that_left_ends_a_join() {
         use orrery_ext_api::offer::{AgentsFacade, ExtRegistry, SpawnRequest};
         struct Never;
         #[async_trait::async_trait]
@@ -1221,7 +1231,7 @@ mod tests {
                 .with_offers(Some(offers)),
         );
         let id = orrery_jsonrpc::Id::Num(7);
-        let waiting = {
+        let join = || {
             let (bridge, id) = (bridge.clone(), id.clone());
             tokio::spawn(async move {
                 bridge
@@ -1233,6 +1243,7 @@ mod tests {
                     .await
             })
         };
+        let waiting = join();
         while bridge.joins.lock().is_empty() {
             tokio::task::yield_now().await;
         }
@@ -1243,6 +1254,25 @@ mod tests {
             )
             .await;
         assert!(matches!(waiting.await.unwrap(), Err(RpcError::Cancelled)));
+        assert!(bridge.joins.lock().is_empty());
+
+        let (host, guest) = tokio::io::duplex(1024);
+        let (reader, writer) = tokio::io::split(host);
+        bridge.set_peer(orrery_jsonrpc::Peer::spawn(
+            reader,
+            writer,
+            orrery_jsonrpc::Framing::ContentLength,
+            bridge.clone(),
+        ));
+        let waiting = join();
+        while bridge.joins.lock().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        drop(guest);
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+            .await
+            .expect("the wait ends with the connection");
+        assert!(matches!(ended.unwrap(), Err(RpcError::Closed)));
         assert!(bridge.joins.lock().is_empty());
     }
 
