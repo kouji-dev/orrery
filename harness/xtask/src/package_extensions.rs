@@ -296,7 +296,8 @@ fn lang_of(doc: &DocumentMut) -> Result<String, String> {
         .and_then(Item::as_str);
     match runtime {
         Some("process") => Ok("rust".to_owned()),
-        Some(r @ ("node" | "wasm")) => Ok(r.to_owned()),
+        // A declared extension (a launcher) is its manifest only, as `orrery ext pack` names it.
+        Some(r @ ("node" | "wasm" | "none")) => Ok(r.to_owned()),
         other => Err(format!(
             "runtime {other:?} names no language; add a `[lang.<name>]` table (rust, node, python, wasm, none)"
         )),
