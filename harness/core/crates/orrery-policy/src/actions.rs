@@ -5,6 +5,7 @@
 //! ```toml
 //! [permissions]
 //! shell = "ask"       # tool(builtin.bash); "allow" also adds spawn(*)
+//!                     # "listed": only the commands an `allow` names
 //! network = "allow"   # net(domain: *)
 //! commit = "allow"    # tool(git.commit)
 //! push = "deny"       # tool(git.push)
@@ -31,6 +32,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
 #[must_use]
 pub fn also(action: &str, list: &str) -> Option<&'static str> {
     (action == "shell" && list == "allow").then_some("spawn(*)")
+}
+
+/// Whether `action = value` says that only the commands an `allow` names may
+/// run: `shell = "listed"` (decision 0202 §3). It is no rule of its own: it
+/// takes the built-in ask for the other commands away.
+#[must_use]
+pub fn closes_commands(action: &str, value: &str) -> bool {
+    action == "shell" && value == "listed"
 }
 
 /// The values an action key takes.
@@ -61,7 +70,12 @@ pub fn expand_one(action: &str, value: &str) -> Result<(&'static str, &'static s
     };
     let Some(list) = VALUES.iter().find(|v| **v == value) else {
         return Err(format!(
-            "`permissions.{action}` takes \"allow\", \"ask\" or \"deny\", not \"{value}\""
+            "`permissions.{action}` takes \"allow\", \"ask\" or \"deny\"{}, not \"{value}\"",
+            if action == "shell" {
+                ", or \"listed\" for only the commands your rules name"
+            } else {
+                ""
+            }
         ));
     };
     Ok((list, rule))
@@ -79,6 +93,9 @@ pub fn expand(permissions: &toml::Value) -> Result<Vec<(&'static str, &'static s
     };
     let mut out = Vec::new();
     for (k, v) in table.iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s))) {
+        if closes_commands(k, v) {
+            continue;
+        }
         let (list, rule) = expand_one(k, v)?;
         out.push((list, rule));
         out.extend(also(k, list).map(|extra| (list, extra)));

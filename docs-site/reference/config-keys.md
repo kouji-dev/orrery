@@ -123,7 +123,7 @@ summariser = "summariser"
 | Key | Meaning |
 |---|---|
 | `permissions.deny` · `ask` · `allow` | Lists of rules, such as `"write(./docs/**)"`. |
-| `permissions.shell` | `allow`, `ask` or `deny` for `tool(builtin.bash)`. |
+| `permissions.shell` | `allow`, `ask` or `deny` for `tool(builtin.bash)`; `allow` also allows its commands. `listed`: only the commands your `spawn(…)` rules name, the others refused and not asked ([how](../use/permissions.md#shell-commands)). |
 | `permissions.network` | The same, for `net(domain: *)`. |
 | `permissions.commit` · `push` · `pr` | The same, for `tool(git.commit)`, `tool(git.push)`, `tool(git.pr)`. |
 | `permissions.deny` · `ask` · `allow` as `"ui(<placement>)"` | Where a surface may go: `ui(pane.right)`, `ui(band)`, or `ui(*)` for all. The placements are `inline`, `footer`, `band`, `pane.left`, `pane.right`, `hidden`; any other name fails at start. With no rule, a placement is allowed. Also written under `[permissions."ext:<id>"]`. |

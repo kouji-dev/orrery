@@ -30,7 +30,7 @@ Options:
           What an `ask` rule does: `once` asks the person (default at a terminal), `always` allows, `never` denies (default under `run`). Overrides the profile's `consent`, within the managed clamp
 
           Possible values:
-          - always: Never ask: every `ask` rule is allowed. For a run whose operator has already decided
+          - always: Never ask: every `ask` rule is allowed. Once your rules name commands, one they do not name is refused
           - once:   Ask the person; `allow always` and `deny always` are remembered for the session. The default at a terminal
           - never:  Never ask: deny instead, so CI cannot hang. The default under `run`
 

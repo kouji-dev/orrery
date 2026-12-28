@@ -137,7 +137,7 @@ st:[['default',{},'↑↓ move|enter choose|esc cancel setup'],
 const reqRows=(text,W)=>{const n=Math.max(W,1),rows=[];String(text).split('\n').forEach((ln,i,a)=>{const cs=[...(i<a.length-1&&ln.endsWith('\r')?ln.slice(0,-1):ln)];if(!cs.length){rows.push('');return}let s=0;while(s<cs.length){let e=s,brk=-1;for(;e<cs.length&&e-s<n;e++)if(cs[e]===' ')brk=e+1;const cut=e===cs.length?e:brk>0?brk:Math.max(e,s+1);rows.push(cs.slice(s,cut).join(''));s=cut}});return rows};
 const MORE_CMD='set -e\ncd ~/northwind/payments\nmkdir -p out/reports\nnpm ci --no-audit\nnpm run build -- --prod\nnode scripts/seed.js \\\n  --env staging \\\n  --rows 500';
 def({id:'consent',list:1,no:'7',name:'Consent bar',grp:G,
-desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.',
+desc:'Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (for a command: this exact line in this folder, for the session) · n deny · esc deny and stop.',
 node:['consent',{tool:'string',summary:'string',detail:'string',cwd:'string',scope:'string (what "always" covers)',allowed:'("once" | "always" | "deny")[]',queued:'number',state:'"asking" | "held" | "resolving" | "blocked"'}],
 base:{v:'ask',sel:0},
 fn:(p,W,M)=>{const c=p.v==='block'?'er':'at',wide=W>=64;

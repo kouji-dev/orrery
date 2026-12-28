@@ -348,8 +348,8 @@ fn parse_usd(s: &str) -> Result<u64, String> {
 /// When the harness asks before acting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Consent {
-    /// Never ask: every `ask` rule is allowed. For a run whose operator has
-    /// already decided.
+    /// Never ask: every `ask` rule is allowed. Once your rules name commands,
+    /// one they do not name is refused.
     Always,
     /// Ask the person; `allow always` and `deny always` are remembered for
     /// the session. The default at a terminal.

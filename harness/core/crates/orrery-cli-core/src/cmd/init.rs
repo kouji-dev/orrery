@@ -199,7 +199,8 @@ allow = [{allow}]
 # write = false
 "##,
         deny = list(&["creds"]),
-        ask = list(&["write", "spawn", "net"]),
+        // Commands are asked without a rule. An `ask` here would be read before every command the person allows later.
+        ask = list(&["write", "net"]),
         allow = list(&["read"]),
     )
 }
@@ -231,5 +232,7 @@ mod tests {
                 "`{list}` is missing `{expected}`: {text}"
             );
         }
+        // Decision 0202: it would ask again before what they allow later.
+        assert!(!text.contains("spawn(*)"), "{text}");
     }
 }

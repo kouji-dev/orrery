@@ -4,7 +4,7 @@
  "no": "7",
  "name": "Consent bar",
  "group": "Chrome · Tier 1",
- "desc": "Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (scoped to the command prefix) · n deny · esc deny and stop.",
+ "desc": "Host-minted permission prompt above the input. The host, not the model, writes its text. y allow · a always (for a command: this exact line in this folder, for the session) · n deny · esc deny and stop.",
  "node": {
   "type": "consent",
   "props": {

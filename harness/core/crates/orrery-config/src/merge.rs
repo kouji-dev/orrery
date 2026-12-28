@@ -167,9 +167,8 @@ pub const DEFAULT_PERMISSIONS_SOURCE: &str = orrery_policy::FLOOR_SOURCE;
 /// `curl https://example.com` reached the network while `net(...)` answered
 /// Deny, and `echo x > <outside>` wrote past `write(./**)` (audit 2026-11-12,
 /// item 69). So `spawn(*)` is an `ask`: the person is asked at a terminal,
-/// `run -p` (consent `never`) refuses, and a layer that names `spawn` in its
-/// `allow` or `ask` replaces it like any other aspect's floor;
-/// `allow = ["spawn(*)"]` is the old behaviour back.
+/// `run -p` (consent `never`) refuses, and `allow = ["spawn(*)"]` is the old
+/// behaviour back.
 ///
 /// It lives here, beside the layering, rather than in the harness, because the
 /// default has to be the *same* default on both sides: the rules a run
@@ -204,6 +203,10 @@ pub const DEFAULT_PERMISSIONS_SOURCE: &str = orrery_policy::FLOOR_SOURCE;
 ///   narrows the floor and leaves the rest of it standing. Otherwise a managed
 ///   `deny = ["tool(shell.*)"]` would be a workspace with no tools at all.
 /// - An aspect no layer allows or asks about keeps its floor.
+/// - **Commands are the exception** (decision 0202): the ask before a command
+///   stays under a list of commands and is read after it, so what the list does
+///   not name is asked and not refused. A managed or an organisation's list, `shell = "listed"` in
+///   any layer and a profile's `spawn = true` take it away.
 ///
 /// "Deny them all" stays expressible: `deny = ["tool(*)"]` is walked before any
 /// allow from any layer, floor included.
@@ -234,7 +237,7 @@ pub fn builder(root: impl AsRef<Path>, files: &[LayerFile]) -> Result<PolicyBuil
 }
 
 /// [`builder`], with `also` counted as spoken for by a layer: a profile's
-/// `spawn = true` must replace the floor's ask, which is walked before any allow.
+/// `spawn = true` allows every command, so the floor's ask goes.
 ///
 /// # Errors
 ///
@@ -269,6 +272,10 @@ pub fn builder_permitting(
 /// text; a failure to parse it is a bug here.
 fn floor_for(files: &[LayerFile], also: &[Aspect]) -> Result<Option<String>, ConfigError> {
     let mut permitted = permitted_aspects(files)?;
+    permitted.remove(&Aspect::Spawn);
+    if lists_are_closed(files)? {
+        permitted.insert(Aspect::Spawn);
+    }
     permitted.extend(also.iter().copied());
     let mut kept = Vec::new();
     let mut asks = Vec::new();
@@ -381,8 +388,8 @@ fn permitted_aspects(files: &[LayerFile]) -> Result<BTreeSet<Aspect>, ConfigErro
         for rule in loaded.rules {
             // A per-action key (`shell = "ask"`) is an exception over the
             // floor: it does not speak for its aspect, so `tool(*)` stays.
-            // Except the `spawn(*)` of `shell = "allow"`, which must replace
-            // the floor's spawn ask or it is never reached.
+            // Except the `spawn(*)` of `shell = "allow"`, which does speak for
+            // every command.
             if from_actions.contains(&rule.text) && rule.aspect != Aspect::Spawn {
                 continue;
             }
@@ -392,6 +399,26 @@ fn permitted_aspects(files: &[LayerFile]) -> Result<BTreeSet<Aspect>, ConfigErro
         }
     }
     Ok(out)
+}
+
+/// Whether what the lists of commands leave out is refused and not asked: some
+/// layer says `shell = "listed"`, or a managed or an organisation's one lists
+/// commands.
+fn lists_are_closed(files: &[LayerFile]) -> Result<bool, ConfigError> {
+    for file in files {
+        let listed = file.text.parse::<toml::Value>().is_ok_and(|v| {
+            v.get("permissions")
+                .and_then(|p| p.get("shell"))
+                .and_then(toml::Value::as_str)
+                .is_some_and(|v| orrery_policy::actions::closes_commands("shell", v))
+        });
+        let imposed = matches!(file.layer, Layer::Managed | Layer::Org)
+            && permitted_aspects(std::slice::from_ref(file))?.contains(&Aspect::Spawn);
+        if listed || imposed {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The rules a file's per-action keys add that its own lists do not also

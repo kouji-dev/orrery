@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use orrery_audit::{Audit, AuditEvent};
+use orrery_audit::{Audit, AuditEvent, Digest};
 use orrery_platform::{Os, Shell};
 use orrery_proto::{
     AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, ExtId, Layer,
@@ -227,7 +227,7 @@ pub struct ResolvedRules {
     root: PathBuf,
     homes: Homes,
     /// Compiled, in evaluation order: every deny, then every ask, then every
-    /// allow. Within a list, layers run **closest first** and rules in the order
+    /// allow, then the built-in ask before a command. Within a list, layers run **closest first** and rules in the order
     /// they were written, so first match wins with specificity irrelevant.
     rules: Vec<Compiled>,
     warnings: Vec<Warning>,
@@ -261,6 +261,27 @@ impl ResolvedRules {
     #[must_use]
     pub fn rule(&self, id: RuleId) -> Option<&Rule> {
         self.rules.iter().find(|c| c.rule.id == id).map(|c| &c.rule)
+    }
+
+    /// Whether somebody wrote which commands the agent may start: an `allow`
+    /// or an `ask` about `spawn` that is not the built-in one.
+    fn names_commands(&self) -> bool {
+        self.rules.iter().any(|c| {
+            c.rule.aspect == Aspect::Spawn
+                && c.rule.subject == Subject::Agent
+                && c.rule.list != RuleList::Deny
+                && !floor_spawn_ask(&c.rule)
+        })
+    }
+
+    /// Whether an `allow = ["spawn(*)"]` of `subject` covers every line.
+    fn allows_every_command(&self, subject: &Subject) -> bool {
+        self.rules.iter().any(|c| {
+            c.rule.aspect == Aspect::Spawn
+                && c.rule.subject == *subject
+                && c.rule.list == RuleList::Allow
+                && c.any_command()
+        })
     }
 
     /// How many rules there are.
@@ -332,7 +353,8 @@ impl ResolvedRules {
 /// Builds a [`ResolvedRules`] from config layers.
 ///
 /// Layers may be added in any order; the builder sorts them so that **deny runs
-/// before ask before allow**, and within a list the closest layer first. That is
+/// before ask before allow**, the built-in ask before a command after them all,
+/// and within a list the closest layer first. That is
 /// what makes deny a union across layers and a managed deny final: the managed
 /// deny has already been walked before any allow is looked at, from any layer.
 #[derive(Debug)]
@@ -429,11 +451,14 @@ impl PolicyBuilder {
         }
 
         // Deny before ask before allow; within a list, closest layer first, and
-        // within a layer, the order the rules were written.
+        // within a layer, the order the rules were written. The built-in ask
+        // before a command comes last of all: a person's allow answers it
+        // (decision 0202 §1).
         let mut indexed: Vec<(usize, Rule)> = flat.into_iter().enumerate().collect();
         indexed.sort_by(|(ai, a), (bi, b)| {
-            a.list
-                .cmp(&b.list)
+            floor_spawn_ask(a)
+                .cmp(&floor_spawn_ask(b))
+                .then_with(|| a.list.cmp(&b.list))
                 .then_with(|| b.layer.cmp(&a.layer))
                 .then_with(|| ai.cmp(bi))
         });
@@ -471,13 +496,21 @@ pub struct PolicyEngine {
     /// Who puts an `ask` to a person. Set by the composition root once it has
     /// a wire; without one an ask is refused.
     prompter: std::sync::RwLock<Option<Arc<dyn Prompter>>>,
-    /// `allow always` / `deny always`, per rule, for this session (decision
-    /// 0041 open question: the config write is a follow-up).
-    remembered:
-        std::sync::Mutex<std::collections::HashMap<(RuleId, Option<PathBuf>), ConsentAnswerKind>>,
+    /// `allow always` / `deny always` for this session: per rule, and for a
+    /// command per line (decision 0202 §5).
+    remembered: std::sync::Mutex<std::collections::HashMap<(RuleId, Kept), ConsentAnswerKind>>,
     /// The extensions whose manifest declares `spawn` and whose load granted it
     /// (decision 0132 §8): what [`PolicyEngine::check_own_spawn`] lets past the floor's ask.
     starts_own: std::sync::RwLock<std::collections::HashSet<ExtId>>,
+}
+
+/// What an "always" is about, beside its rule.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Kept {
+    /// Everything the rule asks before.
+    Rule,
+    /// One command line, in one folder or in all. Its digest: a line can be long, and can hold a secret.
+    Line(Digest, Option<PathBuf>),
 }
 
 /// What the built-in floor's rules name as their file (`orrery_config` re-exports it).
@@ -654,31 +687,46 @@ impl PolicyEngine {
     ) -> Decision {
         let rules = self.rules.load();
         let mut out = outcome(&rules, call, subject, scope);
-        // The floor asks before the agent's commands, not before an extension's own.
-        if own_spawn && out.rule.is_some_and(floor_spawn_ask) {
+        // The floor asks before the agent's commands, not before an extension's own, until somebody lists commands.
+        if own_spawn && out.rule.is_some_and(floor_spawn_ask) && !rules.names_commands() {
             out.verdict = Verdict::Allow;
         }
-        let mut decision = self.dress(&rules, call, &out);
-
-        if matches!(decision, Decision::Ask { .. }) {
-            match self.consent_mode() {
-                ConsentMode::Never => {
-                    if let Decision::Ask { fallback, .. } = decision {
-                        decision = *fallback;
-                    }
-                }
-                ConsentMode::Always => {
-                    decision = self.consent(
-                        decision,
-                        ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce),
-                    );
-                }
-                _ => {}
-            }
-        }
-
+        let decision = self.dress(&rules, call, &out);
+        let decision = self.in_mode(decision, out.uncovered, call, &rules);
         self.record(call, subject, &decision, &rules);
         decision
+    }
+
+    /// What the consent mode makes of an ask; anything else as it is.
+    ///
+    /// `always` answers what a rule asks. It does not add a command to a list
+    /// somebody wrote: what the list leaves out is refused (decision 0202 §4).
+    fn in_mode(
+        &self,
+        decision: Decision,
+        uncovered: bool,
+        call: &PendingCall,
+        rules: &ResolvedRules,
+    ) -> Decision {
+        let Decision::Ask { .. } = &decision else {
+            return decision;
+        };
+        match self.consent_mode() {
+            ConsentMode::Never => self.consent(decision, ConsentAnswer::TimedOut),
+            ConsentMode::Always if uncovered && rules.names_commands() => Decision::Deny {
+                rule: decision.rule(),
+                reason: format!(
+                    "{}your rules name the commands the agent may start, and they do not cover this one: {}",
+                    call.place(),
+                    allow_hint(call)
+                ),
+            },
+            ConsentMode::Always => self.consent(
+                decision,
+                ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce),
+            ),
+            ConsentMode::Ask => decision,
+        }
     }
 
     /// [`PolicyEngine::check`] for a call already granted outside the rules:
@@ -714,10 +762,12 @@ impl PolicyEngine {
     fn unless_a_rule(&self, call: &PendingCall, subject: &Subject, typed: bool) -> Decision {
         let rules = self.rules.load();
         let mut out = outcome(&rules, call, subject, None);
-        if typed && out.rule.is_some_and(floor_spawn_ask) {
-            out.rule = None;
+        if typed {
+            // The lists are about what an agent may start.
+            out.uncovered = false;
+            out.rule = out.rule.filter(|rule| !floor_spawn_ask(rule));
         }
-        let mut decision = match out.rule {
+        let decision = match out.rule {
             None if !crate::r#match::is_path_aspect(call.aspect) => Decision::Allow {
                 token: self.minter.mint(
                     call.call,
@@ -729,22 +779,7 @@ impl PolicyEngine {
             },
             _ => self.dress(&rules, call, &out),
         };
-        if matches!(decision, Decision::Ask { .. }) {
-            match self.consent_mode() {
-                ConsentMode::Never => {
-                    if let Decision::Ask { fallback, .. } = decision {
-                        decision = *fallback;
-                    }
-                }
-                ConsentMode::Always => {
-                    decision = self.consent(
-                        decision,
-                        ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce),
-                    );
-                }
-                ConsentMode::Ask => {}
-            }
-        }
+        let decision = self.in_mode(decision, out.uncovered, call, &rules);
         let who = if typed { &Subject::Person } else { subject };
         self.record(call, who, &decision, &rules);
         decision
@@ -798,8 +833,19 @@ impl PolicyEngine {
         else {
             return decision;
         };
-        // An allow of every command in the workspace says nothing of another folder; a refusal holds everywhere.
-        let folder = scope.root.clone().filter(|_| *aspect == Aspect::Spawn);
+        // For a command an allow is that line in that folder: what was on screen. A refusal holds in every folder, for the
+        // line, or for all of a rule somebody wrote.
+        let (allowed, denied) = if *aspect == Aspect::Spawn {
+            let floor = self.rules.load().rule(*rule).is_some_and(floor_spawn_ask);
+            let digest = Digest::of_bytes(scope.target.as_bytes());
+            let line = |folder| Kept::Line(digest.clone(), folder);
+            (
+                line(scope.root.clone()),
+                if floor { line(None) } else { Kept::Rule },
+            )
+        } else {
+            (Kept::Rule, Kept::Rule)
+        };
         let (rule, mut prompt) = (*rule, (**prompt).clone());
         if let Some(who) = asked_by {
             // A sub-agent's ask reads as its own: `sub-1 wants — …`.
@@ -810,18 +856,27 @@ impl PolicyEngine {
         }
         let remembered = {
             let kept = self.remembered.lock().expect("remembered");
-            kept.get(&(rule, None))
-                .filter(|kind| folder.is_none() || **kind == ConsentAnswerKind::DenyAlways)
-                .or_else(|| kept.get(&(rule, folder.clone())))
-                .copied()
+            let of = |kept_as: &Kept, kind| {
+                kept.get(&(rule, kept_as.clone()))
+                    .copied()
+                    .filter(|k| *k == kind)
+            };
+            of(&denied, ConsentAnswerKind::DenyAlways)
+                .or_else(|| of(&allowed, ConsentAnswerKind::AllowAlways))
         };
         match remembered {
             Some(ConsentAnswerKind::DenyAlways) => {
                 self.audit_answer(&prompt, "deny-always");
                 return Decision::Deny {
                     rule,
-                    reason: "denied: you answered deny always for this rule earlier this session"
-                        .to_owned(),
+                    reason: format!(
+                        "denied: you answered deny always for this {} earlier this session",
+                        if denied == Kept::Rule {
+                            "rule"
+                        } else {
+                            "command"
+                        }
+                    ),
                 };
             }
             Some(kind) => {
@@ -840,17 +895,16 @@ impl PolicyEngine {
         };
         match prompter.ask(&prompt, CONSENT_DEADLINE_MS).await {
             Asked::Answered(kind) => {
-                if matches!(
-                    kind,
-                    ConsentAnswerKind::AllowAlways | ConsentAnswerKind::DenyAlways
-                ) {
-                    self.remembered.lock().expect("remembered").insert(
-                        (
-                            rule,
-                            folder.filter(|_| kind == ConsentAnswerKind::AllowAlways),
-                        ),
-                        kind,
-                    );
+                let about = match kind {
+                    ConsentAnswerKind::AllowAlways => Some(allowed),
+                    ConsentAnswerKind::DenyAlways => Some(denied),
+                    _ => None,
+                };
+                if let Some(about) = about {
+                    self.remembered
+                        .lock()
+                        .expect("remembered")
+                        .insert((rule, about), kind);
                 }
                 self.audit_answer(&prompt, answer_word(kind));
                 self.consent(decision, ConsentAnswer::Answered(kind))
@@ -976,9 +1030,10 @@ impl PolicyEngine {
             Subject::Ext(ext) if outcome.rule.is_some_and(floor_spawn_ask) => Some(ext),
             _ => None,
         };
-        let own_spawn = floor_for_ext.is_some_and(|ext| self.starts_own(ext));
+        let listed = rules.names_commands();
+        let own_spawn = !listed && floor_for_ext.is_some_and(|ext| self.starts_own(ext));
         let reason = match (outcome.rule, &outcome.refusal) {
-            (Some(rule), None) if floor_for_ext.is_some() => format!(
+            (Some(rule), None) if floor_for_ext.is_some() && !listed => format!(
                 "`{}` in the ask list of the built-in default asks before every command; a start `{subject}` marks as its own machinery is {} without asking, because its orrery.toml {} `[requires] spawn` granted at load",
                 rule.text,
                 if own_spawn { "allowed" } else { "not allowed" },
@@ -1070,7 +1125,11 @@ impl PolicyEngine {
                 rule,
                 fallback: Box::new(Decision::Deny {
                     rule,
-                    reason: unanswered(call),
+                    reason: unanswered(
+                        call,
+                        outcome.uncovered && rules.names_commands(),
+                        matched.source.file.as_path() != Path::new(FLOOR_SOURCE),
+                    ),
                 }),
                 call: call.call,
                 aspect: call.aspect,
@@ -1123,6 +1182,10 @@ struct Outcome<'r> {
     /// Why, when no rule allowed it: the closed default, or the scope's own
     /// ceiling. `None` whenever `rule` is `Some`.
     refusal: Option<String>,
+    /// For a command: the built-in ask, or an ask about one part of a chained
+    /// line, is what stood for some subject of the chain. No list covers it, so
+    /// `--consent always` does not add it to one (decision 0202 §4).
+    uncovered: bool,
 }
 
 /// Whose rules a call is judged against, in the order they are consulted.
@@ -1141,10 +1204,24 @@ fn subjects_for(rules: &ResolvedRules, subject: &Subject) -> Vec<Subject> {
 
 /// Why an ask nobody answered was refused, and the rule that allows it next
 /// time. A command's line can hold a secret, so a `spawn` names its program only.
-pub(crate) fn unanswered(call: &PendingCall) -> String {
+/// `listed`: the person's rules name commands and not this one, so
+/// `--consent always` would not allow it either. `written`: the ask is one
+/// somebody wrote, and it is read before any allow.
+fn unanswered(call: &PendingCall, listed: bool, written: bool) -> String {
     format!(
-        "nobody answered, and an unanswered ask refuses: {}, or pass `--consent always`",
-        allow_hint(call)
+        "{}nobody answered, and an unanswered ask refuses: {}{}{}",
+        call.place(),
+        allow_hint(call),
+        if written {
+            "; an `ask` rule of yours is read before it, so change that one too"
+        } else {
+            ""
+        },
+        if listed {
+            ""
+        } else {
+            ", or pass `--consent always`"
+        }
     )
 }
 
@@ -1203,7 +1280,7 @@ fn allow_hint(call: &PendingCall) -> String {
                 let Some(program) = program_of(line) else {
                     return "write its program without a `*` and with every quote closed, so a rule can name it".to_owned();
                 };
-                // `build *` would not cover `build` alone.
+                // `build *` covers `build` too, and more than was asked.
                 let rest = if program.len() < line.len() { " *" } else { "" };
                 // Without `cmd: `, the `C:` of a path is read as the name before a pattern.
                 let cmd = if program.contains(':') { "cmd: " } else { "" };
@@ -1256,6 +1333,7 @@ fn outcome<'r>(
             subject: subject.clone(),
             rule: None,
             verdict: Verdict::Deny,
+            uncovered: false,
         };
     }
     let path = crate::r#match::Names::default();
@@ -1265,16 +1343,27 @@ fn outcome<'r>(
             subject: subject.clone(),
             rule: None,
             verdict: Verdict::Deny,
+            uncovered: false,
         };
     }
     let mut best: Option<Outcome<'r>> = None;
+    let mut uncovered = false;
     for subject in subjects_for(rules, subject) {
-        let next = match rules.first_match(call, &subject, &path) {
+        let matched = rules.first_match(call, &subject, &path);
+        uncovered |= matched.is_some_and(|m| {
+            floor_spawn_ask(&m.rule)
+                || m.rule.list == RuleList::Ask
+                    && !m.any_command()
+                    && path.is_chained(call)
+                    && !rules.allows_every_command(&subject)
+        });
+        let next = match matched {
             Some(matched) => Outcome {
                 subject,
                 rule: Some(&matched.rule),
                 verdict: Verdict::from(matched.rule.list),
                 refusal: None,
+                uncovered,
             },
             // A placement with no rule is allowed: placing a surface is how the
             // screen is used, and only a rule should stop it (decision 0088 §2).
@@ -1283,6 +1372,7 @@ fn outcome<'r>(
                 rule: None,
                 verdict: Verdict::Allow,
                 refusal: None,
+                uncovered,
             },
             None => Outcome {
                 refusal: Some(if call.aspect == Aspect::Spawn {
@@ -1298,6 +1388,7 @@ fn outcome<'r>(
                 subject,
                 rule: None,
                 verdict: Verdict::Deny,
+                uncovered,
             },
         };
         best = Some(match best {
@@ -1306,6 +1397,7 @@ fn outcome<'r>(
         });
     }
     let mut best = best.expect("a subject chain is never empty");
+    best.uncovered = uncovered;
 
     // The scope's grant is the sub-agent's declared ceiling. A capability the
     // scope does not carry is not available to it however the rules read — and
@@ -1322,6 +1414,7 @@ fn outcome<'r>(
                 subject: best.subject,
                 rule: None,
                 verdict: Verdict::Deny,
+                uncovered,
             };
         }
     }
@@ -1334,7 +1427,8 @@ fn resolved_scope(call: &PendingCall, rules: &ResolvedRules) -> ResolvedScope {
             .under(rules.root().to_path_buf())
     } else {
         let scope = ResolvedScope::new(call.target.clone());
-        match call.outside() {
+        // Where it runs, when that is not where the session works.
+        match call.outside().or(call.below.as_deref()) {
             Some(folder) => scope.under(folder),
             None => scope,
         }

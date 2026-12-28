@@ -14,7 +14,7 @@ orrery run -p "List the TODOs in src/ as a Markdown table"
 
 - **stdout is the answer.** The session id, cost and a resume command go to stderr: `session <id> · $0.0008 · 823 tokens · resume: orrery --resume <id>`.
 - **Nothing set up is an error**, not a prompt: a one-shot has nobody to ask. Set a provider first, or pass `--provider`.
-- **Consent defaults to `never`**, so an `ask` rule is denied instead of hanging. Pass `--consent always` to allow every ask.
+- **Consent defaults to `never`**, so an `ask` rule is denied instead of hanging. Pass `--consent always` to allow every ask; when your rules name commands, the commands they do not name are still refused.
 - If sub-agents were started, `run` stays open until each has reported and the main agent has answered.
 
 ## Go on until a command passes

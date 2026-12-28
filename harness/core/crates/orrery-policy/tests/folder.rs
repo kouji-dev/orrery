@@ -161,12 +161,31 @@ impl Prompter for Always {
     }
 }
 
-/// "Allow always" given in the workspace asks again in another folder, once, with the folder first; "deny always" holds in all.
+/// With two roots the folder is named from where the session works, and in full when it is not below that; the audit has it too.
+#[test]
+fn a_folder_is_named_from_where_the_session_works() {
+    let p = Places::new();
+    let app = p.ws.root().join("App");
+    std::fs::create_dir_all(app.join("Vendor")).unwrap();
+    let below = |folder: &Path| {
+        let call = PendingCall::spawn("make").in_folder(&real(folder), &[p.ws.root(), &app]);
+        assert!(!call.elsewhere);
+        (call.below.clone(), call.audit_text())
+    };
+    assert_eq!(below(&app).0, None);
+    let (vendor, audit) = below(&app.join("Vendor"));
+    assert_eq!(vendor.as_deref(), Some("Vendor"));
+    assert!(audit.ends_with(" in Vendor"), "{audit}");
+    let whole = below(p.ws.root()).0.expect("another folder");
+    assert!(Path::new(&whole).is_absolute(), "{whole}");
+}
+
+/// "Allow always" asks again in another folder, below the workspace too, once, with the folder first; "deny always" holds in all.
 #[tokio::test]
 async fn an_always_is_kept_for_its_folder_and_a_never_for_all() {
     let p = Places::new();
     for (kind, asked) in [
-        (ConsentAnswerKind::AllowAlways, 2),
+        (ConsentAnswerKind::AllowAlways, 3),
         (ConsentAnswerKind::DenyAlways, 1),
     ] {
         let engine = p.engine("ask = [\"spawn(*)\"]");
@@ -188,9 +207,10 @@ async fn an_always_is_kept_for_its_folder_and_a_never_for_all() {
         }
         let seen = person.1.lock().unwrap();
         assert_eq!(seen.len(), asked, "{seen:?}");
-        if asked == 2 {
+        if asked == 3 {
+            assert!(seen[1].starts_with("in `inside`: "), "{seen:?}");
             assert!(
-                seen[1].starts_with(&format!("in `{}`, outside", p.other())),
+                seen[2].starts_with(&format!("in `{}`, outside", p.other())),
                 "{seen:?}"
             );
         }

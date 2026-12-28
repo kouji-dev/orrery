@@ -157,7 +157,7 @@ impl Compiled {
                     });
         }
         if call.aspect == Aspect::Spawn {
-            if let Some(parts) = chained(&call.target) {
+            if let Some(parts) = path.parts(&call.target) {
                 // An allow has to cover the whole line, and only `spawn(*)`
                 // does; a deny or an ask catches the line or any one part.
                 return match self.rule.list {
@@ -184,7 +184,7 @@ impl Compiled {
     }
 
     /// Whether it is about everything of its aspect: `spawn(*)`.
-    fn any_command(&self) -> bool {
+    pub(crate) fn any_command(&self) -> bool {
         matches!(self.primary, Matcher::Any)
             && self.specifier.is_none()
             && self.params.is_empty()
@@ -196,7 +196,8 @@ impl Compiled {
         self.matches_with(call, target, call.specifier.as_deref(), path)
     }
 
-    /// [`Self::matches_target`] with the call's specifier as `written`.
+    /// [`Self::matches_target`] with the call's specifier as `written`. `target`
+    /// is the call's own, or one of [`Names::parts`].
     fn matches_with(
         &self,
         call: &PendingCall,
@@ -204,15 +205,13 @@ impl Compiled {
         written: Option<&str>,
         path: &Names,
     ) -> bool {
-        let folded;
         let target: &str = match self.rule.kind {
             // Only read and write rules are paths, and their target is always
             // `call.target`, so one normalisation serves every rule.
             SelectorKind::Path => path.real(target, &self.root),
-            _ => {
-                folded = fold(target);
-                &folded
-            }
+            // Every rule reads the same line, so it is folded once.
+            _ if std::ptr::eq(target, call.target.as_str()) => path.folded(target),
+            _ => target,
         };
         // A deny or an ask on a link's own name holds too, wherever the link leads.
         let by_link = || {
@@ -246,14 +245,34 @@ impl Compiled {
     }
 }
 
-/// The names one call's file goes by, each worked out once, when a rule first needs it.
+/// What rules read of one call, each worked out once, when a rule first needs it: the names its file goes by, and its
+/// command line.
 #[derive(Debug, Default)]
 pub struct Names {
     real: OnceCell<String>,
     links: OnceCell<Vec<String>>,
+    folded: OnceCell<String>,
+    parts: OnceCell<Option<Vec<String>>>,
 }
 
 impl Names {
+    /// The call's own target, folded.
+    fn folded(&self, target: &str) -> &str {
+        self.folded.get_or_init(|| fold(target))
+    }
+
+    /// The folded parts of the call's own line, when it is [`chained`].
+    fn parts(&self, line: &str) -> Option<&[String]> {
+        self.parts
+            .get_or_init(|| Some(chained(line)?.into_iter().map(fold).collect()))
+            .as_deref()
+    }
+
+    /// Whether the call is a command line of several parts.
+    pub(crate) fn is_chained(&self, call: &PendingCall) -> bool {
+        call.aspect == Aspect::Spawn && self.parts(&call.target).is_some()
+    }
+
     /// Where the file is.
     pub(crate) fn real(&self, target: &str, root: &Path) -> &str {
         self.real.get_or_init(|| normalise_path(target, root))
@@ -317,17 +336,23 @@ fn compile(
                 .map_err(|e| PolicyError::pattern(whole, e.to_string()))
         }
         _ => {
+            let pattern = fold(pattern);
+            // `git *` is `git` too, and never `gitk`.
+            let (pattern, alone) = match pattern.strip_suffix(" *") {
+                Some(command) if !command.is_empty() => (command, true),
+                _ => (pattern.as_str(), false),
+            };
             let mut re = String::from("^");
-            for part in fold(pattern).split('*') {
+            for part in pattern.split('*') {
                 if !re.ends_with('^') {
                     re.push_str(".*");
                 }
                 re.push_str(&regex::escape(part));
             }
-            if fold(pattern).ends_with('*') {
+            if pattern.ends_with('*') {
                 re.push_str(".*");
             }
-            re.push('$');
+            re.push_str(if alone { "(?: .*)?$" } else { "$" });
             Regex::new(&re)
                 .map(Matcher::Name)
                 .map_err(|e| PolicyError::pattern(whole, e.to_string()))

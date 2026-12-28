@@ -55,7 +55,7 @@ Beside the model, the editor shows **Mode**, Orrery's consent mode for the threa
 | Mode | What happens to a step your rules mark `ask` | `consent` |
 |---|---|---|
 | Ask permission first | It is asked in the editor, on the call's card | `once` |
-| Bypass permissions | It runs without asking | `always` |
+| Bypass permissions | It runs without asking. A command your rules do not name is refused when they name others | `always` |
 | Refuse instead of asking | It is refused without asking | `never` |
 
 `allow` and `deny` rules answer as they always do, in every mode: a `deny` rule still refuses under Bypass permissions. Picking a mode switches the running thread from its next step and saves it as the `consent` key in `~/.orrery/config.toml`, so `orrery` in a terminal starts in that mode too. A managed config that caps `consent` refuses a mode above the cap, saying so.

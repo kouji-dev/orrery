@@ -9,10 +9,17 @@ person updating: what they see, can do, or must change now. The desktop app has 
 
 - The Ink client is retired. `orrery client new --from ink` is refused, and an installed Ink client gets no more fixes. Start
   from the terminal client instead (`orrery client new --from ratatui`), or write a view for Orrery Desktop.
+- When your rules allow some commands, the others are asked now. They were refused. To keep them refused, add
+  `shell = "listed"` under `[permissions]`. Nothing changes for a managed list, or under `run -p`.
+- "Allow always" on a command allows that exact command in that folder for the session. It allowed every command. If your
+  `config.toml` comes from `orrery init`, take `"spawn(*)"` out of its `ask` list, or the commands you allow are asked too.
+- A run stops when the agent makes the same call with the same result again and again (`[tools] repeatLimit`).
 
 **New**
 
 - Orrery Desktop: every agent CLI you use in one window, with views from extensions. It uses this harness for its sessions.
+- A rule such as `spawn(git *)` covers `git` alone too.
+- `orrery run --until "<command>"` goes on until that command passes.
 - `orrery machine`: the other computers Orrery Desktop reaches over SSH.
 - `orrery command`: list, show and run what the desktop app and its extensions offer, from a session's terminal.
 - `orrery skills install`: Orrery's own skill for the agent CLIs on this computer.

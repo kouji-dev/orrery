@@ -304,7 +304,7 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 | Key | Asks for |
 |---|---|
 | `read` · `write` | Paths, such as `"$WORKSPACE/**"`. In `read`, the word `"processes"` is not a path: it lets a view call `processes()`, the list of what Orrery runs ([Views](views.md#orrerys-processes)). |
-| `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. Declaring it is also what lets a start the extension marks as its own (`own`) run without the default ask; a start it does not mark is asked like the agent's. |
+| `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. Declaring it is also what lets a start the extension marks as its own (`own`) run without the default ask, until the person's rules name commands (then it is asked, and refused where only named commands may run); a start it does not mark is asked like the agent's. |
 | `net` | Hosts it may reach. |
 | `creds` | Named credentials. |
 | `mem.read` · `mem.write` | Memory scopes. |

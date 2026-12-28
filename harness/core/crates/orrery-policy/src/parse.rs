@@ -327,6 +327,8 @@ pub fn load_toml(
     let mut subjects: Vec<(String, RuleLists)> = Vec::new();
     for (key, value) in &doc.permissions.subjects {
         match value {
+            // No rule: what builds the floor reads it.
+            toml::Value::String(v) if crate::actions::closes_commands(key, v) => {}
             toml::Value::String(v) => {
                 let (list, rule) = crate::actions::expand_one(key, v)
                     .map_err(|why| ParseError::at(&file, line_of(text, key), why, key))?;

@@ -83,17 +83,14 @@ impl InertMinter {
             Decision::Ask {
                 prompt,
                 rule,
+                fallback,
                 call: c,
                 aspect,
                 scope,
-                ..
             } => Decision::Ask {
                 prompt: prompt.clone(),
                 rule: *rule,
-                fallback: Box::new(Decision::Deny {
-                    rule: *rule,
-                    reason: crate::engine::unanswered(call),
-                }),
+                fallback: Box::new(self.shadow(fallback, call)),
                 call: *c,
                 aspect: *aspect,
                 scope: scope.clone(),

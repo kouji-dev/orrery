@@ -139,3 +139,12 @@ Each shared pattern, when to use it, and where it is used.
   `PolicyEngine::check_typed`, so a deny holds and the audit has it. It keeps the end of the output, and ends with everything it started.
 - **Where:** `orrery run --until` (`orrery-cli-core/src/cmd/run.rs`, `orrery-harness/src/until.rs`). Next: `/until` in a session (`Fmy6kb98icm`).
 - **Limit:** runs that belong together share one budget only after `Agents::share_budget`.
+
+## The built-in rules never outrank what a person wrote
+
+- **What:** the built-in ask before a command is a rule with its own source name. Whatever a person wrote about commands is read first.
+- **When:** anything that treats a default differently from a written rule: the order, a consent mode, what "always" keeps, an extension's own program.
+- **How:** `floor_spawn_ask` (`orrery-policy/src/engine.rs`) is the one test for it, `ResolvedRules::names_commands` says whether somebody lists commands, and
+  `PolicyEngine::in_mode` is the one place a consent mode answers. When the default goes away is `floor_for` in `orrery-config/src/merge.rs`.
+- **Where:** `check`, `check_typed`, `check_own_spawn`, `settle_as`, `explain`.
+- **Limit:** commands only. For the other aspects a list still replaces the default.

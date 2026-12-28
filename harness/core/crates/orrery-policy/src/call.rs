@@ -28,6 +28,9 @@ pub struct PendingCall {
     /// For a command: whether it runs in a folder outside the workspace ([`Self::in_folder`]). An allow then covers it only
     /// when it names the folder or allows every command.
     pub elsewhere: bool,
+    /// For a command: the folder of the workspace it runs in, when that is not where the session works: from there, or in full
+    /// when it is not below it. The same line can do something else there.
+    pub below: Option<String>,
 }
 
 /// The input a command's folder is matched as: `spawn(git *, param:cwd=../other)`.
@@ -44,6 +47,7 @@ impl PendingCall {
             specifier: None,
             params: BTreeMap::new(),
             elsewhere: false,
+            below: None,
         }
     }
 
@@ -68,15 +72,31 @@ impl PendingCall {
         self
     }
 
-    /// Say which folder a command runs in: `folder`, as [`real_path`] gave it, and whether that is below one of `roots`.
+    /// Say which folder a command runs in: `folder`, as [`real_path`] gave it, and whether that is below one of `roots`. The
+    /// last one is where the session works.
     #[must_use]
     pub fn in_folder(mut self, folder: &Path, roots: &[&Path]) -> Self {
-        let here = key(folder);
-        self.elsewhere = !roots
+        let (here, shown) = (key(folder), slashed(folder));
+        let roots: Vec<String> = roots
             .iter()
             .map(|root| key(&real_path(&root.to_string_lossy(), Path::new(""))))
-            .any(|root| Path::new(&here).starts_with(root));
-        self.with_param(CWD, slashed(folder))
+            .collect();
+        let below = |root: &String| Path::new(&here).strip_prefix(root).ok();
+        self.elsewhere = !roots.iter().any(|root| below(root).is_some());
+        self.below = match roots.last().and_then(below) {
+            _ if self.elsewhere => None,
+            None => Some(shown.clone()),
+            Some(rest) => match rest.components().count() {
+                0 => None,
+                // Its own capitals, which the key does not have.
+                deep => {
+                    let mut names: Vec<_> = shown.rsplit('/').take(deep).collect();
+                    names.reverse();
+                    Some(names.join("/"))
+                }
+            },
+        };
+        self.with_param(CWD, shown)
     }
 
     /// Its folder, when that is outside the workspace: what a person has to see beside the command.
@@ -87,12 +107,15 @@ impl PendingCall {
             .map(String::as_str)
     }
 
-    /// The same as words for a person, on one line: "in `<folder>`, outside the workspace: ", or nothing.
+    /// Its folder as words for a person, on one line: "in `<folder>`, outside the workspace: ", "in `<folder>`: " for one in
+    /// it, or nothing.
     pub(crate) fn place(&self) -> String {
-        self.outside().map_or_else(String::new, |f| {
-            let f = f.replace(|c: char| c.is_control() || c == '`', "?");
-            format!("in `{f}`, outside the workspace: ")
-        })
+        let plain = |f: &str| f.replace(|c: char| c.is_control() || c == '`', "?");
+        match (self.outside(), &self.below) {
+            (Some(f), _) => format!("in `{}`, outside the workspace: ", plain(f)),
+            (None, Some(f)) => format!("in `{}`: ", plain(f)),
+            (None, None) => String::new(),
+        }
     }
 
     /// Calling a namespaced tool.
@@ -157,6 +180,7 @@ impl PendingCall {
         let digest = orrery_audit::Digest::of_bytes(self.target.as_bytes());
         let place = self
             .outside()
+            .or(self.below.as_deref())
             .map_or_else(String::new, |f| format!(" in {f}"));
         format!("spawn({program} … {digest}){place}")
     }

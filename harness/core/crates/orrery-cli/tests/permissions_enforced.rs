@@ -341,6 +341,26 @@ fn bash(home: &Path, ws: &Path, input: &serde_json::Value) -> String {
     String::from_utf8_lossy(&orrery_in(home, &argv).stdout).into_owned()
 }
 
+/// Decision 0202: beside an allowed command, one no rule names is refused when nobody can be asked, with the rule that allows
+/// it; `--consent always` does not add it to the list.
+#[test]
+fn beside_an_allowed_command_another_one_is_refused_with_its_rule() {
+    let home = home("[permissions]\nallow = [\"spawn(git *)\"]\n");
+    let ws = common::workspace();
+    let run = |line: &str| {
+        bash(
+            home.path(),
+            ws.path(),
+            &serde_json::json!({ "command": line }),
+        )
+    };
+    let git = run("git");
+    assert!(git.contains("usage: git"), "the command alone: {git}");
+    let other = run("echo HELLO-THERE");
+    assert!(other.contains("spawn(echo *)"), "{other}");
+    assert!(!other.contains("--consent always"), "{other}");
+}
+
 /// An allowed command covers that command in the workspace: not in another folder, whose git config can name a program to
 /// run, and not with a file read into it.
 #[test]
