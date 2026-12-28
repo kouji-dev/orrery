@@ -10,6 +10,15 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - Esc and a failed reply end "working" for Claude Code. A failed reply needs you.
 - pi, and other agents that report their own status, show working, needs you and done.
 - Moving through a prompt with the arrows no longer counts as an answer.
+- Selecting text in a terminal copies it when you let go, and says "Copied". Esc clears the selection. Turn it off in Settings, Terminals, Copy on select.
+- New session has a New folder button beside the Folder field, and the choose-folder button is the height of the field.
+- The agent tag between a pane's switcher and its path is gone.
+- An extension you install, update or remove shows in the open sessions at once, with no restart.
+- Orrery looks for an update every hour, not only when it starts.
+- Orrery Desktop always opens: when its setup file does not read, it starts from your last good setup and says so.
+- Text pasted into or sent to an agent never presses keys and never answers its questions.
+- Orrery's own agent opens in the folder you pick, and Stop really ends it.
+- Turning error reports off really stops them.
 
 ## 0.30.20
 
