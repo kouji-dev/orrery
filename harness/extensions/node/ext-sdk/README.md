@@ -84,8 +84,8 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 
 | | |
 |---|---|
-| `ctx.fs.list(path, { recursive, limit })` | What is under a directory. A path this call may not read is **not named**. A recursive list skips `.git` and what `.gitignore` names (root and nested); a one-folder list shows everything. |
-| `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes. There is no "read the whole file". |
+| `ctx.fs.list(path, { recursive, limit })` | What is under a directory. A path this call may not read is **not named**. A recursive list skips `.git` and what `.gitignore` names (root and nested); a one-folder list shows everything. Rejects when the folder is not there or is a file. |
+| `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes, from byte `offset`: `{ text, eof, total }`, and `bytes_b64` when a piece is not whole text. There is no "read the whole file". |
 | `ctx.fs.write(path, text, { atomic })` | All-or-nothing by default; reverted if the call is cancelled. |
 | `ctx.proc.run(program, args, { cwd, timeoutMs })` | Contained, under the call's wall clock, output capped. |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
@@ -93,7 +93,7 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table / .text / .markdown` | **Describes** a surface; never draws one. |
 | `ctx.signal` | An `AbortSignal` that fires on `$/cancel`. One call, not the connection. |
-| `ctx.budget` | `{ wall_clock_ms, output_bytes, memory_bytes }`. |
+| `ctx.budget` | `{ wall_clock_ms, output_bytes, memory_bytes, result_bytes }`. `result_bytes`: what one result may be, as its JSON in bytes, before the model gets only part of it; absent on an older host. |
 | `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table. Live: a change is seen by the next call. `get` reads one key. |
 | `ctx.agents.spawn({ task, … })` · `.join(id)` | Start an agent (the Rust `AgentSpawnParams`, camelCase; `parent` defaults to the calling agent) → its id; wait for it → its report. |
 | `ctx.person.ask(question, choices?)` · `ctx.person.ask(question, { kind, … })` | Ask the person → their answer. A kind (decision 0083): `choose { choices, many }`, `confirm { detail }`, `text { placeholder, multiline }`, `form { fields }`; JSON for `many` and `form`. Rejects in a non-interactive run or when they cancel. |

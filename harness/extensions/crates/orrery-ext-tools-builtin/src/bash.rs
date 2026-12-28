@@ -12,7 +12,7 @@ use orrery_proto::Outcome;
 use serde_json::Value;
 
 use crate::path::normalise;
-use crate::{string_arg, text_outcome};
+use crate::{string_arg, text_outcome, whole_arg};
 
 /// What the model reads about `bash`: which OS, which shell, and what to
 /// reach for instead of the unix tools a Windows shell does not have.
@@ -52,10 +52,7 @@ pub(crate) async fn run(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome>
     }
     // The call's wall clock is a default, not a ceiling (decision 0032 §3):
     // `timeout_ms` shortens or lengthens it.
-    request.timeout_ms = input
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .filter(|ms| *ms > 0);
+    request.timeout_ms = whole_arg(&input, "timeout_ms", 0)?.filter(|ms| *ms > 0);
     request.output_bytes = Some(ctx.budget.output_bytes);
     let window = request.timeout_ms.unwrap_or(ctx.budget.wall_clock_ms);
 

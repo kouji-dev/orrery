@@ -13,7 +13,7 @@ use crate::broker::{BrokerFacade, DeniesEverything};
 ///
 /// # Why this is not `orrery_tools::ToolBudget`
 ///
-/// It is the same three numbers, and it is deliberately a second type: this
+/// It is the same four numbers, and it is deliberately a second type: this
 /// crate is **published** and `orrery-tools` is not, so the extension-facing
 /// ceiling cannot be the registry's own. `orrery-host` converts at the boundary
 /// — one function, `orrery_host::host::ceiling_of`, and both halves are asserted
@@ -28,6 +28,10 @@ pub struct ToolBudget {
     /// How much memory a spawned process may take. `None` for in-process tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_bytes: Option<u64>,
+    /// What one result may be, as its JSON in bytes, before the model gets only
+    /// part of it. `None`: an older host, or nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_bytes: Option<u64>,
 }
 
 impl ToolBudget {
@@ -38,6 +42,7 @@ impl ToolBudget {
             wall_clock_ms,
             output_bytes,
             memory_bytes: None,
+            result_bytes: None,
         }
     }
 
@@ -48,19 +53,28 @@ impl ToolBudget {
         self
     }
 
+    /// Also say how large one result may be before the model gets part of it.
+    #[must_use]
+    pub const fn with_result(mut self, result_bytes: u64) -> Self {
+        self.result_bytes = Some(result_bytes);
+        self
+    }
+
     /// The tighter of two ceilings, field by field. Narrowing never loosens.
     #[must_use]
     pub fn narrow(self, other: Self) -> Self {
         Self {
             wall_clock_ms: self.wall_clock_ms.min(other.wall_clock_ms),
             output_bytes: self.output_bytes.min(other.output_bytes),
-            memory_bytes: match (self.memory_bytes, other.memory_bytes) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, b) => b,
-            },
+            memory_bytes: tighter(self.memory_bytes, other.memory_bytes),
+            result_bytes: tighter(self.result_bytes, other.result_bytes),
         }
     }
+}
+
+/// The smaller of two limits, where `None` is no limit.
+fn tighter(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.into_iter().chain(b).min()
 }
 
 impl Default for ToolBudget {

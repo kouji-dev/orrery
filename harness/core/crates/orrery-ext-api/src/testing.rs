@@ -238,10 +238,30 @@ impl BrokerFacade for MockBroker {
             allowed,
         });
 
+        let unseen = || BrokerError::Io {
+            message: format!("{what} is not there, or this call may not read it"),
+        };
+        let inside = self.allows(Aspect::Read, &req.path.join("*").display().to_string());
+
         // The files the test declared, filtered to the ones this call may both
         // see and read. A mock that named a file the grants do not cover would
         // teach an author the opposite of what a real session does.
         let files = self.files.lock();
+        let is_file = files.contains_key(&req.path);
+        // With no file declared at all, any folder is an empty one.
+        if is_file || !(files.is_empty() || files.keys().any(|p| p.starts_with(&req.path))) {
+            return Err(if !(allowed && inside) {
+                unseen()
+            } else if is_file {
+                BrokerError::Io {
+                    message: format!("{what} is a file, not a folder"),
+                }
+            } else {
+                BrokerError::Io {
+                    message: format!("no such file or folder: {what}"),
+                }
+            });
+        }
         let mut entries: Vec<ListEntry> = Vec::new();
         for (path, contents) in files.iter() {
             let Ok(rest) = path.strip_prefix(&req.path) else {
@@ -258,6 +278,9 @@ impl BrokerFacade for MockBroker {
                 is_dir: false,
                 size: Some(contents.len() as u64),
             });
+        }
+        if entries.is_empty() && !inside {
+            return Err(unseen());
         }
         let limit = usize::try_from(req.limit).unwrap_or(usize::MAX);
         let truncated = entries.len() > limit;
@@ -553,5 +576,47 @@ fn parse_grant(raw: &str) -> Capability {
     match scope {
         Some(scope) => Capability::scoped(aspect, [scope]),
         None => Capability::all(aspect),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a listing of `path` says went wrong.
+    async fn refused(broker: &MockBroker, path: &str) -> String {
+        match broker.list(ListRequest::new(path, 100).recursive()).await {
+            Err(BrokerError::Io { message }) => message,
+            other => panic!("{path}: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_root_that_cannot_be_listed_is_an_error_as_in_a_session() {
+        let broker = MockBroker::new(vec![parse_grant("read:/ws/**")]);
+        broker.add_file("/ws/a.txt", "a");
+        broker.add_file("/out/secret", "shh");
+
+        assert_eq!(
+            refused(&broker, "/ws/no").await,
+            "no such file or folder: /ws/no"
+        );
+        assert_eq!(
+            refused(&broker, "/ws/a.txt").await,
+            "/ws/a.txt is a file, not a folder"
+        );
+        for hidden in ["/out", "/out/secret", "/nowhere"] {
+            assert_eq!(
+                refused(&broker, hidden).await,
+                format!("{hidden} is not there, or this call may not read it")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mock_with_no_file_lists_an_empty_folder() {
+        let broker = MockBroker::new(vec![parse_grant("read:/ws/**")]);
+        let listing = broker.list(ListRequest::new("/ws", 100)).await.unwrap();
+        assert!(listing.entries.is_empty());
     }
 }

@@ -46,7 +46,7 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 |---|---|
 | `tools.deferAt` | Past this share of the window, a group is found by search. Default `0.10`. |
 | `tools.outputShare` | One tool result's cap, as a share of the window. Default `0.10`. |
-| `tools.outputMaxTokens` | One tool result's cap, in tokens; the smaller of the two applies. Default `20000`. |
+| `tools.outputMaxTokens` | One tool result's cap, in tokens; the smaller of the two applies. Default `20000`. What is left out can be read in parts ([Tool output](../extend/context-and-memory.md#tool-output)). |
 | `tools.repeatLimit` | End a run once the same calls gave the same results this many times in a row. Default `5`, at least `2`; `0` turns it off ([how](../automate/run.md#an-agent-that-goes-in-circles)). |
 | `tools.clearAt` | Past this share of the window, old results are cleared. Default `0.70`; `1` turns it off ([Tool output](../extend/context-and-memory.md#tool-output)). |
 

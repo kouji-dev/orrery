@@ -16,8 +16,9 @@ use orrery_proto::Outcome;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::lines::{Lines, MAX_LINE};
 use crate::path::normalise;
-use crate::{bad_input, cancelled, string_arg, text_outcome};
+use crate::{bad_input, cancelled, string_arg, text_outcome, whole_arg};
 
 /// How many entries a walk will look at before it stops.
 ///
@@ -49,11 +50,9 @@ fn root(input: &Value) -> PathBuf {
 }
 
 /// A count the model asked for, between 1 and [`MAX_ASKED`].
-fn asked(input: &Value, name: &str, default: usize) -> usize {
-    input
-        .get(name)
-        .and_then(Value::as_u64)
-        .map_or(default, |n| n.clamp(1, MAX_ASKED) as usize)
+#[allow(clippy::result_large_err)]
+fn asked(input: &Value, name: &str, default: usize) -> Result<usize, Outcome> {
+    Ok(whole_arg(input, name, 0)?.map_or(default, |n| n.clamp(1, MAX_ASKED) as usize))
 }
 
 /// What a walk found.
@@ -128,11 +127,80 @@ fn cut_short(what: &str) -> String {
     )
 }
 
-/// Search a tree, bounded per file.
+/// Search one file to its end, in pieces: the matching lines, and what to say
+/// after them. `refused` is why it could not be listed, and the answer when it
+/// cannot be read as a file either.
+async fn grep_file(
+    file: &Path,
+    shown: &str,
+    matcher: &Regex,
+    max: usize,
+    refused: Outcome,
+    ctx: &CallCtx,
+) -> Result<(Vec<String>, String), Outcome> {
+    let mut file = match Lines::open(ctx, file).await {
+        Ok(file) => file,
+        Err(stopped @ Outcome::Cancelled { .. }) => return Err(stopped),
+        // Both reasons: why it is no folder, and why it is no file either.
+        Err(unread) => {
+            return Err(match (refused, unread) {
+                (
+                    Outcome::Failed { code, message },
+                    Outcome::Failed {
+                        message: unread, ..
+                    },
+                ) => Outcome::Failed {
+                    code,
+                    message: format!("{message}\n{unread}"),
+                },
+                (refused, _) => refused,
+            });
+        }
+    };
+    if file.binary {
+        return Err(bad_input(format!(
+            "`{shown}` is not text, so there are no lines to search"
+        )));
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut held = 0;
+    let mut long = 0;
+    let mut notes = String::new();
+    while lines.len() < max {
+        let Some(line) = file.next().await? else {
+            break;
+        };
+        if held >= ctx.budget.output_bytes {
+            notes.push_str(&format!(
+                "\n[stopped after {held} bytes of matching lines: narrow the pattern]"
+            ));
+            break;
+        }
+        long += u64::from(line.cut);
+        let text = String::from_utf8_lossy(&line.bytes);
+        let text = text.lines().next().unwrap_or_default();
+        if matcher.is_match(text) {
+            let hit = format!("{shown}:{}: {}", line.number, text.trim_end());
+            held += hit.len() as u64;
+            lines.push(hit);
+        }
+    }
+    if long > 0 {
+        notes.push_str(&format!(
+            "\n[{long} line(s) are longer than {MAX_LINE} bytes: only the start of each was searched]"
+        ));
+    }
+    if let Some(why) = file.cut_short() {
+        notes.push_str(&format!("\n[{why}]"));
+    }
+    Ok((lines, notes))
+}
+
+/// Search a tree, bounded per file, or one file whole.
 pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome> {
     let pattern = string_arg(&input, "pattern")?;
     let root = root(&input);
-    let max = asked(&input, "max_matches", DEFAULT_MAX_MATCHES);
+    let max = asked(&input, "max_matches", DEFAULT_MAX_MATCHES)?;
     // A pattern that is not a regex is still worth looking for, as the literal text it is.
     let (matcher, literal) = match Regex::new(&pattern) {
         Ok(re) => (re, false),
@@ -146,7 +214,16 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         ),
     };
 
-    let walked = walk(&root, ctx).await?;
+    let walked = match walk(&root, ctx).await {
+        Ok(walked) => walked,
+        Err(stopped @ Outcome::Cancelled { .. }) => return Err(stopped),
+        Err(refused) => {
+            let shown = input.get("path").and_then(Value::as_str).unwrap_or(".");
+            let (lines, notes) = grep_file(&root, shown, &matcher, max, refused, ctx).await?;
+            let report = grep_report(&pattern, literal, &lines, max) + &notes;
+            return Ok(text_outcome(ctx, report));
+        }
+    };
     let mut lines: Vec<String> = Vec::new();
     let mut truncated_files: Vec<String> = Vec::new();
     for (file, rel) in &walked.files {
@@ -188,6 +265,23 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         }
     }
 
+    let mut report = grep_report(&pattern, literal, &lines, max);
+    if !truncated_files.is_empty() {
+        report.push_str(&format!(
+            "\n[only the first {} bytes of {} file(s) were searched: {}]",
+            ctx.budget.output_bytes,
+            truncated_files.len(),
+            truncated_files.join(", ")
+        ));
+    }
+    if walked.truncated {
+        report.push_str(&cut_short("searched"));
+    }
+    Ok(text_outcome(ctx, report))
+}
+
+/// What `grep` says: the matching lines, then what the pattern and the count did.
+fn grep_report(pattern: &str, literal: bool, lines: &[String], max: usize) -> String {
     let mut report = if lines.is_empty() {
         format!("no match for `{pattern}`")
     } else {
@@ -203,18 +297,7 @@ pub(crate) async fn grep(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             "\n[stopped at {max} matches: narrow the pattern or `path`, or raise max_matches (at most {MAX_ASKED})]"
         ));
     }
-    if !truncated_files.is_empty() {
-        report.push_str(&format!(
-            "\n[only the first {} bytes of {} file(s) were searched: {}]",
-            ctx.budget.output_bytes,
-            truncated_files.len(),
-            truncated_files.join(", ")
-        ));
-    }
-    if walked.truncated {
-        report.push_str(&cut_short("searched"));
-    }
-    Ok(text_outcome(ctx, report))
+    report
 }
 
 /// List the files matching a glob.
@@ -225,7 +308,7 @@ pub(crate) async fn glob(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
         .map_err(|e| bad_input(format!("`{pattern}` is not a glob: {e}")))?
         .compile_matcher();
 
-    let max = asked(&input, "max_results", DEFAULT_MAX_PATHS);
+    let max = asked(&input, "max_results", DEFAULT_MAX_PATHS)?;
     let walked = walk(&root, ctx).await?;
     let hits: Vec<String> = walked
         .files

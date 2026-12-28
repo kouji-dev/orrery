@@ -87,6 +87,10 @@ impl NativeExtension for Probe {
                 },
                 Err(e) => e.into_outcome(),
             },
+            "budget" => Outcome::Ok {
+                surface: None,
+                value: Some(json!(ctx.budget)),
+            },
             "pause" => {
                 let ms = input["ms"].as_u64().unwrap_or(0);
                 tokio::select! {
@@ -169,6 +173,7 @@ async fn call(
             wall_clock_ms: 5_000,
             output_bytes: 1 << 20,
             memory_bytes: None,
+            result_bytes: Some(6_400),
         },
         caller: Some("agent:main".to_owned()),
         at: None,
@@ -200,6 +205,18 @@ async fn ext_load_lists_the_tools_and_takes_the_config() {
         orrery_ext_sdk::data_dir().as_deref(),
         Some(std::path::Path::new("/data/probe"))
     );
+}
+
+#[tokio::test]
+async fn a_tool_sees_the_budget_the_host_sent() {
+    let (host, _guest) = start(Probe::default());
+    let outcome = call(&host, "budget", json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
+    let Outcome::Ok { value: Some(v), .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(v["result_bytes"], 6_400);
 }
 
 #[tokio::test]

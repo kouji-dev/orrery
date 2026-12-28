@@ -93,6 +93,7 @@ impl Rig {
                 wall_clock_ms: self.budget.wall_clock_ms,
                 output_bytes: self.budget.output_bytes,
                 memory_bytes: self.budget.memory_bytes,
+                result_bytes: self.budget.result_bytes,
             },
             cancel.clone(),
             self.broker.for_call(call, cancel),
@@ -123,14 +124,14 @@ fn probe_exe() -> PathBuf {
         .join(format!("contain_probe{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// A 10 MB file under a 4 KB ceiling comes back `Truncated` — and, the half
-/// that matters, **nothing ever pulled more than the ceiling plus one buffer**.
+/// A 10 MB file under a 4 KB ceiling comes back as its first lines and a last
+/// one naming the next call — and, the half that matters, **nothing ever pulled more than the ceiling plus one buffer**.
 /// A limit applied after the read has already put 10 MB in the heap.
 #[tokio::test]
 async fn read_respects_the_output_ceiling() {
-    let rig = Rig::open(ToolBudget::new(30_000, CEILING));
+    let rig = Rig::open(ToolBudget::new(30_000, CEILING).with_result(CEILING));
     let big = rig.path("big.txt");
-    std::fs::write(&big, "x".repeat(10 * 1024 * 1024)).unwrap();
+    std::fs::write(&big, "0123456\n".repeat(10 * 1024 * 128)).unwrap();
 
     let outcome = BuiltinTools::new()
         .call(
@@ -141,17 +142,15 @@ async fn read_respects_the_output_ceiling() {
         .await
         .expect("the harness carried the call");
 
-    match &outcome {
-        Outcome::Truncated {
-            bytes_emitted,
-            limit,
-            ..
-        } => {
-            assert_eq!(*limit, CEILING);
-            assert!(*bytes_emitted <= CEILING, "emitted {bytes_emitted} bytes");
-        }
-        other => panic!("a 10 MB file under a 4 KB ceiling must truncate, got {other:?}"),
-    }
+    let size = outcome.model_len();
+    assert!(size <= CEILING, "emitted {size} bytes");
+    let text = text_of(&outcome);
+    let lines = text.matches("0123456\n").count();
+    assert!(lines > 0, "{text}");
+    assert_eq!(
+        text.lines().last().unwrap(),
+        format!("[lines 1 to {lines}. For more: offset {}]", lines + 1)
+    );
 
     let peak = rig.broker.peak_pulled();
     assert!(

@@ -10,6 +10,8 @@ export interface ToolBudget {
   wall_clock_ms: number;
   output_bytes: number;
   memory_bytes?: number | null;
+  /** What one result may be, as its JSON in bytes, before the model gets only part of it. Absent: an older host. */
+  result_bytes?: number | null;
 }
 
 /** What a listing found. Never names what the call may not read. */
@@ -22,6 +24,8 @@ export interface ReadChunk {
   text: string;
   eof: boolean;
   total?: number | null;
+  /** The exact bytes, when `text` could not carry them: a piece may end inside a character. */
+  bytes_b64?: string;
 }
 
 export interface SpawnOutput {

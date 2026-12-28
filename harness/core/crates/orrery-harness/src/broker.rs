@@ -79,8 +79,30 @@ struct Caller {
     scope: AgentScope,
     /// Who the person is told is asking, when it is not the broker's own.
     asked_by: Option<Subject>,
-    /// An `ext:<id>` deny that matched the called tool's extension.
+    /// The extension whose tool was called, or that asks outside a call.
+    ext: Option<orrery_proto::ExtId>,
+    /// An `ext:<id>` deny that matched it.
     denied: Option<BrokerError>,
+}
+
+/// The `ext:<id>` deny that refuses `call`, if one does.
+///
+/// Only an explicit deny: an extension's declared grants are not rules, so "no
+/// rule allows it" proves nothing here.
+fn denied_to(
+    engine: &PolicyEngine,
+    ext: &orrery_proto::ExtId,
+    call: &PendingCall,
+) -> Option<BrokerError> {
+    let explained = engine.explain(call, &Subject::Ext(ext.clone()));
+    let reason = explained.reason;
+    explained
+        .rule
+        .filter(|r| r.matched && r.list == orrery_policy::RuleList::Deny)
+        .map(|rule| BrokerError::Denied {
+            rule: rule.id,
+            reason,
+        })
 }
 
 impl CallOrigins {
@@ -380,28 +402,19 @@ impl PolicyBroker {
             _ => (self.subject.clone(), self.scope.clone()),
         };
         // An `ext:<id>` deny narrows what that extension's tool may touch,
-        // whoever called it, and what it asks outside a call. Only an explicit
-        // deny: an extension's declared grants are not rules, so "no rule
-        // allows it" proves nothing here.
+        // whoever called it, and what it asks outside a call.
         let ext = match origin {
             Some(o) => o.ext,
             None => self.ext.clone(),
         };
-        let denied = ext.and_then(|ext| {
-            let explained = self.engine.explain(call, &Subject::Ext(ext));
-            let reason = explained.reason;
-            explained
-                .rule
-                .filter(|r| r.matched && r.list == orrery_policy::RuleList::Deny)
-                .map(|rule| BrokerError::Denied {
-                    rule: rule.id,
-                    reason,
-                })
-        });
+        let denied = ext
+            .as_ref()
+            .and_then(|ext| denied_to(&self.engine, ext, call));
         Caller {
             subject,
             scope,
             asked_by,
+            ext,
             denied,
         }
     }
@@ -551,7 +564,7 @@ impl PolicyBroker {
         let budget = ToolBudget {
             wall_clock_ms: u64::MAX,
             output_bytes: u64::MAX,
-            memory_bytes: self.budget.memory_bytes,
+            ..self.budget
         };
         self.broker.spawn(token, spec, &budget).await.map_err(io)
     }
@@ -599,12 +612,19 @@ impl PolicyBroker {
         }
     }
 
-    /// What a walk needs from this broker, owned, so it can run off the
-    /// async runtime.
-    fn lister(&self) -> Lister {
+    /// What a walk of `root` needs from this broker, owned, so it can run off
+    /// the async runtime. It asks as the caller a read of `root` would.
+    fn lister(&self, root: &Path) -> Lister {
+        let caller = self.caller(&PendingCall::read(root.display().to_string()));
+        let rules = self.engine.rules();
         Lister {
             engine: self.engine.clone(),
-            subject: self.subject.clone(),
+            subject: caller.subject,
+            scope: caller.scope,
+            // With no rule of its own it is refused what the agent is, which every caller is asked already.
+            ext: caller
+                .ext
+                .filter(|ext| rules.mentions(&Subject::Ext(ext.clone()))),
             cancel: self.cancel.clone(),
         }
     }
@@ -643,9 +663,36 @@ fn io(e: impl std::fmt::Display) -> BrokerError {
     }
 }
 
+/// Why a file could not be read. Below a file is as missing as anywhere else:
+/// saying "not a directory" would tell that a hidden file is there.
+fn unread(e: orrery_broker::BrokerError) -> BrokerError {
+    const NO_SUCH_FILE: i32 = 2;
+    io(match e {
+        orrery_broker::BrokerError::Io { path, source }
+            if source.kind() == std::io::ErrorKind::NotADirectory =>
+        {
+            orrery_broker::BrokerError::Io {
+                path,
+                source: std::io::Error::from_raw_os_error(NO_SUCH_FILE),
+            }
+        }
+        e => e,
+    })
+}
+
 fn cancelled() -> BrokerError {
     BrokerError::Cancelled {
         reason: CancelReason::User,
+    }
+}
+
+/// The one answer about a folder this call may not see, whether it is there or not.
+fn unseen(asked: &Path) -> BrokerError {
+    BrokerError::Io {
+        message: format!(
+            "{} is not there, or this call may not read it",
+            asked.display()
+        ),
     }
 }
 
@@ -656,18 +703,41 @@ const WALK_CHECK_EVERY: usize = 256;
 struct Lister {
     engine: Arc<PolicyEngine>,
     subject: Subject,
+    scope: AgentScope,
+    /// The extension whose own denies narrow the walk.
+    ext: Option<orrery_proto::ExtId>,
     cancel: Option<CancellationToken>,
 }
 
 impl Lister {
     /// Whether this call would be allowed to read this path.
     ///
-    /// [`PolicyEngine::explain`] rather than [`PolicyEngine::check`] on
+    /// [`PolicyEngine::explain_in`] rather than [`PolicyEngine::check`] on
     /// purpose: a listing is a question, not an action, and `check` would mint
     /// a capability token per directory entry that nothing would ever redeem.
     fn may_read(&self, path: &Path) -> bool {
         let call = PendingCall::read(path.display().to_string());
-        self.engine.explain(&call, &self.subject).verdict == Verdict::Allow
+        self.engine
+            .explain_in(&call, &self.subject, &self.scope)
+            .verdict
+            == Verdict::Allow
+            && self
+                .ext
+                .as_ref()
+                .is_none_or(|ext| denied_to(&self.engine, ext, &call).is_none())
+    }
+
+    /// Whether a rule names this very path to refuse it, or to ask: a listing never asks.
+    fn denied(&self, path: &Path) -> bool {
+        let call = PendingCall::read(path.display().to_string());
+        self.engine
+            .explain_in(&call, &self.subject, &self.scope)
+            .rule
+            .is_some_and(|r| r.matched && r.list != orrery_policy::RuleList::Allow)
+            || self
+                .ext
+                .as_ref()
+                .is_some_and(|ext| denied_to(&self.engine, ext, &call).is_some())
     }
 
     /// Whether anything inside this directory could be read.
@@ -685,7 +755,37 @@ impl Lister {
             .is_some_and(CancellationToken::is_cancelled)
     }
 
-    fn walk(&self, root: PathBuf, recursive: bool, limit: usize) -> BrokerResult<Listing> {
+    /// Why `root` could not be listed. What is wrong with it is said only when
+    /// the rules allow it and what is in it: otherwise the answer would tell
+    /// what is there.
+    fn unlisted(&self, asked: &Path, root: &Path, why: &std::io::Error) -> BrokerError {
+        if !(self.may_read(root) && self.may_read_under(root)) {
+            return unseen(asked);
+        }
+        let asked = asked.display();
+        let message = if std::fs::metadata(root).is_ok_and(|m| !m.is_dir()) {
+            format!("{asked} is a file, not a folder")
+        } else if matches!(
+            why.kind(),
+            // Below a file: the file may be hidden, and says no more than a missing one.
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        ) {
+            format!("no such file or folder: {asked}")
+        } else {
+            format!("{asked}: {why}")
+        };
+        BrokerError::Io { message }
+    }
+
+    /// Everything under `root` this call may read. `asked` is the root as the
+    /// caller wrote it, for the errors.
+    fn walk(
+        &self,
+        asked: &Path,
+        root: &Path,
+        recursive: bool,
+        limit: usize,
+    ) -> BrokerResult<Listing> {
         // A walk has to *look* at what it will not report — a readable file can
         // sit under a directory that is not itself readable — so looking has a
         // ceiling of its own. Without it, a glob over a drive is bounded only
@@ -694,16 +794,19 @@ impl Lister {
         let mut examined = 0usize;
         let mut entries: Vec<ListEntry> = Vec::new();
         let mut truncated = false;
-        let mut queue: Vec<(PathBuf, Arc<Vec<IgnoreRule>>)> = vec![(root, Arc::default())];
+        let mut queue: Vec<(PathBuf, Arc<Vec<IgnoreRule>>)> =
+            vec![(root.to_path_buf(), Arc::default())];
 
         if self.cancelled() {
             return Err(cancelled());
         }
         'walk: while let Some((dir, inherited)) = queue.pop() {
-            // A directory that cannot be listed is one this call cannot see,
-            // which is the same answer a denied read gives.
-            let Ok(read) = std::fs::read_dir(&dir) else {
-                continue;
+            let read = match std::fs::read_dir(&dir) {
+                Ok(read) => read,
+                Err(why) if dir == root => return Err(self.unlisted(asked, root, &why)),
+                // Below the root, a directory that cannot be listed is one this
+                // call cannot see.
+                Err(_) => continue,
             };
             // Pruned before descent, so `node_modules` or `target` cannot use up the cap before the source.
             let rules = if recursive {
@@ -757,6 +860,10 @@ impl Lister {
             }
         }
 
+        // Only now: a grant deeper down still lists.
+        if entries.is_empty() && (self.denied(root) || !self.may_read_under(root)) {
+            return Err(unseen(asked));
+        }
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(Listing { entries, truncated })
     }
@@ -897,7 +1004,11 @@ impl BrokerFacade for PolicyBroker {
         // the result.
         let ceiling = req.limit.min(self.budget.output_bytes).max(1);
         let budget = ToolBudget::new(self.budget.wall_clock_ms, ceiling);
-        let mut reader = self.broker.read(token, &path, &budget).await.map_err(io)?;
+        let mut reader = self
+            .broker
+            .read_at(token, &path, req.offset, &budget)
+            .await
+            .map_err(unread)?;
         let counter = reader.counter();
         let (bytes, truncated) = reader.take_bytes().await.map_err(io)?;
         self.peak_pull.fetch_max(counter.pulled(), Ordering::SeqCst);
@@ -916,8 +1027,10 @@ impl BrokerFacade for PolicyBroker {
         // time: the walk runs on the blocking pool, and the stop races it. The
         // walk also looks at the token itself, so an abandoned one ends soon
         // after rather than walking on for nobody.
-        let lister = self.lister();
-        let walk = tokio::task::spawn_blocking(move || lister.walk(root, req.recursive, limit));
+        let lister = self.lister(&root);
+        let walk = tokio::task::spawn_blocking(move || {
+            lister.walk(&req.path, &root, req.recursive, limit)
+        });
         let joined = match &self.cancel {
             Some(cancel) => tokio::select! {
                 biased;
@@ -1008,7 +1121,7 @@ impl BrokerFacade for PolicyBroker {
             output_bytes: req.output_bytes.map_or(self.budget.output_bytes, |b| {
                 b.min(self.budget.output_bytes)
             }),
-            memory_bytes: self.budget.memory_bytes,
+            ..self.budget
         };
         let child = self.broker.spawn(token, spec, &budget).await.map_err(io)?;
         // Stopping the wait is stopping the child: dropping it ends its tree.
@@ -1367,11 +1480,16 @@ mod walk_tests {
         let lister = Lister {
             engine: Arc::new(PolicyEngine::new(rules)),
             subject: Subject::Agent,
+            scope: AgentScope {
+                agent: "main".to_owned(),
+                branch: orrery_proto::BranchId::new(),
+                tools: vec!["*".to_owned()],
+                grant: orrery_proto::Grant::nothing(),
+            },
+            ext: None,
             cancel: None,
         };
-        let listing = lister
-            .walk(dir.to_path_buf(), true, limit)
-            .expect("the walk runs");
+        let listing = lister.walk(dir, dir, true, limit).expect("the walk runs");
         let names = listing
             .entries
             .iter()

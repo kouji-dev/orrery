@@ -1135,6 +1135,83 @@ async fn a_big_result_is_cut_and_the_file_holds_all_of_it() {
     }
 }
 
+/// Notes the size it was told a result may have, and answers one of `over`
+/// bytes more.
+struct Told {
+    over: usize,
+    bytes: Mutex<Vec<Option<u64>>>,
+}
+
+#[async_trait]
+impl ToolHost for Told {
+    async fn call(
+        &self,
+        _ref: &ToolRef,
+        _input: serde_json::Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
+        let told = ctx.budget().result_bytes;
+        self.bytes.lock().push(told);
+        // `["xx…"]` is 4 bytes and its text.
+        let size = usize::try_from(told.unwrap()).unwrap() + self.over;
+        Ok(Outcome::Ok {
+            surface: None,
+            value: Some(serde_json::json!(["x".repeat(size - 4)])),
+        })
+    }
+}
+
+/// A tool is told the size the cut goes by: a result of exactly that size is
+/// whole, and one byte more is cut. What is kept of a value is indented.
+#[tokio::test]
+async fn a_tool_is_told_what_one_result_may_be() {
+    for over in [0, 1] {
+        let rig = Rig::open().await;
+        let dir = tempfile::tempdir().unwrap();
+        let script = Script::new();
+        let host = Arc::new(Told {
+            over,
+            bytes: Mutex::new(Vec::new()),
+        });
+        let b = built(
+            &rig,
+            vec![
+                script.call("builtin.read", r#"{"path":"f"}"#),
+                script.text(),
+            ],
+            16_000,
+            host.clone(),
+            ContextOps::default(),
+            KernelConfig {
+                output_dir: Some(dir.path().to_path_buf()),
+                ..KernelConfig::default()
+            },
+        );
+        turn(&rig, &b.kernel, "read").await;
+        assert_eq!(*host.bytes.lock(), [Some(1_600 * 4)]);
+        let seen = b.seen.lock();
+        let value = seen[1]
+            .messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .find_map(|c| match c {
+                ContentBlock::ToolResult {
+                    outcome: Outcome::Ok { value, .. },
+                    ..
+                } => value.clone(),
+                _ => None,
+            })
+            .expect("the result");
+        if over == 0 {
+            assert!(value.is_array(), "under the cap nothing changes");
+        } else {
+            let path = value["capped"]["path"].as_str().expect("it is cut");
+            let kept = std::fs::read_to_string(path).unwrap();
+            assert!(kept.starts_with("[\n  \"xxx"), "{kept:.20}");
+        }
+    }
+}
+
 /// A result under the cap is not touched.
 #[tokio::test]
 async fn a_small_result_is_left_alone() {

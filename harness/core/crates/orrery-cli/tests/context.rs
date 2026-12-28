@@ -518,12 +518,16 @@ fn a_skill_scoped_elsewhere_is_refused_naming_the_scope() {
 // ------------------------------------------------- 0119 · tool output ---
 
 #[test]
-fn a_200_kb_read_is_cut_for_the_model_and_kept_in_a_file_until_the_session_goes() {
+fn a_large_output_is_cut_for_the_model_and_kept_in_a_file_until_the_session_goes() {
     let p = Project::new("[windows.\"stub\"]\ntokens = 16000\n");
     p.write("big.txt", &"line of the big file\n".repeat(10_000));
     p.trust();
-    p.stub.will_call("read", json!({ "path": "big.txt" }));
-    let out = p.run(&p.root, "read it");
+    // A read sizes its own page, so it is never cut: a search is.
+    p.stub.will_call(
+        "grep",
+        json!({ "pattern": "big file", "path": "big.txt", "max_matches": 1000 }),
+    );
+    let out = p.run(&p.root, "search it");
     assert!(out.status.success(), "{}", stderr(&out));
     let session = p.session();
     let requests = p.stub.requests();
@@ -545,7 +549,7 @@ fn a_200_kb_read_is_cut_for_the_model_and_kept_in_a_file_until_the_session_goes(
             .unwrap()
             .matches("line of the big file")
             .count(),
-        10_000,
+        1_000,
         "it holds all of it"
     );
 

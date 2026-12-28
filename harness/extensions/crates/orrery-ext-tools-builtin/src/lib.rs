@@ -12,8 +12,8 @@
 //!
 //! §4.5's objective-5 complaint is that a limit checked *after* the fact has
 //! already let the bytes into memory. So nothing here calls `read_to_end`:
-//! [`read`](BuiltinTools) asks the broker for at most `output_bytes` and reports
-//! [`Outcome::Truncated`] when there was more, `grep` does the same per file,
+//! [`read`](BuiltinTools) asks the broker for at most `output_bytes` at a time and
+//! answers one page, naming the next, `grep` reads as much of each file,
 //! and `bash`'s output is pumped by the broker with a closed pipe at the
 //! ceiling.
 //!
@@ -36,13 +36,14 @@
 mod bash;
 mod diff;
 mod files;
+mod lines;
 mod path;
 mod search;
 
 use async_trait::async_trait;
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_platform::{Os, Shell};
-use orrery_proto::{Aspect, CancelReason, Outcome};
+use orrery_proto::{Aspect, CancelReason, Outcome, SurfaceKind};
 use serde_json::Value;
 
 /// The bundle's manifest, parsed by the same parser a third party's goes
@@ -107,6 +108,119 @@ pub(crate) fn string_arg(input: &Value, name: &str) -> Result<String, Outcome> {
         .ok_or_else(|| bad_input(format!("`{name}` is required and must be a string")))
 }
 
+/// The whole number `name`, at least `min`, or `None` when it was not given.
+///
+/// `700.0` is 700: models write it. Anything else is said, never dropped.
+#[allow(clippy::result_large_err)]
+pub(crate) fn whole_arg(input: &Value, name: &str, min: u64) -> Result<Option<u64>, Outcome> {
+    let Some(given) = input.get(name) else {
+        return Ok(None);
+    };
+    given
+        .as_u64()
+        .or_else(|| {
+            given
+                .as_f64()
+                .filter(|n| *n >= 0.0 && n.fract() == 0.0)
+                .map(|n| n as u64)
+        })
+        .filter(|n| *n >= min)
+        .map(Some)
+        .ok_or_else(|| {
+            bad_input(format!(
+                "`{name}` takes a whole number, {min} or more, not {given}"
+            ))
+        })
+}
+
+/// What `text` takes inside a JSON string, in bytes: how the kernel measures a
+/// result. Counted, not written: a read asks it for each line.
+pub(crate) fn json_len(text: &str) -> u64 {
+    text.bytes()
+        .map(|b| match b {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => 2,
+            0..=0x1f => 6,
+            _ => 1,
+        })
+        .sum()
+}
+
+/// An argument that would do something else than asked if it were ignored.
+fn refused_arg(tool: &str, input: &Value) -> Option<Outcome> {
+    let set = |name: &str| {
+        !matches!(
+            input.get(name),
+            None | Some(Value::Null | Value::Bool(false))
+        )
+    };
+    match tool {
+        "write" if set("append") => Some(bad_input(
+            "write takes no `append`: it replaces the whole file, so nothing was written. \
+             Use edit to add to a file, or write all of its new content.",
+        )),
+        "bash" => ["background", "run_in_background"]
+            .into_iter()
+            .find(|name| set(name))
+            .map(|name| {
+                bad_input(format!(
+                    "bash takes no `{name}`: it waits for the command, so nothing was started. \
+                     Start it with tasks.start instead."
+                ))
+            }),
+        _ => None,
+    }
+}
+
+/// The line that names the arguments `tool` does not take, if there are any.
+fn ignored_line(def: &ToolDef, input: &Value) -> Option<String> {
+    let takes = def.input_schema.get("properties")?.as_object()?;
+    let ignored: Vec<String> = input
+        .as_object()?
+        .keys()
+        .filter(|name| !takes.contains_key(*name))
+        // Models trained on other tools send it with every command.
+        .filter(|name| !(def.name == "bash" && *name == "description"))
+        .map(|name| format!("`{name}`"))
+        .collect();
+    if ignored.is_empty() {
+        return None;
+    }
+    let mut names = ignored.join(", ");
+    // The model wrote them: a long name must not fill the result.
+    if let Some((at, _)) = names.char_indices().nth(200) {
+        names.truncate(at);
+        names.push('…');
+    }
+    let takes: Vec<&str> = takes.keys().map(String::as_str).collect();
+    Some(format!(
+        "[ignored: {} takes no {names}. It takes {}]",
+        def.name,
+        takes.join(", ")
+    ))
+}
+
+/// `outcome` with `line` in front of the text the model reads.
+fn with_first_line(mut outcome: Outcome, line: &str) -> Outcome {
+    match &mut outcome {
+        Outcome::Ok { surface, value } => {
+            if let Some(Value::String(text)) = value.as_mut().and_then(|v| v.get_mut("text")) {
+                *text = format!("{line}\n{text}");
+            }
+            prefix_surface(surface.as_mut(), line);
+        }
+        Outcome::Truncated { surface, .. } => prefix_surface(surface.as_mut(), line),
+        Outcome::Failed { message, .. } => *message = format!("{line}\n{message}"),
+        _ => {}
+    }
+    outcome
+}
+
+fn prefix_surface(surface: Option<&mut orrery_proto::Surface>, line: &str) {
+    if let Some(SurfaceKind::Markdown { value, .. }) = surface.map(|s| &mut s.kind) {
+        *value = format!("{line}\n{value}");
+    }
+}
+
 #[async_trait]
 impl NativeExtension for BuiltinTools {
     fn manifest(&self) -> &str {
@@ -121,17 +235,15 @@ impl NativeExtension for BuiltinTools {
         vec![
             ToolDef::new("read")
                 .described(
-                    "Read a file. Returns at most the call's output ceiling; \
-                     a longer file comes back truncated and says so.",
+                    "Read a file, whole or some of its lines. When there is more than fits, \
+                     its last line says which lines these are and the `offset` of the next ones.",
                 )
                 .with_schema(serde_json::json!({
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "The file to read." },
-                        "limit": {
-                            "type": "integer",
-                            "description": "How many bytes at most. Capped by the call's ceiling."
-                        }
+                        "offset": { "type": "integer", "minimum": 0, "description": "The line to start at, counted from 1 (default 1)." },
+                        "limit": { "type": "integer", "minimum": 1, "description": "How many lines at most (default: as many as fit)." }
                     },
                     "required": ["path"]
                 }))
@@ -182,7 +294,7 @@ impl NativeExtension for BuiltinTools {
                 .requiring([Aspect::Spawn]),
             ToolDef::new("grep")
                 .described(
-                    "Search the files under a directory, line by line, bounded per file. \
+                    "Search one file whole, or the files under a directory, line by line, bounded per file. \
                      Skips `.git` and whatever `.gitignore` files inside the walk ignore. \
                      Paths come back relative to the workspace (to `path` when it is absolute).",
                 )
@@ -193,7 +305,7 @@ impl NativeExtension for BuiltinTools {
                             "type": "string",
                             "description": "A Rust regex matched against each line (`wor.d` matches `world`); one that does not compile is searched as literal text."
                         },
-                        "path": { "type": "string", "description": "The directory to search (default: the workspace)." },
+                        "path": { "type": "string", "description": "The file or directory to search (default: the workspace)." },
                         "max_matches": { "type": "integer", "description": "How many matching lines to report (default 200, at most 1000)." }
                     },
                     "required": ["pattern"]
@@ -230,8 +342,19 @@ impl NativeExtension for BuiltinTools {
         if ctx.is_cancelled() {
             return Ok(cancelled());
         }
+        if let Some(refused) = refused_arg(tool, &input) {
+            return Ok(refused);
+        }
+        let ignored = self
+            .tools()
+            .iter()
+            .find(|def| def.name == tool)
+            .and_then(|def| ignored_line(def, &input));
         let outcome = match tool {
-            "read" => files::read(input, ctx).await,
+            "read" => {
+                let reserved = ignored.as_ref().map_or(0, |line| json_len(line) + 2);
+                files::read(input, ctx, reserved).await
+            }
             "write" => files::write(input, ctx).await,
             "edit" => files::edit(input, ctx).await,
             "bash" => bash::run(input, ctx).await,
@@ -247,8 +370,28 @@ impl NativeExtension for BuiltinTools {
         // Both halves are an [`Outcome`]: the `Err` side is how a tool stops
         // early with a refusal or a bad-input report, not a failure of the
         // harness to carry the call.
-        Ok(match outcome {
-            Ok(o) | Err(o) => o,
+        let (Ok(outcome) | Err(outcome)) = outcome;
+        Ok(match ignored {
+            Some(line) => with_first_line(outcome, &line),
+            None => outcome,
         })
+    }
+}
+
+#[cfg(test)]
+mod json_len_tests {
+    #[test]
+    fn it_is_what_the_json_takes() {
+        for c in (0..=0x2fff_u32)
+            .filter_map(char::from_u32)
+            .chain(['日', '🦀'])
+        {
+            let json = serde_json::to_string(&c.to_string()).unwrap();
+            assert_eq!(
+                super::json_len(&c.to_string()),
+                json.len() as u64 - 2,
+                "{c:?}"
+            );
+        }
     }
 }

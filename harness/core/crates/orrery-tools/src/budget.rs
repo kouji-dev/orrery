@@ -17,6 +17,10 @@ pub struct ToolBudget {
     /// How much memory a spawned process may take. `None` for in-process tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_bytes: Option<u64>,
+    /// What one result may be, as its JSON in bytes, before the model gets only
+    /// part of it. `None`: an older host, or nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_bytes: Option<u64>,
 }
 
 impl ToolBudget {
@@ -27,6 +31,7 @@ impl ToolBudget {
             wall_clock_ms,
             output_bytes,
             memory_bytes: None,
+            result_bytes: None,
         }
     }
 
@@ -34,6 +39,13 @@ impl ToolBudget {
     #[must_use]
     pub const fn with_memory(mut self, memory_bytes: u64) -> Self {
         self.memory_bytes = Some(memory_bytes);
+        self
+    }
+
+    /// Also say how large one result may be before the model gets part of it.
+    #[must_use]
+    pub const fn with_result(mut self, result_bytes: u64) -> Self {
+        self.result_bytes = Some(result_bytes);
         self
     }
 
@@ -46,11 +58,8 @@ impl ToolBudget {
         Self {
             wall_clock_ms: self.wall_clock_ms.min(other.wall_clock_ms),
             output_bytes: self.output_bytes.min(other.output_bytes),
-            memory_bytes: match (self.memory_bytes, other.memory_bytes) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, b) => b,
-            },
+            memory_bytes: tighter(self.memory_bytes, other.memory_bytes),
+            result_bytes: tighter(self.result_bytes, other.result_bytes),
         }
     }
 }
@@ -75,15 +84,24 @@ impl ToolBudget {
     }
 }
 
+/// The smaller of two limits, where `None` is no limit.
+fn tighter(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    a.into_iter().chain(b).min()
+}
+
 #[cfg(test)]
 mod tests {
     use super::ToolBudget;
 
     #[test]
     fn derives_from_scope_and_manifest() {
-        let profile = ToolBudget::new(60_000, 1 << 20).with_memory(1 << 30);
+        let profile = ToolBudget::new(60_000, 1 << 20)
+            .with_memory(1 << 30)
+            .with_result(400);
         let agent = ToolBudget::new(10_000, 4 << 20);
-        let tool = ToolBudget::new(30_000, 1 << 10).with_memory(1 << 20);
+        let tool = ToolBudget::new(30_000, 1 << 10)
+            .with_memory(1 << 20)
+            .with_result(300);
 
         assert_eq!(
             ToolBudget::effective(profile, agent, Some(tool)),
@@ -91,6 +109,7 @@ mod tests {
                 wall_clock_ms: 10_000, // the agent's
                 output_bytes: 1 << 10, // the tool's
                 memory_bytes: Some(1 << 20),
+                result_bytes: Some(300), // the smaller of the two that said
             }
         );
     }
@@ -107,7 +126,7 @@ mod tests {
 
     #[test]
     fn narrowing_never_loosens() {
-        let tight = ToolBudget::new(1, 1).with_memory(1);
+        let tight = ToolBudget::new(1, 1).with_memory(1).with_result(1);
         let loose = ToolBudget::new(u64::MAX, u64::MAX);
         assert_eq!(tight.narrow(loose), tight);
         assert_eq!(loose.narrow(tight), tight);

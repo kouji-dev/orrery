@@ -219,6 +219,7 @@ pub(crate) fn to_wire(def: ToolDef) -> wire::ToolWire {
             wall_clock_ms: c.wall_clock_ms,
             output_bytes: c.output_bytes,
             memory_bytes: c.memory_bytes,
+            result_bytes: c.result_bytes,
         }),
         command: def.command,
     }
@@ -479,6 +480,7 @@ impl Guest {
             wall_clock_ms: p.budget.wall_clock_ms,
             output_bytes: p.budget.output_bytes,
             memory_bytes: p.budget.memory_bytes,
+            result_bytes: p.budget.result_bytes,
         };
         let mut ctx = CallCtx::new(
             p.call.parse().unwrap_or_else(|_| CallId::new()),

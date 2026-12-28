@@ -51,6 +51,7 @@ use orrery_audit::{Audit, AuditEvent, CallOutcome};
 use orrery_policy::{CapabilityToken, TokenLedger};
 use orrery_proto::Aspect;
 use orrery_tools::ToolBudget;
+use tokio::io::AsyncSeekExt as _;
 
 pub use contain::MemoryEnforcement;
 pub use creds::{CredStore, CredUse, FileCredStore, MemoryCredStore, RequestSlot};
@@ -178,6 +179,34 @@ impl LocalBroker {
     #[must_use]
     pub fn creds_store(&self) -> &Arc<dyn CredStore> {
         &self.creds
+    }
+
+    /// [`Broker::read`], from `offset` bytes into the file. Past its end there is nothing to read.
+    ///
+    /// Not on [`Broker`], for the reason [`Self::net_stream`] is not.
+    ///
+    /// # Errors
+    ///
+    /// When the token is not good, is for something else, or the read fails.
+    pub async fn read_at(
+        &self,
+        t: CapabilityToken,
+        path: &Path,
+        offset: u64,
+        budget: &ToolBudget,
+    ) -> Result<LimitedReader<tokio::fs::File>, BrokerError> {
+        let path = &self.redeem_path(&t, Aspect::Read, path)?;
+        let mut file = tokio::fs::File::open(path)
+            .await
+            .map_err(|e| BrokerError::io(path, e))?;
+        // A pipe has no place to go to, and still reads from its start.
+        if offset > 0 {
+            file.seek(std::io::SeekFrom::Start(offset))
+                .await
+                .map_err(|e| BrokerError::io(path, e))?;
+        }
+        self.record(&t, "broker.read", CallOutcome::Ok);
+        Ok(LimitedReader::new(file, budget.output_bytes))
     }
 
     /// Send a request and stream its body, under a `net` token for its host.
@@ -330,12 +359,7 @@ impl Broker for LocalBroker {
         path: &Path,
         budget: &ToolBudget,
     ) -> Result<LimitedReader<tokio::fs::File>, BrokerError> {
-        let path = &self.redeem_path(&t, Aspect::Read, path)?;
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(|e| BrokerError::io(path, e))?;
-        self.record(&t, "broker.read", CallOutcome::Ok);
-        Ok(LimitedReader::new(file, budget.output_bytes))
+        self.read_at(t, path, 0, budget).await
     }
 
     async fn write(

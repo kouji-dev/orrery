@@ -17,6 +17,7 @@ person updating: what they see, can do, or must change now. The desktop app has 
   They were ignored, so there was no limit or no price.
 - `orrery config set` refuses a name nothing reads.
 - A node opens or resumes no session while your settings do not read. It says the file and the line.
+- `limit` of the built-in `read` counts lines. It counted bytes.
 - A run stops when the agent makes the same call with the same result again and again (`[tools] repeatLimit`).
 
 **New**
@@ -28,6 +29,11 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - An extension attached with `/extensions reload` works as in a new session: its guards are asked and it reads its settings. Before,
   its guards were never asked, and it could use the network after you refused that when you installed it for yourself. An open node or editor had the same
   gap for an extension installed after it started.
+- The agent reads any part of a file, with `offset` and `limit` in lines, and its last line names the next call. In a small window it got the start and the
+  end of a long file, and could not reach the middle without a shell command.
+- `grep` searches one file when `path` is a file. It said "no match". A path that is not there is an error now, for `glob` too.
+- A built-in tool names the arguments it does not take. `append` on `write` and `background` on `bash` are refused: they were dropped without a word.
+- A cut output says which lines are left out. It could take more than its limit in text full of accents or quotes, and show a short text twice.
 - A sub-agent that works longer than five minutes still delivers its report. The call that waited fails as before, and the report comes when it is done.
 - An agent with `context: fork` reads the conversation in order. Its messages were mixed with those of the main agent, and a provider could refuse them.
 - A sub-agent out of turns says that a message continues it. A message to one you stopped starts it again. It was lost.
@@ -43,4 +49,7 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - `orrery-view` is a new crate: views written in Rust.
 - `ctx.agents.message` rejects for an agent someone stopped, and answers `resumed` when it started one again. A wait for an agent ends with its call:
   build with this version of `orrery-ext-sdk` or `@getorrery/ext`, or the report of a call cut at its limit is lost as before.
+- `ctx.fs.read` starts at `offset`. It gave the start of the file each time. `ctx.fs.list` rejects for a folder that is not there and for a file:
+  it answered an empty list. `MockBroker` does the same.
+- `ctx.budget.result_bytes` says how large a result may be before the model gets only part of it.
 - `orrery ext check` checks an extension before you publish it.

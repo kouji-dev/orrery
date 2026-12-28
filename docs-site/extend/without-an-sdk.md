@@ -63,11 +63,12 @@ The model sees it as `python-hello-raw.greet`. A string in `problems` (something
 
 ```json
 {"jsonrpc": "2.0", "id": 2, "method": "tool/call", "params": {"call": "c1", "tool": "greet",
-  "input": {"name": "Ada"}, "budget": {"wall_clock_ms": 10000, "output_bytes": 65536},
+  "input": {"name": "Ada"}, "budget": {"wall_clock_ms": 10000, "output_bytes": 65536,
+             "result_bytes": 80000},
   "caller": "person"}}
 ```
 
-`tool` is the bare name. `budget` is the ceiling the call runs under; `caller` and `at` say who called and where. The answer is always an outcome, `ok` or `failed`:
+`tool` is the bare name. `budget` is the ceiling the call runs under, and its `result_bytes` how large the answer may be, as JSON, before the model gets only part of it; `caller` and `at` say who called and where. The answer is always an outcome, `ok` or `failed`:
 
 ```json
 {"jsonrpc": "2.0", "id": 2, "result": {"outcome": {"t": "ok", "value": "hello, Ada"}}}

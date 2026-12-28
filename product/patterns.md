@@ -185,3 +185,12 @@ Each shared pattern, when to use it, and where it is used.
 - **When:** any store of sessions, and any code that compares numbers of rows.
 - **How:** `next_seq` in the store, `effective_mark` in `orrery-session/src/algebra.rs` for the summary a branch stands on, the conformance suite for every store.
 - **Limit:** forks stored before 0.6.0 number from 1.
+
+## A tool sizes its page to what the model gets
+
+- **What:** the kernel tells each call how large its result may be before it is cut (`result_bytes`, in bytes of JSON). A tool with more to say answers one page
+  that fits, and its last line names the next call.
+- **When:** any tool whose answer can be longer than a small model's cap: a file, a list, a log.
+- **How:** `ctx.budget.result_bytes`; `read` in `orrery-ext-tools-builtin/src/files.rs` measures the page as the kernel does (`Outcome::model_len`).
+- **Used by:** `read`. `grep` and `glob` keep their counts and are cut by the kernel.
+- **Limit:** absent on a host before 0.6.0; a hook that adds text after the tool can still push a page over.

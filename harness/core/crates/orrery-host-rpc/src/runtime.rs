@@ -534,6 +534,8 @@ impl ToolHandler for RemoteTool {
                 wall_clock_ms: self.budget.wall_clock_ms,
                 output_bytes: self.budget.output_bytes,
                 memory_bytes: self.budget.memory_bytes,
+                // The call's own size does not reach here. Never `None`: that is an older host.
+                result_bytes: self.budget.result_bytes.or(Some(self.budget.output_bytes)),
             },
             caller: Some(caller_word(&ctx.caller)),
             at: match &ctx.caller {

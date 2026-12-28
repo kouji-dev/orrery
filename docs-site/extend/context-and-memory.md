@@ -117,7 +117,9 @@ The kernel applies the edits to the log only, and records them as a `context.edi
 
 ## Tool output
 
-A result is capped where it enters the log, at the smaller of `tools.outputShare` of the window (10%) and `tools.outputMaxTokens` (20,000). Past it the model gets the first and last parts and a line with the path of the whole output, in `<state>/output/<session>/<call>.txt`. The screen still shows all of it.
+A result is capped where it enters the log, at the smaller of `tools.outputShare` of the window (10%) and `tools.outputMaxTokens` (20,000). Past it the model gets the first and last parts, and a line with what is left out and where to read it, in `<state>/output/<session>/<call>.txt`: `Lines 29 to 192 of 200 are left out. The whole output is in <path>: read it with offset 29.` The screen still shows all of it.
+
+The built-in tools reach any part of a file, with no shell command: `read` with that `offset`, or `grep` on the kept output ([the built-in tools](../use/tools.md#reading-a-long-file)). A result cut inside one long line names no line, only the file.
 
 When the prompt passes `tools.clearAt` of the window (70%), old results are cleared: oldest first, never this turn's, the latest five stay, and only if that frees at least 10% of the window, so the cache rewrite is worth it. A cleared result leaves a line saying what it was and how to get it back. A read says to read it again; output that cannot be fetched again is kept in the file first, and the line gives its path. The thread keeps the original, and one notice says how much was freed.
 
@@ -238,7 +240,8 @@ A setup with its own endpoint (`baseUrl`) uses the right-hand column, since a ga
 - **A failure is capped as a result is,** to its first part, with no file kept: a tool that fails with megabytes of text loses the rest.
 - **The output folder holds whatever tools printed,** secrets included, like the session store beside it, and takes disk until `orrery session rm`.
 - **A clear rewrites the cache from that point once,** and the model may read a file again that it had already read.
-- **`grep` skips a file with a NUL byte in what it reads.** It has no lines to report.
+- **`grep` skips a file with a NUL byte in its first 1 MiB.** It has no lines to report.
+- **A structured result is kept as indented JSON,** so it has lines to read by, unless that takes more than 4 MiB: then it is one line.
 - **Binary output has no kind of its own.** `read` decodes a binary file as lossy text, and that text is capped and cleared like any other.
 - **A result holding an image is not capped.** An MCP result with an `image` part stays whole up to the 1 MiB ceiling, so a large one costs its tokens until it is cleared or compacted. An image you attach is part of your message, and is neither capped nor cleared.
 - **A client that was detached still draws `cleared`.** History is rebuilt with the session's clears. What a provider cleared is told by count, so the rows drawn are the oldest it could clear: the best reading, not its own list.

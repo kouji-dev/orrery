@@ -1850,13 +1850,16 @@ impl Kernel {
         }
 
         let call_cancel = pass_cancel.child();
+        // Once for the call: the tool sizes its result to what the cut allows,
+        // and the window can change while it runs.
+        let cap = self.output_cap();
         // The call's own token rides along, so the tool is told when it is
         // stopped (decision 0005) rather than only dropped.
         let call_ctx = CallCtx::new(
             call.call,
             input.subject.clone(),
             input.scope.clone(),
-            self.config.tool_budget,
+            self.config.tool_budget.with_result(cap.saturating_mul(4)),
         )
         .with_cancel(call_cancel.token().clone());
         let charges = Arc::new(Mutex::new(Usage::default()));
@@ -1910,7 +1913,7 @@ impl Kernel {
             budget.charge(&spent);
         }
         // Capped where it enters the log (decision 0119 §1).
-        let outcome = self.capped(input.session, call.call, outcome).await;
+        let outcome = self.capped(input.session, call.call, outcome, cap).await;
         self.append_result(lease, call.call, tool_input.r#ref, outcome)
             .await?;
 
@@ -3987,8 +3990,13 @@ impl Kernel {
 
     /// One tool result, as it enters the log: the model gets part of it when it
     /// is over the cap, and the whole of it stays in a file (decision 0119 §1).
-    async fn capped(&self, session: SessionId, call: CallId, outcome: Outcome) -> Outcome {
-        let cap = self.output_cap();
+    async fn capped(
+        &self,
+        session: SessionId,
+        call: CallId,
+        outcome: Outcome,
+        cap: u64,
+    ) -> Outcome {
         let tokens = outcome.model_len().div_ceil(4);
         // A failure is capped too: an `isError` result of 64 MB would be
         // re-sent on every pass for the rest of the session.
@@ -3996,7 +4004,7 @@ impl Kernel {
             && tokens > cap
         {
             let keep = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
-            let cut: String = message.chars().take(keep).collect();
+            let cut = &message[..crate::output::fitting(message.chars(), keep)];
             return Outcome::Failed {
                 code: code.clone(),
                 message: format!("{cut}… [cut: the failure ran to about {tokens} tokens]"),
@@ -4008,7 +4016,7 @@ impl Kernel {
         {
             return outcome;
         }
-        let text = crate::output::model_text(&outcome);
+        let text = crate::output::whole_text(&outcome);
         let path = match &self.config.output_dir {
             Some(dir) => {
                 crate::output::keep(
@@ -4158,7 +4166,7 @@ impl Kernel {
                 continue;
             };
             calls.push(*call);
-            let text = crate::output::model_text(outcome);
+            let text = crate::output::whole_text(outcome);
             let tool_input = inputs.get(call).copied();
             let kept = match &self.config.output_dir {
                 Some(dir) if crate::output::keep_before_clearing(r#ref) => {

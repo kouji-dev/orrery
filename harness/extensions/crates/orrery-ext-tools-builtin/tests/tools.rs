@@ -14,7 +14,9 @@
 //! for, and what it does with every answer the broker can give.
 
 use orrery_ext_api::testing::{BrokerCall, TestHarness, load_for_test};
-use orrery_ext_api::{NativeExtension, ReadRequest, SpawnOutput, ToolBudget};
+use orrery_ext_api::{
+    BrokerFacade, BrokerResult, NativeExtension, ReadChunk, ReadRequest, SpawnOutput, ToolBudget,
+};
 use orrery_ext_tools_builtin::{BuiltinTools, MANIFEST};
 use orrery_proto::{DiffLineKind, Outcome, SurfaceKind};
 use serde_json::{Value, json};
@@ -108,33 +110,315 @@ async fn read_returns_the_file_through_the_broker() {
     );
 }
 
+/// A host that sends no `result_bytes` also ignores an offset: one bounded
+/// piece, and the rest is said rather than asked for again and again.
 #[tokio::test]
-async fn read_stops_at_the_ceiling_rather_than_reading_to_the_end() {
+async fn read_on_an_older_host_reads_one_piece_and_says_so() {
     let harness = rig().with_file(format!("{WS}/big.txt"), "x".repeat(4096));
-    let outcome = call_with(
-        &harness,
-        "read",
-        json!({ "path": format!("{WS}/big.txt") }),
-        ToolBudget::new(30_000, 64),
-        CancellationToken::new(),
-    )
-    .await;
-    match outcome {
-        Outcome::Truncated {
-            bytes_emitted,
-            limit,
-            ..
-        } => {
-            assert_eq!(limit, 64, "the ceiling is the call's, not the file's");
-            assert_eq!(bytes_emitted, 64);
-        }
-        other => panic!("a file past the ceiling comes back truncated: {other:?}"),
-    }
+    let old = ToolBudget::new(30_000, 64);
+    let text = text_of(&read_with(&harness, json!({ "path": format!("{WS}/big.txt") }), old).await);
+    assert_eq!(
+        text,
+        format!(
+            "{}\n[only the first 64 bytes were read: the rest needs a newer Orrery]",
+            "x".repeat(64)
+        )
+    );
     // And the ask itself was bounded: the rest never entered memory.
     match harness.recorded().as_slice() {
         [BrokerCall::Read { limit, .. }] => assert_eq!(*limit, 64),
         other => panic!("one bounded read: {other:?}"),
     }
+    let far = json!({ "path": format!("{WS}/big.txt"), "offset": 9 });
+    let text = text_of(&read_with(&harness, far, old).await);
+    assert!(text.contains("needs a newer Orrery"), "{text}");
+}
+
+/// Call `read` under a budget.
+async fn read_with(harness: &TestHarness, input: Value, budget: ToolBudget) -> Outcome {
+    call_with(harness, "read", input, budget, CancellationToken::new()).await
+}
+
+/// A budget of `result` bytes for a result, read in pieces of `piece` bytes.
+fn paged(piece: u64, result: u64) -> ToolBudget {
+    ToolBudget::new(30_000, piece).with_result(result)
+}
+
+/// What the kernel measures of a result, in bytes.
+fn measured(outcome: &Outcome) -> u64 {
+    outcome.model_len()
+}
+
+/// `n` numbered lines with quotes, accents and CRLF.
+fn numbered(n: u64) -> String {
+    (1..=n)
+        .map(|i| format!("line {i}: \"é\" and\tmore 日本 words\r\n"))
+        .collect()
+}
+
+/// A page of `numbered(100)`: its text and what `read` says of it.
+async fn part(input: Value) -> Outcome {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(100));
+    let mut input = input;
+    input["path"] = json!(format!("{WS}/a.txt"));
+    // Pieces of 37 bytes: lines and characters are split across them.
+    read_with(&harness, input, paged(37, 12_800)).await
+}
+
+#[tokio::test]
+async fn read_gives_the_lines_asked_for_and_names_the_next() {
+    let text = text_of(&part(json!({ "offset": 70, "limit": 2 })).await);
+    assert_eq!(
+        text,
+        "line 70: \"é\" and\tmore 日本 words\r\nline 71: \"é\" and\tmore 日本 words\r\n\
+         [lines 70 to 71. For more: offset 72]",
+        "the end was not read, so no total"
+    );
+}
+
+#[tokio::test]
+async fn read_says_the_total_when_the_end_was_read() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(100));
+    let ask = |input: Value| read_with(&harness, input, paged(1 << 20, 12_800));
+    let path = format!("{WS}/a.txt");
+    let text = text_of(&ask(json!({ "path": path, "offset": 70, "limit": 2 })).await);
+    assert!(
+        text.ends_with("[lines 70 to 71 of 100. For more: offset 72]"),
+        "{text}"
+    );
+    let text = text_of(&ask(json!({ "path": path, "offset": 99 })).await);
+    assert!(text.ends_with("\r\n[lines 99 to 100 of 100]"), "{text}");
+}
+
+#[tokio::test]
+async fn read_returns_a_file_that_fits_as_it_is() {
+    let whole = text_of(&part(json!({})).await);
+    assert_eq!(whole, numbered(100));
+    let whole = text_of(&part(json!({ "offset": 0, "limit": 100 })).await);
+    assert_eq!(whole, numbered(100), "offset 0 is line 1");
+
+    // To the byte: a result that fits exactly has nothing added.
+    let file = "\"é\"\n".repeat(200);
+    let harness = rig().with_file(format!("{WS}/b.txt"), file.clone());
+    let fits = json!({ "text": file }).to_string().len() as u64;
+    let input = json!({ "path": format!("{WS}/b.txt") });
+    let outcome = read_with(&harness, input.clone(), paged(100, fits)).await;
+    assert_eq!(text_of(&outcome), file);
+    let outcome = read_with(&harness, input, paged(100, fits - 1)).await;
+    assert!(text_of(&outcome).contains("[lines 1 to "), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn read_shows_the_start_of_a_line_larger_than_a_page() {
+    let file = format!("one\n{}\nthree\n", "\"é".repeat(20_000));
+    let harness = rig().with_file(format!("{WS}/a.txt"), file);
+    let path = format!("{WS}/a.txt");
+    let first = text_of(&read_with(&harness, json!({ "path": path }), paged(999, 3_200)).await);
+    assert!(first.starts_with("one\n[lines 1 to 1"), "{first}");
+    assert!(first.ends_with(". For more: offset 2]"), "{first}");
+    let outcome = read_with(
+        &harness,
+        json!({ "path": path, "offset": 2 }),
+        paged(999, 3_200),
+    )
+    .await;
+    let text = text_of(&outcome);
+    assert!(text.starts_with("\"é\"é"), "{text}");
+    assert!(
+        text.ends_with(
+            "\n[line 2 is too long for one result: only its start is shown. For more: offset 3]"
+        ),
+        "{text}"
+    );
+    assert!(measured(&outcome) <= 3_200 && measured(&outcome) > 2_900);
+
+    // The last line of the file names no next one.
+    let harness = rig().with_file(&path, "x".repeat(480_000));
+    let text = text_of(&read_with(&harness, json!({ "path": path }), paged(1 << 20, 3_200)).await);
+    assert!(
+        text.ends_with("\n[line 1 is too long for one result: only its start is shown]"),
+        "{text}"
+    );
+}
+
+/// Only 1 MiB of a line is held, so it is never taken for the whole of it.
+#[tokio::test]
+async fn read_says_when_it_holds_only_the_start_of_a_line() {
+    let file = format!("{}\nend", "x".repeat(3 << 20));
+    let harness = rig().with_file(format!("{WS}/a.txt"), file);
+    let input = json!({ "path": format!("{WS}/a.txt") });
+    let text = text_of(&read_with(&harness, input, paged(1 << 20, 64 << 20)).await);
+    assert!(
+        text.ends_with(
+            "\n[line 1 is too long for one result: only its start is shown. For more: offset 2]"
+        ),
+        "{}",
+        &text[text.len() - 200..]
+    );
+    // What comes after it is still counted right.
+    let input = json!({ "path": format!("{WS}/a.txt"), "offset": 2 });
+    let text = text_of(&read_with(&harness, input, paged(1 << 20, 64 << 20)).await);
+    assert_eq!(text, "end\n[lines 2 to 2 of 2]");
+    // A line of exactly what is held is whole.
+    let full = format!("{}\nend\n", "x".repeat(1 << 20));
+    let harness = rig().with_file(format!("{WS}/a.txt"), full.clone());
+    let input = json!({ "path": format!("{WS}/a.txt") });
+    for piece in [1 << 20, 700_000] {
+        let text = text_of(&read_with(&harness, input.clone(), paged(piece, 64 << 20)).await);
+        assert!(text == full, "{}", &text[text.len() - 200..]);
+    }
+}
+
+/// A call past its time is cut off with nothing, so a long scan ends first.
+#[tokio::test]
+async fn a_scan_out_of_time_answers_what_it_has() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(500));
+    let path = format!("{WS}/a.txt");
+    let mut budget = paged(1_000, 64 << 20);
+    budget.wall_clock_ms = 0;
+    let ran = |tool: &'static str, input: Value| {
+        let harness = &harness;
+        async move { text_of(&call_with(harness, tool, input, budget, CancellationToken::new()).await) }
+    };
+    let why = "bytes were read: the call's time was running out]";
+    let text = ran("grep", json!({ "pattern": "^line 1:", "path": path })).await;
+    assert!(
+        text.contains("a.txt:1: line 1:") && text.ends_with(why),
+        "{text}"
+    );
+    let text = ran("read", json!({ "path": path })).await;
+    assert!(text.starts_with("line 1:") && text.ends_with(why), "{text}");
+}
+
+/// A page with no room for a line says so, rather than skipping every line.
+#[tokio::test]
+async fn read_with_no_room_for_a_line_is_an_error() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(50));
+    let input = json!({ "path": format!("{WS}/a.txt") });
+    match read_with(&harness, input, paged(1 << 20, 100)).await {
+        Outcome::Failed { message, .. } => {
+            assert!(message.contains("outputMaxTokens"), "{message}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn read_past_the_end_and_an_empty_file_say_so() {
+    for (file, says) in [
+        ("a\nb\nc\n", "the file has 3 lines"),
+        ("a\nb\nc", "the file has 3 lines"),
+        ("a", "the file has 1 line"),
+    ] {
+        let harness = rig().with_file(format!("{WS}/a.txt"), file);
+        let input = json!({ "path": format!("{WS}/a.txt"), "offset": 9 });
+        match read_with(&harness, input, paged(2, 3_200)).await {
+            Outcome::Failed { message, .. } => assert_eq!(message, says),
+            other => panic!("past the end is a failure: {other:?}"),
+        }
+    }
+    let harness = rig().with_file(format!("{WS}/a.txt"), "");
+    let input = json!({ "path": format!("{WS}/a.txt") });
+    let outcome = read_with(&harness, input, paged(64, 3_200)).await;
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(text_of(&outcome), "[the file is empty]");
+}
+
+#[tokio::test]
+async fn a_number_is_taken_or_refused_never_ignored() {
+    let text = text_of(&part(json!({ "offset": 70.0, "limit": 1.0 })).await);
+    assert!(text.starts_with("line 70:"), "{text}");
+    for (tool, name, bad) in [
+        ("read", "limit", json!(0)),
+        ("read", "limit", json!(-1)),
+        ("read", "offset", json!(1.5)),
+        ("read", "offset", json!("7")),
+        ("grep", "max_matches", json!(-1)),
+        ("glob", "max_results", json!(2.5)),
+        ("bash", "timeout_ms", json!(-1)),
+    ] {
+        let harness = rig().with_file(format!("{WS}/a.txt"), "a");
+        let mut input = args_for(tool, &format!("{WS}/a.txt"));
+        input[name] = bad;
+        match call(&harness, tool, input).await {
+            Outcome::Failed { code, message } => {
+                assert_eq!(code, "invalid-input");
+                assert!(
+                    message.contains(name) && message.contains("takes a whole number"),
+                    "{message}"
+                );
+            }
+            other => panic!("`{tool}` ignored a bad `{name}`: {other:?}"),
+        }
+        assert!(harness.recorded().is_empty(), "nothing was done");
+    }
+}
+
+/// Following the last line gives back the file, and no page is over what the
+/// kernel lets through, the ignored line included.
+#[tokio::test]
+async fn pages_never_pass_the_budget_and_add_up_to_the_file() {
+    let file = numbered(6_000);
+    let harness = rig().with_file(format!("{WS}/a.txt"), file.clone());
+    for budget in [3_200, 12_800, 80_000] {
+        let mut read = String::new();
+        let mut offset = Some(1);
+        while let Some(at) = offset {
+            let input = json!({ "path": format!("{WS}/a.txt"), "offset": at, "line": "é\"" });
+            let outcome = read_with(&harness, input, paged(1_001, budget)).await;
+            assert!(measured(&outcome) <= budget, "{}", measured(&outcome));
+            let text = text_of(&outcome);
+            let (first, rest) = text.split_once('\n').expect("the ignored line");
+            assert_eq!(
+                first,
+                "[ignored: read takes no `line`. It takes path, offset, limit]"
+            );
+            let (page, note) = rest.split_at(rest.rfind("[lines ").expect("which lines"));
+            read.push_str(page);
+            offset = note
+                .split_once("offset ")
+                .map(|(_, n)| n.trim_end_matches(']').parse().expect("a number"));
+            assert!(
+                offset.is_none() || measured(&outcome) > budget - 300,
+                "a page is full: {}",
+                measured(&outcome)
+            );
+        }
+        assert_eq!(read, file, "budget {budget}");
+    }
+    for call in harness.recorded() {
+        assert!(matches!(call, BrokerCall::Read { limit: 1_001, .. }));
+    }
+}
+
+/// A broker that is told to stop while it reads the first piece.
+#[derive(Debug)]
+struct StopsAfterOnePiece(CancellationToken);
+
+#[async_trait::async_trait]
+impl BrokerFacade for StopsAfterOnePiece {
+    async fn read(&self, req: ReadRequest) -> BrokerResult<ReadChunk> {
+        assert_eq!(req.offset, 0, "no second piece after the stop");
+        self.0.cancel();
+        Ok(ReadChunk {
+            bytes: b"a\n".to_vec(),
+            eof: false,
+            total: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_stop_between_two_pieces_is_noticed() {
+    let harness = rig();
+    let cancel = CancellationToken::new();
+    let mut ctx = harness.ctx_with("read", paged(2, 3_200), cancel.clone());
+    ctx.broker = std::sync::Arc::new(StopsAfterOnePiece(cancel));
+    let outcome = BuiltinTools::new()
+        .call("read", json!({ "path": format!("{WS}/a.txt") }), &ctx)
+        .await
+        .expect("the harness carries the call");
+    assert!(matches!(outcome, Outcome::Cancelled { .. }), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -591,7 +875,7 @@ async fn grep_reports_matches_it_may_read() {
 async fn grep_skips_a_binary_file() {
     let harness = rig().with_file(
         format!("{WS}/a.db"),
-        "needle   
+        "needle\u{0}\u{0}\u{0}
 ",
     );
     let outcome = call(&harness, "grep", json!({ "pattern": "needle", "path": WS })).await;
@@ -745,6 +1029,171 @@ async fn a_pattern_that_is_not_a_glob_says_so() {
         }
         other => panic!("a malformed glob is a value the model can fix: {other:?}"),
     }
+}
+
+/// `grep` on one file, read in pieces of `piece` bytes.
+async fn grep_one(harness: &TestHarness, input: Value, piece: u64) -> String {
+    let budget = paged(piece, 12_800);
+    text_of(&call_with(harness, "grep", input, budget, CancellationToken::new()).await)
+}
+
+#[tokio::test]
+async fn grep_searches_one_file_whole_in_pieces() {
+    let harness = rig()
+        .with_file(format!("{WS}/a.txt"), numbered(500))
+        .with_file(format!("{WS}/b.txt"), "line 251: not asked for\n");
+    // A path is shown as it was given, before it is normalised.
+    let path = format!("{WS}/./a.txt");
+    let input = json!({ "pattern": "^line 251:.*words$", "path": path });
+    let text = grep_one(&harness, input, 101).await;
+    assert_eq!(
+        text,
+        format!("{path}:251: line 251: \"é\" and\tmore 日本 words")
+    );
+    let input = json!({ "pattern": "absent", "path": path });
+    assert_eq!(
+        grep_one(&harness, input, 101).await,
+        "no match for `absent`"
+    );
+    let input = json!({ "pattern": "line", "path": path, "max_matches": 3 });
+    let text = grep_one(&harness, input, 101).await;
+    assert!(text.contains("[stopped at 3 matches"), "{text}");
+    assert!(!text.contains("line 4:"), "{text}");
+}
+
+#[tokio::test]
+async fn grep_searches_the_first_mebibyte_of_a_longer_line() {
+    let file = format!("start{}hidden\nafter\n", "x".repeat(2 << 20));
+    let harness = rig().with_file(format!("{WS}/a.txt"), file);
+    let input = json!({ "pattern": "hidden|^after", "path": format!("{WS}/a.txt") });
+    let text = grep_one(&harness, input, 1 << 20).await;
+    assert_eq!(
+        text,
+        format!(
+            "{WS}/a.txt:2: after\n[1 line(s) are longer than 1048576 bytes: \
+             only the start of each was searched]"
+        )
+    );
+}
+
+#[tokio::test]
+async fn grep_holds_no_more_matches_than_one_ceiling() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(500));
+    let input = json!({ "pattern": "line", "path": format!("{WS}/a.txt"), "max_matches": 1000 });
+    let text = grep_one(&harness, input, 1_000).await;
+    assert!(text.len() < 1_200, "{}", text.len());
+    assert!(text.contains("bytes of matching lines"), "{text}");
+}
+
+#[tokio::test]
+async fn grep_on_a_binary_file_says_it_is_not_text() {
+    let harness = rig().with_file(format!("{WS}/a.db"), b"needle\0\n".to_vec());
+    let input = json!({ "pattern": "needle", "path": format!("{WS}/a.db") });
+    let text = grep_one(&harness, input, 1 << 20).await;
+    assert!(text.contains("a.db` is not text"), "{text}");
+}
+
+#[tokio::test]
+async fn grep_on_a_file_of_an_older_host_says_what_it_did_not_search() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), numbered(100));
+    let outcome = call_with(
+        &harness,
+        "grep",
+        json!({ "pattern": "^line 1:", "path": format!("{WS}/a.txt") }),
+        ToolBudget::new(30_000, 64),
+        CancellationToken::new(),
+    )
+    .await;
+    let text = text_of(&outcome);
+    assert!(text.contains("a.txt:1: line 1:"), "{text}");
+    assert!(
+        text.contains("[only the first 64 bytes were read: the rest needs a newer Orrery]"),
+        "{text}"
+    );
+}
+
+/// The listing's own error, whatever the read said after it.
+#[tokio::test]
+async fn a_path_that_cannot_be_searched_is_an_error() {
+    let harness = rig()
+        .with_file(format!("{WS}/a.txt"), "needle\n")
+        .with_file("/outside/secret", "needle\n");
+    for tool in ["grep", "glob"] {
+        for (path, says) in [
+            (format!("{WS}/nowhere"), "no such file or folder"),
+            ("/outside/secret".to_owned(), "may not read it"),
+            ("/outside/absent".to_owned(), "may not read it"),
+        ] {
+            match call(&harness, tool, args_for(tool, &path)).await {
+                Outcome::Failed { message, .. } => assert!(message.contains(says), "{message}"),
+                other => panic!("`{tool}` on {path}: {other:?}"),
+            }
+        }
+    }
+    let input = args_for("glob", &format!("{WS}/a.txt"));
+    let text = text_of(&call(&harness, "glob", input).await);
+    assert!(text.contains("is a file, not a folder"), "{text}");
+}
+
+// --- arguments no tool takes ----------------------------------------------
+
+#[tokio::test]
+async fn an_argument_the_tool_does_not_take_is_named_first() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), "one\n");
+    let input = json!({ "pattern": "one", "path": WS, "glob": "*.rs", "-n": true });
+    let outcome = call(&harness, "grep", input).await;
+    let line = "[ignored: grep takes no `glob`, `-n`. It takes pattern, path, max_matches]\n";
+    assert_eq!(text_of(&outcome), format!("{line}a.txt:1: one"));
+    let Outcome::Ok {
+        surface: Some(surface),
+        ..
+    } = &outcome
+    else {
+        panic!("{outcome:?}")
+    };
+    let SurfaceKind::Markdown { value, .. } = &surface.kind else {
+        panic!("{surface:?}")
+    };
+    assert!(value.starts_with(line), "the person sees it too: {value}");
+
+    // On a failure too, and an endless name does not fill the result.
+    let input = json!({ "path": format!("{WS}/no.txt"), "x".repeat(9_000): 1 });
+    let outcome = call(&harness, "read", input).await;
+    assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+    let text = text_of(&outcome);
+    assert!(text.starts_with("[ignored: read takes no `xxx"), "{text}");
+    assert!(
+        text.contains("\nno such file") && text.len() < 400,
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn an_argument_that_changes_what_is_asked_is_refused() {
+    let harness = rig().with_file(format!("{WS}/a.txt"), "one\n");
+    for (tool, name, says) in [
+        ("write", "append", "nothing was written"),
+        ("bash", "background", "tasks.start"),
+        ("bash", "run_in_background", "tasks.start"),
+    ] {
+        let mut input = args_for(tool, &format!("{WS}/a.txt"));
+        input[name] = json!(true);
+        match call(&harness, tool, input).await {
+            Outcome::Failed { message, .. } => assert!(
+                message.contains(&format!("`{name}`")) && message.contains(says),
+                "{message}"
+            ),
+            other => panic!("`{tool}` ran with `{name}`: {other:?}"),
+        }
+    }
+    assert!(harness.recorded().is_empty(), "nothing was done");
+}
+
+#[tokio::test]
+async fn a_description_on_bash_is_taken_without_a_word() {
+    let harness = rig().with_spawn_response(shell(), "hi\n");
+    let input = json!({ "command": "echo hi", "description": "Say hi" });
+    assert_eq!(text_of(&call(&harness, "bash", input).await), "hi\n");
 }
 
 // --- the two rules that hold for every tool -------------------------------

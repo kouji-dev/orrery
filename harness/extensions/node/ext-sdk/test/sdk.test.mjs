@@ -115,6 +115,21 @@ test("a tool's value comes back as an ok outcome", async () => {
   await h.served;
 });
 
+test("ctx.budget says what one result may be, when the host does", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: { size: { async run(_input, ctx) { return { bytes: ctx.budget.result_bytes ?? "older host" }; } } },
+  });
+  const h = host(ext);
+
+  const ask = async (call, budget) =>
+    (await h.ask("tool/call", { call, tool: "size", input: {}, budget })).result.outcome.value.bytes;
+  assert.equal(await ask("c1", { ...BUDGET, result_bytes: 6400 }), 6400);
+  assert.equal(await ask("c2", BUDGET), "older host");
+  h.close();
+  await h.served;
+});
+
 test("a surface from ctx.ui is the outcome's surface", async () => {
   const ext = defineExtension({
     serve: false,

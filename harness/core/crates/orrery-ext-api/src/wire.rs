@@ -395,6 +395,10 @@ pub struct CeilingWire {
     /// How much memory, for anything it spawns.
     #[serde(default)]
     pub memory_bytes: Option<u64>,
+    /// What one result may be, as its JSON in bytes, before the model gets
+    /// only part of it. Absent from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_bytes: Option<u64>,
 }
 
 impl ToolWire {
@@ -414,6 +418,7 @@ impl ToolWire {
                 wall_clock_ms: c.wall_clock_ms,
                 output_bytes: c.output_bytes,
                 memory_bytes: c.memory_bytes,
+                result_bytes: c.result_bytes,
             });
         }
         def
@@ -2776,6 +2781,18 @@ mod tests {
         assert!(json.get("grant").is_none(), "an unset field is left out");
         let back: super::AgentSpawnParams = serde_json::from_value(json).unwrap();
         assert_eq!(back.into_request().unwrap(), ("main".to_owned(), request));
+    }
+
+    /// What one result may be crosses when the host says it, and an older
+    /// host's budget still parses.
+    #[test]
+    fn a_budget_says_what_one_result_may_be_or_nothing() {
+        let old = r#"{"wall_clock_ms":1,"output_bytes":2,"memory_bytes":null}"#;
+        let mut budget: super::CeilingWire = serde_json::from_str(old).unwrap();
+        assert_eq!(budget.result_bytes, None);
+        assert_eq!(serde_json::to_string(&budget).unwrap(), old);
+        budget.result_bytes = Some(3);
+        assert_eq!(serde_json::to_value(budget).unwrap()["result_bytes"], 3);
     }
 
     /// `broker/spawn` carries every field of the native request, so a

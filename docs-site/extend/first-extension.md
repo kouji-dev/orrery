@@ -157,13 +157,14 @@ A linked install is always unpinned and marked `Development` in the ledger.
 
 | Call | What it does |
 |---|---|
-| `ctx.fs.list(path, { recursive, limit })` | What is under a folder. A path this call may not read is not named. |
-| `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes. |
+| `ctx.fs.list(path, { recursive, limit })` | What is under a folder. A path this call may not read is not named. Rejects when the folder is not there or is a file. |
+| `ctx.fs.read(path, { limit, offset })` | At most `limit` bytes, from byte `offset`: `{ text, eof, total }`, and `bytes_b64` with the exact bytes when a piece is not whole text, as when it ends inside a character. |
 | `ctx.fs.write(path, text, { atomic })` | All or nothing by default; reverted if the call is cancelled. |
 | `ctx.proc.run(program, args, { cwd, timeoutMs, own })` | Run a program, contained and time-limited. A command an agent asked for is asked by default. Pass `own: true` (Rust: `SpawnRequest::own()`) only for your extension's own machinery, such as the CLI it wraps: with `spawn` declared and accepted at install, that start is not asked, until the person's rules name commands: then it is asked like the others, and refused where only named commands may run. A `cwd` outside the workspace needs a rule that names the folder or allows every command, and a network path is refused ([permissions](../use/permissions.md)). |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. There is no `.chart`, `.raster` or `.image`: write those as objects ([surface kinds](placements.md#surface-kinds)). |
+| `ctx.budget` | What the call may use. `result_bytes` is how large its result may be, as JSON, before the model gets only part of it: size a page to it. Absent on an Orrery before 0.6. |
 | `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table, live; `get` reads one key. |
 | `ctx.agents.spawn({ task, name, tools, model, maxTurns, attached, … })` | Start an agent under the calling one; answers its id. |
 | `ctx.agents.join(id)` | Wait for one of its agents to end; answers its report. When the call is cancelled or cut at its limit, the agent goes on and its report goes to the agent it works for ([sub-agents](../use/sub-agents.md)). |

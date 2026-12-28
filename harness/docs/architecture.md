@@ -317,6 +317,7 @@ interface ToolBudget {
   wallClockMs: number;
   outputBytes: number;        // truncated at the ceiling, never buffered whole
   memoryBytes?: number;       // spawned processes only
+  resultBytes?: number;       // what the model reads of one result, as JSON: a tool sizes a page to it
 }
 ```
 

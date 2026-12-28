@@ -214,6 +214,9 @@ pub fn ceiling_of(budget: orrery_tools::ToolBudget) -> orrery_ext_api::ToolBudge
         wall_clock_ms: budget.wall_clock_ms,
         output_bytes: budget.output_bytes,
         memory_bytes: budget.memory_bytes,
+        // Where nothing cuts a result (MCP, a workflow), all a tool may emit
+        // is read: `None` is left to mean an older host.
+        result_bytes: Some(budget.result_bytes.unwrap_or(budget.output_bytes)),
     }
 }
 
@@ -253,6 +256,7 @@ pub fn budget_of(ceiling: orrery_ext_api::ToolBudget) -> orrery_tools::ToolBudge
         wall_clock_ms: ceiling.wall_clock_ms,
         output_bytes: ceiling.output_bytes,
         memory_bytes: ceiling.memory_bytes,
+        result_bytes: ceiling.result_bytes,
     }
 }
 
@@ -346,10 +350,18 @@ mod tests {
     use super::{budget_of, ceiling_of, resident_of};
 
     #[test]
-    fn the_two_ceilings_are_the_same_three_numbers() {
-        let registry_side = orrery_tools::ToolBudget::new(10, 20).with_memory(30);
+    fn the_two_ceilings_are_the_same_four_numbers() {
+        let registry_side = orrery_tools::ToolBudget::new(10, 20)
+            .with_memory(30)
+            .with_result(15);
         let round_tripped = budget_of(ceiling_of(registry_side));
         assert_eq!(round_tripped, registry_side);
+    }
+
+    #[test]
+    fn a_call_nothing_cuts_still_says_how_much_is_read() {
+        let ceiling = ceiling_of(orrery_tools::ToolBudget::new(10, 20));
+        assert_eq!(ceiling.result_bytes, Some(20));
     }
 
     /// Decision 0089 §1: the manifest's `resident` holds unless config says otherwise.

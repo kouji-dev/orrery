@@ -860,6 +860,7 @@ impl ExtensionHost for RpcHost {
                 wall_clock_ms: ctx.budget.wall_clock_ms,
                 output_bytes: ctx.budget.output_bytes,
                 memory_bytes: ctx.budget.memory_bytes,
+                result_bytes: ctx.budget.result_bytes,
             },
             caller: ctx.caller.clone(),
             at: ctx

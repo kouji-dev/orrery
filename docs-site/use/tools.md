@@ -10,28 +10,50 @@ The `builtin` extension gives the model six tools: `read`, `write`, `edit`, `bas
 
 | Tool | What it does |
 |---|---|
-| `read` | Reads a file, up to the call's output ceiling. A longer file comes back cut, and says so. |
+| `read` | Reads a file: whole when it fits one result, else as many of its lines as fit. `offset` is the line to start at, counted from 1, and `limit` how many lines. |
 | `write` | Replaces a file's contents, all or nothing, and shows the change as a diff. |
 | `edit` | Replaces one run of text in a file (`old_text` to `new_text`, or every run with `replace_all`), all or nothing. |
 | `bash` | Runs a command in the platform's shell (`/bin/sh`, or `cmd.exe` on Windows). |
-| `grep` | Searches the files under `path` line by line, with a regex. |
+| `grep` | Searches the files under `path` line by line, with a regex, or one file when `path` is a file. |
 | `glob` | Lists the files under `path` that match a glob such as `src/**/*.ts`. |
+
+## Reading a long file
+
+How much one result may hold depends on the model's window ([Tool output](../extend/context-and-memory.md#tool-output)). When a file is longer, `read` ends with the lines it gave and the next call:
+
+```text
+[lines 700 to 720 of 1843. For more: offset 721]
+```
+
+An output Orrery cut works the same way: the cut says which lines are left out, where the whole output is, and the `offset` to read it from. `grep` on that file finds a line anywhere in it.
+
+## Arguments a tool does not take
+
+The tool runs, and its first line names them: ``[ignored: grep takes no `glob`. It takes pattern, path, max_matches]``. Two are refused, because without them the call would do something else than asked: `append` on `write`, and `background` or `run_in_background` on `bash`. A `description` on `bash` is taken without a word.
 
 ## How `grep` and `glob` walk
 
-- They start at `path`, or the workspace when there is none.
+- They start at `path`, or the workspace when there is none. A path that is not there is an error, not "no match".
 - They skip every `.git`, and whatever a `.gitignore` inside the walk ignores, at any depth: `node_modules/`, `target/`, `*.log`. A `!` line brings a name back, as in git.
 - `grep` reads `pattern` as a regex: `wor.d` matches `hello world`. A pattern that is not a valid regex, such as `call(`, is searched as the literal text, and the result says so.
 - Paths come back relative to the workspace, with `/` on every platform, ready to hand to `read`. When `path` is absolute, they are relative to it.
 
 ## Limits
 
+- **The middle of one line longer than a result cannot be read by `read`.** It gives the start, and the `offset` of the next line. A shell command reaches the rest.
+- **`read` says how many lines a file has only when it reached the end.** It reads 1 MiB at a time and stops when the result is full.
+- **Each part is found from the start of the file,** so parts far into a very large one take longer, and each MiB read is two lines in the audit log: going through a very large file part by part can push older lines out of it.
+- **A file over 1 MiB is read in several pieces,** and a rule that asks, asks for each one, unless you answer "always".
+- **`read` and `grep` on one file stop at three quarters of the call's time,** give what they found and say how far they got.
+- **`grep` on one file looks at the first 1 MiB of a line,** and says so when a line is longer.
+- **A file can end in words that look like a tool's note,** such as `[lines 1 to 40 of 900]`. They are the file's own text.
+- **`run -p` refuses the kept output when `--state-dir` is outside the project,** as any other file outside it.
 - **`edit` refuses a file that is not UTF-8 text** and leaves it as it was. Change it with `bash`, or replace it whole with `write`.
 - **`edit` refuses a file longer than the call's output ceiling,** since rewriting it from the part it read would drop the rest.
 - **A walk looks at 20,000 entries at most.** Past that, `grep` and `glob` end with a line saying the walk stopped: narrow `path`.
 - **`max_matches` and `max_results` are 200 by default and at most 1,000.** A larger number is held to 1,000, and the result says when the cap was reached.
-- **`grep` reads each file up to the call's output ceiling,** and names the files it only partly searched.
-- **`grep` skips a file with a NUL byte in what it reads.** It has no lines to report.
+- **In a folder, `grep` reads the first 1 MiB of each file,** and names the files it only partly searched. Give it one of them as `path` to search the whole of it.
+- **`grep` skips a file with a NUL byte in its first 1 MiB.** It has no lines to report. When that file is its `path`, it says so.
 - **Only `.gitignore` files inside the walk count.** One in a folder above `path`, `.git/info/exclude` and your global git excludes are not read. A name a `.gitignore` ignores, such as `.env`, is not found by `grep` or `glob`; `read` still opens it.
 - **The `.gitignore` matcher is a small one:** `*`, `?`, `[a-z]`, `[!x]`, `**` and `\` escapes. A `?` or a `[...]` matches one byte, not one accented letter.
 - **A regex is matched one line at a time,** so a pattern cannot span lines.
