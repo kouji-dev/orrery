@@ -1229,6 +1229,11 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         .overlaid(&config.kernel.prices);
     // What a tool's whole output is kept in, removed with its session.
     kernel_config.output_dir = Some(config.state_dir.join("output"));
+    // Core's own tools wait for agents and tasks: asking again is their use.
+    kernel_config.waiting = vec![
+        orrery_agents::tools::EXT.to_owned(),
+        orrery_agents::tasks::EXT.to_owned(),
+    ];
     // `{{agent_tools}}` in a system prompt is the internal tools' reference
     // (decision 0008 §4): the harness author decides where it goes.
     kernel_config.system_prompt = kernel_config.system_prompt.replace(
@@ -1640,7 +1645,7 @@ pub(crate) struct Tools {
     gate: Arc<EngineGate>,
     audit: Audit,
     engine: Arc<PolicyEngine>,
-    facade: Arc<PolicyBroker>,
+    pub(crate) facade: Arc<PolicyBroker>,
     scope: AgentScope,
     managed: Option<orrery_registry::ManagedRegistry>,
     /// The installed extensions loaded, by the manifest they came from and

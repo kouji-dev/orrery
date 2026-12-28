@@ -35,6 +35,7 @@ const P41 = badgeOf('designed · not built · plan 41'), P42 = badgeOf('designed
 const P43 = badgeOf('designed · not built · plan 43');
 const B42 = '<span class="o-badge o-badge--add">built · plan 42</span>';
 const B46 = '<span class="o-badge o-badge--add">built · plan 46</span>';
+const B201 = '<span class="o-badge o-badge--add">built · decision 0201 (proposed)</span>';
 const BOARDS = [
   ['H1-Chrome-31-pane', 'pane', 4113],
   ['H1-Chrome-32-band', 'band', 3038],
@@ -78,6 +79,7 @@ const BOARDS = [
   ['H2-Sessions-40-extensions-manage', 'ext-manage', 27229, P43],
   ['H2-Feedback-38-ext-updates', 'ext-updates', 5460, P43],
   ['H2-Sessions-41-required-roles', 'required-roles', 4700, B46],
+  ['H2-Sessions-42-run-until', 'run-until', 1979, B201],
 ];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -222,7 +224,7 @@ const SECTION = {
   'H1-Content-29-raster': 'content-media', 'H1-Content-30-image': 'content-media',
   'H1-Content-36-ci-watch': 'content-custom', 'H1-Content-55-own-client': 'content-custom',
   'H2-Feedback-37-placements': 'feedback-states', 'H2-Feedback-38-ext-updates': 'feedback-states', 'H2-Feedback-39-states': 'feedback-states',
-  'H2-Input-38-keys': 'input-keys', 'H2-Sessions-41-required-roles': 'extensions', 'H2-Sessions-40-extensions-manage': 'extensions-manage',
+  'H2-Input-38-keys': 'input-keys', 'H2-Sessions-41-required-roles': 'extensions', 'H2-Sessions-42-run-until': 'extensions', 'H2-Sessions-40-extensions-manage': 'extensions-manage',
   'HS-Screen-panes': 'panes', 'HS-Screen-panes-narrow': 'panes-narrow',
 };
 const OPEN = '<div data-theme="graphite" style="width: ';

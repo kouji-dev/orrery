@@ -31,6 +31,7 @@ pub mod lifecycle;
 mod output;
 pub use output::cleared_calls;
 pub mod phase;
+mod repeat;
 pub mod retry;
 pub mod run;
 pub mod shape;

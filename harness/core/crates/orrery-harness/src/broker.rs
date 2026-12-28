@@ -488,7 +488,57 @@ impl PolicyBroker {
         if let Some(id) = self.call {
             call = call.in_call(id);
         }
-        let token = match self.engine.check_settled(&call, subject, scope).await {
+        let decision = self.engine.check_settled(&call, subject, scope).await;
+        self.start(spec, decision).await
+    }
+
+    /// Whether the rules let the person's own command line start, asked before
+    /// anything is spent on it. A rule that asks refuses: this is for a run
+    /// nobody is there to answer.
+    ///
+    /// # Errors
+    ///
+    /// The rule that refuses it.
+    pub(crate) fn allows_typed(&self, req: &SpawnRequest) -> BrokerResult<()> {
+        let (_, call) = self.command(req)?;
+        match self.engine.check_typed(&call, &self.subject) {
+            Decision::Allow { .. } => Ok(()),
+            Decision::Deny { rule, reason } => Err(BrokerError::Denied { rule, reason }),
+            other => Err(BrokerError::Denied {
+                rule: other.rule(),
+                reason: "a rule asks before this command, and nobody is there to answer: allow it, or pass `--consent always`".to_owned(),
+            }),
+        }
+    }
+
+    /// [`Self::spawn_background`] for a command line the person typed
+    /// ([`PolicyEngine::check_typed`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::spawn_background`].
+    pub(crate) async fn spawn_typed(
+        &self,
+        req: &SpawnRequest,
+    ) -> BrokerResult<orrery_broker::Child> {
+        let (spec, call) = self.command(req)?;
+        let decision = self.engine.check_typed(&call, &self.subject);
+        let decision = self.engine.settle(decision).await;
+        self.start(spec, decision).await
+    }
+
+    /// How long one tool call may run.
+    pub(crate) fn wall_clock(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.budget.wall_clock_ms)
+    }
+
+    /// Start `spec` if the rules allowed it, with no clock and no ceiling.
+    async fn start(
+        &self,
+        spec: SpawnSpec,
+        decision: Decision,
+    ) -> BrokerResult<orrery_broker::Child> {
+        let token = match decision {
             Decision::Allow { token, .. } => token,
             Decision::Deny { rule, reason } => return Err(BrokerError::Denied { rule, reason }),
             other => {

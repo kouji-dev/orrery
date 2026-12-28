@@ -368,6 +368,14 @@ impl From<Consent> for orrery_policy::ConsentMode {
     }
 }
 
+/// `--until`: a command line that is not blank.
+fn parse_until(text: &str) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("give the command that says the work is done, e.g. \"cargo test\"".to_owned());
+    }
+    Ok(text.to_owned())
+}
+
 /// The top-level command tree.
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -381,6 +389,14 @@ pub enum Command {
         /// file, 10 MB in all.
         #[arg(long, value_name = "PATH")]
         attach: Vec<std::path::PathBuf>,
+        /// Go on until this command passes: it runs after each answer, and a
+        /// failure is sent back to the agent. Exit 0 once it passes, 1 when it
+        /// never does. Example: --until "cargo test"
+        #[arg(long, value_name = "COMMAND", value_parser = parse_until)]
+        until: Option<String>,
+        /// How many times `--until` runs its command before giving up.
+        #[arg(long, value_name = "N", default_value_t = 10, requires = "until", value_parser = clap::value_parser!(u32).range(1..))]
+        tries: u32,
     },
     /// Start a kernel, print its endpoint, and keep running without a client.
     Serve {

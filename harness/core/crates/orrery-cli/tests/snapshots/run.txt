@@ -18,8 +18,16 @@ Options:
       --system-prompt <TEXT>
           Replace the base system prompt, for this run
 
+      --until <COMMAND>
+          Go on until this command passes: it runs after each answer, and a failure is sent back to the agent. Exit 0 once it passes, 1 when it never does. Example: --until "cargo test"
+
       --append-system-prompt <TEXT>
           Add to the base system prompt, for this run
+
+      --tries <N>
+          How many times `--until` runs its command before giving up
+          
+          [default: 10]
 
       --ui <UI>
           Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes

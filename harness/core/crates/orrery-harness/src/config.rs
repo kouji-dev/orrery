@@ -134,6 +134,10 @@ pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 16_384;
 /// maxTurns`: nobody is watching to press Esc on a loop.
 pub const UNATTENDED_MAX_TURNS: u32 = 200;
 
+/// How many times in a row the same calls may give the same results before the
+/// run ends, when no layer sets `[tools] repeatLimit` (decision 0201 §4).
+pub const REPEAT_LIMIT: u32 = 5;
+
 /// The output one pass asks for: `maxOutputTokens` capped by the model's
 /// limit, else the model's limit, else [`DEFAULT_MAX_OUTPUT_TOKENS`]. A zero
 /// on either side counts as unset.
@@ -217,6 +221,7 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     if let Some(n) = keys.u64("tools.outputMaxTokens").filter(|n| *n > 0) {
         out.output_max_tokens = n;
     }
+    out.repeat_limit = keys.u32("tools.repeatLimit").unwrap_or(REPEAT_LIMIT);
 
     let prices = price_table(values, profile);
     if !prices.is_empty() {

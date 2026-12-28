@@ -72,7 +72,7 @@ update all, review, updating, a loaded extension restarting, failed, dismissed; 
 `harness/tui-sheet-next.js`, baked by `tools/harness/bake.mjs`; board 2.31 stays as built.
 `H2-Sessions-41-required-roles` is built (plan 46 step 10, decisions 0103 and 0105): the first start's install as one line changing
 in place, with a braille ring, ✓ and ✗, slow, the TUI it opens on, offline, one failed, Ctrl+C, an update (decision 0121) and not a terminal; def
-`required-roles`, baked the same way. Also `App-05-Extensions` (now the ADE's
+`required-roles`, baked the same way. `H2-Sessions-42-run-until` is built (decision 0201, proposed): what `orrery run --until` prints; def `run-until`. Also `App-05-Extensions` (now the ADE's
 **Add-ons** page: Extensions and IDE add-ons, light and dark; it no longer mounts the prototype, whose dialog is still the built
 Extensions one), `ADE-18-chat-extensions` (browse and install from the chat: `/extensions` and an agent's suggestion, agent view
 and Cloud web) and `Phone-05-chat-extensions` (the same on the phone). The last three are hand-written boards, not baked.

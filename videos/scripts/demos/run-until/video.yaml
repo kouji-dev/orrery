@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: "try 1 of 10" harness/core/crates/orrery-cli-core/src/cmd/run.rs (check);
+# exit 0 once the command passed: Verdict::Passed, same file.
+kind: demo
+title: Go on until a command passes
+docs: automate/run.md
+world:                             # the default model, for real
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+  config: |
+    [permissions]
+    allow = ["tool(*)"]
+scenes:
+  - terminal:
+      - run: 'orrery --budget 0.5 run -p "Write CHANGES.md with one line on what greet does." --until "findstr greet CHANGES.md"; "exit code $LASTEXITCODE"'
+        until: exit code 0
+        caption: "--until names the command that says the work is done"
+        say: "Until names the command that says the work is done. It runs after each answer, and a failure goes back to the agent."
+      - pause: 3s
+        caption: "Exit code 0: the command passed, not only the agent's word"
+        say: "Exit code zero now means the command passed. You do not have to take the agent's word for it."
+      - pause: 3s

@@ -327,6 +327,9 @@ pub(crate) struct BranchContext {
     pub(crate) compact_failed: Option<TurnId>,
     /// Calls whose result was not a success, since the round began.
     pub(crate) round_failed: HashSet<CallId>,
+    /// What each call's result reads as, since the round began; empty while
+    /// `tools.repeatLimit` is off.
+    pub(crate) round_results: std::collections::HashMap<CallId, crate::repeat::Result>,
 }
 
 /// What a checkpoint leaves for the next turn boundary.

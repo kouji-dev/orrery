@@ -35,7 +35,7 @@ These work on every subcommand.
 | Command | Does |
 |---|---|
 | `orrery -i <prompt>` | Open the interactive session and send `<prompt>` as its first message, as if typed. Long form `--prompt-interactive`. |
-| `orrery run -p <prompt> [--attach <path>]…` | One turn, print the final text, exit. A prompt that starts `/mcp.<server>.<prompt>` is filled in by that MCP server first. One that starts `/skill:<name>` or `/mods:create` loads that skill, the words after it as the message; a skill that is not there exits 2 before any request. With `--json`, an extension's notice is `CUSTOM orrery.notice`. |
+| `orrery run -p <prompt> [--attach <path>]… [--until <command> [--tries <n>]]` | One turn, print the final text, exit. With `--until`, go on until the command passes, at most `--tries` times (10): exit 0 once it did, 1 when it never did ([how](../automate/run.md#go-on-until-a-command-passes)). A prompt that starts `/mcp.<server>.<prompt>` is filled in by that MCP server first. One that starts `/skill:<name>` or `/mods:create` loads that skill, the words after it as the message; a skill that is not there exits 2 before any request. With `--json`, an extension's notice is `CUSTOM orrery.notice`. |
 | `orrery serve [--listen <addr>]` | Start a kernel, print its endpoints, keep running. |
 | `orrery acp` | Serve the Agent Client Protocol (v1) on stdin and stdout, for an editor such as Zed or a JetBrains IDE, which starts it. At a terminal it exits 2. See [Orrery in Zed and JetBrains](../use/editors.md). |
 | `orrery attach [<target>] [--token <t>] [--since <seq>] [-p <prompt>]` | Attach to a running kernel. |
@@ -318,4 +318,4 @@ Writing the key by hand does the same from the next session on.
 
 ## Exit codes
 
-`0` ok · `1` task failed · `2` usage · `3` budget · `4` denied · `5` needs a key or sign-in · `6` kernel or transport failure, or a default the first run could not install · `130` Ctrl+C during the first run's install.
+`0` ok · `1` task failed, or `--until` never passed · `2` usage · `3` budget · `4` denied · `5` needs a key or sign-in · `6` kernel or transport failure, an agent that went in circles, or a default the first run could not install · `130` Ctrl+C during the first run's install.

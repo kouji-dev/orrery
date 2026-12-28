@@ -392,6 +392,7 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - [x] `json-stream` · automate/run.md · Stream every event as JSON lines
 - [x] `attach-files` · automate/run.md · Attach a file to a one-shot run
 - [x] `ci-exit-codes` · automate/run.md · Exit with code 4 when a call is denied
+- [ ] `run-until` · automate/run.md · Go on until a command passes · to render
 - [x] `node-attach` · automate/serve-attach.md · Start the node, check it, then stop it
 - [x] `serve-run` · automate/serve-attach.md · Start a run over HTTP with curl
 - [x] `trust-cli` · work-safely/trust.md · Revoke and grant a workspace trust

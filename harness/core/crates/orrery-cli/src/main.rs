@@ -104,8 +104,17 @@ fn main() {
         // Bare `orrery` starts an interactive session: the kernel in-process,
         // with a renderer attached over the in-process transport.
         None => cmd::interactive::dispatch(&cli, &first_run()),
-        Some(Command::Run { prompt, attach }) => {
-            cmd::run::dispatch(&cli, prompt, attach, &first_run())
+        Some(Command::Run {
+            prompt,
+            attach,
+            until,
+            tries,
+        }) => {
+            let until = until.as_ref().map(|command| cmd::run::Until {
+                command: command.clone(),
+                tries: *tries,
+            });
+            cmd::run::dispatch(&cli, prompt, attach, until, &first_run())
         }
         Some(Command::Serve { listen }) => {
             orrery_node::cmd::serve::dispatch(&cli, listen.as_deref())

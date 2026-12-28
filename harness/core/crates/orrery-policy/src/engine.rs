@@ -697,8 +697,26 @@ impl PolicyEngine {
         scope: &AgentScope,
     ) -> Decision {
         let _ = scope;
+        self.unless_a_rule(call, subject, false)
+    }
+
+    /// [`PolicyEngine::check`] for a command the person typed on their own
+    /// command line (decision 0201 §2): a `deny` or an `ask` that matches it
+    /// decides. The floor's `ask`, the closed default and the agent's scope are
+    /// about what an agent wants, so they do not.
+    #[must_use]
+    pub fn check_typed(&self, call: &PendingCall, subject: &Subject) -> Decision {
+        self.unless_a_rule(call, subject, true)
+    }
+
+    /// Allowed unless a rule that matches says otherwise; `typed`: the floor's
+    /// `ask` for commands is not such a rule, and the audit names the person.
+    fn unless_a_rule(&self, call: &PendingCall, subject: &Subject, typed: bool) -> Decision {
         let rules = self.rules.load();
-        let out = outcome(&rules, call, subject, None);
+        let mut out = outcome(&rules, call, subject, None);
+        if typed && out.rule.is_some_and(floor_spawn_ask) {
+            out.rule = None;
+        }
         let mut decision = match out.rule {
             None if !crate::r#match::is_path_aspect(call.aspect) => Decision::Allow {
                 token: self.minter.mint(
@@ -727,7 +745,8 @@ impl PolicyEngine {
                 ConsentMode::Ask => {}
             }
         }
-        self.record(call, subject, &decision, &rules);
+        let who = if typed { &Subject::Person } else { subject };
+        self.record(call, who, &decision, &rules);
         decision
     }
 

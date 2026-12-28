@@ -1104,6 +1104,31 @@ st:[['default',{v:'dl'},'ctrl+c stop','Bare orrery on a new install: nothing to 
  NA('empty','The defaults are in, or were installed and then removed: no line, and orrery opens. A removed default is never put back.'),
  NA('disabled','[registry] autoUpdate = false stops the updates. The first run cannot be turned off. With [registry] extensionSources it installs from a folder, with the same line and no network.')]});
 
+// orrery run --until: what stderr says (decision 0201). One plain line per step; the last answer is stdout.
+def({id:'run-until',list:2,no:'42',name:'orrery run --until · go on until a command passes',grp:'Sessions & setup',
+desc:'After each answer the command runs. A failure goes back to the agent, a pass ends the run. stderr has one line when a check starts and one when it ends; stdout has the last answer. Plain text: no client draws it, so a log reads the same.',
+node:['stderr text',{try:'n of --tries',command:'as typed',result:'"passed" | "failed (exit n)" | "failed (stopped after n min)"',exit:'0 passed; 1 never passed or closed; else the code of the run that ended'}],
+base:{},
+fn:(p,W,M)=>{const v=p.v||'ok',C='`cargo test`',L=(n,t,r,c='i')=>para([],'try '+n+' of '+t+' · '+r,W,c),A=para([],'Fixed the off-by-one in parse.rs. All 20 tests pass.',W,'i'),
+ E=(t,a)=>[...para([['orrery: ','er']],t,W,'i'),...a.flatMap(([k,c])=>para([['  '+k+'  ','d']],c,W,'i'))],
+ S=para([],'session 01a2ba30 · $0.0412 · 18204 tokens · resume: orrery --resume 01a2ba30',W,'d');
+ if(v==='run')return[...sh('orrery run -p "Fix the tests" --until "cargo test"',W),...L(1,10,'running '+C)];
+ if(v==='ok')return[...sh('orrery run -p "Fix the tests" --until "cargo test"',W),...L(1,10,'running '+C),...L(1,10,C+' failed (exit 101)'),...L(2,10,'running '+C),...L(2,10,C+' passed'),...A,...S];
+ if(v==='never')return[...sh('orrery run -p "Fix the tests" --until "cargo test" --tries 3',W),...L(3,3,'running '+C),...L(3,3,C+' failed (exit 101)'),...para([],'I could not find why parse.rs fails.',W,'i'),...E('not done: the --until command never passed',[['carry it on','orrery --continue run --until "…" -p "continue"'],['or allow more','--tries <n>']]),...S];
+ if(v==='deny')return[...sh('orrery run -p "Release it" --until "git push"',W),...E('--until: `spawn(git push*)` denies `git push`',[])];
+ if(v==='left')return[...sh('orrery run -p "Fix the tests" --until "cargo test"',W),...L(1,10,'running '+C),...E('closed before the --until command had passed',[['carry it on','orrery --continue run --until "…" -p "continue"']]),...S];
+ if(v==='loop')return[...E('stopped: the agent called `builtin.read` 5 times in a row with the same arguments and got the same result each time. Say what to try instead, or set `[tools] repeatLimit` in config.toml higher (0 turns this off)',[]),...S];
+ return[]},
+st:[['default',{v:'ok'},'ctrl+c stop','The second try passed: exit 0.'],
+ ['loading',{v:'run'},'ctrl+c stop','A line before the check starts, so a long test run never looks like a hang.'],
+ ['error',{v:'never'},'—','Every try failed: exit 1. The last answer still prints.'],
+ ['denied',{v:'deny'},'—','A rule of the person refuses the command. Asked before the first request, so nothing was spent: exit 4.'],
+ ['ctrl+c',{v:'left'},'—','The check is stopped with everything it started: exit 1.'],
+ ['in circles',{v:'loop'},'—','The same call with the same result, with or without --until: exit 6. In a session this is the red line of a failed answer.'],
+ NA('focused','Plain text: nothing to focus. Ctrl+C is the only key.'),
+ NA('empty','A command that prints nothing is no special case: the agent is told so.'),
+ NA('disabled','Without --until none of this prints.')]});
+
 /* ---- mods in their places and other agents through ACP (comp-mods.js, mirrored) ---- */
 /* mods in their places (decision 0124) and other agents through ACP (decision 0126).
    Designed, not built (plans 50 and 51). Additive: no def() and no screen, so generate.mjs (which lists its

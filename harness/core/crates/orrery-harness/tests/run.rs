@@ -141,6 +141,36 @@ async fn a_steer_sent_mid_stream_lands_in_the_next_pass() {
     assert!(!inbox.is_open(), "a finished run takes no more input");
 }
 
+/// Decision 0201 §4: a message sent while the last allowed repeat runs is
+/// answered, and the count starts again: three more passes, not a lost steer.
+#[tokio::test]
+async fn a_steer_sent_as_the_agent_is_stopped_for_repeating_is_not_lost() {
+    let rig = Rig::open().await;
+    let model = Talking::sending(
+        Passes::repeating(fixture("tool-call.jsonl")),
+        vec![(2, "read the other file", SendTarget::Steer)],
+    );
+    let inbox = Arc::new(Inbox::new());
+    model.attach(&inbox);
+    let config = KernelConfig {
+        repeat_limit: 3,
+        ..KernelConfig::default()
+    };
+    let stop = kernel(&rig, model.clone(), config)
+        .run(
+            rig.lease().await,
+            first(&rig, "read it"),
+            Arc::clone(&inbox),
+            CancellationToken::new(),
+        )
+        .await
+        .expect("the harness carried the run");
+
+    assert!(!matches!(stop, RunStop::Completed { .. }), "{stop:?}");
+    assert!(rig.materialised().await.contains("read the other file"));
+    assert_eq!(model.pass.load(Ordering::SeqCst), 6);
+}
+
 /// Queued input is its own task: a second turn in the same run, after the
 /// first one ends.
 #[tokio::test]

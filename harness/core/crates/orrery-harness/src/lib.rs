@@ -57,6 +57,7 @@ pub mod steps;
 pub mod surfaces;
 pub mod tasks;
 pub mod top;
+pub mod until;
 pub mod workspace;
 
 use std::sync::Arc;
@@ -167,6 +168,8 @@ pub struct Harness {
     surfaces: surfaces::KernelSurfaces,
     store: Arc<dyn SessionStore>,
     engine: Arc<PolicyEngine>,
+    /// Starts what the person typed ([`Harness::check_command`]).
+    broker: Arc<PolicyBroker>,
     ledger: Ledger,
     /// The conversation turns go to: a session and its root branch. Behind a
     /// lock because [`Harness::new_conversation`] starts another.
@@ -402,6 +405,7 @@ impl Harness {
             runtime,
             kernel: assembled.kernel,
             extensions: assembled.tools.status_source(),
+            broker: Arc::clone(&assembled.tools.facade),
             tools: Arc::new(tokio::sync::Mutex::new(assembled.tools)),
             router: assembled.router,
             surfaces: assembled.surfaces,
@@ -798,6 +802,32 @@ impl Harness {
     #[must_use]
     pub fn engine(&self) -> &Arc<PolicyEngine> {
         &self.engine
+    }
+
+    /// Whether the rules let the person's own command `line` run, as
+    /// [`Harness::check_command`] would.
+    ///
+    /// # Errors
+    ///
+    /// The rule that refuses it.
+    pub fn allows_command(&self, line: &str) -> Result<(), orrery_ext_api::BrokerError> {
+        self.broker
+            .allows_typed(&orrery_ext_api::SpawnRequest::shell(line))
+    }
+
+    /// Run a command line the person typed, in the working folder, and say how
+    /// it went (decision 0201). `None` when `leave` ended it.
+    ///
+    /// # Errors
+    ///
+    /// A rule refused it, or it could not be started.
+    pub async fn check_command(
+        &self,
+        line: &str,
+        leave: &CancellationToken,
+    ) -> Result<Option<until::Checked>, orrery_ext_api::BrokerError> {
+        let limit = until::limit(self.broker.wall_clock());
+        until::check(&self.broker, line, limit, leave).await
     }
 
     /// What loaded, what degraded, what failed, what was skipped.

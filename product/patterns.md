@@ -129,3 +129,13 @@ Each shared pattern, when to use it, and where it is used.
   (Monaco has its own DOMPurify). Never force a version to quiet a report.
 - **When:** any update made for a security report.
 - **Where:** `product/designs/run10.md`. A check that does this for every change: `Fmy68o8t743`.
+
+## A command the person typed is not the agent's
+
+- **What:** a command line a person gives Orrery on their own command line starts unless a rule that matches it says otherwise. The built-in
+  "ask before a command", the closed default and the agent's scope are about what an agent wants.
+- **When:** Orrery runs something the person wrote themselves, in this very start. Never for text from config, a repository, a file or a model.
+- **How:** `Harness::allows_command` before anything is spent, `Harness::check_command` to run it. Both go through
+  `PolicyEngine::check_typed`, so a deny holds and the audit has it. It keeps the end of the output, and ends with everything it started.
+- **Where:** `orrery run --until` (`orrery-cli-core/src/cmd/run.rs`, `orrery-harness/src/until.rs`). Next: `/until` in a session (`Fmy6kb98icm`).
+- **Limit:** runs that belong together share one budget only after `Agents::share_budget`.

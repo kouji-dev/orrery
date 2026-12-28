@@ -490,6 +490,7 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
     steps.push(Step::Validate);
     let validation = validate::validate(&merged.values, &manifest)?;
     validate::shares(&merged.values)?;
+    validate::repeat_limit(&merged.values)?;
     let limits = limits::read(&merged.values)?;
     let placements = placements::read(&merged.values)?;
 

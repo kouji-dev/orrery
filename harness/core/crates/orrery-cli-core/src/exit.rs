@@ -9,7 +9,8 @@ use orrery_proto::{Outcome, RunStop};
 pub enum Exit {
     /// Success.
     Ok = 0,
-    /// The turn completed, but the task failed: a grader or gate said no.
+    /// The task is not done: a grader or gate said no, the `--until` command
+    /// never passed, or the run was closed or cancelled.
     TaskFailed = 1,
     /// Usage error, including a subcommand that is not implemented yet.
     Usage = 2,

@@ -166,7 +166,8 @@ fn a_turn_ceiling_comes_from_config_too() {
 /// tool calls, past the 16 every run used to stop at, then the answer.
 #[test]
 fn main_has_no_turn_cap_by_default() {
-    let home = home_with("");
+    // The same call each time: what stops that is another limit (decision 0201 §4).
+    let home = home_with("[tools]\nrepeatLimit = 0\n");
     let ws = workspace();
     let mut streams = vec!["tool-call.jsonl"; 20];
     streams.push("text-turn.jsonl");

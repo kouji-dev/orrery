@@ -48,6 +48,7 @@ use crate::phase::{
     ContextBuild, ContextCompact, ProviderAfter, ProviderBefore, ToolAfter, ToolBefore,
     ToolResolve, TurnEnd, TurnStart,
 };
+use crate::repeat::{Repeat, Repeats};
 use crate::retry::RetryPolicy;
 use crate::shape::{
     ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
@@ -602,6 +603,13 @@ pub struct KernelConfig {
     pub output_max_tokens: u64,
     /// Where a call's whole output is kept, one folder per session.
     pub output_dir: Option<std::path::PathBuf>,
+    /// `tools.repeatLimit`: end the run after this many rounds in a row of the
+    /// same calls with the same results. `0` is off, and the default here;
+    /// configuration's is 5 (decision 0201 §4).
+    pub repeat_limit: u32,
+    /// The extensions whose tools wait for something: a round that calls one
+    /// is never counted as a repeat.
+    pub waiting: Vec<String>,
 }
 
 /// The latest results that stay when old ones are cleared (decision 0119 §2).
@@ -649,6 +657,8 @@ impl Default for KernelConfig {
             output_share: 0.10,
             output_max_tokens: 20_000,
             output_dir: None,
+            repeat_limit: 0,
+            waiting: Vec::new(),
         }
     }
 }
@@ -1148,6 +1158,7 @@ impl Kernel {
             kept: None,
             pending: None,
             clear_none: None,
+            repeats: Repeats::default(),
         };
 
         let outcome = self
@@ -1292,6 +1303,7 @@ impl Kernel {
             // request sees it.
             if let Some(inbox) = inbox {
                 for pending in inbox.take_next_step() {
+                    state.repeats = Repeats::default();
                     self.store
                         .append(
                             lease,
@@ -1614,7 +1626,7 @@ impl Kernel {
                 .get_mut(&lease.branch())
                 .map(|c| std::mem::take(&mut c.round_failed))
                 .unwrap_or_default();
-            let notes = result
+            let mut notes: Vec<Note> = result
                 .calls
                 .iter()
                 .filter(|call| !failed.contains(&call.call))
@@ -1627,7 +1639,38 @@ impl Kernel {
                     )
                 })
                 .collect();
+            let mut stuck = None;
+            if self.config.repeat_limit > 0 {
+                let results = self
+                    .contexts
+                    .lock()
+                    .get_mut(&lease.branch())
+                    .map(|c| std::mem::take(&mut c.round_results))
+                    .unwrap_or_default();
+                match state
+                    .repeats
+                    .round(&result.calls, &results, self.config.repeat_limit)
+                {
+                    Repeat::No => {}
+                    // The label is this pass's own: a label is added once.
+                    Repeat::Say(text) => notes.push(Note {
+                        label: format!("repeated call {pass}"),
+                        text,
+                    }),
+                    Repeat::Stop(message) => stuck = Some(message),
+                }
+            }
             self.append_notes(lease, notes).await?;
+            // Someone has just said something: that is what comes next.
+            let spoken = inbox.is_some_and(crate::run::Inbox::has_next_step);
+            if let Some(message) = stuck.filter(|_| !spoken) {
+                return Ok(TurnOutcome::Failed {
+                    turn: state.turn,
+                    code: "repeated-call".to_owned(),
+                    message,
+                    usage: *budget.spent(),
+                });
+            }
         }
     }
 
@@ -3496,6 +3539,16 @@ impl Kernel {
                 .round_failed
                 .insert(call);
         }
+        if self.config.repeat_limit > 0 {
+            let waits = self.config.waiting.iter().any(|e| e == r#ref.ext.as_str());
+            let read = crate::repeat::Result::of(call, &outcome, waits);
+            self.contexts
+                .lock()
+                .entry(lease.branch())
+                .or_default()
+                .round_results
+                .insert(call, read);
+        }
         self.store
             .append(
                 lease,
@@ -4422,6 +4475,8 @@ struct TurnState {
     pending: Option<Pending>,
     /// What the last full clearing check left to clear, followed pass by pass.
     clear_none: Option<ClearNone>,
+    /// How often the last round's calls came back the same.
+    repeats: Repeats,
 }
 
 /// What `clear_old_results` could still clear, as it left it: enough to tell,

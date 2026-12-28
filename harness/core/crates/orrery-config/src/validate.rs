@@ -98,6 +98,35 @@ pub fn shares(values: &Provenanced) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// `[tools] repeatLimit`, bare or under a profile: `0`, or at least 2, since
+/// the first time is no repeat.
+///
+/// # Errors
+///
+/// [`ConfigError::Invalid`] for the first one that is neither.
+pub fn repeat_limit(values: &Provenanced) -> Result<(), ConfigError> {
+    const KEY: &str = "tools.repeatLimit";
+    let keys = values.keys_under("profile");
+    let profiles = keys.iter().filter(|k| k.ends_with(&format!(".{KEY}")));
+    for key in std::iter::once(KEY).chain(profiles.map(AsRef::as_ref)) {
+        let Some(slot) = values.winner(key) else {
+            continue;
+        };
+        let known = slot.value.as_integer().and_then(|n| u32::try_from(n).ok());
+        if known.is_none_or(|n| n == 1) {
+            return Err(ConfigError::Invalid {
+                file: slot.origin.file.clone(),
+                line: slot.origin.line,
+                message: format!(
+                    "`{key}` is how many times in a row the same calls may give the same results: a whole number from 2, or 0 to turn it off. `{}` is neither",
+                    slot.value
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Two layers claiming the same singleton.
 ///
 /// Not an error: the closest layer wins, which is how names resolve. But the
@@ -656,5 +685,27 @@ maxTurn = 4
         assert_eq!(conflict.loser, "cheapest", "and the loser is named");
         assert_eq!(conflict.loser_origin.layer, Layer::User);
         assert!(conflict.to_string().contains("does not take effect"));
+    }
+
+    /// Decision 0201 §4: one is no repeat, and a word does not turn it off.
+    #[test]
+    fn a_repeat_limit_is_zero_or_at_least_two() {
+        for (value, fits) in [
+            ("0", true),
+            ("2", true),
+            ("1", false),
+            ("-1", false),
+            ("\"off\"", false),
+        ] {
+            for table in ["tools", "profile.p.tools"] {
+                let text = format!("[{table}]\nrepeatLimit = {value}\n");
+                let vals = values(&[LayerFile::new(Layer::User, "config.toml", &text)]);
+                let checked = repeat_limit(&vals);
+                assert_eq!(checked.is_ok(), fits, "{text}");
+                if let Err(e) = checked {
+                    assert_eq!(e.line(), Some(2), "{e}");
+                }
+            }
+        }
     }
 }

@@ -83,6 +83,37 @@ async fn the_default_budget_has_no_turn_cap() {
     assert_eq!(provider.served(), 21);
 }
 
+/// Decision 0201 §4: the same call with the same result, over and over. The
+/// model is told after the third round, and the run ends after the fifth.
+#[tokio::test]
+async fn an_agent_in_circles_is_told_then_stopped() {
+    let rig = Rig::open().await;
+    let provider = Passes::repeating(fixture("tool-call.jsonl"));
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        provider.clone(),
+        Arc::new(registry(TestHost::echoing())),
+        KernelConfig {
+            repeat_limit: 5,
+            ..KernelConfig::default()
+        },
+    );
+    match run(&rig, &kernel).await {
+        TurnOutcome::Failed { code, message, .. } => {
+            assert_eq!(code, "repeated-call");
+            assert!(message.contains("`builtin.read` 5 times"), "{message}");
+        }
+        other => panic!("a run in circles ends: {other:?}"),
+    }
+    assert_eq!(provider.served(), 5);
+    let told = rig.transcript().await;
+    let at: Vec<_> = (0..told.len())
+        .filter(|i| told[*i] == "instruction")
+        .collect();
+    assert_eq!(at.len(), 1, "told once: {told:?}");
+    assert_eq!(told[at[0] - 1], "tool-result", "after the round's result");
+}
+
 /// The wall clock stops it too, and the partial work is in the tree.
 #[tokio::test]
 async fn wall_clock_stops() {

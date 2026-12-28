@@ -506,6 +506,9 @@ pub struct Agents {
     /// Starts a main run for a report that reached an idle main (decision
     /// 0032 §1): the host's.
     waker: RwLock<Option<MainWaker>>,
+    /// The ledgers every main run charges, once [`Agents::share_budget`] was
+    /// called; `None`: each run its own.
+    shared: Mutex<Option<Vec<Arc<Ledger>>>>,
     me: std::sync::Weak<Agents>,
 }
 
@@ -599,6 +602,7 @@ impl Agents {
             sink: RwLock::new(None),
             tasks: std::sync::OnceLock::new(),
             waker: RwLock::new(None),
+            shared: Mutex::new(None),
             me: me.clone(),
         })
     }
@@ -680,6 +684,18 @@ impl Agents {
         self.log.lock().iter().cloned().collect()
     }
 
+    /// From now on every run of main charges one budget, money and tokens, and
+    /// so does every agent under it: they are tries at one job (decision 0201).
+    pub fn share_budget(&self) {
+        *self.shared.lock() = Some(chain(&[], &self.kernel.config().budget));
+    }
+
+    /// The ledgers a run of main starts with.
+    fn main_chain(&self, budget: &Budget) -> Vec<Arc<Ledger>> {
+        let shared = self.shared.lock().clone();
+        shared.unwrap_or_else(|| chain(&[], budget))
+    }
+
     /// The main agent's run began: it is the root of a new tree — or, when
     /// agents of the session's tree outlived main's last run (decision 0032
     /// §1), main joins that tree again, and what reached it while it was
@@ -704,7 +720,7 @@ impl Agents {
                     let heads = std::mem::take(&mut run.main_heads);
                     if let Some(main) = run.nodes.get_mut(MAIN) {
                         if !woken {
-                            main.ledgers = chain(&[], &main.budget);
+                            main.ledgers = self.main_chain(&main.budget);
                         }
                         main.scope = scope.clone();
                         main.inbox = Some(Arc::clone(&inbox));
@@ -747,7 +763,7 @@ impl Agents {
                 scope,
                 limits: self.ceiling,
                 budget: self.kernel.config().budget,
-                ledgers: chain(&[], &self.kernel.config().budget),
+                ledgers: self.main_chain(&self.kernel.config().budget),
                 status: AgentStatus::Busy {
                     task: String::new(),
                 },
