@@ -436,6 +436,7 @@ impl Harness {
         };
         harness.refresh_on_registration();
         harness.budget_by_window();
+        harness.open_own_output();
         // A timer that holds keeps the run in flight alive (decision 0078).
         #[cfg(feature = "rpc-extensions")]
         {
@@ -848,6 +849,23 @@ impl Harness {
         self.conversation.read().1
     }
 
+    /// Let the agent read what this session's own calls and tasks printed (decision 0206). Tasks
+    /// log where the first session of this process put them, whatever conversation is open.
+    fn open_own_output(&self) {
+        let session = std::path::PathBuf::from(self.session().to_string());
+        let tasks = self.tasks.log_dir();
+        let first = tasks.as_deref().and_then(std::path::Path::file_name);
+        let folders = [
+            ("output", Some(session.as_os_str())),
+            ("tasks", Some(session.as_os_str())),
+            ("tasks", first),
+        ];
+        self.engine
+            .set_own_output(folders.into_iter().filter_map(|(kind, of)| {
+                Some((self.state_dir.clone(), std::path::Path::new(kind).join(of?)))
+            }));
+    }
+
     /// Start a fresh conversation: a new session in the same store, with the
     /// same kernel, tools and rules. The next turn has no history; the old
     /// session is kept, and `orrery replay` still draws it.
@@ -869,6 +887,7 @@ impl Harness {
         let _ = self.store.release(old).await;
         self.recorder.switch(session);
         *self.conversation.write() = (session, branch);
+        self.open_own_output();
         Ok(session)
     }
 
@@ -895,6 +914,7 @@ impl Harness {
         let _ = self.store.release(old).await;
         self.recorder.switch(session);
         *self.conversation.write() = (session, branch);
+        self.open_own_output();
         Ok(())
     }
 

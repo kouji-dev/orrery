@@ -218,6 +218,10 @@ pub struct SpawnRequest {
     /// agent asked for; honoured only when its manifest declares `spawn` and
     /// it was granted (decision 0132 §8).
     pub own: bool,
+    /// Past the ceiling, keep the first and the last part with a line between them that says how
+    /// much is left out, and let the command end: its exit code is then its own. For output a
+    /// person or a model reads; without it the output ends at the ceiling.
+    pub both_ends: bool,
 }
 
 impl SpawnRequest {
@@ -235,6 +239,7 @@ impl SpawnRequest {
             output_bytes: None,
             shell_line: false,
             own: false,
+            both_ends: false,
         }
     }
 

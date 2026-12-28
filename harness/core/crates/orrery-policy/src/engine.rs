@@ -502,6 +502,8 @@ pub struct PolicyEngine {
     /// The extensions whose manifest declares `spawn` and whose load granted it
     /// (decision 0132 §8): what [`PolicyEngine::check_own_spawn`] lets past the floor's ask.
     starts_own: std::sync::RwLock<std::collections::HashSet<ExtId>>,
+    /// The folders of [`PolicyEngine::set_own_output`], as paths are compared.
+    own_output: ArcSwap<Vec<String>>,
 }
 
 /// What an "always" is about, beside its rule.
@@ -539,7 +541,27 @@ impl PolicyEngine {
             prompter: std::sync::RwLock::new(None),
             remembered: std::sync::Mutex::new(std::collections::HashMap::new()),
             starts_own: std::sync::RwLock::new(std::collections::HashSet::new()),
+            own_output: ArcSwap::default(),
         }
+    }
+
+    /// Where this session's own printed output is kept, as `(state folder, folder inside it)`.
+    ///
+    /// The agent is told to read it there, so a read no rule decides is allowed, wherever the
+    /// state folder is (decision 0206). A `deny` or an `ask` that matches still decides, and
+    /// writing is never covered. Only the state folder's own links are followed: a link put in
+    /// the place of a session's folder opens nothing.
+    pub fn set_own_output(&self, folders: impl IntoIterator<Item = (PathBuf, PathBuf)>) {
+        let here = std::env::current_dir().unwrap_or_default();
+        self.own_output.store(Arc::new(
+            folders
+                .into_iter()
+                .map(|(state, inside)| {
+                    let state = crate::r#match::real_path(&state.to_string_lossy(), &here);
+                    crate::r#match::key(&state.join(inside))
+                })
+                .collect(),
+        ));
     }
 
     /// Record whether `ext` declared `spawn` and was granted it at load.
@@ -651,7 +673,8 @@ impl PolicyEngine {
     /// A subject's effective set is its own rules **intersected with its
     /// parent's**: a rule file narrows a sub-agent, it never widens one. With no
     /// rule matching at all the answer is [`Decision::Deny`], because a
-    /// permission system whose default is "yes" is a permission system in name.
+    /// permission system whose default is "yes" is a permission system in name. The one file it
+    /// may read without a rule is what its own session printed ([`Self::set_own_output`]).
     #[must_use]
     pub fn check(&self, call: &PendingCall, subject: &Subject, scope: &AgentScope) -> Decision {
         self.decide(call, subject, Some(scope), false)
@@ -686,7 +709,8 @@ impl PolicyEngine {
         own_spawn: bool,
     ) -> Decision {
         let rules = self.rules.load();
-        let mut out = outcome(&rules, call, subject, scope);
+        let own = self.own_output.load();
+        let mut out = outcome(&rules, &own, call, subject, scope);
         // The floor asks before the agent's commands, not before an extension's own, until somebody lists commands.
         if own_spawn && out.rule.is_some_and(floor_spawn_ask) && !rules.names_commands() {
             out.verdict = Verdict::Allow;
@@ -761,7 +785,7 @@ impl PolicyEngine {
     /// `ask` for commands is not such a rule, and the audit names the person.
     fn unless_a_rule(&self, call: &PendingCall, subject: &Subject, typed: bool) -> Decision {
         let rules = self.rules.load();
-        let mut out = outcome(&rules, call, subject, None);
+        let mut out = outcome(&rules, &self.own_output.load(), call, subject, None);
         if typed {
             // The lists are about what an agent may start.
             out.uncovered = false;
@@ -1023,7 +1047,8 @@ impl PolicyEngine {
         scope: Option<&AgentScope>,
     ) -> Explanation {
         let rules = self.rules.load();
-        let outcome = outcome(&rules, call, subject, scope);
+        let own = self.own_output.load();
+        let outcome = outcome(&rules, &own, call, subject, scope);
         let inherited = outcome.subject != *subject;
         // Decision 0132 §8: the floor's ask, for an extension's start it marks as its own.
         let floor_for_ext = match subject {
@@ -1048,6 +1073,10 @@ impl PolicyEngine {
             ),
             (Some(rule), None) => {
                 format!("`{}` in the {} list", rule.text, rule.list.keyword())
+            }
+            (None, None) if outcome.verdict == Verdict::Allow && call.aspect == Aspect::Read => {
+                "it is what this session's own commands printed, and no rule decides about it"
+                    .to_owned()
             }
             (None, None) if outcome.verdict == Verdict::Allow => {
                 "no rule names this placement, and a placement is allowed by default".to_owned()
@@ -1077,7 +1106,7 @@ impl PolicyEngine {
     fn dress(&self, rules: &ResolvedRules, call: &PendingCall, outcome: &Outcome<'_>) -> Decision {
         let Some(matched) = outcome.rule else {
             if outcome.verdict == Verdict::Allow {
-                // The `ui` default: allowed with no rule behind it.
+                // A placement, or the session's own output: allowed with no rule behind it.
                 return Decision::Allow {
                     token: self.minter.mint(
                         call.call,
@@ -1318,6 +1347,7 @@ fn allow_hint(call: &PendingCall) -> String {
 /// denial names the rule that is actually about them.
 fn outcome<'r>(
     rules: &'r ResolvedRules,
+    own_output: &[String],
     call: &PendingCall,
     subject: &Subject,
     scope: Option<&AgentScope>,
@@ -1337,7 +1367,11 @@ fn outcome<'r>(
         };
     }
     let path = crate::r#match::Names::default();
-    if rules.closed_home(call, &path) {
+    let own = call.aspect == Aspect::Read
+        && own_output
+            .iter()
+            .any(|folder| home::below(path.real(&call.target, &rules.root), folder).is_some());
+    if !own && rules.closed_home(call, &path) {
         return Outcome {
             refusal: Some(home::refusal(&call.match_text())),
             subject: subject.clone(),
@@ -1366,8 +1400,9 @@ fn outcome<'r>(
                 uncovered,
             },
             // A placement with no rule is allowed: placing a surface is how the
-            // screen is used, and only a rule should stop it (decision 0088 §2).
-            None if call.aspect == Aspect::Ui => Outcome {
+            // screen is used, and only a rule should stop it (decision 0088 §2). The session's own
+            // output is allowed to the agent, not to a sub-agent somebody wrote rules for.
+            None if call.aspect == Aspect::Ui || own && subject == Subject::Agent => Outcome {
                 subject,
                 rule: None,
                 verdict: Verdict::Allow,

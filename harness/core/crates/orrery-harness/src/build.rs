@@ -1049,7 +1049,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // the same broker every spawn goes through, its log in the session log.
     let tasks = orrery_agents::Tasks::new();
     tasks.set_launcher(crate::tasks::PolicyLauncher::new(facade.clone()));
-    tasks.set_log_dir(config.state_dir.join("tasks").join(session.to_string()));
+    // Whole: the agent is told these paths, and may work in another folder than this process does.
+    let kept = std::path::absolute(&config.state_dir).unwrap_or_else(|_| config.state_dir.clone());
+    tasks.set_log_dir(kept.join("tasks").join(session.to_string()));
     tasks.set_sink(recorder.task_sink());
     let gate = Arc::new(EngineGate::new(engine.clone()));
     // Enforcement stays core's; an extension's policy can only narrow what
@@ -1258,7 +1260,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         )
         .overlaid(&config.kernel.prices);
     // What a tool's whole output is kept in, removed with its session.
-    kernel_config.output_dir = Some(config.state_dir.join("output"));
+    kernel_config.output_dir = Some(kept.join("output"));
     // Core's own tools wait for agents and tasks: asking again is their use.
     kernel_config.waiting = vec![
         orrery_agents::tools::EXT.to_owned(),

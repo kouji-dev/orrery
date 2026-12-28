@@ -70,7 +70,7 @@ impl Homes {
 }
 
 /// What is left of `path` under `folder`: empty for the folder itself, `None` outside it.
-fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+pub(crate) fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     let rest = path.strip_prefix(folder)?;
     if rest.is_empty() {
         Some(rest)

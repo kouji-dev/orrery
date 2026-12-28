@@ -256,6 +256,7 @@ impl BrokerFacade for RpcBroker {
             output_bytes: req.output_bytes,
             shell_line: req.shell_line,
             own: req.own,
+            both_ends: req.both_ends,
         };
         let reply: wire::SpawnReply = self.ask(wire::BROKER_SPAWN, json!(params)).await?;
         Ok(SpawnOutput {

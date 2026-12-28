@@ -714,6 +714,45 @@ async fn bash_runs_the_command_through_the_broker() {
     }
 }
 
+/// A long output never hides how the command ended.
+#[tokio::test]
+async fn bash_says_how_a_command_with_a_long_output_ended() {
+    let ran = |status| {
+        rig().with_spawn_output(
+            shell(),
+            SpawnOutput {
+                status,
+                stdout: b"first\n[9 bytes left out here]\n2 tests failed\n".to_vec(),
+                truncated: true,
+                ..SpawnOutput::default()
+            },
+        )
+    };
+    let failed = call(&ran(Some(1)), "bash", json!({ "command": "make test" })).await;
+    let Outcome::Failed { code, message } = &failed else {
+        panic!("exit 1 is a failure, cut or not: {failed:?}");
+    };
+    assert_eq!(code, "exit-1");
+    assert!(message.contains("2 tests failed"), "{message}");
+    assert!(message.ends_with("to read that part.]"), "{message}");
+
+    let passed = call(&ran(Some(0)), "bash", json!({ "command": "make test" })).await;
+    assert!(matches!(passed, Outcome::Truncated { .. }), "{passed:?}");
+    assert!(
+        serde_json::to_string(&passed)
+            .unwrap()
+            .contains("Part of it is left out"),
+        "{passed:?}"
+    );
+
+    let killed = call(&ran(None), "bash", json!({ "command": "make test" })).await;
+    let Outcome::Failed { code, message } = &killed else {
+        panic!("no exit code is not a success: {killed:?}");
+    };
+    assert_eq!(code, "no-exit-code");
+    assert!(message.contains("by a signal"), "{message}");
+}
+
 /// Session `01a0e778`: a timeout came back as `truncated, 0 bytes`. It is its
 /// own outcome, with the window, the output so far and what to do next.
 #[tokio::test]

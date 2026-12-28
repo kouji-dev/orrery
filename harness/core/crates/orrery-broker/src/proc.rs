@@ -36,6 +36,9 @@ pub struct SpawnSpec {
     /// pair and keeps every quote the line has. Elsewhere nothing changes: the
     /// line is one argument to `sh -c`.
     pub shell_line: bool,
+    /// Past the output ceiling, read on and keep the first and the last part, with a line between
+    /// them saying how much is left out. Without it the pipe is closed at the ceiling.
+    pub both_ends: bool,
 }
 
 impl SpawnSpec {
@@ -138,6 +141,7 @@ pub struct Child {
     stdout: Option<tokio::process::ChildStdout>,
     stderr: Option<tokio::process::ChildStderr>,
     output_ceiling: u64,
+    both_ends: bool,
     wall_clock: Duration,
 }
 
@@ -215,6 +219,7 @@ impl Child {
             inner,
             guard,
             output_ceiling,
+            both_ends: spec.both_ends,
             wall_clock,
         })
     }
@@ -280,6 +285,9 @@ impl Child {
     ///
     /// When the pipes cannot be read.
     pub async fn wait(mut self) -> Result<Output, BrokerError> {
+        if self.both_ends {
+            return self.wait_both_ends().await;
+        }
         let ceiling = self.output_ceiling;
         let out_pipe = self.stdout.take();
         let err_pipe = self.stderr.take();
@@ -322,10 +330,76 @@ impl Child {
             }
         };
 
+        let (code, timed_out) = self.exit_by(deadline).await?;
+        Ok(Output {
+            code,
+            stdout,
+            stderr,
+            truncated,
+            timed_out,
+            memory: self.guard.memory_enforcement(),
+        })
+    }
+
+    /// [`Self::wait`] for [`SpawnSpec::both_ends`]: past the ceiling it reads on and keeps the
+    /// last part, so the exit code is the command's own and not that of a closed pipe.
+    async fn wait_both_ends(mut self) -> Result<Output, BrokerError> {
+        let (out_pipe, err_pipe) = self.take_output();
+        let mut stdout = Ends::new(self.output_ceiling);
+        let mut stderr = Ends::new(self.output_ceiling);
+        let deadline = tokio::time::Instant::now() + self.wall_clock;
+        let over = tokio::sync::Notify::new();
+        let pumped = {
+            let pump = async {
+                let (out, err) = tokio::join!(
+                    stdout.read_from(out_pipe, &over),
+                    stderr.read_from(err_pipe, &over)
+                );
+                out.and(err)
+            };
+            // What it left running can hold a pipe open: past the ceiling, its exit ends the read.
+            let left = async {
+                // In this order: once waited for, its id may be another process's, so the guard
+                // must hear of it at once.
+                over.notified().await;
+                if self.inner.wait().await.is_ok() {
+                    self.guard.reaped();
+                }
+                tokio::time::sleep(GRACE).await;
+                Ok(())
+            };
+            tokio::time::timeout_at(deadline, async {
+                tokio::select! { read = pump => read, done = left => done }
+            })
+            .await
+        };
+        let (code, timed_out) = if let Ok(read) = pumped {
+            read?;
+            self.exit_by(deadline).await?
+        } else {
+            self.guard.kill_tree();
+            let _ = self.inner.start_kill();
+            (None, true)
+        };
+        Ok(Output {
+            code,
+            truncated: stdout.cut() || stderr.cut(),
+            stdout: stdout.joined(),
+            stderr: stderr.joined(),
+            timed_out,
+            memory: self.guard.memory_enforcement(),
+        })
+    }
+
+    /// Its exit code, and whether `deadline` had to end it.
+    async fn exit_by(
+        &mut self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(Option<i32>, bool), BrokerError> {
         // Ask it to stop, then insist. A child that ignores the ask is killed
         // once the grace window is up, with its whole tree.
         let waited = tokio::time::timeout_at(deadline, self.inner.wait()).await;
-        let (code, timed_out) = match waited {
+        Ok(match waited {
             Ok(Ok(status)) => {
                 self.guard.reaped();
                 (status.code(), false)
@@ -339,16 +413,121 @@ impl Child {
                 }
                 (None, true)
             }
-        };
-
-        Ok(Output {
-            code,
-            stdout,
-            stderr,
-            truncated,
-            timed_out,
-            memory: self.guard.memory_enforcement(),
         })
+    }
+}
+
+/// How far a pipe is read when both ends are kept: a build log ends long before, a command that
+/// never stops printing does not.
+const READ_ON: u64 = 64 << 20;
+
+/// The first and the last part of a pipe, never more than `ceiling` bytes together. Under a ceiling
+/// of a few hundred bytes the lines that say what is missing come on top.
+struct Ends {
+    ceiling: usize,
+    first: Vec<u8>,
+    last: std::collections::VecDeque<u8>,
+    seen: u64,
+    stopped: bool,
+}
+
+impl Ends {
+    fn new(ceiling: u64) -> Self {
+        Self {
+            ceiling: usize::try_from(ceiling).unwrap_or(usize::MAX),
+            first: Vec::new(),
+            last: std::collections::VecDeque::new(),
+            seen: 0,
+            stopped: false,
+        }
+    }
+
+    fn cut(&self) -> bool {
+        self.seen > self.ceiling as u64
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        self.seen += bytes.len() as u64;
+        let half = self.ceiling.div_ceil(2);
+        let (first, last) = bytes.split_at(bytes.len().min(half - self.first.len()));
+        self.first.extend_from_slice(first);
+        self.last.extend(last);
+        let over = self.last.len().saturating_sub(self.ceiling - half);
+        self.last.drain(..over);
+    }
+
+    /// Read `pipe` to its end, or to [`READ_ON`]. `over` hears when the ceiling is passed.
+    async fn read_from<R>(
+        &mut self,
+        pipe: Option<R>,
+        over: &tokio::sync::Notify,
+    ) -> Result<(), BrokerError>
+    where
+        R: tokio::io::AsyncRead + Unpin + Send,
+    {
+        use tokio::io::AsyncReadExt as _;
+        let Some(mut pipe) = pipe else {
+            return Ok(());
+        };
+        let mut chunk = vec![0u8; crate::limit::CHUNK];
+        loop {
+            let n = pipe
+                .read(&mut chunk)
+                .await
+                .map_err(|e| BrokerError::io("<reader>", e))?;
+            if n == 0 {
+                return Ok(());
+            }
+            self.push(&chunk[..n]);
+            if self.cut() {
+                over.notify_one();
+                if self.seen > READ_ON.max(self.ceiling as u64) {
+                    self.stopped = true;
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Both parts, cut at a line where one is near, with a line between them saying how much is
+    /// left out.
+    fn joined(mut self) -> Vec<u8> {
+        if !self.cut() {
+            self.first.extend(self.last);
+            return self.first;
+        }
+        let stopped = if self.stopped {
+            format!(
+                "\n[reading stopped after {} MiB: the command's exit code may come from that]\n",
+                self.seen >> 20
+            )
+        } else {
+            String::new()
+        };
+        // Room for the two lines, so that the ceiling holds.
+        let lines = 48 + stopped.len();
+        self.last.drain(..lines.min(self.last.len()));
+        if let Some(end) = self.first.iter().rposition(|b| *b == b'\n')
+            && end >= self.first.len() / 2
+        {
+            self.first.truncate(end + 1);
+        }
+        if let Some(end) = self.last.iter().position(|b| *b == b'\n')
+            && end <= self.last.len() / 2
+        {
+            self.last.drain(..=end);
+        }
+        let left = self.seen - (self.first.len() + self.last.len()) as u64;
+        let gap = if self.first.ends_with(b"\n") {
+            ""
+        } else {
+            "\n"
+        };
+        self.first
+            .extend_from_slice(format!("{gap}[{left} bytes left out here]\n").as_bytes());
+        self.first.extend(self.last);
+        self.first.extend_from_slice(stopped.as_bytes());
+        self.first
     }
 }
 

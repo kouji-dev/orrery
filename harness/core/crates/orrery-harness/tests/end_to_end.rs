@@ -54,6 +54,49 @@ fn harness(audit: orrery_audit::Audit) -> (tempfile::TempDir, Harness) {
     (dir, harness)
 }
 
+/// The agent may read what its own commands printed when the state is kept outside the workspace
+/// (decision 0206), and `/clear` and `/resume` move that to the conversation that is open.
+#[test]
+fn the_output_that_was_kept_is_readable_in_its_own_conversation() {
+    use orrery_policy::{PendingCall, Verdict};
+    use orrery_proto::Subject;
+    let work = tempfile::tempdir().expect("a workspace");
+    let state = tempfile::tempdir().expect("a state folder elsewhere");
+    let mut config = ResolvedConfig::fixture(work.path(), vec![stream("text-turn.jsonl")]);
+    config.state_dir = state.path().to_path_buf();
+    let harness = Harness::build(config).expect("the harness builds");
+    let says = |kind: &str, session: orrery_proto::SessionId| {
+        let file = state
+            .path()
+            .join(kind)
+            .join(session.to_string())
+            .join("a.txt");
+        let call = PendingCall::read(file.display().to_string());
+        harness.engine().explain(&call, &Subject::Agent).verdict
+    };
+
+    let first = harness.session();
+    assert_eq!(says("output", first), Verdict::Allow);
+    assert_eq!(says("tasks", first), Verdict::Allow);
+
+    let second = harness
+        .block_on(harness.new_conversation("w", "default"))
+        .expect("a fresh one");
+    assert_eq!(says("output", second), Verdict::Allow);
+    assert_eq!(says("output", first), Verdict::Deny, "no longer its own");
+    assert_eq!(
+        says("tasks", first),
+        Verdict::Allow,
+        "its tasks still log there"
+    );
+
+    harness
+        .block_on(harness.resume_conversation(first))
+        .expect("the first again");
+    assert_eq!(says("output", first), Verdict::Allow);
+    assert_eq!(says("output", second), Verdict::Deny);
+}
+
 /// The whole of phase 1, in one turn.
 #[test]
 fn one_turn_with_a_tool_call() {

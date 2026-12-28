@@ -57,16 +57,30 @@ allow = ["tool(*)", "read(./**)", "write(./**)"]
 ask   = ["spawn(*)"]
 ```
 
-A path outside the workspace root does not match `./**`, so it is refused. The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor (commands are different, see [Shell commands](#shell-commands)), so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor. `orrery permissions explain "spawn(bash)"` names `<built-in default>` and says Ask.
+A path outside the workspace root does not match `./**`, so it is refused (one exception: [what the agent's own commands printed](#what-the-agents-own-commands-printed)). The floor is kept per aspect: an `allow` or `ask` that names an aspect replaces that aspect's floor (commands are different, see [Shell commands](#shell-commands)), so `ask = ["tool(builtin.write)"]` alone offers the agent that one tool and no other. Add `allow = ["tool(*)"]` to keep the rest. A `deny` only narrows the floor. `orrery permissions explain "spawn(bash)"` names `<built-in default>` and says Ask.
 
 ### Orrery's own folder
 
 `~/.orrery` holds your settings, your sign-ins and what you trust, so an agent's file tools cannot reach those, whatever the rules say. This matters when you start `orrery` in your home folder, which contains it. `ORRERY_HOME` is closed too when you set it.
 
 - **Still readable**, when your rules allow it: `AGENTS.md`, `agents/`, `extensions/`, `mods/`, `skills/`, `output/`, `tasks/` and `tmp/paste/`.
-- `output/` and `tasks/` keep what earlier commands printed, from other sessions too: a key that a command printed can be read there.
+- `output/` and `tasks/` keep what earlier commands printed, from other sessions too: a key that a command printed can be read there when a rule allows it.
 - **Read and write as in any workspace:** `node/workspaces/`, where a node's sessions work.
 - **To change your settings**, use `orrery` or an editor. A project's own `.orrery` folder is not affected.
+
+### What the agent's own commands printed
+
+A long output is cut, and the whole of it is kept in `output/<session>/` of the state folder; a background task logs to `tasks/<session>/`. The agent may read its own session's files there without a rule, wherever that folder is. To refuse it:
+
+```toml
+[permissions]
+deny = ["read(/home/me/.orrery/output/**)", "read(/home/me/.orrery/tasks/**)"]   # the full, real path: not through a link
+```
+
+- **A `deny` or an `ask` that matches decides.** Writing there needs a rule, as anywhere else.
+- **`/clear` closes the old conversation's output** and opens the new one's. The logs of background tasks this process started stay readable.
+- **Sub-agents without rules of their own, and extensions, can read it too,** a key that a command printed included.
+- `orrery permissions explain` knows no session, so it says what your rules alone say.
 
 ### Shell commands
 

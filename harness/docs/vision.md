@@ -364,6 +364,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0203](decisions/0203-no-session-on-settings-that-do-not-read.md) | Proposed. A node opens or resumes no session while the settings do not read, and says the file and the line; a limit Orrery Cloud delivers that cannot be read is left out. Amends 0052 §4. |
 | [0204](decisions/0204-a-report-outlives-its-wait.md) | Proposed. When the call that waited for an agent ends first, the agent goes on and its report goes to its producer; only the person continues an agent that was stopped; a fork ends at the last answered tool call and numbers on from there. Amends 0021 and 0011. |
 | [0205](decisions/0205-a-question-stays-and-a-program-says-its-state.md) | Proposed. A question in a terminal stays until it is answered; a program's own status record (OSC 7501) is read after hooks and before the bell, and never gives an Allow; a launcher names variables of its CLI |
+| [0206](decisions/0206-a-session-reads-its-own-output.md) | Proposed. A session reads its own kept output wherever it is, unless a rule decides; a long failure keeps its end and a file; `bash` keeps both ends and the exit code past 1 MiB. Amends 0119 §1. |
 
 ## 6 · Open questions
 

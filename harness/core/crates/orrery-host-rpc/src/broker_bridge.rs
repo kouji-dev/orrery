@@ -1032,6 +1032,7 @@ impl Handler for BrokerBridge {
                 request.output_bytes = p.output_bytes;
                 request.shell_line = p.shell_line;
                 request.own = p.own;
+                request.both_ends = p.both_ends;
                 let out = self.broker.spawn(request).await.map_err(to_rpc)?;
                 Ok(serde_json::to_value(protocol::SpawnReply {
                     status: out.status,

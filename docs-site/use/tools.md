@@ -47,7 +47,10 @@ The tool runs, and its first line names them: ``[ignored: grep takes no `glob`. 
 - **`read` and `grep` on one file stop at three quarters of the call's time,** give what they found and say how far they got.
 - **`grep` on one file looks at the first 1 MiB of a line,** and says so when a line is longer.
 - **A file can end in words that look like a tool's note,** such as `[lines 1 to 40 of 900]`. They are the file's own text.
-- **`run -p` refuses the kept output when `--state-dir` is outside the project,** as any other file outside it.
+- **`bash` keeps the first and the last part of an output over 1 MiB,** with a line between them that says how much is left out. The middle is not in the kept file either: send the output to a file to read all of it.
+- **Past 64 MiB `bash` stops reading,** and a line at the end says so. Most commands then end with an error of their own; one that ignores it runs until its time limit.
+- **A program a command left running** can hold the output open. Under 1 MiB `bash` waits for it up to the time limit; past it, half a second after the command ended.
+- **A command stopped by a signal** (macOS, Linux) is a failure, `no-exit-code`, also when it printed something.
 - **`edit` refuses a file that is not UTF-8 text** and leaves it as it was. Change it with `bash`, or replace it whole with `write`.
 - **`edit` refuses a file longer than the call's output ceiling,** since rewriting it from the part it read would drop the rest.
 - **A walk looks at 20,000 entries at most.** Past that, `grep` and `glob` end with a line saying the walk stopped: narrow `path`.

@@ -231,6 +231,96 @@ async fn a_timeout_keeps_the_output_so_far() {
     );
 }
 
+/// `line` with both ends kept under `ceiling`.
+async fn both_ends(line: &str, wall_clock: u64, ceiling: u64) -> Option<orrery_broker::Output> {
+    let fx = Fixture::new();
+    let mut spec = SpawnSpec::shell(line);
+    spec.both_ends = true;
+    let token = spawn_token(&fx, &spec);
+    let budget = ToolBudget::new(wall_clock, ceiling);
+    let Ok(child) = fx.broker.spawn(token, spec, &budget).await else {
+        eprintln!("skipped: could not spawn a shell here");
+        return None;
+    };
+    Some(child.wait().await.expect("it finishes"))
+}
+
+/// Past the ceiling the command still ends by itself: its own exit code, its first and its last
+/// line, and a line saying how much is left out.
+#[tokio::test]
+async fn both_ends_and_the_exit_code_survive_a_long_output() {
+    #[cfg(windows)]
+    let line = "echo first& (for /L %i in (1,1,3000) do @echo line %i)& echo last& exit 3";
+    #[cfg(not(windows))]
+    let line = "echo first; seq -f 'line %g' 3000; echo last; exit 3";
+    let Some(out) = both_ends(line, 60_000, 4096).await else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
+    assert_eq!(out.code, Some(3), "{text}");
+    assert!(out.truncated && !out.timed_out);
+    assert!(out.stdout.len() <= 4096, "{} bytes", out.stdout.len());
+    assert!(text.starts_with("first\nline 1\n"), "{text}");
+    assert!(text.ends_with("line 3000\nlast\n"), "{text}");
+    assert!(
+        text.contains("\n[") && text.contains(" bytes left out here]\nline "),
+        "{text}"
+    );
+}
+
+/// Exactly the ceiling is not a cut.
+#[tokio::test]
+async fn an_output_that_just_fits_is_whole() {
+    let Some(out) = both_ends("echo 1234567", 30_000, 9).await else {
+        return;
+    };
+    assert!(!out.truncated, "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), "1234567");
+}
+
+/// Past 64 MiB the pipe is closed, and the output says so: nothing reads an endless printer for ever.
+#[tokio::test]
+async fn reading_stops_after_64_mib() {
+    #[cfg(windows)]
+    let line = r#"powershell -NoProfile -Command "$o=[Console]::OpenStandardOutput(); $b=New-Object byte[] 1048576; for($i=0;$i -lt 100;$i++){$o.Write($b,0,$b.Length)}""#;
+    #[cfg(not(windows))]
+    let line = "head -c 104857600 /dev/zero";
+    let Some(out) = both_ends(line, 60_000, 32 * 1024).await else {
+        return;
+    };
+    assert!(
+        out.truncated && !out.timed_out,
+        "{:?} {}",
+        out.code,
+        out.timed_out
+    );
+    assert!(out.stdout.len() <= 32 * 1024);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("[reading stopped after 64 MiB"),
+        "says why"
+    );
+}
+
+/// What a command left running holds the pipe: past the ceiling the call still ends with it.
+#[tokio::test]
+async fn a_program_left_running_does_not_hold_a_long_output() {
+    #[cfg(windows)]
+    let line = "start /b ping -n 30 127.0.0.1& for /L %i in (1,1,3000) do @echo line %i";
+    #[cfg(not(windows))]
+    let line = "sleep 30 & seq -f 'line %g' 3000";
+    let started = Instant::now();
+    let Some(out) = both_ends(line, 60_000, 4096).await else {
+        return;
+    };
+    assert_eq!(out.code, Some(0));
+    assert!(out.truncated && !out.timed_out);
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
 /// A rule sees the line `bash` runs, not the shell wrapped around it.
 #[test]
 fn a_shell_line_is_matched_as_written() {

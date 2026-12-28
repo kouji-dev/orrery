@@ -117,7 +117,9 @@ The kernel applies the edits to the log only, and records them as a `context.edi
 
 ## Tool output
 
-A result is capped where it enters the log, at the smaller of `tools.outputShare` of the window (10%) and `tools.outputMaxTokens` (20,000). Past it the model gets the first and last parts, and a line with what is left out and where to read it, in `<state>/output/<session>/<call>.txt`: `Lines 29 to 192 of 200 are left out. The whole output is in <path>: read it with offset 29.` The screen still shows all of it.
+A result is capped where it enters the log, at the smaller of `tools.outputShare` of the window (10%) and `tools.outputMaxTokens` (20,000). Past it the model gets the first and last parts, and a line with what is left out and where to read it, in `<state>/output/<session>/<call>.txt`: `Lines 29 to 192 of 200 are left out. The whole output is in <path>: read it with offset 29.` The screen still shows all of it. A failure is cut the same way, and there the screen shows the cut text too.
+
+The agent may read that file, and the log of a background task, wherever the state folder is: only its own session's, and unless a rule of yours says otherwise ([permissions](../use/permissions.md#what-the-agents-own-commands-printed)).
 
 The built-in tools reach any part of a file, with no shell command: `read` with that `offset`, or `grep` on the kept output ([the built-in tools](../use/tools.md#reading-a-long-file)). A result cut inside one long line names no line, only the file.
 

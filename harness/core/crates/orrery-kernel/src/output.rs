@@ -186,6 +186,12 @@ pub(crate) fn capped(
 ) -> Outcome {
     let surface = match outcome {
         Outcome::Ok { surface, .. } | Outcome::Truncated { surface, .. } => surface,
+        Outcome::Failed { code, .. } => {
+            return Outcome::Failed {
+                code,
+                message: text,
+            };
+        }
         other => return other,
     };
     Outcome::Ok {

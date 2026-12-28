@@ -4000,23 +4000,19 @@ impl Kernel {
         let tokens = outcome.model_len().div_ceil(4);
         // A failure is capped too: an `isError` result of 64 MB would be
         // re-sent on every pass for the rest of the session.
-        if let Outcome::Failed { code, message } = &outcome
-            && tokens > cap
-        {
-            let keep = usize::try_from(cap.saturating_mul(4)).unwrap_or(usize::MAX);
-            let cut = &message[..crate::output::fitting(message.chars(), keep)];
-            return Outcome::Failed {
-                code: code.clone(),
-                message: format!("{cut}… [cut: the failure ran to about {tokens} tokens]"),
-            };
-        }
         if tokens <= cap
-            || !matches!(outcome, Outcome::Ok { .. } | Outcome::Truncated { .. })
+            || !matches!(
+                outcome,
+                Outcome::Ok { .. } | Outcome::Truncated { .. } | Outcome::Failed { .. }
+            )
             || crate::output::holds_image(&outcome)
         {
             return outcome;
         }
-        let text = crate::output::whole_text(&outcome);
+        let text = match &outcome {
+            Outcome::Failed { message, .. } => message.into(),
+            other => crate::output::whole_text(other),
+        };
         let path = match &self.config.output_dir {
             Some(dir) => {
                 crate::output::keep(

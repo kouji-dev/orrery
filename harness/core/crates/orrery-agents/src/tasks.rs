@@ -239,6 +239,12 @@ impl Tasks {
         *self.log_dir.write() = Some(dir);
     }
 
+    /// The folder of [`Self::set_log_dir`].
+    #[must_use]
+    pub fn log_dir(&self) -> Option<PathBuf> {
+        self.log_dir.read().clone()
+    }
+
     /// The agent tree, to stop an agent task. Once. The tree is told of this
     /// registry in turn, so a report can name what an agent left running.
     pub fn attach(&self, agents: &Arc<Agents>) {

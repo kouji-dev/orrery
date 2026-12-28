@@ -53,6 +53,87 @@ fn write(engine: &PolicyEngine, path: impl AsRef<Path>) -> Verdict {
     verdict(engine, &call, &Subject::Agent)
 }
 
+/// The agent is told to read what its commands printed, so it can, wherever that is kept
+/// (decision 0206): only its own, only to read, and a rule that matches still decides.
+#[test]
+fn the_sessions_own_output_is_readable_wherever_it_is() {
+    let (_ws, home) = person();
+    let project = Workspace::new();
+    // Closed: neither `output` nor a node's workspaces.
+    let state = home.join("node/state");
+    for dir in ["output/one", "output/two", "output/one-more"] {
+        std::fs::create_dir_all(state.join(dir)).unwrap();
+        std::fs::write(state.join(dir).join("c.txt"), "x").unwrap();
+    }
+    let own = |engine: &PolicyEngine| {
+        engine.set_own_output([(state.clone(), PathBuf::from("output/one"))]);
+    };
+    let floor = engine(project.root(), &home, FLOOR);
+    let kept = state.join("output/one/c.txt");
+    assert_eq!(read(&floor, &kept), Verdict::Deny, "before it is set");
+    own(&floor);
+    assert_eq!(read(&floor, &kept), Verdict::Allow);
+    assert_eq!(write(&floor, &kept), Verdict::Deny);
+    for other in [
+        "output/two/c.txt",
+        "output/one-more/c.txt",
+        "output/one/../two/c.txt",
+        "output",
+    ] {
+        assert_eq!(read(&floor, state.join(other)), Verdict::Deny, "{other}");
+    }
+    let why = floor.explain(
+        &PendingCall::read(kept.display().to_string()),
+        &Subject::Agent,
+    );
+    assert!(
+        why.reason.contains("own commands printed"),
+        "{}",
+        why.reason
+    );
+
+    let slashed = state.display().to_string().replace('\\', "/");
+    for (list, says) in [("deny", Verdict::Deny), ("ask", Verdict::Ask)] {
+        let rule =
+            format!("[permissions]\n{list} = [\"read({slashed}/**)\"]\nallow = [\"read(./**)\"]\n");
+        let ruled = engine(project.root(), &home, &rule);
+        own(&ruled);
+        assert_eq!(read(&ruled, &kept), says, "a rule decides: {list}");
+    }
+
+    // A sub-agent somebody wrote rules for reads what those name, not this.
+    let narrowed = engine(
+        project.root(),
+        &home,
+        &format!("{FLOOR}[permissions.\"agent:reader\"]\nallow = [\"read(./src/**)\"]\n"),
+    );
+    own(&narrowed);
+    let call = PendingCall::read(kept.display().to_string());
+    let reader = Subject::SubAgent("reader".to_owned());
+    assert!(narrowed.rules().mentions(&reader), "the rule was read");
+    assert_eq!(verdict(&narrowed, &call, &reader), Verdict::Deny);
+}
+
+/// A link put in the place of the session's folder opens nothing.
+#[test]
+fn a_link_in_the_place_of_the_output_folder_opens_nothing() {
+    use orrery_platform::{Files as _, Os};
+    let (_ws, home) = person();
+    let project = Workspace::new();
+    let state = home.join("node/state");
+    std::fs::create_dir_all(state.join("output")).unwrap();
+    if Os::symlink_dir(&home, &state.join("output/one")).is_err() {
+        eprintln!("skipped: this platform would not create a symlink");
+        return;
+    }
+    let engine = engine(project.root(), &home, FLOOR);
+    engine.set_own_output([(state.clone(), PathBuf::from("output/one"))]);
+    assert_eq!(
+        read(&engine, state.join("output/one/credentials")),
+        Verdict::Deny
+    );
+}
+
 #[test]
 fn no_rule_opens_the_keys_or_the_settings() {
     let (ws, home) = person();

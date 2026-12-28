@@ -1108,7 +1108,8 @@ impl BrokerFacade for PolicyBroker {
     }
 
     async fn spawn(&self, req: SpawnRequest) -> BrokerResult<SpawnOutput> {
-        let (spec, call) = self.command(&req)?;
+        let (mut spec, call) = self.command(&req)?;
+        spec.both_ends = req.both_ends;
         let token = self.allow_as(call, req.own).await?;
         // `timeout_ms` shortens or lengthens the call's wall clock (decision
         // 0032 §3): the default is a default, not a ceiling. Esc still stops

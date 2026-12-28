@@ -1135,6 +1135,76 @@ async fn a_big_result_is_cut_and_the_file_holds_all_of_it() {
     }
 }
 
+/// Fails like a test suite: a long log, and the summary last.
+struct Fails;
+
+#[async_trait]
+impl ToolHost for Fails {
+    async fn call(
+        &self,
+        _ref: &ToolRef,
+        _input: serde_json::Value,
+        _ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
+        Ok(Outcome::Failed {
+            code: "exit-1".to_owned(),
+            message: format!("first line\n{}3 tests failed", "ok\n".repeat(60_000)),
+        })
+    }
+}
+
+/// A failure over the cap keeps its end, where test summaries are, and the whole of it in a file.
+#[tokio::test]
+async fn a_long_failure_keeps_its_end_and_a_file() {
+    let rig = Rig::open().await;
+    let dir = tempfile::tempdir().unwrap();
+    let script = Script::new();
+    let b = built(
+        &rig,
+        vec![
+            script.call("builtin.read", r#"{"path":"f"}"#),
+            script.text(),
+        ],
+        200_000,
+        Arc::new(Fails),
+        ContextOps::default(),
+        KernelConfig {
+            output_dir: Some(dir.path().to_path_buf()),
+            ..KernelConfig::default()
+        },
+    );
+    turn(&rig, &b.kernel, "read").await;
+    let seen = b.seen.lock();
+    let result = seen[1]
+        .messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .find_map(|c| match c {
+            ContentBlock::ToolResult { outcome, .. } => Some(outcome.clone()),
+            _ => None,
+        })
+        .expect("the result");
+    let Outcome::Failed { code, message } = &result else {
+        panic!("still a failure: {result:?}");
+    };
+    assert_eq!(code, "exit-1");
+    assert!(message.starts_with("first line\n"), "{message:.60}");
+    assert!(message.ends_with("3 tests failed"), "its end");
+    assert!(message.len() <= 20_000 * 4 + 400, "{}", message.len());
+    let kept = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flat_map(|d| std::fs::read_dir(d.unwrap().path()).unwrap())
+        .next()
+        .expect("a file")
+        .unwrap()
+        .path();
+    assert!(
+        message.contains(&kept.display().to_string()),
+        "names the file"
+    );
+    assert!(std::fs::read_to_string(kept).unwrap().len() > 180_000);
+}
+
 /// Notes the size it was told a result may have, and answers one of `over`
 /// bytes more.
 struct Told {

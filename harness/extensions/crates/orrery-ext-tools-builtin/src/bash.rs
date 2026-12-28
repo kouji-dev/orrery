@@ -54,6 +54,7 @@ pub(crate) async fn run(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome>
     // `timeout_ms` shortens or lengthens it.
     request.timeout_ms = whole_arg(&input, "timeout_ms", 0)?.filter(|ms| *ms > 0);
     request.output_bytes = Some(ctx.budget.output_bytes);
+    request.both_ends = true;
     let window = request.timeout_ms.unwrap_or(ctx.budget.wall_clock_ms);
 
     let out = ctx
@@ -68,6 +69,13 @@ pub(crate) async fn run(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome>
     if !stderr.is_empty() {
         text.push_str("\n[stderr]\n");
         text.push_str(&stderr);
+    }
+    if out.truncated {
+        // Last, where no later cut drops it. The kept file is made from this text.
+        text.push_str(&format!(
+            "\n[This command printed more than the {} KB one result holds. Part of it is left out, from any file Orrery keeps of it too: run it again with its output in a file to read that part.]",
+            ctx.budget.output_bytes >> 10
+        ));
     }
 
     if out.timed_out {
@@ -91,16 +99,20 @@ pub(crate) async fn run(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome>
             message,
         });
     }
-    if out.truncated {
-        let bytes_emitted = text.len() as u64;
-        return Ok(Outcome::Truncated {
-            surface: Some(ctx.ui.markdown(text, false)),
-            bytes_emitted,
-            limit: ctx.budget.output_bytes,
-        });
-    }
     match out.status {
-        Some(0) | None => Ok(text_outcome(ctx, text)),
+        Some(0) if out.truncated => Ok(Outcome::Truncated {
+            bytes_emitted: text.len() as u64,
+            surface: Some(ctx.ui.markdown(text, false)),
+            limit: ctx.budget.output_bytes,
+        }),
+        Some(0) => Ok(text_outcome(ctx, text)),
+        // A signal on Unix: out of memory, a crash, a `kill`.
+        None => Ok(Outcome::Failed {
+            code: "no-exit-code".to_owned(),
+            message: format!(
+                "{text}\n`{command}` was stopped from outside, by a signal, and has no exit code"
+            ),
+        }),
         // A non-zero exit is not a harness failure: the command ran, and what it
         // said is what the model needs to see next.
         Some(code) => Ok(Outcome::Failed {

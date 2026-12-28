@@ -1716,6 +1716,9 @@ pub struct SpawnParams {
     /// left out when false, so an older host reads the same request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// Keep both ends of a long output (`SpawnRequest`'s `both_ends`); left out when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_ends: bool,
 }
 
 /// What `broker/spawn` answers.
@@ -2807,6 +2810,7 @@ mod tests {
             output_bytes: Some(4096),
             shell_line: true,
             own: false,
+            both_ends: false,
         };
         assert!(
             serde_json::to_value(&params).unwrap().get("own").is_none(),
