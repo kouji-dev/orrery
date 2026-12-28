@@ -1103,6 +1103,11 @@ impl ExtRegistry {
         self.config.write().insert(ext.to_owned(), params);
     }
 
+    /// Forget what an extension was declared with: its table is gone.
+    pub fn forget_config(&self, ext: &str) {
+        self.config.write().remove(ext);
+    }
+
     /// Whether `[extensions.<id>]` declared this extension.
     #[must_use]
     pub fn is_declared(&self, ext: &str) -> bool {

@@ -457,13 +457,11 @@ pub(crate) fn load_providers(cli: &Cli, resolved: &orrery_config::ResolvedConfig
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let mut config = orrery_harness::ResolvedConfig::fixture(&workspace, Vec::new());
     config.state_dir = session::state_dir(cli);
-    config.extensions = orrery_harness::extension_sources(resolved);
     config.policy = Some(std::sync::Arc::new(layers::rules(cli, resolved)));
-    config.extension_params = orrery_harness::with_agent_files(
-        orrery_harness::extension_params(&resolved.values),
-        &resolved.manifest,
-        &resolved.root,
-    );
+    let installed = orrery_harness::Installed::of(resolved);
+    config.extensions = installed.sources;
+    config.extension_params = installed.params;
+    config.placements = installed.placements;
     orrery_harness::features::load_served(&config);
 }
 

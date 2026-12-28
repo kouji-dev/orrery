@@ -180,7 +180,7 @@ Restarted (updated): lsp.
 Did not start: broken. `orrery ext ps` says why; fix it and reload again.
 ```
 
-Everything an extension serves follows: its tools, its slash commands and its providers (`/providers`, `/model`). Closing the list with something still unattached reminds you once. A new session starts with everything installed.
+Everything an extension serves follows: its tools, its slash commands, its providers (`/providers`, `/model`) and its interceptors (a guard is asked from the agent's next call, a change to the context or the request from its next request to the model). It starts with its settings as `[extensions.<id>]` holds them at that moment. Closing the list with something still unattached reminds you once. A new session starts with everything installed.
 
 A removal is the exception: removing or turning one off (`x` in the list, `orrery remove`, `enabled = false`) detaches it at once.
 
@@ -189,6 +189,8 @@ The installed rows draw at once; the rest land when the list arrives, and a cach
 **Limits**
 - One batch at a time; installs go to the user layer (`orrery install --to workspace` for the project's).
 - Nothing installed attaches until `/extensions reload`; a session left open keeps an updated extension's old version until then.
+- A reload does not change an extension that is attached and not updated: a setting or a permission you change for it counts in the next session. A rule you add under `[permissions]` counts in the next session too, for every extension.
+- While a reload updates a guard, calls made meanwhile are not guarded, and if it does not start again the session goes on without it. The answer says so (`Did not start`).
 - Removing the extension that serves the model in use leaves the session without it: the next turn fails, and `/model` picks another.
 - A session looks for removed extensions every 2 s (a config read).
 - A built-in is turned off rather than removed (as `orrery remove` does), and updates only with Orrery.

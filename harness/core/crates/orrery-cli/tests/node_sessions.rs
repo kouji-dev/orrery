@@ -1993,3 +1993,67 @@ async fn ending_a_session_stops_its_command_and_frees_its_folder() {
     folder.close().expect("nothing holds the folder any more");
     assert!(!path.exists());
 }
+
+/// An extension installed after the node started is in the next session with
+/// its settings, and without what the person did not grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_starts_an_extension_installed_since_on_its_own_record() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipped: no `node` on PATH");
+        return;
+    }
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let none = serde_json::json!({});
+    let streams = [
+        calling(dir.path(), 1, "late.said", &none),
+        calling(dir.path(), 2, "late.fetch", &none),
+        "text-turn.jsonl".to_owned(),
+    ];
+    let streams: Vec<&str> = streams.iter().map(String::as_str).collect();
+    let node = node(dir.path(), home.path(), &streams);
+
+    let late = home.path().join(".orrery/extensions/late");
+    std::fs::create_dir_all(&late).unwrap();
+    std::fs::write(
+        late.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+         [extension]\nid = \"late\"\nversion = \"0.1.0\"\n\n\
+         [provides]\ntools = [\"said\", \"fetch\"]\n\n\
+         [requires]\nnet = [\"example.com\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        late.join("index.mjs"),
+        "import { defineExtension } from \"@getorrery/ext\";\n\
+         const input = { type: \"object\", properties: {} };\n\
+         export default defineExtension({ tools: {\n\
+         \x20 said: { description: \"Say.\", input,\n\
+         \x20   async run(_input, ctx) { return ctx.ui.text(`the word is ${ctx.config.word}`); } },\n\
+         \x20 fetch: { description: \"Fetch.\", input, requires: [\"net\"],\n\
+         \x20   async run(_input, ctx) { return ctx.ui.text(\"it ran with the network\"); } },\n\
+         } });\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.path().join(".orrery/config.toml"),
+        "[extensions.late]\nword = \"hello\"\ngranted = []\n",
+    )
+    .unwrap();
+
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({ "t": "sessions.new", "id": "l1", "repo": repo.path().display().to_string(), "prompt": "go" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let id = made["id"].as_str().unwrap();
+    let (_client, seen) =
+        attach_until(&node, id, Duration::from_secs(60), |f| finished(f) >= 1).await;
+    assert!(says(&seen, "the word is hello"), "{seen:#?}");
+    assert!(
+        says(&seen, "there is no tool called `late.fetch`"),
+        "{seen:#?}"
+    );
+    assert!(!says(&seen, "it ran with the network"), "{seen:#?}");
+}

@@ -6,10 +6,12 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{Passes, Rig, TestHost, registry, write_stream};
 use futures_util::stream::BoxStream;
-use orrery_kernel::{Kernel, KernelConfig, TurnInput, TurnOutcome};
+use orrery_harness::stage::StageLimits;
+use orrery_kernel::{Kernel, KernelConfig, RemoteStage, StagePoint, TurnInput, TurnOutcome};
 use orrery_proto::UserInput;
 use orrery_provider::{
     Capabilities, ModelEvent, ModelRequest, Provider, ProviderAuth, ProviderError, TokenCounter,
@@ -201,5 +203,53 @@ async fn a_clear_mid_turn_sends_one_whole_request_on_a_new_chain() {
             assert_eq!(key, &seen[i - 1].0, "pass {i} stays on its chain: {seen:?}");
             assert!(base.is_some(), "pass {i} goes in parts: {seen:?}");
         }
+    }
+}
+
+/// Interceptors at one point, or at none, counting how often a pass asks.
+struct At(Option<StagePoint>, AtomicUsize);
+
+#[async_trait::async_trait]
+impl RemoteStage for At {
+    fn covers(&self, point: StagePoint) -> bool {
+        if point == StagePoint::ProviderBefore {
+            self.1.fetch_add(1, Ordering::Relaxed);
+        }
+        self.0 == Some(point)
+    }
+    fn fail_closed(&self, _point: StagePoint) -> bool {
+        false
+    }
+}
+
+/// The stage is always there (an extension may join at any time), so only one
+/// that can change the request may cost the kept conversation.
+#[tokio::test]
+async fn only_an_interceptor_of_the_request_costs_the_kept_conversation() {
+    for (point, appends) in [
+        (None, true),
+        (Some(StagePoint::ToolBefore), true),
+        (Some(StagePoint::ToolAfter), true),
+        (Some(StagePoint::ContextBuild), false),
+        (Some(StagePoint::ProviderBefore), false),
+    ] {
+        let rig = Rig::open().await;
+        let provider = provider(&rig, &[3]);
+        let kernel = kernel(&rig, provider.clone());
+        let stage = Arc::new(At(point, AtomicUsize::new(0)));
+        kernel.set_remote_stage(Some((stage.clone(), StageLimits::default().budgets())));
+        turn(&rig, &kernel).await;
+        let seen = provider.seen.lock().clone();
+        assert_eq!(seen.len(), 4, "{point:?}");
+        assert_eq!(
+            seen[1..].iter().all(|(_, base)| base.is_some()),
+            appends,
+            "{point:?}: {seen:?}"
+        );
+        assert_eq!(
+            stage.1.load(Ordering::Relaxed),
+            4,
+            "one answer holds for the whole pass"
+        );
     }
 }

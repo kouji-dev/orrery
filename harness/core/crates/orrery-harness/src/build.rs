@@ -156,6 +156,35 @@ pub struct ExtensionSource {
     pub layer: Layer,
 }
 
+/// What the configuration says now about extensions, for a reload: where they
+/// are, and each one's `[extensions.<id>]` settings, grants and `resident`. The
+/// same readers as a start, so an extension attached later is loaded alike.
+#[derive(Clone, Debug, Default)]
+pub struct Installed {
+    /// Where each is.
+    pub sources: Vec<ExtensionSource>,
+    /// `[extensions.<id>]`, by id.
+    pub params: std::collections::BTreeMap<String, serde_json::Value>,
+    /// `granted` and `resident`, by id.
+    pub placements: orrery_config::Placements,
+}
+
+impl Installed {
+    /// What `resolved` declares.
+    #[must_use]
+    pub fn of(resolved: &orrery_config::ResolvedConfig) -> Self {
+        Self {
+            sources: extension_sources(resolved),
+            params: crate::config::with_agent_files(
+                crate::config::extension_params(&resolved.values),
+                &resolved.manifest,
+                &resolved.root,
+            ),
+            placements: resolved.placements.clone(),
+        }
+    }
+}
+
 /// What the top says of each tool group: an extension's listing description
 /// (decision 0118 §2).
 fn tool_group_descriptions(
@@ -1070,6 +1099,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         screen: crate::facades::Screen::default(),
         resident: config.placements.resident.clone(),
         granted: config.placements.granted.clone(),
+        params: config.extension_params.clone(),
         connector: None,
         mcp_net: None,
         state_dir: config.state_dir.clone(),
@@ -1408,9 +1438,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             )));
         }
     }
-    // Interceptors from processes (decision 0081): a stage only when some
-    // extension registered one or a rule.
-    if crate::stage::ExtStage::any(&offers) {
+    // Interceptors from processes (decision 0081). Always there: an extension
+    // attached later registers its own (decision 0108), and with none it covers nothing.
+    {
         let table = table.clone();
         let layer_of: crate::stage::LayerOf = Arc::new(move |ext: &str| {
             let id = orrery_proto::ExtId::new(ext).ok()?;
@@ -1686,6 +1716,8 @@ pub(crate) struct Tools {
     resident: std::collections::BTreeMap<String, bool>,
     /// `[extensions.<id>] granted`: what each was granted at install.
     granted: std::collections::BTreeMap<String, Vec<String>>,
+    /// `[extensions.<id>]`: what each is started with.
+    params: std::collections::BTreeMap<String, serde_json::Value>,
     /// `[mcp] connector`, in place of core's.
     connector: Option<Arc<dyn orrery_mcp::McpConnector>>,
     /// How servers reached by `url` reach the network.
@@ -1882,6 +1914,10 @@ impl Tools {
             record_load(&self.audit, &outcome);
             self.table.ledger().record(outcome);
             return None;
+        }
+        match self.params.get(ext.as_str()) {
+            Some(params) => self.offers.set_config(ext.as_str(), params.clone()),
+            None => self.offers.forget_config(ext.as_str()),
         }
         let spare = crate::features::is_spare_provider(&manifest, self.chosen.as_deref());
         let Some(host) = self.host_for(&manifest.runtime, &ext, &source.root, spare) else {
@@ -2148,13 +2184,14 @@ impl Tools {
     /// removal takes effect. `None`: nothing changed, or the session ended.
     pub(crate) async fn reload(
         &mut self,
-        extensions: &[ExtensionSource],
+        now: Installed,
         mcp_servers: &[orrery_mcp::ServerSpec],
         attach: bool,
     ) -> (Option<Registry>, Reloaded) {
         if self.stopped {
             return (None, Reloaded::default());
         }
+        let extensions = &now.sources;
         let listed = |path: &PathBuf| extensions.iter().any(|s| &s.manifest_path == path);
         let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.installed)
             .into_iter()
@@ -2190,6 +2227,13 @@ impl Tools {
             }
         }
         let paths: Vec<PathBuf> = new.iter().map(|s| s.manifest_path.clone()).collect();
+        if attach {
+            // What starts now starts on what the person granted and wrote now. One that
+            // stays keeps the settings its process was handed.
+            self.granted = now.placements.granted;
+            self.resident = now.placements.resident;
+            self.params = now.params;
+        }
         self.load_installed(new).await;
         for path in paths {
             match self.installed.iter().find(|(p, ..)| p == &path) {

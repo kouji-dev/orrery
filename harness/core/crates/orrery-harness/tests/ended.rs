@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use orrery_harness::{Harness, ResolvedConfig};
+use orrery_harness::{Harness, Installed, ResolvedConfig};
 use orrery_mcp::{ServerSpec, transport::StdioSpec};
 
 /// An install still running when its session ends reads the tools again once
@@ -20,7 +20,7 @@ fn an_ended_session_does_not_start_its_mcp_servers_again() {
             StdioSpec::new("no-such-program"),
             orrery_proto::Layer::User,
         );
-        harness.block_on(harness.reload_tools(Vec::new(), vec![server], false))
+        harness.block_on(harness.reload_tools(Installed::default(), vec![server], false))
     };
     assert!(
         reload("one").is_some(),

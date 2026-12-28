@@ -172,7 +172,7 @@ query = { "api-version" = "2025-01-01" }
 ### Limits
 
 - **Refused headers:** `x-api-key`, `authorization`, `anthropic-version`, `anthropic-beta`, `accept` and `content-type` are set by the provider. Setting one fails at start, naming the key and what to use instead (`apiKey`, `auth`, or `compat.anthropic-beta`).
-- **`"$VAR"` is read when the provider starts.** An unset variable (or one that is blank) fails at start, naming the key. To change a value, restart or run `/extensions reload`.
+- **`"$VAR"` is read when the provider starts.** An unset variable (or one that is blank) fails at start, naming the key. To change a value, restart: `/extensions reload` starts only what was installed or updated.
 - **No commands.** A value starting with `!` is refused; write the value, or `"$VAR"` for a variable.
 - **Refused options come from the endpoint.** An endpoint that rejects `cache_control`, a `1h` lifetime, `output_config` or a beta answers with an error. Set the matching `compat` key to `false` and the field stops being sent.
 - **Literal values belong in your user config.** A literal `apiKey`, `headers` or `query` value is accepted only in the user layer. In a workspace file it is refused, and `config explain` masks these values.

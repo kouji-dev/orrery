@@ -159,6 +159,8 @@ struct Built {
     applied: Vec<ContextEdit>,
     /// The entry each of `draft.messages()` came from, when one did.
     ids: Vec<Option<TurnId>>,
+    /// The remote stage at `provider.before`, as the draft was built for it.
+    options: Option<(Arc<dyn RemoteStage>, StageBudgets)>,
 }
 
 /// Charge `usage` to the turn whose tool call is running on this task: a
@@ -1338,6 +1340,7 @@ impl Kernel {
                 draft,
                 applied,
                 ids,
+                options,
             } = match self
                 .build_context(lease, input, pass, budget, floor, &pass_cancel, state)
                 .await?
@@ -1362,7 +1365,7 @@ impl Kernel {
             let mut chain = chain;
             // The remote stage may change the request's options and nothing else.
             if !chain.is_final() {
-                if let Some((stage, budgets)) = self.stage_at_point(StagePoint::ProviderBefore) {
+                if let Some((stage, budgets)) = options {
                     let at = self.stage_at(input, pass, None);
                     let point = StagePoint::ProviderBefore;
                     match bounded(
@@ -2047,6 +2050,10 @@ impl Kernel {
         // field because a `context.build` interceptor may still fill it.
         let recalled: Vec<Message> = Vec::new();
         let mut unfit = String::new();
+        // Asked once a pass: an extension may join in the middle of one, and
+        // what is kept, given ids and sent has to agree.
+        let options = self.stage_at_point(StagePoint::ProviderBefore);
+        let edited = self.stage_at_point(StagePoint::ContextBuild).is_some();
 
         for attempt in 0..=self.config.compaction_attempts {
             let visible = self.registry().visible(&input.scope);
@@ -2093,7 +2100,8 @@ impl Kernel {
             let keeping = counter.is_additive()
                 && self.own_builder
                 && !shaper_named
-                && self.stage().is_none()
+                && !edited
+                && options.is_none()
                 && self.interceptors.len_at::<ContextBuild>() == 0
                 && self.interceptors.len_at::<ProviderBefore>() == 0;
             let mut new_results = 0;
@@ -2203,7 +2211,7 @@ impl Kernel {
             let clearing = clears(materialised.tokens_estimated + top_tokens);
             // The entry each message came from, read only when something needs
             // it: by default nothing does.
-            let shaping = shaper_named || self.stage_at_point(StagePoint::ContextBuild).is_some();
+            let shaping = shaper_named || edited;
             // A kept conversation has its earlier clears in it already, and no new one is due.
             let clears_now = clearing && from_kept.is_none();
             let mut rows = if shaping || clears_now {
@@ -2212,7 +2220,7 @@ impl Kernel {
                 Arc::default()
             };
             // The entry beside each message, only for what reads it: none by default.
-            let need_ids = shaping || clears_now || self.stage().is_some();
+            let need_ids = shaping || clears_now || options.is_some();
             let mut ids: Vec<Option<(TurnId, &'static str)>> = if shaping || clears_now {
                 row_of_each(&rows, &materialised)
                     .into_iter()
@@ -2451,6 +2459,7 @@ impl Kernel {
                 draft,
                 applied,
                 ids,
+                options,
             }));
         }
         // Out of attempts, or nothing to compact with. Stopping is the honest

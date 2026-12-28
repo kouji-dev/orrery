@@ -18,8 +18,9 @@
 //! `limits.interceptorsPerPhase` are asked at one point. Every deny, rewrite
 //! and handled answer is audited.
 //!
-//! Built only when some extension registered an interceptor or a rule, so a
-//! session with none pays nothing.
+//! The registry is read at each point, so an extension attached while the
+//! session runs takes part from the next one. With nothing registered no point
+//! is covered, and the kernel builds no payload and makes no call.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use orrery_audit::{Audit, AuditEvent, ContentRef};
 use orrery_ext_api::context as wire;
 use orrery_ext_api::hooks::Interceptor;
 use orrery_ext_api::intercept::{
-    InterceptMode, InterceptRule, PHASES, RequestOptions as WireOptions, ToolCallPayload,
+    InterceptMode, InterceptRule, RequestOptions as WireOptions, ToolCallPayload,
     ToolSettled as WireSettled,
 };
 use orrery_ext_api::offer::ExtRegistry;
@@ -165,14 +166,6 @@ impl ExtStage {
             layer_of,
             audit,
         }
-    }
-
-    /// Whether anything at all is registered: interceptors at any point, or
-    /// rules. Nothing is, and the kernel is given no stage.
-    #[must_use]
-    pub fn any(offers: &ExtRegistry) -> bool {
-        !offers.intercept_rules().is_empty()
-            || PHASES.iter().any(|p| !offers.interceptors_at(p).is_empty())
     }
 
     /// The interceptors at `point` that this call reaches, closest layer

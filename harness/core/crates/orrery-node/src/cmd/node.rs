@@ -401,9 +401,13 @@ impl Hosting {
             ctx = ctx.with_profile(p.to_owned());
         }
         let resolved = orrery_config::resolve(&ctx).map_err(|e| e.to_string())?;
-        // The extensions installed now: one installed since this process
-        // started (an editor's Extensions menu, `orrery install`) is there.
-        setup.extensions = orrery_harness::extension_sources(&resolved);
+        // The extensions installed now, with their settings and what each was
+        // granted: one installed since this process started (an editor's
+        // Extensions menu, `orrery install`) is there.
+        let installed = orrery_harness::Installed::of(&resolved);
+        setup.extensions = installed.sources;
+        setup.extension_params = installed.params;
+        setup.placements = installed.placements;
         // What this session's project gives the model: its instructions and skills.
         setup.top = orrery_harness::config::top_settings(&resolved, cwd);
         setup.skills = orrery_cli_core::cmd::skills::discover_in(&resolved)

@@ -25,6 +25,9 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - A misspelt key or a value of the wrong type in `config.toml` is said when Orrery starts, with its file, its line and the nearest name.
 - A number works in a provider's settings: `contextLength = 32768`. It was ignored, and only the text `"32768"` counted.
 - A rule such as `spawn(git *)` covers `git` alone too.
+- An extension attached with `/extensions reload` works as in a new session: its guards are asked and it reads its settings. Before,
+  its guards were never asked, and it could use the network after you refused that when you installed it for yourself. An open node or editor had the same
+  gap for an extension installed after it started.
 - `orrery run --until "<command>"` goes on until that command passes.
 - `orrery machine`: the other computers Orrery Desktop reaches over SSH.
 - `orrery command`: list, show and run what the desktop app and its extensions offer, from a session's terminal.

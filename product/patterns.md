@@ -158,3 +158,14 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `orrery-config/src/keys.rs`. A mistake is a note. A limit that cannot be read is an error (`validate::amounts`): it is never taken as "no limit".
 - **Used by:** the start of every command and session, `orrery config set` and `explain`, `orrery-runner` for a manifest's keys (`nearest`).
 - **Limit:** `config-ade.toml` has its own reader. Which file may set a key is not in the table yet.
+
+## What an extension offers is read when it is used, and what the config says of it when it starts
+
+- **What:** the registry of what extensions registered is asked at each use (`covers` for interceptors), never judged once at the session's start. What
+  `config.toml` says of an extension (where, settings, `granted`, `resident`) is one record, `Installed::of`, for every load after the start.
+- **When:** a new thing an extension can offer or the config can say of it. A question such as "does any extension have one" asked at the start is a bug:
+  `/extensions reload` attaches more later.
+- **How:** `orrery-harness/src/stage.rs` and `build.rs` (`Installed`, `reload`). A part that costs something when nobody uses it asks once a pass, at its start,
+  and keeps that answer for the pass (`build_context` in `orrery-kernel/src/turn.rs`).
+- **Used by:** interceptors and their rules, tools, commands, providers.
+- **Limit:** context sections, and the context, router and driver taken by name, are still taken once at the start.

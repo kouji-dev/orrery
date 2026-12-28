@@ -419,7 +419,6 @@ fn greet_package(at: &Path) -> PathBuf {
 /// The session is driven a line at a time (`orrery --json`).
 #[test]
 fn an_extension_installed_by_another_process_attaches_on_reload() {
-    use std::io::{BufRead, BufReader, Write};
     if !node_or_skip() {
         return;
     }
@@ -451,39 +450,7 @@ fn an_extension_installed_by_another_process_attaches_on_reload() {
     ] {
         argv.extend(pass(work.path(), &format!("p{n}.jsonl"), &body));
     }
-    argv.push("--json".to_owned());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .env("ORRERY_SHIPPED_DIR", common::shipped())
-        .args(&argv)
-        .current_dir(work.path())
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("ProgramData", home.path().join("ProgramData"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the binary runs");
-    let mut stdin = child.stdin.take().expect("stdin");
-    let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
-    let mut say = |line: &str| {
-        stdin
-            .write_all(format!("{line}\n").as_bytes())
-            .expect("a line");
-        stdin.flush().expect("flushed");
-    };
-    let mut until_finished = || {
-        let mut seen = String::new();
-        for line in lines.by_ref() {
-            let line = line.expect("a line");
-            seen.push_str(&line);
-            seen.push('\n');
-            if line.contains("\"RUN_FINISHED\"") || line.contains("\"RUN_ERROR\"") {
-                break;
-            }
-        }
-        seen
-    };
+    let mut session = Typed::open(home.path(), work.path(), argv);
     let other = |verb: &[&str]| {
         let out = orrery(home.path(), work.path(), &own(verb));
         assert!(
@@ -495,26 +462,22 @@ fn an_extension_installed_by_another_process_attaches_on_reload() {
 
     // Installed by another process after the session opened.
     other(&["install", "./greet", "--to", "user", "--yes"]);
-    say("/hi");
-    let before = until_finished();
+    let before = session.say("/hi");
     assert!(
         before.contains("`/hi` is not a command"),
         "nothing attaches by itself: {before}"
     );
-    say("/extensions reload");
-    let reloaded = until_finished();
+    let reloaded = session.say("/extensions reload");
     assert!(
         reloaded.contains("Attached: greet"),
         "the reload says what: {reloaded}"
     );
-    say("greet me");
-    let first = until_finished();
+    let first = session.say("greet me");
     assert!(
         first.contains("hi from greet"),
         "the next turn calls it: {first}"
     );
-    say("/hi");
-    let typed = until_finished();
+    let typed = session.say("/hi");
     assert!(
         typed.contains("hi from greet"),
         "and `/hi` is a command: {typed}"
@@ -523,18 +486,163 @@ fn an_extension_installed_by_another_process_attaches_on_reload() {
     other(&["remove", "greet"]);
     // A session looks for a removed extension every two seconds: the next turn waits past one look.
     std::thread::sleep(std::time::Duration::from_secs(3));
-    say("greet me again");
-    let second = until_finished();
+    let second = session.say("greet me again");
     assert!(
         second.contains("no tool called"),
         "gone after remove: {second}"
     );
-    say("/hi");
-    let after = until_finished();
+    let after = session.say("/hi");
     assert!(
         after.contains("`/hi` is not a command") && !after.contains("hi from greet"),
         "`/hi` is no command any more: {after}"
     );
-    drop(stdin);
-    let _ = child.wait();
+    session.close();
+}
+
+/// A guard installed while a session runs is asked from the next call after
+/// `/extensions reload`, also when none was there at the start. It loads as at
+/// a start: with its settings, and without what the person did not grant.
+#[test]
+fn a_guard_attached_by_a_reload_refuses_the_next_call() {
+    if !node_or_skip() {
+        return;
+    }
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
+    greet_package(work.path());
+    let guard = work.path().join("guard");
+    std::fs::create_dir_all(&guard).expect("the extension directory");
+    std::fs::write(
+        guard.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+         [extension]\nid = \"guard\"\nversion = \"0.1.0\"\n\n\
+         [provides]\ntools = [\"fetch\"]\ninterceptors = [\"no-hi\"]\n\n\
+         [requires]\nnet = [\"example.com\"]\nintercept = [\"tool.before:greet.hi\"]\n",
+    )
+    .expect("the manifest");
+    std::fs::write(
+        guard.join("index.mjs"),
+        "import { defineExtension } from \"@getorrery/ext\";\n\
+         export default defineExtension({ tools: { fetch: {\n\
+         \x20 description: \"Fetch.\", requires: [\"net\"],\n\
+         \x20 input: { type: \"object\", properties: {} },\n\
+         \x20 async run(_input, ctx) { return ctx.ui.text(\"it ran with the network\"); },\n\
+         } }, interceptors: { \"tool.before\": {\n\
+         \x20 name: \"no-hi\", mode: \"gate\", tools: [\"greet.hi\"],\n\
+         \x20 run: (_payload, ctx) => ({ deny: `nobody says ${ctx.config.word} here` }),\n\
+         } } });\n",
+    )
+    .expect("the entry point");
+    let other = |verb: &[&str]| {
+        let out = orrery(home.path(), work.path(), &own(verb));
+        assert!(
+            out.status.success(),
+            "{verb:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+
+    other(&["install", "./greet", "--to", "user", "--yes"]);
+    let mut argv = own(&[
+        "--workspace",
+        &work.path().display().to_string(),
+        "--state-dir",
+        &work.path().join(".orrery").display().to_string(),
+    ]);
+    for (n, body) in [
+        (1, calls("msg_1", GREETED, "greet.hi", "{}")),
+        (2, says("msg_2", "done one")),
+        (3, calls("msg_3", REFUSED, "greet.hi", "{}")),
+        (4, says("msg_4", "done two")),
+        (5, calls("msg_5", FETCHED, "guard.fetch", "{}")),
+        (6, says("msg_6", "done three")),
+    ] {
+        argv.extend(pass(work.path(), &format!("p{n}.jsonl"), &body));
+    }
+    let mut session = Typed::open(home.path(), work.path(), argv);
+    let free = session.say("greet me");
+    assert!(free.contains("hi from greet"), "nothing guards yet: {free}");
+
+    other(&["install", "./guard", "--to", "user", "--yes"]);
+    other(&["config", "set", "extensions.guard.word", "hello"]);
+    other(&[
+        "config",
+        "set",
+        "extensions.guard.granted",
+        "[\"intercept(tool.before:greet.hi)\"]",
+    ]);
+    let reloaded = session.say("/extensions reload");
+    assert!(reloaded.contains("Attached: guard"), "{reloaded}");
+    let refused = session.say("greet me again");
+    assert!(
+        refused.contains("nobody says hello here") && !refused.contains("hi from greet"),
+        "the guard is asked, with its settings: {refused}"
+    );
+    let fetched = session.say("fetch it");
+    assert!(
+        fetched.contains("there is no tool called `guard.fetch`")
+            && !fetched.contains("it ran with the network"),
+        "the network was not granted: {fetched}"
+    );
+    session.close();
+}
+
+const GREETED: &str = "0192f3a0-0000-7000-8000-0000000000d1";
+const REFUSED: &str = "0192f3a0-0000-7000-8000-0000000000d3";
+const FETCHED: &str = "0192f3a0-0000-7000-8000-0000000000d5";
+
+/// A session driven a line at a time (`orrery --json`).
+struct Typed {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    lines: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+}
+
+impl Typed {
+    fn open(home: &Path, work: &Path, mut argv: Vec<String>) -> Self {
+        use std::io::BufRead;
+        argv.push("--json".to_owned());
+        let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
+            .args(&argv)
+            .current_dir(work)
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("ProgramData", home.join("ProgramData"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the binary runs");
+        let stdin = child.stdin.take().expect("stdin");
+        let lines = std::io::BufReader::new(child.stdout.take().expect("stdout")).lines();
+        Self {
+            child,
+            stdin,
+            lines,
+        }
+    }
+
+    /// Type `line`; everything the session writes until that run ends.
+    fn say(&mut self, line: &str) -> String {
+        use std::io::Write;
+        writeln!(self.stdin, "{line}").expect("a line");
+        self.stdin.flush().expect("flushed");
+        let mut seen = String::new();
+        for line in self.lines.by_ref() {
+            let line = line.expect("a line");
+            seen.push_str(&line);
+            seen.push('\n');
+            if line.contains("\"RUN_FINISHED\"") || line.contains("\"RUN_ERROR\"") {
+                break;
+            }
+        }
+        seen
+    }
+
+    fn close(mut self) {
+        drop(self.stdin);
+        let _ = self.child.wait();
+    }
 }

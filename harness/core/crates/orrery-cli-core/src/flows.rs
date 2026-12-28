@@ -425,7 +425,7 @@ impl Flows {
         let done = self
             .switcher
             .reload_tools(
-                orrery_harness::extension_sources(&resolved),
+                orrery_harness::Installed::of(&resolved),
                 crate::cmd::mcp::declared_in(&resolved),
                 attach,
             )

@@ -71,7 +71,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use broker::{CallOrigins, LedgerRevoker, Origin, PolicyBroker};
 pub use build::{
-    BuildError, DEFAULT_RULES, ExtensionSource, NamedParts, ProviderChoice, Reloaded,
+    BuildError, DEFAULT_RULES, ExtensionSource, Installed, NamedParts, ProviderChoice, Reloaded,
     ResolvedConfig, StoreChoice, default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
@@ -667,14 +667,14 @@ impl Harness {
     }
 
     /// Apply a changed extension set without a restart (decision 0108): an
-    /// extension no longer in `extensions` is unloaded through the host's
+    /// extension no longer in `installed` is unloaded through the host's
     /// disposer and the tool registry is built again over `mcp_servers`; with
     /// `attach` (`/extensions reload`) a new one is loaded and an updated one
     /// restarted too. The next call resolves against it; a call already
     /// resolved finishes where it was. `None`: nothing changed.
     pub async fn reload_tools(
         &self,
-        extensions: Vec<ExtensionSource>,
+        installed: Installed,
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
         attach: bool,
     ) -> Option<Reloaded> {
@@ -684,7 +684,7 @@ impl Harness {
         // live as long as the session, whoever asked.
         let rebuilt = self.runtime.spawn(async move {
             let mut tools = tools.lock().await;
-            let (registry, done) = tools.reload(&extensions, &mcp_servers, attach).await;
+            let (registry, done) = tools.reload(installed, &mcp_servers, attach).await;
             let registry = registry?;
             // What an extension serves besides tools: its providers, for
             // `/providers`, `/model` and a switch.

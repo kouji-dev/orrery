@@ -3064,12 +3064,12 @@ impl Switcher {
     /// extension with `attach`. `None`: nothing changed.
     pub async fn reload_tools(
         &self,
-        extensions: Vec<orrery_harness::ExtensionSource>,
+        installed: orrery_harness::Installed,
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
         attach: bool,
     ) -> Option<orrery_harness::Reloaded> {
         self.harness
-            .reload_tools(extensions, mcp_servers, attach)
+            .reload_tools(installed, mcp_servers, attach)
             .await
     }
 

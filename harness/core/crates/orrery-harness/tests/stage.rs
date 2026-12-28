@@ -92,10 +92,20 @@ fn add(
 }
 
 #[tokio::test]
-async fn nothing_registered_is_no_stage() {
+async fn a_point_is_covered_from_the_moment_something_registers() {
     let reg = ExtRegistry::new();
-    assert!(!ExtStage::any(&reg));
-    assert!(!stage(&reg, &[]).covers(StagePoint::ToolBefore));
+    let s = stage(&reg, &[]);
+    assert!(!s.covers(StagePoint::ToolBefore));
+    let ctx = ExtCtx::new(reg.clone(), "late", json!({}));
+    add(
+        &ctx,
+        "gate",
+        "tool.before",
+        InterceptMode::Gate,
+        Arc::new(Says(None)),
+    );
+    assert!(s.covers(StagePoint::ToolBefore));
+    assert!(!s.covers(StagePoint::ContextBuild));
 }
 
 #[tokio::test]
@@ -196,8 +206,8 @@ async fn rules_refuse_and_fill_with_no_call() {
     })
     .unwrap()
     .keep();
-    assert!(ExtStage::any(&reg));
     let s = stage(&reg, &[]);
+    assert!(s.covers(StagePoint::ToolBefore));
     let Verdict::Rewrite(out) = s.tool_before(&at(), input()).await else {
         panic!("filled")
     };
