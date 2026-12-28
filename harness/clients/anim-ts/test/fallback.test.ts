@@ -52,8 +52,8 @@ describe("the pixel path, from the definition", () => {
       pixelCells(mark, t, "waiting", 0, 15, 8)
         .flat()
         .flatMap((c) => [c.fg, c.bg]);
-    expect(flat("paper")).toContain(0x996100);
-    expect(flat("graphite")).not.toContain(0x996100);
+    expect(flat("paper")).toContain(0x855400);
+    expect(flat("graphite")).not.toContain(0x855400);
     expect(pixelCells(mark, "graphite", "idle", 0, 15, 8).flat().some((c) => c.fg !== undefined && c.bg !== undefined)).toBe(true);
   });
 
