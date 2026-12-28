@@ -365,12 +365,8 @@ fn no_listener_says_offline() {
     let _log = LOG
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let r = post(&format!("http://127.0.0.1:{port}/submit"), &note()).unwrap_err();
+    // Port 1: nothing listens there. A port asked from the system and freed is taken by a test running beside this one.
+    let r = post("http://127.0.0.1:1/submit", &note()).unwrap_err();
     assert!(r.offline && r.why.contains("offline"), "{r:?}");
 }
 

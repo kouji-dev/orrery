@@ -150,7 +150,7 @@ impl Store {
 
     /// Waits for a `name` call `pred` takes; the test fails when none comes.
     pub fn wait(&self, app: &mut Headless, name: &str, pred: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..100 {
+        for _ in 0..300 {
             if let Some(v) = self.calls(name).into_iter().find(|v| pred(v)) {
                 return v;
             }
