@@ -112,6 +112,17 @@ Each shared pattern, when to use it, and where it is used.
   (`harness/clients/app/src/wasm_views.rs`).
 - **Limit:** a new version of `wasmtime` needs its new defaults read, and even dozens (48) are the versions that get fixes for two years.
 
+## Settings are read through one door that cannot fail
+
+- **What:** a reader of the settings always gets a setup: the file's, else the last one that did read, else the defaults, with why.
+  In trouble nothing is saved over the file, and every switch that lets something act by itself is off.
+- **When:** any file a person edits by hand and the app needs to start.
+- **How:** `in_force` for the values, `text_in_force` for the document, `edit` to write (it refuses in trouble). What decides on
+  removing something reads the file strictly, never the copy. In the window: `saveRefusal` before anything is made or removed,
+  `held` before a save that nobody pressed.
+- **Where:** `harness/core/crates/orrery-config/src/kept.rs`; `trouble.ts` and `config-sync.ts` in `harness/clients/desktop/ui`.
+- **Limit:** one copy. A file that reads with less in it is taken as it is.
+
 ## A security update is checked where the code runs
 
 - **What:** after an update, look for the old copy in what is built: a library can carry its own copy that a lock file does not show

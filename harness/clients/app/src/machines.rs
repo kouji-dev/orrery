@@ -663,15 +663,12 @@ pub fn serve(core: &Core) {
 
 /// As [`serve`], with `ssh` run as given.
 pub fn serve_with(core: &Core, ssh: Ssh) {
-    let configured: Vec<(String, String)> = crate::layout::AdeConfig::load(&core.workspace)
-        .map(|c| {
-            c.file
-                .machines
-                .iter()
-                .map(|(n, m)| (n.clone(), m.ssh.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let configured: Vec<(String, String)> = orrery_config::ade::in_force(Some(&core.workspace))
+        .config
+        .machines
+        .into_iter()
+        .map(|(n, m)| (n, m.ssh))
+        .collect();
     let (c, s) = (core.clone(), ssh.clone());
     // The relay first: an SSH entry it also lists is never dialled (rule 3).
     core.rt
@@ -738,10 +735,11 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
         let Some(path) = orrery_config::ade::user_path() else {
             return call.reject("No home directory: set ORRERY_HOME, or HOME / USERPROFILE.");
         };
-        if let Err(e) =
+        if let Err(why) = crate::config_watch::writable(&path).and_then(|_| {
             orrery_config::ade::set(&path, &["machines", &name, "ssh"], address.as_str())
-        {
-            return call.reject(e.to_string());
+                .map_err(|e| e.to_string())
+        }) {
+            return call.reject(why);
         }
         start(&c, &s, &name, &address);
         call.resolve(json!({ "file": path.display().to_string() }));
@@ -755,6 +753,12 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
             return call.reject(format!(
                 "{name} is the relay's: run `orrery node leave` on {name} to take it off the list."
             ));
+        }
+        // Else it would go from the list and be back at the next start.
+        if let Some(Err(why)) =
+            orrery_config::ade::user_path().map(|f| crate::config_watch::writable(&f))
+        {
+            return call.reject(why);
         }
         let c = c.clone();
         let rt = c.rt.clone();

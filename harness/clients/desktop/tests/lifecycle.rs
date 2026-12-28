@@ -378,3 +378,51 @@ fn kept(state: &str, id: &str, name: &str, cwd: &str) -> Value {
     t["started"] = json!(-1);
     t
 }
+
+/// Decision 0200: `machin = "box"` is ignored, and the agent would run on this computer. It does not start.
+#[test]
+fn a_session_whose_row_has_a_key_no_one_knows_does_not_start() {
+    let node = Node::new();
+    let (_store, mut app) = opened(&node, false);
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({
+            "folders": [{ "name": "home", "open": true, "shown": true }],
+            "sessions": [
+                { "name": "sh", "folder": "home", "dir": "C:/p/sh", "shell": "bash" },
+                { "name": "ag", "folder": "home", "dir": "C:/p/ag", "run": "claude" },
+                { "name": "re", "folder": "home", "dir": "C:/p/re", "run": "claude" },
+            ],
+            "shells": [{ "name": "bash", "command": "bash", "args": [] }], "shell": null, "home": "C:/Users/me", "found": [],
+            "odd": { "sessions": { "ag": ["machin"] }, "shells": { "bash": ["arg"] } }
+        }))
+    });
+    // Broken, then fixed by hand: the sessions are read again.
+    for state in [
+        json!({ "problem": "line 1: x", "file": "C:/c.toml", "yours": true, "unknown": [] }),
+        json!({ "unknown": [] }),
+    ] {
+        node.channel.send("config.changed", state).unwrap();
+        app.wait(std::time::Duration::from_millis(300)).unwrap();
+    }
+    act(&mut app, "ag", "Start session");
+    app.wait_for("text:/ag has machin in config-ade.toml/")
+        .unwrap();
+    act(&mut app, "sh", "Start session");
+    app.wait_for("text:/the shell bash has arg in config-ade.toml/")
+        .unwrap();
+    node.never(&mut app, "request:terminal.open", |_| true);
+    act(&mut app, "re", "Start session");
+    node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "re");
+
+    // Fixed by hand: the next Start reads the file again and runs it as it is then.
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({
+            "folders": [{ "name": "home", "open": true, "shown": true }],
+            "sessions": [{ "name": "ag", "folder": "home", "dir": "C:/p/fixed", "run": "claude" }],
+            "shells": [], "shell": null, "home": "C:/Users/me", "found": [], "odd": {}
+        }))
+    });
+    act(&mut app, "ag", "Start session");
+    let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
+    assert_eq!(open["cwd"], "C:/p/fixed");
+}

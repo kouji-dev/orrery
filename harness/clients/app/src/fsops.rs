@@ -6,7 +6,7 @@
 //! the same with the app this computer gives the file's kind.
 //! `orrery.files` lists a folder for the shell's Go to, on the machine the agent is on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -143,14 +143,19 @@ pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, S
 }
 
 /// The `(dir, branch)` of every `[[sessions]]` the person's own file marks `worktree = true` (never a repository's
-/// layer: a repository cannot ask for its folders to be removed), leaving out a folder another session also uses.
-fn made_worktrees() -> Vec<(String, String)> {
-    let Some(c) =
-        orrery_config::ade::user_path().and_then(|f| orrery_config::ade::AdeConfig::read(&f).ok())
-    else {
-        return Vec::new();
-    };
-    made_of(&c.sessions)
+/// layer: a repository cannot ask for its folders to be removed), leaving out a folder another session also uses. The
+/// file itself, never its copy: what git may remove is not read from a setup of before.
+fn made_worktrees(file: Option<PathBuf>) -> Vec<(String, String)> {
+    file.and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| orrery_config::ade::AdeConfig::parse_noting(&t, "").ok())
+        // `dri = ` in another row, or `[[sesions]]`, may name the same folder: nothing is removed then.
+        .filter(|(_, unknown)| {
+            !unknown
+                .iter()
+                .any(|k| !k.contains('.') || k.starts_with("sessions."))
+        })
+        .map(|(c, _)| made_of(&c.sessions))
+        .unwrap_or_default()
 }
 
 fn made_of(sessions: &[orrery_config::ade::Session]) -> Vec<(String, String)> {
@@ -176,7 +181,7 @@ fn git(folder: &str, args: &[String]) -> Result<Value, String> {
         args.first().map(String::as_str),
         Some("worktree" | "branch")
     ) {
-        made_worktrees()
+        made_worktrees(orrery_config::ade::user_path())
     } else {
         Vec::new()
     };
@@ -549,6 +554,25 @@ mod tests {
             .unwrap_err()
             .contains("not a folder")
         );
+    }
+
+    #[test]
+    fn what_git_may_remove_never_comes_from_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config-ade.toml");
+        std::fs::write(
+            &file,
+            "[[sessions]]\nname = \"a\"\ndir = \"C:/w/fix\"\nbranch = \"fix\"\nworktree = true\n",
+        )
+        .unwrap();
+        orrery_config::ade::keep(&file).unwrap();
+        assert_eq!(made_worktrees(Some(file.clone())).len(), 1);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let slip = format!("{text}[[sessions]]\nname = \"b\"\ndri = \"C:/w/fix\"\n");
+        for bad in ["[[sessions]\n", "", slip.as_str()] {
+            std::fs::write(&file, bad).unwrap();
+            assert!(made_worktrees(Some(file.clone())).is_empty(), "{bad:?}");
+        }
     }
 
     /// Audit A18: a session's worktree and branch are removed only when the person's file marks them Orrery's, never

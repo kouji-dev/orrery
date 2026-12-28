@@ -70,7 +70,8 @@ pub struct Started {
 ///
 /// # Errors
 ///
-/// A `config-ade.toml` that does not read, or no runtime, each with what to do.
+/// No runtime, with what to do. `config-ade.toml` never ends a start: what does not read is said by the shell
+/// (`orrery.configState`), over the last setup that did.
 pub fn start(args: &Start) -> Result<Started, String> {
     if let Some(home) = &args.home {
         // SAFETY: set before any thread starts; every later read (and the
@@ -89,7 +90,10 @@ pub fn start(args: &Start) -> Result<Started, String> {
             )
         })
         .unwrap_or_else(|| PathBuf::from("."));
-    let config = layout::AdeConfig::load(&workspace)?;
+    let (config, trouble, notes) = layout::AdeConfig::load(&workspace);
+    config_watch::log(trouble.as_ref(), &notes);
+    // Off the start's path: the copy is written and synced to the disk.
+    std::thread::spawn(config_watch::keep);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

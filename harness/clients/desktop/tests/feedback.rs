@@ -747,7 +747,7 @@ fn a_look_sends_only_with_a_yes_it_can_read() {
 
     let mut last = None;
     log::write("ERROR", "app", "look-test: one");
-    assert_eq!(look(&format!("{no}erors = 1\n"), &mut last), None);
+    assert_eq!(look(&format!("{no}erors = \n"), &mut last), None);
     assert!(kept().contains("look-test: one"), "kept: {}", kept());
     assert!(last.is_none(), "the next look tries again");
     log::write("ERROR", "app", "look-test: unknown");
@@ -765,6 +765,13 @@ fn a_look_sends_only_with_a_yes_it_can_read() {
     assert_eq!(look(YES, &mut last), None, "not again so soon");
     assert_eq!(look(&no, &mut last), None);
     assert_eq!(kept(), "", "a no does not wait until a report is due");
+
+    // A key with a slip in it may be the no: nothing goes, and what waits is dropped.
+    assert_eq!(look(YES, &mut last), None);
+    log::write("ERROR", "app", "look-test: slip");
+    assert!(kept().contains("slip"));
+    assert_eq!(look(&format!("{YES}eror = false\n"), &mut None), None);
+    assert_eq!(kept(), "");
 
     // The switch: at once, both ways.
     assert_eq!(look(YES, &mut last), None);
@@ -786,13 +793,22 @@ fn a_config_that_does_not_read_refuses_and_url_empty_is_off() {
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     use orrery_app::host::Core;
-    // `url = ""` turned it off, and a later edit broke the file (a key it does not take).
-    let broken = workspace_with("broken", "[feedback]\nurl = \"\"\nkye = \"typo\"\n");
+    // `url = ""` turned it off, and a later edit broke the file.
+    let broken = workspace_with("broken", "[feedback]\nurl = \"\"\nkey = \n");
     let r = host::target_of(&broken).unwrap_err();
     assert!(
         r.why.contains("config-ade.toml") && r.fix.contains("Fix it, then send again"),
         "{r:?}"
     );
+    // A key with a slip in it may name another inbox: never the default one then.
+    for slip in [
+        "[feedback]\nulr = \"https://mine\"\n",
+        "[feedbck]\nurl = \"\"\n",
+        "[[sessions]]\nname = \"feedb\"\nurl = \"\"\n",
+    ] {
+        let r = host::target_of(&workspace_with("slip", slip)).unwrap_err();
+        assert!(r.why.contains("does not know"), "{r:?}");
+    }
     let off = workspace_with("off", "[feedback]\nurl = \"\"\n");
     assert_eq!(host::target_of(&off), Ok(None));
 

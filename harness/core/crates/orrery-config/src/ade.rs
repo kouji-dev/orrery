@@ -119,8 +119,8 @@
 //! # Limits
 //!
 //! - Only the user and workspace layers: no managed layer, no profiles.
-//! - An unknown key is refused, never ignored: the file is small and a typo
-//!   would otherwise leave a block empty with no word why.
+//! - An unknown key is ignored and named ([`AdeConfig::parse_noting`]): a newer version may have written it, and a
+//!   typo must not keep the app closed (decision 0200). A wrong value still fails.
 //! - [`set`] keeps the file's comments and order, and refuses a value that
 //!   would make the file invalid; two writers at once are serialised by
 //!   [`crate::atomic::locked`].
@@ -142,6 +142,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::kept::{InForce, Trouble, in_force, keep, put_back, text_in_force};
+
 /// The file's name, in `~/.orrery/` and `<workspace>/.orrery/`.
 pub const FILE: &str = "config-ade.toml";
 
@@ -151,7 +153,6 @@ pub const DEFAULT_LEADER: &str = "ctrl+space";
 /// What the file holds. Every field is optional so two layers can be merged
 /// key by key ([`AdeConfig::over`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct AdeConfig {
     /// `[layout]`: which views fill the blocks beside a tab.
     #[serde(default)]
@@ -211,7 +212,6 @@ pub struct AdeConfig {
 
 /// `[new-session]`: every key optional; unset is the dialog's own default.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct NewSession {
     /// A launcher's id or a `[[shells]]` name: what Run starts picked on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,7 +259,6 @@ pub fn branch_problem(name: &str) -> Option<&'static str> {
 
 /// `[[tabs]]`: a tab of the desktop's top bar: one pane, a group of two or three, or a file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct DeskTab {
     /// A group's name; unset: "first +N".
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -338,7 +337,6 @@ pub enum Split {
 
 /// `[terminal]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Terminal {
     /// A `[[shells]]` name; the system's shell when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -354,7 +352,6 @@ pub struct Terminal {
 
 /// `[[shells]]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ShellDecl {
     /// Unique in the file.
     pub name: String,
@@ -367,7 +364,6 @@ pub struct ShellDecl {
 
 /// `[[folders]]`: a name and a place in the rail, no directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Folder {
     /// Unique in the file.
     pub name: String,
@@ -381,7 +377,6 @@ pub struct Folder {
 
 /// `[[sessions]]`: a terminal the person keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Session {
     /// Unique in the file; its terminal's name.
     pub name: String,
@@ -414,7 +409,6 @@ pub struct Session {
 
 /// `[migration]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Migration {
     /// `old-ade`: unset until the person answers; then never asked again.
     #[serde(default, rename = "old-ade", skip_serializing_if = "Option::is_none")]
@@ -447,7 +441,6 @@ impl OldAde {
 
 /// `[[projects]]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Project {
     /// Unique in the file.
     pub name: String,
@@ -457,7 +450,6 @@ pub struct Project {
 
 /// `[[agents]]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SavedAgent {
     /// Unique in the file.
     pub name: String,
@@ -478,7 +470,6 @@ pub struct SavedAgent {
 
 /// `[layout]`: each block's views, as `"<extension>:<surface>"`, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Layout {
     /// Left of the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -564,7 +555,6 @@ pub enum Motion {
 
 /// `[layout.size]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Size {
     /// The left block's columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -579,7 +569,6 @@ pub struct Size {
 
 /// `[keys]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Keys {
     /// The one leader key; [`DEFAULT_LEADER`] when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -760,7 +749,6 @@ pub fn parse_chord(spec: &str) -> Result<String, String> {
 
 /// `[welcome]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Welcome {
     /// The first screen was seen (or skipped): it does not open by itself again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -776,7 +764,6 @@ pub struct Welcome {
 
 /// `[look]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Look {
     /// `dark` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -798,7 +785,6 @@ pub enum Theme {
 
 /// `[updates]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Updates {
     /// `notify` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -851,7 +837,6 @@ pub enum UpdateChannel {
 
 /// `[notifications]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Notifications {
     /// An agent turns `needs-you`; on when unset.
     #[serde(default, rename = "needs-you", skip_serializing_if = "Option::is_none")]
@@ -915,7 +900,6 @@ pub const DEFAULT_VOLUME: u8 = 70;
 
 /// `[log]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Log {
     /// Every event and call between the desktop's window and its host, in the log; off when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -927,7 +911,6 @@ pub const FEEDBACK_MAIL: &str = "najih.driss73@gmail.com";
 
 /// `[feedback]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Feedback {
     /// The form-to-mail endpoint Send posts to; `""` turns sending off (the mail app opens instead). Unset:
     /// [`Feedback::DEFAULT_URL`].
@@ -1007,7 +990,6 @@ impl NotifyWhen {
 
 /// `[machines.<name>]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Machine {
     /// What `ssh` is given: `user@host`, or a `Host` from the person's SSH config.
     pub ssh: String,
@@ -1059,9 +1041,6 @@ pub struct AdeError {
     /// What is wrong, and what to write instead.
     pub message: String,
 }
-
-/// What the file takes, for an unknown key's refusal.
-const TAKES: &str = "config-ade.toml takes [layout] left, right, below, hidden, sidebar-top, sidebar-bottom, folded, rail, mode and motion, [layout.size] left, right and below, [layout.height] <extension>:<surface>,[keys] leader, preset and terminal, [keys.bind] <command>, [look] theme, [welcome] seen, version and sessions, [updates] mode, channel, service and extensions, [notifications] needs-you, done, when, sound, cue and volume, [log] trace, [feedback] url, key and errors, [machines.<name>] ssh, [migration] old-ade and cmux, [[projects]] name and path, [[agents]] name, project, launcher, folder, branch and session, [terminal] shell and copy-on-select, [[shells]] name, command and args, [[folders]] name, [[sessions]] name, folder, dir, branch, run, shell, session and machine, [[tabs]] name, split, panes, shown, file and from, and [new-session] run, branch, worktrees, model and effort";
 
 impl AdeConfig {
     /// The leader key in force.
@@ -1234,44 +1213,43 @@ impl AdeConfig {
         self
     }
 
-    /// What holds while a file cannot be read: the defaults, with all that acts by itself off, as the file may be the
-    /// one that turned it off. For a reader that must go on; one that sends something refuses instead.
-    #[must_use]
-    pub fn unread() -> AdeConfig {
-        AdeConfig {
-            updates: Updates {
-                mode: Some(UpdateMode::Off),
-                service: Some(UpdateService::Ask),
-                extensions: Some(false),
-                ..Updates::default()
-            },
-            feedback: Feedback {
-                errors: Some(false),
-                ..Feedback::default()
-            },
-            ..AdeConfig::default()
-        }
-    }
-
     /// Parse one file's text. `file` names it in errors.
     ///
     /// # Errors
     ///
-    /// [`AdeError`] for bad TOML, an unknown key, a wrong type, or a value
-    /// that does not hold; the message says what to write.
+    /// [`AdeError`] for bad TOML, a wrong type, or a value that does not
+    /// hold; the message says what to write.
     pub fn parse(text: &str, file: impl Into<String>) -> Result<Self, AdeError> {
+        Self::parse_noting(text, file).map(|(c, _)| c)
+    }
+
+    /// [`Self::parse`], and the keys nobody knows by their whole path (`layout.rihgt`, `tabs.0.new`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`].
+    pub fn parse_noting(
+        text: &str,
+        file: impl Into<String>,
+    ) -> Result<(Self, Vec<String>), AdeError> {
         let file = file.into();
         let bad = |message: String| AdeError {
             file: file.clone(),
             message,
         };
-        let config: AdeConfig = toml::from_str(text).map_err(|e| {
-            let message = e.message().to_owned();
-            if message.starts_with("unknown field") {
-                bad(format!("{message}: remove it ({TAKES})"))
-            } else {
-                bad(message)
-            }
+        let mut unknown = Vec::new();
+        let config: AdeConfig = serde_ignored::deserialize(toml::Deserializer::new(text), |key| {
+            // `?` stands for an `Option` on the way.
+            unknown.push(key.to_string().replace(".?", ""));
+        })
+        .map_err(|e: toml::de::Error| {
+            let line = e
+                .span()
+                .and_then(|s| text.get(..s.start))
+                .map_or_else(String::new, |before| {
+                    format!("line {}: ", before.matches('\n').count() + 1)
+                });
+            bad(format!("{line}{}", e.message()))
         })?;
         let regions = [
             ("left", &config.layout.left),
@@ -1410,7 +1388,7 @@ impl AdeConfig {
         config.check_sessions().map_err(bad)?;
         config.check_tabs().map_err(bad)?;
         config.new_session.check().map_err(bad)?;
-        Ok(config)
+        Ok((config, unknown))
     }
 
     /// `[[tabs]]` holds its shape: panes or a file, 1 to 3 panes, `shown` on one folder at most. Whether a pane's session
@@ -1802,9 +1780,15 @@ pub fn edit(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(bad(format!("could not be read: {e}"))),
         };
+        if let Some(why) = crate::kept::blank(path, &text) {
+            return Err(bad(why));
+        }
         let mut doc: toml_edit::DocumentMut = text
             .parse()
             .map_err(|e: toml_edit::TomlError| bad(format!("{e}: fix the file, then try again")))?;
+        // A wrong value too: a change that replaces its table would write over the person's edit.
+        AdeConfig::parse(&text, file.clone())
+            .map_err(|e| bad(format!("{}: fix the file, then try again", e.message)))?;
         f(&mut doc).map_err(bad)?;
         let out = doc.to_string();
         AdeConfig::parse(&out, file.clone())?;
@@ -2098,6 +2082,11 @@ fn remove_named(path: &Path, array: &str, name: &str) -> Result<bool, AdeError> 
 mod tests {
     use super::*;
 
+    /// The keys of `text` nobody knows.
+    fn unknown(text: &str) -> Vec<String> {
+        AdeConfig::parse_noting(text, "t").unwrap().1
+    }
+
     /// S4: a workspace's config-ade.toml (shells, commands, URLs) loads only once the folder is trusted.
     #[test]
     fn an_untrusted_workspace_layer_is_skipped_until_trusted() {
@@ -2173,7 +2162,7 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(err.contains("https") && err.contains("url = \"\""), "{err}");
-        assert!(AdeConfig::parse("[feedback]\nto = \"x\"\n", "t").is_err());
+        assert_eq!(unknown("[feedback]\nto = \"x\"\n"), ["feedback.to"]);
     }
 
     #[test]
@@ -2242,12 +2231,7 @@ trace = \"yes\"
 ")
             .contains("bool")
         );
-        assert!(
-            err("[log]
-level = 1
-")
-            .contains("[log] trace")
-        );
+        assert_eq!(unknown("[log]\nlevel = 1\n"), ["log.level"]);
     }
 
     #[test]
@@ -2277,8 +2261,10 @@ level = 1
         assert!(err("[notifications]\nwhen = \"sometimes\"\n").contains("unknown variant"));
         assert!(err("[notifications]\ndone = \"yes\"\n").contains("bool"));
         assert!(err("[notifications]\nsound = \"ping\"\n").contains("bool"));
-        // `volume` is a key now: a key nobody reads is still refused.
-        assert!(err("[notifications]\nloudness = 1\n").contains("remove it"));
+        assert_eq!(
+            unknown("[notifications]\nloudness = 1\n"),
+            ["notifications.loudness"]
+        );
         let loud = AdeConfig::parse("[notifications]\nsound = true\n", "t").unwrap();
         let quiet = AdeConfig::parse("[notifications]\nsound = false\n", "t").unwrap();
         assert_eq!(
@@ -2349,19 +2335,14 @@ level = 1
     }
 
     #[test]
-    fn an_unknown_key_is_refused_with_what_the_file_takes() {
-        for text in [
-            "[layout]\ntop = []\n",
-            "[keyz]\nleader = \"x\"\n",
-            "[machines.b]\nssh = \"a\"\nport = 2\n",
+    fn an_unknown_key_is_ignored_and_named_by_its_path() {
+        for (text, key) in [
+            ("[layout]\ntop = []\n", "layout.top"),
+            ("[keyz]\nleader = \"x\"\n", "keyz"),
+            ("[machines.b]\nssh = \"a\"\nport = 2\n", "machines.b.port"),
         ] {
-            let err = AdeConfig::parse(text, "config-ade.toml")
-                .unwrap_err()
-                .to_string();
-            assert!(
-                err.contains("unknown field") && err.contains("remove it"),
-                "{text}: {err}"
-            );
+            let (_, unknown) = AdeConfig::parse_noting(text, "config-ade.toml").unwrap();
+            assert_eq!(unknown, [key], "{text}");
         }
     }
 
@@ -2735,8 +2716,7 @@ leader = \"ctrl+b\"
         );
         assert_eq!(c.layout.size.right, Some(39));
         assert_eq!(c.machines["box"].ssh, "me@box");
-        let err = set(&path, &["layout", "top"], toml_edit::value(1)).unwrap_err();
-        assert!(err.message.contains("unknown field"), "{err}");
+        set(&path, &["notifications", "volume"], toml_edit::value(150)).unwrap_err();
         assert_eq!(AdeConfig::read(&path).unwrap(), c, "nothing written");
     }
 
@@ -2761,9 +2741,9 @@ leader = \"ctrl+b\"
             err("[[agents]]\nname = \"a\"\nlauncher = \"\"\nfolder = \"/a\"\n")
                 .contains("needs a `name`")
         );
-        assert!(
-            err("[[agents]]\nname = \"a\"\nlauncher = \"x\"\nfolder = \"/a\"\nmodel = \"m\"\n")
-                .contains("remove it")
+        assert_eq!(
+            unknown("[[agents]]\nname = \"a\"\nlauncher = \"x\"\nfolder = \"/a\"\nmodel = \"m\"\n"),
+            ["agents.0.model"]
         );
     }
 
@@ -2924,8 +2904,11 @@ terminal = [\"find\"]
             t.contains("use one of bash") && t.contains("system's shell"),
             "{t}"
         );
-        assert!(err("[[sessions]]\nname = \"a\"\ncolour = \"red\"\n").contains("remove it"));
-        assert!(err("[terminal]\nfont = \"x\"\n").contains("remove it"));
+        assert_eq!(
+            unknown("[[sessions]]\nname = \"a\"\ncolour = \"red\"\n"),
+            ["sessions.0.colour"]
+        );
+        assert_eq!(unknown("[terminal]\nfont = \"x\"\n"), ["terminal.font"]);
     }
 
     #[test]
@@ -3134,11 +3117,9 @@ terminal = [\"find\"]
         assert!(err("[new-session]\nbranch = \"\"\n").contains("no branch name"));
         assert!(err("[new-session]\nworktrees = \"wt\"\n").contains("not a whole path"));
         assert!(err("[new-session]\nworktrees = \"\"\n").contains("not a whole path"));
-        let e = err("[new-session]\ntool = \"x\"\n");
-        assert!(
-            e.contains("remove it")
-                && e.contains("[new-session] run, branch, worktrees, model and effort"),
-            "{e}"
+        assert_eq!(
+            unknown("[new-session]\ntool = \"x\"\n"),
+            ["new-session.tool"]
         );
     }
 

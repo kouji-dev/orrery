@@ -8,8 +8,9 @@ import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
 import { launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
-import { defaultShell, home, load, loaded, moveSession, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
+import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { terminalSize } from "./shell.js";
+import { saveRefusal } from "./trouble.js";
 import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, type Run } from "./spawn.js";
 
 export type { Run };
@@ -48,7 +49,25 @@ export function startSession(s: Session, extra: { picked?: string[]; model?: str
 /** The sessions whose tab is not there yet, by name. */
 const starting = new Map<string, Promise<number>>();
 
+/** Why a row of config-ade.toml is not run: a key with a slip in it (`machin`) may be what says where or how it runs. */
+const oddLine = (what: string, keys: string[] | undefined) =>
+  keys?.length ? `${what} has ${keys.join(", ")} in config-ade.toml, which Orrery does not know: fix or remove it, then start it again` : null;
+
+/** Why `s` does not start for a key of its row or its shell's; null: nothing there stops it. */
+function oddIn(s: Session): string | null {
+  const shell = s.run ? null : (s.shell ?? defaultShell());
+  return oddLine(s.name, odd().sessions?.[s.name]) ?? (shell ? oddLine(`the shell ${shell}`, odd().shells?.[shell]) : null);
+}
+/** `oddIn`, after the file was read again when it has one: a fix by hand counts at once. */
+export const refusal = async (s: Session): Promise<string | null> => (oddIn(s) ? load().then(() => oddIn(sessionOf(s.name) ?? s)) : null);
+
 async function launch(s: Session, extra: { picked?: string[]; model?: string }): Promise<number> {
+  if (oddIn(s)) {
+    const why = await refusal(s);
+    if (why) throw new Error(why);
+    // As fixed: its machine may be another.
+    s = sessionOf(s.name) ?? s;
+  }
   const folder = s.dir || home() || params.cwd;
   const machine = s.machine ?? LOCAL;
   const size = terminalSize();
@@ -200,9 +219,13 @@ async function dropWorktree(dir: string, branch: string | undefined, machine: st
  * the tick "also remove its worktree" (off; audit A18).
  */
 export function remove(session: string): Promise<void> {
+  // Before its terminal is stopped or its worktree removed: the session could not leave the file after.
+  const why = saveRefusal();
+  if (why) return (say(`✗ ${session} is kept: ${why}`), Promise.resolve());
   const s = sessionOf(session);
   const over = () => closeForGood(session).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
-  if (s && !s.worktree && deleteAsks(!!liveTab(session)) === "undo") {
+  // One with a key Orrery does not know asks: Undo would bring it back without the key.
+  if (s && !s.worktree && !odd().sessions?.[session] && deleteAsks(!!liveTab(session)) === "undo") {
     const before = nextInFolder(sessions(), session);
     // No live terminal here; an ended one of that name still goes (see `close`).
     return over().then(() => removeSession(session)).then(
@@ -226,6 +249,9 @@ export function remove(session: string): Promise<void> {
       no: done,
       ...(s?.worktree && s.dir ? { tick: `Also remove its worktree${s.branch ? ` and branch ${s.branch}` : ""}` } : {}),
       act: (alsoWorktree) => {
+        // The file may have broken while the question was open.
+        const now = saveRefusal();
+        if (now) return (say(`✗ ${session} is kept: ${now}`), done());
         // The terminal ends first: Windows keeps a folder a process runs in.
         void over()
           .then(() => (alsoWorktree && s?.dir ? dropWorktree(s.dir, s.branch, s.machine ?? LOCAL) : undefined))

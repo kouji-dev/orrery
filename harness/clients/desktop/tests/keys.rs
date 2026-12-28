@@ -159,16 +159,18 @@ fn a_config_edit_while_open_is_taken_without_a_restart() {
     node.channel
         .send(
             "config.changed",
-            json!({ "problem": "config-ade.toml: line 3: expected `]`" }),
+            json!({ "problem": "line 3: expected `]`", "file": "C:/Users/me/.orrery/config-ade.toml", "yours": true, "unknown": [] }),
         )
         .unwrap();
-    app.wait_for("text:/config-ade.toml is not applied: config-ade.toml: line 3/")
+    app.wait_for("text:/config-ade.toml is not read: line 3/")
         .unwrap();
 
     let mut edited = about();
     edited["keys"] = json!({ "preset": "vscode", "bind": {} });
     node.answer("about", edited);
-    node.channel.send("config.changed", json!({})).unwrap();
+    node.channel
+        .send("config.changed", json!({ "unknown": [] }))
+        .unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     app.send_host_event("chord", json!({ "chord": "ctrl+p" }))
         .unwrap();

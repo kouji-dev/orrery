@@ -308,16 +308,7 @@ pub fn serve(core: &Core) {
                 last = tabs;
                 if !fired.is_empty() {
                     // Read when something fired, so a change in Settings counts without a restart.
-                    let prefs = ade::AdeConfig::load(Some(&c.workspace)).map_or_else(
-                        |e| {
-                            crate::log::warn(
-                                "notify",
-                                &format!("{e}: notifications use their defaults until it is fixed"),
-                            );
-                            Prefs::of(&ade::AdeConfig::default())
-                        },
-                        |f| Prefs::of(&f),
-                    );
+                    let prefs = Prefs::of(&ade::in_force(Some(&c.workspace)).config);
                     watch.offer(fired, prefs, focused(), in_view.as_deref(), Instant::now());
                 }
             }

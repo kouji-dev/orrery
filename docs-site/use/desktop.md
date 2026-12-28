@@ -124,6 +124,50 @@ warm start (the service was already running) the window shows as soon as it is r
   for the dark one.
 - **macOS is written and not yet run.**
 
+### When `config-ade.toml` does not read
+
+The app opens whatever is in the file. When a hand edit slips or a crash cuts the file, the app shows your last setup
+that did read, and the footer says so until the file reads again:
+
+> config-ade.toml is not read: line 41: expected "=". Showing your setup from 14:32.
+
+- **Open the file** opens it with your computer's app for it. Save it fixed, and the line goes within about a second: your folders,
+  sessions and tabs are read again, and nothing that runs is stopped.
+- **Use that setup** puts that last setup back into the file. The one that did not read is kept beside it as
+  `config-ade.unreadable-<number>.toml`, so your edit is not lost.
+- **✕** hides the line until the file changes again. The footer's notices keep it.
+- With no earlier setup kept, the line says **Showing the defaults.** and has **Open the file** only.
+- A file of a folder you trust (`.orrery/config-ade.toml`) that does not read is skipped: **Your own setup applies, and open tabs are
+  not saved** until that file reads, since tabs of its own sessions may not be listed.
+- **A key Orrery does not know** is ignored, and a notice names it (three at most, then how many more). The rest of
+  the file applies.
+
+**Limits:**
+
+- **One earlier setup is kept,** in `config-ade.last-good.toml` beside your file, never for a folder's file. It is
+  written again after each change that reads: it is no history.
+- **Nothing is saved while your file does not read:** tabs you open or move, settings and folders are not written.
+  New session and Delete refuse before they do anything, with the reason. Tabs you opened meanwhile stay open and are saved
+  once the file reads.
+- **Nothing acts by itself either:** no error report is sent, no update is looked for or installed, and no service
+  restarts. The file may be the one that said no. The same while a trusted folder's file does not read.
+- **The machines of the last good setup still connect.**
+- **A value only a newer Orrery knows** counts as a file that does not read. An unknown *key* does not.
+- **An unknown table or top-level key turns error reports and updates off,** and an unknown key in `[feedback]` or `[updates]` that one, until
+  you fix it: it may be an "off" with a slip in it.
+- **A file cut exactly between two rows still reads,** with fewer sessions, and is taken as it is.
+- **An empty file** does not count as read when the setup before held anything. To start afresh, delete the
+  file and restart the app.
+- **The files set aside are never cleaned up,** and the earlier setup stays when you delete your file. Delete them when you
+  no longer need them: they can hold what your setup holds, keys included, and a synced or committed `~/.orrery` takes them along.
+- **Use that setup may leave error reports, updates or sending feedback off:** when the file that did not read had a changed
+  line about them, it may have been an "off". The notice names what is off; Settings turns the first two on again, and
+  removing `url` under `[feedback]` the last.
+- **A session or a shell with an unknown key in its row does not start, and is not saved from the app,** which says the key: a slip in `machine` would run
+  its agent on this computer.
+- **Send feedback refuses while `[feedback]` has an unknown key,** or the file an unknown table: it may name another inbox.
+- **A session you removed from the file by hand** while it runs here keeps its tab until you close it.
+
 ### The title bar
 
 The top bar is the window's title bar: there is no system caption above it. Drag its empty part to move the window;
@@ -241,7 +285,7 @@ Organizing:
   merged (`-d`, never `-D`). Then git's words show and the session is kept; when the worktree went but the branch
   was refused, delete the session again without the tick and the branch with `git branch -D` if you mean it.
 - **A worktree session has no Undo:** it always asks, because the tick cannot be undone.
-- An older app refuses a `config-ade.toml` with `worktree` in a session row.
+- An older app does not know `worktree` in a session row: it ignores it with a notice, or, older still, does not start.
 
 - **Every session is in a folder.** A session with none (written by hand, imported, or left by a deleted folder) is
   put in a folder named `home`, made first in the list when missing. Deleting `home` while sessions would land in
@@ -1351,9 +1395,9 @@ cue of Orrery's is picked.
 - **No sound device, muted output, or a play that fails:** silence, and one line in the log (the first time a run);
   never a dialog.
 - **Orrery's cues are made by Orrery,** not sound files: no cue of your own.
-- **A bad value is refused with the file:** `volume = 150` or `cue = "beep"` makes `config-ade.toml` refused; the
-  notification then uses the defaults (System, 70) and the log says what to write. Settings refuses them before
-  writing.
+- **A bad value is refused with the file:** `volume = 150` or `cue = "beep"` makes `config-ade.toml` a file that
+  [does not read](#when-config-adetoml-does-not-read): your last good setup applies and the footer says what to write.
+  Settings refuses them before writing.
 - **`sound` only matters with a notification:** `when = "never"`, or `needs-you` / `done` off, plays nothing.
 
 ## Send feedback

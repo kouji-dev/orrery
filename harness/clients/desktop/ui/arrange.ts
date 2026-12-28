@@ -595,6 +595,37 @@ export function fromSaved(list: SavedTab[], known: string[] | null, fresh: () =>
   const l: Lay = { tabs, shown: shown ?? tabs[0]?.id ?? null, focus: null };
   return settle(l, l);
 }
+/**
+ * `[[tabs]]` read again over the open tabs (decision 0200): the file's tabs, each one the open tab that holds the same
+ * when there is one (its ids, items and state kept, so nothing in it is loaded or attached again), then the open tabs the
+ * file lacks. A pane's session that is not in `known` (the file's and the running ones) goes. `ids`: the file's tab ids by
+ * what they became.
+ */
+export function rereadIn(open: Lay, file: Lay, known: string[]): { lay: Lay; ids: Record<string, string> } {
+  // What a tab holds; two views of one kind in two folders are not the same.
+  const holds = (t: DeskTab) => (t.view ? t.view.key : [...t.panes.map((p) => p.kind ?? `= ${p.session}`), t.panes.every(isExt) ? (t.folder ?? "") : ""].join("\n"));
+  const row = (t: DeskTab) => JSON.stringify(toSaved({ tabs: [t], shown: null, focus: null }));
+  const items = (o: Pane, f: Pane): Pane => {
+    const more = (f.items ?? []).filter((i) => !o.items?.some((x) => x.id === i.id));
+    return more.length ? { ...o, items: [...(o.items ?? []), ...more], item: o.item ?? f.item } : o;
+  };
+  const ids: Record<string, string> = {};
+  let left = open.tabs;
+  const tabs = file.tabs.map((f): DeskTab => {
+    const same = left.filter((t) => holds(t) === holds(f));
+    const o = same.find((t) => row(t) === row(f)) ?? same[0];
+    ids[f.id] = o?.id ?? f.id;
+    if (!o) return { ...f, panes: f.panes.map((p) => (isExt(p) ? p : { ...p, id: whereIn(open, p.session)?.pane ?? p.id })) };
+    left = left.filter((t) => t !== o);
+    return { ...f, id: o.id, panes: f.panes.map((p, i) => items(o.panes[i], p)), ...(o.view ? { view: o.view } : {}) };
+  });
+  const placed = tabs.flatMap((t) => t.panes.map((p) => p.session));
+  const keeps = (p: Pane) => isExt(p) || (known.includes(p.session) && !placed.includes(p.session));
+  const all = [...tabs, ...left.map((t) => ({ ...t, panes: t.panes.filter(keeps) })).filter((t) => paneless(t) || t.panes.length > 0)];
+  const lay: Lay = { tabs: all, shown: null, focus: open.focus };
+  const shown = open.shown === null ? (file.shown && ids[file.shown]) || null : all.some((t) => t.id === open.shown) ? open.shown : (tabWith(lay, open.focus)?.id ?? open.shown);
+  return { lay: settle({ ...lay, shown }, open), ids };
+}
 /** A tab's extension panes' items and shown items, by kind. */
 function itemsSaved(t: DeskTab): Pick<SavedTab, "items" | "item"> {
   const items: Record<string, string[]> = {};

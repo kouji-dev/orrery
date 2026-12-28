@@ -39,7 +39,7 @@ use std::{
 use base64::Engine as _;
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
-use orrery_config::ade::{AdeConfig, UpdateChannel, UpdateMode, UpdateService, Updates};
+use orrery_config::ade::{UpdateChannel, UpdateMode, UpdateService, Updates, in_force};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -554,11 +554,9 @@ impl Updater {
     }
 
     /// `[updates]` as the file says now, so a changed setting applies at the next check with no restart; while the
-    /// file cannot be read nothing is checked or restarted by itself ([`AdeConfig::unread`]).
+    /// file cannot be read, or has a slip in `[updates]`, nothing is checked or restarted by itself ([`in_force`]).
     fn updates(&self) -> Updates {
-        AdeConfig::load(Some(&self.core.workspace))
-            .unwrap_or_else(|_| AdeConfig::unread())
-            .updates
+        in_force(Some(&self.core.workspace)).config.updates
     }
 
     /// `[updates] service` as the file says now.
@@ -574,7 +572,7 @@ impl Updater {
             if !std::mem::replace(off, true) {
                 orrery_app::log::info(
                     "update",
-                    "no automatic check: `[updates] mode = \"off\"` in config-ade.toml, or the file cannot be read (Settings, Updates, Check now still looks)",
+                    "no automatic check: `[updates] mode = \"off\"` in config-ade.toml, or the file cannot be read or has a key that Orrery does not know (Settings, Updates, Check now still looks)",
                 );
             }
             return;
@@ -1024,6 +1022,7 @@ fn apply(_: &Path, _: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orrery_config::ade::AdeConfig;
 
     const LATEST: &str = r#"{"version":"0.31.0","notes":"x","platforms":{"windows-x86_64":{"url":"https://example.com/a.exe","signature":"c2ln"}}}"#;
 
@@ -1219,10 +1218,13 @@ mod tests {
         let ws = workspace("broken");
         let (base, asked) = server(NEWER, Duration::ZERO);
         let u = updater(&rt, &ws, base);
-        write_updates(&ws, "mode = \"off\"\nservice = \"ask\"\nmoed = 1");
-        u.auto_check(&mut false);
-        assert!(asked.lock().is_empty(), "it may be the file that said off");
-        assert_eq!(u.service(), UpdateService::Ask);
+        // Bad TOML, a wrong value, and a key with a slip in it.
+        for text in ["mode = ", "mode = \"never\"", "moed = \"off\""] {
+            write_updates(&ws, text);
+            u.auto_check(&mut false);
+            assert!(asked.lock().is_empty(), "{text}: it may have said off");
+            assert_eq!(u.service(), UpdateService::Ask, "{text}");
+        }
         let _ = std::fs::remove_dir_all(&ws);
     }
 

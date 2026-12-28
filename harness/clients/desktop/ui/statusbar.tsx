@@ -18,7 +18,9 @@ import { deskTabs, shownFolder } from "./tabs.js";
 import { paneKind } from "./arrange.js";
 import { bootMinMs } from "./boot.js";
 import { healChecked } from "./heal.js";
-import { dirsIn, keep, stoppedByRestart, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
+import { checkConfig } from "./config-sync.js";
+import { dirsIn, keep, stoppedByRestart, troubleLine, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
+import { openFile, trouble, troubleHidden, useKept } from "./trouble.js";
 
 // ── What was said (UX A5): the last 20 behind the footer's mark; a failure stays until dismissed ────────────────────
 export const said = signal<Notice[]>([]);
@@ -72,6 +74,15 @@ export function watchNotices() {
     untracked(() => {
       said.set(keep(said(), n, Date.now()));
       if (n.startsWith("✗")) pinned.set(n);
+    });
+  });
+  // A file that does not read has the lasting line; it stays here once dismissed.
+  effect(() => {
+    const t = trouble();
+    if (!t) return;
+    untracked(() => {
+      const text = `✗ ${troubleLine(t, Date.now())}`;
+      if (said()[said().length - 1]?.text !== text) said.set(keep(said(), text, Date.now()));
     });
   });
 }
@@ -138,6 +149,28 @@ function Count(p: { n: number; word: string; state: string | null; colour?: stri
 /** A small pressable of the strip, with the window's focus ring. */
 const press = { focusVisibleStyle: focusRing(), hoverStyle: { backgroundColor: palette.chip } };
 
+/** The lasting line: words, its buttons and its ✕. */
+interface Line {
+  text: string;
+  error?: boolean;
+  /** `short`: its word in a narrow window. */
+  buttons: { label: string; short?: string; act: () => void }[];
+  dismissTip: string;
+  dismiss: () => void;
+}
+/** config-ade.toml does not read (decision 0200): it goes by itself once the file does. */
+function troubleOffer(): Line | null {
+  const t = trouble();
+  if (!t || troubleHidden()) return null;
+  return {
+    text: troubleLine(t, Date.now()),
+    error: true,
+    buttons: [{ label: "Open the file", short: "Open", act: openFile }, ...(t.yours && t.kept !== null ? [{ label: "Use that setup", act: () => useKept(checkConfig) }] : [])],
+    dismissTip: "Dismiss · it stays in the notices",
+    dismiss: () => troubleHidden.set(true),
+  };
+}
+
 export function StatusBar(p: { run: (command: string) => void }) {
   loadSessions();
   // Each session's state: it runs (working too), or it needs you.
@@ -153,9 +186,15 @@ export function StatusBar(p: { run: (command: string) => void }) {
   // The last thing said (its six seconds), else the failure kept until dismissed.
   const shown = () => notice() ?? pinned();
   const kept = () => !notice() && !!pinned();
-  // A delete's Undo (UX A17) over the restart's offer while it lasts; the offer shows again after.
-  const shownOffer = () => undoOffer() ?? offer();
-  const dismiss = () => (undoOffer() ? undoOffer.set(null) : offer.set(null));
+  // A delete's Undo (UX A17) while it lasts, then a file that does not read, then the restart's offer.
+  const shownOffer = (): Line | null => {
+    const u = undoOffer();
+    if (u) return { text: u.text, buttons: [u], dismissTip: u.dismiss, dismiss: () => undoOffer.set(null) };
+    const o = offer();
+    return troubleOffer() ?? (o && { text: o.text, buttons: [o], dismissTip: o.dismiss ?? "Dismiss · nothing starts", dismiss: () => offer.set(null) });
+  };
+  // Its two buttons and its reason need the room of the counts and the directory.
+  const wide = () => !!shownOffer()?.error;
   return (
     <View style={{ height: STATUS, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, backgroundColor: ds.panel, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0, overflow: "hidden" }}>
       <View
@@ -164,7 +203,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
       >
         <Count n={running()} word="running" state="running" />
         <Count n={waiting()} word="needs you" state={waiting() ? "needs-you" : null} colour={palette.at} strong={waiting() > 0} />
-        {narrow() ? null : (
+        {narrow() || wide() ? null : (
           <Text tooltip={tip(counts())} style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d, flexShrink: 1, minWidth: 0 }}>{counts()}</Text>
         )}
         <View tooltip={tip(`Machines: ${machinesText()}`)} accessibilityLabel={`${connected()} of ${machines().length} machines connected`} onPress={() => p.run("machines")} {...press} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 4, cursor: "pointer", flexShrink: 0.001, minWidth: 0, overflow: "hidden" }}>
@@ -178,20 +217,24 @@ export function StatusBar(p: { run: (command: string) => void }) {
           <Icon name="history" size={13} tone={said().some((n) => n.error) ? "er" : "d"} />
           {said().length ? <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{String(said().length)}</Text> : null}
         </View>
-        {/* The restart's offer (UX A19), or a delete's Undo (UX A17): words and a button, until pressed or dismissed. */}
+        {/* A delete's Undo (UX A17), a file that does not read (decision 0200) or the restart's offer (UX A19): words and
+            buttons, until pressed or dismissed. */}
         {shownOffer() ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>
-            <Text tooltip={tip(shownOffer()!.text)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d2 }}>{shownOffer()!.text}</Text>
-            <View accessibilityLabel={shownOffer()!.label} onPress={() => shownOffer()?.act()} {...press} style={{ height: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer", flexShrink: 0 }}>
-              <Text style={{ fontSize: 12, fontWeight: "500", color: palette.ac }}>{shownOffer()!.label}</Text>
-            </View>
-            <View tooltip={tip(undoOffer()?.dismiss ?? offer()?.dismiss ?? "Dismiss · nothing starts")} accessibilityLabel="Dismiss" onPress={dismiss} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+            {wide() ? <Icon name="alert" size={13} tone="er" /> : null}
+            <Text tooltip={tip(shownOffer()!.text)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: wide() ? palette.er : palette.d2 }}>{shownOffer()!.text}</Text>
+            {shownOffer()!.buttons.map((b) => (
+              <View accessibilityLabel={b.label} onPress={() => b.act()} {...press} style={{ height: 18, justifyContent: "center", paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: ds.hair2, cursor: "pointer", flexShrink: 0 }}>
+                <Text style={{ fontSize: 12, fontWeight: "500", color: palette.ac }}>{narrow() && b.short ? b.short : b.label}</Text>
+              </View>
+            ))}
+            <View tooltip={tip(shownOffer()!.dismissTip)} accessibilityLabel="Dismiss" onPress={() => shownOffer()?.dismiss()} {...press} style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
               <Icon name="close" size={10} tone="d" />
             </View>
           </View>
         ) : null}
         {/* The directory gives way to what was said: a refusal's fix was cut at "or the…". */}
-        {shown() ? null : (
+        {shown() || wide() ? null : (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: shared() ? 1000 : 1, minWidth: 0, maxWidth: 420, overflow: "hidden" }}>
             <Icon name="folder" size={11} tone="d" />
             {/* Cut in the middle (UX C21): the folder's own name, at the end, stays; the whole path is the tooltip. */}

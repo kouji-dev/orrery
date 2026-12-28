@@ -129,6 +129,8 @@ wit-bindgen = "0.36"
 # orrery-bind's `wasm` feature (decision 0095): pinned exactly, the wasm-bindgen CLI must match it.
 wasm-bindgen = "=0.2.122"
 toml = "0.8"
+# The keys a file holds that nobody knows, by their whole path (Cargo's own way).
+serde_ignored = "0.1.14"
 serde_yaml_ng = "0.10"
 # The node's terminals (decision 0145): ConPTY on Windows. The desktop app's version.
 portable-pty = "=0.8.1"

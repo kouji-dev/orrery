@@ -1,5 +1,5 @@
 //! `config-ade.toml` (decision 0146 §2), read by `orrery_config::ade` (both
-//! layers, unknown keys refused with the fix); what the app asks of it.
+//! layers, or what stands in for a file that does not read, decision 0200); what the app asks of it.
 
 use std::path::Path;
 
@@ -14,30 +14,34 @@ pub struct AdeConfig {
 }
 
 impl AdeConfig {
-    /// `~/.orrery/config-ade.toml`, then `<workspace>/.orrery/config-ade.toml`.
-    ///
-    /// # Errors
-    ///
-    /// A file that does not parse or holds an unknown key, named, with the fix.
-    pub fn load(workspace: &Path) -> Result<Self, String> {
-        Self::checked(
-            ade::AdeConfig::load(Some(workspace))
-                .map_err(|e| format!("{}: {}", e.file, e.message))?,
-        )
+    /// `~/.orrery/config-ade.toml`, then `<workspace>/.orrery/config-ade.toml`, as they are in force: it never fails.
+    /// With it, the file that does not read, and a note for each key that is ignored.
+    pub fn load(workspace: &Path) -> (Self, Option<ade::Trouble>, Vec<String>) {
+        let now = ade::in_force(Some(workspace));
+        let (config, heights) = Self::checked(now.config);
+        let mut notes = now.unknown;
+        notes.extend(heights);
+        (config, now.trouble, notes)
     }
 
-    /// `file` once its values that the file's own keys cannot check are checked.
-    fn checked(file: ade::AdeConfig) -> Result<Self, String> {
+    /// `file` less the values that the file's own keys cannot check and that do not hold, and a note for each.
+    fn checked(mut file: ade::AdeConfig) -> (Self, Vec<String>) {
+        let mut notes = Vec::new();
         // The file checks the keys; a height's value is the manifest's own kind (decision 0191 §3).
-        for (key, h) in &file.layout.height {
-            h.parse::<ViewHeight>().map_err(|why| {
-                format!("config-ade.toml: [layout.height] \"{key}\" = \"{h}\": {why}")
-            })?;
-        }
-        Ok(Self {
+        file.layout
+            .height
+            .retain(|key, h| match h.parse::<ViewHeight>() {
+                Ok(_) => true,
+                Err(why) => {
+                    notes.push(format!("layout.height.{key}: {why}"));
+                    false
+                }
+            });
+        let config = Self {
             leader: file.leader().to_owned(),
             file,
-        })
+        };
+        (config, notes)
     }
 
     /// Where `key` (`changes:panel`) goes: the person's layout first, then the manifest's `place`, and its order among its neighbours.
@@ -110,7 +114,10 @@ pub fn save(workspace: &Path, draft: &serde_json::Value) -> Result<std::path::Pa
     let path = if places_views {
         ws
     } else {
-        ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?
+        let user =
+            ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+        crate::config_watch::writable(&user)?;
+        user
     };
     let fail = |e: ade::AdeError| e.to_string();
     for region in ["right", "left", "below"] {
@@ -312,8 +319,10 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
 /// What `orrery.about` answers: where things are, and each setting as it is in force.
 fn about(c: &crate::host::Core) -> serde_json::Value {
     let node = c.node.lock().is_some();
-    let file =
-        ade::AdeConfig::load(Some(&c.workspace)).unwrap_or_else(|_| ade::AdeConfig::unread());
+    let now = ade::in_force(Some(&c.workspace));
+    // A file that does not read is not a first start: Welcome could not even record that it was seen.
+    let seen = now.trouble.is_some() || now.config.welcome.seen == Some(true);
+    let file = now.config;
     serde_json::json!({
         "version": crate::version(),
         "home": orrery_config::layer::user_dir().map(|d| d.display().to_string()),
@@ -326,7 +335,7 @@ fn about(c: &crate::host::Core) -> serde_json::Value {
             "terminal": file.keys.terminal,
         },
         "look": { "theme": file.look.theme.unwrap_or_default() },
-        "welcome": { "seen": file.welcome.seen.unwrap_or(false), "version": file.welcome.version },
+        "welcome": { "seen": seen, "version": file.welcome.version },
         // As the file names them, installed or not: the Layout dialog lists a view that is not installed too.
         "layout": {
             "right": file.layout.right, "left": file.layout.left,
@@ -361,9 +370,7 @@ fn about(c: &crate::host::Core) -> serde_json::Value {
 /// The shell's `orrery.layout`: saves the draft and has the views placed again.
 pub fn serve(core: &crate::host::Core) {
     // `[log] trace` as the files have it at start; Settings' switch changes it at once (below).
-    crate::log::set_trace(
-        ade::AdeConfig::load(Some(&core.workspace)).is_ok_and(|f| f.log.trace == Some(true)),
-    );
+    crate::log::set_trace(ade::in_force(Some(&core.workspace)).config.log.trace == Some(true));
     // `orrery.setting { key: [..], value }`: one key of the person's config-ade.toml, as writing it by hand.
     core.shell.handle("orrery.setting", move |call| {
         let key: Vec<String> = call.data()["key"]
@@ -379,6 +386,7 @@ pub fn serve(core: &crate::host::Core) {
         let written = setting(&key, &value).and_then(|item| {
             let path = ade::user_path()
                 .ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+            crate::config_watch::writable(&path)?;
             ade::set(&path, &key, item).map_err(|e| e.to_string())?;
             Ok(path)
         });
@@ -591,7 +599,10 @@ mod tests {
         let both = |b: bool| (serde_json::json!(b), serde_json::json!(b));
         let no = "[feedback]\nerrors = false\n[updates]\nextensions = false\n";
         assert_eq!(said(no), both(false));
-        assert_eq!(said("[updates]\nextension = 1\n"), both(false), "broken");
+        assert_eq!(said("[updates\n"), both(false), "broken");
+        assert_eq!(about(&core)["welcome"]["seen"], true, "no first start");
+        let slip = said("[updates]\nextension = 1\n");
+        assert_eq!(slip.1, false, "it may be a no with a slip in it");
         assert_eq!(said(""), both(true));
     }
 
@@ -988,16 +999,21 @@ motion = \"fast\"
     }
 
     #[test]
-    fn a_wrong_layout_height_is_refused_at_load_with_its_key_and_the_fix() {
+    fn a_wrong_layout_height_is_dropped_with_a_note_and_the_rest_applies() {
         let file = ade::AdeConfig::parse(
-            "[layout.height]\n\"backlog:list\" = \"tall\"\n",
+            "[keys]\nleader = \"ctrl+b\"\n[layout.height]\n\"backlog:list\" = \"tall\"\n\"prs:list\" = \"30%\"\n",
             "config-ade.toml",
         )
         .unwrap();
-        let err = AdeConfig::checked(file).err().unwrap();
+        let (c, notes) = AdeConfig::checked(file);
+        assert_eq!(c.leader, "ctrl+b");
+        assert_eq!(c.height("prs:list", None), ViewHeight::Percent(30));
+        assert!(!c.file.layout.height.contains_key("backlog:list"));
+        assert_eq!(notes.len(), 1);
         assert!(
-            err.contains("[layout.height] \"backlog:list\" = \"tall\"") && err.contains("240px"),
-            "{err}"
+            notes[0].starts_with("layout.height.backlog:list: \"tall\"")
+                && notes[0].contains("240px"),
+            "{notes:?}"
         );
     }
 

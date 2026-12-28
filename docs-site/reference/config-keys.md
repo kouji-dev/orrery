@@ -349,7 +349,7 @@ For the node and the sessions it runs.
 | `layout.left` · `layout.right` · `layout.below` | The views in that block, in order, each `"<extension>:<surface>"` (`["changes:panel"]`). A view named nowhere goes where its manifest's `place` says. Default: empty. |
 | `layout.sidebar-top` · `layout.sidebar-bottom` | The views in the sidebar's sections, over and under the folders, in order, each `"<extension>:<surface>"`. A view whose manifest says `place = "sidebar.top"` or `"sidebar.bottom"` is there until you name it elsewhere. The Layout dialog cannot move a view into the sidebar: edit this. A hand edit takes a restart. Default: empty. |
 | `layout.folded` | Sidebar sections shown as their header only, each `"<extension>:<surface>"`. Default: empty. |
-| `layout.height."<extension>:<surface>"` | A sidebar section's height over the view's own `height`: `"30%"` of the sidebar (1% to 100%) or `"240px"` (1px to 10000px). A wrong value fails with both forms. Default: the view's `height`, else `"25%"`. |
+| `layout.height."<extension>:<surface>"` | A sidebar section's height over the view's own `height`: `"30%"` of the sidebar (1% to 100%) or `"240px"` (1px to 10000px). A wrong value is dropped with a notice, and the default applies. Default: the view's `height`, else `"25%"`. |
 | `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
 | `layout.rail` | `"full"` (default) shows each folder as a row; `"icons"` shows a 48-point rail of the folders, each its initial and its strongest state (its name and count in the tooltip). The top bar's Sidebar button writes it. A wrong word fails with the two it takes. |
 | `layout.mode` | The mode it opens in. `"ide"` (default) puts the sessions as tabs in the top bar and docks the panes; `"agent"` shows one session, large. The top bar's Agent / IDE switch writes it. A wrong word fails with the two it takes. |
@@ -482,7 +482,12 @@ effort = "high"
 
 **Limits of `config-ade.toml`:**
 
-- An unknown key fails at load, naming the file, the line and the keys that exist, as in `config.toml`.
+- **An unknown key is ignored,** and a notice names it with its table (`layout.rihgt`); the rest of the file applies. This
+  is not so in `config.toml`. An unknown table or top-level key also turns error reports and updates off, and an unknown key in
+  `[feedback]` or `[updates]` that one. A session or a shell with an unknown key in its row does not start.
+- **A wrong value or bad TOML ("fails at load" below) never keeps the app closed:** your last setup that did read applies, the
+  footer says the line and why, and nothing is saved until the file reads
+  ([what happens then](../use/desktop.md#when-config-adetoml-does-not-read)).
 - A view named in `[layout]` that is not installed draws nothing; install the extension, or remove the name.
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The app connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
@@ -496,15 +501,14 @@ effort = "high"
   - Needs a restart still: `keys.leader`, `look.theme = "system"`, where views are placed (`layout.left`, `right`,
     `below`, `hidden`, the sidebar sections), `[[sessions]]`, `[[folders]]`, `[[tabs]]` and `[machines]`.
   - A file that does not read changes nothing: the footer says the file, the line and why, and the setup before
-    stays until you fix it and save again.
+    stays until you fix it and save again. Then `[[sessions]]`, `[[folders]]` and `[[tabs]]` are read again too.
   - A workspace file made after the app started, in a `.orrery` folder that did not exist yet, is seen at the next
     start.
 - `[updates]`: a build that was not installed (a dev build) never updates itself, whatever the mode.
 - `[notifications]`: read when an agent changes state, so a change needs no restart. `"yes"` for `needs-you` or a
   `when` that is not one of the three fails at load, saying what it takes. On Windows a toast needs the Start-menu
   shortcut to show Orrery's name, and Focus Assist hides it; the focus check is Windows only. `cue` other than
-  `"system"` plays Orrery's own cue at `volume` (0 to 100; `volume = 150` or an unknown `cue` fails at load, and the
-  notification falls back to the defaults); no sound device or a failed play is silence and one log line.
+  `"system"` plays Orrery's own cue at `volume` (0 to 100; `volume = 150` or an unknown `cue` fails at load); no sound device or a failed play is silence and one log line.
 - `[log] trace`: applied at once from Settings; it stops by itself at 20 MB written. Each line is
   an event's direction, name and size: payloads are never written.
   See [Trace events](../use/desktop.md#trace-events).
@@ -569,7 +573,7 @@ effort = "high"
   installed keeps its place and says so, with the fix; an entry whose pane is dropped goes with it. Panes' sizes in a group are not saved: they last the run. A workspace's list replaces yours.
   A `view` with `panes` or `file`, or a `view` that is not `"<ext>:<view>"`, fails at load with the fix. A view tab
   whose extension is gone is dropped at start with a line; one view is restored once, however often it is listed.
-  An app older than this refuses a file with `view` (or `[[sessions]] worktree`) as an unknown key.
+  An older app that does not know `view` does not read a file with it: such a tab has no panes.
 - A new `dir` or `run` applies when the session's terminal starts again. `dir` is the directory as written: the
   shell's own `cd` afterwards does not change it.
 

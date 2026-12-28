@@ -2,6 +2,7 @@
 // host (`orrery.sessions` and its calls, `app/src/sessions.rs`). Every call answers the whole list again.
 import { signal } from "nsh";
 import { call } from "app/orrery.js";
+import { saveRefusal } from "./trouble.js";
 
 /** `[[sessions]]`: a terminal the person keeps. Unset `dir` is the home folder; unset `run` is a shell. */
 export interface Session {
@@ -45,6 +46,7 @@ interface All {
   shell: string | null;
   home: string;
   found: Shell[];
+  odd?: { sessions?: Record<string, string[]>; shells?: Record<string, string[]> };
 }
 
 /** `[[folders]]` (decision 0179): `open` is a folder with its tab in the top bar; `shown` the one in front at the last save. */
@@ -61,6 +63,8 @@ export const defaultShell = signal<string | null>(null);
 export const home = signal("");
 /** Shells seen on this computer that are not configured yet. */
 export const foundShells = signal<Shell[]>([]);
+/** The sessions and shells whose row has a key Orrery does not know, by name, with the keys: they do not start. */
+export const odd = signal<NonNullable<All["odd"]>>({});
 /** False until the first answer. */
 export const loaded = signal(false);
 export const defaults = signal<Defaults>({});
@@ -72,6 +76,7 @@ function take(a: All): All {
   defaultShell.set(a.shell ?? null);
   home.set(a.home ?? "");
   foundShells.set(a.found ?? []);
+  odd.set(a.odd ?? {});
   defaults.set(a.defaults ?? {});
   loaded.set(true);
   return a;
@@ -88,10 +93,10 @@ export const saveFolder = (name: string, was?: string) => ask("folderSave", { wa
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
 export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });
-/** Its tab in the top bar, there or not; the folder and its sessions stay. */
-export const setFolderOpen = (name: string, open: boolean) => {
+/** Its tab in the top bar, there or not; the folder and its sessions stay. Shown and not written while config-ade.toml does not read. */
+export const setFolderOpen = (name: string, open: boolean): Promise<unknown> => {
   folders.update((l) => l.map((f) => (f.name === name ? { ...f, open } : f)));
-  return ask("folderOpen", { name, open });
+  return saveRefusal() ? Promise.resolve() : ask("folderOpen", { name, open });
 };
 /** The folder a session is in: its own, or the first one when it names none that exists (a session of a workspace's file). */
 export const folderOf = (session: string): string => {

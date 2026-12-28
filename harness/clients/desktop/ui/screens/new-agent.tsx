@@ -9,7 +9,8 @@ import { call, explain } from "app/orrery.js";
 import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } from "app/state.js";
 import { newPrompt } from "app/wiring.js";
 import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
-import { closeForGood, start, startSession } from "../lifecycle.js";
+import { closeForGood, refusal, start, startSession } from "../lifecycle.js";
+import { saveRefusal } from "../trouble.js";
 import { FieldButton, PathField } from "../path-field.js";
 import { openSession, shownFolder, splitPane, swapPane } from "../tabs.js";
 import { landIn } from "../switcher.js";
@@ -244,6 +245,9 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const create = async () => {
     if (busy()) return;
     failed.set(null);
+    // Before a worktree is made: the session could not be saved after.
+    const held = saveRefusal();
+    if (held) return failed.set(held);
     const typedName = name().trim();
     const why = typedName ? nameProblem(typedName) : null;
     if (why) return failed.set(why);
@@ -272,7 +276,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       done();
       if (editing) {
         if (restarting && tabs().some((t) => t.kind !== "view" && t.name === editing.name)) {
-          const why = await closeForGood(editing.name).then(() => null, explain);
+          const why = (await refusal(s)) ?? (await closeForGood(editing.name).then(() => null, explain));
           if (why === null) {
             const at = await start(s.name);
             if (at >= 0) show(at);

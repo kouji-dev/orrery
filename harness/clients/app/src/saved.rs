@@ -21,12 +21,9 @@ pub struct Saved {
     pub sessions: HashMap<String, String>,
 }
 
-/// Both layers of `config-ade.toml`; nothing when they do not read (the app
-/// has said why at start).
+/// Both layers of `config-ade.toml`, as they are in force.
 pub fn read(workspace: &Path) -> Saved {
-    let Ok(c) = ade::AdeConfig::load(Some(workspace)) else {
-        return Saved::default();
-    };
+    let c = ade::in_force(Some(workspace)).config;
     // Each agent's CLI's icon, from its launcher's manifest (none for a launcher that is not installed).
     let icons = crate::extensions::launcher_icons(
         &crate::extensions::scan(workspace).0,
@@ -114,12 +111,20 @@ pub fn remove(workspace: &Path, kind: &str, name: &str) -> Result<(), String> {
             message: format!("`{other}` is not something to remove: agent or project"),
         }),
     };
-    let files = [Some(ade::workspace_path(workspace)), ade::user_path()];
-    for path in files.iter().flatten() {
-        if take(path).map_err(|e| format!("{}: {}", e.file, e.message))? {
+    let taken = |path: &Path| take(path).map_err(|e| format!("{}: {}", e.file, e.message));
+    let theirs = taken(&ade::workspace_path(workspace));
+    if theirs == Ok(true) {
+        return Ok(());
+    }
+    if let Some(path) = ade::user_path() {
+        // What is listed may come from the copy: a file that does not read is refused, not "gone already".
+        crate::config_watch::writable(&path)?;
+        if taken(&path)? {
             return Ok(());
         }
     }
+    // Not in the person's file: a workspace's that does not read may be the one that holds it.
+    theirs?;
     Err(format!(
         "no saved {kind} `{name}` in config-ade.toml: it is gone already (the desktop app reads the list again when it opens)"
     ))
@@ -145,12 +150,13 @@ pub fn add_project(workspace: &Path, folder: &str) -> Result<String, String> {
         .unwrap_or_else(|| folder.to_owned());
     // The same folder, however it was typed (`C:\a\b\`, `C:/a/b`): one project.
     let same = |a: &str| Path::new(a).components().eq(path.components());
-    let all = ade::AdeConfig::load(Some(workspace)).unwrap_or_default();
+    let all = ade::in_force(Some(workspace)).config;
     if let Some(p) = all.projects.iter().find(|p| same(&p.path)) {
         return Ok(p.name.clone());
     }
     let file =
         ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    crate::config_watch::writable(&file)?;
     let project = ade::Project {
         name,
         path: folder.to_owned(),

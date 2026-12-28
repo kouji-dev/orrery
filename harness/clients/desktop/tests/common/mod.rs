@@ -59,6 +59,9 @@ const CALLS: &[&str] = &[
     "notifyPress",
     "openLog",
     "openLog",
+    "configState",
+    "configPutBack",
+    "openConfig",
     // `desktop/src/pick.rs`: the system's dialog never opens in a test; cancelled unless a test answers a path.
     "pickPath",
     "processes",
@@ -312,6 +315,12 @@ impl Node {
             ]),
             "extensions" => json!({ "installed": [], "broken": [] }),
             "about" => about(),
+            // `config_watch.rs`: the files read, and every key is known.
+            "configState" => json!({ "unknown": [] }),
+            "configPutBack" => {
+                json!({ "aside": "C:/Users/me/.orrery/config-ade.unreadable-1.toml" })
+            }
+            "openConfig" => json!({}),
             // `desktop/src/update.rs`: nothing to update to, the running version and three releases.
             "update" if d["op"] == "changelog" => changelog(),
             "update" if d["op"] == "install" => {

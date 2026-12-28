@@ -32,6 +32,7 @@ pub mod error;
 pub mod explain;
 pub mod import;
 pub mod journal;
+mod kept;
 pub mod layer;
 pub mod limits;
 pub mod merge;

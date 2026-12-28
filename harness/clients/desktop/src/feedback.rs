@@ -34,7 +34,7 @@ use std::{
 
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
-use orrery_config::ade::{AdeConfig, FEEDBACK_MAIL};
+use orrery_config::ade::{FEEDBACK_MAIL, in_force};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -242,13 +242,22 @@ pub fn deliver(post: &dyn Post, target: Option<(&str, &str)>, note: &Note) -> Re
 ///
 /// The file and its problem, to fix before sending.
 pub fn target_of(workspace: &std::path::Path) -> Result<Option<(String, String)>, Refused> {
-    let config = AdeConfig::load(Some(workspace)).map_err(|e| {
-        refused(
-            format!("{}: {}", e.file, e.message),
+    let now = in_force(Some(workspace));
+    if let Some(t) = now.trouble {
+        return Err(refused(
+            format!("{}: {}", t.file, t.message),
             "Fix it, then send again.",
-        )
-    })?;
-    Ok(config
+        ));
+    }
+    // It may name another inbox, or none: never the default one then.
+    if let Some(key) = now.slip("feedback", &["url", "key"]) {
+        return Err(refused(
+            format!("config-ade.toml: Orrery does not know the key {key}"),
+            "Fix or remove it, then send again.",
+        ));
+    }
+    Ok(now
+        .config
         .feedback
         .target()
         .map(|(u, k)| (u.to_owned(), k.to_owned())))
@@ -427,24 +436,24 @@ pub fn report(
 
 /// One look at the settings and at what waits: `send` is called with the url and the key when a report is [`due`], and
 /// `last` is set. Reports off, or no service to post to: no line is kept from here on, and what waits is dropped now. A
-/// file that cannot be read may hold that no: nothing goes, no line is kept, and what waits stays for the next look.
+/// file that cannot be read may hold that no: nothing goes, no line is kept, and what waits stays for the next look. A
+/// key in `[feedback]` that Orrery does not know counts as that no ([`in_force`]).
 pub fn look(
     workspace: &std::path::Path,
     last: &mut Option<std::time::Instant>,
     send: impl FnOnce(&str, &str),
 ) {
-    let config = AdeConfig::load(Some(workspace));
-    let to = config.as_ref().map(|c| c.feedback.reports());
-    orrery_app::log::keeping(matches!(to, Ok(Some(_))));
+    let now = in_force(Some(workspace));
+    let to = now.config.feedback.reports();
+    orrery_app::log::keeping(to.is_some());
     let waiting = orrery_app::log::errors_waiting();
     match to {
-        Err(_) => {}
-        Ok(None) if waiting > 0 => orrery_app::log::clear_errors(),
-        Ok(Some((url, key))) if due(waiting, last.map_or(REPORT_EVERY, |l| l.elapsed())) => {
+        None if waiting > 0 && now.trouble.is_none() => orrery_app::log::clear_errors(),
+        Some((url, key)) if due(waiting, last.map_or(REPORT_EVERY, |l| l.elapsed())) => {
             *last = Some(std::time::Instant::now());
             send(url, key);
         }
-        Ok(_) => {}
+        _ => {}
     }
 }
 
@@ -456,8 +465,8 @@ fn report_loop(core: &Core) {
     };
     orrery_app::log::keep_errors(Some(file));
     let (rt, workspace) = (core.rt.clone(), core.workspace.clone());
-    let yes = |c: AdeConfig| c.feedback.reports().is_some();
-    orrery_app::log::keeping(AdeConfig::load(Some(&workspace)).is_ok_and(yes));
+    let config = in_force(Some(&workspace)).config;
+    orrery_app::log::keeping(config.feedback.reports().is_some());
     std::thread::Builder::new()
         .name("error-report".into())
         .spawn(move || {

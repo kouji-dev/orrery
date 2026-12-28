@@ -227,7 +227,7 @@ impl Runner {
         core: &Core,
         list: &[crate::extensions::Installed],
     ) -> Value {
-        let config = crate::layout::AdeConfig::load(&core.workspace).ok();
+        let config = crate::layout::AdeConfig::load(&core.workspace).0;
         let limits = orrery_config::Limits::default();
         let at = here(core);
         let mut old = std::mem::take(&mut *self.mods.lock());
@@ -248,12 +248,12 @@ impl Runner {
                     Err(why) => why.clone(),
                 };
                 let place = loaded.as_ref().ok().and_then(|f| block_place(f.place));
-                let layout = match (place, &config) {
-                    (Some(p), Some(c)) => {
-                        let (p, order) = c.place(&key, p);
-                        (Some(p), order, c.hidden(&key))
+                let layout = match place {
+                    Some(p) => {
+                        let (p, order) = config.place(&key, p);
+                        (Some(p), order, config.hidden(&key))
                     }
-                    (p, _) => (p.map(str::to_owned), usize::MAX, false),
+                    None => (None, usize::MAX, false),
                 };
                 if let Some(pos) = old.iter().position(|m| m.key == key && m.print == print) {
                     let m = old.remove(pos);

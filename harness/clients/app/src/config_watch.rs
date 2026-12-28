@@ -1,7 +1,7 @@
 //! A hand edit to `config-ade.toml` reaches the running shell (UX A30). The person's file and the workspace's are
 //! watched; once a change settles the shell hears `config.changed` and reads its settings again (`orrery.about`).
-//! Nothing is placed or loaded again: views keep running. A file that does not read sends `{ problem }` and the
-//! setup before stays.
+//! Nothing is placed or loaded again: views keep running. A file that does not read sends its `problem`, and the last
+//! setup that did stays in force (decision 0200): [`state`]. `orrery.configPutBack` is in `sessions.rs`, on its worker.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -9,15 +9,115 @@ use std::time::Duration;
 
 use ::notify::{RecursiveMode, Watcher as _};
 use orrery_config::ade;
+use serde_json::{Value, json};
 
 /// An editor's save is several events (truncate, write, rename): one read after this quiet time.
 const SETTLE: Duration = Duration::from_millis(300);
 
-/// What the shell hears for the files as they are now: `{}` when they read, else `{ problem }` with the file and why.
-pub(crate) fn changed(workspace: &Path) -> serde_json::Value {
-    match ade::AdeConfig::load(Some(workspace)) {
-        Ok(_) => serde_json::json!({}),
-        Err(e) => serde_json::json!({ "problem": format!("{}: {}", e.file, e.message) }),
+/// What `config.changed` carries and `orrery.configState` answers for the files as they are now:
+/// `{ problem?, file?, kept?, yours?, unknown: [] }`. `problem`: why `file` does not read; `kept`: the seconds since 1970 of
+/// the setup shown instead (none: the defaults); `yours`: the person's file, not the workspace's; `unknown`: what is ignored.
+fn state(workspace: &Path) -> Value {
+    let (_, trouble, unknown) = crate::layout::AdeConfig::load(workspace);
+    said(trouble.as_ref(), &unknown)
+}
+
+fn said(trouble: Option<&ade::Trouble>, unknown: &[String]) -> Value {
+    let mut v = json!({ "unknown": unknown });
+    if let Some(t) = trouble {
+        v["problem"] = json!(t.message);
+        v["file"] = json!(t.file);
+        v["yours"] = json!(t.yours);
+        if let Some(at) = t.kept {
+            v["kept"] = json!(at);
+        }
+    }
+    v
+}
+
+/// The same in the log, as information: a slip in the person's file is never an error report.
+pub(crate) fn log(trouble: Option<&ade::Trouble>, unknown: &[String]) {
+    if let Some(t) = trouble {
+        let now = match (t.yours, t.kept) {
+            (false, _) => "your own setup applies",
+            (true, Some(_)) => "the last setup that did is in force",
+            (true, None) => "the defaults are in force",
+        };
+        crate::log::info(
+            "config",
+            &format!("{} is not read: {}: {now}", t.file, t.message),
+        );
+    }
+    if !unknown.is_empty() {
+        let named = &unknown[..unknown.len().min(20)];
+        crate::log::info(
+            "config",
+            &format!(
+                "config-ade.toml: {} ignored: {}",
+                unknown.len(),
+                named.join(", ")
+            ),
+        );
+    }
+}
+
+/// Copies the person's file when it reads ([`ade::keep`]).
+pub(crate) fn keep() {
+    if let Some(Err(e)) = ade::user_path().map(|f| ade::keep(&f)) {
+        crate::log::warn(
+            "config",
+            &format!("the copy of config-ade.toml was not written: {e}"),
+        );
+    }
+}
+
+/// The person's file as text, to change it or to act on it: never its copy.
+///
+/// # Errors
+///
+/// It does not read: why, and the way out. Nothing is written over it.
+pub(crate) fn writable(file: &Path) -> Result<String, String> {
+    match ade::text_in_force(file) {
+        (text, None) => Ok(text),
+        (_, Some(t)) => Err(format!(
+            "{}: {}: nothing is saved until it reads: fix the file{}",
+            t.file,
+            t.message,
+            if t.kept.is_some() {
+                ", or press Use that setup in the footer"
+            } else {
+                ""
+            }
+        )),
+    }
+}
+
+/// Where `file` really is ends in `.toml`, or it is not there.
+fn is_toml(file: &Path) -> bool {
+    file.canonicalize()
+        .map_or(true, |f| f.extension().is_some_and(|e| e == "toml"))
+}
+
+/// The file `orrery.openConfig` opens: the workspace's when it is the one that does not read, else the person's.
+fn to_open(trouble: Option<ade::Trouble>, user: Option<PathBuf>) -> Result<PathBuf, String> {
+    let file = match trouble.filter(|t| !t.yours) {
+        // A repository can commit a link there: the system's app for a script would run it.
+        Some(t) if !is_toml(Path::new(&t.file)) => {
+            return Err(format!(
+                "{} is a link to a file that is not TOML: it is not opened",
+                t.file
+            ));
+        }
+        Some(t) => PathBuf::from(t.file),
+        None => user.ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?,
+    };
+    if file.is_file() {
+        Ok(file)
+    } else {
+        Err(format!(
+            "{} is not there yet: change a setting to make it",
+            file.display()
+        ))
     }
 }
 
@@ -50,11 +150,12 @@ pub(crate) fn watch(
         .iter()
         .filter_map(|f| f.file_name().map(Into::into))
         .collect();
+    // Before the thread runs: an edit it would find already made was never said.
+    let mut last = read(&files);
     std::thread::Builder::new()
         .name("config-watch".into())
         .spawn(move || {
             let _keep = watcher;
-            let mut last = read(&files);
             while let Ok(event) = rx.recv() {
                 let ours = |e: &::notify::Result<::notify::Event>| {
                     e.as_ref().is_ok_and(|e| {
@@ -84,13 +185,42 @@ pub(crate) fn watch(
 
 /// Starts the watch for the app's life. A watch that cannot start is logged: a restart still applies an edit.
 pub fn serve(core: &crate::host::Core) {
+    let c = core.clone();
+    core.shell.handle("orrery.configState", move |call| {
+        call.resolve(state(&c.workspace));
+    });
+    // With the system's app for it, as `orrery.openLog`: never a path of the call.
+    let c = core.clone();
+    core.shell.handle("orrery.openConfig", move |call| {
+        let trouble = ade::in_force(Some(&c.workspace)).trouble;
+        call.reply(to_open(trouble, ade::user_path()).and_then(|file| {
+            crate::fsops::open_with_os(&file, false)
+                .map(|()| json!({}))
+                .map_err(|e| {
+                    format!(
+                        "The file did not open ({e}): open {} by hand",
+                        file.display()
+                    )
+                })
+        }));
+    });
     let files: Vec<PathBuf> = ade::user_path()
         .into_iter()
         .chain([ade::workspace_path(&core.workspace)])
         .collect();
     let c = core.clone();
+    // The app's own saves come here too: the log hears of the same thing once.
+    let logged = parking_lot::Mutex::new((None, Vec::new()));
     if let Err(why) = watch(files, move || {
-        let _ = c.shell.send("config.changed", changed(&c.workspace));
+        let (_, trouble, unknown) = crate::layout::AdeConfig::load(&c.workspace);
+        let now = (trouble.clone(), unknown.clone());
+        if std::mem::replace(&mut *logged.lock(), now.clone()) != now {
+            log(trouble.as_ref(), &unknown);
+        }
+        let _ = c
+            .shell
+            .send("config.changed", said(trouble.as_ref(), &unknown));
+        keep();
         true
     }) {
         crate::log::warn(
@@ -130,12 +260,62 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
         ade::trust_in_process(dir.path());
-        assert_eq!(changed(dir.path()).get("problem"), None);
-        std::fs::write(ade::workspace_path(dir.path()), "[layout\n").unwrap();
-        let p = changed(dir.path())["problem"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        assert!(p.contains("config-ade.toml"), "{p}");
+        let file = ade::workspace_path(dir.path());
+        assert_eq!(state(dir.path()).get("problem"), None);
+        std::fs::write(&file, "[layout\n").unwrap();
+        let s = state(dir.path());
+        assert!(
+            s["problem"].as_str().unwrap().starts_with("line 1"),
+            "{s:?}"
+        );
+        assert_eq!(s["file"], file.display().to_string());
+        assert_eq!((&s["yours"], s.get("kept")), (&json!(false), None));
+        std::fs::write(
+            &file,
+            "[layout]\nrihgt = []\n[layout.height]\n\"a:b\" = \"tall\"\n",
+        )
+        .unwrap();
+        let s = state(dir.path());
+        assert_eq!(s.get("problem"), None);
+        let notes = s["unknown"].to_string();
+        assert!(
+            notes.contains("layout.rihgt") && notes.contains("layout.height.a:b"),
+            "{notes}"
+        );
+    }
+
+    #[test]
+    fn the_file_opened_is_the_workspaces_only_when_it_is_the_one_that_does_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (user, ws) = (dir.path().join("user.toml"), dir.path().join("ws.toml"));
+        let bad = |file: &Path, yours: bool| {
+            Some(ade::Trouble {
+                file: file.display().to_string(),
+                message: "x".to_owned(),
+                kept: None,
+                yours,
+            })
+        };
+        assert!(
+            to_open(None, Some(user.clone()))
+                .unwrap_err()
+                .contains("not there yet")
+        );
+        std::fs::write(&user, "").unwrap();
+        std::fs::write(&ws, "").unwrap();
+        assert_eq!(to_open(None, Some(user.clone())), Ok(user.clone()));
+        assert_eq!(
+            to_open(bad(&user, true), Some(user.clone())),
+            Ok(user.clone())
+        );
+        assert_eq!(to_open(bad(&ws, false), Some(user.clone())), Ok(ws));
+        // What a link leads to is what counts.
+        let script = dir.path().join("run.cmd");
+        std::fs::write(&script, "").unwrap();
+        assert!(
+            to_open(bad(&script, false), Some(user))
+                .unwrap_err()
+                .contains("not TOML")
+        );
     }
 }

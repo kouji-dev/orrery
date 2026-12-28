@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { WEB_PAGE, actionsOn, besideIn, closeItemIn, closeOthersIn, closePaneIn, closeRightIn, closeTabIn, copiesOf, deskOf, dropIn, findPanesIn, followIn, fromSaved, isAddress, movePaneIn, openIn, openItemIn, openPaneIn, paneKind, paneName, renameIn, reorderIn, selfOf, setPaneIn, showItemIn, splitIn, swapIn, tabName, toNewTabIn, toSaved, viewIn, whenHolds, type Lay, type Pane } from "./arrange.ts";
+import { WEB_PAGE, actionsOn, besideIn, closeItemIn, closeOthersIn, closePaneIn, closeRightIn, closeTabIn, copiesOf, deskOf, dropIn, findPanesIn, followIn, fromSaved, isAddress, movePaneIn, openIn, openItemIn, openPaneIn, paneKind, paneName, renameIn, reorderIn, rereadIn, selfOf, setPaneIn, showItemIn, splitIn, swapIn, tabName, toNewTabIn, toSaved, viewIn, whenHolds, type Lay, type Pane } from "./arrange.ts";
 // @ts-ignore node resolves the .ts file itself
 import { LOCAL } from "../../app/ui/machine.ts";
 
@@ -289,4 +289,22 @@ test("View tab (UX A23): named after the session in front, moved to another when
   eq([two.session, tabName(two.lay.tabs.find((t) => t.view)!), two.lay.tabs.filter((t) => t.view).length], ["web", "Review · web", 1], "still one tab, now on web");
   const none = viewOnSession(two.lay, viewIn(two.lay, "review", "Review", fresh), "Review");
   eq([none.session, tabName(none.lay.tabs.find((t) => t.view)!)], [undefined, "Review · web"], "from the view tab itself: unchanged");
+});
+
+test("Read again after a file that did not read (decision 0200): the file's tabs, on what is open here", () => {
+  const known = ["a", "b", "c", "new"];
+  const open = fromSaved([{ panes: ["a"] }, { panes: ["b"], shown: true }, { panes: ["files:editor"], folder: "shop", items: { "files:editor": ["x.ts"] } }, { panes: ["c"] }, { panes: ["old"] }, { panes: ["gone"] }], null, fresh);
+  open.focus = open.tabs[1].panes[0].id;
+  const file = fromSaved([{ panes: ["new"], shown: true }, { name: "Both", split: "row", panes: ["b", "a"] }, { panes: ["files:editor"], folder: "shop", items: { "files:editor": ["y.ts"] } }], known, fresh);
+  const { lay, ids } = rereadIn(open, file, [...known, "old"]);
+  eq(lay.tabs.map((t) => t.panes.map((p) => p.kind ?? p.session).join("|")), ["new", "b|a", "files:editor", "c", "old"], "the file's order, then what only the window has; a session gone and stopped goes");
+  eq(lay.tabs[1].panes.map((p) => p.id), [open.tabs[1].panes[0].id, open.tabs[0].panes[0].id], "a session keeps its pane in another arrangement");
+  eq([lay.tabs[2].id, lay.tabs[2].panes[0].id], [open.tabs[2].id, open.tabs[2].panes[0].id], "an extension's pane is not loaded again");
+  eq(lay.tabs[2].panes[0].items?.map((i) => i.id), ["x.ts", "y.ts"], "its items, and the file's");
+  eq([lay.shown, lay.focus], [lay.tabs[1].id, open.focus], "the pane with the keys keeps them");
+  eq(ids[file.tabs[2].id], open.tabs[2].id, "the file's id, by what it became");
+  const same = rereadIn(open, fromSaved(toSaved(open), null, fresh), ["a", "b", "c", "old", "gone"]).lay;
+  eq([same.tabs.map((t) => t.id), same.shown], [open.tabs.map((t) => t.id), open.shown], "the same file: nothing moves");
+  const none = rereadIn(empty, file, known);
+  eq([none.lay.tabs.length, none.lay.shown], [3, file.shown], "nothing open here: the file as it is");
 });

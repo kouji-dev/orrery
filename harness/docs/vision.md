@@ -358,6 +358,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0197](decisions/0197-text-sent-to-an-agent-never-answers-its-questions.md) | Text pasted into or sent to an agent never presses keys, and nothing is sent while the agent is known to be asking; "Always" still asks when it may be asking, when the tab runs a shell and when part of the text cannot be seen. Amends 0153. |
 | [0198](decisions/0198-an-allowed-command-is-allowed-in-the-workspace.md) | An allow that names a command holds in the workspace; elsewhere a rule names the folder (`param:cwd=`); a deny and an ask hold in every folder; `<` counts as a redirect. Amends 0132 and 0041. |
 | [0199](decisions/0199-a-question-does-not-take-the-keys-of-someone-typing.md) | A permission question does not take the keys of someone who is typing: Tab gives them to it; `a` and `d` stay one key press |
+| [0200](decisions/0200-orrery-desktop-always-opens.md) | Proposed. Orrery Desktop opens whatever `config-ade.toml` holds: an unknown key is ignored and said; a file that does not read leaves the last good setup in force, and nothing is saved until it reads. Amends 0146. |
 
 ## 6 · Open questions
 

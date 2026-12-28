@@ -9,6 +9,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// A temp name beside `path` no other write uses, of this process or another.
+fn temp_beside(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(
+        ".tmp-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(tmp)
+}
+
 /// Write `bytes` to `path` through a temp file of this process's own, then
 /// rename it into place: a reader sees the old file or the new one.
 ///
@@ -20,7 +32,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 ///
 /// When the folder cannot be made, or the write or the rename fails.
 pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let path = target.as_path();
     let kept = std::fs::metadata(path).ok().map(|m| m.permissions());
@@ -29,13 +40,7 @@ pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     {
         std::fs::create_dir_all(parent)?;
     }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".tmp-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = PathBuf::from(tmp);
+    let tmp = temp_beside(path);
     let staged = std::fs::write(&tmp, bytes).and_then(|()| match kept {
         Some(perms) => std::fs::set_permissions(&tmp, perms),
         None => Ok(()),
@@ -45,6 +50,35 @@ pub fn write(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+/// [`write`] for a copy that must outlive a power loss and holds what a file for its owner alone may hold: synced
+/// before the rename, and made for its owner alone. Slower than [`write`] (a sync can take 50 ms): never on a window's thread.
+///
+/// # Errors
+///
+/// When the write, the sync or the rename fails.
+pub fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let tmp = temp_beside(path);
+    let done = create_private(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
+/// Make `path` with `bytes`, synced, for its owner alone; refused when it is there already.
+///
+/// # Errors
+///
+/// When it exists, or cannot be written.
+pub fn create_private(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    use std::io::Write;
+    // Empty first: it is its owner's alone before anything is in it.
+    <orrery_platform::Os as orrery_platform::Files>::create_private(path, "")?;
+    let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
+    f.write_all(bytes.as_ref())?;
+    f.sync_all()
 }
 
 /// Run `f` holding `<path>.lock` against every other process, so a read,

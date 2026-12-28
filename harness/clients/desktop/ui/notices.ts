@@ -58,3 +58,49 @@ export const trustOffer = (a: TrustState): string | null => (a.hasSetup && !a.tr
 /** What a Trust press says once granted: a setup only loads in sessions started after. */
 export const trustGranted = (a: TrustState): string =>
   a.restart ? `✓ ${a.folder} is trusted. Restart its sessions to load its setup: the running ones started without it.` : `✓ ${a.folder} is trusted.`;
+
+/** `orrery.configState`, and the event `config.changed` (decision 0200): how config-ade.toml reads. */
+export interface ConfigState {
+  /** Why it does not read, with its line when that is known. */
+  problem?: string;
+  file?: string;
+  /** When the setup shown instead was kept, in seconds; unset: there is none. */
+  kept?: number;
+  /** The person's own file; false: the workspace's, which is skipped. */
+  yours?: boolean;
+  /** What is ignored: keys Orrery does not know, whole (`layout.rihgt`), and a height that does not hold, with why. */
+  unknown?: string[];
+}
+export interface Trouble {
+  problem: string;
+  file: string;
+  kept: number | null;
+  yours: boolean;
+}
+export const troubleOf = (s: ConfigState | null): Trouble | null =>
+  s?.problem ? { problem: s.problem.replace(/\s+/g, " ").trim().replace(/\.$/, ""), file: s.file ?? "", kept: s.kept ?? null, yours: s.yours !== false } : null;
+
+const base = (path: string) => path.split(/[\\/]/).pop() ?? path;
+/** `14:32` today, else `2026-12-27 14:32`. */
+function clock(seconds: number, now: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const d = new Date(seconds * 1000);
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return day(d) === day(new Date(now)) ? time : `${day(d)} ${time}`;
+}
+/** The footer's lasting line: the file (a workspace's by its whole path), why, and what is shown instead. */
+export function troubleLine(t: Trouble, now: number): string {
+  const shown = !t.yours ? "Your own setup applies, and open tabs are not saved." : t.kept === null ? "Showing the defaults." : `Showing your setup from ${clock(t.kept, now)}.`;
+  return `${t.yours ? "config-ade.toml" : t.file || "The workspace's config-ade.toml"} is not read: ${t.problem}. ${shown}`;
+}
+/** After Use that setup. */
+export const backLine = (t: Trouble, aside: string, now: number, off: string[] = []): string =>
+  `✓ Your setup${t.kept === null ? "" : ` from ${clock(t.kept, now)}`} is back.${aside ? ` The file that did not read is beside it: ${base(aside)}${off.length ? "." : ""}` : ""}${off.length ? ` Off, since that file had a change about it: ${off.join(", ")}` : ""}`;
+
+/** The unknown keys in one notice, three named at most; null: none. */
+export function unknownLine(keys: string[]): string | null {
+  if (!keys.length) return null;
+  const more = keys.length > 3 ? ` and ${keys.length - 3} more` : "";
+  return `Orrery ignores ${keys.length === 1 ? "a line" : `${keys.length} lines`} of config-ade.toml: ${keys.slice(0, 3).join(", ")}${more}. The rest applies.`;
+}

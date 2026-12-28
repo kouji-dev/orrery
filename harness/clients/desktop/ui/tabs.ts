@@ -6,7 +6,8 @@ import { batch, effect, signal, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { say, views, type ViewInfo } from "app/state.js";
 import { confirm, start, stateOf } from "./lifecycle.js";
-import { folderOf, folders, loaded, sessions, setFolderOpen } from "./sessions.js";
+import { folderOf, folders, load, loaded, sessions, setFolderOpen } from "./sessions.js";
+import { held } from "./trouble.js";
 import { unsavedIn, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
@@ -33,6 +34,7 @@ import {
   openIn,
   renameIn,
   reorderIn,
+  rereadIn,
   splitIn,
   swapIn,
   tabWith,
@@ -380,12 +382,21 @@ function restored() {
   // What the file holds, as read: not written again.
   last = JSON.stringify(untracked(saved));
 }
+interface TabsRead {
+  tabs?: SavedTab[];
+  dropped?: string[];
+}
+function sayDropped(a: TabsRead | null) {
+  const gone = a?.dropped ?? [];
+  if (gone.length) say(`${gone[0]}${gone.length > 1 ? ` (and ${gone.length - 1} more)` : ""}. Open the session again from Go to (leader f) or its folder's strip if you still want it.`);
+}
+/** The first read, waited for by a later one. */
+let first: Promise<void> = Promise.resolve();
 /** Reads `[[tabs]]` once, at start; a tab whose sessions are gone was dropped by the host, with a warning. */
 export function loadTabs(): Promise<void> {
-  return call<{ tabs?: SavedTab[]; dropped?: string[] }>("tabs").then(
+  first = call<TabsRead>("tabs").then(
     (a) => {
-      const gone = a?.dropped ?? [];
-      if (gone.length) say(`${gone[0]}${gone.length > 1 ? ` (and ${gone.length - 1} more)` : ""}. Open the session again from Go to (leader f) or its folder's strip if you still want it.`);
+      sayDropped(a);
       const known = untracked(loaded) ? untracked(sessions).map((s) => s.name) : null;
       // A press made before the answer stays, after what was saved.
       const mine = now();
@@ -411,6 +422,53 @@ export function loadTabs(): Promise<void> {
     },
     (e) => say(`✗ The open tabs could not be read: ${explain(e)}. They are not saved this run: fix [[tabs]] in config-ade.toml, then reopen the window.`),
   );
+  return first;
+}
+/** Readings again on their way: the list of sessions changing then is the file's word, no rename and no delete. */
+let again = 0;
+/**
+ * The sessions, then the tabs, read again once config-ade.toml reads after it did not (decision 0200): the file's tabs, and
+ * the ones open here it lacks (`rereadIn`). No terminal is started, stopped or attached again. Rejects when either
+ * cannot be read; the caller lets tabs be saved (`held`) only after.
+ */
+export async function readAgain(): Promise<void> {
+  again++;
+  try {
+    await first;
+    await load();
+    const a = await call<TabsRead>("tabs");
+    sayDropped(a);
+    untracked(() => {
+      const open = now();
+      const names = sessions().map((s) => s.name);
+      const installed = views().map((v) => ({ key: v.key, title: v.title }));
+      const fronts: string[] = [];
+      const dropped: string[] = [];
+      const file = fromSaved(a?.tabs ?? [], names, fresh, fronts, installed.length ? installed : null, dropped);
+      for (const line of dropped) say(line);
+      const running = open.tabs.flatMap((t) => t.panes.map((p) => p.session)).filter((s) => stateOf(s) !== "stopped");
+      const { lay, ids } = rereadIn(open, file, [...names, ...running]);
+      // Each folder's front tab: the one here while it is still open, else the file's.
+      const front: Record<string, string> = {};
+      for (const id of fronts) {
+        const t = lay.tabs.find((x) => x.id === ids[id]);
+        if (t) front[tabFolder(t)] ??= t.id;
+      }
+      for (const [f, id] of Object.entries(lastIn())) if (lay.tabs.some((t) => t.id === id)) front[f] = id;
+      lastIn.set(front);
+      apply(lay);
+      const f = folders().find((x) => x.shown && x.open)?.name;
+      if (!open.tabs.length && f !== undefined) showFolder(f);
+      // Nothing here the file lacks: it is not written again.
+      const rows = (l: Lay) => JSON.stringify(toSaved({ ...l, shown: null }));
+      last = rows(lay) === rows(file) ? JSON.stringify(saved()) : "";
+      unchecked = [];
+      restore = null;
+      ready = true;
+    });
+  } finally {
+    again--;
+  }
 }
 
 /** Starts the saving (debounced 300 ms) and the following of renamed and deleted sessions, once. */
@@ -420,10 +478,11 @@ export function watchTabs() {
     const what = saved();
     const json = JSON.stringify(what);
     // Not before the folders are known: the folder in front would be written as none.
-    if (!ready || !loaded() || restore || json === last) return;
+    // Not while config-ade.toml does not read: these tabs are the setup before's, and would go over the file once it does.
+    if (held() || !ready || !loaded() || restore || json === last) return;
     last = json;
     clearTimeout(timer);
-    timer = setTimeout(() => call("tabsSave", what).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
+    timer = setTimeout(() => untracked(held) || call("tabsSave", what).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
   });
   let before: string[] | null = null;
   effect(() => {
@@ -434,7 +493,7 @@ export function watchTabs() {
       if (unchecked.length) apply(followIn(now(), unchecked.filter((n) => !after.includes(n)), []));
       unchecked = [];
       restored();
-      if (before) apply(followIn(now(), before, after));
+      if (before && !again) apply(followIn(now(), before, after));
     });
     before = after;
   });

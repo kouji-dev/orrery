@@ -9,7 +9,8 @@
 //! sets it), so an empty rail later never imports again.
 //!
 //! Limits: only the person's file is written; a session, folder or shell only in a workspace's file is refused with
-//! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one.
+//! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one. While the
+//! person's file does not read, the lists are the last good setup's and every change is refused (decision 0200).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use orrery_config::ade;
 use serde_json::{Value, json};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
-use crate::host::Core;
+use crate::{config_watch::writable, host::Core};
 
 /// Every call the shell makes (`orrery.<name>`).
 const CALLS: &[&str] = &[
@@ -64,6 +65,25 @@ pub fn serve(core: &Core) {
             }));
         });
     }
+    // The person's press on Use that setup (decision 0200), on the worker: no save lands in the middle of it. The watch
+    // then says `config.changed`.
+    let jobs = tx.clone();
+    core.shell.handle("orrery.configPutBack", move |call| {
+        let _ = jobs.send(Box::new(move || {
+            call.reply(
+                ade::user_path()
+                    .ok_or_else(|| {
+                        "no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned()
+                    })
+                    .and_then(|f| {
+                        ade::put_back(&f).map_err(|e| format!("{}: {}", e.file, e.message))
+                    })
+                    .map(
+                        |(aside, off)| json!({ "aside": aside.display().to_string(), "off": off }),
+                    ),
+            );
+        }));
+    });
     // Coming from the old ADE or cmux (the board's `migration`, decision 0176): the harness reads their files; the
     // answer is planned here.
     for name in ["migrationPreview", "migrationImport", "migrationSources"] {
@@ -85,6 +105,7 @@ pub fn serve(core: &Core) {
                     }
                     let source = source_of(call.data())?;
                     if call.data()["skip"] == true {
+                        writable(&file)?;
                         ade::set_migration_of(&file, source, ade::OldAde::Skipped)
                             .map_err(|e| format!("{}: {}", e.file, e.message))?;
                         core.shared.lock().migration = None;
@@ -202,25 +223,24 @@ fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, Strin
 }
 
 /// Carries out `op` on the person's file `file`, then answers the list as both layers have it. The file is read once
-/// and written at most once: `sessions` with nothing to mend writes nothing.
+/// and written at most once: `sessions` with nothing to mend writes nothing, nor does it while the file does not read.
 ///
 /// # Errors
 ///
 /// What stops it, with what to do; nothing is written then (not even the mending).
 pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
-    let text = match std::fs::read_to_string(file) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("{}: could not be read: {e}", file.display())),
-    };
     if op == "sessions" {
+        let (text, trouble) = ade::text_in_force(file);
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
             format!("{}: {e}: fix the file, then try again", file.display())
         })?;
         steps(&mut doc, op, data)?;
-        if doc.to_string() == text {
-            return list(&text, file, workspace);
+        let mended = doc.to_string();
+        if trouble.is_some() || mended == text {
+            return list(&mended, file, workspace);
         }
+    } else {
+        writable(file)?;
     }
     // Under the file's lock, on what the file holds then: another writer in between loses nothing.
     let mut out = String::new();
@@ -435,6 +455,7 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
             }
             rows.push(row);
         }
+        writable(file)?;
         ade::edit(file, |doc| {
             doc.remove("tabs");
             if !rows.is_empty() {
@@ -470,18 +491,35 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
             TAB_CALLS.join(", ")
         ));
     }
-    let c = match written {
-        Some(text) => layers(&text, file, workspace)?,
-        None => ade::AdeConfig::layered(
-            &[Some(file.to_path_buf()), ade::workspace_layer(workspace)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>(),
-        )
-        .map_err(|e| format!("{}: {}", e.file, e.message))?,
-    };
+    let text = written.unwrap_or_else(|| ade::text_in_force(file).0);
+    let c = layers(&text, file, workspace)?;
     let (open, dropped) = c.open_tabs();
     Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
+}
+
+/// Refuses a change that would write the row of `name` again without a key no one knows: `machin = "box"` gone, the
+/// session would start on this computer.
+fn whole(doc: &DocumentMut, list: &str, name: &str) -> Result<(), String> {
+    let (_, unknown) = ade::AdeConfig::parse_noting(&doc.to_string(), "").map_err(|e| e.message)?;
+    let Some(i) = doc
+        .get(list)
+        .and_then(Item::as_array_of_tables)
+        .and_then(|l| {
+            l.iter()
+                .position(|r| r.get("name").and_then(Item::as_str) == Some(name))
+        })
+    else {
+        return Ok(());
+    };
+    match unknown
+        .iter()
+        .find_map(|k| k.strip_prefix(&format!("{list}.{i}.")))
+    {
+        Some(k) => Err(format!(
+            "{name} has {k} in config-ade.toml, which Orrery does not know: fix or remove it, then try again"
+        )),
+        None => Ok(()),
+    }
 }
 
 fn change(
@@ -533,6 +571,7 @@ fn change(
             if row["worktree"].as_bool().unwrap_or(kept) {
                 t.insert("worktree", toml_edit::value(true));
             }
+            whole(doc, "sessions", &old)?;
             save(doc, "sessions", "session", s("was").as_deref(), &name, t)?;
         }
         "sessionRemove" => {
@@ -623,6 +662,7 @@ fn change(
                 t.insert("args", toml_edit::value(args));
             }
             let was = s("was");
+            whole(doc, "shells", was.as_deref().unwrap_or(&name))?;
             save(doc, "shells", "shell", was.as_deref(), &name, t)?;
             if let Some(was) = was.filter(|w| *w != name) {
                 refs(doc, "sessions", "shell", &was, Some(&name));
@@ -1125,16 +1165,19 @@ fn ago(secs: u64) -> String {
 /// `migrationSources`: one row per app Orrery imports from, for Settings › Migrations and the first start's question.
 /// `old` and `cmux` are each `orrery ade import [--source cmux] --check --json`'s answer (or why it failed).
 ///
+/// Nothing is asked while the person's file does not read: the answer could not be kept.
+///
 /// # Errors
 ///
-/// The person's file cannot be read.
+/// As [`person`].
 fn sources(
     file: &Path,
     old: &Result<Value, String>,
     cmux: &Result<Value, String>,
     now: u64,
 ) -> Result<Value, String> {
-    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let (text, trouble) = ade::text_in_force(file);
+    let c = person(&text, file)?;
     let none = HashSet::new();
     let row = |id: &str,
                name: &str,
@@ -1211,7 +1254,7 @@ fn sources(
             ),
         };
         let can = matches!(state, "found" | "imported" | "skipped");
-        let mut r = json!({ "id": id, "name": name, "state": state, "hint": hint.clone(), "canImport": can, "ask": state == "found" && answer.is_none() });
+        let mut r = json!({ "id": id, "name": name, "state": state, "hint": hint.clone(), "canImport": can, "ask": state == "found" && answer.is_none() && trouble.is_none() });
         if !can {
             r["why"] = json!(match state {
                 "os" => "cmux runs on macOS only".to_owned(),
@@ -1227,9 +1270,9 @@ fn sources(
     ]))
 }
 
-/// `migrationPreview`: [`plan`] against the person's file as it is.
+/// `migrationPreview`: [`plan`] against the person's file as it is in force.
 fn preview(file: &Path, found: &Value, launchers: &HashSet<String>) -> Result<Value, String> {
-    let c = ade::AdeConfig::read(file).map_err(|e| format!("{}: {}", e.file, e.message))?;
+    let c = person(&ade::text_in_force(file).0, file)?;
     plan(&c, found, launchers)
 }
 
@@ -1264,6 +1307,7 @@ fn migrate(
     {
         return Err(p.to_owned());
     }
+    writable(file)?;
     let mut n = (0, 0, 0);
     let mut out = String::new();
     ade::edit(file, |doc| {
@@ -1341,25 +1385,64 @@ fn migrate(
     Ok(v)
 }
 
-/// The person's file as `text` holds it, with the workspace's over it.
+/// The person's file as `text` holds it.
+fn person(text: &str, file: &Path) -> Result<ade::AdeConfig, String> {
+    ade::AdeConfig::parse(text, file.display().to_string())
+        .map_err(|e| format!("{}: {}", e.file, e.message))
+}
+
+/// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not).
 fn layers(text: &str, file: &Path, workspace: &Path) -> Result<ade::AdeConfig, String> {
-    let bad = |e: ade::AdeError| format!("{}: {}", e.file, e.message);
-    let user = ade::AdeConfig::parse(text, file.display().to_string()).map_err(bad)?;
-    Ok(match ade::workspace_layer(workspace) {
-        Some(w) => ade::AdeConfig::default()
-            .over(user)
-            .over(ade::AdeConfig::read(&w).map_err(bad)?),
-        None => ade::AdeConfig::default().over(user),
+    let user = ade::AdeConfig::default().over(person(text, file)?);
+    let theirs = ade::workspace_layer(workspace).and_then(|w| ade::AdeConfig::read(&w).ok());
+    Ok(match theirs {
+        Some(w) => user.over(w),
+        None => user,
     })
 }
 
 /// [`list`] of what the file holds now.
 fn list_file(file: &Path, workspace: &Path) -> Result<Value, String> {
-    list(
-        &std::fs::read_to_string(file).unwrap_or_default(),
-        file,
-        workspace,
-    )
+    list(&ade::text_in_force(file).0, file, workspace)
+}
+
+/// The sessions and shells whose row has a key no one knows, by name, with the keys: none of them starts. `machin = "box"`
+/// would run on this computer, and a shell without its `arg` is not the one asked for.
+fn odd(text: &str, workspace: &Path, c: &ade::AdeConfig) -> Value {
+    let noted = |t: &str| ade::AdeConfig::parse_noting(t, "").ok();
+    let mine = noted(text);
+    let theirs = ade::workspace_layer(workspace)
+        .and_then(|w| std::fs::read_to_string(w).ok())
+        .and_then(|t| noted(&t));
+    // A workspace's list replaces the person's (`over`): the keys are of the file the rows came from.
+    let of = |list: &str, held: fn(&ade::AdeConfig) -> usize, names: Vec<&str>| {
+        let from = theirs
+            .as_ref()
+            .filter(|(c, _)| held(c) > 0)
+            .or(mine.as_ref());
+        let mut out = serde_json::Map::new();
+        for key in from
+            .map(|(_, unknown)| unknown.as_slice())
+            .unwrap_or_default()
+        {
+            let mut parts = key.splitn(3, '.');
+            if let (Some(l), Some(i), Some(k)) = (parts.next(), parts.next(), parts.next())
+                && l == list
+                && let Some(name) = i.parse().ok().and_then(|i: usize| names.get(i))
+                && let Some(keys) = out
+                    .entry((*name).to_owned())
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+            {
+                keys.push(json!(k));
+            }
+        }
+        out
+    };
+    json!({
+        "sessions": of("sessions", |c| c.sessions.len(), c.sessions.iter().map(|s| s.name.as_str()).collect()),
+        "shells": of("shells", |c| c.shells.len(), c.shells.iter().map(|s| s.name.as_str()).collect()),
+    })
 }
 
 /// The whole list, as both layers have it, the person's file being `text`.
@@ -1391,6 +1474,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
             v
         }).collect::<Vec<_>>(),
         "sessions": serde_json::to_value(&c.sessions).unwrap_or_default(),
+        "odd": odd(text, workspace, &c),
         "shells": shells,
         "shell": c.terminal.shell,
         "home": home().map(|h| h.display().to_string()).unwrap_or_default(),
@@ -1400,15 +1484,21 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
 }
 
 /// The folder New session makes a worktree of `branch` in, for the repository at `top`: [`worktree_dir`] with the
-/// person's `[new-session] worktrees` (the workspace's layer over theirs).
+/// person's `[new-session] worktrees` (the workspace's layer over theirs). Refused while the person's file does not read:
+/// the session it is for could not be saved.
 pub fn worktree_path(workspace: &Path, top: &str, branch: &str) -> Result<Value, String> {
     let file =
         ade::user_path().ok_or("no home directory: set ORRERY_HOME, or HOME / USERPROFILE")?;
-    let c = layers(
-        &std::fs::read_to_string(&file).unwrap_or_default(),
-        &file,
-        workspace,
-    )?;
+    worktree_path_in(&file, workspace, top, branch)
+}
+
+fn worktree_path_in(
+    file: &Path,
+    workspace: &Path,
+    top: &str,
+    branch: &str,
+) -> Result<Value, String> {
+    let c = layers(&writable(file)?, file, workspace)?;
     let home = home().map(|h| h.display().to_string()).unwrap_or_default();
     Ok(json!(worktree_dir(
         top,
@@ -1571,6 +1661,43 @@ fn look_for_shells() -> Vec<(String, String, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_with_a_key_no_one_knows_is_named_from_the_file_it_came_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config-ade.toml");
+        let text = "[[sessions]]\nname = \"a\"\n[[sessions]]\nname = \"b\"\nmachin = \"box\"\n[[shells]]\nname = \"s\"\ncommand = \"bash\"\narg = []\n";
+        std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
+        let ws = ade::workspace_path(dir.path());
+        ade::trust_in_process(dir.path());
+        let odd = || list(text, &file, dir.path()).unwrap()["odd"].clone();
+        assert_eq!(
+            odd(),
+            json!({ "sessions": { "b": ["machin"] }, "shells": { "s": ["arg"] } })
+        );
+        // Such a row is not written again without the key.
+        std::fs::write(&file, text).unwrap();
+        for (op, data) in [
+            (
+                "sessionSave",
+                json!({ "was": "b", "session": { "name": "c" } }),
+            ),
+            (
+                "shellSave",
+                json!({ "was": "s", "shell": { "name": "s", "command": "bash" } }),
+            ),
+        ] {
+            let why = answer(&file, dir.path(), op, &data).unwrap_err();
+            assert!(why.contains("does not know"), "{why}");
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // The workspace's sessions replace them; the shells stay the person's.
+        std::fs::write(&ws, "[[sessions]]\nname = \"w\"\nbrnch = \"x\"\n").unwrap();
+        assert_eq!(
+            odd(),
+            json!({ "sessions": { "w": ["brnch"] }, "shells": { "s": ["arg"] } })
+        );
+    }
 
     /// Audit 2026-12-17 B9: the cases of the desktop's `spawn.test.ts`, so the two copies agree.
     #[test]
@@ -2217,7 +2344,7 @@ worktrees = \"~/wt\"
     fn a_loose_session_goes_to_home_once_and_keeps_the_files_comments() {
         let dir = tempfile::tempdir().unwrap();
         let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
-        std::fs::write(&file, "# mine\n[[folders]]\nname = \"a\"\n[[sessions]]\nname = \"x\"\n[[sessions]]\nname = \"y\"\nfolder = \"a\"\n[[sessions]]\nname = \"z\"\nfolder = \"nope\"\n").unwrap();
+        std::fs::write(&file, "# mine\n[[folders]]\nname = \"a\"\n[[sessions]]\nname = \"x\"\n[[sessions]]\nname = \"y\"\nfolder = \"a\"\n[[sessions]]\nname = \"z\"\n").unwrap();
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "a"], "home first");
         let of: Vec<&str> = v["sessions"]
@@ -2243,6 +2370,71 @@ worktrees = \"~/wt\"
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "a"]);
         assert_eq!(v["sessions"][3]["folder"], "home");
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_lists_the_copy_and_every_change_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        // The copy's loose session needs mending: it is, in the answer only.
+        std::fs::write(&file, "[[folders]]\nname = \"a\"\nopen = true\n[[sessions]]\nname = \"x\"\n[[tabs]]\npanes = [\"x\"]\n").unwrap();
+        ade::keep(&file).unwrap();
+        let copy = dir.path().join("config-ade.last-good.toml");
+        let kept = std::fs::read_to_string(&copy).unwrap();
+        let old: Result<Value, String> = Ok(json!({ "found": true }));
+        for bad in [
+            "[[sessions]\n",
+            "",
+            // These are TOML: the change asked for could make them hold again, over the person's edit.
+            "[[tabs]]\npanes = [\"a\", \"b\", \"c\", \"d\"]\n",
+            "[[sessions]]\nname = \"z\"\nfolder = \"nope\"\n",
+        ] {
+            std::fs::write(&file, bad).unwrap();
+            let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+            assert_eq!(names(&v, "sessions"), ["x"], "{bad:?}");
+            assert_eq!(v["sessions"][0]["folder"], "home");
+            let v = tabs(&file, &ws, "tabs", &Value::Null).unwrap();
+            assert_eq!(v["tabs"][0]["panes"], json!(["x"]));
+            let rows = sources(&file, &old, &old, 0).unwrap();
+            assert_eq!(rows[0]["ask"], false, "the answer could not be kept");
+            for err in [
+                tabs(&file, &ws, "tabsSave", &json!({ "tabs": [] })).unwrap_err(),
+                call(&file, &ws, "folderSave", json!({ "name": "b" })).unwrap_err(),
+                migrate(
+                    &file,
+                    &ws,
+                    &json!({ "found": true }),
+                    &HashSet::new(),
+                    &Value::Null,
+                )
+                .unwrap_err(),
+                worktree_path_in(&file, &ws, "C:/p/shop", "fix").unwrap_err(),
+            ] {
+                assert!(
+                    err.contains("nothing is saved") && err.contains("Use that setup"),
+                    "{err}"
+                );
+            }
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), kept);
+        }
+    }
+
+    #[test]
+    fn a_workspace_file_that_does_not_read_leaves_the_persons_list_and_its_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        ade::trust_in_process(&ws);
+        std::fs::write(ade::workspace_path(&ws), "[[sessions]\n").unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "a" } }),
+        )
+        .unwrap();
+        assert_eq!(names(&v, "sessions"), ["a"]);
     }
 
     #[test]

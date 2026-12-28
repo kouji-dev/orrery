@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { KEEP, deleteAsks, dirsIn, keep, nextInFolder, stoppedByRestart, trustGranted, trustOffer, type Notice } from "./notices.ts";
+import { KEEP, deleteAsks, dirsIn, keep, nextInFolder, backLine, stoppedByRestart, troubleLine, troubleOf, trustGranted, trustOffer, unknownLine, type Notice } from "./notices.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -54,4 +54,25 @@ test("Trust: the folders asked about, and what the footer offers (audit A8)", ()
   eq(trustOffer({ folder: "C:/p/shop", trusted: false, hasSetup: false }), null, "nothing to load: nothing");
   eq(trustGranted({ folder: "C:/p/shop", trusted: true, hasSetup: false, restart: true }).includes("Restart its sessions"), true, "a setup: restart said");
   eq(trustGranted({ folder: "C:/p/shop", trusted: true, hasSetup: false }), "✓ C:/p/shop is trusted.", "no setup: just trusted");
+});
+
+test("config-ade.toml that does not read: the footer's line, with a copy, without, a workspace's (decision 0200)", () => {
+  const now = new Date(2026, 11, 28, 18, 0).getTime();
+  const at = (day: number) => new Date(2026, 11, day, 9, 5).getTime() / 1000;
+  const file = "C:\\Users\\me\\.orrery\\config-ade.toml";
+  const line = (s: object) => troubleLine(troubleOf({ problem: 'line 41: expected "=".\n', file, yours: true, ...s })!, now);
+  eq(line({ kept: at(28) }), 'config-ade.toml is not read: line 41: expected "=". Showing your setup from 09:05.', "today: the time");
+  eq(line({ kept: at(27) }), 'config-ade.toml is not read: line 41: expected "=". Showing your setup from 2026-12-27 09:05.', "another day: its date");
+  eq(line({}), 'config-ade.toml is not read: line 41: expected "=". Showing the defaults.', "no copy");
+  eq(line({ yours: false, file: "C:/p/shop/.orrery/config-ade.toml" }), 'C:/p/shop/.orrery/config-ade.toml is not read: line 41: expected "=". Your own setup applies, and open tabs are not saved.', "a workspace's");
+  eq([troubleOf({ unknown: [] }), troubleOf(null)], [null, null], "a file that reads: no trouble");
+  const back = backLine(troubleOf({ problem: "x", kept: at(28), yours: true })!, "C:\\Users\\me\\.orrery\\config-ade.unreadable-17.toml", now);
+  eq(back, "✓ Your setup from 09:05 is back. The file that did not read is beside it: config-ade.unreadable-17.toml", "put back");
+  eq(backLine(troubleOf({ problem: "x" })!, "", now, ["error reports", "updates"]), "✓ Your setup is back. Off, since that file had a change about it: error reports, updates", "a no is kept");
+});
+
+test("Unknown keys: one notice, three named at most", () => {
+  eq(unknownLine([]), null, "none");
+  eq(unknownLine(["layout.rihgt"]), "Orrery ignores a line of config-ade.toml: layout.rihgt. The rest applies.", "one");
+  eq(unknownLine(["a", "b", "c", "d", "e"]), "Orrery ignores 5 lines of config-ade.toml: a, b, c and 2 more. The rest applies.", "five");
 });
