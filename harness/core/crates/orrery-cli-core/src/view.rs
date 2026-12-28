@@ -36,6 +36,8 @@ pub const STATUS: &str = "status";
 pub const OVERLAY: &str = "overlay";
 /// The welcome under the banner on an empty thread (element L2·28).
 pub const WELCOME: &str = "welcome";
+/// What the settings hold that does not count, until the first line typed.
+pub const SETTINGS: &str = "settings";
 
 /// What a stopped extension's status segment ends with (decision 0089 §2).
 // shortcut: a text mark, as `ExtStatus` has no state field; give it one when

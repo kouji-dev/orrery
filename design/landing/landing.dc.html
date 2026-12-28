@@ -4014,7 +4014,7 @@ orrery config unset budget.maxTurns</pre></ds-code
 ><ds-code nonum=""><pre>orrery init</pre></ds-code
 ><p>writes a commented <code>.orrery/config.toml</code> into the workspace with a starter <code>[permissions]</code> table. An empty file is also a valid configuration.</p
 ><h2 id="use-config--mistakes-fail-loudly">Mistakes fail loudly</h2
-><p>A misspelt key or a value of the wrong type fails at load with its file, its line and the keys that exist there:</p
+><p>A name nothing reads, or a value of the wrong type, is said when Orrery starts, with its file and its line. A limit that cannot be read stops the start:</p
 ><ds-code nonum=""><pre>`toolTimeoutMS` is not a budget field: expected one of maxTurns, maxTokens, wallClockMs, maxUsd, maxMicroUsd, toolTimeoutMs</pre></ds-code
 ><h2 id="use-config--import-from-another-harness">Import from another harness</h2
 ><ds-code nonum=""><pre>orrery import             # lists the harnesses it can import from
@@ -5942,7 +5942,7 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 ><div class="dmeta"><span>docs-site/reference/config-keys.md</span></div
 
 ><div class="prose"
-><p>Every setting is a key in a <code>config.toml</code> (<a href="#docs" data-doc="use-config">layers</a>). Set one by hand or with <code>orrery config set &lt;dotted.key&gt; &lt;value&gt;</code>; <code>orrery config explain &lt;dotted.key&gt;</code> says where its value came from. A misspelt key in a checked table fails at load, naming the file, the line and the keys that exist.</p
+><p>Every setting is a key in a <code>config.toml</code> (<a href="#docs" data-doc="use-config">layers</a>). Set one by hand or with <code>orrery config set &lt;dotted.key&gt; &lt;value&gt;</code>; <code>orrery config explain &lt;dotted.key&gt;</code> says where its value came from. A name nothing reads, or a value of the wrong type, is said when Orrery starts, and `config set` refuses it; a limit that cannot be read stops the start.</p
 ><p>Secrets are written <code>"$VAR"</code> (the file holds only the variable's name) or, in the user layer only, as the literal value.</p
 ><h2 id="reference-config-keys--top-level">Top level</h2
 ><div class="tbl"><table class="o-table o-table--flush"
@@ -6992,7 +6992,7 @@ orrery config unset budget.maxTurns</pre></ds-code
 ><ds-code nonum=""><pre>orrery init</pre></ds-code
 ><p>writes a commented <code>.orrery/config.toml</code> into the workspace with a starter <code>[permissions]</code> table. An empty file is also a valid configuration.</p
 ><h2 id="use-config--mistakes-fail-loudly-p">Mistakes fail loudly</h2
-><p>A misspelt key or a value of the wrong type fails at load with its file, its line and the keys that exist there:</p
+><p>A name nothing reads, or a value of the wrong type, is said when Orrery starts, with its file and its line. A limit that cannot be read stops the start:</p
 ><ds-code nonum=""><pre>`toolTimeoutMS` is not a budget field: expected one of maxTurns, maxTokens, wallClockMs, maxUsd, maxMicroUsd, toolTimeoutMs</pre></ds-code
 ><h2 id="use-config--import-from-another-harness-p">Import from another harness</h2
 ><ds-code nonum=""><pre>orrery import             # lists the harnesses it can import from
@@ -8898,7 +8898,7 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 ><div class="dmeta"><span>docs-site/reference/config-keys.md</span></div
 ><button class="onpage" type="button" data-act="toc"><ds-icon name="menu" size="sm"></ds-icon>On this page<ds-icon name="chevron-down" size="sm"></ds-icon></button><site-pane of="docs.toc" when="true"><div class="toclist"><a class="l2 " href="#reference-config-keys--top-level-p" data-spy="">Top level</a><a class="l2 " href="#docs-phone" data-spy="">[providers]</a><a class="l2 " href="#docs-phone" data-spy="">[profile.&amp;lt;name&amp;gt;] and [profiles]</a><a class="l2 " href="#docs-phone" data-spy="">[permissions]</a><a class="l2 " href="#reference-config-keys--budget-p" data-spy="">[budget]</a><a class="l2 " href="#reference-config-keys--retry-p" data-spy="">[retry]</a><a class="l2 " href="#docs-phone" data-spy="">[prices]</a><a class="l2 " href="#reference-config-keys--agents-and-sub-agents-p" data-spy="">Agents and sub-agents</a><a class="l2 " href="#reference-config-keys--extensions-id-p" data-spy="">[extensions.&amp;lt;id&amp;gt;]</a><a class="l2 " href="#reference-config-keys--mcp-servers-name-p" data-spy="">[mcp_servers.&amp;lt;name&amp;gt;]</a><a class="l2 " href="#reference-config-keys--skills-name-p" data-spy="">[skills.&amp;lt;name&amp;gt;]</a><a class="l2 " href="#reference-config-keys--trust-p" data-spy="">[trust]</a><a class="l2 " href="#reference-config-keys--registry-p" data-spy="">[registry]</a><a class="l2 " href="#reference-config-keys--ui-p" data-spy="">[ui]</a><a class="l2 " href="#reference-config-keys--node-and-session-p" data-spy="">[node] and [session]</a><a class="l2 " href="#reference-config-keys--cloud-and-handoff-p" data-spy="">[cloud] and [handoff]</a></div></site-pane
 ><div class="prose"
-><p>Every setting is a key in a <code>config.toml</code> (<a href="#doc-top-p" data-doc="use-config">layers</a>). Set one by hand or with <code>orrery config set &lt;dotted.key&gt; &lt;value&gt;</code>; <code>orrery config explain &lt;dotted.key&gt;</code> says where its value came from. A misspelt key in a checked table fails at load, naming the file, the line and the keys that exist.</p
+><p>Every setting is a key in a <code>config.toml</code> (<a href="#doc-top-p" data-doc="use-config">layers</a>). Set one by hand or with <code>orrery config set &lt;dotted.key&gt; &lt;value&gt;</code>; <code>orrery config explain &lt;dotted.key&gt;</code> says where its value came from. A name nothing reads, or a value of the wrong type, is said when Orrery starts, and `config set` refuses it; a limit that cannot be read stops the start.</p
 ><p>Secrets are written <code>"$VAR"</code> (the file holds only the variable's name) or, in the user layer only, as the literal value.</p
 ><h2 id="reference-config-keys--top-level-p">Top level</h2
 ><div class="tbl"><table class="o-table o-table--flush"

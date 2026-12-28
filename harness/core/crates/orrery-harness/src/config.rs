@@ -84,25 +84,25 @@ impl<'a> Keys<'a> {
     /// A money amount, written either as micro-USD or as plain dollars.
     ///
     /// `maxUsd = 2.5` is what a person writes; `maxMicroUsd` is what the kernel
-    /// counts in. Both are read, the explicit micro amount wins, and a negative
-    /// number is treated as absent rather than as a ceiling of zero — "stop
-    /// immediately" is not what anybody means by a negative budget.
+    /// counts in. Both are read, the explicit micro amount wins beside the
+    /// other, and what a profile says in either wins over both outside it. A
+    /// negative number is refused when the layers are read.
     fn micro_usd(&self, key: &str) -> Option<u64> {
-        if let Some(micro) = self.int(&format!("{key}MicroUsd")) {
-            return u64::try_from(micro).ok();
-        }
-        let dollars = self
-            .candidates(&format!("{key}Usd"))
-            .into_iter()
-            .find_map(|k| self.values.winner(&k))?;
-        let amount = dollars
-            .value
-            .as_float()
-            .or_else(|| dollars.value.as_integer().map(|n| n as f64))?;
-        if amount < 0.0 {
-            return None;
-        }
-        Some((amount * 1_000_000.0) as u64)
+        let exact = self.candidates(&format!("{key}MicroUsd"));
+        let dollars = self.candidates(&format!("{key}Usd"));
+        exact.iter().zip(&dollars).find_map(|(exact, dollars)| {
+            if let Some(micro) = self.values.int(exact) {
+                return u64::try_from(micro).ok();
+            }
+            let value = &self.values.winner(dollars)?.value;
+            let amount = value
+                .as_float()
+                .or_else(|| value.as_integer().map(|n| n as f64))
+                .filter(|n| *n >= 0.0)?;
+            let micro = (amount * 1_000_000.0).round() as u64;
+            // 0 is no limit, which a very small one is not.
+            Some(if amount > 0.0 { micro.max(1) } else { 0 })
+        })
     }
 
     /// A share of the window. A value outside 0 to 1 is refused when the
@@ -613,8 +613,8 @@ fn settings_under(
     settings
 }
 
-/// A setting as the provider reads it: settings are strings, and a boolean is
-/// `true` or `false`. In a table a provider declares for itself (`compat`,
+/// A setting as the provider reads it: settings are strings, a boolean is
+/// `true` or `false`, and a number is its digits. In a table a provider declares for itself (`compat`,
 /// decision 0109) a list is comma-joined; at the top level it does not count,
 /// because `models = [...]` and its like are the host's own.
 fn setting_text(values: &Provenanced, key: &str, rest: &str) -> Option<String> {
@@ -622,8 +622,8 @@ fn setting_text(values: &Provenanced, key: &str, rest: &str) -> Option<String> {
     if let Some(text) = slot.value.as_str() {
         return Some(text.to_owned());
     }
-    if let Some(flag) = slot.value.as_bool() {
-        return Some(flag.to_string());
+    if slot.value.is_bool() || slot.value.is_integer() || slot.value.is_float() {
+        return Some(slot.value.to_string());
     }
     if !rest.contains('.') {
         return None;
@@ -746,6 +746,30 @@ mod tests {
         orrery_config::merge::merge(&[LayerFile::new(Layer::User, "user.toml", text)])
             .expect("the fixture parses")
             .values
+    }
+
+    /// A profile's limit holds, whichever way it and the one outside are written.
+    #[test]
+    fn a_profiles_dollars_win_over_micro_dollars_outside_it() {
+        let limit = |text: &str| Keys::new(&values(text), "p").micro_usd("budget.max");
+        let outside = "[budget]\nmaxMicroUsd = 9000000\n[profile.p.budget]\n";
+        assert_eq!(limit(&format!("{outside}maxUsd = 1")), Some(1_000_000));
+        assert_eq!(limit(outside), Some(9_000_000));
+        assert_eq!(limit("[budget]\nmaxUsd = 0.0000001"), Some(1));
+        assert_eq!(limit("[budget]\nmaxUsd = 1.1\nmaxMicroUsd = 5"), Some(5));
+    }
+
+    /// A number reaches a provider as its digits, as `config set` writes it.
+    #[test]
+    fn a_number_reaches_a_provider() {
+        let vals = values(
+            "[providers.ollama]\nkind = \"ollama\"\ncontextLength = 32768\n\
+             [providers.ollama.options]\ntemperature = 0.5\n",
+        );
+        let all = configured_providers(&vals, "");
+        let (_, settings) = all.iter().find(|(id, _)| id == "ollama").expect("set up");
+        assert_eq!(settings.get("context_length"), Some("32768"));
+        assert_eq!(settings.get("options.temperature"), Some("0.5"));
     }
 
     /// Decision 0109: a provider's own tables cross with their names and their

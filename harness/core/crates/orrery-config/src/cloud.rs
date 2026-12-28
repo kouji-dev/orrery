@@ -56,6 +56,10 @@ pub struct Applied {
     /// cloud's taken.
     #[serde(default)]
     pub taken: Vec<String>,
+    /// Limits the cloud sends that cannot be read, each with why: not
+    /// written, and what was here stays.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// How a local key differs from what the cloud delivered.
@@ -327,7 +331,26 @@ pub fn apply_delivery(
     let mut applied = Applied::default();
     let mut now: BTreeMap<Vec<String>, String> = BTreeMap::new();
     let mut local: Vec<(Vec<String>, Kind)> = Vec::new();
+    // Written, it would stop every start here, and with it the fetch that brings
+    // the correction. The rest is written: it can hold a new `deny`.
+    let judged = |path: &Vec<String>| {
+        let (_, value) = sent
+            .iter()
+            .find(|(p, _)| p == path)
+            .ok_or_else(|| format!("`{}` is missing", dotted(path)))?;
+        crate::validate::amount(path, &crate::merge::convert(value))
+    };
     for (path, value) in &sent {
+        let whole = || crate::validate::price_beside(path).try_for_each(|p| judged(&p));
+        if let Err(why) =
+            crate::validate::amount(path, &crate::merge::convert(value)).and_then(|()| whole())
+        {
+            applied.refused.push(why);
+            if let Some(d) = delivered.get(path) {
+                now.insert(path.clone(), d.clone());
+            }
+            continue;
+        }
         let cloud_hash = value_hash(value);
         let mine = here.get(path).map(value_hash);
         let was = delivered.get(path);
@@ -687,6 +710,36 @@ mod tests {
     }
     fn kinds(a: &Applied) -> Vec<(String, Kind)> {
         a.local.iter().map(|c| (c.key.clone(), c.kind)).collect()
+    }
+
+    #[test]
+    fn a_limit_the_cloud_holds_wrong_is_left_out_and_the_rest_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config.toml");
+        let record = dir.path().join("cloud-keys.json");
+        let sent = |limit: &str, more: &str| {
+            format!("{CLOUD}\n[profile.p.budget]\nmaxUsd = {limit}\n{more}")
+        };
+        apply(&user, &record, &sent("2", "")).unwrap();
+        let more = "[profile.p.prices.m]\ninputPerMillion = 1\noutputPerMillion = \"x\"\n\
+                    [profile.p.permissions]\nwrite = false\n";
+        let applied = apply(&user, &record, &sent("\"3\"", more)).unwrap();
+        assert_eq!(applied.refused.len(), 3, "{applied:?}");
+        assert!(
+            applied.refused[0].contains("profile.p.budget.maxUsd"),
+            "{applied:?}"
+        );
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert!(
+            text.contains("maxUsd = 2"),
+            "the last good one stays: {text}"
+        );
+        assert!(text.contains("write = false"), "{text}");
+        assert!(!text.contains("PerMillion"), "no half price: {text}");
+        let applied = apply(&user, &record, &sent("3", "")).unwrap();
+        assert!(applied.refused.is_empty(), "{applied:?}");
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert!(text.contains("maxUsd = 3"), "{text}");
     }
 
     #[test]

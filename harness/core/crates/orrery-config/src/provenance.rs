@@ -131,6 +131,13 @@ impl Provenanced {
         self.entries.keys().map(String::as_str)
     }
 
+    /// Every key's path and its slots, winner first, in the order first seen.
+    pub fn entries(&self) -> impl Iterator<Item = (&[String], &[Slot])> {
+        self.entries
+            .values()
+            .map(|e| (e.path.as_slice(), e.slots.as_slice()))
+    }
+
     /// Whether anything set this key.
     #[must_use]
     pub fn contains(&self, key: &str) -> bool {

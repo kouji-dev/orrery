@@ -508,7 +508,7 @@ fn agents(values: &Provenanced) -> BTreeMap<String, AgentDef> {
                             .or_else(|| slot.value.as_integer().map(|i| i as f64));
                         budget.max_micro_usd = usd
                             .filter(|d| d.is_finite() && *d >= 0.0)
-                            .map(|d| (d * 1_000_000.0).round() as u64);
+                            .map(|d| ((d * 1_000_000.0).round() as u64).max(u64::from(d > 0.0)));
                     }
                     _ => {}
                 }

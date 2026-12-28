@@ -1024,6 +1024,7 @@ impl Flows {
     /// (`firstrun`) out: a resumed conversation is not a first run.
     pub fn declare_screen(&self, version: &str, trusted: bool, welcome: bool) {
         let commands = self.command_specs();
+        let resolved = self.config.resolve().ok();
         let (workspace, branch, dir) = self.place.get().map_or_else(
             || {
                 (
@@ -1044,10 +1045,8 @@ impl Flows {
                     .switcher
                     .current()
                     .map(|(id, model)| format!("{id} · {model}")),
-                harness: self
-                    .config
-                    .resolve()
-                    .ok()
+                harness: resolved
+                    .as_ref()
                     .map(|r| r.profile.name.clone())
                     .filter(|n| !n.is_empty())
                     .or_else(|| Some("default".to_owned())),
@@ -1057,6 +1056,19 @@ impl Flows {
             commands,
         ));
         self.publisher.ui_keys(self.key_bindings());
+        // The full screen hides stderr, and a node's session has none.
+        let notes = resolved.map(|r| r.manifest.notes).unwrap_or_default();
+        if !notes.is_empty() {
+            self.publisher.ui_notice(
+                crate::view::SETTINGS,
+                orrery_proto::Node::new(orrery_proto::NodeKind::Surface {
+                    surface: Surface::new(SurfaceKind::Text {
+                        value: format!("Check your settings:\n{}", notes.join("\n")),
+                        style: Some(orrery_proto::TextStyle::Emphasis),
+                    }),
+                }),
+            );
+        }
         if !welcome {
             return;
         }

@@ -13,11 +13,17 @@ person updating: what they see, can do, or must change now. The desktop app has 
   `shell = "listed"` under `[permissions]`. Nothing changes for a managed list, or under `run -p`.
 - "Allow always" on a command allows that exact command in that folder for the session. It allowed every command. If your
   `config.toml` comes from `orrery init`, take `"spawn(*)"` out of its `ask` list, or the commands you allow are asked too.
+- A budget or a price Orrery cannot read stops the start, with its line: `maxUsd = "3"`, a negative limit, `inputPerMillion = 0.5`.
+  They were ignored, so there was no limit or no price.
+- `orrery config set` refuses a name nothing reads.
+- A node opens or resumes no session while your settings do not read. It says the file and the line.
 - A run stops when the agent makes the same call with the same result again and again (`[tools] repeatLimit`).
 
 **New**
 
 - Orrery Desktop: every agent CLI you use in one window, with views from extensions. It uses this harness for its sessions.
+- A misspelt key or a value of the wrong type in `config.toml` is said when Orrery starts, with its file, its line and the nearest name.
+- A number works in a provider's settings: `contextLength = 32768`. It was ignored, and only the text `"32768"` counted.
 - A rule such as `spawn(git *)` covers `git` alone too.
 - `orrery run --until "<command>"` goes on until that command passes.
 - `orrery machine`: the other computers Orrery Desktop reaches over SSH.

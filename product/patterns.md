@@ -148,3 +148,13 @@ Each shared pattern, when to use it, and where it is used.
   `PolicyEngine::in_mode` is the one place a consent mode answers. When the default goes away is `floor_for` in `orrery-config/src/merge.rs`.
 - **Where:** `check`, `check_typed`, `check_own_spawn`, `settle_as`, `explain`.
 - **Limit:** commands only. For the other aspects a list still replaces the default.
+
+## Every key of `config.toml` is in one table
+
+- **What:** a key, the type its reader takes, and whether a profile can set it. The start, `config set`, `config explain` and the test of the reference page
+  read the same table, so they agree. `nearest` there is the one "did you mean".
+- **When:** a new key goes in the table in the change that reads it, and on the reference page. In doubt its kind is `Any`: a false note teaches people to
+  ignore them all.
+- **How:** `orrery-config/src/keys.rs`. A mistake is a note. A limit that cannot be read is an error (`validate::amounts`): it is never taken as "no limit".
+- **Used by:** the start of every command and session, `orrery config set` and `explain`, `orrery-runner` for a manifest's keys (`nearest`).
+- **Limit:** `config-ade.toml` has its own reader. Which file may set a key is not in the table yet.

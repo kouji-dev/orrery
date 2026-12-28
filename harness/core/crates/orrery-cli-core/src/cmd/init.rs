@@ -193,7 +193,7 @@ allow = [{allow}]
 # [profile.review]
 # model = "claude-sonnet-4-5"
 # extensions = ["git"]
-# consent = "ask"
+# consent = "once"
 # [profile.review.permissions]
 # read = true
 # write = false

@@ -328,7 +328,8 @@ fn an_unregistered_client_lists_what_is_registered() {
 #[test]
 fn a_late_client_gets_the_declared_screen() {
     let dir = common::workspace();
-    let served = serve(dir.path(), &["text-turn.jsonl"]);
+    let home = common::home_with("modle = \"m\"\n");
+    let served = serve_in(dir.path(), &["text-turn.jsonl"], Some(home.path()));
 
     let watcher = attach(dir.path(), &[&served.http, "--ui", "json", "--since", "0"]);
     let submitter = attach(
@@ -339,6 +340,10 @@ fn a_late_client_gets_the_declared_screen() {
         .wait_with_output()
         .expect("the submitter finishes");
     let watcher = watcher.wait_with_output().expect("the watcher finishes");
+
+    // What the settings hold that does not count is on that screen.
+    let first = String::from_utf8_lossy(&submitter.stdout);
+    assert!(first.contains("nothing reads `modle`"), "{first}");
 
     for (who, out) in [("pipe", &submitter.stdout), ("http", &watcher.stdout)] {
         let seen = String::from_utf8_lossy(out);

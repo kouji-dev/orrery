@@ -6,7 +6,7 @@ order: 2
 
 # Config keys
 
-Every setting is a key in a `config.toml` ([layers](../use/config.md)). Set one by hand or with `orrery config set <dotted.key> <value>`; `orrery config explain <dotted.key>` says where its value came from. A misspelt key in a checked table fails at load, naming the file, the line and the keys that exist.
+Every setting is a key in a `config.toml` ([layers](../use/config.md)). Set one by hand or with `orrery config set <dotted.key> <value>`; `orrery config explain <dotted.key>` says where its value came from. A name nothing reads, or a value of the wrong type, is said when Orrery starts, and `config set` refuses it; a limit that cannot be read stops the start ([mistakes](../use/config.md#mistakes-fail-loudly)).
 
 Secrets are written `"$VAR"` (the file holds only the variable's name) or, in the user layer only, as the literal value.
 
@@ -140,6 +140,8 @@ Limits for one run of the main agent. Unset means no limit, except `maxTurns` un
 | `budget.wallClockMs` | Wall clock. Stops a model pass that is still streaming too. |
 | `budget.toolTimeoutMs` | One tool call's wall clock. 300000 (5 minutes) by default. |
 
+**Limits:** each is a number from 0, whole except `maxUsd`. Anything else, such as `maxUsd = "3"`, stops the start with its line, here, under a profile and in `[agents.<name>.budget]`.
+
 ## `[limits]`
 
 Bounds on what extensions may do. Each has a default; a managed layer can only lower one. A value that is not a positive whole number fails at start and names its file and line.
@@ -179,6 +181,8 @@ An unknown key, or an unknown phase, fails at start and lists the valid ones.
 | Key | Meaning |
 |---|---|
 | `retry.maxAttempts` | Attempts on a rate limit or quota error. Default 3. |
+| `retry.baseMs` · `maxMs` | The first wait between two attempts and the longest one, in milliseconds. Default `250` and `8000`. |
+| `retry.jitter` | `false`: waits are not spread at random. Default `true`. |
 
 ## `[prices]`
 
@@ -190,6 +194,8 @@ inputPerMillion = 500000      # $0.50 / MTok
 outputPerMillion = 3000000    # $3.00 / MTok
 cachedPerMillion = 50000      # cache hits; otherwise billed as input
 ```
+
+**Limits:** whole numbers only, in millionths of a dollar: for $0.50 write `500000`, not `0.5`. `inputPerMillion` and `outputPerMillion` are both needed: `orrery config set` writes one at a time, and nothing starts until both are there. Anything else stops the start with its line.
 
 ## `[windows]`
 

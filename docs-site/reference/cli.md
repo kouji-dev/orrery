@@ -161,8 +161,8 @@ Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refu
 
 | Command | Does |
 |---|---|
-| `orrery config explain <key>` | Where a key's value came from. |
-| `orrery config set <key> <value> [--layer user\|workspace]` | Write one key. |
+| `orrery config explain <key>` | Where a key's value came from, and why it does not count when it does not (`unused` in `--json`). |
+| `orrery config set <key> <value> [--layer user\|workspace]` | Write one key. A name nothing reads, or a value the key cannot take, is refused with exit 2 and nothing is written. |
 | `orrery config unset <key> [--layer user\|workspace]` | Remove one key. |
 | `orrery init [--profile <name>]` | Write a starter `.orrery/config.toml`. |
 | `orrery import [--from <harness>]` | Import configuration from another harness. |

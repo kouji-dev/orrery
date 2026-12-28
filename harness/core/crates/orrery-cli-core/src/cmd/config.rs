@@ -77,6 +77,10 @@ fn set(cli: &Cli, key: &str, value: Option<&String>, layer: Layer) -> ! {
             ),
         );
     }
+    // Only the key typed is judged, so a file with two mistakes can be repaired.
+    if let Some(why) = value.and_then(|v| orrery_config::keys::unwritable(key, v)) {
+        fail(Exit::Usage, format!("nothing was written: {why}"));
+    }
     let mut cfg = orrery_config::UserConfig::open(&file).unwrap_or_else(|e| fail(Exit::Usage, e));
     let shown = file.display();
     match value {
@@ -156,5 +160,6 @@ fn json(explanation: &Explanation) -> serde_json::Value {
             .iter()
             .map(contribution)
             .collect::<Vec<_>>(),
+        "unused": explanation.unused,
     })
 }

@@ -83,6 +83,8 @@ pub struct Explanation {
     pub fold: Fold,
     /// Every layer that set it, winner first.
     pub contributions: Vec<Contribution>,
+    /// Why what is written does not count ([`crate::keys::unused`]).
+    pub unused: Option<String>,
 }
 
 impl Explanation {
@@ -108,7 +110,7 @@ impl Explanation {
 impl fmt::Display for Explanation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.contributions.is_empty() {
-            return write!(f, "{}: not set in any layer", self.key);
+            write!(f, "{}: not set in any layer", self.key)?;
         }
         for (i, c) in self.contributions.iter().enumerate() {
             if i > 0 {
@@ -116,7 +118,10 @@ impl fmt::Display for Explanation {
             }
             let layer = format!("{:?}", c.origin.layer).to_lowercase();
             let key = &c.from;
-            if c.in_force {
+            // The types of a masked secret and of the secret are the same.
+            if !counts(key, &c.value) {
+                write!(f, "{key} = {} — {layer}, {} — not used", c.value, c.origin)?;
+            } else if c.in_force {
                 let word = match self.fold {
                     Fold::Union => "in force (union)",
                     Fold::Override => "in force",
@@ -126,7 +131,10 @@ impl fmt::Display for Explanation {
                 write!(f, "{key} = {} — {layer}, {} — shadowed", c.value, c.origin)?;
             }
         }
-        Ok(())
+        match &self.unused {
+            Some(why) => write!(f, "\n{why}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -134,6 +142,10 @@ impl fmt::Display for Explanation {
 /// and `windows.m.tokens` are one key; only a segment with a dot in it keeps
 /// its quotes.
 fn canonical(key: &str) -> String {
+    crate::provenance::join(&parts_of(key))
+}
+
+pub(crate) fn parts_of(key: &str) -> Vec<String> {
     let (mut parts, mut part, mut quoted) = (Vec::new(), String::new(), false);
     for c in key.chars() {
         match c {
@@ -143,7 +155,25 @@ fn canonical(key: &str) -> String {
         }
     }
     parts.push(part);
-    crate::provenance::join(&parts)
+    parts
+}
+
+/// Why the value in force at `key` does not count; with none, whether anything
+/// would read the key, or one under it.
+fn unused(values: &Provenanced, key: &str) -> Option<String> {
+    let path = parts_of(key);
+    if let Some(slot) = values.winner(key) {
+        return crate::keys::unused(&path, &slot.value);
+    }
+    if crate::keys::kind(&path).is_some() {
+        return None;
+    }
+    crate::keys::unused(&path, &toml::Value::Table(toml::Table::new())).or_else(|| {
+        values
+            .keys_under(key)
+            .into_iter()
+            .find_map(|k| crate::keys::unused(&parts_of(k), &values.winner(k)?.value))
+    })
 }
 
 /// Explain one key.
@@ -156,6 +186,7 @@ pub fn explain(values: &Provenanced, key: &str) -> Explanation {
         resolved_from: key.to_owned(),
         fold,
         contributions: contributions_or_leaves(values, key, fold),
+        unused: unused(values, key),
     }
 }
 
@@ -191,6 +222,20 @@ pub fn explain_in(values: &Provenanced, key: &str, profile: Option<&str>) -> Exp
     }
     // Everything the overlay beat, which under an override is all of it.
     let mut beaten = contributions_or_leaves(values, key, fold);
+    let why = unused(values, &overlaid);
+    // A value of the wrong type under the profile is passed over: the bare key
+    // runs. A list is not: its reader takes the closest key, whatever it holds.
+    let list = crate::keys::kind(&parts_of(&overlaid)) == Some(crate::keys::Kind::Texts);
+    if why.is_some() && !list && values.winner(&overlaid).is_some() && !beaten.is_empty() {
+        from_profile.extend(beaten);
+        return Explanation {
+            unused: why,
+            key: key.to_owned(),
+            resolved_from: key.to_owned(),
+            fold,
+            contributions: from_profile,
+        };
+    }
     if fold == Fold::Override {
         for c in &mut beaten {
             c.in_force = false;
@@ -198,11 +243,17 @@ pub fn explain_in(values: &Provenanced, key: &str, profile: Option<&str>) -> Exp
     }
     from_profile.extend(beaten);
     Explanation {
+        unused: why,
         key: key.to_owned(),
         resolved_from: overlaid,
         fold,
         contributions: from_profile,
     }
+}
+
+/// Whether a contribution counts: its value is one the reader of the key takes.
+fn counts(key: &str, value: &toml::Value) -> bool {
+    crate::keys::unused(&parts_of(key), value).is_none()
 }
 
 /// Every layer that set one key, winner first.
@@ -217,7 +268,7 @@ fn contributions(values: &Provenanced, key: &str, fold: Fold) -> Vec<Contributio
             origin: slot.origin.clone(),
             // Under a union every layer stays in force; under an override only
             // the closest does.
-            in_force: fold == Fold::Union || i == 0,
+            in_force: counts(key, &slot.value) && (fold == Fold::Union || i == 0),
         })
         .collect()
 }

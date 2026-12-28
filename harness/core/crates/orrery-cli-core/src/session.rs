@@ -771,6 +771,7 @@ impl Publisher {
         // an empty session only.
         self.ui(|v| {
             let mut ops = v.drop_notice(crate::view::WELCOME);
+            ops.extend(v.drop_notice(crate::view::SETTINGS));
             ops.extend(v.echo(&turn.to_string(), line));
             ops
         });
@@ -3744,6 +3745,10 @@ mod agents_panel {
                 props: serde_json::json!({ "suggestions": ["Find the riskiest code here and review it"] }),
             }),
         );
+        publisher.ui_notice(
+            crate::view::SETTINGS,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Overlay {}),
+        );
         assert!(wire(&hub).contains("\"welcome\""), "the welcome is up");
         publisher.ui_echo(TurnId::new(), "/agents create reviewer");
         let doc = publisher
@@ -3758,6 +3763,11 @@ mod agents_panel {
             !doc.nodes
                 .contains_key(&orrery_proto::NodeId::new("welcome")),
             "a command closed it"
+        );
+        assert!(
+            !doc.nodes
+                .contains_key(&orrery_proto::NodeId::new(crate::view::SETTINGS)),
+            "and what the settings said"
         );
     }
 

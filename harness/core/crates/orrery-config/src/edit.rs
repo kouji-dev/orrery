@@ -47,6 +47,7 @@ use toml_edit::{DocumentMut, Item, Table};
 use orrery_proto::Layer;
 
 use crate::error::ConfigError;
+use crate::keys::Kind;
 
 /// The table the providers live under.
 pub const PROVIDERS: &str = "providers";
@@ -309,9 +310,10 @@ impl UserConfig {
     /// text a person typed, keeping every comment and every other key.
     ///
     /// `raw` is read as a TOML value (`true`, `42`, `["a", "b"]`, `"quoted"`),
-    /// and as a plain string when it is not one. A key that already holds a
-    /// string keeps holding one, so `model 3` does not turn a name into a
-    /// number. A value of another type than the key already has is refused.
+    /// and as a plain string when it is not one. A key Orrery knows gets the
+    /// type it takes ([`crate::keys`]), whatever the file held, and a value it
+    /// cannot use is refused. For any other key a string stays a string, and a
+    /// value of another type than the key already has is refused.
     ///
     /// # Errors
     ///
@@ -326,7 +328,20 @@ impl UserConfig {
             .get(&parts[0])
             .and_then(|item| walk_item(item, &parts[1..]))
             .map(Item::is_str);
-        let parsed = parse_value(raw, existing_is_string == Some(true));
+        let kind = crate::keys::kind(&parts).filter(|k| *k != Kind::Any);
+        let is_text = matches!(kind, Some(Kind::Text | Kind::Words(_)));
+        let parsed = parse_value(
+            raw,
+            is_text || kind.is_none() && existing_is_string == Some(true),
+        );
+        if let Some(kind) = kind
+            && !kind.takes(&crate::merge::convert(&parsed))
+        {
+            return Err(self.invalid(format!("`{key}` takes {}: `{raw}` is not", kind.words())));
+        }
+        // What is written, not the rest of the file: one key at a time, half a
+        // price is written before the other half.
+        judge(&mut parts.clone(), &crate::merge::convert(&parsed)).map_err(|w| self.invalid(w))?;
         let mut doc = self.doc.clone();
         let mut table = doc.as_table_mut();
         for part in parents {
@@ -343,12 +358,14 @@ impl UserConfig {
             })?;
         }
         if let Some(old) = table.get(last) {
-            if old.is_table() || old.is_array_of_tables() {
+            let inline = old.is_inline_table() && !parsed.is_inline_table();
+            if old.is_table() || old.is_array_of_tables() || inline {
                 return Err(self.invalid(format!(
                     "`{key}` is a table; set one of its keys instead, e.g. `{key}.<name>`"
                 )));
             }
-            if let Some(old_kind) = old.as_value().map(toml_edit::Value::type_name)
+            if kind.is_none()
+                && let Some(old_kind) = old.as_value().map(toml_edit::Value::type_name)
                 && old_kind != parsed.type_name()
             {
                 return Err(self.invalid(format!(
@@ -566,6 +583,19 @@ impl UserConfig {
         if !providers.contains_key(DEFAULT) {
             providers.insert(DEFAULT, toml_edit::value(kind));
         }
+    }
+}
+
+/// Every limit in `value`, written at `path`.
+fn judge(path: &mut Vec<String>, value: &toml::Value) -> Result<(), String> {
+    match value.as_table() {
+        Some(table) if !table.is_empty() => table.iter().try_for_each(|(name, inner)| {
+            path.push(name.clone());
+            let judged = judge(path, inner);
+            path.pop();
+            judged
+        }),
+        _ => crate::validate::amount(path, value),
     }
 }
 

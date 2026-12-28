@@ -33,6 +33,7 @@ pub mod explain;
 pub mod import;
 pub mod journal;
 mod kept;
+pub mod keys;
 pub mod layer;
 pub mod limits;
 pub mod merge;
@@ -491,6 +492,8 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
     let validation = validate::validate(&merged.values, &manifest)?;
     validate::shares(&merged.values)?;
     validate::repeat_limit(&merged.values)?;
+    validate::amounts(&merged.values)?;
+    manifest.notes.extend(keys::notes(&merged.values));
     let limits = limits::read(&merged.values)?;
     let placements = placements::read(&merged.values)?;
 

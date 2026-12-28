@@ -352,9 +352,8 @@ impl Hosting {
     /// user layer) changes while the node runs, and "new sessions use it"
     /// (decision 0045 §7, decision 0052) is only true if each one reads it.
     /// The permission rules, and — unless `--provider` named one — the
-    /// provider, its model and the kernel's limits. The node's own (read at
-    /// start) stay when the layers do not resolve; a node keeps running on a
-    /// bad file and says why.
+    /// provider, its model and the kernel's limits. A node keeps running on a
+    /// bad file, and opens no session on what it read before it.
     ///
     /// `profile` is the one the session names (`sessions.new { agent }`,
     /// decision 0061 §4), which wins over the node's `--profile`; its MCP
@@ -362,8 +361,8 @@ impl Hosting {
     ///
     /// # Errors
     ///
-    /// Only when that named profile does not resolve (`NoSuchProfile`'s
-    /// advice): the session must not start on another one.
+    /// When the layers, that named profile or the rules do not resolve: the
+    /// session must not start on others than the person wrote.
     pub(crate) fn refresh(
         &self,
         setup: &mut Setup,
@@ -401,14 +400,7 @@ impl Hosting {
         if let Some(p) = profile.or(self.profile.as_deref()) {
             ctx = ctx.with_profile(p.to_owned());
         }
-        let resolved = match orrery_config::resolve(&ctx) {
-            Ok(r) => r,
-            Err(why) if profile.is_some() => return Err(why.to_string()),
-            Err(why) => {
-                tracing::warn!(%why, "the configuration does not resolve; the new session keeps the node's setup");
-                return Ok(());
-            }
-        };
+        let resolved = orrery_config::resolve(&ctx).map_err(|e| e.to_string())?;
         // The extensions installed now: one installed since this process
         // started (an editor's Extensions menu, `orrery install`) is there.
         setup.extensions = orrery_harness::extension_sources(&resolved);
@@ -422,12 +414,7 @@ impl Hosting {
             setup.profile.clone_from(&resolved.profile.name);
             setup.mcp_servers = orrery_cli_core::cmd::mcp::declared_in(&resolved);
         }
-        match rules_for(&resolved, named) {
-            Ok(rules) => setup.policy = Arc::new(rules),
-            Err(why) => {
-                tracing::warn!(%why, "the rules do not resolve; the new session keeps the node's rules");
-            }
-        }
+        setup.policy = Arc::new(rules_for(&resolved, named).map_err(|e| e.to_string())?);
         if self.provider_flagged {
             return Ok(());
         }
@@ -807,22 +794,36 @@ impl Hosting {
             Some(&record.agent),
             named,
         ) {
-            if record.prepared.cwd.is_some() {
-                return Err(format!(
-                    "session `{}` is not resumed, its folder's settings do not resolve: {why}. Fix that, then attach again",
+            let refused = |why: String| {
+                format!(
+                    "session `{}` is not resumed, its settings do not resolve: {why}. Fix that, then attach again",
                     record.id
-                ));
+                )
+            };
+            // Only a profile removed since is gone on without: one that is there and wrong
+            // is what the session is held to.
+            let ctx = orrery_config::StartupCtx::new(
+                orrery_config::ConfigPaths::for_workspace(&record.prepared.workspace)
+                    .with_cwd(cwd.unwrap_or(&record.prepared.workspace)),
+            )
+            .with_profile(record.agent.clone());
+            let removed = matches!(
+                orrery_config::resolve(&ctx),
+                Err(orrery_config::ConfigError::NoSuchProfile { .. })
+            );
+            if record.prepared.cwd.is_some() || !removed {
+                return Err(refused(why));
             }
-            // A profile removed since keeps the node's setup: the history must stay reachable.
             tracing::warn!(session = %record.id, %why, "its profile does not resolve; resumed on the node's setup");
             // Its workspace still says its rules, and allows nothing by a name that is gone.
-            let _ = self.settings_for(
+            self.settings_for(
                 &mut setup,
                 &record.prepared,
                 cwd,
                 None,
                 named.filter(|named| !named),
-            );
+            )
+            .map_err(refused)?;
         }
         let session = Session::open_on(&setup, hub.clone()).map_err(|e| {
             format!(

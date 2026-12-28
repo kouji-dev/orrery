@@ -236,37 +236,11 @@ fn unknown_key(text: &str, key: &str) -> String {
         Some((n, false)) => ("key", key.to_owned(), format!(" (line {n})")),
         None => ("key", key.to_owned(), String::new()),
     };
-    let hint = match nearest(key) {
+    let hint = match orrery_config::keys::nearest(key, KEYS.iter().copied()) {
         Some(near) => format!("; did you mean `{}`?", shown(near, false)),
         None => format!("; the keys are {}", KEYS.join(", ")),
     };
     format!("unknown {what} `{name}`{line}{hint}")
-}
-
-/// The valid key closest to `key`, when it is close enough to be a typo.
-fn nearest(key: &str) -> Option<&'static str> {
-    let key = key.to_ascii_lowercase();
-    KEYS.iter()
-        .map(|k| (edits(&key, k), *k))
-        .filter(|(d, k)| *d <= 2.max(k.len() / 4))
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, k)| k)
-}
-
-/// Levenshtein distance.
-fn edits(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let cur = row[j + 1];
-            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
-            prev = cur;
-        }
-    }
-    row[b.len()]
 }
 
 fn dot() -> String {

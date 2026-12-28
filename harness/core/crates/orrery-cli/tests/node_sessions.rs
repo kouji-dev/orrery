@@ -1626,6 +1626,70 @@ fn a_folder_whose_settings_do_not_resolve_is_refused_until_they_are_fixed() {
 
     denies_reading(folder.path(), "./secret.txt");
     started_in(&node, folder.path(), None);
+
+    // A session on a repository too, when the person's own file broke after
+    // the node started.
+    let repo = a_repo();
+    let user = home.path().join(".orrery/config.toml");
+    let new = || {
+        post(
+            &node.http,
+            &serde_json::json!({ "t": "sessions.new", "id": orrery_proto::ReqId::new().to_string(), "repo": repo.path().display().to_string() }),
+        )
+        .unwrap()
+    };
+    for broken in [
+        "[permissions]\ndeny = [\"read(./secret.txt\"]\n",
+        "[budget]\nmaxUsd = \"3\"\n",
+    ] {
+        std::fs::write(&user, broken).unwrap();
+        let (status, body) = new();
+        assert_ne!(status, 200, "{broken}: {body}");
+        assert!(body.contains("config.toml:2"), "{broken}: {body}");
+    }
+    std::fs::write(&user, "").unwrap();
+    let (status, body) = new();
+    assert_eq!(status, 200, "{body}");
+}
+
+/// A session on a profile that broke since is refused and kept: only one that
+/// is gone is resumed without.
+#[test]
+fn a_session_whose_profile_broke_does_not_resume_without_it() {
+    let profile = |write: &str| {
+        format!("[profile.review]\nmodel = \"m\"\n[profile.review.permissions]\nwrite = {write}\n")
+    };
+    let (dir, home, repo) = (workspace(), home_with(&profile("false")), a_repo());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let (status, body) = post(
+        &first.http,
+        &serde_json::json!({ "t": "sessions.new", "id": "p1", "repo": repo.path().display().to_string(), "agent": "review", "prompt": "hello" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let id = made["id"].as_str().unwrap().to_owned();
+    wait_state(&first, &id, "done");
+    down(first, home.path());
+
+    let user = home.path().join(".orrery/config.toml");
+    std::fs::write(&user, profile("\"false\"")).unwrap();
+    let second = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    wait_state(&second, &id, "hibernated");
+    let submit = || {
+        post(
+            &second.http,
+            &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "again" } }),
+        )
+        .unwrap()
+    };
+    let (status, body) = submit();
+    assert_ne!(status, 200, "{body}");
+    assert!(body.contains("write"), "it says what: {body}");
+
+    std::fs::write(&user, "").unwrap();
+    let (status, body) = submit();
+    assert_eq!(status, 200, "gone, it resumes: {body}");
 }
 
 /// After a restart the session resumes in its folder, on its folder's

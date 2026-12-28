@@ -127,6 +127,121 @@ pub fn repeat_limit(values: &Provenanced) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// A budget or a price that cannot be read: the person thinks a limit is there,
+/// so the start stops instead of going on without it.
+///
+/// # Errors
+///
+/// [`ConfigError::Invalid`] for the first one found, with its file and line.
+pub fn amounts(values: &Provenanced) -> Result<(), ConfigError> {
+    for (path, slots) in values.entries() {
+        let Some(slot) = slots.first() else {
+            continue;
+        };
+        amount(path, &slot.value)
+            .and_then(|()| {
+                match price_beside(path)
+                    .find(|other| !values.contains(&crate::provenance::join(other)))
+                {
+                    Some(other) => Err(format!(
+                        "`{}` has no `{}` beside it, so this price would not count: add it",
+                        crate::keys::plain(&crate::provenance::join(path)),
+                        other[other.len() - 1]
+                    )),
+                    None => Ok(()),
+                }
+            })
+            .map_err(|message| {
+                ConfigError::invalid(&slot.origin.file, slot.origin.line, message)
+            })?;
+    }
+    Ok(())
+}
+
+/// What a budget or a price is, past the profile or the agent it is under.
+fn amount_path(path: &[String]) -> &[String] {
+    match path {
+        [first, _, rest @ ..] if first == "profile" || first == "agents" => rest,
+        _ => path,
+    }
+}
+
+/// The keys a price needs beside the one at `path`; none when it is no price.
+pub(crate) fn price_beside(path: &[String]) -> impl Iterator<Item = Vec<String>> {
+    let price = matches!(amount_path(path), [table, _, .., _] if table == "prices");
+    PRICE_KEYS[..2].iter().filter(move |_| price).map(|needed| {
+        let mut other = path.to_vec();
+        *other.last_mut().expect("a price has a field") = (*needed).to_owned();
+        other
+    })
+}
+
+/// One key of a budget or a price, judged alone; `Ok` for every other key.
+///
+/// # Errors
+///
+/// Why it cannot be read, with the fix.
+pub(crate) fn amount(path: &[String], value: &toml::Value) -> Result<(), String> {
+    // A header with nothing under it says nothing.
+    if value.as_table().is_some_and(toml::Table::is_empty) {
+        return Ok(());
+    }
+    let key = || crate::keys::plain(&crate::provenance::join(path));
+    let shown = || crate::keys::plain(&value.to_string());
+    match amount_path(path) {
+        [table] if table == "budget" || table == "prices" => Err(format!(
+            "`{0}` is a table: write its keys under `[{0}]`",
+            key()
+        )),
+        [table, field, below @ ..] if table == "budget" => {
+            let known = [table.clone(), field.clone()];
+            let Some(kind) = crate::keys::kind(&known).filter(|_| below.is_empty()) else {
+                return Err(format!(
+                    "`{}` is not a budget field: expected one of {}",
+                    key(),
+                    RUN_BUDGET_KEYS.join(", ")
+                ));
+            };
+            // Counted in 32 bits: more would be dropped.
+            let fits =
+                field != "maxTurns" || value.as_integer().is_none_or(|n| u32::try_from(n).is_ok());
+            if kind.takes(value) && fits {
+                return Ok(());
+            }
+            let most = if fits { "" } else { " to 4294967295" };
+            Err(format!(
+                "`{}` takes {}{most}: `{}` is not. A limit that cannot be read would be no limit",
+                key(),
+                kind.words(),
+                shown()
+            ))
+        }
+        // An unquoted id with a dot in it is several parts.
+        [table, rest @ ..] if table == "prices" => {
+            let field = rest.last().filter(|_| rest.len() > 1);
+            if !field.is_some_and(|f| PRICE_KEYS.contains(&f.as_str())) {
+                return Err(format!(
+                    "`{}`: a price is `[prices.\"<model>\"]` with {}, each a whole number",
+                    key(),
+                    PRICE_KEYS.join(", ")
+                ));
+            }
+            if value.as_integer().is_some_and(|n| n >= 0) {
+                return Ok(());
+            }
+            Err(format!(
+                "`{}` is a whole number in millionths of a dollar: `{}` is not. For $0.50 write 500000",
+                key(),
+                shown()
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The keys of a `[prices."<model>"]` table; the first two are needed.
+const PRICE_KEYS: [&str; 3] = ["inputPerMillion", "outputPerMillion", "cachedPerMillion"];
+
 /// Two layers claiming the same singleton.
 ///
 /// Not an error: the closest layer wins, which is how names resolve. But the
@@ -245,7 +360,8 @@ fn budget(values: &Provenanced) -> Result<(), ConfigError> {
             &slot.origin.file,
             slot.origin.line,
             format!(
-                "`{field}` is not a budget field: expected one of {}",
+                "`{}` is not a budget field: expected one of {}",
+                crate::keys::plain(field),
                 RUN_BUDGET_KEYS.join(", ")
             ),
         ));

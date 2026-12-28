@@ -290,6 +290,9 @@ pub async fn fetch_config(
         },
     )
     .map_err(|e| e.to_string())?;
+    for why in &applied.refused {
+        tracing::warn!(%why, "Orrery Cloud sent a limit that cannot be read; the one that was here stays");
+    }
     if !applied.taken.is_empty() {
         tracing::info!(keys = %applied.taken.join(", "), "took Orrery Cloud's value, as answered");
     }

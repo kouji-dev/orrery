@@ -623,7 +623,7 @@ where
 }
 
 /// Convert a `toml_edit` value into a plain `toml` one. Arrays are leaves.
-fn convert(value: &toml_edit::Value) -> toml::Value {
+pub(crate) fn convert(value: &toml_edit::Value) -> toml::Value {
     match value {
         toml_edit::Value::String(s) => toml::Value::String(s.value().clone()),
         toml_edit::Value::Integer(i) => toml::Value::Integer(*i.value()),

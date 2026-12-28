@@ -27,11 +27,11 @@ pub enum ConfigError {
     },
 
     /// The configuration parsed but says something that cannot be honoured.
-    #[error("{file}:{line}: {message}")]
+    #[error("{file}{}: {message}", if *line == 0 { String::new() } else { format!(":{line}") })]
     Invalid {
         /// Which file.
         file: PathBuf,
-        /// Which line, 1-based.
+        /// Which line, 1-based; 0 for what is not in the file yet.
         line: u32,
         /// What is wrong, in words a person can act on.
         message: String,
