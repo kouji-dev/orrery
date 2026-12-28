@@ -117,4 +117,5 @@ Beside the model and the mode, **Extensions** lists what is installed (`✓ Name
 |---|---|
 | "Orrery has no model set up" | Run `orrery` in a terminal, pick a provider and a model, then start a new thread |
 | The agent exits at once | Run `orrery` in the same folder to see the configuration error |
+| `is not a session id` when a thread opens | The editor sent a part of the id or another form of it: it takes the exact `sessionId` that `session/new` or `session/list` gave |
 | A thread from before does not open | `session/load` needs the same folder: its sessions are in `<folder>/.orrery` |

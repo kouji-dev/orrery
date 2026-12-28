@@ -69,7 +69,7 @@ curl -s -X POST http://127.0.0.1:<port>/control -H "content-type: application/js
 | `repo`, `branch` | On a git repository (a URL, or a path on the machine): in a worktree of its own, unless `session.worktree = false`. |
 | `agent` | On this profile. |
 | `prompt` | With this first turn. |
-| `session` | Under this id (a UUID). |
+| `session` | Under this id (a UUID). One already on the node is refused, in any form of it. |
 
 `sessions.end` names the `session`. It stops what the session runs, and answers once that is over.
 

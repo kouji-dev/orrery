@@ -804,6 +804,17 @@ async fn reopen(
     mcp: &[McpServer],
     history: bool,
 ) -> Result<(), Failure> {
+    // The whole id, as the editor got it: the store also opens one by its first characters, which would build a
+    // second session over the one that runs.
+    if id
+        .parse::<orrery_proto::SessionId>()
+        .map_or(true, |whole| whole.to_string() != id)
+    {
+        return Err((
+            INVALID_PARAMS,
+            format!("`{id}` is not a session id: session/list gives them"),
+        ));
+    }
     if server.table.get(id).is_none() {
         // Held while it is built: a second `session/load` of the same id is
         // refused, rather than built again over the first, which would keep

@@ -39,6 +39,7 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - A sub-agent out of turns says that a message continues it. A message to one you stopped starts it again. It was lost.
 - `orrery run --until "<command>"` goes on until that command passes.
 - Orrery rings and notifies you when it asks a permission or a question while its window is away. Only the end of a turn did. It still waits 60 seconds.
+- A session's id in another form (capitals, no dashes), or a part of it from an editor, no longer opens a second session in the place of the running one. An editor loads a thread by its exact id.
 - Orrery tells your terminal what it is doing (working, asking, done, failed), for the terminals that read OSC 7501.
 - A launcher can set variables for its CLI (`env`), and a hook can say that a reply failed (`orrery node notify --state failed`).
 - `orrery machine`: the other computers Orrery Desktop reaches over SSH.

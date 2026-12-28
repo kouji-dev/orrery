@@ -190,6 +190,40 @@ fn an_editor_runs_a_turn_and_loads_it_back() {
     );
 }
 
+/// A part of a live session's id, or another form of it, never opens it a second time over the first.
+#[test]
+fn a_thread_is_loaded_by_its_exact_id_only() {
+    let (dir, home) = (workspace(), home_with(""));
+    std::fs::create_dir_all(home.path().join("ProgramData")).unwrap();
+    let mut editor = Editor::start(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let session = open(&mut editor, dir.path());
+    let id = prompt(&mut editor, &session, "hello");
+    editor.until(id, |_| None);
+    let part = session[..8].to_owned();
+    for other in [
+        part,
+        String::new(),
+        session.to_uppercase(),
+        session.replace('-', ""),
+    ] {
+        for method in ["session/load", "session/resume"] {
+            let id = editor.request(
+                method,
+                json!({ "sessionId": other, "cwd": dir.path().display().to_string(), "mcpServers": [] }),
+            );
+            let (_, answer) = editor.until(id, |_| None);
+            let why = answer["error"]["message"].as_str().unwrap_or_default();
+            assert!(why.contains("session/list"), "{method} `{other}`: {answer}");
+        }
+    }
+    let id = editor.request(
+        "session/load",
+        json!({ "sessionId": session, "cwd": dir.path().display().to_string(), "mcpServers": [] }),
+    );
+    let (_, answer) = editor.until(id, |_| None);
+    assert!(answer.get("error").is_none(), "the live one: {answer}");
+}
+
 #[test]
 fn consent_is_answered_in_the_editor() {
     for (answer, written) in [("allow-once", true), ("deny", false)] {

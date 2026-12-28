@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use indexmap::IndexMap;
 use orrery_agui::Frame;
-use orrery_proto::{QueryOf, Request};
+use orrery_proto::{QueryOf, Request, SessionId};
 use serde::Serialize;
 
 use crate::Hub;
@@ -679,6 +679,10 @@ impl Sessions {
     /// would replace it in the table, leaving it running with nothing able to
     /// end it.
     pub fn reserve(&self, id: &str) -> Result<Reserved<'_>, String> {
+        // As the session is built: an id in capitals or without dashes is the same one.
+        let id = &id
+            .parse::<SessionId>()
+            .map_or_else(|_| id.to_owned(), |id| id.to_string());
         // Only a free id is marked: one already held must not stay marked.
         let free = !self.table.lock().expect("sessions").contains_key(id)
             && self
@@ -1589,6 +1593,12 @@ mod tests {
         table.start(spec()).await.expect("the first");
         let why = table.start(spec()).await.expect_err("the second");
         assert!(why.contains("already on this node"), "{why}");
+        let capitals = NewSession {
+            session: Some(id.to_uppercase()),
+            ..NewSession::default()
+        };
+        let why = table.start(capitals).await.expect_err("the same id");
+        assert!(why.contains(&id), "{why}");
         assert_eq!(table.list().len(), 1);
     }
 
@@ -1801,6 +1811,29 @@ mod tests {
         let _again = table.reserve("s1").expect("let go");
         table.insert(session("s2", "a"));
         assert!(table.reserve("s2").is_err(), "already on the node");
+    }
+
+    /// The same id in another form is the same session: the factory reads it as one.
+    #[test]
+    fn an_id_is_held_in_every_form_of_it() {
+        let id = SessionId::new().to_string();
+        let forms = [
+            id.to_uppercase(),
+            id.replace('-', ""),
+            format!("{{{id}}}"),
+            format!("urn:uuid:{id}"),
+        ];
+        let table = Sessions::new();
+        let held = table.reserve(&id).expect("free");
+        for form in &forms {
+            assert!(table.reserve(form).is_err(), "being built: {form}");
+        }
+        drop(held);
+        table.insert(session(&id, "a"));
+        for form in &forms {
+            let why = table.reserve(form).err().expect(form);
+            assert!(why.contains(&id), "names the one on the node: {why}");
+        }
     }
 
     #[tokio::test]
