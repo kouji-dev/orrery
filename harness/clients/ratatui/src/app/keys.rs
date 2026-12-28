@@ -22,6 +22,8 @@ pub enum Effect {
     Bell,
     /// Post a notification (OSC 9), when the window is not focused.
     Notify(String),
+    /// Say what this program is doing (OSC 7501, decision 0205): a record's fields.
+    Status(&'static str),
 }
 
 impl App {

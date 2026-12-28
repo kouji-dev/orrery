@@ -37,6 +37,7 @@ pub enum Ask {
         name: Option<String>,
         route: Route,
         session: Option<String>,
+        env: std::collections::BTreeMap<String, String>,
     },
     /// Keys, or with a `guard` text plus Enter.
     Input {
@@ -56,6 +57,7 @@ pub enum Ask {
         terminal: String,
         said: Activity,
         asked: Option<(AskKind, Option<String>)>,
+        failed: bool,
     },
     /// Keys typed only if the question `ask` is still the one asked.
     Answer {
@@ -104,6 +106,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             name,
             state,
             session,
+            env,
         } => Ask::Open {
             command,
             args,
@@ -116,6 +119,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                 _ => Route::Osc,
             },
             session,
+            env,
         },
         TerminalRequest::Input {
             terminal,
@@ -141,9 +145,11 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             terminal,
             state,
             ask,
+            failed,
             text,
         } => Ask::Notify {
             terminal,
+            failed: failed && state == TerminalState::NeedsYou,
             said: match state {
                 TerminalState::Working => Activity::Working,
                 TerminalState::NeedsYou => Activity::NeedsYou,
@@ -209,14 +215,27 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
 }
 
 /// A question's words as a terminal keeps them: control characters dropped
-/// (line breaks and tabs become spaces), trimmed, at most
-/// [`TERMINAL_ASK_TEXT_MAX`] characters; nothing left is no text.
-fn clean(text: &str) -> Option<String> {
+/// (line breaks and tabs become spaces), and the marks that turn text around
+/// or have no width; trimmed, at most [`TERMINAL_ASK_TEXT_MAX`] characters;
+/// nothing left is no text.
+pub(super) fn clean(text: &str) -> Option<String> {
     let text: String = text
         .chars()
         .filter_map(|c| match c {
-            '\n' | '\r' | '\t' => Some(' '),
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
             c if c.is_control() => None,
+            '\u{AD}'
+            | '\u{61C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}' => None,
             c => Some(c),
         })
         .collect();
@@ -236,6 +255,7 @@ fn ask(a: &Asked) -> TerminalAsk {
         id: a.id,
         kind: match a.kind {
             AskKind::Permission => WireAskKind::Permission,
+            AskKind::Question => WireAskKind::Question,
         },
         text: a.text.clone(),
     }

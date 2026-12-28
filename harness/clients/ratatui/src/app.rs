@@ -264,6 +264,9 @@ pub struct App {
     effects: Vec<keys::Effect>,
     /// Whether the window has focus.
     focused: bool,
+    /// The status record last sent, and how the last prompt's run ended, as one (decision 0205).
+    said: (&'static str, Option<String>),
+    outcome: &'static str,
     /// Toasts on the row above the input: text, kind, when (element L2·30).
     toasts: Vec<(String, String, u64)>,
     /// When this client saw each tool call start and settle, on its own
@@ -297,6 +300,15 @@ pub struct App {
 
 /// The largest paste the input takes (element L1·8).
 const PASTE_LIMIT: usize = 1_000_000;
+
+/// The status record of a program that waits for a prompt (OSC 7501).
+const IDLE: &str = "state=idle:app=orrery";
+const WORKING: &str = "state=working:app=orrery";
+
+/// `line` runs no model: a panel, or a command's own words. A skill loaded by name is a prompt.
+fn is_command(line: &str) -> bool {
+    line.starts_with('/') && !line.starts_with("/skill:") && !line.starts_with("/mods:create")
+}
 
 /// How long nobody typed before a question that appeared takes the keys.
 const QUIET_MS: u64 = 500;
@@ -423,6 +435,8 @@ impl App {
             input_error: None,
             effects: Vec::new(),
             focused: true,
+            said: ("", None),
+            outcome: IDLE,
             toasts: Vec::new(),
             tool_clock: HashMap::new(),
             paste_chip: None,
@@ -1110,6 +1124,10 @@ impl App {
             self.given = None;
             self.consent_at = 0;
             self.explain = false;
+            if self.on_screen.0.is_some() {
+                // Not the command: it can hold a secret, and a notification is kept.
+                self.ring("Needs your approval");
+            }
         }
         if rebind {
             self.rebind_data();
@@ -1127,8 +1145,59 @@ impl App {
         }
         self.take_staged();
         self.sync_asking();
+        self.say_status();
         self.dirty = true;
         out
+    }
+
+    /// Tells the terminal what this program is doing when that changed, so a list of sessions shows it.
+    fn say_status(&mut self) {
+        const ASKS: &str = "state=blocked:app=orrery:kind=question";
+        let (now, which) = if self.on_screen.0.is_some() {
+            (
+                "state=blocked:app=orrery:kind=permission",
+                self.on_screen.0.clone(),
+            )
+        } else if self.asked.is_some() {
+            // A panel the person opened, here or in another client, waits for nobody.
+            let theirs = self.choosing_elsewhere().is_some()
+                || self.asking_turn().is_none_or(|t| {
+                    t.id == orrery_client::DETACHED_TURN
+                        || self.prompts.get(&t.id).is_some_and(|l| is_command(l))
+                });
+            if theirs {
+                (IDLE, None)
+            } else {
+                (ASKS, self.asked.clone())
+            }
+        } else if self.footer.in_turn {
+            (WORKING, None)
+        } else {
+            (self.outcome, None)
+        };
+        if (now, &which) == (self.said.0, &self.said.1) {
+            return;
+        }
+        // Only the last one of a batch: a replayed session flips it hundreds of times.
+        self.effects
+            .retain(|e| !matches!(e, keys::Effect::Status(_)));
+        if which.is_some() {
+            // The last one may have been a question too: without this the terminal hears nothing new.
+            self.effects.push(keys::Effect::Status(WORKING));
+        }
+        self.said = (now, which);
+        self.effects.push(keys::Effect::Status(now));
+        if now == ASKS {
+            self.ring("Asks you a question");
+        }
+    }
+
+    /// The bell and a notification, while the window is away.
+    fn ring(&mut self, body: &str) {
+        if !self.focused {
+            self.effects.push(keys::Effect::Bell);
+            self.effects.push(keys::Effect::Notify(body.to_owned()));
+        }
     }
 
     /// Text an extension staged (`prompt.stage`) goes in the composer once,
@@ -1817,9 +1886,10 @@ impl App {
     /// away the bell rings and the OS is told (element L2·36).
     fn notify_settled(&mut self, turn: &str) {
         let Some(line) = self.prompts.get(turn).cloned() else {
+            self.outcome = IDLE;
             return;
         };
-        if line.starts_with('/') {
+        if is_command(&line) {
             return;
         }
         let Some(view) = self.store.turn(turn) else {
@@ -1834,12 +1904,14 @@ impl App {
                 format!("Turn done · {}", line.chars().take(40).collect::<String>()),
             ),
         };
+        self.outcome = match word {
+            "done" => "state=done:app=orrery",
+            "error" => "state=error:app=orrery",
+            _ => IDLE,
+        };
         self.effects
             .push(keys::Effect::Title(format!("{glyph} orrery — {word}")));
-        if !self.focused {
-            self.effects.push(keys::Effect::Bell);
-            self.effects.push(keys::Effect::Notify(body));
-        }
+        self.ring(&body);
     }
 
     /// Remember how a prompt's run ended, to show it once. The banner's run

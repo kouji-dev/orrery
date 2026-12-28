@@ -1,5 +1,7 @@
 //! What a terminal is doing, read from its output and its CLI's hooks
-//! (decision 0151): the bell, OSC 9;4 progress, OSC 9 and 777 notifications.
+//! (decisions 0151, 0205): the bell, OSC 9;4 progress, OSC 9 and 777
+//! notifications, and OSC 7501, a program's own status record
+//! (<https://www.superlogical.com/rex/docs/build/program-status>).
 //!
 //! Knows nothing of streams, screens or the wire: it is fed bytes and told of
 //! input, and answers an [`Activity`].
@@ -36,8 +38,10 @@ pub enum Route {
 /// What a needs-you asks (decision 0173).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum AskKind {
-    /// A permission prompt.
+    /// A permission prompt: Needs you may answer it.
     Permission,
+    /// One only the conversation answers (decision 0205).
+    Question,
 }
 
 /// The question a needs-you stands for.
@@ -49,7 +53,8 @@ pub struct Asked {
     pub text: Option<String>,
 }
 
-/// A terminal's signals so far.
+/// A terminal's signals so far (decisions 0151, 0173, 0205). Its CLI's hooks win over its own status record, the record
+/// over OSC 9;4, 9, 777 and the bell.
 #[derive(Default)]
 pub struct Signals {
     route: Route,
@@ -57,15 +62,19 @@ pub struct Signals {
     needs_you: bool,
     /// `working` or `done`, as OSC or the CLI's hooks last said.
     reported: Option<Activity>,
-    /// What the needs-you asks; only while `needs_you`.
+    /// A question is open; its words and id in `asked` when it gave some.
+    question: bool,
+    /// What the question asks.
     asked: Option<Asked>,
     /// The last [`Asked::id`] given.
     last_ask: u64,
-    /// A question was open and nothing said its turn ended: typing (an arrow does not answer it, `1` does) and a
-    /// `working` (another tool of the same agent may have finished) both leave it open for all we know.
+    /// Something else of the agent went on beside the question: it may have been answered elsewhere.
+    stale: bool,
+    /// A question was open and nothing said its turn ended: typing and a `working` (another tool of the same agent may
+    /// have finished) both leave it open for all we know.
     unsure: bool,
-    /// The needs-you is a bell's: it may be a finished turn, and typing ends it.
-    rang: bool,
+    /// Its program sends status records (OSC 7501): the bell and the other OSC say nothing more.
+    records: bool,
 }
 
 impl Signals {
@@ -89,33 +98,62 @@ impl Signals {
         }
     }
 
-    /// Take `said` as what the terminal is doing; whatever was asked is gone, for certain only once `done`.
+    /// Take `said` as what the terminal is doing. A question stays beside a `working`: a tool or a sub-agent of the same
+    /// agent ended while the prompt waits. Nobody can tell any more, so its Allow goes.
     pub fn say(&mut self, said: Activity) {
-        self.unsure = said != Activity::Done && (self.unsure || self.open());
-        self.asked = None;
-        self.rang = false;
+        if said == Activity::Working && self.question {
+            self.reported = Some(said);
+            self.stale = true;
+            self.unsure = true;
+            self.only_there();
+            return;
+        }
+        let unsure = said != Activity::Done && (self.unsure || self.question);
+        self.settle();
+        self.unsure = unsure;
         if said == Activity::NeedsYou {
             self.needs_you = true;
+            // Hooks say it for a question they have no words for (an elicitation); an OSC one may be a finished turn.
+            self.question = self.route == Route::Hooks;
         } else {
-            self.needs_you = false;
             self.reported = Some(said);
         }
     }
 
-    /// A question is open: one with its `ask`, or one the hooks reported without (an elicitation).
-    fn open(&self) -> bool {
-        self.asked.is_some() || (self.route == Route::Hooks && self.needs_you && !self.rang)
+    /// Nothing is asked and nobody is needed.
+    fn settle(&mut self) {
+        self.needs_you = false;
+        self.question = false;
+        self.asked = None;
+        self.stale = false;
+        self.unsure = false;
     }
 
-    /// A needs-you that asks `kind`, under a new id.
+    /// A question, under a new id. Beside one still open nobody knows which is on the screen: only the conversation
+    /// answers it.
     pub fn ask(&mut self, kind: AskKind, text: Option<String>) {
+        let kind = if self.question {
+            AskKind::Question
+        } else {
+            kind
+        };
         self.say(Activity::NeedsYou);
+        self.question = true;
         self.last_ask += 1;
         self.asked = Some(Asked {
             id: self.last_ask,
             kind,
             text,
         });
+    }
+
+    /// Its reply failed: it needs the person and asks nothing. A question open beside it (another agent's) stays.
+    pub fn failed(&mut self) {
+        if !self.question {
+            self.settle();
+            self.reported = None;
+            self.needs_you = true;
+        }
     }
 
     /// What the needs-you asks, while it holds.
@@ -127,7 +165,7 @@ impl Signals {
     /// Why text under `guard` is not written now.
     #[must_use]
     pub fn refuses(&self, guard: InputGuard) -> Option<&'static str> {
-        if self.asked.is_some() {
+        if self.asked.is_some() && !self.stale {
             Some(ASKING_MESSAGE)
         } else if guard == InputGuard::Asking && (self.needs_you || self.unsure) {
             Some(MAY_BE_ASKING_MESSAGE)
@@ -136,11 +174,57 @@ impl Signals {
         }
     }
 
-    /// The person typed: whatever needed them is answered.
-    pub fn typed(&mut self) {
-        self.unsure |= self.open();
+    /// The person typed `data`: whatever needed them is answered. Keys that only move answer nothing, and a program that
+    /// sends records says itself when its question is over; its Allow goes all the same, since the choice may have moved.
+    /// Ctrl+C ends that one too: the program may be dead, and what it said before with it.
+    pub fn typed(&mut self, data: &[u8]) {
+        let stopped = matches!(data, b"\x03" | b"\x1b[99;5u");
+        if self.question && (only_moves(data) || (self.records && !stopped)) {
+            self.only_there();
+        } else {
+            if self.question && self.records {
+                self.records = false;
+                self.reported = None;
+            }
+            self.over();
+        }
+        // Hooks do not say that a turn was interrupted: its key does. What still runs says `working` again.
+        if self.route == Route::Hooks
+            && self.reported == Some(Activity::Working)
+            && !self.needs_you
+            && matches!(data, b"\x1b" | b"\x03")
+        {
+            self.reported = None;
+        }
+    }
+
+    /// The question is over; what the agent does now is not known.
+    fn over(&mut self) {
+        self.unsure |= self.question;
         self.needs_you = false;
+        self.question = false;
         self.asked = None;
+        self.stale = false;
+    }
+
+    /// Only the conversation answers the open question from now on.
+    fn only_there(&mut self) {
+        if let Some(asked) = &mut self.asked {
+            asked.kind = AskKind::Question;
+        }
+    }
+
+    /// `input` answers permission `ask`: `false` when that is no longer what it asks. Answered once, whatever the keys are.
+    pub fn answered(&mut self, ask: u64, input: &[u8]) -> bool {
+        let is = self
+            .asked
+            .as_ref()
+            .is_some_and(|a| a.id == ask && a.kind == AskKind::Permission);
+        if is {
+            self.over();
+            self.typed(input);
+        }
+        is
     }
 
     /// Read a chunk of output.
@@ -149,21 +233,167 @@ impl Signals {
         self.scan.feed(data, &mut found);
         for signal in found {
             match signal {
-                // A bell under a standing ask (a CLI that rings with its prompt) keeps it.
-                Signal::Bell if self.asked.is_some() => {}
-                Signal::Bell => {
-                    self.say(Activity::NeedsYou);
-                    self.rang = true;
-                }
-                Signal::Osc(body) if self.route == Route::Osc => {
-                    if let Some(said) = osc_state(&body) {
-                        self.say(said);
-                    }
-                }
+                // A bell under a question (a CLI that rings with its prompt) keeps it.
+                Signal::Bell if self.question || self.records => {}
+                Signal::Bell => self.needs_you = true,
+                Signal::Osc(body) if self.route == Route::Osc => self.osc(&body),
                 Signal::Osc(_) => {}
             }
         }
     }
+
+    fn osc(&mut self, body: &str) {
+        if let Some(record) = record(body) {
+            self.recorded(record);
+        } else if !self.records {
+            if let Some(said) = osc_state(body) {
+                self.say(said);
+            }
+        } else if body == "133;A" || body.starts_with("133;A;") {
+            // A shell's prompt: the program that sent them is gone, and what it was doing with it.
+            self.records = false;
+            if self.question {
+                self.settle();
+            }
+            if self.reported == Some(Activity::Working) {
+                self.reported = None;
+            }
+        }
+    }
+
+    /// Its program's own word: it replaces all it said before.
+    fn recorded(&mut self, record: Record) {
+        self.records = !matches!(record, Record::Clear);
+        match record {
+            // The same question told again (its progress moved) is the same question.
+            Record::Blocked(text)
+                if self.question && self.asked.as_ref().is_some_and(|a| a.text == text) => {}
+            Record::Blocked(text) => {
+                self.settle();
+                self.ask(AskKind::Question, text);
+            }
+            Record::Error => {
+                self.settle();
+                self.failed();
+            }
+            Record::Idle | Record::Clear => {
+                self.settle();
+                self.reported = None;
+            }
+            Record::Working | Record::Done => {
+                self.settle();
+                self.reported = Some(match record {
+                    Record::Done => Activity::Done,
+                    _ => Activity::Working,
+                });
+            }
+        }
+    }
+}
+
+/// A program's status record.
+#[derive(Debug, PartialEq, Eq)]
+enum Record {
+    Idle,
+    Working,
+    Done,
+    /// It asks, with its words.
+    Blocked(Option<String>),
+    Error,
+    /// It is leaving.
+    Clear,
+}
+
+/// The longest `msg` of a record, in base64.
+const MSG_MAX: usize = 2732;
+
+/// An OSC 7501 body, revision 0.4: `7501;key=value:key=value`. Only the main record counts: one with an `id`, valid or
+/// not, is a part of the program's (a sub-agent) and is `None`, as are a probe, an unknown state and one too long.
+fn record(body: &str) -> Option<Record> {
+    let rest = body
+        .strip_prefix("7501;")
+        .filter(|rest| body.len() <= OSC_MAX && !rest.starts_with('?'))?;
+    let (mut state, mut kind, mut msg) = (None, None, None);
+    for pair in rest.split(':') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if key == "id" {
+            return None;
+        }
+        let reads = value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.,+/=-".contains(&b));
+        if !reads || !pair.contains('=') {
+            continue;
+        }
+        match key {
+            "state" => state = Some(value),
+            "kind" => kind = Some(value),
+            "msg" => msg = Some(value),
+            _ => {}
+        }
+    }
+    Some(match state? {
+        "idle" => Record::Idle,
+        "working" => Record::Working,
+        "done" => Record::Done,
+        "error" => Record::Error,
+        "clear" => Record::Clear,
+        // Marked as its words: any file printed in a terminal can hold them.
+        "blocked" => Record::Blocked(
+            msg.and_then(words)
+                .map(|w| format!("It says: {w}"))
+                .or_else(|| {
+                    let says = match kind? {
+                        "permission" => "Asks for a permission",
+                        "question" => "Asks a question",
+                        "auth" => "Asks you to sign in",
+                        _ => return None,
+                    };
+                    Some(says.to_owned())
+                }),
+        ),
+        _ => return None,
+    })
+}
+
+/// A record's `msg`, as a terminal keeps a question's words.
+fn words(msg: &str) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(Some(msg).filter(|m| m.len() <= MSG_MAX)?)
+        .ok()?;
+    super::wire::clean(std::str::from_utf8(&bytes).ok()?)
+}
+
+/// `data` is keys that only move in a prompt: arrows, Home, End, paging and Tab, with or without a modifier.
+fn only_moves(mut data: &[u8]) -> bool {
+    let one = |data: &[u8]| -> Option<usize> {
+        if data.first() == Some(&b'\t') {
+            return Some(1);
+        }
+        let rest = data.strip_prefix(b"\x1b")?;
+        if let [b'O', b'A'..=b'D' | b'F' | b'H', ..] = rest {
+            return Some(3);
+        }
+        let csi = rest.strip_prefix(b"[")?;
+        let end = csi.iter().position(|b| (0x40..=0x7e).contains(b))?;
+        let is = match csi[end] {
+            b'A'..=b'D' | b'F' | b'H' | b'Z' => true,
+            b'~' => matches!(
+                csi[..end].split(|b| *b == b';').next(),
+                Some(b"1" | b"4" | b"5" | b"6" | b"7" | b"8")
+            ),
+            _ => false,
+        };
+        is.then_some(3 + end)
+    };
+    while !data.is_empty() {
+        let Some(len) = one(data) else {
+            return false;
+        };
+        data = &data[len..];
+    }
+    true
 }
 
 /// `data` is what a terminal sends by itself and no typing: focus, mouse moves, the wheel, a button let go, and its
@@ -240,13 +470,22 @@ enum Signal {
     Osc(String),
 }
 
-/// The longest OSC body kept; the rest of a longer one is read and dropped.
-const OSC_MAX: usize = 1024;
+/// The longest OSC body read. One byte more is kept, which tells a longer one; the rest is dropped.
+const OSC_MAX: usize = 4096;
 
 impl Scan {
     /// Bells (outside OSC) and OSC bodies in `data`, carried across chunks.
-    fn feed(&mut self, data: &[u8], out: &mut Vec<Signal>) {
-        for &b in data {
+    fn feed(&mut self, mut data: &[u8], out: &mut Vec<Signal>) {
+        loop {
+            // Plain text says nothing: on to the next control character.
+            if matches!(self, Scan::Ground) {
+                let next = data.iter().position(|b| matches!(b, 0x07 | 0x1b));
+                data = &data[next.unwrap_or(data.len())..];
+            }
+            let Some((&b, rest)) = data.split_first() else {
+                return;
+            };
+            data = rest;
             *self = match (std::mem::take(self), b) {
                 (Scan::Ground, 0x07) => {
                     out.push(Signal::Bell);
@@ -263,7 +502,7 @@ impl Scan {
                 (Scan::Osc(body), 0x1b) => Scan::OscEsc(body),
                 (Scan::Osc(_) | Scan::OscEsc(_), 0x18 | 0x1a) => Scan::Ground,
                 (Scan::Osc(mut body), b) => {
-                    if body.len() < OSC_MAX {
+                    if body.len() <= OSC_MAX {
                         body.push(b);
                     }
                     Scan::Osc(body)
@@ -350,7 +589,7 @@ mod tests {
         assert_eq!(s.activity(false), Activity::Working);
         s.say(Activity::NeedsYou);
         assert_eq!(s.activity(false), Activity::NeedsYou);
-        s.typed();
+        s.typed(b"1");
         assert_eq!(s.activity(false), Activity::Working);
         s.say(Activity::Done);
         assert_eq!(s.activity(false), Activity::Done);
@@ -366,7 +605,7 @@ mod tests {
         assert_eq!(s.asked().map(|a| a.id), Some(1));
         s.ask(AskKind::Permission, None);
         assert_eq!(s.asked().map(|a| a.id), Some(2), "a new id for every ask");
-        s.typed();
+        s.typed(b"1");
         assert!(s.asked().is_none(), "input ends it");
         s.ask(AskKind::Permission, None);
         s.read(b"\x07");
@@ -375,7 +614,7 @@ mod tests {
             Some(3),
             "a bell keeps a standing ask"
         );
-        s.typed();
+        s.typed(b"1");
         s.read(b"\x07");
         assert!(
             s.asked().is_none(),
@@ -384,7 +623,11 @@ mod tests {
         assert_eq!(s.activity(false), Activity::NeedsYou);
         s.ask(AskKind::Permission, None);
         s.say(Activity::Working);
-        assert!(s.asked().is_none(), "a later notify ends it");
+        assert_eq!(
+            s.asked().map(|a| (a.id, a.kind)),
+            Some((4, AskKind::Question)),
+            "it stays beside another tool, with no Allow (decision 0205)"
+        );
         assert_eq!(
             s.refuses(InputGuard::Asking),
             Some(MAY_BE_ASKING_MESSAGE),
@@ -393,7 +636,7 @@ mod tests {
         s.say(Activity::Done);
         assert_eq!(s.refuses(InputGuard::Asking), None, "its turn ended");
         s.say(Activity::NeedsYou);
-        s.typed();
+        s.typed(b"1");
         assert_eq!(
             s.refuses(InputGuard::Asking),
             Some(MAY_BE_ASKING_MESSAGE),
@@ -402,12 +645,13 @@ mod tests {
         s.say(Activity::Done);
         s.read(b"\x07");
         assert_eq!(s.refuses(InputGuard::Asking), Some(MAY_BE_ASKING_MESSAGE));
-        s.typed();
+        s.typed(b"1");
         assert_eq!(
             s.refuses(InputGuard::Asking),
             None,
             "a finished agent that rang, typed at"
         );
+        s.say(Activity::Done);
         s.ask(AskKind::Permission, None);
         s.say(Activity::NeedsYou);
         assert!(
@@ -434,5 +678,295 @@ mod tests {
             Activity::NeedsYou,
             "the bell always counts"
         );
+    }
+
+    /// Decision 0205: seen with a real Claude Code, whose sub-agent ends a tool while its prompt waits.
+    #[test]
+    fn a_question_stays_until_it_is_answered() {
+        let mut s = Signals::new(Route::Hooks);
+        s.say(Activity::Working);
+        s.ask(AskKind::Permission, Some("Allow?".into()));
+        s.say(Activity::Working);
+        s.read(b"\x07");
+        assert_eq!(s.activity(false), Activity::NeedsYou);
+        assert_eq!(s.asked().unwrap().text.as_deref(), Some("Allow?"));
+        assert!(!s.answered(1, b"1"), "an old row answers nothing");
+        assert_eq!(s.activity(false), Activity::NeedsYou);
+        s.typed(b"1");
+        assert_eq!(s.activity(false), Activity::Working);
+        // One without words (an elicitation) stays too.
+        s.say(Activity::NeedsYou);
+        s.say(Activity::Working);
+        assert_eq!(s.activity(false), Activity::NeedsYou);
+        s.say(Activity::Done);
+        assert_eq!(s.activity(false), Activity::Done);
+        // A second permission beside an open one: which is on the screen is not known.
+        s.ask(AskKind::Permission, None);
+        s.ask(AskKind::Permission, None);
+        assert_eq!(s.asked().unwrap().kind, AskKind::Question);
+        // A bell alone is a needs-you that a `working` ends, as before.
+        let mut rang = Signals::new(Route::Hooks);
+        rang.read(b"\x07");
+        rang.say(Activity::Working);
+        assert_eq!(rang.activity(false), Activity::Working);
+    }
+
+    #[test]
+    fn keys_that_only_move_answer_nothing() {
+        let mut s = Signals::new(Route::Hooks);
+        s.ask(AskKind::Permission, None);
+        for keys in [
+            "\x1b[A",
+            "\x1b[B",
+            "\x1bOB",
+            "\x1b[1;5C",
+            "\x1b[6~",
+            "\t",
+            "\x1b[Z",
+            "\x1b[H\x1b[F",
+        ] {
+            s.typed(keys.as_bytes());
+            assert_eq!(
+                s.asked().map(|a| a.kind),
+                Some(AskKind::Question),
+                "it stays, and an Allow could land on another choice: {keys:?}"
+            );
+            assert!(!s.answered(1, b"1"));
+        }
+        for keys in [
+            "\r",
+            "1",
+            "\x1b",
+            "\x1b[A\r",
+            "\x1b[3~",
+            "\x1b[200~x\x1b[201~",
+            " ",
+        ] {
+            s.say(Activity::Done);
+            s.ask(AskKind::Permission, None);
+            s.typed(keys.as_bytes());
+            assert!(s.asked().is_none(), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn the_key_that_interrupts_ends_working() {
+        let mut s = Signals::new(Route::Hooks);
+        s.say(Activity::Working);
+        s.typed(b"a");
+        s.typed(b"\x1b[A");
+        assert_eq!(s.activity(false), Activity::Working);
+        s.typed(b"\x1b");
+        assert_eq!(s.activity(false), Activity::Running, "nothing is announced");
+        s.say(Activity::Working);
+        s.typed(b"\x03");
+        assert_eq!(s.activity(false), Activity::Running);
+        // Deny from Needs you is the same key.
+        s.say(Activity::Working);
+        s.ask(AskKind::Permission, None);
+        assert!(s.answered(1, b"\x1b"));
+        assert_eq!(s.activity(false), Activity::Running);
+        s.say(Activity::Done);
+        s.typed(b"\x1b");
+        assert_eq!(s.activity(false), Activity::Done);
+        let mut osc = Signals::new(Route::Osc);
+        osc.read(b"\x1b]9;4;3\x07");
+        osc.typed(b"\x1b");
+        assert_eq!(osc.activity(false), Activity::Working, "it says so itself");
+    }
+
+    #[test]
+    fn a_reply_that_failed_needs_you_and_asks_nothing() {
+        let mut s = Signals::new(Route::Hooks);
+        s.say(Activity::Working);
+        s.failed();
+        assert_eq!(s.activity(false), Activity::NeedsYou);
+        assert!(s.asked().is_none());
+        s.typed(b"g");
+        assert_eq!(s.activity(false), Activity::Running, "not working again");
+        assert_eq!(s.refuses(InputGuard::Asking), None);
+        s.failed();
+        s.say(Activity::Working);
+        assert_eq!(s.activity(false), Activity::Working, "it went on by itself");
+        s.ask(AskKind::Permission, None);
+        s.failed();
+        assert!(s.asked().is_some(), "the question beside it stays");
+    }
+
+    fn sent(s: &mut Signals, body: &str) -> Activity {
+        s.read(format!("\x1b]7501;{body}\x1b\\").as_bytes());
+        s.activity(false)
+    }
+
+    /// What pi 1.12.0 printed through a real Windows console.
+    #[test]
+    fn a_program_says_its_own_state() {
+        use Activity::{Done, NeedsYou, Running, Working};
+        let mut s = Signals::new(Route::Osc);
+        assert_eq!(sent(&mut s, "state=idle:app=pi"), Running);
+        assert_eq!(sent(&mut s, "state=working:app=pi"), Working);
+        assert_eq!(sent(&mut s, "state=done:app=pi"), Done);
+        s.read(b"\x07\x1b]9;Turn done\x07\x1b]9;4;3\x07\x1b]777;notify;a;b\x07");
+        assert_eq!(s.activity(false), Done, "the record alone counts now");
+        // "Which one?", with a mark that turns text around.
+        assert_eq!(
+            sent(
+                &mut s,
+                "app=pi:kind=question:msg=4oCuV2hpY2ggb25lPw==:state=blocked"
+            ),
+            NeedsYou
+        );
+        let asked = s.asked().unwrap().clone();
+        assert_eq!(
+            (asked.kind, asked.text.as_deref()),
+            (AskKind::Question, Some("It says: Which one?"))
+        );
+        assert!(!s.answered(asked.id, b"1"), "no Allow on a program's word");
+        s.typed(b"\x1b[B");
+        s.typed(b"x");
+        sent(&mut s, "state=blocked:progress=4:msg=V2hpY2ggb25lPw==");
+        assert_eq!(s.asked(), Some(&asked), "it says itself when it is over");
+        assert_eq!(s.refuses(InputGuard::Asked), Some(ASKING_MESSAGE));
+        assert_eq!(sent(&mut s, "state=working:app=pi"), Working);
+        assert_eq!(s.refuses(InputGuard::Asking), None);
+        sent(&mut s, "state=blocked:kind=permission");
+        assert_eq!(
+            s.asked().unwrap().text.as_deref(),
+            Some("Asks for a permission")
+        );
+        assert_eq!(s.asked().unwrap().kind, AskKind::Question);
+        assert_eq!(sent(&mut s, "state=error:msg=bm8="), NeedsYou);
+        assert!(s.asked().is_none());
+        // Killed while it asked, in a shell with no prompt mark.
+        for stop in ["\x03", "\x1b[99;5u"] {
+            sent(&mut s, "state=working");
+            sent(&mut s, "state=blocked");
+            s.typed(b"x");
+            assert_eq!(s.activity(false), NeedsYou);
+            s.typed(stop.as_bytes());
+            assert_eq!(s.activity(false), Running);
+        }
+        // Killed at work: the shell's prompt says so, after the key.
+        sent(&mut s, "state=working");
+        s.typed(b"\x03");
+        assert_eq!(s.activity(false), Working, "it may go on");
+        s.read(b"\x1b]133;A\x07");
+        assert_eq!(s.activity(false), Running);
+        assert_eq!(sent(&mut s, "state=clear"), Running);
+        s.read(b"\x07");
+        assert_eq!(
+            s.activity(false),
+            NeedsYou,
+            "it left: the bell counts again"
+        );
+    }
+
+    /// A CLI with both a hook that asks and records: its Allow never outlives a key or an answer.
+    #[test]
+    fn a_permission_beside_records_is_answered_once() {
+        for keys in ["x", "\t"] {
+            let mut s = Signals::new(Route::Osc);
+            sent(&mut s, "state=working");
+            s.ask(AskKind::Permission, None);
+            assert!(s.answered(1, keys.as_bytes()));
+            assert!(!s.answered(1, keys.as_bytes()), "{keys:?}");
+            s.ask(AskKind::Permission, None);
+            s.typed(keys.as_bytes());
+            assert!(!s.answered(2, b"1"), "typed at: {keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_record_that_is_not_the_main_one_changes_nothing() {
+        let mut s = Signals::new(Route::Osc);
+        sent(&mut s, "state=working");
+        let long = format!("state=done:title={}", "a".repeat(OSC_MAX));
+        for body in [
+            "state=clear:id=sub/1",
+            "id=bad id:state=clear",
+            "id:state=clear",
+            "state=clear:id=",
+            "?",
+            "?:state=done",
+            "state=later",
+            "state=do ne",
+            "app=pi",
+            "",
+            "=",
+            "state",
+            &long,
+        ] {
+            assert_eq!(sent(&mut s, body), Activity::Working, "{body:.40}");
+        }
+        assert_eq!(
+            sent(&mut s, "wrong pair:x=1:state=idle:state=done"),
+            Activity::Done,
+            "the last one wins"
+        );
+        let mut hooks = Signals::new(Route::Hooks);
+        assert_eq!(
+            sent(&mut hooks, "state=working"),
+            Activity::Running,
+            "its hooks win"
+        );
+    }
+
+    #[test]
+    fn a_shells_prompt_ends_what_a_dead_program_said() {
+        for (body, after) in [
+            ("state=working", Activity::Running),
+            ("state=blocked", Activity::Running),
+            ("state=done", Activity::Done),
+        ] {
+            let mut s = Signals::new(Route::Osc);
+            sent(&mut s, body);
+            s.read(b"\x1b]133;A\x07");
+            assert_eq!(s.activity(false), after, "{body}");
+            s.read(b"\x07");
+            assert_eq!(
+                s.activity(false),
+                Activity::NeedsYou,
+                "the bell counts again"
+            );
+        }
+    }
+
+    /// Whatever is printed, nothing panics and nothing gives an Allow.
+    #[test]
+    fn printed_text_never_gives_an_allow() {
+        let mut seed = 7_u64;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(seed >> 33).unwrap() % n
+        };
+        let bits = [
+            "\x1b]7501;",
+            "state=",
+            "blocked",
+            "clear",
+            "working",
+            ":",
+            "kind=permission",
+            "msg=",
+            "QQ==",
+            "id=",
+            "\x07",
+            "\x1b\\",
+            "\x1b",
+            "é",
+            "\x18",
+            "\x1b]9;4;1",
+            "\x1b]133;A",
+            "=",
+        ];
+        for route in [Route::Osc, Route::Hooks, Route::Bell] {
+            let mut s = Signals::new(route);
+            for _ in 0..35_000 {
+                s.read(bits[next(bits.len())].as_bytes());
+                assert!(s.asked().is_none_or(|a| a.kind == AskKind::Question));
+            }
+        }
     }
 }

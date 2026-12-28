@@ -190,6 +190,7 @@ A run whose last tool call was denied exits with code 4.
 
 ## Limits
 
+- While the terminal window is away, a question rings its bell and shows a notification (`Needs your approval`), in terminals that report focus and know OSC 9. It does not name the command, and it does not lengthen the 60 seconds.
 - The 60 seconds of a question also run while you type, and while you read a long request.
 - In a very small window (about 15 rows at 40 columns outside the full screen) there is no room for the request beside its keys: nothing can be allowed. Deny, or make the window larger.
 - Another width cuts the request into other rows, so a long one starts again from its first row.

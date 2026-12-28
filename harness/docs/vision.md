@@ -363,6 +363,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0202](decisions/0202-a-command-no-rule-names-is-asked.md) | Proposed. A command no rule names is asked, also beside a list of allowed ones; a managed list and `shell = "listed"` stay closed; "allow always" on a command is that exact line in that folder; `git *` covers `git`. Amends 0132 and 0198. |
 | [0203](decisions/0203-no-session-on-settings-that-do-not-read.md) | Proposed. A node opens or resumes no session while the settings do not read, and says the file and the line; a limit Orrery Cloud delivers that cannot be read is left out. Amends 0052 §4. |
 | [0204](decisions/0204-a-report-outlives-its-wait.md) | Proposed. When the call that waited for an agent ends first, the agent goes on and its report goes to its producer; only the person continues an agent that was stopped; a fork ends at the last answered tool call and numbers on from there. Amends 0021 and 0011. |
+| [0205](decisions/0205-a-question-stays-and-a-program-says-its-state.md) | Proposed. A question in a terminal stays until it is answered; a program's own status record (OSC 7501) is read after hooks and before the bell, and never gives an Allow; a launcher names variables of its CLI |
 
 ## 6 · Open questions
 

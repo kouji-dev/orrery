@@ -659,7 +659,8 @@ Beside what the terminal shows of it:
 The bell lists every agent that waits for you, the latest first: one that asks a permission or a question, and one
 that is done. A press goes to that agent, as Next session that needs you does: its pane comes in front, opened when
 no tab shows it; you answer in its own tab. The dot on the bell is amber while a question
-is open.
+is open. A question stays until you answer it, also while other tools or sub-agents of the same agent go on; moving in
+its prompt with the arrows is no answer. A reply that failed is listed too.
 
 When an agent asks a permission and its CLI says so (Claude Code, through its hook), its row reads **"needs your
 permission"** with the prompt's words under the name, and offers **Allow** and **Deny** on the right. A button
@@ -673,8 +674,9 @@ The prompt's own dialog stays in the terminal and still takes its keys there.
 **Limits**
 
 - **Claude Code only, for now.** Another CLI gets the buttons once its launcher declares `answers` and a hook of
-  its says the wait is a permission; a CLI that only rings a bell (Codex, Cursor, Copilot, Pi) keeps "answer in the
-  conversation".
+  its says the wait is a permission; every other CLI keeps "answer in the conversation".
+- **Allow and Deny go once another tool of that agent finishes, or once you moved in its prompt**: the question may have been answered elsewhere. The row stays;
+  open it to answer.
 - **The keys are the CLI's own, observed, not documented** (Claude Code: `1` allows, `esc` denies). A new version
   of the CLI can change them; then Allow or Deny types the wrong thing into its prompt. The launcher's `answers` is
   where they are corrected.
@@ -1372,7 +1374,8 @@ In Settings, **Sound** is one list: **None** writes `sound = false`; **System** 
 `sound` back on when it was off). **Play** beside it plays the picked cue at the set volume; **Volume** shows while a
 cue of Orrery's is picked.
 
-- One per change: an agent already waiting when the app opens is not announced, nor again while it stays so.
+- One per change, and one for each new question, at most every 10 seconds for one agent: an agent already waiting when the app opens is not announced, nor again for
+  the same question.
 - Changes are looked at once a second, so a notification comes up to a second after the change.
 - Never for the agent you are looking at while the window has the focus.
 - Three or more within 2 seconds come as one (**"3 agents need you"**); pressing that one only brings the window
@@ -1779,7 +1782,7 @@ orrery-desktop [--home <dir>] [--node <url>] [--workspace <dir>] [--token <token
   when it began.
 - **A build you made yourself never updates itself,** whatever `mode` says: only a copy the installer put in place.
 - **An update holds the installer in memory** while it is checked (tens of MB).
-- **Cursor and GitHub Copilot** show "needs you" only when their CLI rings: they report no state of their own
+- **Cursor** shows "needs you" only when its CLI rings: it reports no state of its own
   ([Launchers](../extend/launchers.md#limits)).
 - **A character the built-in fonts lack** (Chinese, Japanese, Korean, most emoji, some symbols) draws in a system font
   that has it, so a line mixing scripts can look uneven. The fonts carry only the weights the app uses (Inter 400 to

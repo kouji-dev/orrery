@@ -349,9 +349,9 @@ fn the_header_says_what_a_waiting_agent_asked_for() {
     );
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The rail's row no longer says it: the pane's header does, after the directory (the queue is closed).
-    app.wait_for("text:A permission or a question").unwrap();
+    app.wait_for("text:A permission, a question or a reply that failed").unwrap();
     let close = rect(&app, "label:Close pane");
-    let note = rect(&app, "text:A permission or a question");
+    let note = rect(&app, "text:A permission, a question or a reply that failed");
     assert!(
         (note.y + note.h / 2.0 - close.y - close.h / 2.0).abs() < 4.0 && note.x < close.x,
         "the note is not in the header: {note:?} {close:?}"

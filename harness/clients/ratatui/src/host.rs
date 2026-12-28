@@ -412,6 +412,9 @@ impl Tui {
             for frame in &batch {
                 self.app.apply(frame);
             }
+            for effect in self.app.take_effects() {
+                effect_out(&effect);
+            }
             self.flush()?;
         }
         self.flush()
@@ -496,7 +499,8 @@ enum Input {
 }
 
 /// Do what the app asked of the terminal: the clipboard (OSC 52), the
-/// window title (OSC 0), the bell, a notification (OSC 9). A terminal that
+/// window title (OSC 0), the bell, a notification (OSC 9), its state (OSC 7501).
+/// A terminal that
 /// does not know a sequence ignores it.
 fn effect_out(effect: &crate::app::Effect) {
     use std::io::Write;
@@ -515,6 +519,7 @@ fn effect_seq(effect: &crate::app::Effect) -> String {
         crate::app::Effect::Notify(body) => {
             format!("\x1b]9;{}\x07", orrery_cells::printable_str(body))
         }
+        crate::app::Effect::Status(record) => format!("\x1b]7501;{record}\x07"),
     }
 }
 

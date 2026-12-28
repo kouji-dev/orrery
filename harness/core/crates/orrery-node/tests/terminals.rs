@@ -351,17 +351,43 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         "sent after the replay"
     );
 
+    // Another tool of the agent ends: every client hears that its Allow went.
+    table
+        .answer(
+            &json!({ "t": "terminal.notify", "terminal": id, "state": "working" }),
+            None,
+        )
+        .expect("taken");
+    let went = next_state_frame(&mut rx).await;
+    assert_eq!(
+        (
+            went["state"].as_str(),
+            went["ask"]["id"].as_u64(),
+            went["ask"]["kind"].as_str()
+        ),
+        (Some("needs-you"), Some(1), Some("question"))
+    );
+
     // Two in a row: a new id, the old one refused.
     ask("Allow Edit?");
     let second = next_state_frame(&mut rx).await;
     assert_eq!(second["ask"]["id"], 2, "a new question is a new frame");
     let old = answer(1).unwrap_err();
     assert_eq!(old, orrery_proto::terminal::NOT_ASKING_MESSAGE);
-    assert_eq!(answer(2).expect("answered"), json!({}));
+    assert_eq!(
+        second["ask"]["kind"], "question",
+        "which of the two is on the screen is not known (decision 0205)"
+    );
+    assert!(answer(2).is_err());
+    input(&table, &id, None, "x");
+    assert_eq!(next_state_frame(&mut rx).await["state"], "working");
+    ask("Allow Read?");
+    next_state_frame(&mut rx).await;
+    assert_eq!(answer(3).expect("answered"), json!({}));
     let after = next_state_frame(&mut rx).await;
-    assert_eq!(after["state"], "running");
+    assert_eq!(after["state"], "working");
     assert!(after.get("ask").is_none(), "{after}");
-    assert!(answer(2).is_err(), "answered once");
+    assert!(answer(3).is_err(), "answered once");
 
     // The person typed first: refused.
     ask("Allow Write?");
@@ -373,7 +399,7 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         )
         .expect("sent");
     assert_eq!(
-        answer(3).unwrap_err(),
+        answer(4).unwrap_err(),
         orrery_proto::terminal::NOT_ASKING_MESSAGE
     );
 
@@ -385,12 +411,12 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         )
         .expect("taken");
     assert!(row().get("ask").is_none());
-    assert!(answer(3).is_err());
+    assert!(answer(4).is_err());
 
     // Over 64 bytes, and an unknown terminal: refused before anything is typed.
     let long_keys = table
         .answer(
-            &json!({ "t": "terminal.answer", "terminal": id, "ask": 3, "input": B64.encode([b'1'; 65]) }),
+            &json!({ "t": "terminal.answer", "terminal": id, "ask": 4, "input": B64.encode([b'1'; 65]) }),
             None,
         )
         .unwrap_err();
@@ -482,7 +508,13 @@ async fn a_guarded_input_never_answers_a_question() {
     }
     // Another tool of the agent went on: the question may still be open, and only the end of the turn settles it.
     notify("working", false);
-    assert_eq!(row()["state"], "working");
+    assert_eq!(row()["state"], "needs-you", "it stays (decision 0205)");
+    assert_eq!(row()["ask"]["kind"], "question", "with no Allow");
+    let late = table.answer(
+        &json!({ "t": "terminal.answer", "terminal": id, "ask": 1, "input": B64.encode("1") }),
+        None,
+    );
+    assert!(late.is_err(), "an old row answers nothing");
     assert_eq!(
         send("echo refused-two", "asking").unwrap_err(),
         MAY_BE_ASKING_MESSAGE
@@ -490,8 +522,11 @@ async fn a_guarded_input_never_answers_a_question() {
     notify("done", false);
     notify("needs-you", true);
 
-    // An arrow at the prompt: nobody knows whether it was answered, whatever another tool reports.
+    // An arrow at the prompt answers nothing, and its Allow could land on another choice now.
     input(&table, &id, None, "\x1b[B");
+    assert_eq!(row()["ask"]["kind"], "question");
+    // A key may have: nobody knows, whatever another tool reports.
+    input(&table, &id, None, "\x7f");
     assert!(row().get("ask").is_none());
     assert_eq!(
         send("echo refused-three", "asking").unwrap_err(),
@@ -507,6 +542,7 @@ async fn a_guarded_input_never_answers_a_question() {
     // A question its hooks report without saying what it asks.
     notify("needs-you", false);
     notify("working", false);
+    assert_eq!(row()["state"], "needs-you");
     assert_eq!(
         send("echo refused-six", "asking").unwrap_err(),
         MAY_BE_ASKING_MESSAGE
@@ -537,6 +573,62 @@ async fn a_guarded_input_never_answers_a_question() {
     assert!(!screen.contains("refused"), "{screen}");
     let wrong = send("x", "maybe").unwrap_err();
     assert!(wrong.contains("asking"), "{wrong}");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
+/// Decision 0205: a program's own status record, through a real console; and its launcher's variables, which never
+/// replace the node's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_says_its_state_and_gets_its_launchers_variables() {
+    let table = TerminalTable::new();
+    let (command, args): (&str, Vec<&str>) = if cfg!(windows) {
+        (
+            "powershell",
+            vec![
+                "-NoProfile",
+                "-Command",
+                "$e=[char]27; $b=[char]7; Write-Host -NoNewline \"v=$env:PROBE_STATUS;t=$env:ORRERY_TERMINAL;\"; \
+                 Write-Host -NoNewline \"$e]7501;state=blocked:kind=question:msg=V2hpY2ggb25lPw==$b\"; Start-Sleep 60",
+            ],
+        )
+    } else {
+        (
+            "sh",
+            vec![
+                "-c",
+                "printf 'v=%s;t=%s;' \"$PROBE_STATUS\" \"$ORRERY_TERMINAL\"; \
+                 printf '\\033]7501;state=blocked:kind=question:msg=V2hpY2ggb25lPw==\\007'; sleep 60",
+            ],
+        )
+    };
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args, "cwd": std::env::temp_dir(),
+                     "env": { "PROBE_STATUS": "1", "Orrery_Terminal": "forged", "path": "nowhere" } }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let row = || {
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()["terminals"][0]
+            .clone()
+    };
+    until_shown(&table, &id, &format!("v=1;t={id};")).await;
+    for _ in 0..100 {
+        if row()["state"] == "needs-you" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(row()["state"], "needs-you");
+    assert_eq!(
+        row()["ask"],
+        json!({ "id": 1, "kind": "question", "text": "It says: Which one?" })
+    );
     table
         .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
         .expect("closed");

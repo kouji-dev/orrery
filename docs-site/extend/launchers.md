@@ -68,6 +68,7 @@ spawn = ["mytool"]
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
 | `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
 | `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
+| `env` | Variables the CLI is started with: `env = { PI_PROGRAM_STATUS = "1" }`. Letters, digits and `_` in a name. `PATH` and `ORRERY_*` are refused at load: Orrery sets them. |
 
 **Real marks.** Orrery Desktop draws the agent's own logo instead of its
 `glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
@@ -87,21 +88,21 @@ has the dev loop).
 
 Each tab shows what its agent is doing: **running** (nothing said more), **working**, **needs you**, **done** (the
 reply is finished; it waits for the next prompt) or **exited**. Needs you holds until you type in the tab; then the
-last state the agent reported shows again. The launcher's `state` says where the states come from:
+last state the agent reported shows again. Keys that only move (arrows, Home, End, paging, Tab) answer nothing, but take Allow and Deny away. The launcher's `state` says where the states come from:
 
 | `state` | Read from |
 |---|---|
 | `bell` | The terminal bell only: a bell is needs you. |
-| `osc` (default) | The bell, and the escape sequences many CLIs print: OSC 9;4 progress (`1` or `3` working, `0` done, `2` or `4` needs you), and an OSC 9 or OSC 777 notification (needs you). |
-| `hooks` | The bell, and the CLI's own hooks, which run `orrery node notify --state working\|needs-you\|done`. OSC is ignored, so the two never disagree. |
+| `osc` (default) | The bell, and the escape sequences many CLIs print: OSC 9;4 progress (`1` or `3` working, `0` done, `2` or `4` needs you), and an OSC 9 or OSC 777 notification (needs you). A CLI that sends its own status record is read from that alone: see [below](#status-record). |
+| `hooks` | The bell, and the CLI's own hooks, which run `orrery node notify --state working\|needs-you\|done\|failed`. OSC is ignored, so the two never disagree. |
 
 Every program in a terminal gets its terminal's id in `ORRERY_TERMINAL`, and `orrery node notify` reads it, so a
 hook needs no id. Outside a node's terminal (the same CLI started by hand) `notify` does nothing. The same
 programs also get `ORRERY_SESSION` and `ORRERY_NODE_ID` ([Environment](../reference/environment.md#set-by-orrery-for-what-it-starts)).
 
 Claude Code's launcher uses `hooks`: it passes `--settings` with hooks for that run only, which say working on
-`UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, and done on
-`Stop`:
+`UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, done on
+`Stop`, and failed on `StopFailure` (needs you, and asks nothing):
 
 ```toml
 [[provides.launchers]]
@@ -112,8 +113,28 @@ args    = ["--settings", '{"hooks":{"Stop":[{"hooks":[{"type":"command","command
 state   = "hooks"
 ```
 
-(Trimmed to one hook here; the shipped one has four.) A client of the node sees the state in `terminal.list` and in
+(Trimmed to one hook here; the shipped one has six.) A client of the node sees the state in `terminal.list` and in
 `{"t":"terminal.state","terminal":"t-01","state":"working"}` frames on an attached connection.
+
+With `hooks`, a question stays while other tools of the same agent report working, and Esc or Ctrl+C typed in the tab ends
+working: no hook has to say it.
+
+### Status record
+
+Some CLIs print what they are doing themselves, as [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status):
+`ESC ] 7501 ; state=working:app=mytool BEL`. With `state = "osc"` Orrery reads it:
+
+| The CLI prints | The session shows |
+|---|---|
+| `state=working` | working |
+| `state=blocked`, with `kind=permission`, `question` or `auth` | needs you, with its `msg` (base64) as the question, after `It says:` |
+| `state=error` | needs you |
+| `state=done` | done |
+| `state=idle`, `state=clear` | running |
+
+After the first one, its bell and other notifications are ignored until `state=clear` or a new shell prompt (OSC 133;A). pi
+sends it (its launcher turns it on with `env`), and so does `orrery` in a terminal. Codex and GitHub Copilot are reported to send
+it too; not tried here.
 
 ## Answers
 
@@ -230,7 +251,7 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 
 ## Limits
 
-- **Cursor and GitHub Copilot report no state of their own.** Their launchers set no `hooks`, so the app reads
+- **Cursor and GitHub Copilot were not seen to report a state of their own** (a Copilot that sends the status record is read from it). Their launchers set no `hooks`, so the app reads
   what their terminal says (`osc`): "needs you" shows only when the CLI rings or sets its title. Their `resume`
   arguments are the ones the CLIs document; neither CLI was installed where the launchers were written, so a
   resume that opens fresh is the CLI refusing the id, not the launcher.
@@ -269,8 +290,17 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 - **A session resumes only while the CLI still has it.** Claude Code keeps its own sessions; one it has lost opens
   as the CLI decides, usually fresh. `{session}` is replaced as a whole argument's text, never split, so an id
   holds no shell quoting.
-- **A BEL that ends an escape sequence** (a title change) is not a bell; an OSC sequence over 1 KiB is read as far
-  as 1 KiB.
+- **A BEL that ends an escape sequence** (a title change) is not a bell; an OSC sequence is read as far as 4 KiB, and a
+  longer status record is ignored whole.
+- **A question of a status record ends with the next record,** not when you type. A program killed while it asked, in a shell
+  that marks no prompt, stays in needs you: press Ctrl+C in the tab.
+- **A status record never offers Allow and Deny**: any program can print one. A record with an `id` (a sub-agent) is
+  ignored. Printed text can also fake a state, or silence that terminal's bell until `state=clear`.
+- **Orrery does not answer a CLI that asks whether the terminal knows the record.** Claude Code asks, so it stays on its hooks;
+  pi is told with `PI_PROGRAM_STATUS`, from pi 1.1.0.
+- **Esc is read as the end of working** for a CLI with `hooks`. When it only closed a menu, the tab shows running until the
+  next report; a report sent just before Esc can bring working back until the next one.
+- **`env` needs the Orrery release that has it**: an older one refuses the manifest for an unknown key.
 - **Hooks run the node's own `orrery`.** The node puts its own folder first on the `PATH` of every terminal it
   starts, so `orrery node notify` is the program that hosts the terminal, whatever other `orrery` the machine
   holds (an old `cargo install`, an earlier release). A CLI that rebuilds its `PATH` before it runs a hook would
@@ -284,8 +314,12 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   were seen in its dialog, not read in its docs: a version that renumbers the dialog makes Allow pick another
   option. Update the launcher when the CLI changes.
 - **Only `permission` can be answered.** A question, a choice or free text is answered in the conversation.
-- **Typed only while the question stands.** Any key typed in the tab, a later hook or the process's exit
-  ends it; an answer after that types nothing.
+- **Typed only while the question stands.** Any key typed in the tab but one that only moves, `done` or the process's
+  exit ends it; an answer after that types nothing.
+- **A letter typed beside a prompt that stays open ends its question** for Orrery. A permission that comes right after it gets
+  Allow, which then answers the prompt on the screen: look at the tab first when you typed in it.
+- **Allow and Deny go when another tool of the agent reports**, when you press a key that moves in the prompt, or when a second permission arrives beside an open one: nobody
+  can tell then which question is on the screen. The row stays, and opens the session.
 - **A CLI with no hook for its prompt cannot say what it asks**: its needs you comes from the bell or OSC and offers
   no Allow or Deny. A bell after the hook keeps the question standing.
 - **`answers` and `--ask` need the Orrery release that has them**: an older one refuses the manifest for an unknown

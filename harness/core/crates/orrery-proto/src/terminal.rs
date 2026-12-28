@@ -114,6 +114,10 @@ pub enum TerminalRequest {
         /// Absent: the terminal's own id.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// Variables its process gets besides the node's own: its launcher's `env`
+        /// (decision 0205). The node's (`ORRERY_*`, `PATH`) win.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        env: std::collections::BTreeMap<String, String>,
     },
     /// What a terminal's CLI says it is doing (`orrery node notify`, from its
     /// hooks): `working`, `needs-you` or `done`. Answers `{}`.
@@ -127,6 +131,9 @@ pub enum TerminalRequest {
         /// keeps a [`TerminalAsk`] while that needs-you holds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<AskKind>,
+        /// With `needs-you` only: its reply failed, so it asks nothing (decision 0205).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        failed: bool,
         /// The question's words, cut to [`TERMINAL_ASK_TEXT_MAX`] characters,
         /// control characters dropped.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -271,6 +278,9 @@ pub fn refusal_code(why: &str) -> Option<&'static str> {
 pub enum AskKind {
     /// A permission prompt: the launcher's `answers.permission` answers it.
     Permission,
+    /// A question only its conversation answers (decision 0205): one a program's own status record says, or a
+    /// permission after something else of that agent went on. `terminal.notify` does not take it.
+    Question,
 }
 
 /// The question a terminal's needs-you stands for, while it holds.
@@ -532,7 +542,7 @@ mod tests {
             TerminalRequest::Notify { ask: Some(AskKind::Permission), text: Some(ref t), .. } if t == "Allow Bash?"
         ));
         let unknown = serde_json::from_str::<TerminalRequest>(
-            r#"{"t":"terminal.notify","terminal":"t-01","state":"needs-you","ask":"question"}"#,
+            r#"{"t":"terminal.notify","terminal":"t-01","state":"needs-you","ask":"riddle"}"#,
         )
         .unwrap_err()
         .to_string();

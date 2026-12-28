@@ -316,6 +316,8 @@ pub enum AgentState {
     NeedsYou,
     /// Finished; waiting for the next prompt.
     Done,
+    /// Its reply failed (an API error): it needs the person, and asks nothing.
+    Failed,
 }
 
 impl AgentState {
@@ -324,7 +326,7 @@ impl AgentState {
     pub const fn as_str(self) -> &'static str {
         match self {
             AgentState::Working => "working",
-            AgentState::NeedsYou => "needs-you",
+            AgentState::NeedsYou | AgentState::Failed => "needs-you",
             AgentState::Done => "done",
         }
     }

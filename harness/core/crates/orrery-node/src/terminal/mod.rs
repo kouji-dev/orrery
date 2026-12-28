@@ -97,7 +97,7 @@ use log::{ChunkSeq, Log, Utf8Carry};
 use pty::Pty;
 use registry::Registry;
 use screen::{Screen, Vt100Screen};
-use signals::{Activity, Asked, Route, Signals};
+use signals::{Activity, AskKind, Asked, Route, Signals};
 use size::{SizeRule, TerminalSize};
 use stream::{Next, SNAPSHOT_TAIL_LINES, SubId, Subscription, UNACKED_LIMIT};
 use wire::Ask;
@@ -171,9 +171,9 @@ impl Live {
         self.signals.asked().filter(|_| self.exit.is_none())
     }
 
-    /// What a `terminal.state` frame says: a change in either is published.
-    fn mark(&self) -> (Activity, Option<u64>) {
-        (self.activity(), self.asked().map(|a| a.id))
+    /// What a `terminal.state` frame says: a change in any of it is published, so an Allow that went is not drawn.
+    fn mark(&self) -> (Activity, Option<(u64, AskKind)>) {
+        (self.activity(), self.asked().map(|a| (a.id, a.kind)))
     }
 
     fn state(&self) -> Event {
@@ -205,7 +205,12 @@ impl Shared {
     /// Send `event` to every v2 subscription and v1 connection; under the lock.
     fn publish(&self, live: &Live, event: Event) {
         for s in &live.subs {
-            s.link.sub.lock().expect("subscription").note(event.clone());
+            let mut sub = s.link.sub.lock().expect("subscription");
+            match &event {
+                Event::State { .. } => sub.latest(event.clone()),
+                _ => sub.note(event.clone()),
+            }
+            drop(sub);
             s.link.wake.notify_one();
         }
         let _ = self.events.send(event);
@@ -355,6 +360,7 @@ impl TerminalTable {
         name: Option<&str>,
         route: Route,
         session: Option<&str>,
+        env: &std::collections::BTreeMap<String, String>,
     ) -> Result<String, String> {
         let cwd = pty::folder(cwd)?;
         let id = self.terminals.next_id();
@@ -374,6 +380,7 @@ impl TerminalTable {
         let spec = pty::Spec {
             command,
             args,
+            env,
             size,
             id: &id,
             session: session.filter(|s| !s.is_empty()).unwrap_or(&id),
@@ -628,6 +635,7 @@ impl Terminals for TerminalTable {
                 name,
                 route,
                 session,
+                env,
             } => {
                 let id = self.open(
                     &command,
@@ -637,6 +645,7 @@ impl Terminals for TerminalTable {
                     name.as_deref(),
                     route,
                     session.as_deref(),
+                    &env,
                 )?;
                 Ok(json!({ "terminal": id }))
             }
@@ -650,10 +659,7 @@ impl Terminals for TerminalTable {
                 // Checked and ended under the lock: two answers, or an answer and the
                 // person's typing, never both reach the pty as the answer.
                 term.shared.change(|live| {
-                    if live.asked().is_some_and(|a| a.id == ask) {
-                        live.signals.typed();
-                        claimed = true;
-                    }
+                    claimed = live.signals.answered(ask, &input);
                 });
                 if !claimed {
                     return Err(if term.shared.lock().exit.is_some() {
@@ -679,7 +685,7 @@ impl Terminals for TerminalTable {
                         .filter(|_| live.exit.is_none())
                         .and_then(|g| live.signals.refuses(g));
                     if refused.is_none() && !signals::only_reports(&data) {
-                        live.signals.typed();
+                        live.signals.typed(&data);
                     }
                 });
                 if let Some(why) = refused {
@@ -725,12 +731,14 @@ impl Terminals for TerminalTable {
                 terminal,
                 said,
                 asked,
+                failed,
             } => {
                 let term = self.terminals.get(&terminal)?;
                 term.shared.change(|live| {
                     if live.exit.is_none() {
                         match asked {
                             Some((kind, text)) => live.signals.ask(kind, text),
+                            None if failed => live.signals.failed(),
                             None => live.signals.say(said),
                         }
                     }

@@ -146,7 +146,6 @@ export function AgentTerminal(p: {
   // What the CLI is doing (decision 0151), sent on a change and after every attach.
   const report = (s: unknown, a?: unknown) => {
     const now = fromNode(s);
-    if (now !== "needs-you") tab.last = now;
     if (tab.status() !== "exited") tab.status.set(now);
     tab.ask?.set(now === "needs-you" ? askFrom(a) : null);
   };
@@ -597,8 +596,6 @@ export function AgentTerminal(p: {
     // Typing takes the size back: the node applies this client's size once it has the keys.
     const mine = sub.typed();
     if (mine && alive(tab.status())) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, ...mine }).catch(() => {});
-    // "needs you" lasts until the next input, then the last reported state shows (decision 0151 §7).
-    if (tab.status() === "needs-you") (tab.status.set(tab.last ?? "running"), tab.ask?.set(null));
   }
 
   return (
@@ -643,7 +640,6 @@ export function AgentTerminal(p: {
         }
         if (sub.resized({ cols, rows }) && alive(tab.status())) ask(tab.machine, { t: "terminal.resize", terminal: tab.terminal, cols, rows }).catch(() => {});
       }}
-      onBell={() => p.tab().status.set("needs-you")}
       accessibilityLabel={p.tab().name}
       // `lookName()` first: the palette changes in place with the look, so the caret follows it.
       cursorStyle={lookName() ? caretStyle(shape(), wants() && windowActive(), palette.ink, caretLit) : undefined}

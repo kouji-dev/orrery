@@ -25,6 +25,8 @@ pub struct Spec<'a> {
     pub command: &'a str,
     /// Its arguments.
     pub args: &'a [String],
+    /// Its launcher's variables; the ones below win over them.
+    pub env: &'a std::collections::BTreeMap<String, String>,
     /// Its size.
     pub size: TerminalSize,
     /// The terminal's id, put in [`TERMINAL_ENV`].
@@ -66,6 +68,17 @@ pub fn folder(cwd: Option<&str>) -> Result<PathBuf, String> {
     Ok(cwd)
 }
 
+/// `name` may be set to `value` by who opens a terminal: never what the node says itself (`ORRERY_*`, `PATH`; Windows
+/// reads names without case, and a NUL in a value starts another variable there).
+fn takes(name: &str, value: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    !name.is_empty()
+        && !name.contains(['=', '\0'])
+        && !value.contains('\0')
+        && upper != "PATH"
+        && !upper.starts_with("ORRERY_")
+}
+
 impl Pty {
     /// Start `spec` in `cwd`; each chunk it prints goes to `output`, in order,
     /// on its own thread, then its exit code to `exit` once the output is drained.
@@ -85,6 +98,9 @@ impl Pty {
         let mut cmd = CommandBuilder::new(spec.command);
         cmd.args(spec.args);
         cmd.cwd(cwd);
+        for (name, value) in spec.env.iter().filter(|(n, v)| takes(n, v)) {
+            cmd.env(name, value);
+        }
         // What its hooks name it by (`orrery node notify`, decision 0151).
         cmd.env(TERMINAL_ENV, spec.id);
         // Which session and node its programs act for (`orrery command`, decision 0187).

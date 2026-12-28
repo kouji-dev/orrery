@@ -1048,7 +1048,7 @@ def({id:'notify',list:2,no:'36',name:'Turn-complete notification',grp:GF,
 desc:'When the window is unfocused and a turn ends or needs you: set the terminal title, ring BEL, and send an OS notification (OSC 9 / OSC 777 where supported). Focused windows only get the title.',
 node:['notify',{event:'"done" | "waiting" | "error"',title:'string',body:'string',channels:'("title" | "bell" | "os")[]'}],
 base:{e:'done'},
-fn:(p,W,M)=>{const E={done:['✓','done','Turn done · PAY-412 fixed · 1m 52s'],wait:['▲','needs you','Allow Bash: npm test -- webhooks'],err:['✗','error','anthropic 529 overloaded']}[p.e];
+fn:(p,W,M)=>{const E={done:['✓','done','Turn done · PAY-412 fixed · 1m 52s'],wait:['▲','needs you','Needs your approval'],err:['✗','error','anthropic 529 overloaded']}[p.e];
  const out=[fit([['title  ','d'],[E[0]+' orrery — '+E[1]+' · payments','i']],W)];if(p.v==='foc')return[...out,fit([['bell   ','d'],['— (window focused)','d']],W)];
  if(p.v==='dis')return[fit([['title  ','d'],['orrery — payments','i']],W),fit([['notify ','d'],['off · /config notify on','d']],W)];
  return[...out,fit([['bell   ','d'],['␇ BEL','i']],W),...box([[['Orrery','b']],[[E[2],'i']]],Math.min(W,44),{t:[['OS','d']]})]},

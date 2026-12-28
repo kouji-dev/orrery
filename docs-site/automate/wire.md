@@ -103,13 +103,13 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 
 | `t` | Takes | Answers |
 |---|---|---|
-| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`) | `{ terminal }` |
+| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`), `env?` (variables of its process; `PATH`, `ORRERY_*` and a value with a NUL are left out) | `{ terminal }` |
 | `terminal.attach` | `terminal` | `{ terminal, seq, state }`, the last 256 KiB again as one `terminal.output`, then its frames on this connection |
 | `terminal.attach` with `"v": 2` | `terminal`, `v` | `{ terminal, sub, seq, state, size: { cols, rows }, snapshot }`, then its frames, each with `sub` (below) |
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
 | `terminal.detach` | `sub` | `{}` (also for a subscription already ended) |
 | `terminal.input` | `terminal`, `data` (base64), `guard?` (`asking`, `asked`) | `{}`, or the code `asking` or `may_be_asking` (below) |
-| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?` | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?`, `failed?` (its reply failed: `needs-you` that asks nothing) | `{}`: what `orrery node notify` sends from a CLI's hooks |
 | `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
 | `terminal.rename` | `terminal`, `name` | `{ terminal, name }` |
@@ -125,7 +125,7 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 
 ### Answer what it asks
 
-A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "needs-you"`, `ask: "permission"` and the question's `text`. While that needs-you holds, the terminal keeps `ask: { id, kind, text? }`: `terminal.state` frames, `terminal.list` rows and a v2 attach's reply carry it, and have no `ask` key otherwise. `id` is new for every notify that asks.
+A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "needs-you"`, `ask: "permission"` and the question's `text`. While that needs-you holds, the terminal keeps `ask: { id, kind, text? }`: `terminal.state` frames, `terminal.list` rows and a v2 attach's reply carry it, and have no `ask` key otherwise. `id` is new for every notify that asks. `kind` is `permission`, or `question`: only the conversation answers that one.
 
 `terminal.answer` types `input` (the launcher's `answers` keys, see [Launchers](../extend/launchers.md)) only if the terminal still asks that `id`; then it is an input, and the needs-you ends. Otherwise nothing is typed and the reply is `ok: false` with `code: "not_asking"` and the error "the question is gone: it was answered or the agent moved on".
 
@@ -135,7 +135,10 @@ A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "ne
 {"t":"reply","reqId":"r9","ok":true,"value":{}}
 ```
 
-- **What ends an ask:** any input that is typing, an answer, a later notify of any state (one with `ask` replaces it under a new `id`), an OSC notification, and the process's exit. An answer after any of these is refused, with nothing typed. A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
+- **What ends an ask:** input that is typing, an answer, a notify of `done` or of another `needs-you` (one with `ask` replaces it under a new `id`; one with `failed` leaves it), an OSC notification, and the process's exit. An answer after any of these is refused, with nothing typed.
+- **What only takes the answer away:** keys that move (arrows, Home, End, paging, Tab), and a notify of `working`. The ask stays under its `id` with `kind: "question"`, a new `terminal.state` says so, and `terminal.answer` is refused. A second ask beside an open one comes as a `question` too.
+- A program's status record (OSC 7501, see [Launchers](../extend/launchers.md#status-record)) asks with `kind: "question"` too. Typing does not end that one, except Ctrl+C: the program's next record does.
+- A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
 - `text` is cut to 300 characters; control characters are dropped (line breaks and tabs become spaces). An `ask` with another state than `needs-you` is ignored; an unknown `ask` is refused with the ones that exist.
 - An unknown or exited terminal answers what `terminal.input` would.
 
@@ -144,7 +147,7 @@ A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "ne
 `terminal.input` writes keys, always. For text plus Enter, add `guard`: the node writes it only when it answers nothing the agent asks, checked as it is written. The reply is else `ok: false`, with nothing written:
 
 - `code: "asking"`: a question is open (it has an `ask`). Both guards refuse it.
-- `code: "may_be_asking"`: a needs-you without an `ask` (a bell, a notification), or a question that ended with anything but `done`: somebody typed at it, or another tool of the same agent reported `working`. `guard: "asking"` refuses it; send again with `guard: "asked"` once the person has looked.
+- `code: "may_be_asking"`: a needs-you without an `ask` (a bell, a notification), an open question beside which another tool reported `working`, or a question that ended with anything but `done`: somebody typed at it, or another tool of the same agent reported `working`. `guard: "asking"` refuses it; send again with `guard: "asked"` once the person has looked.
 
 ```json
 {"t":"terminal.input","id":"r10","terminal":"t-01","data":"Zml4IGl0DQ==","guard":"asking"}

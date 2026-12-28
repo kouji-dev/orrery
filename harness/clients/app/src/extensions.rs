@@ -397,6 +397,8 @@ fn list_launchers(
                     "effort": l.effort,
                     // The keys its prompt takes, by what is asked (decision 0173): Needs you offers Allow and Deny.
                     "answers": l.answers,
+                    // The variables its CLI is started with (decision 0205), for `terminal.open`.
+                    "env": l.env,
                     "found": found,
                     // It came with Orrery, nothing was installed for it.
                     "shipped": with_orrery,

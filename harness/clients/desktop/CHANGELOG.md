@@ -3,6 +3,14 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.21
+
+- A session that asks for a permission stays in Needs you until you answer. It left the list when another tool or a sub-agent of the same agent finished.
+- A notification comes for each new question, also when the last one still waits, at most every 10 seconds for one agent.
+- Esc and a failed reply end "working" for Claude Code. A failed reply needs you.
+- pi, and other agents that report their own status, show working, needs you and done.
+- Moving through a prompt with the arrows no longer counts as an answer.
+
 ## 0.30.20
 
 - A view's button on a pane shows its state: a count, a turning ring while it reads, or a mark when the read failed. Changes uses it, so you see when it is reading git.

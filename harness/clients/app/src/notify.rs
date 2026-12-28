@@ -114,12 +114,22 @@ pub struct Fire {
     pub needs_you: bool,
     /// What its needs-you asks, in the CLI's words (decision 0173 §7): the body, in place of the folder.
     pub ask: Option<String>,
+    /// It needed them already, and asks something else now.
+    pub again: bool,
 }
+
+/// How soon another question of an agent that still needs the person is told again: a program that keeps asking is not
+/// told every second.
+const AGAIN: Duration = Duration::from_secs(10);
 
 /// Each agent's last state, and the transitions waiting to be shown.
 #[derive(Default)]
 pub struct Watch {
-    states: HashMap<String, String>,
+    states: HashMap<String, (String, Option<u64>)>,
+    /// When each agent was last told to need the person.
+    told: HashMap<String, Instant>,
+    /// Another question that came too soon after that, told when its time comes if it still waits.
+    later: HashMap<String, Fire>,
     queue: Vec<Fire>,
     first: Option<Instant>,
     /// The sound, as read at the last offer.
@@ -129,7 +139,7 @@ pub struct Watch {
 impl Watch {
     /// The agents in `tabs` that turned `needs-you` or `done` since the last look. An agent seen for the
     /// first time never fires: it was in that state already. A closed tab is forgotten. `asks`: what each tab's
-    /// needs-you asks, by its id (`orrery.focus`'s `asks`).
+    /// needs-you asks, by its id (`orrery.focus`'s `asks`: `{ id, text }`). Another question fires again.
     pub fn transitions(&mut self, tabs: &Value, asks: &Value) -> Vec<Fire> {
         let mut seen = HashMap::new();
         let mut fired = Vec::new();
@@ -140,26 +150,40 @@ impl Watch {
             let (Some(id), Some(state)) = (t["terminal"].as_str(), t["state"].as_str()) else {
                 continue;
             };
-            let before = self.states.get(id).map(String::as_str);
-            if before.is_some()
-                && before != Some(state)
-                && (state == "needs-you" || state == "done")
-            {
+            let ask = asks[id]["id"].as_u64().filter(|_| state == "needs-you");
+            let before = self.states.get(id);
+            let turned = before.is_some_and(|(was, _)| was != state);
+            let again = !turned && before.is_some_and(|(_, asked)| asked.is_some() && ask > *asked);
+            if (turned || again) && (state == "needs-you" || state == "done") {
+                self.later.remove(id);
                 fired.push(Fire {
                     terminal: id.to_owned(),
                     name: t["name"].as_str().unwrap_or("An agent").to_owned(),
                     cwd: t["cwd"].as_str().unwrap_or_default().to_owned(),
                     needs_you: state == "needs-you",
-                    ask: asks[id]
+                    ask: asks[id]["text"]
                         .as_str()
                         .filter(|_| state == "needs-you")
                         .map(str::to_owned),
+                    again,
                 });
             }
-            seen.insert(id.to_owned(), state.to_owned());
+            seen.insert(id.to_owned(), (state.to_owned(), ask));
         }
+        self.told.retain(|id, _| seen.contains_key(id));
+        self.later
+            .retain(|id, _| seen.get(id).is_some_and(|(_, ask)| ask.is_some()));
         self.states = seen;
         fired
+    }
+
+    /// The questions whose wait is over.
+    pub fn late(&mut self, now: Instant) -> Vec<Fire> {
+        let told = &self.told;
+        self.later
+            .extract_if(|id, _| told.get(id).is_none_or(|t| now.duration_since(*t) >= AGAIN))
+            .map(|(_, f)| f)
+            .collect()
     }
 
     /// Queues what passes `prefs`: not the tab in view while the window has the focus.
@@ -186,7 +210,18 @@ impl Watch {
             if !wanted || !shown || (focused && in_view == Some(f.terminal.as_str())) {
                 continue;
             }
+            if f.needs_you {
+                let last = self.told.get(&f.terminal);
+                if f.again && last.is_some_and(|t| now.duration_since(*t) < AGAIN) {
+                    self.later.insert(f.terminal.clone(), f);
+                    continue;
+                }
+                self.later.remove(&f.terminal);
+                self.told.insert(f.terminal.clone(), now);
+            }
             self.first.get_or_insert(now);
+            // Its last word replaces one still waiting: an agent is counted once.
+            self.queue.retain(|q| q.terminal != f.terminal);
             self.queue.push(f);
         }
     }
@@ -288,29 +323,31 @@ pub fn serve(core: &Core) {
     let c = core.clone();
     core.rt.spawn(async move {
         let mut watch = Watch::default();
-        let mut last = Value::Null;
+        let mut last = (Value::Null, Value::Null);
         let mut tick = tokio::time::interval(TICK);
         loop {
             tick.tick().await;
             // Copied only when the tabs moved: an idle pass is one comparison under the lock.
             let moved = {
                 let s = c.shared.lock();
-                (s.tabs != last).then(|| {
+                (s.tabs != last.0 || s.ask_texts != last.1).then(|| {
                     (
                         s.tabs.clone(),
                         s.ask_texts.clone(),
-                        s.focus["terminal"].as_str().map(str::to_owned),
                     )
                 })
             };
-            if let Some((tabs, asks, in_view)) = moved {
-                let fired = watch.transitions(&tabs, &asks);
-                last = tabs;
-                if !fired.is_empty() {
-                    // Read when something fired, so a change in Settings counts without a restart.
-                    let prefs = Prefs::of(&ade::in_force(Some(&c.workspace)).config);
-                    watch.offer(fired, prefs, focused(), in_view.as_deref(), Instant::now());
-                }
+            let mut fired = Vec::new();
+            if let Some((tabs, asks)) = moved {
+                fired = watch.transitions(&tabs, &asks);
+                last = (tabs, asks);
+            }
+            fired.extend(watch.late(Instant::now()));
+            if !fired.is_empty() {
+                let in_view = c.shared.lock().focus["terminal"].as_str().map(str::to_owned);
+                // Read when something fired, so a change in Settings counts without a restart.
+                let prefs = Prefs::of(&ade::in_force(Some(&c.workspace)).config);
+                watch.offer(fired, prefs, focused(), in_view.as_deref(), Instant::now());
             }
             for n in watch.due(Instant::now()) {
                 let _ = c.shell.send("notify.show", n);
@@ -375,6 +412,7 @@ mod tests {
             cwd: "/w".into(),
             needs_you,
             ask: None,
+            again: false,
         };
         let t0 = Instant::now();
         let later = t0 + WINDOW;
@@ -448,6 +486,7 @@ mod tests {
             cwd: "/w".into(),
             needs_you: true,
             ask: None,
+            again: false,
         };
         let shown = |prefs: Prefs| {
             let mut w = Watch::default();
@@ -513,6 +552,7 @@ mod tests {
             cwd: "/w".into(),
             needs_you,
             ask: None,
+            again: false,
         };
         let t0 = Instant::now();
         let mut w = Watch::default();
@@ -552,7 +592,7 @@ mod tests {
     #[test]
     fn a_needs_you_says_what_it_asks_in_its_body() {
         let mut w = Watch::default();
-        let asks = json!({ "a": "Claude needs your permission to use Bash", "b": "stale" });
+        let asks = json!({ "a": { "id": 1, "text": "Claude needs your permission to use Bash" }, "b": { "id": 1, "text": "stale" } });
         w.transitions(&tabs(&[("a", "working"), ("b", "working")]), &Value::Null);
         let f = w.transitions(&tabs(&[("a", "needs-you"), ("b", "done")]), &asks);
         assert_eq!(
@@ -565,6 +605,50 @@ mod tests {
         let shown = w.due(t0 + WINDOW);
         assert_eq!(shown[0]["body"], "Claude needs your permission to use Bash");
         assert_eq!(shown[1]["body"], "/w/b", "no ask: the folder, as before");
+    }
+
+    /// Decision 0205: the needs-you holds from one question to the next, and each is told once.
+    #[test]
+    fn another_question_is_told_again() {
+        let mut w = Watch::default();
+        let asks = |id: u64| json!({ "a": { "id": id, "text": "Allow?" } });
+        w.transitions(&tabs(&[("a", "working")]), &Value::Null);
+        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(), 1);
+        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(), 0);
+        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(2)).len(), 1);
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "needs-you")]), &Value::Null).len(),
+            0,
+            "answered while a failure still needs them"
+        );
+        assert_eq!(w.transitions(&tabs(&[("a", "working")]), &Value::Null).len(), 0);
+    }
+
+    #[test]
+    fn a_program_that_keeps_asking_is_told_once_in_ten_seconds() {
+        let mut w = Watch::default();
+        let t0 = Instant::now();
+        let mut shown = Vec::new();
+        w.transitions(&tabs(&[("a", "working")]), &Value::Null);
+        for s in 0..13_u64 {
+            let now = t0 + Duration::from_secs(s);
+            // The last one comes after 5 seconds: it is told late, not lost.
+            let n = s.min(5);
+            let asks = json!({ "a": { "id": n + 1, "text": format!("{n}") } });
+            let mut fired = w.transitions(&tabs(&[("a", "needs-you")]), &asks);
+            fired.extend(w.late(now));
+            w.offer(fired, ON, false, None, now);
+            shown.extend(w.due(now));
+        }
+        let bodies: Vec<_> = shown.iter().map(|n| n["body"].as_str().unwrap()).collect();
+        assert_eq!(bodies, ["0", "5"], "alone each time, never three agents");
+        // Held, then answered while a bell keeps the needs-you: its old words are not told.
+        let asks = json!({ "a": { "id": 9, "text": "held" } });
+        let needs = tabs(&[("a", "needs-you")]);
+        let fired = w.transitions(&needs, &asks);
+        w.offer(fired, ON, false, None, t0 + Duration::from_secs(13));
+        w.transitions(&needs, &Value::Null);
+        assert!(w.late(t0 + Duration::from_secs(60)).is_empty());
     }
 
     #[test]

@@ -2558,11 +2558,17 @@ fn notify_body(
 ) -> Result<serde_json::Value, String> {
     use orrery_cli_core::args::{AgentState, AskKind};
     let mut body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
+    if state == AgentState::Failed {
+        body["failed"] = true.into();
+    }
     let Some(ask) = ask else { return Ok(body) };
     if state != AgentState::NeedsYou {
+        let state = match state {
+            AgentState::Failed => "failed",
+            other => other.as_str(),
+        };
         return Err(format!(
-            "`--ask` says what a needs-you asks: write `--state needs-you --ask permission`, not `--state {}`",
-            state.as_str()
+            "`--ask` says what a needs-you asks: write `--state needs-you --ask permission`, not `--state {state}`"
         ));
     }
     body["ask"] = match ask {

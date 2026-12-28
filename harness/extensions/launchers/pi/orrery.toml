@@ -16,6 +16,9 @@ id      = "pi"
 title   = "pi"
 command = "pi"
 args    = []
+# It says what it is doing in its own status record (decision 0205), without asking the terminal
+# first: on Windows the console loses the answer. From pi 1.1.0; an older one ignores it.
+env     = { PI_PROGRAM_STATUS = "1" }
 detect  = ["pi", "--version"]
 install = "https://github.com/earendil-works/pi/tree/main/packages/coding-agent"
 # Continue picks up its last conversation in the directory (decision 0167): added after `args`.

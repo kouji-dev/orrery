@@ -70,7 +70,7 @@ export function watchQueue() {
 }
 
 /** What an agent that waits last told the person (the pane's header shows it too); "" while it works. */
-export const noteOf = (t: Tab) => (t.status() === "needs-you" ? "A permission or a question" : t.status() === "done" ? "Ready for you to look at" : "");
+export const noteOf = (t: Tab) => (t.status() === "needs-you" ? "A permission, a question or a reply that failed" : t.status() === "done" ? "Ready for you to look at" : "");
 
 /** The permission `t` asks that its session's launcher can answer (its `answers`), or null: no Allow, no Deny. */
 export function answerable(t: Tab): Ask | null {

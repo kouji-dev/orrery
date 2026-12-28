@@ -936,6 +936,35 @@ fn a_launcher_says_how_it_continues() {
     assert_eq!(m.launchers()[0].continue_args, ["--continue"]);
 }
 
+/// Decision 0205: a launcher names variables of its CLI, never the node's own.
+#[test]
+fn a_launcher_names_its_clis_variables() {
+    let with = |line: &str| LAUNCHER.replacen("[requires]", &format!("{line}\n\n[requires]"), 1);
+    let read = |line: &str| ExtensionManifest::from_toml_str(&with(line), "p/orrery.toml");
+    let m = read(r#"env = { PI_PROGRAM_STATUS = "1" }"#).unwrap();
+    assert_eq!(m.launchers()[0].env["PI_PROGRAM_STATUS"], "1");
+    for line in [
+        r#"env = { PATH = "x" }"#,
+        r#"env = { Path = "x" }"#,
+        r#"env = { ORRERY_HOME = "x" }"#,
+        r#"env = { orrery_terminal = "x" }"#,
+        r#"env = { "A=B" = "x" }"#,
+        r#"env = { "" = "x" }"#,
+        r#"env = { "1A" = "x" }"#,
+        r#"env = { A = "a\u0000b" }"#,
+    ] {
+        let err = read(line).unwrap_err().to_string();
+        assert!(
+            err.contains("`env.") && err.contains("claude"),
+            "{line}: {err}"
+        );
+    }
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/launchers/pi/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    assert_eq!(m.launchers()[0].env["PI_PROGRAM_STATUS"], "1");
+}
+
 /// Decision 0173: a launcher names the keys that answer its CLI's permission prompt.
 #[test]
 fn a_launcher_names_the_keys_that_answer_a_permission() {

@@ -1004,6 +1004,10 @@ pub struct LauncherDecl {
     /// deny = "\u001b" } }`. Unset: answered in the conversation only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<LauncherAnswers>,
+    /// Variables its CLI is started with (decision 0205): `env = { PI_PROGRAM_STATUS =
+    /// "1" }`. Never `PATH` nor `ORRERY_*`, which the node sets itself.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 /// A launcher's `answers`: by what is asked.
@@ -3077,6 +3081,24 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
             "--effort",
         )
         .map_err(bad)?;
+        for (name, value) in &l.env {
+            let upper = name.to_ascii_uppercase();
+            let named = !name.starts_with(|c: char| c.is_ascii_digit())
+                && !name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if !named || upper == "PATH" || upper.starts_with("ORRERY_") {
+                return Err(bad(format!(
+                    "launcher `{}` has `env.{name}`: name a variable of its CLI, in letters, digits and `_`; `PATH` and `ORRERY_*` are the node's",
+                    l.id
+                )));
+            }
+            if value.contains('\0') {
+                return Err(bad(format!(
+                    "launcher `{}` has a NUL in `env.{name}`: remove it",
+                    l.id
+                )));
+            }
+        }
         if let Some(answers) = &l.answers {
             let Some(keys) = &answers.permission else {
                 return Err(bad(format!(

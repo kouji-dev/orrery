@@ -864,13 +864,21 @@ fn with_focus_reports_on_the_program_hears_out_and_in_as_the_keys_and_the_window
 }
 
 #[test]
-fn a_bell_in_the_output_marks_the_session_as_needing_you() {
+fn the_node_alone_says_that_a_session_needs_you() {
     let node = Node::new();
     let mut app = printed(&node, "$ ");
     app.wait_for("text:1 running").unwrap();
     app.send_host_event(
         "terminal.output",
         json!({ "terminal": "t-01", "seq": 2, "text": "\x07" }),
+    )
+    .unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    // A program that says its state itself may ring as it finishes (decision 0205): only the node knows.
+    app.wait_for("text:1 running").unwrap();
+    app.send_host_event(
+        "terminal.state",
+        json!({ "terminal": "t-01", "state": "needs-you" }),
     )
     .unwrap();
     app.wait_for("text:1 needs you").unwrap();

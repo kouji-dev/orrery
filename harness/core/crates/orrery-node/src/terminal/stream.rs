@@ -81,6 +81,15 @@ impl<N> Subscription<N> {
         self.queue.push_back(Queued::Note(note));
     }
 
+    /// The same, for what only its last value matters: it replaces the waiting one of its kind, so a client that reads
+    /// nothing never owes more than one.
+    pub fn latest(&mut self, note: N) {
+        let kind = std::mem::discriminant(&note);
+        self.queue
+            .retain(|q| !matches!(q, Queued::Note(n) if std::mem::discriminant(n) == kind));
+        self.queue.push_back(Queued::Note(note));
+    }
+
     /// What to send next, if anything.
     pub fn take(&mut self) -> Option<Next<N>> {
         if self.resync {
@@ -152,6 +161,18 @@ mod tests {
         assert_eq!(sub.unacked(), 10);
         sub.ack(ChunkSeq(9));
         assert_eq!(sub.unacked(), 0);
+    }
+
+    #[test]
+    fn the_latest_replaces_the_waiting_one_of_its_kind() {
+        let mut sub = Subscription::new(100);
+        for i in 0..1000 {
+            sub.latest(Some(i));
+        }
+        sub.note(None);
+        assert_eq!(sub.take(), Some(Next::Note(Some(999))));
+        assert_eq!(sub.take(), Some(Next::Note(None)));
+        assert_eq!(sub.take(), None);
     }
 
     #[test]

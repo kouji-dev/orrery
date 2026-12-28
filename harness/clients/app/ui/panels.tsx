@@ -34,6 +34,8 @@ export interface Launcher {
   effort?: string[];
   /** The keys its prompt takes, by what is asked (decision 0173): Needs you offers Allow and Deny for a permission. */
   answers?: { permission?: { allow: string; deny: string } } | null;
+  /** The variables its CLI is started with (decision 0205). */
+  env?: Record<string, string>;
   found: boolean;
 }
 
@@ -79,6 +81,7 @@ export function openAgent(o: {
   }
   const open: { t: string; [k: string]: unknown } = { t: "terminal.open", command: o.command, args: [...o.args, ...(o.picked ?? [])], cwd: o.folder, cols: o.size.cols, rows: o.size.rows, name: o.name };
   if (o.launcher?.state) open.state = o.launcher.state;
+  if (Object.keys(o.launcher?.env ?? {}).length) open.env = o.launcher!.env;
   if (o.resume) Object.assign(open, { saved: o.resume.saved, resume: o.resume.template });
   return ask<{ terminal: string }>(o.machine, open).then((r) => {
     addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine });
@@ -327,7 +330,7 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
   /** Why it cannot be sent now, said; what the tab shows is checked too, for a node that does not know the guard. */
   const cannot = () => {
     if (gone()) no(`${t.name} has stopped`, "start it again, then send");
-    else if (t.ask?.()) no(`${t.name} is asking you something`, "answer it in its tab, then send again");
+    else if (t.ask?.()?.kind === "permission") no(`${t.name} is asking you something`, "answer it in its tab, then send again");
     else if (lines && !paste()) no(`${t.name} takes no paste of several lines: each line would be entered by itself`, "send one line, or paste it there yourself");
     else return false;
     return true;
@@ -509,7 +512,8 @@ export function trackFocus() {
       tab: t ? { ...described(t), ...extra } : null,
       tabs: tabs().map(described),
       // What each needs-you asks, in the CLI's words: a notification's body (decision 0173 §7); the views never see it.
-      asks: Object.fromEntries(tabs().flatMap((x) => (x.ask?.()?.text ? [[x.id, x.ask!()!.text]] : []))),
+      // With its id: another question is told again.
+      asks: Object.fromEntries(tabs().flatMap((x) => { const a = x.ask?.(); return a ? [[x.id, { id: a.id, text: a.text }]] : []; })),
       // What a view's `machines()` answers.
       machines: machines(),
       // `look`: the desktop's light or dark; a view is loaded with it, and again when it changes.

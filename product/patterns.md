@@ -186,6 +186,14 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `next_seq` in the store, `effective_mark` in `orrery-session/src/algebra.rs` for the summary a branch stands on, the conformance suite for every store.
 - **Limit:** forks stored before 0.6.0 number from 1.
 
+## One reader of a terminal's state
+
+- **What:** everything that says what a program in a terminal is doing ends in one small state machine, which knows which source wins and when a question is over.
+- **When:** a new source of state (a hook, an escape sequence, a key). Never a second copy in a client.
+- **How:** `Signals` in `orrery-node/src/terminal/signals.rs`. Order: hooks, the program's record (OSC 7501), OSC 9;4 with 9 and 777, the bell. Clients draw `terminal.state`.
+- **Used by:** Orrery Desktop, its notifications and tray; the terminal client sends the record.
+- **Limit:** text a program prints can fake a state, so it never gives an Allow.
+
 ## A tool sizes its page to what the model gets
 
 - **What:** the kernel tells each call how large its result may be before it is cut (`result_bytes`, in bytes of JSON). A tool with more to say answers one page

@@ -263,7 +263,7 @@ fn an_agent_shows_model_and_effort_and_starts_through_its_launcher() {
     node.answer(
         "launchers",
         json!([{ "ext": "claude-code", "id": "claude", "title": "Claude Code", "command": "claude", "args": [], "install": null, "state": "hooks", "resume": ["--resume", "{session}"], "glyph": "C", "color": "#d97757", "found": true,
-                 "models": ["sonnet", "opus"], "model": ["--model", "{model}"], "efforts": ["low", "medium", "high"], "effort": ["--effort", "{effort}"] },
+                 "models": ["sonnet", "opus"], "model": ["--model", "{model}"], "efforts": ["low", "medium", "high"], "effort": ["--effort", "{effort}"], "env": { "PROBE": "1" } },
                { "ext": "codex", "id": "codex", "title": "Codex", "command": "codex", "args": ["--full-auto"], "install": null, "state": "bell", "found": true }]),
     );
     let (mut app, store) = dialog(&node, json!({}));
@@ -283,6 +283,7 @@ fn an_agent_shows_model_and_effort_and_starts_through_its_launcher() {
     assert_eq!(open["args"], json!(["--effort", "high"]));
     assert_eq!(open["name"], "claude");
     assert_eq!(open["state"], "hooks");
+    assert_eq!(open["env"], json!({ "PROBE": "1" }));
 }
 
 #[test]

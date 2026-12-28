@@ -296,6 +296,8 @@ pub fn restore() {
     }
     if RAW.swap(false, Ordering::SeqCst) {
         let mut out = stdout();
+        // Its last status record goes with it (decision 0205).
+        let _ = out.write_all(b"\x1b]7501;state=clear\x07");
         // The cursor goes back as the person had it: their shape, shown.
         let _ = out.execute(SetCursorStyle::DefaultUserShape);
         let _ = out.execute(Show);

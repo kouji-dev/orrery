@@ -58,8 +58,6 @@ export interface Tab {
   status: Signal<Status>;
   /** What its needs-you asks, while it holds; `null` once a state comes with none. Agents' tabs only. */
   ask?: Signal<Ask | null>;
-  /** The last state reported that is not `needs-you`: shown again after the next input. */
-  last?: Status;
   /** Rises when its machine connects again: the terminal attaches anew. */
   gen: Signal<number>;
   /** What the program asked for in its output: bracketed paste (`?2004`), application cursor keys (`?1`). */
