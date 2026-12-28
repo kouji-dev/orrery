@@ -10,7 +10,7 @@ repository.workspace = true
 
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.6.0", path = "../../core/crates/orrery-agui" }
+orrery-agui = { version = "0.6.1", path = "../../core/crates/orrery-agui" }
 orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
 async-trait = { workspace = true }

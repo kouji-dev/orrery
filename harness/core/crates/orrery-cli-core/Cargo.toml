@@ -1,6 +1,6 @@
 [package]
 name = "orrery-cli-core"
-version = "0.6.0"
+version = "0.6.1"
 description = "The orrery command tree but its node and Cloud commands, as a library for orrery-node and the orrery binary."
 edition.workspace = true
 rust-version.workspace = true
@@ -46,7 +46,7 @@ orrery-transport = { path = "../orrery-transport" }
 orrery-relay = { path = "../orrery-relay" }
 sha2 = { workspace = true }
 base64 = { workspace = true }
-orrery-agui = { version = "0.6.0", path = "../orrery-agui" }
+orrery-agui = { version = "0.6.1", path = "../orrery-agui" }
 # `orrery ui preview` (plan 42): the binder the host and every client use.
 orrery-bind = { path = "../orrery-bind" }
 orrery-ext-api = { workspace = true }

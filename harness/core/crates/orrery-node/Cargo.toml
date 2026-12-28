@@ -1,6 +1,6 @@
 [package]
 name = "orrery-node"
-version = "0.6.0"
+version = "0.6.1"
 description = "The orrery node and Cloud commands, and a joined node's Cloud wire and session replication. Host code."
 edition.workspace = true
 rust-version.workspace = true
@@ -48,7 +48,7 @@ base64 = { workspace = true }
 blake3 = { workspace = true }
 # Wakes the extension loop on an install instead of walking the tree on a timer.
 notify = { workspace = true }
-orrery-agui = { version = "0.6.0", path = "../orrery-agui" }
+orrery-agui = { version = "0.6.1", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }
 orrery-client = { workspace = true }

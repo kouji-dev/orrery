@@ -13,8 +13,8 @@ repository.workspace = true
 # No HTTP client on purpose: every request goes through the broker's `fetch`.
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.6.0", path = "../../../core/crates/orrery-ext-api" }
-orrery-proto = { version = "0.6.0", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.6.1", path = "../../../core/crates/orrery-ext-api" }
+orrery-proto = { version = "0.6.1", path = "../../../core/crates/orrery-proto" }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 
