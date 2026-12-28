@@ -14,7 +14,7 @@ repository.workspace = true
 [dependencies]
 orrery-platform = { workspace = true }
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.5.0", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-api = { version = "0.6.0", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 globset = { workspace = true }

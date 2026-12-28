@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/ext",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Write an Orrery extension in Node: defineExtension, the brokered ctx, and the JSON-RPC guest half.",
   "license": "MIT",
   "type": "module",

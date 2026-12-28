@@ -25,9 +25,9 @@ http = ["dep:reqwest", "dep:rustls"]
 # publishable, `path` makes it build in-tree. At split time the path goes and
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
-orrery-provider = { version = "0.5.0", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.5.0", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.5.0", path = "../../../core/crates/orrery-ext-api" }
+orrery-provider = { version = "0.6.0", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.6.0", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.6.0", path = "../../../core/crates/orrery-ext-api" }
 async-trait = { workspace = true }
 futures-core = { workspace = true }
 futures-util = { workspace = true }

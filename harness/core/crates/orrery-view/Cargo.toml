@@ -1,6 +1,6 @@
 [package]
 name = "orrery-view"
-version = "0.5.0"
+version = "0.6.0"
 description = "Write an Orrery ADE view in Rust: the calls of @getorrery/app, a tree of components, and one macro to export it (decision 0157)."
 edition.workspace = true
 rust-version.workspace = true

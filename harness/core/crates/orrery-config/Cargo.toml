@@ -1,6 +1,6 @@
 [package]
 name = "orrery-config"
-version = "0.5.0"
+version = "0.6.0"
 description = "The five configuration layers, their TOML merge, provenance, profiles and trust gating."
 edition.workspace = true
 rust-version.workspace = true

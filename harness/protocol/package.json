@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/protocol",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Generated Orrery wire types. Produced by `cargo xtask typegen`; never hand-edited.",
   "type": "module",
   "types": "protocol.d.ts",
