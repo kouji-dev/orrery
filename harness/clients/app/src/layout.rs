@@ -967,10 +967,7 @@ motion = \"fast\"
             c.place("files:tree", "pane.left"),
             ("sidebar.bottom".into(), 0)
         );
-        assert_eq!(
-            c.place("prs:list", "sidebar.top"),
-            ("pane.left".into(), 0)
-        );
+        assert_eq!(c.place("prs:list", "sidebar.top"), ("pane.left".into(), 0));
         // The height: the layout's, the manifest's, then a quarter.
         assert_eq!(
             c.height("backlog:list", Some(ViewHeight::Percent(30))),

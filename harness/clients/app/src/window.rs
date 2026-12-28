@@ -575,34 +575,28 @@ mod win {
     use nsh_engine::HostChannel;
     use nsh_platform_windows::{
         App, AppOptions, AppView, Bundle, Limits, fatal_error,
-        windows::{
-            Win32::{
-                Foundation::{HWND, POINT},
-                Graphics::Gdi::{
-                    CombineRgn, CreateRectRgn, DeleteObject, MapWindowPoints, RGN_DIFF,
-                    SetWindowRgn,
+        windows::Win32::{
+            Foundation::{HWND, POINT},
+            Graphics::Gdi::{
+                CombineRgn, CreateRectRgn, DeleteObject, MapWindowPoints, RGN_DIFF, SetWindowRgn,
+            },
+            System::Ole::OleInitialize,
+            UI::{
+                HiDpi::{
+                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
+                    SetProcessDpiAwarenessContext,
                 },
-                System::{
-                    Ole::OleInitialize,
+                Input::KeyboardAndMouse::{
+                    GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
+                    VK_SHIFT,
                 },
-                UI::{
-                    HiDpi::{
-                        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-                        SetProcessDpiAwarenessContext,
-                    },
-                    Input::KeyboardAndMouse::{
-                        GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
-                        VK_SHIFT,
-                    },
-                    WindowsAndMessaging::{
-                        DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
-                        IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
-                        PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
-                        SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                        SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_APP,
-                        WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN,
-                        WM_SYSKEYDOWN,
-                    },
+                WindowsAndMessaging::{
+                    DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
+                    IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
+                    PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
+                    SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+                    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN,
+                    WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
                 },
             },
         },
@@ -610,11 +604,7 @@ mod win {
     use serde_json::{Value, json};
 
     use super::Look;
-    use crate::{
-        host::Core,
-        layout::AdeConfig,
-        window::tray,
-    };
+    use crate::{host::Core, layout::AdeConfig, window::tray};
 
     #[link(name = "kernel32")]
     unsafe extern "system" {

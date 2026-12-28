@@ -187,14 +187,7 @@ impl<S: Sys> Pass<S> {
             self.menu_asked = true;
         }
         if rescan_asked || (laid_out && *panes != self.panes) {
-            self.kinds = rescan(
-                &mut self.views,
-                sys,
-                core,
-                config,
-                panes,
-                rescan_asked,
-            );
+            self.kinds = rescan(&mut self.views, sys, core, config, panes, rescan_asked);
             self.panes = panes.clone();
         }
         if self.kinds != self.kinds_announced {
@@ -294,10 +287,7 @@ impl<S: Sys> Pass<S> {
         if popup_key.is_none() {
             self.raised = None;
         }
-        let menu_px: Vec<super::Rect> = menus
-            .iter()
-            .map(|m| super::pixels(m, dpi))
-            .collect();
+        let menu_px: Vec<super::Rect> = menus.iter().map(|m| super::pixels(m, dpi)).collect();
         let seen = sys.seen();
         for view in &mut self.views {
             let at = blocks
@@ -1016,9 +1006,6 @@ mod tests {
             )
             .unwrap(),
         };
-        assert_eq!(
-            listed(&moved),
-            ("sidebar.bottom".into(), "30%".into())
-        );
+        assert_eq!(listed(&moved), ("sidebar.bottom".into(), "30%".into()));
     }
 }

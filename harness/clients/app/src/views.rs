@@ -177,19 +177,8 @@ pub(crate) fn rescan<A: Surface>(
                 .unwrap_or_else(|| crate::extensions::title_case(surface));
             if let Some(pos) = list.iter().position(|v| v.key == key) {
                 let mut view = list.remove(pos);
-                (
-                    view.place,
-                    view.order,
-                    view.title,
-                    view.shows,
-                    view.height,
-                ) = (
-                    at.place,
-                    at.order,
-                    title,
-                    decl.shows.as_str(),
-                    at.height,
-                );
+                (view.place, view.order, view.title, view.shows, view.height) =
+                    (at.place, at.order, title, decl.shows.as_str(), at.height);
                 view.icon.clone_from(&decl.icon);
                 if installed_again {
                     view.refresh(ext, &decl.entry);
@@ -205,19 +194,8 @@ pub(crate) fn rescan<A: Surface>(
                 }
             };
             let mut view = View::fresh(key, ext, surface, &decl.entry, (channel, params, app));
-            (
-                view.title,
-                view.place,
-                view.order,
-                view.shows,
-                view.height,
-            ) = (
-                title,
-                at.place,
-                at.order,
-                decl.shows.as_str(),
-                at.height,
-            );
+            (view.title, view.place, view.order, view.shows, view.height) =
+                (title, at.place, at.order, decl.shows.as_str(), at.height);
             view.icon.clone_from(&decl.icon);
             view.rebuild = rebuild(ext, decl);
             next.push(view);

@@ -56,7 +56,9 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
     if !cfg!(any(windows, target_os = "macos")) {
-        eprintln!("orrery-desktop: Windows and macOS only; on this system run `orrery` in a terminal");
+        eprintln!(
+            "orrery-desktop: Windows and macOS only; on this system run `orrery` in a terminal"
+        );
         return ExitCode::FAILURE;
     }
     // Before anything else, and before any thread: the PATH a terminal has (an app opened from the Finder gets the

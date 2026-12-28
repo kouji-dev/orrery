@@ -1,9 +1,7 @@
 //! Extensions' views, headless: compiled as the app compiles them, mounted on nsh's engine with a fake host on the
 //! channel. No paid API, no real node.
 
-use std::{
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 use nsh_core::{Points, Size};
 use nsh_engine::{EngineConfig, HostChannel};

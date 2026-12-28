@@ -349,7 +349,8 @@ fn the_header_says_what_a_waiting_agent_asked_for() {
     );
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The rail's row no longer says it: the pane's header does, after the directory (the queue is closed).
-    app.wait_for("text:A permission, a question or a reply that failed").unwrap();
+    app.wait_for("text:A permission, a question or a reply that failed")
+        .unwrap();
     let close = rect(&app, "label:Close pane");
     let note = rect(&app, "text:A permission, a question or a reply that failed");
     assert!(

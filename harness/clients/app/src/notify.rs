@@ -330,12 +330,8 @@ pub fn serve(core: &Core) {
             // Copied only when the tabs moved: an idle pass is one comparison under the lock.
             let moved = {
                 let s = c.shared.lock();
-                (s.tabs != last.0 || s.ask_texts != last.1).then(|| {
-                    (
-                        s.tabs.clone(),
-                        s.ask_texts.clone(),
-                    )
-                })
+                (s.tabs != last.0 || s.ask_texts != last.1)
+                    .then(|| (s.tabs.clone(), s.ask_texts.clone()))
             };
             let mut fired = Vec::new();
             if let Some((tabs, asks)) = moved {
@@ -344,7 +340,9 @@ pub fn serve(core: &Core) {
             }
             fired.extend(watch.late(Instant::now()));
             if !fired.is_empty() {
-                let in_view = c.shared.lock().focus["terminal"].as_str().map(str::to_owned);
+                let in_view = c.shared.lock().focus["terminal"]
+                    .as_str()
+                    .map(str::to_owned);
                 // Read when something fired, so a change in Settings counts without a restart.
                 let prefs = Prefs::of(&ade::in_force(Some(&c.workspace)).config);
                 watch.offer(fired, prefs, focused(), in_view.as_deref(), Instant::now());
@@ -613,15 +611,29 @@ mod tests {
         let mut w = Watch::default();
         let asks = |id: u64| json!({ "a": { "id": id, "text": "Allow?" } });
         w.transitions(&tabs(&[("a", "working")]), &Value::Null);
-        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(), 1);
-        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(), 0);
-        assert_eq!(w.transitions(&tabs(&[("a", "needs-you")]), &asks(2)).len(), 1);
         assert_eq!(
-            w.transitions(&tabs(&[("a", "needs-you")]), &Value::Null).len(),
+            w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(),
+            1
+        );
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "needs-you")]), &asks(1)).len(),
+            0
+        );
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "needs-you")]), &asks(2)).len(),
+            1
+        );
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "needs-you")]), &Value::Null)
+                .len(),
             0,
             "answered while a failure still needs them"
         );
-        assert_eq!(w.transitions(&tabs(&[("a", "working")]), &Value::Null).len(), 0);
+        assert_eq!(
+            w.transitions(&tabs(&[("a", "working")]), &Value::Null)
+                .len(),
+            0
+        );
     }
 
     #[test]
