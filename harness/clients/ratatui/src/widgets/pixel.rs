@@ -449,7 +449,7 @@ mod tests {
                 .collect()
         };
         let (dark, light) = (colours(false), colours(true));
-        assert!(light.contains(&rgb(0x99_6100)), "paper's amber");
+        assert!(light.contains(&rgb(0x85_5400)), "paper's amber");
         assert!(!light.contains(&rgb(0xd9_a441)), "not graphite's");
         assert!(dark.contains(&rgb(0xd9_a441)));
         assert!(dark.contains(&rgb(0xff_ffff)), "a white planet on graphite");
