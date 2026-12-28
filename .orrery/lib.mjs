@@ -33,11 +33,14 @@ export function stamped(text) {
   let last = ''
   return parseLines(text).map(l => ({ ...l, at: last = l.at ?? l.answered ?? l.started ?? l.time ?? last }))
 }
+// What the user may still decide on: the builder does not have it, and it is not closed
+export const OPEN = ['draft', 'new', 'later']
 export function combine(texts) {
   const all = new Map(), taken = new Set()
   const lines = Object.entries(texts).flatMap(([by, text]) => stamped(text).map(l => ({ l, by }))).sort((x, y) => x.l.at < y.l.at ? -1 : x.l.at > y.l.at ? 1 : 0)
   for (const { l, by } of lines) {
-    if (by === 'ideator' && taken.has(l.id)) continue    // the builder has it: a change that crossed it on the way comes too late
+    const users = l.review && OPEN.includes(all.get(l.id)?.status)    // the user's word counts in whichever file it came, until it is being built
+    if (by === 'ideator' && taken.has(l.id) && !users) continue    // the builder has it: a change that crossed it on the way comes too late
     if (by === 'ideator' && taken.has(l.into)) continue    // merged into one that is already being built without it: it stays an idea of its own
     if (by === 'builder' && l.status && l.status !== 'new') taken.add(l.id)
     all.set(l.id, { ...all.get(l.id), ...l })
@@ -68,6 +71,15 @@ export const items = () => combine(texts())
 export const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
   maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim()
 export const quiet = f => { try { return f() } catch { } }
+export const worktrees = () => (quiet(() => git('worktree', 'list', '--porcelain')) ?? '').split('\n\n').filter(Boolean).map(w => ({
+  dir: w.match(/^worktree (.*)$/m)?.[1], branch: w.match(/^branch refs\/heads\/(.*)$/m)?.[1] })).filter(w => w.dir && fs.existsSync(w.dir))
+/** The bucket of every worktree as one: a line that several hold counts once. */
+export function everywhere(trees = worktrees()) {
+  const all = texts()
+  for (const [by, file] of Object.entries(BUCKET))
+    all[by] = [...new Set([read(`${root}/${file}`), ...trees.map(w => read(path.join(w.dir, file)))].join('\n').split('\n').filter(Boolean))].join('\n')
+  return all
+}
 // Changed files outside product/, where designs of dropped runs may stay
 export const dirty = () => git('status', '--porcelain', '--', '.', ':!product')
 

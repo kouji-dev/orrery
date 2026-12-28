@@ -3,19 +3,9 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { root, read, texts, combine, stamped, parse, git, quiet, mergedRuns, laneOf, turn, reviewLimit, BUCKET, LOOPS } from '../../../.orrery/lib.mjs'
+import { root, read, combine, everywhere, worktrees, stamped, parse, quiet, mergedRuns, laneOf, turn, LOOPS } from '../../../.orrery/lib.mjs'
 
 const port = Number(process.argv[2]) || 4500
-const worktrees = () => (quiet(() => git('worktree', 'list', '--porcelain')) ?? '').split('\n\n').filter(Boolean).map(w => ({
-  dir: w.match(/^worktree (.*)$/m)?.[1], branch: w.match(/^branch refs\/heads\/(.*)$/m)?.[1] })).filter(w => w.dir && fs.existsSync(w.dir))
-
-/** The bucket of every worktree as one: a line that several hold counts once. */
-function bucket(trees) {
-  const all = texts()
-  for (const [by, file] of Object.entries(BUCKET))
-    all[by] = [...new Set([read(`${root}/${file}`), ...trees.map(w => read(path.join(w.dir, file)))].join('\n').split('\n').filter(Boolean))].join('\n')
-  return all
-}
 
 /** Where an idea stands, for the person who reads it. */
 function group(i, all, merged) {
@@ -26,7 +16,7 @@ function group(i, all, merged) {
 }
 
 function data() {
-  const trees = worktrees(), lines = bucket(trees), all = combine(lines)
+  const trees = worktrees(), lines = everywhere(trees), all = combine(lines)
   const merged = all.some(i => i.status === 'built') ? mergedRuns() : new Set()
   const history = Object.groupBy(Object.values(lines).flatMap(stamped).sort((x, y) => x.at < y.at ? -1 : 1), l => l.id)
   const finished = id => { const i = all.find(x => x.id === id); return i?.into ? finished(i.into) : ['built', 'released', 'done'].includes(i?.status) }
@@ -43,8 +33,7 @@ function data() {
     return { name, on: w.s.on, at: w.s.at, text: step?.text, stage: step?.stage, dir: w.dir, branch: w.branch, rests: w.s.restUntil > Date.now(),
       last: log.length ? JSON.parse(log.at(-1)) : undefined }
   })
-  return { items, loops, limit: reviewLimit(),
-    questions: trees.map(w => ({ dir: w.dir, text: read(path.join(w.dir, 'product/approvals.md')).trim() })).filter(q => q.text),
+  return { items, loops,
     scans: trees.flatMap(w => read(path.join(w.dir, '.orrery/scans.jsonl')).split('\n').filter(Boolean).map(l => JSON.parse(l))).sort((x, y) => x.time < y.time ? 1 : -1) }
 }
 

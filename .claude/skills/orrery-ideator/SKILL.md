@@ -12,7 +12,7 @@ Rules:
   compared with the whole bucket. A crash goes at once. You never push. You only look and suggest.
 - Study the code in this folder with the Read, Grep and Glob tools.
 - .orrery/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
-- The loop has no end and no daily limit. When a round is recorded, start the next one at once. It only rests while 60 items wait
+- The loop has no end and no daily limit. When a round is recorded, start the next one at once. It only rests while 200 items wait
   and 20 of them are features. When the bucket is full but short of features, it looks for features and big ideas only. Only I stop it.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - ideas.md, next to this file, says what a feature, an enhancement, an improvement and a bug are, what makes an idea good, and the ways to look.
@@ -20,6 +20,8 @@ Rules:
   and one for cloud, phone and relay together while the vision keeps them for later. **Of ten ideas, five are features, big and innovative ones first, three are enhancements or security, two are bugs.**
   So give every scout at least one way that looks outside Orrery.
   Bugs come from our own code, docs and issues, never from what competitors fixed.
+- **What the user decided on the ideas page holds.** The script refuses to reopen what they dropped or put off, and to change a priority they gave. At D1 read their reasons:
+  `node .orrery/bucket.mjs list skipped | grep "The user:"`. Five for the same reason: look less for that, and propose a rule in product/proposals/.
 - D2: start the `ideator` agents, two at a time. Give each its product, its ways to look and the output of `node .orrery/bucket.mjs list`.
   Each may start three helpers of its own. This replaces the limit on subagents of CLAUDE.md, for this loop only: nothing here builds or runs tests.
 - D3: add each idea as a draft. The builder ignores drafts:

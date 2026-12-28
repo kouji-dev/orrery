@@ -1,5 +1,5 @@
 {
-  "openIdeas": 60,
+  "openIdeas": 200,
   "unreviewedRuns": 1000,
   "openFeatures": 20,
   "mix": { "features": 5, "care": 3, "fixes": 2 },

@@ -1,6 +1,8 @@
 // .orrery/bucket.mjs: the feedback bucket. Lines are only ever added, so no reason is lost.
 import fs from 'node:fs'
-import { dir, root, read, fail, FILE, BUCKET, who, items, dirty, unreviewed, reviewLimit, LANES, laneOf, turn, isFull, notCompared } from './lib.mjs'
+import os from 'node:os'
+import { share } from './sync.mjs'
+import { OPEN, combine, everywhere, dir, root, read, fail, FILE, BUCKET, who, items, dirty, unreviewed, reviewLimit, LANES, laneOf, turn, isFull, notCompared } from './lib.mjs'
 
 const STATUS = ['draft', 'new', 'doing', 'later', 'skipped', 'split', 'merged', 'built', 'released', 'done']
 const KINDS = ['crash', 'security', 'bug', 'improvement', 'enhancement', 'feature']
@@ -17,14 +19,20 @@ if (opt.kind && !KINDS.includes(opt.kind)) fail('Kind must be one of: ' + KINDS.
 const priority = p => Math.min(5, Math.max(1, Number(p) || 3))
 // Best first: a crash, then the lane whose turn it is, then priority, and a big idea before a small one
 const rank = lane => (x, y) => (y.kind === 'crash') - (x.kind === 'crash') || (laneOf(y, all) === lane) - (laneOf(x, all) === lane)
-  || x.priority - y.priority || (y.size === 'big') - (x.size === 'big') || x.time.localeCompare(y.time)
+  || x.priority - y.priority || !!y.kept - !!x.kept || (y.size === 'big') - (x.size === 'big') || x.time.localeCompare(y.time)
 const canStart = () => all.filter(i => i.status === 'new' && (!i.after || finished(i.after)))
 // What an item waits for is finished, also when that was merged into another one
 const finished = id => { const i = all.find(i => i.id === id); return i?.into ? finished(i.into) : ['built', 'released', 'done'].includes(i?.status) }
 const runOf = i => i.run && `${i.run}: ${i.subject}${i.step ? `, ended at ${i.step}` : ''}`
 const line = i => [i.id, i.time.slice(0, 16), i.status, i.valid && 'validated', i.size === 'big' && 'big', 'P' + i.priority, i.product, i.kind, 'from ' + i.source, i.title,
   i.detail, i.group && 'group ' + i.group, i.hint && 'hint: ' + i.hint, i.parent && 'part of ' + i.parent, i.into && 'merged into ' + i.into, i.after && 'after ' + i.after, runOf(i),
-  i.reason && `(${i.answered.slice(0, 16)}: ${i.reason})`].filter(Boolean).join(' | ')
+  i.kept && 'the user wants it', i.scope && 'smaller, says the user, leave out: ' + i.scope, i.note && 'the user notes: ' + i.note, i.reason && `(${i.answered.slice(0, 16)}: ${i.reason})`].filter(Boolean).join(' | ')
+// What the user decided on the ideas page stays, until the user changes it there
+const held = i => i.held && who() !== 'user' && fail(`The user decided this one: ${i.reason} Only the user opens it again, on the ideas page`)
+const ranked = i => i.ranked && who() !== 'user' && opt.priority && priority(opt.priority) !== i.priority && fail(`The user gave ${i.id} priority ${i.priority}. It stays`)
+// Why the user drops an idea. The page (.claude/skills/orrery-ideas/view.html) offers the same ones.
+const WHY = { useless: 'not useful', exists: 'Orrery or another tool already does it', duplicate: 'the same as another idea', direction: 'not our direction',
+  cost: 'too big for what it gives', facts: 'the facts are wrong', other: 'another reason' }
 
 if (cmd === 'add') {
   if (!a || !opt.source || !opt.kind || !opt.product)
@@ -45,6 +53,8 @@ if (cmd === 'add') {
   const i = get(a)
   if (!STATUS.includes(b)) fail('Status must be one of: ' + STATUS.join(', '))
   if (!c) fail('Give a reason')
+  held(i); ranked(i)
+  if (i.kept && who() === 'ideator' && ['skipped', 'later'].includes(b)) fail('The user wants this one. Only the builder may put it aside, when it cannot be built')
   if (b === 'doing') fail('Start a run: run "subject" ' + a)
   if (b === 'merged') fail('Name what it goes into: merge ID ' + a + ' "reason"')
   if (b === 'split' && !all.some(x => x.parent === a)) fail('Add the parts first, with --parent ' + a)
@@ -56,6 +66,7 @@ if (cmd === 'add') {
   const i = get(a), change = Object.fromEntries(['product', 'kind', 'priority', 'title', 'detail', 'size'].filter(k => opt[k]).map(k => [k, opt[k]]))
   if (!Object.keys(change).length) fail('Use: edit ID --product "harness, desktop" --kind bug --priority 2 --title "..." --detail "..."')
   if (change.size && change.size !== 'big') fail('Size is only for big ideas: --size big. A big idea stays big')
+  ranked(i)
   if (change.priority) change.priority = priority(change.priority)
   if (change.kind && change.kind !== i.kind && [change.kind, i.kind].includes('security')) fail('Add it again with --kind security: this text is already in the public file, or must stay out of it')
   append(fileOf(i.kind), { id: a, ...change })
@@ -113,9 +124,38 @@ if (cmd === 'add') {
   console.log(shown.map(line).join('\n') || 'Nothing to work on')
   const mates = first?.group ? all.filter(i => i.group === first.group && i.status === 'new' && i !== first) : []
   if (mates.length) console.log(`\nIn the same group as the first one:\n` + mates.map(line).join('\n'))
+} else if (cmd === 'review') {    // what the user decided on the ideas page. The guard refuses it when the user is not here
+  if (!a) fail('Use: review FILE [FILE ...], the files that Export on the ideas page saved')
+  const now = combine(everywhere()), text = t => t === undefined || (typeof t === 'string' && t.length <= 2000), one = t => t?.replace(/\s+/g, ' ').trim() || undefined
+  // Read everything before anything is written, so a bad file changes nothing
+  const reviews = args.slice(1).map(f => {
+    let r; try { r = JSON.parse(read(f.replace(/^~(?=[\\/])/, () => os.homedir()))) } catch { fail(`${f} is not there, or is not a review`) }
+    if (typeof r?.made !== 'string' || !Array.isArray(r.changes)) fail(f + ' is not a review')
+    for (const c of r.changes) if (!c || !/^F[a-z0-9]+$/.test(c.id) || ![undefined, 'keep', 'drop', 'later'].includes(c.verdict) || (c.verdict === 'drop' && !Object.hasOwn(WHY, c.why))
+      || ![undefined, 1, 2, 3, 4, 5].includes(c.priority) || ![c.comment, c.scope, c.note].every(text)) fail(`${f} has a change this script does not know: ${JSON.stringify(c)}`)
+    return r
+  })
+  const left = [], done = {}
+  for (const { made, changes } of reviews.sort((x, y) => x.made < y.made ? -1 : 1)) for (const c of changes) {
+    const i = now.find(i => i.id === c.id), said = one(c.comment)
+    if (!i || !OPEN.includes(i.status)) { left.push(`  ${c.id} ${i ? `is ${i.status} by now: ${i.title}` : 'is in no bucket of this computer'}`); continue }
+    if (i.review >= made) { left.push(`  ${c.id} was saved before: ${i.title}`); continue }
+    const o = { id: c.id, review: made,
+      ...(c.verdict === 'keep' && { status: 'new', valid: true, kept: true, held: false, ...(i.status !== 'new' && { reason: 'The user wants it.', answered: new Date() }) }),
+      ...(c.verdict === 'drop' && { status: 'skipped', kept: false, held: true, why: c.why, reason: `The user: ${WHY[c.why]}.${said ? ' ' + said : ''}`, answered: new Date() }),
+      ...(c.verdict === 'later' && { status: 'later', kept: false, held: true, reason: `The user: not now.${said ? ' It waits for: ' + said : ''}`, answered: new Date() }),
+      ...(c.priority && { priority: c.priority, ranked: true }), ...(one(c.scope) && { scope: one(c.scope) }), ...(one(c.note) && !i.note?.includes(one(c.note)) && { note: [i.note, one(c.note)].filter(Boolean).join(' / ') }) }
+    append(fileOf(i.kind), o); Object.assign(i, o)
+    const what = c.verdict ? { keep: 'kept', drop: 'dropped', later: 'for later' }[c.verdict] : 'changed'
+    done[what] = (done[what] ?? 0) + 1
+  }
+  console.log('Saved: ' + (Object.entries(done).map(([w, n]) => `${n} ${w}`).join(', ') || 'nothing') + (left.length ? `\nNot changed:\n${left.join('\n')}` : ''))
+  const often = Object.entries(Object.groupBy(now.filter(i => i.why && i.status === 'skipped'), i => i.why)).filter(([w, l]) => w !== 'other' && l.length >= 5)
+  if (often.length) console.log('Dropped often for one reason. Look less for these, and propose a rule: ' + often.map(([w, l]) => `${WHY[w]} (${l.length})`).join(', '))
+  if (Object.keys(done).length && who() === 'ideator') share('D8')    // the builder reads them from main
 } else if (cmd === 'list') {
   console.log(all.filter(i => !a || i.status === a).map(line).join('\n') || 'Empty')
 } else if (cmd === 'scanned') {
   if (!a) console.log(lines(dir + '/scans.jsonl').map(s => `${s.time.slice(0, 16)} | ${s.part}`).join('\n') || 'Nothing yet')
   else append(dir + '/scans.jsonl', { time: new Date(), part: a })
-} else fail('Use: add, set, edit, merge, group, alone, compare, run, next, list or scanned')
+} else fail('Use: add, set, edit, merge, group, alone, compare, run, next, list or scanned. For the user: review FILE')

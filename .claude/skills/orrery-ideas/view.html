@@ -10,7 +10,7 @@
 </script>
 <style>
   * { box-sizing: border-box }
-  html { background: var(--bg) }
+  html { background: var(--bg); scroll-padding-top: var(--top) }
   body { margin: 0 auto; max-width: 1440px; padding: 24px 28px 48px; color: var(--ink); font: 14px/1.5 var(--font-ui) }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0 } ul, ol { list-style: none }
   h1 { font-size: 20px; font-weight: 600 } h2 { font-size: 14px; font-weight: 600 }
@@ -23,40 +23,53 @@
   .loop p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .state { float: right; color: var(--ink-3) } .state::before { content: '○ ' } .state.on { color: var(--st-running) } .state.on::before { content: '● ' }
 
-  #needs { margin-top: 24px } #needs ul { margin-top: 8px; border: 1px solid var(--attn-line); border-radius: var(--r-md); background: var(--attn-fill) }
-  #needs li { padding: 10px 16px; display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center } #needs li + li { border-top: 1px solid var(--attn-line) }
-  #needs code { color: var(--ink-2) }
-  .btn { background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 3px 10px; cursor: pointer; white-space: nowrap } .btn:hover { background: var(--panel-3) }
+  .btn { background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 3px 10px; cursor: pointer; white-space: nowrap } .btn:hover { background: var(--panel-3) } .btn[aria-pressed=true] { background: var(--ui-sel); border-color: var(--ui-focus); font-weight: 600 }
 
   form { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 8px }
   input, select { height: 32px; background: var(--panel); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 0 10px } input { flex: 1; min-width: 200px }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start }
+  main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start }
   summary { cursor: pointer; padding: 12px 0 6px; font-weight: 600 } summary span { font-weight: 400 }
   .row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); padding: 8px; cursor: pointer }
   .row:hover { background: var(--panel) } .row[aria-current=true] { background: var(--ui-sel) }
   .row .p { color: var(--ink-3); font-variant-numeric: tabular-nums } .row .p.top { color: var(--ink); font-weight: 600 }
   .row small { display: block; font-size: 12.5px; color: var(--ink-3) } .row .kind { font-size: 12.5px; color: var(--ink-2) } .row .kind.hot { color: var(--sem-del) }
 
-  #detail { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--panel); border-radius: var(--r-md); padding: 20px 24px }
+  /* An idea nobody builds yet can be reviewed: a box to choose it, the idea, and what to do with it */
+  .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; align-items: center; border-top: 1px solid var(--hair) } .item .row { border-top: 0 }
+  .item input[type=checkbox], .pick input { flex: none; min-width: 0; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--ui-focus) }
+  .item.dropped .row > span { opacity: .55 } .pick { display: flex; gap: 8px; align-items: center; padding: 4px 0 8px; font-size: 12.5px; color: var(--ink-3) }
+  .acts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center } .acts select { flex: none; height: 28px; padding: 0 4px; font-size: 12.5px } .acts .btn { height: 28px; font-size: 12.5px }
+  .mine { grid-column: 2 / -1; margin: 0 8px 8px 44px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere } .mine .link { margin-left: 8px }
+  #detail .acts { margin: 12px 0 4px } #detail .mine { margin: 6px 0 0 }
+  #top { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg) } #bar { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; padding: 8px 12px; background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: var(--r-md) }
+  #bar .pick { padding: 0; color: var(--ink); font-variant-numeric: tabular-nums } #bar .grow { flex: 1 } #bar :disabled { opacity: .45; cursor: default } .btn.main { border-color: var(--ui-focus); font-weight: 600 }
+  dialog { width: min(480px, calc(100vw - 32px)); background: var(--panel); color: var(--ink); border: 1px solid var(--hair-2); border-radius: var(--r-md); padding: 20px 24px } dialog::backdrop { background: rgb(0 0 0 / .5) }
+  dialog form { display: grid; gap: 12px; margin: 12px 0 0 } dialog label { display: grid; gap: 4px; font-size: 13px } dialog select { width: 100% }
+  textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--hair-2); border-radius: var(--r-sm); padding: 8px 10px; min-height: 84px; resize: vertical }
+  dialog .acts { justify-content: flex-end } #saved { margin-top: 8px; padding: 12px 16px; background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: var(--r-md); overflow-wrap: anywhere } #saved:empty { display: none }
+
+  #detail { position: sticky; top: var(--top); max-height: calc(100vh - var(--top) - 16px); overflow-y: auto; background: var(--panel); border-radius: var(--r-md); padding: 20px 24px }
   #detail h2 { font-size: 18px; line-height: 1.35 } #detail h3 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 18px }
   #detail p { margin-top: 6px; max-width: 70ch; overflow-wrap: anywhere } #detail a { color: var(--ui-link) } #close { display: none; float: right }
   .link { background: none; border: 0; padding: 0; color: var(--ui-link); cursor: pointer; text-align: left }
   .past li { margin-top: 8px; padding-left: 14px; border-left: 2px solid var(--hair-2) }
   #scans li { padding: 2px 0 }
   @media (max-width: 900px) {
-    body { padding: 16px } #loops, main { grid-template-columns: minmax(0, 1fr) }
+    body { padding: 16px } .item { grid-template-columns: auto minmax(0, 1fr) } .item > .acts { grid-column: 2; padding: 0 8px 8px 44px } #loops, main { grid-template-columns: minmax(0, 1fr) }
     #detail { position: fixed; inset: 0; max-height: none; border-radius: 0; z-index: 1 } #detail.idle { display: none } #close { display: block }
   }
 </style>
 <h1>Orrery ideas</h1>
 <p id="error" role="alert"></p>
 <section id="loops" aria-label="The loops"></section>
-<section id="needs" aria-labelledby="needs-title" hidden><h2 id="needs-title">Needs you</h2><ul></ul></section>
 <form onsubmit="return false">
   <input id="search" type="search" placeholder="Search ideas" aria-label="Search ideas">
   <select id="kind" aria-label="Kind"></select><select id="product" aria-label="Product"></select>
+  <select id="mine" aria-label="Your review"><option value="">Every idea</option><option value="todo">Not reviewed yet</option><option value="changes">My changes</option></select>
 </form>
+<div id="top"><div id="bar" role="group" aria-label="Actions on the selected ideas"></div><div id="saved" role="status"></div></div>
 <main><div id="list"></div><article id="detail" class="idle" aria-live="polite"></article></main>
+<dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-for" class="soft"></p><form method="dialog"></form></dialog>
 <script>
   const $ = id => document.getElementById(id)
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), typeof props === 'string' ? { textContent: props } : props); e.append(...kids.filter(k => k != null && k !== '')); return e }
@@ -97,32 +110,134 @@
     }))
   }
 
-  function needs() {
-    const need = [], copy = (words, code, button) => need.push(el('li', {}, el('span', words), button ?? el('button', { className: 'btn', textContent: 'Copy command', onclick: async e => {
-      await navigator.clipboard.writeText(code); e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy command', 1500) } }), code && el('code', code)))
-    for (const q of data.questions) copy(`The loops ask: ${q.text.split('\n')[0].replace(/^#+ /, '')} Answer at the end of the file.`, `${q.dir}/product/approvals.md`, '')
-    const runs = Object.entries(Object.groupBy(data.items.filter(i => i.group === 'review'), i => i.run)), b = data.loops.find(l => l.name === 'builder')
-    for (const [run, list] of runs) copy(`Review ${run}, ${list[0].subject} (${list.length} ${list.length > 1 ? 'ideas' : 'idea'})${runs.length >= data.limit ? '. The builder waits for this' : ''}`,
-      `git log -p --grep="Orrery-Run: ${run}$" ${b?.branch ?? ''}`.trim())
-    $('needs').hidden = !need.length; $('needs').querySelector('ul').replaceChildren(...need)
+  // The review. Nothing leaves this browser until Export, and nothing changes the ideas until the file is read by bucket.mjs review.
+  const CAN = ['draft', 'next', 'later'], can = i => CAN.includes(i?.group)
+  // The same reasons as WHY in .orrery/bucket.mjs
+  const WHY = { useless: 'Not useful', exists: 'Orrery or another tool already does it', duplicate: 'The same as another idea', direction: 'Not our direction', cost: 'Too big for what it gives', facts: 'The facts are wrong', other: 'Another reason' }
+  const KEY = 'orrery-review', picked = new Set()
+  let mine = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+  const keep = () => localStorage.setItem(KEY, JSON.stringify(mine))
+  function change(ids, what) {
+    for (const id of ids) {
+      const { made, ...old } = mine[id] ?? {}, c = { ...old, ...what }
+      if ('verdict' in what && what.verdict !== 'drop') delete c.why
+      if ('verdict' in what && !('comment' in what)) delete c.comment
+      if (c.priority === find(id).priority) delete c.priority
+      for (const k in c) if (c[k] === undefined || c[k] === '') delete c[k]
+      if (Object.keys(c).length) mine[id] = c; else delete mine[id]
+    }
+    keep(); $('saved').replaceChildren(); draw()
+  }
+  const undo = ids => { for (const id of ids) delete mine[id]; keep(); draw() }
+  const words = c => [c.verdict === 'keep' && 'Keep', c.verdict === 'drop' && `Drop: ${WHY[c.why].toLowerCase()}${c.comment ? ', ' + c.comment : ''}`, c.verdict === 'later' && `Later${c.comment ? ', it waits for: ' + c.comment : ''}`,
+    c.priority && 'P' + c.priority, c.scope && 'Smaller, leave out: ' + c.scope, c.note && 'Comment: ' + c.note].filter(Boolean).join(' · ')
+
+  const ASK = {
+    drop: { title: 'Drop', button: 'Drop', text: 'Comment', key: 'comment', why: true },
+    later: { title: 'Keep for later', button: 'Later', text: 'What does it wait for?', key: 'comment' },
+    scope: { title: 'Make it smaller', button: 'Descope', text: 'What should be left out?', key: 'scope', must: true },
+    note: { title: 'Comment for the builder', button: 'Save', text: 'Comment', key: 'note', must: true } }
+  function ask(kind, ids, after) {
+    const a = ASK[kind], box = $('ask'), old = ids.length === 1 ? mine[ids[0]] ?? {} : {}, form = box.querySelector('form')
+    const why = a.why && el('select', { required: true, id: 'ask-why' }, el('option', { value: '', textContent: 'Choose a reason' }), ...Object.entries(WHY).map(([value, textContent]) => el('option', { value, textContent, selected: old.why === value })))
+    const text = el('textarea', { maxLength: 2000, required: !!a.must, value: ['drop', 'later'].includes(kind) && old.verdict !== kind ? '' : old[a.key] ?? '' }), label = el('span', a.text)
+    // Two reasons say nothing without their comment
+    if (why) (why.onchange = () => { text.required = ['duplicate', 'other'].includes(why.value); label.textContent = why.value === 'duplicate' ? 'Which idea?' : text.required ? 'Comment' : 'Comment, if you like' })()
+    $('ask-title').textContent = a.title; $('ask-for').textContent = ids.length > 1 ? `${ids.length} ideas` : find(ids[0]).title
+    form.replaceChildren(...[why && el('label', {}, 'Reason', why), el('label', {}, label, text),
+      el('div', { className: 'acts' }, el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: () => box.close() }), el('button', { className: 'btn main', textContent: a.button }))].filter(Boolean))
+    form.onsubmit = () => {
+      const said = text.value.trim()
+      change(ids, { [a.key]: said, ...(['drop', 'later'].includes(kind) && { verdict: kind }), ...(why && { why: why.value }) })
+      after?.()
+    }
+    box.showModal()
+  }
+  /** What can be done with these ideas. `at` names the place, so the focus finds its way back after a redraw. */
+  function acts(ids, at, after) {
+    const c = ids.length === 1 ? mine[ids[0]] ?? {} : {}, one = ids.length === 1 && find(ids[0])
+    const verdict = (v, name, run) => el('button', { className: 'btn', type: 'button', id: `${at}-${v}`, textContent: name, ariaPressed: String(c.verdict === v), onclick: run })
+    const p = el('select', { id: at + '-p', ariaLabel: 'Priority', title: 'Priority, 1 is the highest', onchange: () => p.value && change(ids, { priority: +p.value }) },
+      ...(one ? [] : [el('option', { value: '', textContent: 'Priority' })]), ...[1, 2, 3, 4, 5].map(n => el('option', { value: n, textContent: 'P' + n, selected: one && (c.priority ?? one.priority) === n })))
+    const more = el('select', { id: at + '-more', ariaLabel: 'More', onchange: () => { const k = more.value; more.value = ''; ask(k, ids, after) } },
+      ...[['', 'More'], ['later', 'Later…'], ['scope', 'Descope…'], ['note', 'Comment…']].map(([value, textContent]) => el('option', { value, textContent })))
+    return el('div', { className: 'acts' }, verdict('keep', one?.group === 'later' ? 'Bring back' : 'Keep', () => { change(ids, { verdict: c.verdict === 'keep' ? undefined : 'keep' }); after?.() }),
+      verdict('drop', 'Drop', () => ask('drop', ids, after)), p, more)
+  }
+  const said = id => mine[id] && el('p', { className: 'mine' }, words(mine[id]), mine[id].made && ' · exported', el('button', { className: 'link', type: 'button', textContent: 'Undo', onclick: () => undo([id]) }))
+
+  function save(name, made, ids) {
+    const file = `${name}-${made.slice(0, 19).replace(/[:T]/g, '-')}.json`
+    const changes = ids.map(id => { const { made: _, ...c } = mine[id]; return { id, title: find(id).title, ...c } })
+    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ made, changes }, null, 2) + '\n'], { type: 'application/json' })), download: file })
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+    return file
+  }
+  function exportAll() {
+    const made = new Date().toISOString(), ids = Object.keys(mine), secret = id => find(id).kind === 'security'
+    const files = [['orrery-review', ids.filter(id => !secret(id))], ['orrery-review-private', ids.filter(secret)]].filter(([, l]) => l.length).map(([n, l]) => save(n, made, l))
+    for (const id of ids) mine[id].made = made
+    keep(); draw()
+    const command = 'node .orrery/bucket.mjs review ' + files.map(f => '"~/Downloads/' + f + '"').join(' ')
+    $('saved').replaceChildren(el('p', `${ids.length} change${ids.length > 1 ? 's' : ''} saved in your downloads. To apply them, tell the ideator, or run this in its folder:`), el('code', command), ' ',
+      el('button', { className: 'btn', type: 'button', textContent: 'Copy', onclick: async e => { await navigator.clipboard.writeText(command); e.target.textContent = 'Copied' } }),
+      files.length > 1 || secret(ids[0]) ? el('p', { className: 'soft', textContent: 'The private file holds security problems: do not share it.' }) : '')
+  }
+  /** Above the lists: choose everything that is shown, and act on what is chosen. */
+  function bar() {
+    const n = Object.keys(mine).length, sel = [...picked], open = shown.filter(i => can(i) && (filtered() || !shut.get(i.group))), ids = new Set(open.map(i => i.id))
+    const on = open.filter(i => picked.has(i.id)).length, away = sel.filter(id => !ids.has(id)).length, clear = () => { picked.clear(); draw() }
+    const bulk = acts(sel, 'bar', clear)
+    if (!sel.length) for (const b of bulk.children) b.disabled = true
+    $('bar').replaceChildren(...[el('label', { className: 'pick' }, el('input', { type: 'checkbox', id: 'bar-all', disabled: !open.length, checked: on > 0 && on === open.length, indeterminate: on > 0 && on < open.length,
+      onchange: () => { for (const i of open) on === open.length ? picked.delete(i.id) : picked.add(i.id); draw() } }),
+      sel.length ? `${sel.length} selected${away ? `, ${away} not in view` : ''}` : `Select all ${open.length}`), bulk,
+      sel.some(id => mine[id]) && el('button', { className: 'link', type: 'button', textContent: 'Undo these', onclick: () => undo(sel) }),
+      sel.length && el('button', { className: 'link', type: 'button', textContent: 'Clear the selection', onclick: clear }), el('span', { className: 'grow' }),
+      n && el('button', { className: 'link', type: 'button', textContent: 'Undo all', onclick: () => ask2(`Undo all ${n} changes?`, () => undo(Object.keys(mine))) }),
+      el('button', { className: 'btn main', type: 'button', id: 'export', disabled: !n, textContent: n ? `Export ${n} change${n > 1 ? 's' : ''}` : 'Export', onclick: exportAll })].filter(Boolean))
+  }
+  function ask2(question, yes) {
+    const box = $('ask'), form = box.querySelector('form')
+    $('ask-title').textContent = question; $('ask-for').textContent = 'The ideas themselves do not change.'
+    form.replaceChildren(el('div', { className: 'acts' }, el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: () => box.close() }), el('button', { className: 'btn main', textContent: 'Undo all' })))
+    form.onsubmit = yes; box.showModal()
+  }
+  /** Forget what was applied, and what the builder took in the meantime. */
+  function settle() {
+    let gone = 0
+    for (const [id, c] of Object.entries(mine)) {
+      const i = find(id)
+      if (c.made && i?.review >= c.made) delete mine[id]
+      else if (!can(i)) { delete mine[id]; gone++ }
+    }
+    for (const id of picked) if (!can(find(id))) picked.delete(id)
+    keep()
+    if (gone) $('saved').textContent = `${gone} of your changes no longer apply: the idea is being built, or is closed by now.`
   }
 
+  let shown = []
+  const filtered = () => ['search', 'kind', 'product', 'mine'].some(id => $(id).value)
   function list() {
-    const text = $('search').value.toLowerCase(), kind = $('kind').value, product = $('product').value, filtered = text || kind || product
-    const shown = data.items.filter(i => (!kind || i.kind === kind) && (!product || products(i).includes(product))
+    const text = $('search').value.toLowerCase(), kind = $('kind').value, product = $('product').value, review = $('mine').value
+    shown = data.items.filter(i => (!kind || i.kind === kind) && (!product || products(i).includes(product))
+      && (!review || (can(i) && (review === 'changes' ? mine[i.id] : !mine[i.id] && !i.review)))
       && `${i.id} ${i.title} ${i.detail} ${i.reason ?? ''} ${i.run ?? ''} ${i.subject ?? ''}`.toLowerCase().includes(text))
-    const row = i => el('button', { className: 'row', type: 'button', id: 'r-' + i.id, ariaCurrent: String(i.id === chosen), onclick: () => choose(i.id) },
+    const row = i => !can(i) ? line(i) : el('div', { className: 'item' + (mine[i.id]?.verdict === 'drop' ? ' dropped' : '') },
+      el('input', { type: 'checkbox', id: 'c-' + i.id, ariaLabel: 'Select ' + i.title, checked: picked.has(i.id), onchange: e => { e.target.checked ? picked.add(i.id) : picked.delete(i.id); draw() } }), line(i), acts([i.id], 'a-' + i.id), said(i.id))
+    const line = i => el('button', { className: 'row', type: 'button', id: 'r-' + i.id, ariaCurrent: String(i.id === chosen), onclick: () => choose(i.id) },
       el('span', { className: 'p' + (i.priority === 1 ? ' top' : ''), textContent: 'P' + i.priority, title: 'Priority, 1 is the highest' }),
-      el('span', {}, i.title, el('small', [products(i).map(cap).join(', '), i.size === 'big' && 'big', i.group === 'building' && i.subject, i.group === 'closed' && WORDS[i.status].toLowerCase(),
+      el('span', {}, i.title, el('small', [can(i) && cap(i.kind), products(i).map(cap).join(', '), i.size === 'big' && 'big', i.group === 'building' && i.subject, i.group === 'closed' && WORDS[i.status].toLowerCase(),
         i.waits && 'waits for: ' + (find(i.waits)?.title ?? i.waits)].filter(Boolean).join(' · '))),
-      el('span', { className: 'kind' + (['crash', 'security'].includes(i.kind) ? ' hot' : ''), textContent: cap(i.kind) }))
+      can(i) ? '' : el('span', { className: 'kind' + (['crash', 'security'].includes(i.kind) ? ' hot' : ''), textContent: cap(i.kind) }))
+    const all = l => { const on = l.every(i => picked.has(i.id)); return el('label', { className: 'pick' }, el('input', { type: 'checkbox', checked: on, onchange: () => { for (const i of l) on ? picked.delete(i.id) : picked.add(i.id); draw() } }), `Select these ${l.length}`) }
     const parts = GROUPS.map(([g, name]) => [g, name, shown.filter(i => i.group === g)]).filter(([, , l]) => l.length)
     $('list').replaceChildren(...parts.map(([g, name, l]) => {
-      const d = el('details', { open: filtered ? true : !shut.get(g) }, el('summary', {}, name + ' ', el('span', { className: 'soft', textContent: l.length })), ...l.map(row))
-      d.firstChild.onclick = () => shut.set(g, d.open)
+      const d = el('details', { open: filtered() ? true : !shut.get(g) }, el('summary', {}, name + ' ', el('span', { className: 'soft', textContent: l.length })), can(l[0]) ? all(l) : '', ...l.map(row))
+      d.firstChild.onclick = () => { shut.set(g, d.open); bar() }
       return d
     }), ...(parts.length ? [] : [el('p', { className: 'soft', textContent: data.items.length ? 'No idea matches. Clear the search or the filters.' : 'No ideas yet. Start the ideator: bash .orrery/start.sh ideator' })]),
-    ...(data.scans.length && !filtered ? [el('details', { id: 'scans', open: !shut.get('scans') && shut.has('scans') }, el('summary', { onclick: () => shut.set('scans', $('scans').open) }, 'Already studied ', el('span', { className: 'soft', textContent: data.scans.length })),
+    ...(data.scans.length && !filtered() ? [el('details', { id: 'scans', open: !shut.get('scans') && shut.has('scans') }, el('summary', { onclick: () => shut.set('scans', $('scans').open) }, 'Already studied ', el('span', { className: 'soft', textContent: data.scans.length })),
       el('ul', {}, ...data.scans.map(s => el('li', {}, s.part, el('span', { className: 'soft', textContent: `  ${ago(s.time)}` })))))] : []))
   }
 
@@ -137,20 +252,23 @@
   }
   function detail() {
     const i = find(chosen), box = $('detail'); box.classList.toggle('idle', !i)
-    if (!i) return box.replaceChildren(el('p', { className: 'soft', textContent: 'Choose an idea to read it. The arrow keys move through the list.' }))
+    if (!i) return box.replaceChildren(el('p', { className: 'soft', textContent: 'Choose an idea to read it. The arrow keys move through the list. K keeps it, D drops it, L is for later, 1 to 5 set the priority, S makes it smaller, C adds a comment, U takes it back.' }))
     const to = id => el('p', {}, el('button', { className: 'link', type: 'button', textContent: find(id)?.title ?? id, onclick: () => choose(id) }))
     const links = [['Part of', [i.parent]], ['Merged into', [i.into]], ['Comes after', [i.after]], ['Its parts', data.items.filter(x => x.parent === i.id).map(x => x.id)],
       ['Merged into it', data.items.filter(x => x.into === i.id).map(x => x.id)],
       ['In the same group', i.group ? data.items.filter(x => x.group === i.group && x !== i).map(x => x.id) : []]].filter(([, ids]) => ids.some(Boolean))
     const past = [[i.time, `Found by ${i.source}`]]
     for (const h of i.history) {
+      if (h.review) { past.push([h.at, 'You: ' + [h.kept && 'keep it', h.held && `${WORDS[h.status].toLowerCase()}. ${h.reason.replace('The user: ', '')}`, h.priority && 'priority ' + h.priority, h.scope && 'leave out ' + h.scope, h.note && 'comment: ' + h.note].filter(Boolean).join(', ')]); continue }
       if (h.started) past.push([h.started, `Building started, in ${h.run}: ${h.subject}`])
       else if (h.approved) past.push([h.at, 'You said yes'])
       else if (h.answered) past.push([h.answered, `${WORDS[h.status] ?? h.status}${h.reason ? ': ' + h.reason : ''}`])
     }
     box.replaceChildren(el('button', { id: 'close', className: 'btn', type: 'button', textContent: 'Close', onclick: () => choose('') }), el('h2', i.title),
       el('p', { className: 'soft', textContent: [WORDS[i.status], `P${i.priority}`, i.size === 'big' && 'Big', i.kind === 'security' ? 'Security, private to this computer' : cap(i.kind), products(i).map(cap).join(', ')].filter(Boolean).join(' · ') }),
-      ...story(i.detail), ...(i.hint ? [el('h3', 'Hint for the builder'), el('p', i.hint)] : []), ...links.flatMap(([name, ids]) => [el('h3', name), ...ids.map(to)]),
+      ...(can(i) ? [acts([i.id], 'd'), said(i.id) ?? ''] : []), ...story(i.detail),
+      ...(i.scope ? [el('h3', 'Smaller, you said. Leave out'), el('p', i.scope)] : []), ...(i.note ? [el('h3', 'Your comment'), el('p', i.note)] : []), ...(i.hint ? [el('h3', 'Hint for the builder'), el('p', i.hint)] : []), ...links.flatMap(([name, ids]) => [el('h3', name), ...ids.map(to),
+        name === 'In the same group' && can(i) ? el('p', {}, el('button', { className: 'btn', type: 'button', textContent: 'Select the whole group', onclick: () => { for (const id of [i.id, ...ids]) if (can(find(id))) picked.add(id); draw() } })) : '']),
       el('h3', 'What happened'), el('ol', { className: 'past' }, ...past.reverse().map(([t, words]) => el('li', {}, words, el('div', { className: 'soft', title: new Date(t).toLocaleString(), textContent: ago(t) })))),
       el('p', { className: 'soft' }, el('code', i.id)))
   }
@@ -158,26 +276,34 @@
   function draw() {
     const focus = document.activeElement?.id, scroll = $('detail').scrollTop, same = $('detail').dataset.id === chosen
     options($('kind'), 'Every kind', data.items.map(i => i.kind)); options($('product'), 'Every product', data.items.flatMap(products))
-    loops(); needs(); list(); detail()
+    loops(); list(); detail(); bar()
     $('detail').dataset.id = chosen; $('detail').scrollTop = same ? scroll : 0
-    if (focus?.startsWith('r-')) $(focus)?.focus({ preventScroll: true })
+    if (focus) $(focus)?.focus({ preventScroll: true })
   }
   async function load() {
     try {
+      // A redraw would close the menu or the question that is open
+      if (data && ($('ask').open || document.activeElement?.closest('.acts select'))) return
       const r = await fetch('/data'), text = await r.text()
       if (!r.ok) throw Error(text)
       $('error').textContent = ''
-      if (text !== before) { data = JSON.parse(text); before = text; draw() }
+      if (text !== before) { data = JSON.parse(text); before = text; settle(); draw() }
     } catch (e) { $('error').textContent = `Cannot read the ideas (${e.message}). Start the page again: node .claude/skills/orrery-ideas/view.mjs` }
   }
-  for (const id of ['search', 'kind', 'product']) $(id).addEventListener('input', () => data && draw())
+  for (const id of ['search', 'kind', 'product', 'mine']) $(id).addEventListener('input', () => data && draw())
   document.addEventListener('keydown', e => {
+    if (!data || $('ask').open || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input:not([type=checkbox]), select, textarea')) return
     if (e.key === 'Escape' && chosen) return choose('')
-    if (!['ArrowDown', 'ArrowUp'].includes(e.key) || e.target.matches('input, select')) return
-    const rows = [...document.querySelectorAll('.row')].filter(r => r.closest('details').open), at = rows.findIndex(r => r.ariaCurrent === 'true')
-    const row = rows[e.key === 'ArrowDown' ? at + 1 : Math.max(0, at - 1)]
-    if (row) { e.preventDefault(); choose(row.id.slice(2), true) }
+    const go = by => { const rows = [...document.querySelectorAll('.row')].filter(r => r.closest('details').open), at = rows.findIndex(r => r.ariaCurrent === 'true'), row = rows[Math.max(0, at + by)]
+      if (row) choose(row.id.slice(2), true) }
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); return go(e.key === 'ArrowDown' ? 1 : -1) }
+    // The review by keyboard. A decision moves on to the next idea, a priority stays, so it can be followed by one.
+    const i = find(chosen), next = () => go(1), k = e.key.toLowerCase()
+    if (!can(i)) return
+    const keys = { k: () => { change([i.id], { verdict: 'keep' }); next() }, d: () => ask('drop', [i.id], next), l: () => ask('later', [i.id], next), s: () => ask('scope', [i.id]), c: () => ask('note', [i.id]), u: () => undo([i.id]) }
+    if (/^[1-5]$/.test(k)) change([i.id], { priority: +k }); else if (keys[k]) { e.preventDefault(); keys[k]() }
   })
+  new ResizeObserver(([e]) => document.documentElement.style.setProperty('--top', e.target.offsetHeight + 'px')).observe($('top'))    // the panel and the arrow keys stay clear of the bar
   document.addEventListener('visibilitychange', () => document.hidden || load())
   setInterval(() => document.hidden || load(), 5000)
   load()

@@ -265,6 +265,51 @@ test('a question is asked once, its answer is found again, and what is refused o
   assert.equal(node(builder, 'ask.mjs', 'answer', 'Qnone', 'x').status, 1);
 });
 
+test('what the user decided on the ideas page holds, reaches the builder, and never touches what is being built', (t) => {
+  const l = setup(t), { top, builder, ideator, node, ok, add, at } = l;
+  at('ideator', ideator, 'D3');
+  const [drop, kept, taken, parked, secret] = ['drop me', 'keep me', 'already taken', 'parked', 'a hole'].map((n) => add(ideator, n, '--draft', ...(n === 'a hole' ? ['--kind', 'security'] : [])));
+  for (const id of [drop, taken, parked]) { ok(ideator, 'bucket.mjs', 'set', id, 'new', 'validated'); ok(ideator, 'bucket.mjs', 'alone', id, 'x'); }
+  finish(l, 'D8');
+  at('builder', builder, 'I1');
+  ok(builder, 'step.mjs', 'builder', 'show');
+  ok(builder, 'bucket.mjs', 'set', parked, 'later', 'not now');
+  ok(builder, 'bucket.mjs', 'run', 's', taken);
+  const review = (made, ...changes) => { const f = join(top, 'review.json'); writeFileSync(f, JSON.stringify({ made, changes })); return f; };
+  const list = (cwd, status) => ok(cwd, 'bucket.mjs', 'list', status);
+  const now = () => new Date().toISOString();
+
+  // One change that is wrong, and none is made
+  assert.equal(node(ideator, 'bucket.mjs', 'review', review(now(), { id: kept, verdict: 'keep' }, { id: drop, verdict: 'drop', why: 'no such reason' })).status, 1);
+  assert.match(list(ideator, 'draft'), /keep me/);
+
+  const file = review(now(), { id: drop, verdict: 'drop', why: 'useless', comment: 'nobody\nasks' }, { id: kept, verdict: 'keep', priority: 1, scope: 'the phone' },
+    { id: taken, verdict: 'drop', why: 'useless' }, { id: parked, verdict: 'keep' }, { id: secret, priority: 5, note: 'after the release' });
+  const out = ok(ideator, 'bucket.mjs', 'review', file);
+  assert.match(out, /1 dropped, 2 kept, 1 changed[^]*is doing by now: already taken/);
+  assert.match(ok(ideator, 'bucket.mjs', 'review', file), /Saved: nothing[^]*was saved before/);
+  assert.match(list(ideator, 'skipped'), /drop me.*The user: not useful\. nobody asks/);
+
+  // No loop goes back on it
+  for (const a of [['set', drop, 'new', 'x'], ['set', kept, 'later', 'x'], ['edit', kept, '--priority', '4'], ['set', kept, 'new', 'x', '--priority', '4']]) assert.equal(node(ideator, 'bucket.mjs', ...a).status, 1, a.join(' '));
+
+  // The builder has it once its run is over, also for what it had put aside itself. The private one only stays on this computer
+  ok(builder, 'bucket.mjs', 'set', taken, 'later', 'x');
+  at('builder', builder, 'I1');
+  ok(builder, 'step.mjs', 'builder', 'show');
+  assert.match(list(builder, 'skipped'), /drop me/);
+  assert.match(list(builder, 'new'), /keep me.*the user wants it.*leave out: the phone/);
+  assert.match(list(builder, 'new'), /parked/);
+  assert.equal(node(builder, 'bucket.mjs', 'set', drop, 'new', 'x').status, 1);
+  assert.doesNotMatch(readFileSync(join(ideator, 'product', 'bucket-ideator.jsonl'), 'utf8'), /after the release/);
+
+  // A loop that runs alone cannot speak for the user
+  writeFileSync(join(ideator, '.orrery', 'session-ideator'), 'loop');
+  const guard = spawnSync(process.execPath, ['.orrery/guard.mjs'], { cwd: ideator, encoding: 'utf8',
+    input: JSON.stringify({ session_id: 'loop', hook_event_name: 'PreToolUse', cwd: ideator, tool_input: { command: 'node .orrery/bucket.mjs review /tmp/x.json' } }) });
+  assert.equal(guard.status, 2);
+});
+
 test('two runs without a merge stop the builder, and a squash merge starts it again', (t) => {
   const { builder, remote, git, node, ok, add, run } = setup(t);
   run('one');

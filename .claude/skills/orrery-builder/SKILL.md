@@ -22,6 +22,8 @@ Rules:
   - `run "subject" ID ID ID` starts a run and marks its items as doing. `merge INTO ID "reason"` puts one item into another.
   - A `group` and its `hint` come from the ideator: ideas with one cause or of one feature, and where to split. `next` shows the group of its first item.
     Decide with it what to merge, take together or split, after checking it in the code. The hint is advice, not proof.
+  - `the user wants it`, `leave out` and `the user notes` come from the user's own review: build it without what they leave out, and follow the note.
+    What they dropped or put off stays so, and so does a priority they gave.
   - `set ID status "reason"`. Statuses: new, later, skipped, split, built, released, done. It also saves the step at which the item left the run.
 - You may read product/vision.md and .orrery/workflow.md, never change them. To suggest a change,
   write a new file in product/proposals/, named like 2027-01-31-1855.md:
