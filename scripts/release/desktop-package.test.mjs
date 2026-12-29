@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { artifacts, binDir, cargoArgs, stageArgs, infoPlist, makensisArgs, makensisCandidates, parseArgs } from './desktop-package.mjs';
 
 test('options: release by default, debug to try quickly, a typo says what exists', () => {
-  assert.deepEqual(parseArgs([]), { profile: 'release', out: 'dist-desktop', sign: false, build: true });
+  assert.deepEqual(parseArgs([]), { profile: 'release', out: 'dist-desktop', sign: false, build: true, target: null });
   assert.deepEqual(parseArgs(['--profile', 'debug', '--sign', '--no-build', '--out', 'x']), {
-    profile: 'debug', out: 'x', sign: true, build: false,
+    profile: 'debug', out: 'x', sign: true, build: false, target: null,
   });
   assert.throws(() => parseArgs(['--profile', 'fast']), /release or debug/);
   assert.throws(() => parseArgs(['--sing']), /--sign/);
@@ -53,4 +53,13 @@ test('Info.plist gets the version, and refuses one that is not x.y.z', () => {
 test("Orrery's own extensions are staged for the app, never into the person's home", () => {
   assert.deepEqual(stageArgs('release'), ['xtask', 'dev-extensions', '--shipped', '--profile', 'release', '--no-install']);
   assert.deepEqual(stageArgs('release', true).slice(-2), ['--package', 'orrery-desktop']);
+  assert.deepEqual(stageArgs('release', true, 'x86_64-pc-windows-msvc').slice(-2), ['--target', 'x86_64-pc-windows-msvc']);
+});
+
+test('Windows is built from Linux with --target: its own folder, makensis with dashes', () => {
+  assert.equal(parseArgs(['--target', 'x86_64-pc-windows-msvc']).target, 'x86_64-pc-windows-msvc');
+  assert.throws(() => parseArgs(['--target', 'aarch64-pc-windows-msvc']), /only x86_64-pc-windows-msvc/);
+  assert.ok(binDir({}, 'linux', 'release', 'x64', 'x86_64-pc-windows-msvc').replaceAll('\\', '/').endsWith('target/x86_64-pc-windows-msvc/release'));
+  assert.equal(makensisArgs('1.2.3', 's', 'o', 'linux')[1], '-DVERSION=1.2.3');
+  assert.equal(makensisArgs('1.2.3', 's', 'o', 'win32')[1], '/DVERSION=1.2.3');
 });

@@ -5,8 +5,14 @@
 // payload's `.sig` with Tauri's signer (minisign), from TAURI_SIGNING_PRIVATE_KEY[_PASSWORD], the old ADE's key.
 //
 //   node scripts/release/desktop-package.mjs [--profile release|debug] [--out dist-desktop] [--sign] [--no-build]
+//                                            [--target x86_64-pc-windows-msvc]
 //
-// Limits: Windows x64 and Apple silicon only; macOS is ad-hoc signed (Gatekeeper asks the person to open it by
+// `--target x86_64-pc-windows-msvc` builds and packages Windows from Linux (the release does: 15 minutes there,
+// over an hour on a Windows runner). It needs cargo-xwin's environment (`eval "$(cargo xwin env --target ...)"`),
+// clang, lld, llvm and nsis.
+//
+// Limits: Windows x64 and Apple silicon only; a cross-built Windows app was run on Windows by the release's smoke
+// job only, never by hand; macOS is ad-hoc signed (Gatekeeper asks the person to open it by
 // hand) and was never run from here; `--profile debug` makes an installer that shows a console.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -18,15 +24,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const desktop = join(root, 'harness', 'clients', 'desktop');
 const packaging = join(desktop, 'packaging');
 
+/** The one target built from another system (Linux, with cargo-xwin). */
+export const WINDOWS = 'x86_64-pc-windows-msvc';
+
 export function parseArgs(argv) {
-  const opts = { profile: 'release', out: 'dist-desktop', sign: false, build: true };
+  const opts = { profile: 'release', out: 'dist-desktop', sign: false, build: true, target: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--sign') opts.sign = true;
     else if (a === '--no-build') opts.build = false;
-    else if (a === '--profile' || a === '--out') opts[a.slice(2)] = argv[++i];
-    else throw new Error(`unknown option ${a}: use --profile release|debug, --out <dir>, --sign, --no-build`);
+    else if (a === '--profile' || a === '--out' || a === '--target') opts[a.slice(2)] = argv[++i];
+    else throw new Error(`unknown option ${a}: use --profile release|debug, --out <dir>, --sign, --no-build, --target ${WINDOWS}`);
   }
+  if (opts.target && opts.target !== WINDOWS) throw new Error(`--target ${opts.target}: only ${WINDOWS} is built from another system`);
   if (!['release', 'debug'].includes(opts.profile)) throw new Error(`--profile ${opts.profile}: use release or debug`);
   return opts;
 }
@@ -45,8 +55,9 @@ export function artifacts(version, platform) {
 /** Whether this Mac builds for another arch (`--target aarch64-apple-darwin`); on Apple silicon it builds natively. */
 const cross = (platform, arch) => platform === 'darwin' && arch !== 'arm64';
 
-export function binDir(env, platform, profile, arch = process.arch) {
+export function binDir(env, platform, profile, arch = process.arch, triple = null) {
   const target = env.CARGO_TARGET_DIR || join(root, 'target');
+  if (triple) return join(target, triple, profile);
   return cross(platform, arch) ? join(target, 'aarch64-apple-darwin', profile) : join(target, profile);
 }
 
@@ -54,8 +65,12 @@ export function binDir(env, platform, profile, arch = process.arch) {
 /** Orrery's own extensions (launchers, Performance, providers) staged into `<target>/<profile>/extensions`,
  *  as the harness archive carries them: the app reads them beside `orrery` (`shipped()`), so its agents can start
  *  before anything is installed. */
-export function stageArgs(profile, withApp = false) {
-  return ['xtask', 'dev-extensions', '--shipped', '--profile', profile, '--no-install', ...(withApp ? ['--package', 'orrery-desktop'] : [])];
+export function stageArgs(profile, withApp = false, triple = null) {
+  return [
+    'xtask', 'dev-extensions', '--shipped', '--profile', profile, '--no-install',
+    ...(withApp ? ['--package', 'orrery-desktop'] : []),
+    ...(triple ? ['--target', triple] : []),
+  ];
 }
 
 /** The staged extensions, or a refusal that names the build to run. */
@@ -84,8 +99,12 @@ export function makensisCandidates(env) {
   ].filter(Boolean);
 }
 
-export function makensisArgs(version, stage, outfile) {
-  return ['/V2', `/DVERSION=${version}`, `/DSTAGE=${stage}`, `/DOUTFILE=${outfile}`, join(packaging, 'windows', 'installer.nsi')];
+/** makensis takes `/OPTION` on Windows and `-OPTION` elsewhere, where a leading `/` is a path. */
+const nsisFlag = (host) => (host === 'win32' ? '/' : '-');
+
+export function makensisArgs(version, stage, outfile, host = process.platform) {
+  const f = nsisFlag(host);
+  return [`${f}V2`, `${f}DVERSION=${version}`, `${f}DSTAGE=${stage}`, `${f}DOUTFILE=${outfile}`, join(packaging, 'windows', 'installer.nsi')];
 }
 
 export function infoPlist(template, version) {
@@ -100,7 +119,7 @@ function run(cmd, args, opts = {}) {
 
 function makensis() {
   for (const c of makensisCandidates(process.env)) {
-    if (spawnSync(c, ['/VERSION'], { stdio: 'ignore' }).status === 0) return c;
+    if (spawnSync(c, [`${nsisFlag(process.platform)}VERSION`], { stdio: 'ignore' }).status === 0) return c;
   }
   throw new Error('makensis not found: install NSIS (https://nsis.sourceforge.io) or set MAKENSIS to makensis.exe');
 }
@@ -170,10 +189,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       if (cross(process.platform, process.arch)) {
         run('cargo', cargoArgs(process.platform, opts.profile));
         run('cargo', stageArgs(opts.profile));
-      } else run('cargo', stageArgs(opts.profile, true));
+      } else run('cargo', stageArgs(opts.profile, true, opts.target));
     }
-    const bins = binDir(process.env, process.platform, opts.profile);
-    const payloads = process.platform === 'darwin' ? mac(version, bins, out) : windows(version, bins, out);
+    const platform = opts.target ? 'win32' : process.platform;
+    if (platform !== 'win32' && platform !== 'darwin') throw new Error(`the desktop app packages on Windows and macOS: on ${platform}, pass --target ${WINDOWS}`);
+    const bins = binDir(process.env, process.platform, opts.profile, process.arch, opts.target);
+    const payloads = platform === 'darwin' ? mac(version, bins, out) : windows(version, bins, out);
     if (opts.sign) payloads.forEach(sign);
     console.log(`desktop-package: Orrery ${version} in ${out}`);
   } catch (e) {

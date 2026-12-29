@@ -9,7 +9,8 @@ name: Desktop release
 # (past 0.29.1, the old ADE's last). `publish: false` builds, signs and uploads into a draft, and stops there.
 # Secrets: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), the old ADE's updater key; ORRERY_GH_TOKEN for orrery-releases.
 #
-# Limits: Windows x64 and Apple silicon only; unsigned for SmartScreen and Gatekeeper (ad-hoc on macOS).
+# Limits: Windows x64 and Apple silicon only; unsigned for SmartScreen and Gatekeeper (ad-hoc on macOS). Windows is
+# cross-built with cargo-xwin, which downloads Microsoft's CRT and Windows SDK under their licence at each cold build.
 on:
   workflow_dispatch:
     inputs:
@@ -32,6 +33,153 @@ concurrency:
 
 env:
   RUST_VERSION: "1.97.0"
+  XWIN_VERSION: "0.25.0"
+  REPO: kouji-dev/orrery-releases
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag }}
+      - name: The tag matches the desktop crate's version
+        id: ver
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/clients/desktop/Cargo.toml | head -1)
+          if [ "v$v" != "$TAG" ]; then echo "::error::$TAG but harness/clients/desktop/Cargo.toml is $v"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Open the draft release
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then echo "::error::$TAG is already published in $REPO: release a new version"; exit 1; fi
+            gh release delete "$TAG" --repo "$REPO" --yes
+          fi
+          gh release create "$TAG" --repo "$REPO" --draft --latest=false --title "$TAG" --notes "Orrery $TAG"
+
+  # Windows is built on Linux (cargo-xwin): 15 minutes there, over an hour on a Windows runner. `smoke` then installs
+  # and runs it on Windows before anything is published.
+  build:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 11
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        # A build that fails late keeps what it compiled: the next try is not cold.
+        with:
+          key: desktop-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Windows from Linux (clang, lld, NSIS, cargo-xwin)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld llvm nsis
+          cargo install --locked cargo-xwin --version "$XWIN_VERSION"
+      - name: Build, package and sign
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(cargo xwin env --target ${{ matrix.target }})"
+            node scripts/release/desktop-package.mjs --out dist-desktop --sign --target ${{ matrix.target }}
+          else
+            node scripts/release/desktop-package.mjs --out dist-desktop --sign
+          fi
+      - name: Upload into the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist-desktop/*-setup.exe dist-desktop/*.dmg dist-desktop/*.app.tar.gz dist-desktop/*.sig)
+          gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-setup
+          path: dist-desktop/*-setup.exe
+          retention-days: 1
+
+  # The installer made on Linux, on a real Windows: installs silently, `orrery` answers, every extension is there,
+  # the app starts and stays up.
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-setup
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem *-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer exited $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Orrery"
+          & "$dir\orrery.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "orrery.exe exited $LASTEXITCODE" }
+          $exts = @(Get-ChildItem "$dir\extensions" -Directory)
+          "extensions: $($exts.Count)"
+          if ($exts.Count -lt 20) { throw "only $($exts.Count) extensions installed" }
+          $exes = @(Get-ChildItem "$dir\extensions" -Recurse -Filter *.exe)
+          "extension executables: $($exes.Count)"
+          if ($exes.Count -lt 10) { throw "only $($exes.Count) extension executables installed" }
+          $app = Start-Process "$dir\orrery-desktop.exe" -PassThru
+          Start-Sleep -Seconds 20
+          if ($app.HasExited) { throw "orrery-desktop.exe exited $($app.ExitCode) within 20 seconds" }
+          "orrery-desktop.exe is up (pid $($app.Id))"
+          Stop-Process -Id $app.Id
+
+  publish:
+        description: "Publish as the latest release (off: a draft only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.97.0"
+  XWIN_VERSION: "0.25.0"
   REPO: kouji-dev/orrery-releases
 
 jobs:
@@ -112,7 +260,7 @@ jobs:
           gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
 
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, smoke]
     if: inputs.publish
     runs-on: ubuntu-latest
     env:
