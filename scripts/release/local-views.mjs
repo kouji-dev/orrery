@@ -287,7 +287,7 @@ export function mergeEntries(list, entries, today) {
 }
 
 const REQUIRED = ['id', 'name', 'description', 'author', 'source', 'repository', 'version'];
-const OPTIONAL = ['keywords', 'capabilities', 'groups', 'kinds', 'npm', 'builtin', 'added', 'updated'];
+const OPTIONAL = ['keywords', 'capabilities', 'groups', 'kinds', 'npm', 'builtin', 'added', 'updated', 'release'];
 const KINDS = ['client', 'provider', 'session-store', 'tools', 'commands', 'ui', 'agents'];
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const SOURCE = /^(npm:.+|crate:.+|crates-io:.+|github:.+\/.+|gitlab:.+\/.+|https:\/\/.+|ssh:\/\/.+|git:\/\/.+|git@.+:.+)$/;
@@ -310,6 +310,13 @@ export function checkList(doc) {
     if (Array.isArray(e.groups) && !e.groups.every((g) => g === 'workspace' || g === 'agent')) p.push(`${where}: \`groups\` must be of workspace, agent`);
     if ('builtin' in e && typeof e.builtin !== 'boolean') p.push(`${where}: \`builtin\` must be true or false`);
     for (const k of ['added', 'updated']) if (k in e && !DATE.test(e[k])) p.push(`${where}: \`${k}\` must be YYYY-MM-DD`);
+    if ('release' in e) {
+      const r = e.release;
+      const text = (v) => typeof v === 'string' && v.trim();
+      const ok = r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every((k) => ['tag', 'lang', 'sums'].includes(k))
+        && text(r.tag) && text(r.lang) && (!('sums' in r) || text(r.sums));
+      if (!ok) p.push(`${where}: \`release\` must be { "tag": "…", "lang": "…" }, with an optional \`sums\``);
+    }
     const unknown = Object.keys(e).filter((k) => !REQUIRED.includes(k) && !OPTIONAL.includes(k));
     if (unknown.length) p.push(`${where}: unknown keys ${unknown}`);
     if (typeof e.id === 'string') {

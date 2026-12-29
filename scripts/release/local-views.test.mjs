@@ -159,4 +159,7 @@ test('the entry passes the list check; added kept, updated moves with the versio
   assert.deepEqual([bumped.extensions[1].added, bumped.extensions[1].updated], ['2026-12-01', '2026-12-07']);
   assert.throws(() => mergeEntries({ schema: 1, extensions: [{ ...builtin, id: 'demo' }] }, [e], '2026-12-01'), /already listed as a harness built-in/);
   assert.match(checkList({ schema: 1, extensions: [{ ...e, kinds: ['view'], groups: ['desk'] }] }).join(), /kinds.*groups/);
+  // What the harness release writes for a built-in: where its zip is.
+  assert.deepEqual(checkList({ schema: 1, extensions: [{ ...e, release: { tag: 'harness-v0.6.1', lang: 'rust' } }] }), []);
+  assert.match(checkList({ schema: 1, extensions: [{ ...e, release: { tag: 'v1' } }] }).join(), /release/);
 });
