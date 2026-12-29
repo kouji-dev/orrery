@@ -85,6 +85,9 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        # A build that fails late keeps what it compiled: the next try is not cold (2 hours on the Windows runner).
+        with:
+          cache-on-failure: true
       # The runner image no longer ships NSIS.
       - name: Install NSIS
         if: runner.os == 'Windows'

@@ -54,8 +54,8 @@ export function binDir(env, platform, profile, arch = process.arch) {
 /** Orrery's own extensions (launchers, Performance, providers) staged into `<target>/<profile>/extensions`,
  *  as the harness archive carries them: the app reads them beside `orrery` (`shipped()`), so its agents can start
  *  before anything is installed. */
-export function stageArgs(profile) {
-  return ['xtask', 'dev-extensions', '--shipped', '--profile', profile, '--no-install'];
+export function stageArgs(profile, withApp = false) {
+  return ['xtask', 'dev-extensions', '--shipped', '--profile', profile, '--no-install', ...(withApp ? ['--package', 'orrery-desktop'] : [])];
 }
 
 /** The staged extensions, or a refusal that names the build to run. */
@@ -165,8 +165,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const out = resolve(root, opts.out);
     mkdirSync(out, { recursive: true });
     if (opts.build) {
-      run('cargo', cargoArgs(process.platform, opts.profile));
-      run('cargo', stageArgs(opts.profile));
+      // One cargo run for the app, `orrery` and the extensions: two runs resolve different features and compiled
+      // 254 crates twice (44 of 122 minutes on the Windows runner). A cross build keeps its own run for `--target`.
+      if (cross(process.platform, process.arch)) {
+        run('cargo', cargoArgs(process.platform, opts.profile));
+        run('cargo', stageArgs(opts.profile));
+      } else run('cargo', stageArgs(opts.profile, true));
     }
     const bins = binDir(process.env, process.platform, opts.profile);
     const payloads = process.platform === 'darwin' ? mac(version, bins, out) : windows(version, bins, out);

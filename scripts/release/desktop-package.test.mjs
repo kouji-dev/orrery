@@ -52,4 +52,5 @@ test('Info.plist gets the version, and refuses one that is not x.y.z', () => {
 
 test("Orrery's own extensions are staged for the app, never into the person's home", () => {
   assert.deepEqual(stageArgs('release'), ['xtask', 'dev-extensions', '--shipped', '--profile', 'release', '--no-install']);
+  assert.deepEqual(stageArgs('release', true).slice(-2), ['--package', 'orrery-desktop']);
 });

@@ -672,12 +672,20 @@ pub(crate) fn discover(metadata: &serde_json::Value) -> Result<Vec<DevExt>, Stri
 }
 
 /// `cargo build|zigbuild -j 6 [--release] [--target <triple>] <rest>`.
-/// `build|zigbuild -j 6 [--release] [--target <triple>] <rest>`: cargo's arguments.
+/// Cargo's `-j`: 6, or the machine's CPUs when it has fewer. On a 2-CPU, 8 GB CI runner 6 rustc at once ran out of
+/// memory and the runner was lost.
+fn jobs() -> String {
+    std::thread::available_parallelism()
+        .map_or(6, |n| n.get().min(6))
+        .to_string()
+}
+
+/// `build|zigbuild -j <jobs> [--release] [--target <triple>] <rest>`: cargo's arguments.
 fn build_args(options: &Options, rest: &[String]) -> Vec<String> {
     let mut args = vec![
         if options.zig { "zigbuild" } else { "build" }.to_owned(),
         "-j".to_owned(),
-        "6".to_owned(),
+        jobs(),
     ];
     if options.release {
         args.push("--release".to_owned());
@@ -1019,12 +1027,14 @@ mod tests {
             ("orrery-relay".to_owned(), vec!["orrery-relay".to_owned()]),
         ];
         let rest = shipped_selection(&[ext("git"), ext("theme")], &extra, &options);
+        let jobs = jobs();
+        assert!((1..=6).contains(&jobs.parse::<usize>().unwrap()));
         assert_eq!(
             build_args(&options, &rest),
             [
                 "build",
                 "-j",
-                "6",
+                jobs.as_str(),
                 "--release",
                 "--target",
                 "x86_64-pc-windows-msvc",
