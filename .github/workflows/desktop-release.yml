@@ -191,16 +191,19 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "$TAG" --repo "$REPO" --dir artifacts
+          # The notes are the CHANGELOG's section: the release page and the update prompt show them.
+          awk -v h="## $VERSION" '$0 == h { f = 1; next } /^## / { f = 0 } f' harness/clients/desktop/CHANGELOG.md | sed '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then echo "::error::harness/clients/desktop/CHANGELOG.md has no \"## $VERSION\" section"; exit 1; fi
           node scripts/release/desktop-latest-json.mjs --version "$VERSION" --dir artifacts --out artifacts/latest.json \
-            --repo "$REPO" --require windows-x86_64,darwin-aarch64
+            --repo "$REPO" --require windows-x86_64,darwin-aarch64 --notes "$(cat notes.md)"
           gh release upload "$TAG" artifacts/latest.json --repo "$REPO" --clobber
-          gh release edit "$TAG" --repo "$REPO" --draft=false --latest
+          gh release edit "$TAG" --repo "$REPO" --draft=false --latest --notes-file notes.md
       - name: ade-mac-latest.json on orrery-releases main
         run: |
           set -euo pipefail
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" releases-repo
           node scripts/release/desktop-latest-json.mjs --version "$VERSION" --dir artifacts \
-            --out releases-repo/ade-mac-latest.json --repo "$REPO" --only darwin
+            --out releases-repo/ade-mac-latest.json --repo "$REPO" --only darwin --notes "$(cat notes.md)"
           cd releases-repo
           git add ade-mac-latest.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi

@@ -3,6 +3,10 @@
 Proposed 2026-11-04, from the discussion after the `harness-v0.3.1` release. **Built. `harness-v0.3.2` and ADE `v0.26.0`
 went through it on 2026-11-04.** The decision it needs is written once the owner says it is settled.
 
+**2026-12-29: the reason is gone.** `kouji-dev/orrery` is public, so GitHub's runners cost nothing, and the desktop
+release went back to the GitHub workflow (v0.30.21 was the first built there). What follows is kept as the fallback
+when GitHub cannot build, and for the harness's local flow. The steps in use are in the `desktop-release` skill.
+
 ## Target
 
 - The harness and the ADE release from the owner's PC, by the same flow GitHub runs today: stamp, commit, tag, push,
