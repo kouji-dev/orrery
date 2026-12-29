@@ -9,8 +9,7 @@ name: Desktop release
 # (past 0.29.1, the old ADE's last). `publish: false` builds, signs and uploads into a draft, and stops there.
 # Secrets: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD), the old ADE's updater key; ORRERY_GH_TOKEN for orrery-releases.
 #
-# Limits: Windows x64 and Apple silicon only; unsigned for SmartScreen and Gatekeeper (ad-hoc on macOS);
-# never run yet.
+# Limits: Windows x64 and Apple silicon only; unsigned for SmartScreen and Gatekeeper (ad-hoc on macOS).
 on:
   workflow_dispatch:
     inputs:
@@ -86,10 +85,13 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: NSIS on PATH
+      # The runner image no longer ships NSIS.
+      - name: Install NSIS
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\NSIS"
+        run: |
+          choco install nsis -y --no-progress
+          Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\NSIS"
       - name: Build, package and sign
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
