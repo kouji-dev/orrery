@@ -139,6 +139,7 @@ jobs:
   smoke:
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -147,7 +148,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = Get-ChildItem *-setup.exe | Select-Object -First 1
-          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          # A silent install starts the app when done: wait for the installer alone, never for what it started.
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "the installer still runs after 5 minutes" }
           if ($p.ExitCode -ne 0) { throw "the installer exited $($p.ExitCode)" }
           $dir = "$env:LOCALAPPDATA\Programs\Orrery"
           & "$dir\orrery.exe" --version
@@ -158,9 +161,14 @@ jobs:
           $exes = @(Get-ChildItem "$dir\extensions" -Recurse -Filter *.exe)
           "extension executables: $($exes.Count)"
           if ($exes.Count -lt 10) { throw "only $($exes.Count) extension executables installed" }
-          $app = Start-Process "$dir\orrery-desktop.exe" -PassThru
+          $app = $null
+          for ($i = 0; $i -lt 30 -and -not $app; $i++) {
+            Start-Sleep -Seconds 1
+            $app = Get-Process orrery-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$dir\orrery-desktop.exe" } | Select-Object -First 1
+          }
+          if (-not $app) { throw "the installer did not start orrery-desktop.exe within 30 seconds" }
           Start-Sleep -Seconds 20
-          if ($app.HasExited) { throw "orrery-desktop.exe exited $($app.ExitCode) within 20 seconds" }
+          if ($app.HasExited) { throw "orrery-desktop.exe exited within 20 seconds" }
           "orrery-desktop.exe is up (pid $($app.Id))"
           Stop-Process -Id $app.Id
 
