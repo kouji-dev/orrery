@@ -11,12 +11,15 @@ Rules:
 - .orrery/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
 - The loop has no end and no daily limit. When a run is ready for review, start the next one at once: I review later, in my own time
   (`unreviewedRuns` in .orrery/config.json is the most that may wait). Only I stop it.
+- **No slop, never lazy**, as CLAUDE.md says it: text, code and design are made with reasoning and taste. Before you hand over a run, look at each part as I will, and do
+  again what is only good enough. Give this to every agent you start.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - The bucket holds every idea. Use it only through `node .orrery/bucket.mjs`:
   - `next 15` shows the items to choose from, the most important first. `list` or `list later` shows the others.
   - `add "title" --product desktop --source "GitHub issue 12" --kind feature --priority 2 --detail "more"`
     Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
     `edit ID --product "harness"` corrects one, also its kind, priority, title or detail.
+    The product says who notices it, never where the code is: "The product" in .claude/skills/orrery-ideator/ideas.md.
     Kinds: crash, security, bug, improvement, enhancement, feature. Priority 1 is the highest, 5 the lowest.
     For a part of a bigger idea, add `--parent ID`, and `--after "ID ID"` for what comes first. `next` says when something you put aside can start.
     A feature is what passes the four tests in .claude/skills/orrery-ideator/ideas.md, also when an issue asks for it. The rest is an enhancement, big or not.

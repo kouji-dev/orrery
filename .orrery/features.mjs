@@ -1,13 +1,15 @@
 // .orrery/features.mjs: how an idea becomes a feature. Raw ideas wait in a private pool. Two judges who do not know where an idea comes
 // from sort them with the four tests of ideas.md, then compare them two by two. The best five are grown, and only those go to the bucket.
-//   add | sort, sorted 1 "..." | pairs, won 1 "..." | finals, grown ID "title" | invented | taste | check STEP (step.mjs asks it before a step ends)
+//   add | sort, sorted 1 "..." | pairs, won 1 "..." | finals, grown ID "title" | invented | taste [save] | check STEP (step.mjs asks it before a step ends)
 import fs from 'node:fs'
-import { dir, root, read, fail, FILE, BUCKET, OPEN, who, items, newId, fileOf, append, parseLines, wordsOf, quiet } from './lib.mjs'
+import { dir, root, read, fail, FILE, BUCKET, OPEN, noticed, who, items, newId, fileOf, append, parseLines, wordsOf, quiet } from './lib.mjs'
 
 const { args: [cmd, a, b], opt } = wordsOf(process.argv.slice(2))
 const all = items(), get = id => all.find(i => i.id === id) ?? fail('No item ' + id)
 // Two leagues, known and bold. In each: how many compete, pairs for each of them, and how many then all meet each other. Finalists, and the places only bold ones can take
 const LEAGUE = 30, ROUNDS = 3, BEST = 6, PLACES = 5, BOLD = 2
+// Raise it when the tests of ideas.md change: what passed the old ones is then sorted once more
+const TESTS = 2
 // What the judges have in hand now. Theirs are numbers, never ids, which would tell an old idea from a new one
 const FILES = [1, 2].map(n => `${dir}/judge-${n}.txt`), BATCH = dir + '/batch.json'
 let batch = JSON.parse(read(BATCH) || '{}')
@@ -15,7 +17,7 @@ const save = o => fs.writeFileSync(BATCH, JSON.stringify(batch = o))
 
 // The user decided on these, or they are parts of an idea that passed: nobody judges them again
 const open = i => i.kind === 'feature' && ['raw', ...OPEN].includes(i.status) && !i.kept && !i.held && all.find(x => x.id === i.parent)?.status !== 'split'
-const unsorted = () => all.filter(i => open(i) && i.passed === undefined)
+const unsorted = () => all.filter(i => open(i) && (i.passed === undefined || (i.passed && i.tests !== TESTS)))
 const competing = () => all.filter(i => open(i) && i.passed && !i.final && i.status !== 'draft')
 const finalists = () => all.filter(i => i.final && !i.grown && ['raw', ...OPEN].includes(i.status))
 
@@ -24,8 +26,14 @@ function card(i, n) {
   const text = (i.detail ?? '').split(/ (?=(?:Evidence|Why us|Smallest|Weighed|Rivals?|Outside|Others)\b)/)[0].replace(/\(?[\w/.-]+\.(rs|ts|tsx|jsx|md|toml|html|mjs)\s*((:|near )[\d and,-]+)?\)?/g, '').replace(/https?:\S+/g, '').replace(/\s+/g, ' ')
   return `#${n} ${i.title}\n${text.length > 700 ? text.slice(0, 700).replace(/\s\S*$/, ' ...') : text}`
 }
-const taste = () => all.filter(i => i.kind === 'feature' && i.review && (i.kept || i.held)).sort((x, y) => x.review < y.review ? 1 : -1).slice(0, 30)
-  .map(i => `- ${i.title}: ${i.kept ? 'kept' : `${i.status === 'later' ? 'not now' : 'dropped'}. ${i.reason.replace('The user: ', '')}`}${i.note ? ` Their note: ${i.note}` : ''}`).join('\n')
+const liked = () => all.filter(i => i.kind === 'feature' && i.review && (i.kept || i.held)).sort((x, y) => x.review < y.review ? 1 : -1).slice(0, 30)
+  .map(i => `- ${i.title}: ${i.kept ? 'kept' + (i.liked ? ', ' + i.liked : '') : `${i.status === 'later' ? 'not now' : 'dropped'}. ${i.reason.replace('The user: ', '')}`}${i.note ? ` Their note: ${i.note}` : ''}`).join('\n')
+
+// Where the user wants to go, written by the ideator from what they keep, drop and say. Private, and shown on the ideas page
+const direction = () => read(FILE.direction).trim()
+const heard = () => { const last = quiet(() => fs.statSync(FILE.direction).mtime.toISOString()) ?? ''
+  return all.filter(i => i.review > last && i.kind !== 'security').sort((x, y) => x.review < y.review ? 1 : -1) }
+const taste = () => [direction(), liked() && 'Every feature they judged:\n' + liked()].filter(Boolean).join('\n\n')
 
 // Bradley-Terry: beating a strong idea counts more than beating a weak one. One win and one loss against an average idea are added to each.
 const matches = parseLines(read(FILE.matches))
@@ -95,7 +103,7 @@ if (cmd === 'add') {    // one idea per line on stdin: title | what a person can
     for (const [k, id] of batch.list.entries()) {
       const i = get(id), two = [1, 2].map(n => batch.answers[n][k + 1]), passed = two.every(t => t.startsWith('yyyy'))
       const no = [1, 2, 3, 4].filter(n => two.some(t => t[n - 1] === 'n')).join(', ')
-      append(fileOf(i), { id, passed, ...(passed ? { bold: two.every(t => t.endsWith('b')) }
+      append(fileOf(i), { id, passed, tests: TESTS, ...(passed ? { bold: two.every(t => t.endsWith('b')) }
         : i.pool ? { status: 'skipped', reason: 'No feature, it fails test ' + no, answered: new Date() } : { kind: 'enhancement', failed: no }) })
       result[passed ? 'feature' : 'other'].push(`${id} ${i.title}${passed ? '' : `: fails ${no}${i.pool ? '' : ', now an enhancement'}`}`)
     }
@@ -108,8 +116,8 @@ if (cmd === 'add') {    // one idea per line on stdin: title | what a person can
   if (batch.kind !== 'pairs' || batch.done) draw()    // asked again halfway: the same pairs
   const { list, pairs } = batch
   if (batch.done) { console.log(`${list.length} idea(s) compete, and there is nothing more to compare. Go on with: node .orrery/features.mjs finals`); process.exit(0) }
-  const cards = list.map((id, k) => card(get(id), k + 1)), no = id => list.indexOf(id) + 1, liked = taste()
-  for (const [k, f] of FILES.entries()) fs.writeFileSync(f, 'Job: choose\n\n' + (liked ? `What the user kept and dropped before. Learn what they care about, not which words they like:\n${liked}\n\n` : '')
+  const cards = list.map((id, k) => card(get(id), k + 1)), no = id => list.indexOf(id) + 1, wants = taste()
+  for (const [k, f] of FILES.entries()) fs.writeFileSync(f, 'Job: choose\n\n' + (wants ? `Where the user wants to go, and what they kept and dropped. Learn what they care about, not which words they like:\n${wants}\n\n` : '')
     + (k ? cards.toReversed() : cards).join('\n\n') + '\n\nPairs\n' + pairs.map((p, n) => `${n + 1}. ${(k ? p.toReversed() : p).map(id => '#' + no(id)).join(' or ')}`).join('\n') + '\n')
   console.log(`${list.length} ideas, ${pairs.length} pairs. ${START}Then save the winner of each pair: node .orrery/features.mjs won 1 "1=7 2=12 ..."`)
 } else if (cmd === 'won') {
@@ -142,11 +150,25 @@ if (cmd === 'add') {    // one idea per line on stdin: title | what a person can
   if (opt.size && opt.size !== 'big') fail('Size is only for big ideas: --size big')
   // A raw idea leaves the pool here, so its whole line goes to the bucket
   append(`${root}/${BUCKET[who()]}`, { ...(i.pool && { ...i, pool: false }), id: a, title: b, detail, product: opt.product, ...(opt.size && { size: opt.size }), grown: true, compared: false, status: 'draft' })
-  console.log(`${a} is a draft in the bucket`)
+  console.log(`${a} is a draft in the bucket` + noticed(opt.product))
 } else if (cmd === 'invented')    // the same model has the same ideas again each round, unless it knows which are taken
   console.log(all.filter(i => i.source?.startsWith('inventor')).slice(-150).map(i => `- ${i.title}: ${(i.detail ?? '').split('With it: ').at(-1).split(' ').slice(0, 18).join(' ')} ...`).join('\n') || 'Nothing yet')
-else if (cmd === 'taste') console.log(taste() || 'The user has not reviewed any idea yet')
+else if (cmd === 'taste' && a === 'save') {
+  const text = fs.readFileSync(0, 'utf8').trim()
+  if (!text || text.length > 6000) fail('Give the whole new text on stdin, at most 6000 characters. What you leave out is forgotten, and nobody reads a long one')
+  fs.mkdirSync(FILE.shared, { recursive: true })
+  if (direction()) fs.copyFileSync(FILE.direction, FILE.direction + '.before')
+  fs.writeFileSync(FILE.direction, text + '\n')
+  console.log('Saved. The inventors, the judges and the ideas page have it now')
+} else if (cmd === 'taste') {
+  const words = i => `- ${i.kind}, ${i.title}: ${i.kept ? 'kept' + (i.liked ? ', ' + i.liked : '') : ['skipped', 'later'].includes(i.status) ? i.reason?.replace('The user: ', '') ?? i.status : 'changed'}${i.note ? ` Their note: ${i.note}` : ''}`
+  console.log(taste() || 'The user has not reviewed any idea yet')
+  if (heard().length) console.log(`\nNot in the direction yet. Work it in, with the whole new text on stdin: node .orrery/features.mjs taste save\n${heard().map(words).join('\n')}`)
+}
 else if (cmd === 'check') {
+  if (a === 'D1' && heard().length) fail(`The user judged ${heard().length} idea(s) since you last wrote down where they want to go. Learn from it first: node .orrery/features.mjs taste`)
+  const wait = all.filter(i => i.asked && OPEN.includes(i.status))
+  if (a === 'D1' && wait.length) fail(`The user wrote about these, and waits for an answer. Rework each, then: node .orrery/bucket.mjs answer ID "what changed"\n${wait.map(i => `  ${i.id} ${i.title}`).join('\n')}`)
   if (a === 'D10' && !unsorted().length) fail('The pool has nothing new. Put the ideas of the inventors in it: node .orrery/features.mjs add')
   if (a === 'D11' && unsorted().length) fail(`${unsorted().length} are not sorted yet: node .orrery/features.mjs sort`)
   if (a === 'D12' && !(batch.kind === 'pairs' && batch.done && batch.stage === 2)) fail('They have not competed yet: node .orrery/features.mjs pairs')

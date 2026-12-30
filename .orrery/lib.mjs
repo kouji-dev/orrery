@@ -4,6 +4,17 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 export const dir = import.meta.dirname, root = dir + '/..'
+/** The icons a screen of an idea may show, by name: the design system's, and those only an idea has yet, from Lucide as all of them */
+export const icons = () => ({ ...Object.fromEntries([...read(root + '/ui/angular/src/lib/icon/icons.ts').matchAll(/^  "([a-z0-9-]+)": (".*"),?\r?$/gm)].map(([, name, svg]) => [name, JSON.parse(svg)])),
+  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  'pin-off': '<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>',
+  'circle-dot': '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>' })
+/** The styles the screens of an idea may use, as the ideas page serves them: the design system, then the window of the desktop app out of its own mockups */
+export const looks = () => {
+  const window = read(root + '/design/design-system/components/bundle.js').match(/id: 'sessions', text: String\.raw`([^`]*)`/)
+  if (!window) throw Error('The styles of the desktop app are no longer in design/design-system/components/bundle.js. Find them, and change looks() in .orrery/lib.mjs')
+  return { ...Object.fromEntries(['tokens', 'base', 'layout', 'components'].map(n => [n, read(`${root}/ui/styles/${n}.css`)])), window: window[1].replaceAll('ds-icon', '.o-icon') + read(root + '/.claude/skills/orrery-ideas/window.css') }
+}
 export const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r/g, '') : ''
 export const fail = m => { console.error(m); process.exit(1) }
 // The approved copies sit in this checkout's git folder. In a worktree, .git is a file that names it.
@@ -16,7 +27,7 @@ export const BUCKET = { user: 'product/bucket.jsonl', builder: 'product/bucket-b
 export const FILE = { vision: root + '/product/vision.md', workflow: dir + '/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals', gitDir,
   shared: common + '/orrery-loops', notes: common + '/orrery-loops/notes.jsonl', security: common + '/orrery-loops/security.jsonl',
-  pool: common + '/orrery-loops/pool.jsonl', matches: common + '/orrery-loops/matches.jsonl', approved: gitDir + '/orrery-approved' }
+  pool: common + '/orrery-loops/pool.jsonl', matches: common + '/orrery-loops/matches.jsonl', direction: common + '/orrery-loops/direction.md', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
@@ -36,12 +47,17 @@ export function stamped(text) {
 }
 // What the user may still decide on: the builder does not have it, and it is not closed
 export const OPEN = ['draft', 'new', 'later']
+// The product says who notices an idea. With several, the code is often in one and the people in another
+export const noticed = product => product?.includes(',') ? `. For each of ${product}: would someone who uses only that one notice it? Where the code is does not count` : ''
 export function combine(texts) {
   const all = new Map(), taken = new Set()
   const lines = Object.entries(texts).flatMap(([by, text]) => stamped(text).map(l => ({ l, by }))).sort((x, y) => x.l.at < y.l.at ? -1 : x.l.at > y.l.at ? 1 : 0)
   for (const { l, by } of lines) {
     const users = l.review && OPEN.includes(all.get(l.id)?.status)    // the user's word counts in whichever file it came, until it is being built
-    if (by === 'ideator' && taken.has(l.id) && !users) continue    // the builder has it: a change that crossed it on the way comes too late
+    if (by === 'ideator' && taken.has(l.id) && !users) {    // the builder has it: a change that crossed it on the way comes too late. Only a right product still counts
+      if (l.product) all.set(l.id, { ...all.get(l.id), product: l.product })
+      continue
+    }
     if (by === 'ideator' && taken.has(l.into)) continue    // merged into one that is already being built without it: it stays an idea of its own
     if (by === 'builder' && l.status && l.status !== 'new') taken.add(l.id)
     all.set(l.id, { ...all.get(l.id), ...l })

@@ -30,6 +30,8 @@ jobs:
       - run: pnpm -C harness/clients/anim-ts test
       # Nothing personal, no study of another product (scripts/public.test.mjs).
       - run: node --test scripts/public.test.mjs
+      # How the ideator learns what the user wants (.orrery/features.mjs).
+      - run: node --test scripts/orrery-loops.test.mjs
 
   # The harness is a separate product from the desktop app, so it gets its own job and
   # neither waits on the other. Deliberately NOT `cargo test --workspace`: the

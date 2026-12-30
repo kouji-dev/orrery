@@ -65,11 +65,20 @@
 
 <h1>How an idea is shown</h1>
 <p class="lead">Eight real ideas from your bucket. Seven change a screen, so they show it before and after. The last one changes no screen, so that part is not there.</p>
+<p class="lead">This is the first design, of 30 December 2026. Since then a drawing shows the whole window of the app: see “When an idea changes a screen”. The drawings on this page are still the small ones. The ideas page has the new ones.</p>
 <div id="page"><nav id="list" aria-label="Ideas"></nav><article class="card" id="card"></article></div>
 
 <section>
   <h2>When an idea changes a screen</h2>
-  <p class="lead">The idea holds a piece of HTML for each screen, from one div down. The ideas page adds the design system around it: all of its classes, colours and sizes.</p>
+  <p class="lead">The idea holds a piece of HTML for each screen, from one div down. The ideas page adds the design system around it: all of its classes, colours and sizes, and the window of the app itself.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>The case</th><th>What it shows</th></tr></thead>
+    <tbody>
+      <tr><td>A screen changes</td><td>Today above, With it below</td></tr>
+      <tr><td>Nothing was there before</td><td>Only the new screen</td></tr>
+      <tr><td>A whole page of content, such as a board</td><td>The whole window, the full width and more height</td></tr>
+      <tr><td>Nothing to see</td><td>No drawing. The part is not there</td></tr>
+    </tbody></table></div>
   <div class="split">
     <div id="legend"><h3 style="margin-top:0">Some of the classes, and what you see</h3></div>
     <div>
@@ -79,7 +88,7 @@
         <li><b>Written once, drawn twice.</b> <b>data-new</b> is only in With it, <b>data-old</b> only in Today. Put it on what changes together, not on each line.</li>
         <li><b>Every changed screen</b>, the most important first. A screen that loads, is empty or fails counts too, when that changes. No screen changes: the part is not there.</li>
         <li><b>Today is the real one.</b> A script looks up each of its words in the app’s code, and names those it does not find.</li>
-        <li><b>Only the part around the change</b>, 400 pixels wide and 3,000 characters at most for each screen.</li>
+        <li><b>In the window of the app, as it really looks,</b> with real content. 14,000 characters at most for each screen.</li>
       </ul>
       <h3>Good to know</h3>
       <ul class="notes">
@@ -102,7 +111,7 @@
         <tr><td>The top</td><td>What is wrong, and what do I get?</td><td>2 lines, 35 words, no invented terms</td></tr>
         <tr><td>The problem</td><td>What goes wrong today, and where?</td><td>The shape that fits, see below</td></tr>
         <tr><td>With it</td><td>What do I see and do instead?</td><td>The shape that fits, and 3 bullets</td></tr>
-        <tr><td>What changes on screen</td><td>What do I see differently?</td><td>Only if a screen changes: a before and after for each one</td></tr>
+        <tr><td>What changes on screen</td><td>What do I see differently?</td><td>Only if there is something to see: one of the four cases above</td></tr>
         <tr><td>Who it touches</td><td>What changes, and for whom? Also authors, your team, your files</td><td>Table, 4 rows</td></tr>
         <tr><td>Can a prompt do it?</td><td>Why is this a feature?</td><td>Yes, partly or no, and why. Yes: it is dropped</td></tr>
         <tr><td>What it costs</td><td>How big, what comes first, what can go wrong?</td><td>Size, ideas it waits for, 2 risks</td></tr>
@@ -116,7 +125,7 @@
         <tbody>
           <tr><td>A path, or several parties at work</td><td>Mermaid graph, 8 boxes at most</td><td>Together</td></tr>
           <tr><td>Choices or cases side by side</td><td>Table, 4 rows at most</td><td>An extension asks, Quit</td></tr>
-          <tr><td>A screen looks different</td><td>Before and after, one for each screen</td><td>One line for every folder and session</td></tr>
+          <tr><td>A screen looks different</td><td>Today above, With it below, one for each screen</td><td>One line for every folder and session</td></tr>
           <tr><td>A few separate facts</td><td>Bullets, 3 at most</td><td>Journey</td></tr>
         </tbody></table></div>
     <div>

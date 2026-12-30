@@ -54,6 +54,12 @@ CLI in sessions, extensions' views; `harness/clients/desktop`, on Native Shell) 
   Workspace (works with every agent in the desktop app) and Orrery agent (only Orrery's own agent). There are no
   separate IDE add-ons: a language server is an extension. Every screen that lists extensions says which group.
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
+- **No slop, never lazy.** Text, code and design are made with reasoning and taste, and every part can say why it is there:
+  - **before:** open the real source (the code, the screen, the page) instead of guessing, and think of a second way before taking the first;
+  - **text:** one concrete thing in each sentence, in plain words. Out goes what would fit any product, what sells, and what says it twice;
+  - **code:** it solves the cause and reads like the code around it. No copied block, no option nobody asked for, no comment that repeats its line;
+  - **design:** the app's own parts and sizes, real content, every state (empty, long, failed), and one thing that stands out. No decoration, no filler;
+  - **after:** look at the result as the person will, beside the best one you know. "Good enough" means do it again. Finish every part, or say which one is missing.
 - **Fail loudly, with the fix.** Every error says what to do next.
 - **Built for speed and safety, by pattern.** Every part, however low-level, is shaped for performance and
   security first:

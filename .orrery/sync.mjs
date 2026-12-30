@@ -3,11 +3,12 @@
 //   Both take main in when they are between two pieces of work: the builder rebases before a run, the ideator before a round.
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { split } from './card.mjs'
 import { dir, root, read, FILE, BUCKET, items, combine, stamped, parseLines, git, quiet, dirty, mergedRuns, fetchMain as fetch, adoptRules, unnamed } from './lib.mjs'
 
 const say = m => console.log(m)
 const IDEAS = 'product/ideas.md'
-const inMain = f => quiet(() => git('show', 'origin/main:' + f)) ?? ''
+export const inMain = f => quiet(() => git('show', 'origin/main:' + f)) ?? ''
 const jsonl = lines => lines.map(l => JSON.stringify(l) + '\n').join('')
 
 // At the start: ideas an earlier version of the loops left uncommitted in the user's file go to this loop's own
@@ -34,7 +35,8 @@ export function table(all) {
   const cell = t => String(t ?? '').replace(/\s+/g, ' ').replaceAll('|', '/')
   return '# Validated ideas\n\nWritten by the loops. Do not edit.\n\n| Added | Priority | Product | Kind | Idea | Why it is worth it | Status | Run |\n|---|---|---|---|---|---|---|---|\n'
     + all.filter(i => i.valid && i.kind !== 'security').map(i =>
-      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.detail)} | ${i.status}${i.size === 'big' && i.status === 'new' ? ', big' : ''} | ${cell(i.run && `${i.run}: ${i.subject}`)} |\n`).join('')
+      `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.card ? split(i.card).top : i.detail)} | ${i.status}${i.size === 'big' && i.status === 'new' ? ', big' : ''} | ${cell(i.run && `${i.run}: ${i.subject}`)} |\n`).join('')
+    + all.filter(i => i.valid && i.kind !== 'security' && i.status === 'new' && i.card).map(i => `\n## ${cell(i.title)}\n\n${i.card.replace(/^### (.+)\n```html\n[\s\S]*?\n```$/gm, '- $1').replace(/^## /gm, '### ')}\n`).join('')
 }
 
 // A harness release pushes its own commit to main, and one in between stops it (CLAUDE.md). It shows as a release/ branch,
