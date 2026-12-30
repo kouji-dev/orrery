@@ -98,18 +98,58 @@ export function parseOrigin(out: string, local: string[]): string[] {
     .filter((b) => !local.includes(b));
 }
 
+/** Why git did not add a worktree, read from its words: the branch is checked out elsewhere, the new branch or the folder exists, the name is no branch, or anything else. */
+export type WorktreeFault = "checked-out" | "branch-exists" | "folder-exists" | "no-branch" | "other";
+export function worktreeFault(err: string): WorktreeFault {
+  const e = err.toLowerCase();
+  if (/already checked out|is already used by worktree|already used by worktree/.test(e)) return "checked-out";
+  if (e.includes("already exists")) return e.includes("branch") ? "branch-exists" : "folder-exists";
+  return e.includes("invalid reference") || e.includes("not a valid branch name") ? "no-branch" : "other";
+}
 /** git's refusal to add a worktree, said with what to do; git's own words when it is none of these. */
 export function worktreeRefusal(err: string, dir: string, branch: string): string {
-  const e = err.toLowerCase();
-  if (/already checked out|is already used by worktree|already used by worktree/.test(e))
-    return `${branch} is checked out in another folder already: pick another branch, type a new one, or turn New worktree off and open that folder.`;
-  if (e.includes("already exists") && e.includes("branch"))
-    return `A branch named ${branch} exists already: pick it from the list instead of typing it.`;
-  if (e.includes("already exists"))
-    return `${dir} exists already: remove that folder, or pick another branch.`;
-  if (e.includes("invalid reference") || e.includes("not a valid branch name"))
-    return `git does not take ${branch} as a branch: pick one from the list, or type another name.`;
-  return `git could not add the worktree: ${err.trim() || "no reason given"}. Fix that, then Start again.`;
+  const said: Record<WorktreeFault, string> = {
+    "checked-out": `${branch} is checked out in another folder already: pick another branch, type a new one, or turn New worktree off and open that folder.`,
+    "branch-exists": `A branch named ${branch} exists already: pick it from the list instead of typing it.`,
+    "folder-exists": `${dir} exists already: remove that folder, or pick another branch.`,
+    "no-branch": `git does not take ${branch} as a branch: pick one from the list, or type another name.`,
+    other: `git could not add the worktree: ${err.trim() || "no reason given"}. Fix that, then Start again.`,
+  };
+  return said[worktreeFault(err)];
+}
+
+// ── What `orrery.session.create` checks of its input (the rest is `session-acts.ts`'s) ──────────────────────────────
+/** A refusal as a caller gets it: why, and what to do next. */
+type Refused = { why: string; fix: string };
+
+/**
+ * `agent` must be a launcher found on this computer, by its id. Anything else is refused with the ids that are: a
+ * `[[shells]]` name too, since a shell's command can be written by a repository's own file. Null: it is one.
+ */
+export function agentProblem(agent: string, found: string[]): Refused | null {
+  if (found.includes(agent)) return null;
+  return { why: agent ? `${agent} is no agent installed here` : "no agent was passed", fix: found.length ? `pass one of: ${found.join(", ")}` : "ask the person to install an agent in Add-ons" };
+}
+
+/**
+ * A model or an effort a caller passes must be one its launcher lists (`listed`): only a listed value ever reaches the
+ * command line. Null: it is, or none was passed.
+ */
+export function pickProblem(title: string, what: "model" | "effort", value: string, listed: string[]): Refused | null {
+  if (!value || listed.includes(value)) return null;
+  return listed.length ? { why: `${title} has no ${what} ${value}`, fix: `pass one of: ${listed.join(", ")}` } : { why: `${title} takes no ${what} here`, fix: "leave it out" };
+}
+
+/**
+ * `worktree`, a branch's name, against the directory's repository (`repo` null: it is none): the name is always checked;
+ * a branch that is here or on origin is checked out in the new worktree, another is made from what is checked out.
+ */
+export function worktreePlan(worktree: string, repo: { branches: string[]; origin: string[] } | null): { branch: string; making: boolean } | { refused: Refused } {
+  const branch = worktree.trim();
+  const problem = branchProblem(branch);
+  if (problem) return { refused: { why: `worktree is no branch name: ${problem.replace(/\.$/, "")}`, fix: "pass another branch name" } };
+  if (!repo) return { refused: { why: "that folder is no repository, so no worktree", fix: "leave worktree out" } };
+  return { branch, making: !repo.branches.includes(branch) && !repo.origin.includes(branch) };
 }
 
 /** What will run, for the footer: an argument with spaces quoted, one over 32 characters (Claude Code's hooks) as `…`. */
@@ -122,12 +162,15 @@ export function systemShells(windows: boolean): [string, string[]][] {
   return windows ? [["pwsh", ["-NoLogo"]], ["powershell", ["-NoLogo"]], ["cmd", []]] : [["sh", ["-c", 'exec "${SHELL:-bash}"']]];
 }
 
-/** `base`, else `base 2`, `base 3`… : the first not in `taken`. */
+/** The most characters of a session's name (`nameProblem`, and the node's own check). */
+export const NAME_MAX = 80;
+/** `base`, else `base 2`, `base 3`… : the first not in `taken`. A long `base` is cut so that the number fits `NAME_MAX`. */
 export function uniqueName(base: string, taken: string[]): string {
   if (!taken.includes(base)) return base;
+  const numbered = (n: number) => `${[...base].slice(0, NAME_MAX - ` ${n}`.length).join("").trimEnd()} ${n}`;
   let n = 2;
-  while (taken.includes(`${base} ${n}`)) n++;
-  return `${base} ${n}`;
+  while (taken.includes(numbered(n))) n++;
+  return numbered(n);
 }
 
 /** A new session's name when none is typed: the directory's last part, or `fallback` (the shell's or agent's) at home. */

@@ -421,3 +421,271 @@ fn next_folder_and_previous_folder_cycle_the_open_folders() {
         gone(&mut app, &format!("label:Pane {other}"));
     }
 }
+
+// ── Pinned folders (`[[folders]] pinned`, `orrery.folderPin`) ───────────────────────────────────────────────────
+
+/// An item of the open menu, by its words.
+fn item(label: &str) -> String {
+    format!("id:menu >> label:{label}")
+}
+
+/// Where a folder's tab starts in the top bar.
+fn tab_x(app: &Headless, folder: &str) -> f32 {
+    rect(app, &format!("id:folder-tab:{folder}")).x
+}
+/// Where a folder's row is in the sidebar.
+fn row_y(app: &Headless, folder: &str) -> f32 {
+    rect(app, &format!("id:rail >> text:{folder}")).y
+}
+
+/// alpha, beta and gamma open, alpha in front, each with a session; `beta` is what beta's row says besides its name.
+fn three(beta: &str) -> String {
+    format!(
+        "[[folders]]\nname = \"alpha\"\nopen = true\nshown = true\n[[folders]]\nname = \"beta\"\n{beta}[[folders]]\nname = \"gamma\"\nopen = true\n\
+         [[sessions]]\nname = \"a1\"\nfolder = \"alpha\"\n[[sessions]]\nname = \"b1\"\nfolder = \"beta\"\n[[sessions]]\nname = \"g1\"\nfolder = \"gamma\"\n"
+    )
+}
+
+/// Pin, from the tab's menu, on the second folder: its tab is first in the top bar and says it is pinned, its row in
+/// the sidebar does not move, the folder in front stays in front, a session that names no folder still shows under
+/// the first folder of the list (not the first of the bar), and another folder closing does not move the pinned tab.
+/// Over a store answered here, since the host's own gives every session a folder.
+#[test]
+fn pinning_a_folder_puts_its_tab_first_and_leaves_its_row_in_place() {
+    let node = Node::new();
+    // (beta pinned, gamma open)
+    let state = std::sync::Arc::new(std::sync::Mutex::new((false, true)));
+    let list = {
+        let state = state.clone();
+        move |name: &str, d: &Value| {
+            let mut st = state.lock().unwrap();
+            match name {
+                "folderPin" => st.0 = d["pinned"] == true,
+                "folderOpen" if d["name"] == "gamma" => st.1 = d["open"] == true,
+                _ => {}
+            }
+            let mut beta = json!({ "name": "beta", "open": true });
+            if st.0 {
+                beta["pinned"] = json!(true);
+            }
+            let mut gamma = json!({ "name": "gamma" });
+            if st.1 {
+                gamma["open"] = json!(true);
+            }
+            Ok(json!({
+                "folders": [{ "name": "alpha", "open": true, "shown": true }, beta, gamma],
+                "sessions": [{ "name": "loose" }, { "name": "b1", "folder": "beta" }, { "name": "g1", "folder": "gamma" }],
+                "shells": [], "shell": null, "home": "C:/Users/me", "found": [],
+            }))
+        }
+    };
+    for name in ["sessions", "folderOpen", "folderPin"] {
+        let list = list.clone();
+        node.on(name, move |d| list(name, d));
+    }
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> id:folder-tab:gamma")
+        .unwrap();
+    app.wait_for("id:rail >> text:gamma").unwrap();
+    assert!(
+        tab_x(&app, "alpha") < tab_x(&app, "beta") && tab_x(&app, "beta") < tab_x(&app, "gamma"),
+        "nothing pinned: the bar is in the list's order"
+    );
+    let rows = ["alpha", "beta", "gamma"].map(|f| row_y(&app, f));
+    app.wait_for("label:Close folder beta").unwrap();
+
+    app.right_click("id:folder-tab:beta").unwrap();
+    app.wait_for(&item("Pin")).unwrap();
+    app.press(&item("Pin")).unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "folderPin", |_| true),
+        json!({ "name": "beta", "pinned": true })
+    );
+    app.wait_for("id:folderstrip >> label:Folder beta, pinned")
+        .unwrap();
+    app.wait_for("text:✓ beta is pinned: it stays open, first in the top bar")
+        .unwrap();
+    assert!(
+        tab_x(&app, "beta") < tab_x(&app, "alpha") && tab_x(&app, "alpha") < tab_x(&app, "gamma"),
+        "the pinned tab is first, the others in the list's order"
+    );
+    assert_eq!(
+        ["alpha", "beta", "gamma"].map(|f| row_y(&app, f)),
+        rows,
+        "no row of the sidebar moved"
+    );
+    app.wait_for("id:rail >> label:Folder beta, pinned")
+        .unwrap();
+    // alpha is still in front, and the session that names no folder is still under it: the list's first folder.
+    app.press("id:strip-more").unwrap();
+    app.wait_for("id:menu >> text:/^loose · /").unwrap();
+    app.press("id:menu >> text:/^loose · /").unwrap();
+    app.wait_for("id:tabstrip >> label:Tab loose").unwrap();
+    // Another folder's tab closing does not move the pinned one.
+    let at = tab_x(&app, "beta");
+    app.press("label:Close folder gamma").unwrap();
+    gone(&mut app, "id:folder-tab:gamma");
+    assert_eq!(tab_x(&app, "beta"), at, "the pinned tab stayed in place");
+}
+
+/// A pinned tab has a pin where the others have their ✕, so no press closes it. Its menu has Unpin in Pin's place, no
+/// item that closes, and Delete folder off with `unpin first`. Unpin takes the key out of the file and gives the tab
+/// its place and its ✕ back; only then does a press close it.
+#[test]
+fn a_pinned_tab_has_no_close_and_its_menu_unpins_before_a_press_closes_it() {
+    let node = Node::new();
+    let host = HostFile::new(&node, &three("open = true\npinned = true\n"));
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> label:Folder beta, pinned")
+        .unwrap();
+    app.wait_for("label:Close folder alpha").unwrap();
+    assert!(
+        app.screen().id("label:Close folder beta").is_err(),
+        "a pinned tab has no ✕"
+    );
+    assert!(
+        tab_x(&app, "beta") < tab_x(&app, "alpha"),
+        "pinned in the file: first in the bar"
+    );
+
+    app.right_click("id:folder-tab:beta").unwrap();
+    app.wait_for(&item("Unpin")).unwrap();
+    app.wait_for("id:menu >> text:unpin first").unwrap();
+    assert!(
+        app.screen().id(&item("Pin")).is_err(),
+        "a pinned folder's menu has Unpin in Pin's place"
+    );
+    let off = app.press(&item("Delete folder")).unwrap_err().to_string();
+    assert!(off.contains("is disabled"), "{off}");
+    node.never(&mut app, "folderRemove", |_| true);
+    assert!(host.text().contains("name = \"beta\""), "{}", host.text());
+
+    app.press(&item("Unpin")).unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "folderPin", |_| true),
+        json!({ "name": "beta", "pinned": false })
+    );
+    app.wait_for("label:Close folder beta").unwrap();
+    app.wait_for("text:✓ beta is unpinned").unwrap();
+    assert!(
+        tab_x(&app, "alpha") < tab_x(&app, "beta") && tab_x(&app, "beta") < tab_x(&app, "gamma"),
+        "unpinned: back to its place in the list's order"
+    );
+    assert!(!host.text().contains("pinned"), "{}", host.text());
+    // The second press, now that it has its ✕.
+    app.press("label:Close folder beta").unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "folderOpen", |d| d["name"] == "beta")["open"],
+        false
+    );
+    gone(&mut app, "id:folder-tab:beta");
+    app.wait_for("id:rail >> text:beta").unwrap();
+}
+
+/// Pinned means open: a file that says `pinned = true` and `open = false` (written by hand) starts with the tab in
+/// the bar, first. A folder pinned from the sidebar's menu while it was closed opens, and a second start over the file
+/// finds both pinned, in the list's order, before the others.
+#[test]
+fn a_pin_is_there_after_a_second_start_even_from_a_file_that_says_closed() {
+    let node = Node::new();
+    let text = "[[folders]]\nname = \"alpha\"\nopen = true\nshown = true\n[[folders]]\nname = \"beta\"\nopen = false\npinned = true\n[[folders]]\nname = \"gamma\"\n\
+        [[sessions]]\nname = \"a1\"\nfolder = \"alpha\"\n[[sessions]]\nname = \"b1\"\nfolder = \"beta\"\n[[sessions]]\nname = \"g1\"\nfolder = \"gamma\"\n";
+    let host = HostFile::new(&node, text);
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> label:Folder beta, pinned")
+        .unwrap();
+    assert!(tab_x(&app, "beta") < tab_x(&app, "alpha"));
+    assert!(
+        app.screen().id("id:folder-tab:gamma").is_err(),
+        "gamma is closed"
+    );
+    // Pinned from its row while closed: its tab appears, in the pinned group, and the folder in front stays.
+    app.right_click("id:rail >> text:gamma").unwrap();
+    app.wait_for(&item("Pin")).unwrap();
+    app.press(&item("Pin")).unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "folderPin", |_| true),
+        json!({ "name": "gamma", "pinned": true })
+    );
+    app.wait_for("id:folderstrip >> label:Folder gamma, pinned")
+        .unwrap();
+    app.wait_for("id:folderstrip >> label:Folder alpha")
+        .unwrap();
+    let order = |app: &Headless| {
+        tab_x(app, "beta") < tab_x(app, "gamma") && tab_x(app, "gamma") < tab_x(app, "alpha")
+    };
+    assert!(order(&app), "both pinned, in the list's order, then alpha");
+    assert_eq!(
+        host.text().matches("pinned = true").count(),
+        2,
+        "{}",
+        host.text()
+    );
+    app.wait(Duration::from_millis(500)).unwrap();
+    drop(app);
+
+    let node = Node::new();
+    host.serve(&node);
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> label:Folder beta, pinned")
+        .unwrap();
+    app.wait_for("id:folderstrip >> label:Folder gamma, pinned")
+        .unwrap();
+    app.wait_for("id:folderstrip >> label:Folder alpha")
+        .unwrap();
+    assert!(order(&app), "the same bar after a second start");
+    assert!(
+        app.screen().id("label:Close folder beta").is_err()
+            && app.screen().id("label:Close folder gamma").is_err(),
+        "neither pinned tab has a ✕"
+    );
+}
+
+/// `pin-folder` has no key of its own: run from Commands, it pins the folder in front, and run again it unpins it.
+/// Bound in `[keys.bind]`, its chord does the same.
+#[test]
+fn pin_folder_from_commands_pins_the_folder_in_front() {
+    let node = Node::new();
+    let mut a = about();
+    a["keys"]["bind"] = json!({ "pin-folder": "ctrl+alt+home" });
+    node.answer("about", a);
+    let host = HostFile::new(&node, &three("open = true\n"));
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> label:Folder alpha")
+        .unwrap();
+    node.wait_call(&mut app, "about", |_| true);
+    let run = |app: &mut Headless| {
+        commands(app);
+        app.wait_for("text:Type a command").unwrap();
+        app.type_text("text:Type a command", "pin or unpin")
+            .unwrap();
+        app.wait_for("text:Pin or unpin the folder in front")
+            .unwrap();
+        app.press_key("enter").unwrap();
+    };
+    run(&mut app);
+    node.wait_call(&mut app, "folderPin", |d| {
+        *d == json!({ "name": "alpha", "pinned": true })
+    });
+    app.wait_for("id:folderstrip >> label:Folder alpha, pinned")
+        .unwrap();
+    assert!(host.text().contains("pinned = true"), "{}", host.text());
+    // Again: the same command unpins it.
+    run(&mut app);
+    node.wait_call(&mut app, "folderPin", |d| {
+        *d == json!({ "name": "alpha", "pinned": false })
+    });
+    app.wait_for("label:Close folder alpha").unwrap();
+    assert!(!host.text().contains("pinned"), "{}", host.text());
+    // Its chord, once bound: the window says which chord was pressed.
+    app.wait(Duration::from_millis(200)).unwrap();
+    app.send_host_event("chord", json!({ "chord": "ctrl+alt+home" }))
+        .unwrap();
+    app.wait_for("id:folderstrip >> label:Folder alpha, pinned")
+        .unwrap();
+    assert_eq!(
+        node.calls("folderPin"),
+        [true, false, true].map(|p| json!({ "name": "alpha", "pinned": p })),
+        "one call a press, each the other way"
+    );
+}

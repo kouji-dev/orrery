@@ -9,7 +9,7 @@ import { LOCAL, active, popup as popupKey, say, tabs, viewFocus, type Tab, type 
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
 import { Actions } from "./ext-pane.js";
 import { isChanges, shortDir, viewIcon } from "./arrange.js";
-import { copyPath, popup, shellActs } from "./bits.js";
+import { copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
@@ -158,6 +158,14 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
     const b = branchOf(t());
     return b ? `${whereOf(t())} · ${b}` : whereOf(t());
   };
+  // What runs in it: its agent by its launcher's title, then the model and effort it was started with, when the app
+  // picked them (this start only: a restart forgets both, and the agent then stands alone). A shell: nothing.
+  const runs = () => {
+    const run = runOf(t());
+    if (!run) return "";
+    loadLaunchers();
+    return [launchers().find((l) => l.id === run)?.title ?? run, t().model, t().effort].filter(Boolean).join(" · ");
+  };
   return (
     <View
       {...headerDrag(() => p.pane().id)}
@@ -169,6 +177,8 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0, overflow: "hidden" }}>
         <SwitchButton pane={p.pane} open={() => switcherOn(p.pane().id)} onPress={p.openSw} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
+        {/* Cut first in a narrow pane (it shrinks a thousand times sooner than where): the whole of it is its tooltip. */}
+        {runs() ? <Text tooltip={tip(runs())} style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{runs()}</Text> : null}
         {noteOf(t()) ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
             <Icon name="bell" size={12} tone="ac" />

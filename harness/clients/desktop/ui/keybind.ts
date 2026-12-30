@@ -9,7 +9,7 @@ import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
 import { mode, overlays, railOpen, setMode, toggleSplit } from "./shell.js";
-import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, openSession, shownTab, showTab } from "./tabs.js";
+import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, openSession, shownTab, showTab, togglePin } from "./tabs.js";
 import { NO_HIST, remember, travel, type Spot } from "./nav.js";
 import { showNextWaiting } from "./needs.js";
 
@@ -57,7 +57,9 @@ function goBy(by: 1 | -1) {
   else showTab(s.tab);
 }
 
-/** Runs one of the desktop's own commands (`LEADER`) picked in Commands or Go to; false when it is the app's. */
+/** The desktop's commands with no leader key: Commands lists them with their chord, when one is set. */
+export const NO_LEADER = ["back", "forward", "pin-folder"];
+/** Runs one of the desktop's own commands (`LEADER`, `NO_LEADER`) picked in Commands or Go to; false when it is the app's. */
 export let runOwn: (what: string) => boolean = () => false;
 
 /** Runs what a chord names. */
@@ -66,6 +68,7 @@ function runChord(what: string, run: (what: string) => void, open?: (key: string
   if (what === "previous-tab") return leaderKey("p", run);
   if (what === "next-folder") return cycleFolder(1);
   if (what === "previous-folder") return cycleFolder(-1);
+  if (what === "pin-folder") return togglePin();
   if (what.startsWith("tab-")) return leaderKey(what.slice(4), run);
   if (what === "sidebar") return railOpen.update((o) => !o);
   if (what === "mode") return setMode(mode() === "ide" ? "agent" : "ide");
@@ -105,7 +108,7 @@ export function watchKeys(run: (what: string) => void, openView?: (key: string) 
     if (t) showTab(t.id);
   };
   // The Keys and Commands screens list them with the app's; `runOwn` runs them (the app's runner does not know them).
-  runOwn = (what) => what !== "goto" && (LEADER.some(([, w]) => w === what) || what === "back" || what === "forward") && (runChord(what, run, openView), true);
+  runOwn = (what) => what !== "goto" && (LEADER.some(([, w]) => w === what) || NO_LEADER.includes(what)) && (runChord(what, run, openView), true);
   // What is shown and focused, as it changes: the history Back and Forward walk (a step there is the place at `at`: not added).
   effect(() => {
     const tab = shownTab();

@@ -36,9 +36,9 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 
 | Part | What it holds |
 |---|---|
-| Top bar | The mode (**Agent** or **IDE**), previous and next session, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). |
+| Top bar | The mode (**Agent** or **IDE**), previous and next session, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). A [pinned folder](#pin-a-folder) comes first, with a pin where the ✕ is. |
 | Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
-| Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
+| Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). A pinned folder has a small pin before its count. `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
 | Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
 | Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
@@ -265,9 +265,9 @@ Organizing:
 - **Edit session…** (a session tab's menu): the same dialog, filled in. A new directory, branch, shell or program
   applies when the session restarts; **Restart now** does it on Save.
 - **Move a session**: **Move to folder** in its tab's menu. Drag a folder among the folders to reorder them (the
-  top bar follows); `esc` cancels a drag.
+  top bar follows, pinned folders staying first); `esc` cancels a drag.
 - **New folder**: the caret's menu; type its name in place.
-- **Delete folder**: its sessions move to the folder `home`. **Undo** shows in the footer for 8 seconds, with the
+- **Delete folder** (not a [pinned one](#pin-a-folder): unpin it first): its sessions move to the folder `home`. **Undo** shows in the footer for 8 seconds, with the
   sidebar hidden too.
 - **Delete session…** (a session tab's menu): a stopped session goes at once, with **Undo** in the footer for 8
   seconds, which puts it back where it was in its folder. A running one asks first, since stopping it cannot be undone.
@@ -299,6 +299,71 @@ Organizing:
 - A session cannot be dragged onto a folder: use **Move to folder**.
 - The sidebar no longer shows a session's branch or ports: they are in its pane's header.
 
+### Sessions an agent or an extension makes
+
+An agent in a session, or an extension, can create and remove sessions
+([Agents in the app](../automate/agents-in-the-app.md#create-a-session)). A new one starts in a tab at the end of its
+folder's strip; the tab in front and your keys stay. The footer says who and what, for 8 seconds:
+
+- `Session “checkout-fix” created “refunds-api” · Codex, high`: **Open** shows it, **Undo** stops and removes it.
+- `Session “checkout-fix” created 3 sessions`: one line per caller while it shows; **Undo** removes all three.
+- `Session “checkout-fix” deleted “scratch”`, or `… deleted 2 sessions`: **Undo** puts back what the line names; a
+  session whose name was taken meanwhile comes back with a number.
+
+Its first prompt may be sent with no press, or wait in the **Send to …?** question
+([when](../automate/agents-in-the-app.md#create-a-session)).
+
+The window asks you when callers have made more than 5 sessions in 10 minutes or 20 in a day (**Create**), or deleted
+more than 3 in 10 minutes or 20 in a day, and before a caller deletes a session that runs or has its own worktree (**Delete**).
+**Cancel**, **Esc**, **Enter** or a press outside say no, and a yes counts from half a second after the question shows, so a press meant for something else never gives it. No caller starts an agent that an extension of
+the repository declares.
+
+A pane's header shows what runs in it after the directory and branch: the agent, then the model and effort it was
+started with (`Codex · gpt-5.3-codex · high`), for your own sessions too. A narrow pane cuts it first; the whole of it
+is its tooltip.
+
+**Limits:**
+
+- **One no holds for every caller for 10 minutes** for what is over a limit; one caller can use the day's twenty.
+- **The counts start again with the app,** and no setting changes them.
+- **A caller that can write files can place an agent's own settings in a folder you work in, then start a session
+  there.** A worktree also runs the repository's own hooks.
+- **Model and effort are not saved with the session:** after a restart the header shows the agent alone.
+- **Undo lasts 8 seconds** and is not offered while your own Undo shows. The line stays in the footer's notices.
+- **Nothing is removed from disk:** not a folder, a worktree or a branch.
+
+### Pin a folder
+
+A pinned folder stays open: its tab is first in the top bar, in every start, and opening or closing another folder
+does not move it. Its row in the sidebar keeps its place. Where the ✕ was, its tab has a pin, which is not a button.
+
+| By | How |
+|---|---|
+| Mouse | Right-click the folder's tab or row (or its row's **⋯**) and press **Pin**. **Unpin** is in the same place. |
+| Command | **Commands** (`ctrl+space`, then `:`): **Pin or unpin the folder in front**. |
+| Key | It has no key until you give it one: `[keys.bind] pin-folder = "ctrl+alt+home"`, or Settings › Keys. |
+| File | `pinned = true` on the folder's `[[folders]]` row, taken at the next start. |
+
+To close or delete a pinned folder, unpin it first: its ✕ and **Delete folder** come back. **Delete folder** reads
+**unpin first** while it is pinned. Renaming and dragging work as before.
+
+When the tabs do not fit, a pinned one is 48 points wide, its folder's initial and the pin, with the name, the number
+of sessions and `pinned` in its tooltip.
+
+**Limits:**
+
+- The pin holds the folder: its sessions and tabs close as before.
+- The top bar's order differs from the sidebar's once a folder is pinned.
+- Two pinned folders with the same initial look alike in a crowded bar until the tooltip.
+- Pinned folders that do not fit even small are in **Every folder** (the **⌄** at the strip's end), marked with a pin.
+- Agent mode has no folder tabs: the pin shows in the sidebar only.
+- A folder a repository's `config-ade.toml` sets cannot be pinned (**Pin** reads **set by the repository**), and a
+  `pinned` written there is ignored.
+- No agent and no extension can pin or unpin a folder, or see which one is pinned.
+- The pin is a rule of the app, not a lock: a program that can write your files can remove it.
+- Orrery Desktop 0.30.21 ignores `pinned` and can close or delete the folder; a version before it does not start
+  with the key. 0.30.21 and earlier also refuse the whole file when `pin-folder` is in `[keys.bind]`.
+
 ### A folder's own setup
 
 A project can hold its own setup (`.orrery` in it: config, instructions, extensions). It loads only once you trust
@@ -323,10 +388,10 @@ says to restart that folder's sessions, since the running ones started without t
 - **Open a session** from **N more** at the strip's end (the folder's sessions that are not open), a pane's
   switcher, or **Go to**: it opens in its own tab, under its folder (and starts when it is stopped). If it is open
   already, that tab shows. Nothing replaces what a tab holds.
-- **Closing a folder's tab** takes it out of the top bar only: the folder, its sessions and its tabs stay, and a
+- **Closing a folder's tab** (a [pinned](#pin-a-folder) one has no ✕) takes it out of the top bar only: the folder, its sessions and its tabs stay, and a
   press on it in the sidebar brings it back as it was. Closing the last tab shown in a folder leaves the folder in
   front, empty.
-- **Next / previous folder:** `ctrl+alt+pagedown` / `ctrl+alt+pageup`. Tab cycling (`ctrl+pagedown` /
+- **Next / previous folder:** `ctrl+alt+pagedown` / `ctrl+alt+pageup`, in the top bar's order (pinned first). Tab cycling (`ctrl+pagedown` /
   `ctrl+pageup`) stays inside the folder in front.
 - **A tab holds one pane, or a group of two or three**, side by side or stacked. Make a group with **Split
   right** / **Split down** (a pane's … menu), **Open beside the current one** (a session's menu), or by dragging
@@ -342,7 +407,7 @@ says to restart that folder's sessions, since the running ones started without t
   repository). Opened again, the same tab shows. Its title names the session it was opened on (`Review · api`);
   opened again from another session, it moves to that one and its title says so. Its ✕, `ctrl+w` / leader `w`, Close others and Close to the
   right close it; tab cycling and `alt+N` reach it.
-- It all comes back at the next start: the open folders (`[[folders]] open`), the one in front (`shown`), each
+- It all comes back at the next start: the open folders (`[[folders]] open`), the pinned ones (`pinned`), the one in front (`shown`), each
   folder's tabs and groups and the tab it showed last (`[[tabs]]`, `shown` once per folder); a view's tab is not.
 - **Many tabs:** in both strips they shrink to 96 points each (the name ends in `…`, its tooltip says it whole). When even that is too
   wide, the top bar first gives its strip the room of **Previous** / **Next** and the words of

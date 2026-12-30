@@ -36,6 +36,8 @@ export interface Launcher {
   answers?: { permission?: { allow: string; deny: string } } | null;
   /** The variables its CLI is started with (decision 0205). */
   env?: Record<string, string>;
+  /** Declared by an extension of the repository, not one the person installed: only the person's own press starts it. */
+  workspace?: boolean;
   found: boolean;
 }
 
@@ -71,10 +73,11 @@ export function openAgent(o: {
   resume?: { saved: string; template: string[] };
   /** The picked model's and effort's arguments (`startModel`'s `picked`), added after `args`, before `resume`'s. */
   picked?: string[];
-  /** The model picked, for the tab's line in the rail (this run only: the node does not keep it). */
+  /** The model and effort picked, for the tab's line in the rail and its pane's header (this run only: the node keeps neither). */
   model?: string;
+  effort?: string;
 }): Promise<number> {
-  if (o.launcher && o.launcher.ext === "orrery" && o.launcher.command === "orrery" && o.machine === LOCAL) {
+  if (nativeAgent(o.launcher, o.machine)) {
     const tab: Tab = { id: `orrery:${Date.now()}`, terminal: "", kind: "orrery", name: o.name, command: o.command, cwd: o.folder, machine: o.machine, status: signal<Status>("idle"), gen: signal(0) };
     tabs.update((list) => [...list, tab]);
     return Promise.resolve(tabs().length - 1);
@@ -86,8 +89,24 @@ export function openAgent(o: {
   return ask<{ terminal: string }>(o.machine, open).then((r) => {
     addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine });
     if (o.model) tabs()[tabs().length - 1].model = o.model;
+    if (o.effort) tabs()[tabs().length - 1].effort = o.effort;
     return tabs().length - 1;
   });
+}
+
+/** Orrery's own agent on this computer: drawn natively from a session, so it takes no arguments and offers no model or effort. */
+export const nativeAgent = (l: Launcher | null | undefined, machine: string): boolean => !!l && l.ext === "orrery" && l.command === "orrery" && machine === LOCAL;
+/** The models and the efforts a launcher offers on `machine`. */
+export const modelsOf = (l: Launcher | null | undefined, machine: string): string[] => (nativeAgent(l, machine) ? [] : (l?.models ?? []));
+export const effortsOf = (l: Launcher | null | undefined, machine: string): string[] => (nativeAgent(l, machine) ? [] : (l?.efforts ?? []));
+/**
+ * The arguments a picked model and effort add to `l`'s command: `{model}` / `{effort}` replaced inside each argument of
+ * its templates, as the host replaces `resume`'s `{session}`. A value `l` does not list adds nothing: only a listed
+ * value ever reaches a command line, whoever picked it (the dialog, `[new-session]`, `orrery.session.create`).
+ */
+export function pickedArgs(l: Launcher | null | undefined, model: string, effort: string, machine: string = LOCAL): string[] {
+  const fill = (t: string[] | undefined, key: string, v: string) => (t ?? []).map((a) => a.split(`{${key}}`).join(v));
+  return [...(model && modelsOf(l, machine).includes(model) ? fill(l?.model, "model", model) : []), ...(effort && effortsOf(l, machine).includes(effort) ? fill(l?.effort, "effort", effort) : [])];
 }
 
 /** Start an agent's state and acts, drawn by the terminal's StartPanel and the desktop's New agent. */
@@ -149,20 +168,14 @@ export function startModel(p: { size: () => { cols: number; rows: number }; open
   const model = signal("");
   const effort = signal("");
   const launcher = () => choices()[pick()] ?? null;
-  const native = () => launcher()?.ext === "orrery" && launcher()?.command === "orrery" && !remote();
-  const models = () => (native() ? [] : (launcher()?.models ?? []));
-  const efforts = () => (native() ? [] : (launcher()?.efforts ?? []));
+  const models = () => modelsOf(launcher(), on());
+  const efforts = () => effortsOf(launcher(), on());
   effect(() => {
     launcher()?.id;
     model.set("");
     effort.set("");
   });
-  // `{model}` / `{effort}` replaced inside each argument, as the host replaces `resume`'s `{session}`.
-  const fill = (t: string[] | undefined, key: string, v: string) => (v ? (t ?? []).map((a) => a.split(`{${key}}`).join(v)) : []);
-  const picked = () => [
-    ...(models().includes(model()) ? fill(launcher()?.model, "model", model()) : []),
-    ...(efforts().includes(effort()) ? fill(launcher()?.effort, "effort", effort()) : []),
-  ];
+  const picked = () => pickedArgs(launcher(), model(), effort(), on());
   const start = () => {
     // Still looking: the list is about to change under the pick, so Enter waits for it.
     if (launchers() === null && !failed()) return;
@@ -184,6 +197,7 @@ export function startModel(p: { size: () => { cols: number; rows: number }; open
       resume: resumes() ? { saved: saved!.name, template: own()!.resume! } : undefined,
       picked: chosen ? picked() : [],
       model: chosen && models().includes(model()) ? model() : undefined,
+      effort: chosen && efforts().includes(effort()) ? effort() : undefined,
     }).then(p.opened, (e) => failed.set(explain(e)));
   };
   const ready = (m: any) => m.local || m.state === "connected";
@@ -310,14 +324,25 @@ const SHOWN = { chars: 20_000, lines: 2_000 };
 const GAP = /(?:\r[ \t]*){12}/;
 /** A question answers to nothing pressed sooner: a click or a key already under way was meant for what was there before. */
 const SETTLE_MS = 500;
+/** A yes pressed sooner than that after its question showed (`since`, Unix ms) does not count: the Send question's, and a confirm question's that a caller asked or that waited behind another. */
+export const tooSoon = (since: number | undefined): boolean => since !== undefined && Date.now() - since < SETTLE_MS;
 /** Characters that show as nothing or turn the text around: what is read is not what is seen. Emoji joiners and the marks of right-to-left text stay out of it. */
 const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180e\u200b\u202a-\u202e\u2060-\u2069\u3164\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
 
 /**
  * Text plus Enter for `t`'s program, the only way it is sent: cleaned (`asText`), after the person's yes, and never
  * while its agent asks something: the node checks that as it writes. `first`: a new session's first prompt.
+ *
+ * `first: "created"` (proposed decision 0209): the first prompt of a session an action has just created, in a folder
+ * its agent's CLI already knows (`orrery.session.create`, never with a new worktree). It alone may be sent with no
+ * question, and only when all of this holds; in every other case the question opens, as for `first: true`:
+ * the program has said it takes pasted text; it does not wait for an answer, and the node's guard agrees as it writes;
+ * nothing about the text is worth a look (no hidden character, no control character taken out, nothing cut or pushed
+ * out of sight). The one who creates it adds its own conditions before it passes "created" (`session-actions.ts`).
+ * `o.asked` is called when the question opens: whoever sent it need not wait for the press. `o.stopped`: the send
+ * was taken back (the person's Undo of the create); read each time before anything is written, it refuses.
  */
-export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => void, first = false) {
+export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => void, first: boolean | "created" = false, o: { asked?: () => void; stopped?: () => boolean } = {}) {
   const no = (why: string, fix: string) => done({ ok: false, refused: { why, fix } });
   const cleaned = asText(raw);
   // Counted from the end: a pattern looks at every run of line breaks again and again.
@@ -329,7 +354,8 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
   const gone = () => t.status() === "exited" || !tabs().some((x) => x.id === t.id);
   /** Why it cannot be sent now, said; what the tab shows is checked too, for a node that does not know the guard. */
   const cannot = () => {
-    if (gone()) no(`${t.name} has stopped`, "start it again, then send");
+    if (o.stopped?.()) no(`${t.name} was taken back`, "nothing to do");
+    else if (gone()) no(`${t.name} has stopped`, "start it again, then send");
     else if (t.ask?.()?.kind === "permission") no(`${t.name} is asking you something`, "answer it in its tab, then send again");
     else if (lines && !paste()) no(`${t.name} takes no paste of several lines: each line would be entered by itself`, "send one line, or paste it there yourself");
     else return false;
@@ -344,26 +370,34 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
       (e) => {
         const { code } = refusal(e);
         if (code === "asking") no(`${t.name} is asking you something`, "answer it in its tab, then send again");
-        else if (code === "may_be_asking") show(true);
+        // A created session's prompt was on its way with no question, so a screen may be open: never a question over it.
+        else if (code === "may_be_asking") first === "created" && screen() ? no(`${t.name} may be asking something, and another screen was open`, "look at its tab, then write it there yourself") : show(true);
         else no(`it was not confirmed as sent: ${explain(e)}`, `look at ${t.name} before you send it again`);
       },
     );
   };
+  let shown = text.slice(0, SHOWN.chars).replace(/\r/g, "\n");
+  if (shown.length > SHOWN.lines) shown = shown.split("\n").slice(0, SHOWN.lines).join("\n");
+  /** What to know about the text and where it goes, whatever the program's state. */
+  const looks = () => [
+    ...(focusExtra.shell?.(t) ? ["This is a shell: it runs the text as a command."] : []),
+    ...(HIDDEN.test(text) ? ["This text has hidden characters: it may read differently from what you see."] : []),
+    ...(GAP.test(text) ? ["There is more text below the empty lines: scroll down."] : []),
+    ...(shown.length < text.length ? [`Only its start is shown: ${text.length - shown.length} more characters would be sent.`] : []),
+  ];
+  /** A created session's first prompt goes with no question: see above. A control character taken out is a look too. */
+  const unasked = () => first === "created" && paste() && t.status() !== "needs-you" && !looks().length && cleaned.length === raw.split("\r\n").join("\n").length;
   const show = (may: boolean) => {
-    let shown = text.slice(0, SHOWN.chars).replace(/\r/g, "\n");
-    if (shown.length > SHOWN.lines) shown = shown.split("\n").slice(0, SHOWN.lines).join("\n");
     const notes = [
       ...(may ? [`${t.name} says it needs you. If it is asking something, this and Enter would answer it: look first.`] : []),
       ...(first && !may ? [`${t.name} just started. If it is asking something, such as whether to trust the folder, this and Enter would answer it: look first.`] : []),
-      ...(focusExtra.shell?.(t) ? ["This is a shell: it runs the text as a command."] : []),
-      ...(HIDDEN.test(text) ? ["This text has hidden characters: it may read differently from what you see."] : []),
-      ...(GAP.test(text) ? ["There is more text below the empty lines: scroll down."] : []),
-      ...(shown.length < text.length ? [`Only its start is shown: ${text.length - shown.length} more characters would be sent.`] : []),
+      ...looks(),
     ];
     const guard = may ? "asked" : "asking";
     if (!notes.length && sendAllowed.has(ext)) return send(guard);
     // One question at a time, and never another in its place: a press meant for it would answer the new one.
     if (pendingSend()) return no("another text waits for your answer", "answer that question, then send again");
+    o.asked?.();
     pendingSend.set({
       ext,
       agent: t.name,
@@ -386,6 +420,8 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
   // shortcut: asked every 100 ms, 10 s at most. Upgrade when the program says it is ready.
   // Never over a screen opened meanwhile: what is typed in it would be lost.
   const ready = (left: number) => {
+    // No question, so no screen is waited for. The node's guard has the last word: "may be asking" opens the question.
+    if (unasked()) return void (cannot() || send("asking"));
     if (gone() || (paste() && !screen())) return void ask();
     if (left) return void setTimeout(() => ready(left - 1), 100);
     if (screen()) no("another screen was open when it was ready", "paste it there yourself");
@@ -397,7 +433,7 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
 /** The answer to the pending send: yes (and always, for its extension) or no. */
 export function answerSend(yes: boolean, always = false) {
   const ask = pendingSend();
-  if (yes && ask && Date.now() - ask.since < SETTLE_MS) return;
+  if (yes && ask && tooSoon(ask.since)) return;
   pendingSend.set(null);
   screen.set(null);
   if (!ask) return;

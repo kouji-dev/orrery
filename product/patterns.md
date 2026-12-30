@@ -224,5 +224,29 @@ Each shared pattern, when to use it, and where it is used.
 - **What:** an action of the app that only the window can carry out asks the shell, waits 20 s at most, and is refused at once when the shell does not listen yet. At most 16 wait.
 - **When:** an app action that needs what only the shell knows: what is open, what has the keys.
 - **How:** `ShellAsk` in `clients/desktop/src/shell_ask.rs`; the shell answers on its own channel, which no view can reach.
-- **Used by:** `orrery.feedback`, the four `orrery.session.*` actions.
+- **Used by:** `orrery.feedback`, the six `orrery.session.*` actions (`create` and `remove` wait 35 s).
 - **Limit:** a call that timed out may still be carried out by the window.
+
+## A pinned folder reads as open everywhere, and one function puts pinned first
+
+- **What:** `pinned` wins over `open` in what the host answers, and the order "pinned first, then the file's order" is written once.
+- **When:** anything that lists the open folders, draws them, or closes, deletes, moves or renames one for someone else.
+- **How:** `list` in `clients/app/src/sessions.rs` answers `open` for a pinned folder; `pinnedFirst` in `clients/desktop/ui/pins.ts`, through `openFolders()`. A close or delete is refused by the row's `pinned` in the host.
+- **Used by:** the top bar, next and previous folder, the folder shown after a close; `folderOpen`, `folderRemove`.
+- **Limit:** `folders()` stays in the file's order: the sidebar and "the first folder" do not move with a pin.
+
+## One start of a session
+
+- **What:** the two steps every new session goes through, adding its worktree and starting it once saved, are written once.
+- **When:** anything that makes a session.
+- **How:** `addWorktree` and `startSaved` in `clients/desktop/ui/create.ts`. A caller of them keeps its own checks and flow around the two; a picked model or effort reaches the command line only through `pickedArgs`.
+- **Used by:** the New session dialog, `orrery.session.create`.
+- **Limit:** the save between the two is each caller's: a failure there, or the app closing, leaves the worktree.
+
+## A caller's limit becomes a question
+
+- **What:** an act an agent or an extension can repeat is counted in the host, for all callers together, and past the count the person is asked instead of the call being refused. After a no, further calls over the limit are refused for ten minutes with no question.
+- **When:** any exposed action whose repetition costs something: money, processes, disk, the person's rows.
+- **How:** `Recent` (the last N instants in a window) and `Limits` in `clients/desktop/src/session_actions.rs`: checked and counted under one lock; the shell gets `ask: { n, per }`, writes no number of its own, and answers `declined` on a no.
+- **Used by:** `orrery.session.create`, `orrery.session.remove`.
+- **Limit:** in memory, so a restart forgets; "who" is not proven, so one caller can use up everyone's count.

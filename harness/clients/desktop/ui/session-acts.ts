@@ -1,5 +1,6 @@
-// The rules of the four session actions (`orrery.session.list`, `open`, `focus`, `rename`), with no import: node runs it
-// as it is (`session-acts.test.ts`). `session-actions.ts` binds them to the shell; `lifecycle.ts` uses the offer's rule.
+// The rules of the session actions (`orrery.session.list`, `open`, `focus`, `rename`, `create`, `remove`), with no
+// import: node runs it as it is (`session-acts.test.ts`). `session-actions.ts` binds them to the shell; `lifecycle.ts`
+// uses the offer's rule and a caller's delete's.
 
 /** A refusal as the host passes it on (`CallError::refused`): why, and what to do next. */
 export interface Refused {
@@ -70,15 +71,18 @@ export function markProblem(name: string): string | null {
 export const nameRefusal = (sentence: string): Refused => ({ why: `the name does not fit: ${sentence.replace(/\.$/, "")}`, fix: "pass another name" });
 
 /**
- * Who asked for a line of the footer: the person (a press), a caller's rename (its Undo), or another line nobody
- * pressed for (a caller's Show, a view's notice).
+ * Who asked for a line of the footer: the person (a press), a caller's delete with its Undo, a caller's other act that
+ * carries an Undo (a rename, a create), or another line nobody pressed for (a caller's Show, a view's notice).
  */
-export type By = "person" | "rename" | "caller";
+export type By = "person" | "delete" | "undo" | "caller";
 /**
- * A new offer shows over the one shown, but: nothing a caller sends shows over the person's own (a delete's Undo), and
- * only a newer rename shows over a rename's Undo (a Show line or a view's notice would take the Undo away).
+ * A new offer shows over the one shown, but: nothing a caller sends shows over the person's own (a delete's Undo); a
+ * caller's delete ranks as the person's own, since its Undo is the only way back to the row, and gives way only to the
+ * person's and to a delete that joins it (the same caller's next one: `session-actions.ts` lets no other through);
+ * only a newer caller's Undo shows over a caller's Undo (a Show line or a view's notice would take the Undo away).
  */
-export const showsOver = (shown: By | null, next: By): boolean => next === "person" || shown === null || shown === "caller" || (shown === "rename" && next === "rename");
+export const showsOver = (shown: By | null, next: By): boolean =>
+  next === "person" || shown === null || shown === "caller" || (shown === "undo" && next !== "caller") || (shown === "delete" && next === "delete");
 
 /** Why Undo of a rename to `name` does nothing, as said; null: `row` is still called `name`, it goes back. */
 export function undoRefusal(row: { name: string } | undefined, name: string): string | null {
@@ -91,14 +95,16 @@ export const undoneLine = (name: string, was: string): string => `✓ “${name}
 /**
  * Who asks, for a line: a session by its name (`name`: its terminal's tab), an extension by the title the host sends,
  * else its id. Always with its kind first and the name between “ ”: a title cannot pass for the app's words, nor an
- * extension for a session. What the caller says, not a proof.
+ * extension for a session. A terminal's name or a title that could not stand between the quotes (`markProblem`: a
+ * quotation mark, a direction mark) is left out: the person named neither. What the caller says, not a proof.
  */
 export function whoOf(caller: { kind?: string; ext?: string; title?: string } | undefined, name: string | undefined): string {
+  const fit = (v: string | undefined) => (v && !markProblem(v) ? v : undefined);
   if (caller?.kind === "extension") {
-    const title = caller.title || caller.ext;
+    const title = fit(caller.title) ?? fit(caller.ext);
     return title ? `Extension “${title}”` : "An extension";
   }
-  return name ? `Session “${name}”` : "A session";
+  return fit(name) ? `Session “${name}”` : "A session";
 }
 /** The footer's line after a caller's rename. Names between “ ”, which a caller's name cannot hold (`markProblem`). */
 export const renamedLine = (who: string, itself: boolean, was: string, name: string): string =>
@@ -137,8 +143,165 @@ export const FAILED = "the session action failed in the Orrery window";
  * it runs was written by whoever wrote the repository, not picked by the person, so only their press starts it.
  */
 export const workspaceRefusal = (name: string): Refused => ({ why: `${name} is set in this repository's config-ade.toml, so only the person starts it`, fix: "ask the person to press Start" });
+/**
+ * No caller starts an agent whose launcher an extension of the repository declares (the host marks its row
+ * `workspace`): its program was written by whoever wrote the repository, and it can take the id of a known one.
+ * `name`: what the caller passed, an agent's id (`create`) or a session (`open`), never the launcher's own title.
+ */
+export const repositoryAgent = (name: string, fix: string): Refused => ({ why: `${name} is set in this repository, so only the person starts it`, fix });
 
 /** A rename waited longer than this for its turn: the host stopped waiting for the answer (20 s), so it is not done. */
 export const LATE_MS = 20_000;
 export const late = (arrived: number, now: number): boolean => now - arrived > LATE_MS;
 export const LATE: Refused = { why: "the window was busy", fix: "run it again" };
+
+// ── `orrery.session.create` and `orrery.session.remove` (proposed decision 0209) ────────────────────────────────────
+/** A session a caller made, as its line names it: its agent by its launcher's title. */
+export interface Made {
+  name: string;
+  agent: string;
+  model?: string;
+  effort?: string;
+}
+/** An agent with its model and effort, when picked: `Codex, gpt-5.3-codex, high`. */
+export const agentWords = (m: { agent: string; model?: string; effort?: string }): string => [m.agent, m.model, m.effort].filter(Boolean).join(", ");
+/**
+ * The footer's line after a caller's creates, one line per caller while it shows: the one session with its agent, or
+ * how many (its Undo then removes them all).
+ */
+export const createdLine = (who: string, made: Made[]): string => (made.length === 1 ? `${who} created “${made[0].name}” · ${agentWords(made[0])}` : `${who} created ${made.length} sessions`);
+/** The footer's line after a caller's deletes of stopped sessions, one line per caller while it shows: its Undo brings them all back. */
+export const deletedLine = (who: string, names: string[]): string => (names.length === 1 ? `${who} deleted “${names[0]}”` : `${who} deleted ${names.length} sessions`);
+/**
+ * Said once Undo of a caller's creates removed them. Nothing leaves the disk: `worktrees`, the folders git made for
+ * them, are named to the person (never to a caller).
+ */
+export function removedLine(names: string[], worktrees: string[]): string {
+  const what = names.length === 1 ? `✓ “${names[0]}” is removed. Its folder stays.` : `✓ ${names.length} sessions are removed. Their folders stay.`;
+  return worktrees.length ? `${what} ${worktrees.length === 1 ? "Its worktree" : "Their worktrees"}: ${worktrees.join(", ")}` : what;
+}
+/** Undo of a create left one session: said. */
+export const notRemoved = (name: string, why: string): string => `✗ “${name}” is not removed: ${why}`;
+/** Undo found a live terminal of the session's name that the create did not open: it is not ended. */
+export const RUNS_ELSEWHERE = "it runs in a terminal this did not open. Stop it and delete it yourself";
+
+/** `create`'s `note`s: what was changed, or what waits. Joined with `; `. */
+export const takenNote = (wanted: string, name: string): string => `the name ${wanted} was taken: it is called ${name}`;
+export const NOT_STARTED_NOTE = "saved, but it did not start: the window says why";
+/** What became of the first prompt: sent with no press, waiting in the Send question, or not sent. */
+export const PROMPT_NOTE = {
+  sent: "the first prompt was sent",
+  asked: "the first prompt waits for the person's Send",
+  not: "the first prompt was not sent: the window says why",
+} as const;
+/** `create`'s `note` when the person pressed Undo before it answered. */
+export const UNDONE_NOTE = "the person pressed Undo: the session is removed";
+/**
+ * A first prompt that is never sent with no press, whatever else holds: a command of the agent's CLI (`!` runs a
+ * shell, `/` a command of its own, after any white space), or text with a character that is not seen as it is (by
+ * category: format characters, so zero-width and direction marks and joiners; the line and paragraph separators;
+ * the variation selectors).
+ */
+export const promptAsks = (text: string): boolean => /^\s*[!/]/.test(text) || /[\p{Cf}\p{Zl}\p{Zp}\ufe00-\ufe0f\u180b-\u180d\u180f\u{e0100}-\u{e01ef}]/u.test(text);
+/**
+ * Whether this agent is known to have worked a turn in exactly this directory, so its CLI asks nothing about the
+ * folder before it reads a prompt: a session of the same launcher, in the same directory (compared as text) on this
+ * computer, whose terminal says it is working or has finished a turn. A conversation id is no evidence (Orrery may
+ * give one at the start), nor is a terminal that only runs or waits for an answer.
+ * Limit: only what is running now counts; a session that worked there yesterday and is stopped does not.
+ */
+export const workedThere = (rows: { run?: string; dir: string; state?: string }[], agent: string, dir: string): boolean =>
+  rows.some((r) => r.run === agent && r.dir === dir && (r.state === "working" || r.state === "done"));
+/** `remove`'s `note` for a session made with its own worktree. */
+export const WORKTREE_STAYS = "its worktree stays on disk";
+
+/** No session is made while the list shown is a repository's: its `[[sessions]]` replace the person's, so the new row would be saved and never listed. */
+export const WORKSPACE_LIST: Refused = { why: "the sessions shown come from this repository's config-ade.toml", fix: "ask the person to make the session" };
+/** A session set in a repository's own file is not the window's to remove. */
+export const workspaceKept = (name: string): Refused => ({ why: `${name} is set in this repository's config-ade.toml, so the app cannot remove it`, fix: "ask the person" });
+/** config-ade.toml does not read: nothing can be saved (`what`: a name, a session, a delete). */
+export const notRead = (what: string): Refused => ({ why: `config-ade.toml is not read, so no ${what} can be saved`, fix: "the person fixes the file: the line at the bottom of the window says where" });
+/** `folder` names no folder of the sidebar: none is made for a caller. */
+export const noFolder = (folder: string, names: string[]): Refused => ({ why: `no folder ${folder} in the sidebar`, fix: names.length ? `pass one of: ${names.join(", ")}; or leave folder out` : "leave folder out" });
+/** `remove`: its terminal could not be ended. */
+export const notStopped = (name: string): string => `${name} did not stop, so it is kept`;
+/** The session was renamed or removed while the person was asked. */
+export const CHANGED: Refused = { why: "the session changed while the person was asked", fix: "run orrery.session.list, then run it again" };
+/** `create`: the row was not written after its worktree was made; the worktree is never removed by the app. */
+export const NOT_SAVED_WORKTREE = "config-ade.toml could not be saved, and the worktree made for the session is kept";
+/**
+ * What a caller is told when no worktree was made, by git's fault (`spawn.ts` `worktreeFault`; `none`: git could not be
+ * asked at all). git's own words name folders: they are said in the window.
+ */
+export function worktreeRefused(fault: string): Refused {
+  if (fault === "checked-out") return { why: "that branch is checked out in another folder already", fix: "pass another branch as worktree, or leave worktree out" };
+  if (fault === "folder-exists") return { why: "the worktree's folder exists already", fix: LOOK };
+  if (fault === "no-branch" || fault === "branch-exists") return { why: "git does not take that as a branch", fix: "pass another branch name" };
+  return { why: fault === "none" ? "no worktree could be made" : "git could not add the worktree", fix: LOOK };
+}
+
+// The person is asked in the window when the host says a limit was passed (`ask`), and before a delete that has no Undo.
+/** How long a caller's question waits for a press: the host gives the whole call 35 s. */
+export const ASK_MS = 20_000;
+/** A no pressed after its caller was refused (`UNANSWERED`) never reaches the host: the shell holds it this long, and refuses every caller's question meanwhile, as the host does after a no it hears. */
+export const NO_HOLDS_MS = 600_000;
+export const DECLINED: Refused = { why: "the person said no in the Orrery window", fix: "do not run it again unless the person asks you to" };
+export const QUESTION_WAITS: Refused = { why: "another question from an agent waits for the person", fix: "run it again when it is answered" };
+export const UNANSWERED: Refused = { why: "nobody answered in the Orrery window within 20 s", fix: "ask the person to look at the window, then run it again" };
+/** A press on a question whose caller was refused already (`UNANSWERED`): nothing is done, and this is said. */
+export const tooLate = (done: "created" | "deleted"): string => `✗ Too late: the agent had stopped waiting, nothing was ${done}.`;
+/** A caller's question, for the confirm dialog: Cancel, Esc, a press outside and Enter all say no. */
+export interface Asking {
+  title: string;
+  text: string;
+  yes: string;
+}
+/** The limit the host says was reached (`ask`): `n` in `per` (`10 minutes`, `24 hours`), for all callers together. The host counts; no number is written here. */
+export interface Limit {
+  n: number;
+  per: string;
+}
+export const limitWords = (done: "created" | "deleted", l: Limit): string => `Agents and extensions have ${done} ${l.n} sessions in ${l.per}.`;
+/** The most of a folder or a prompt a question draws, on one line. */
+const LINE = 120;
+/**
+ * The question before a create past a limit. It shows what the person says yes to: the agent, the directory it starts
+ * in (its end, when long: that is what tells two apart) and the first prompt (its start, on one line, with how long it
+ * is). `limit`: `limitWords`.
+ */
+export function createQuestion(who: string, limit: string, what: Made & { folder: string; dir: string; worktree?: string; prompt: string }): Asking {
+  const dir = [...what.dir];
+  const prompt = [...what.prompt.trim().replace(/\s+/g, " ")];
+  const lines = [
+    `“${what.name}”: ${agentWords(what)}${what.folder ? ` in ${what.folder}` : ""}`,
+    `It starts in ${what.worktree ? `a new worktree of ${what.worktree}, made from ` : ""}${!dir.length ? "your home folder" : dir.length > LINE ? `…${dir.slice(1 - LINE).join("")}` : what.dir}`,
+    ...(prompt.length ? [`Its first prompt, ${[...what.prompt].length} characters: ${prompt.length > LINE ? `${prompt.slice(0, LINE - 1).join("")}…` : prompt.join("")}`] : []),
+  ];
+  return { title: `Let ${who} create another session?`, text: `${limit}\n\n${lines.join("\n")}`, yes: "Create" };
+}
+/**
+ * Why a caller's delete asks first, each a sentence of the question: its terminal runs (`run`: its state), it was made
+ * with its own worktree, the person's own Undo shows (the caller's line could not, so there would be no way back), its
+ * row has a key Orrery does not know (an Undo would lose it), or the host says a limit was passed (`limit`: `limitWords`).
+ */
+export interface DeleteWhy {
+  run?: string | null;
+  worktree?: boolean;
+  undoShown?: boolean;
+  odd?: boolean;
+  limit?: string;
+}
+export const deleteAsksFor = (w: DeleteWhy): boolean => !!(w.run || w.worktree || w.undoShown || w.odd || w.limit);
+export function deleteQuestion(who: string, name: string, w: DeleteWhy): Asking {
+  const doing = w.run === "working" ? "its agent is working" : w.run === "needs-you" ? "its agent is waiting for you" : "it is running";
+  const parts = [
+    `${who} asks to delete it.`,
+    ...(w.limit ? [w.limit] : []),
+    ...(w.run ? [`It stops: ${doing}. Stopping cannot be undone.`] : []),
+    ...(w.worktree ? ["It was made with its own worktree, which stays on disk with no session."] : []),
+    ...(w.odd ? ["Its row has a key Orrery does not know: an Undo would lose it."] : []),
+    ...(w.undoShown && !w.run ? ["An Undo is showing, so this delete would have none."] : []),
+    "Its files stay.",
+  ];
+  return { title: `Delete session “${name}”?`, text: parts.join(" "), yes: "Delete" };
+}

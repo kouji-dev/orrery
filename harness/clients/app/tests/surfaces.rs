@@ -154,6 +154,7 @@ fn extension(id: &str, requires: &str, file: &Value) -> (tempfile::TempDir, Inst
         id: id.to_owned(),
         dir: dir.path().to_path_buf(),
         dev: false,
+        workspace: false,
         manifest,
     };
     (dir, installed)

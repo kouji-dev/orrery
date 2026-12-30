@@ -342,6 +342,7 @@ mod tests {
             id: id.to_owned(),
             dir: PathBuf::new(),
             dev: false,
+            workspace: false,
             manifest,
         }
     }

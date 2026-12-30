@@ -9,7 +9,7 @@ import { call, explain, params } from "app/orrery.js";
 import { LOCAL, current, desktopCommands, leaderPending, machines, notice, say } from "app/state.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
 import { loadSessions, popup } from "./bits.js";
-import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer } from "./lifecycle.js";
+import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer, type Also } from "./lifecycle.js";
 import { short } from "./raildata.js";
 import { sessionsWord } from "./menus.js";
 import { folders, home, loaded, sessions } from "./sessions.js";
@@ -64,14 +64,15 @@ export function watchTrust() {
 }
 
 /**
- * A line with one button that nobody pressed for (a view's notice with an action, a caller's rename with its Undo, a
- * caller's Show): the Undo's line for its 8 s, and the notices list, where it is read after. While the person's own
- * offer shows (a delete's Undo) it goes to the list only and its button is given up; false then. The same while a
- * rename's Undo shows, unless this is a newer rename (`by`: "rename"): a Show or a view's notice never takes an Undo away.
+ * A line with a button that nobody pressed for (a view's notice with an action, a caller's rename, create or delete
+ * with its Undo, a caller's Show): the Undo's line for its 8 s, and the notices list, where it is read after. While
+ * the person's own offer shows (a delete's Undo) it goes to the list only and its buttons are given up; false then.
+ * The same while a caller's Undo shows, unless this is a newer one (`by`: "undo"): a Show or a view's notice never
+ * takes an Undo away. A caller's delete (`by`: "delete") gives way to the person's own only. `also`: a second button, before the first (a created session's Open).
  */
-export function callerOffer(text: string, label: string, act: () => void, dismiss = "Dismiss", by: Exclude<By, "person"> = "caller"): boolean {
+export function callerOffer(text: string, label: string, act: () => void, dismiss = "Dismiss", by: Exclude<By, "person"> = "caller", also?: Also): boolean {
   said.set(keep(untracked(said), text, Date.now()));
-  return offerUndo(text, act, label, dismiss, by);
+  return offerUndo(text, act, label, dismiss, by, also);
 }
 
 /** Keeps every notice the app says, once: `main.tsx` calls it at start. A view's notice with an action takes the Undo's line. */
@@ -198,7 +199,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
   // A delete's Undo (UX A17) while it lasts, then a file that does not read, then the restart's offer.
   const shownOffer = (): Line | null => {
     const u = undoOffer();
-    if (u) return { text: u.text, buttons: [u], dismissTip: u.dismiss, dismiss: () => undoOffer.set(null) };
+    if (u) return { text: u.text, buttons: [...(u.also ? [u.also] : []), u], dismissTip: u.dismiss, dismiss: () => undoOffer.set(null) };
     const o = offer();
     return troubleOffer() ?? (o && { text: o.text, buttons: [o], dismissTip: o.dismiss ?? "Dismiss · nothing starts", dismiss: () => offer.set(null) });
   };

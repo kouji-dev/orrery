@@ -139,17 +139,25 @@ export function sessionMenu(s: { folder?: string; folders: string[]; stopped: bo
   ];
 }
 
+/** Why Pin is off on a folder a repository's file sets, in the item's dim text. */
+export const PIN_OFF = "set by the repository";
+
 /**
  * `app.folder`: a folder's row. Deleting it leaves its sessions, in no folder. Given the folder's name, what
- * extensions add follows (without it, the owner's items alone).
+ * extensions add follows (without it, the owner's items alone). A pinned folder unpins here, and is not deleted
+ * until it is: Delete says so in its dim text. `workspace`: a folder a repository's config-ade.toml sets, which the
+ * window cannot change: Pin is off and says so (the host never answers such a folder pinned).
  */
-export function folderMenu(folder?: string): Entry[] {
+export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean } = {}): Entry[] {
+  const pinned = !!f.pinned;
   return [
     { id: "new-here", label: "New session here…", icon: "plus" },
     { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
+    // The app's icons have no crossed pin: Unpin keeps the pin (its words tell them apart).
+    pinned ? { id: "unpin", label: "Unpin", icon: "pin" } : { id: "pin", label: "Pin", icon: "pin", ...(f.workspace ? { disabled: true, keys: PIN_OFF } : {}) },
     { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" },
     "sep",
-    { id: "delete", label: "Delete folder", icon: "trash", danger: true },
+    { id: "delete", label: "Delete folder", icon: "trash", danger: true, ...(pinned ? { disabled: true, keys: "unpin first" } : {}) },
     ...(folder === undefined ? [] : addedGroup(["app.folder", { folder }])),
   ];
 }
@@ -164,8 +172,9 @@ export function caretMenu(): Entry[] {
 }
 
 /** `app.overflow`: a strip's overflow button: every tab, in order, the shown one checked; an entry's id is its tab's. */
-export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" | "folder" }[], shown: string | null): Entry[] {
-  const icon = { file: "file", view: "panel", group: "columns", session: "terminal", folder: "folder" } as const;
+export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" | "folder" | "pinned" }[], shown: string | null): Entry[] {
+  // `pinned`: a pinned folder, in the top bar's Every folder list.
+  const icon = { file: "file", view: "panel", group: "columns", session: "terminal", folder: "folder", pinned: "pin" } as const;
   return [
     ...tabs.map((t) => ({ id: t.id, label: t.name, icon: icon[t.kind], checked: t.id === shown })),
     ...addedGroup(["app.overflow", { items: tabs.map((t) => t.id), shown: shown ?? undefined }]),

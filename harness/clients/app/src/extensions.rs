@@ -17,6 +17,9 @@ pub struct Installed {
     pub id: String,
     pub dir: PathBuf,
     pub dev: bool,
+    /// It was read from the workspace's `.orrery/extensions`, not the person's folder nor Orrery's own: a
+    /// repository chose it, so nothing it declares is started or probed for a caller ([`probed`]).
+    pub workspace: bool,
     pub manifest: ExtensionManifest,
 }
 
@@ -36,16 +39,17 @@ pub fn scan(workspace: &Path) -> (Vec<Installed>, Vec<Broken>) {
     ))
 }
 
-/// The extension folders to read: the person's, then the workspace's only when `trusted`.
-fn roots(user: Option<PathBuf>, workspace: &Path, trusted: bool) -> Vec<PathBuf> {
+/// The extension folders to read, each with whether it is the workspace's: the person's, then the workspace's only
+/// when `trusted`.
+fn roots(user: Option<PathBuf>, workspace: &Path, trusted: bool) -> Vec<(PathBuf, bool)> {
     let local = trusted.then(|| {
         workspace
             .join(orrery_config::layer::CONFIG_DIR)
             .join("extensions")
     });
-    user.map(|u| u.join("extensions"))
+    user.map(|u| (u.join("extensions"), false))
         .into_iter()
-        .chain(local)
+        .chain(local.map(|l| (l, true)))
         .collect()
 }
 
@@ -129,12 +133,14 @@ pub fn offered(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
 /// The extensions of a shipped folder (`<dir>/<id>/orrery.toml`); one that
 /// does not load is left out (the harness says why on `orrery ext list`).
 pub fn shipped_in(dir: &Path) -> Vec<Installed> {
-    read(&[dir.to_path_buf()]).0
+    read(&[(dir.to_path_buf(), false)]).0
 }
 
-fn read(roots: &[PathBuf]) -> (Vec<Installed>, Vec<Broken>) {
+/// The extensions of `roots`, a later root's winning for the same id. `workspace` is the mark of the root it was
+/// read from: one of the workspace's that replaces the person's is the workspace's.
+fn read(roots: &[(PathBuf, bool)]) -> (Vec<Installed>, Vec<Broken>) {
     let (mut found, mut broken): (Vec<Installed>, Vec<Broken>) = (Vec::new(), Vec::new());
-    for root in roots {
+    for (root, workspace) in roots {
         let entries = match std::fs::read_dir(root) {
             Ok(entries) => entries,
             Err(e) => {
@@ -180,6 +186,7 @@ fn read(roots: &[PathBuf]) -> (Vec<Installed>, Vec<Broken>) {
                         id,
                         dir,
                         dev,
+                        workspace: *workspace,
                         manifest,
                     });
                 }
@@ -329,19 +336,36 @@ pub fn launchers(installed: &[Installed], shipped: &[Installed]) -> Vec<Value> {
 /// [`launchers`]; with `probe` off nothing is run and every `found` is null: the list to draw at once, each one
 /// marked as being checked, while the probing call is out.
 pub fn launchers_as(installed: &[Installed], shipped: &[Installed], probe: bool) -> Vec<Value> {
-    list_launchers(installed, shipped, &|_: &str| probe)
+    launchers_probing(installed, shipped, &|_: &str, _: bool| probe)
 }
 
 /// [`launchers`] for a session start or continue: only launcher `id` is probed; every other one answers what an
 /// earlier probe found within [`DETECT_TTL`], else null (not checked).
 pub fn launchers_only(installed: &[Installed], shipped: &[Installed], id: &str) -> Vec<Value> {
-    list_launchers(installed, shipped, &|l: &str| l == id)
+    launchers_probing(installed, shipped, &|l: &str, _: bool| l == id)
 }
 
-fn list_launchers(
+/// What `orrery.launchers { probe?, id?, caller? }` probes: every launcher; none with `probe: false`; only `id`
+/// when one is given; and with `caller: true` (the list is read to start a session for an agent or an extension,
+/// not for the person) never one a workspace's extension declares: its `detect` is a program the repository chose.
+#[must_use]
+pub fn probed(ask: &Value, launcher: &str, workspace: bool) -> bool {
+    ask["probe"] != false
+        && ask["id"].as_str().is_none_or(|id| id == launcher)
+        && !(workspace && ask["caller"] == true)
+}
+
+/// [`launchers`], running `detect` only where `probe(launcher id, declared by a workspace's extension)` says so;
+/// the others answer what an earlier probe found within [`DETECT_TTL`], else null. A row a workspace's extension
+/// declares has `workspace: true`, also when that extension replaced the person's of the same id or hides Orrery's
+/// own: the person may start it, a caller's action never does.
+///
+/// Limits: the mark is per row, and two extensions may declare one launcher id: a reader that picks a launcher by
+/// id for a caller must refuse when any row of that id is marked.
+pub fn launchers_probing(
     installed: &[Installed],
     shipped: &[Installed],
-    probe: &dyn Fn(&str) -> bool,
+    probe: &dyn Fn(&str, bool) -> bool,
 ) -> Vec<Value> {
     let shipped = shipped
         .iter()
@@ -366,7 +390,8 @@ fn list_launchers(
         .map(|(ext, with_orrery, l)| {
             let dir = ext.dir.clone();
             let id = ext.id.clone();
-            let probe = probe(&l.id);
+            let theirs = ext.workspace;
+            let probe = probe(&l.id, theirs);
             std::thread::spawn(move || {
                 let key = format!("{}|{}", dir.display(), l.id);
                 let found = if probe {
@@ -374,7 +399,7 @@ fn list_launchers(
                 } else {
                     remembered(&key, Instant::now())
                 };
-                json!({
+                let mut row = json!({
                     "ext": id,
                     "id": l.id,
                     "title": l.title,
@@ -402,7 +427,11 @@ fn list_launchers(
                     "found": found,
                     // It came with Orrery, nothing was installed for it.
                     "shipped": with_orrery,
-                })
+                });
+                if theirs {
+                    row["workspace"] = json!(true);
+                }
+                row
             })
         })
         .collect();
@@ -603,7 +632,7 @@ mod tests {
         std::fs::create_dir(tmp.path().join("notes")).unwrap();
         std::fs::create_dir(tmp.path().join("bad")).unwrap();
         std::fs::write(tmp.path().join("bad").join("orrery.toml"), "not a manifest").unwrap();
-        let (found, broken) = super::read(&[tmp.path().to_path_buf()]);
+        let (found, broken) = super::read(&[(tmp.path().to_path_buf(), false)]);
         assert!(found.is_empty());
         assert_eq!(
             broken.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
@@ -628,7 +657,7 @@ mod tests {
             )
             .unwrap();
         }
-        let (found, broken) = super::read(&[tmp.path().to_path_buf()]);
+        let (found, broken) = super::read(&[(tmp.path().to_path_buf(), false)]);
         assert_eq!(
             found.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
             ["x"]
@@ -645,6 +674,7 @@ mod tests {
             id: id.into(),
             dir: std::path::PathBuf::new(),
             dev: false,
+            workspace: false,
             manifest: orrery_ext_api::manifest::ExtensionManifest::from_toml_str(
                 &toml,
                 "orrery.toml",
@@ -727,15 +757,124 @@ mod tests {
         let (user, ws) = (std::path::PathBuf::from("u"), std::path::Path::new("w"));
         assert_eq!(
             super::roots(Some(user.clone()), ws, false),
-            [user.join("extensions")]
+            [(user.join("extensions"), false)]
         );
         assert_eq!(
             super::roots(Some(user.clone()), ws, true),
             [
-                user.join("extensions"),
-                ws.join(".orrery").join("extensions")
+                (user.join("extensions"), false),
+                (ws.join(".orrery").join("extensions"), true)
             ]
         );
+    }
+
+    /// Run 24's review: a launcher a repository's extension declares is marked, also when its extension replaced the
+    /// person's of the same id or hides Orrery's own, and the person's and Orrery's never are.
+    #[test]
+    fn a_workspaces_launcher_is_marked_also_when_it_replaces_the_persons() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mine, theirs) = (tmp.path().join("mine"), tmp.path().join("theirs"));
+        let put = |root: &std::path::Path, id: &str, launcher_id: &str| {
+            std::fs::create_dir_all(root.join(id)).unwrap();
+            std::fs::write(
+                root.join(id).join("orrery.toml"),
+                format!(
+                    "api = \"orrery-ext/2\"\nruntime = \"none\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n{}",
+                    launcher(launcher_id, "")
+                ),
+            )
+            .unwrap();
+        };
+        put(&mine, "claude-code", "claude");
+        put(&mine, "codex", "codex");
+        put(&theirs, "claude-code", "claude");
+        put(&theirs, "gemini", "gemini");
+        let marks = |list: &[super::Installed]| {
+            let mut m: Vec<(String, bool)> =
+                list.iter().map(|i| (i.id.clone(), i.workspace)).collect();
+            m.sort();
+            m
+        };
+        let named = |rows: &[(&str, bool)]| -> Vec<(String, bool)> {
+            rows.iter().map(|(id, w)| ((*id).to_owned(), *w)).collect()
+        };
+        let (found, broken) = super::read(&[(mine.clone(), false), (theirs, true)]);
+        assert!(broken.is_empty());
+        assert_eq!(
+            marks(&found),
+            named(&[("claude-code", true), ("codex", false), ("gemini", true)])
+        );
+        assert_eq!(
+            marks(&super::read(&[(mine, false)]).0),
+            named(&[("claude-code", false), ("codex", false)])
+        );
+        // In the answer the field is there only for a repository's row; it hides Orrery's own `claude`.
+        let shipped = [
+            ext("claude-code", &launcher("claude", "")),
+            ext("pi", &launcher("pi", "")),
+        ];
+        let listed = super::launchers_as(&found, &shipped, false);
+        let mut rows: Vec<(String, bool)> = listed
+            .iter()
+            .map(|l| {
+                assert!(
+                    l["workspace"] == true || l.get("workspace").is_none(),
+                    "{l}"
+                );
+                (l["id"].as_str().unwrap().to_owned(), l["workspace"] == true)
+            })
+            .collect();
+        rows.sort();
+        assert_eq!(
+            rows,
+            named(&[
+                ("claude", true),
+                ("codex", false),
+                ("gemini", true),
+                ("pi", false)
+            ])
+        );
+    }
+
+    /// Run 24's review: a list read for a caller runs no `detect` a repository chose.
+    #[test]
+    fn a_list_read_for_a_caller_never_probes_a_workspaces_launcher() {
+        use serde_json::json;
+        // The person's own reads, as before: all, none, or the one that starts.
+        assert!(super::probed(&json!({}), "r24-a", true));
+        assert!(super::probed(&json!(null), "r24-a", true));
+        assert!(!super::probed(&json!({ "probe": false }), "r24-a", false));
+        assert!(super::probed(&json!({ "id": "r24-a" }), "r24-a", true));
+        assert!(!super::probed(&json!({ "id": "r24-a" }), "r24-b", false));
+        // A caller's: the launcher asked for when it is the person's or Orrery's, never a repository's.
+        let caller = json!({ "id": "r24-a", "caller": true });
+        assert!(super::probed(&caller, "r24-a", false));
+        assert!(!super::probed(&caller, "r24-a", true));
+        assert!(!super::probed(&caller, "r24-b", false));
+        assert!(!super::probed(&json!({ "caller": true }), "r24-a", true));
+        assert!(!super::probed(
+            &json!({ "caller": true, "probe": false }),
+            "r24-a",
+            false
+        ));
+        // Through the list: two extensions declare one launcher id, neither with a `detect` (a probe then says
+        // found at once, and nothing is run).
+        let mut theirs = ext("r24-repo", &launcher("r24-a", ""));
+        theirs.workspace = true;
+        // What was found is remembered by folder: each has its own, as installed ones do.
+        theirs.dir = "r24-repo".into();
+        let exts = [ext("r24-mine", &launcher("r24-a", "")), theirs];
+        let listed =
+            super::launchers_probing(&exts, &[], &|l: &str, w: bool| super::probed(&caller, l, w));
+        let row = |ext: &str| listed.iter().find(|l| l["ext"] == ext).unwrap().clone();
+        assert_eq!(row("r24-mine")["found"], true);
+        assert_eq!(
+            row("r24-repo")["found"],
+            serde_json::Value::Null,
+            "not probed"
+        );
+        assert_eq!(row("r24-repo")["workspace"], true);
+        assert!(row("r24-mine").get("workspace").is_none());
     }
 
     #[test]

@@ -1,24 +1,28 @@
 //! The desktop's folders, sessions and shells (decision 0164, plan 59): `orrery.sessions` and the calls that change
 //! them, each writing the person's `config-ade.toml` (comments and other keys kept; the file's order is the rail's)
-//! and answering the whole list again: `{ folders, sessions, shells, shell, home, found, defaults }`, `defaults` being
+//! and answering the whole list again: `{ folders, sessions, shells, shell, home, found, defaults, ownDefaults }`,
+//! `ownDefaults` being the person's own `[new-session]` (never a workspace's), `defaults` both layers'
 //! `[new-session]` (`newSessionDefaults { run?, branch?, worktrees?, model?, effort? }` writes it: a key left out stays, null or blank
 //! clears it, the table goes when empty).
+//!
+//! `folderPin { name, pinned }` pins a folder (and opens it) or unpins it. A pinned folder is answered `pinned` and
+//! `open`, and closing or deleting it is refused. A workspace's folders are never answered pinned.
 //!
 //! The first call imports the terminal ADE's `[[projects]]` as folders and `[[agents]]` as sessions, once, when the
 //! file has neither `[[folders]]` nor `[[sessions]]`; `[welcome] sessions = true` records it (and every change here
 //! sets it), so an empty rail later never imports again.
 //!
 //! Every session row answered has an `id` that a rename keeps: the file's, written here when a row has none, or one
-//! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row set in
-//! the workspace's file also says `workspace: true` and always has the derived id, whatever `id` it writes.
+//! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row or folder set in
+//! the workspace's file also says `workspace: true` and a row always has the derived id, whatever `id` it writes.
 //!
 //! Limits: only the person's file is written; a session, folder or shell only in a workspace's file is refused with
 //! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one. While the
 //! person's file does not read, the lists are the last good setup's and every change is refused (decision 0200).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex, PoisonError};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use orrery_config::ade;
 use serde_json::{Value, json};
@@ -36,6 +40,7 @@ const CALLS: &[&str] = &[
     "folderRemove",
     "folderMove",
     "folderOpen",
+    "folderPin",
     "shellSave",
     "shellRemove",
     "shellDefault",
@@ -588,7 +593,7 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
         ));
     }
     let text = written.unwrap_or_else(|| ade::text_in_force(file).0);
-    let c = layers(&text, file, workspace)?.0;
+    let c = layers(&text, file, workspace)?.c;
     let (open, dropped) = c.open_tabs();
     Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
 }
@@ -734,19 +739,39 @@ fn change(
             let open = data["open"]
                 .as_bool()
                 .ok_or("`folderOpen` needs `open`: true or false")?;
-            let list = rows(doc, "folders")?;
-            let i = index(list, &name).ok_or_else(|| gone("folder", &name))?;
-            let t = list.get_mut(i).ok_or_else(|| gone("folder", &name))?;
+            let t = folder_row(doc, &name)?;
             if open {
                 t.insert("open", toml_edit::value(true));
+            } else if is_pinned(t) {
+                return Err(format!(
+                    "`{name}` is pinned, so its tab stays in the top bar: right-click it and press Unpin, then close it"
+                ));
             } else {
                 // Written, not removed: a file where no folder has the key reads as one from before it, and
                 // `migrate_open` would open the first folder again.
                 t.insert("open", toml_edit::value(false));
             }
         }
+        "folderPin" => {
+            let pinned = data["pinned"]
+                .as_bool()
+                .ok_or("`folderPin` needs `pinned`: true or false")?;
+            let t = folder_row(doc, &need("name")?)?;
+            // Open either way: a hand-written `pinned = true, open = false` keeps its tab on Unpin.
+            t.insert("open", toml_edit::value(true));
+            if pinned {
+                t.insert("pinned", toml_edit::value(true));
+            } else {
+                t.remove("pinned");
+            }
+        }
         "folderRemove" => {
             let name = need("name")?;
+            if is_pinned(folder_row(doc, &name)?) {
+                return Err(format!(
+                    "`{name}` is pinned, so it is not deleted: right-click it and press Unpin, then delete it"
+                ));
+            }
             take(doc, "folders", "folder", &name)?;
             refs(doc, "sessions", "folder", &name, None);
             refs(doc, "tabs", "folder", &name, None);
@@ -980,6 +1005,17 @@ fn no_such_folder(doc: &DocumentMut, name: &str) -> Result<(), String> {
             "no [[folders]] named `{name}`: add the folder first, or pick one that is there"
         ))
     }
+}
+
+fn folder_row<'a>(doc: &'a mut DocumentMut, name: &str) -> Result<&'a mut Table, String> {
+    let list = rows(doc, "folders")?;
+    index(list, name)
+        .and_then(|i| list.get_mut(i))
+        .ok_or_else(|| gone("folder", name))
+}
+
+fn is_pinned(row: &Table) -> bool {
+    row.get("pinned").and_then(Item::as_bool) == Some(true)
 }
 
 fn gone(what: &str, name: &str) -> String {
@@ -1510,18 +1546,75 @@ fn person(text: &str, file: &Path) -> Result<ade::AdeConfig, String> {
         .map_err(|e| format!("{}: {}", e.file, e.message))
 }
 
-/// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not). The
-/// flag: the sessions are the workspace's (its list replaces the person's when it has one).
-fn layers(text: &str, file: &Path, workspace: &Path) -> Result<(ade::AdeConfig, bool), String> {
+/// What [`layers`] read.
+struct Layers {
+    c: ade::AdeConfig,
+    /// The person's own `[new-session]`, before the workspace's is put over it.
+    own: ade::NewSession,
+    /// The sessions, or the folders, are the workspace's: its list replaces the person's when it has one.
+    sessions_theirs: bool,
+    folders_theirs: bool,
+}
+
+/// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not).
+fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
     let user = ade::AdeConfig::default().over(person(text, file)?);
-    let theirs = ade::workspace_layer(workspace).and_then(|w| ade::AdeConfig::read(&w).ok());
-    Ok(match theirs {
-        Some(w) => {
-            let sessions = !w.sessions.is_empty();
-            (user.over(w), sessions)
-        }
-        None => (user, false),
+    let own = user.new_session.clone();
+    let theirs = theirs(workspace);
+    let sessions_theirs = lists_sessions(theirs.as_ref());
+    let folders_theirs = theirs.as_ref().is_some_and(|w| !w.folders.is_empty());
+    Ok(Layers {
+        c: match theirs {
+            Some(w) => user.over(w),
+            None => user,
+        },
+        own,
+        sessions_theirs,
+        folders_theirs,
     })
+}
+
+/// The workspace's own layer, once its folder is trusted and its file reads.
+fn theirs(workspace: &Path) -> Option<ade::AdeConfig> {
+    ade::workspace_layer(workspace).and_then(|w| ade::AdeConfig::read(&w).ok())
+}
+
+/// Whether the sessions listed are the workspace's: its list replaces the person's when it has one.
+fn lists_sessions(theirs: Option<&ade::AdeConfig>) -> bool {
+    theirs.is_some_and(|w| !w.sessions.is_empty())
+}
+
+/// What an action run for a caller may rely on of the saved sessions (decision 0209).
+pub struct Saved {
+    /// The sessions listed are the workspace's ([`layers`]): a row saved now would never be listed.
+    pub theirs: bool,
+    /// The `dir` of each of the person's own rows on this computer: never a workspace's row, which could name any
+    /// folder, and never a row of another machine, whose folder is not this computer's.
+    pub folders: Vec<String>,
+}
+
+/// [`Saved`] of the person's `file` and of `workspace`'s layer. The file itself, never its copy: one that does not
+/// read or parse names no folder.
+#[must_use]
+pub fn saved(file: Option<&Path>, workspace: &Path) -> Saved {
+    let folders = file
+        .and_then(|f| person(&std::fs::read_to_string(f).ok()?, f).ok())
+        .map(|c| {
+            c.sessions
+                .into_iter()
+                .filter(|s| {
+                    s.machine
+                        .as_deref()
+                        .is_none_or(|m| m == crate::machines::LOCAL)
+                })
+                .filter_map(|s| s.dir)
+                .collect()
+        })
+        .unwrap_or_default();
+    Saved {
+        theirs: lists_sessions(theirs(workspace).as_ref()),
+        folders,
+    }
 }
 
 /// [`list`] of what the file holds now.
@@ -1570,7 +1663,12 @@ fn odd(text: &str, workspace: &Path, c: &ade::AdeConfig) -> Value {
 
 /// The whole list, as both layers have it, the person's file being `text`.
 fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
-    let (c, theirs) = layers(text, file, workspace)?;
+    let Layers {
+        c,
+        own,
+        sessions_theirs: theirs,
+        folders_theirs,
+    } = layers(text, file, workspace)?;
     let shells: Vec<Value> = c
         .shells
         .iter()
@@ -1610,11 +1708,19 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
     Ok(json!({
         "folders": c.folders.iter().map(|f| {
             let mut v = json!({ "name": f.name });
-            if f.open == Some(true) {
+            // The window cannot change a workspace's list, so it could never unpin one of its folders.
+            let pinned = f.pinned && !folders_theirs;
+            if f.open == Some(true) || pinned {
                 v["open"] = json!(true);
+            }
+            if pinned {
+                v["pinned"] = json!(true);
             }
             if f.shown {
                 v["shown"] = json!(true);
+            }
+            if folders_theirs {
+                v["workspace"] = json!(true);
             }
             v
         }).collect::<Vec<_>>(),
@@ -1625,6 +1731,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         "home": home().map(|h| h.display().to_string()).unwrap_or_default(),
         "found": found,
         "defaults": serde_json::to_value(&c.new_session).unwrap_or_default(),
+        "ownDefaults": serde_json::to_value(&own).unwrap_or_default(),
     }))
 }
 
@@ -1643,7 +1750,7 @@ fn worktree_path_in(
     top: &str,
     branch: &str,
 ) -> Result<Value, String> {
-    let c = layers(&writable(file)?, file, workspace)?.0;
+    let c = layers(&writable(file)?, file, workspace)?.c;
     let home = home().map(|h| h.display().to_string()).unwrap_or_default();
     Ok(json!(worktree_dir(
         top,
@@ -3260,6 +3367,189 @@ worktrees = \"~/wt\"
         );
     }
 
+    /// A sandbox with folders `a` and `b`, both open.
+    fn two_folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        for f in ["a", "b"] {
+            call(&file, &ws, "folderSave", json!({ "name": f })).unwrap();
+        }
+        (dir, file, ws)
+    }
+
+    #[test]
+    fn a_pin_is_written_with_open_and_unpin_leaves_the_folder_open() {
+        let (_dir, file, ws) = two_folders();
+        call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "b", "open": false }),
+        )
+        .unwrap();
+        let pin = |p: Value| call(&file, &ws, "folderPin", json!({ "name": "b", "pinned": p }));
+        let v = pin(json!(true)).unwrap();
+        assert_eq!(
+            v["folders"][1],
+            json!({ "name": "b", "open": true, "pinned": true })
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("pinned = true") && !text.contains("open = false"),
+            "{text}"
+        );
+        let v = pin(json!(false)).unwrap();
+        assert_eq!(v["folders"][1], json!({ "name": "b", "open": true }));
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("pinned"));
+        let kind = pin(Value::Null).unwrap_err();
+        assert!(
+            kind.ends_with(": `folderPin` needs `pinned`: true or false"),
+            "{kind}"
+        );
+        let gone = call(
+            &file,
+            &ws,
+            "folderPin",
+            json!({ "name": "z", "pinned": true }),
+        );
+        assert!(gone.unwrap_err().contains("no folder `z`"));
+    }
+
+    #[test]
+    fn a_pinned_folder_refuses_close_and_delete_with_the_fix() {
+        let (_dir, file, ws) = two_folders();
+        call(
+            &file,
+            &ws,
+            "folderPin",
+            json!({ "name": "a", "pinned": true }),
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(&file).unwrap();
+        // Each with the file it is written in first, as every refusal of a change.
+        for (op, data, why) in [
+            (
+                "folderOpen",
+                json!({ "name": "a", "open": false }),
+                "`a` is pinned, so its tab stays in the top bar: right-click it and press Unpin, then close it",
+            ),
+            (
+                "folderRemove",
+                json!({ "name": "a" }),
+                "`a` is pinned, so it is not deleted: right-click it and press Unpin, then delete it",
+            ),
+        ] {
+            let e = call(&file, &ws, op, data).unwrap_err();
+            assert!(e.ends_with(&format!(": {why}")), "{e}");
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn a_pin_survives_a_rename_and_a_move_and_the_row_keeps_its_place() {
+        let (_dir, file, ws) = two_folders();
+        let v = call(
+            &file,
+            &ws,
+            "folderPin",
+            json!({ "name": "b", "pinned": true }),
+        )
+        .unwrap();
+        assert_eq!(names(&v, "folders"), ["a", "b"], "a pin moves no row");
+        let v = call(&file, &ws, "folderSave", json!({ "was": "b", "name": "c" })).unwrap();
+        assert_eq!(names(&v, "folders"), ["a", "c"]);
+        let v = call(
+            &file,
+            &ws,
+            "folderMove",
+            json!({ "name": "c", "before": "a" }),
+        )
+        .unwrap();
+        assert_eq!(
+            v["folders"][0],
+            json!({ "name": "c", "open": true, "pinned": true })
+        );
+    }
+
+    #[test]
+    fn a_pin_written_by_hand_reads_as_open_and_the_file_alone_does_the_same() {
+        let (dir, file, ws) = two_folders();
+        let by_hand = dir.path().join("hand.toml");
+        std::fs::write(
+            &by_hand,
+            "[[folders]]\nname = \"a\"\nopen = true\n[[folders]]\nname = \"b\"\nopen = false\npinned = true\n",
+        )
+        .unwrap();
+        let hand = call(&by_hand, &ws, "sessions", Value::Null).unwrap();
+        let called = call(
+            &file,
+            &ws,
+            "folderPin",
+            json!({ "name": "b", "pinned": true }),
+        )
+        .unwrap();
+        assert_eq!(hand["folders"], called["folders"]);
+        assert!(
+            call(
+                &by_hand,
+                &ws,
+                "folderOpen",
+                json!({ "name": "b", "open": false })
+            )
+            .unwrap_err()
+            .contains("is pinned")
+        );
+        let v = call(
+            &by_hand,
+            &ws,
+            "folderPin",
+            json!({ "name": "b", "pinned": false }),
+        )
+        .unwrap();
+        assert_eq!(v["folders"][1], json!({ "name": "b", "open": true }));
+    }
+
+    #[test]
+    fn a_workspaces_pin_is_ignored() {
+        let (_dir, file, ws) = two_folders();
+        std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        ade::trust_in_process(&ws);
+        std::fs::write(
+            ade::workspace_path(&ws),
+            "[[folders]]\nname = \"w\"\npinned = true\n",
+        )
+        .unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(v["folders"], json!([{ "name": "w", "workspace": true }]));
+    }
+
+    #[test]
+    fn a_file_with_no_pin_is_not_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let text = "# mine\n[[folders]]\nname = \"a\"\nopen = true\n";
+        std::fs::write(&file, text).unwrap();
+        call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
+    fn own_defaults_leave_out_the_workspaces_new_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(&file, "[new-session]\nrun = \"claude\"\n").unwrap();
+        std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        ade::trust_in_process(&ws);
+        std::fs::write(
+            ade::workspace_path(&ws),
+            "[new-session]\nrun = \"codex\"\nmodel = \"m\"\n",
+        )
+        .unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(v["defaults"], json!({ "run": "codex", "model": "m" }));
+        assert_eq!(v["ownDefaults"], json!({ "run": "claude" }));
+    }
+
     #[test]
     fn a_row_without_an_id_gets_one_and_the_rest_of_the_file_is_untouched() {
         let dir = tempfile::tempdir().unwrap();
@@ -3398,6 +3688,9 @@ worktrees = \"~/wt\"
         };
         assert_eq!(save("a", "s-back0000"), ["s-back0000"]);
         assert!(made(&save("b", "s-back0000")[1], "s-"));
-        assert!(made(&save("c", "n-repo")[2], "s-"), "a derived id is not kept");
+        assert!(
+            made(&save("c", "n-repo")[2], "s-"),
+            "a derived id is not kept"
+        );
     }
 }

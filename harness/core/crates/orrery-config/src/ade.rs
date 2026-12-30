@@ -84,6 +84,7 @@
 //!
 //! [[folders]]
 //! name = "payments"             # unique; the file's order is the rail's
+//! pinned = true                 # optional: open in every start, first in the top bar; not closed or deleted
 //!
 //! [[sessions]]
 //! name = "stripe-retry"         # unique; the file's order is the rail's
@@ -373,6 +374,9 @@ pub struct Folder {
     /// The folder in front, on one folder at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shown: bool,
+    /// The person keeps it open and first in the top bar: closing and deleting it are refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 /// `[[sessions]]`: a terminal the person keeps.
@@ -646,6 +650,7 @@ pub const KEY_COMMANDS: &[&str] = &[
     "forward",
     "next-folder",
     "previous-folder",
+    "pin-folder",
 ];
 
 /// Named keys a chord may end with, besides one character and `f1`-`f24`.
@@ -2351,6 +2356,27 @@ trace = \"yes\"
     }
 
     #[test]
+    fn a_folders_pin_parses_and_is_written_only_when_set() {
+        let c = AdeConfig::parse(
+            "[[folders]]\nname = \"a\"\npinned = true\n[[folders]]\nname = \"b\"\n",
+            "t",
+        )
+        .unwrap();
+        assert!(c.folders[0].pinned && !c.folders[1].pinned);
+        assert_eq!(
+            serde_json::to_value(&c.folders).unwrap(),
+            serde_json::json!([{ "name": "a", "pinned": true }, { "name": "b" }])
+        );
+    }
+
+    #[test]
+    fn a_folders_unknown_key_is_ignored_and_named() {
+        let text = "[[folders]]\nname = \"a\"\nview = \"x\"\n";
+        assert_eq!(unknown(text), ["folders.0.view"]);
+        assert_eq!(AdeConfig::parse(text, "t").unwrap().folders[0].name, "a");
+    }
+
+    #[test]
     fn bad_values_say_what_to_write() {
         let err = |t: &str| AdeConfig::parse(t, "f").unwrap_err().message;
         assert!(err("[layout]\nright = [\"changes\"]\n").contains("\"<extension>:<surface>\""));
@@ -2485,6 +2511,7 @@ trace = \"yes\"
                 name: format!("f{n}"),
                 open: Some(true),
                 shown: true,
+                pinned: true,
             }],
             sessions: vec![Session {
                 name: format!("s{n}"),

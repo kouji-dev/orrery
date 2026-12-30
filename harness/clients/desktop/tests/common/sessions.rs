@@ -240,6 +240,7 @@ impl HostFile {
             "folderRemove",
             "folderMove",
             "folderOpen",
+            "folderPin",
         ] {
             let (file, workspace) = (file.clone(), workspace.clone());
             node.on(name, move |d| {

@@ -127,6 +127,8 @@ What an agent, a script or a person typing in a session can ask the app to do ([
 ```bash
 orrery command run orrery.session.list
 orrery command run orrery.session.rename --input '{"id":"s-k3m9x2aa","name":"stripe-retry"}'
+orrery command run orrery.session.create --input '{"agent":"codex","prompt":"Fix the double refund."}'
+orrery command run orrery.session.remove --input '{"id":"s-k3m9x2aa"}'
 ```
 
 `--session` is the terminal that asks (`t-01`); the `id` in the input is the saved session's, from [`orrery.session.list`](../automate/agents-in-the-app.md#sessions).
@@ -139,7 +141,7 @@ Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refu
 - The session is a terminal id shown in a window's tabs; one the app does not show is refused.
 - `list` and `show` wait up to 10 seconds, `run` up to 40.
 - Only actions with `exposed = true` are listed, shown or run. An action that is not exposed answers as unknown.
-- Nothing asks the person before an exposed action runs, and there is no switch or log: `exposed` is the only guard, and any program in a session can run an exposed action.
+- Nothing asks the person before an exposed action runs, unless the action asks by itself (`orrery.feedback`; [`orrery.session.create` and `remove`](../automate/agents-in-the-app.md#limits-of-create-and-remove)). There is no switch or log: any program in a session can run an exposed action.
 
 ## Orrery Cloud
 

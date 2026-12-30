@@ -156,8 +156,11 @@ fn a_pressed_notification_shows_its_session_in_its_folder() {
         let tabs = call.data()["tabs"].clone();
         call.resolve(json!({ "tabs": tabs, "dropped": [] }))
     });
-    node.channel
-        .handle("orrery.folderOpen", |call| call.resolve(json!(null)));
+    // The whole list again, as the host answers every change of it.
+    let opened = json!([{ "name": "a", "run": "claude", "folder": "home" }, { "name": "b", "run": "claude", "folder": "home" }, { "name": "c", "run": "claude", "folder": "work" }]);
+    node.channel.handle("orrery.folderOpen", move |call| {
+        call.resolve(json!({ "folders": [{ "name": "home", "open": true }, { "name": "work", "open": true }], "sessions": opened.clone(), "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
+    });
     node.terminals(json!([
         agent("t-01", "a", "C:/p/a", "running"),
         agent("t-02", "b", "C:/p/b", "running"),

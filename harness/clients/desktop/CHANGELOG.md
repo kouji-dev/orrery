@@ -5,10 +5,17 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- Pin a folder: right-click it and press **Pin**. Its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
+- Before going back to an older version: it can close or delete a pinned folder, and it refuses `config-ade.toml` if you bound a key to `pin-folder`.
 - Agents and extensions can list, open, show and rename your sessions: `orrery command list` shows `orrery.session.list`, `open`, `focus` and `rename`. A rename says who did it at the bottom of the window, with Undo for 8 seconds.
+- Agents and extensions can create and remove sessions: `orrery.session.create` and `orrery.session.remove`. A new session starts behind the tab in front; the bottom of the window says who made it, with **Open** and **Undo**. Its first prompt is sent with no press only where the same agent already runs in that folder and has worked; else you press **Send**. **Undo** stops a prompt not yet sent.
+- You are asked when it gets to be many (more than 5 new sessions in 10 minutes or 20 in a day, 3 deletes in 10 minutes or 20 in a day), and before a caller deletes a running session or one with a worktree. A yes to such a question counts from half a second after it shows.
+- No agent and no extension starts an agent that a repository's own extension declares.
+- A pane's header shows the agent, and the model and effort it was started with.
 - `focus` never takes you away from what you type: after a key in the last 5 seconds, a line offers **Show** instead.
 - A running session renamed in its tab keeps running under the new name. It showed as stopped.
 - Each session has an `id` in `config-ade.toml`, written once by the app. Before going back to an older version, remove the `id` lines of `[[sessions]]`: it does not start a session that has one.
+- Enter says no to a question that shows over a terminal, as it does everywhere else. It did nothing there before.
 
 ## 0.30.21
 

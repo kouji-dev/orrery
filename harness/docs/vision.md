@@ -366,6 +366,8 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0205](decisions/0205-a-question-stays-and-a-program-says-its-state.md) | Proposed. A question in a terminal stays until it is answered; a program's own status record (OSC 7501) is read after hooks and before the bell, and never gives an Allow; a launcher names variables of its CLI |
 | [0206](decisions/0206-a-session-reads-its-own-output.md) | Proposed. A session reads its own kept output wherever it is, unless a rule decides; a long failure keeps its end and a file; `bash` keeps both ends and the exit code past 1 MiB. Amends 0119 §1. |
 | [0207](decisions/0207-sessions-have-an-id-and-four-actions.md) | Proposed. A session has an id that stays; the app owns `orrery.session.list`, `open`, `focus` and `rename`, none asking the person. Amends 0164 §9, 0145 §3 and 0186. |
+| [0208](decisions/0208-a-pinned-folder-stays-open-and-first.md) | Proposed. A pinned folder is open in every start and first in the top bar; its sidebar row does not move; the host refuses to close or delete it until it is unpinned. Amends 0164 §9 and 0179 §1 and §5. |
+| [0209](decisions/0209-agents-create-and-remove-sessions.md) | Proposed. The app owns `orrery.session.create` and `remove`, within limits past which the person is asked; the first prompt of a session just created may be sent with no press. Amends 0145 §3, 0188 §5, 0153 §2 and 0197 §6. |
 
 ## 6 · Open questions
 

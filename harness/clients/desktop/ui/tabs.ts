@@ -6,8 +6,9 @@ import { batch, effect, signal, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { say, views, type ViewInfo } from "app/state.js";
 import { confirm, start, stateOf } from "./lifecycle.js";
-import { folderOf, folders, load, loaded, sessions, setFolderOpen } from "./sessions.js";
-import { held } from "./trouble.js";
+import { pinnedFirst, pinnedStays } from "./pins.js";
+import { folderOf, folders, load, loaded, sessions, setFolderOpen, setFolderPinned } from "./sessions.js";
+import { held, saveRefusal } from "./trouble.js";
 import { unsavedIn, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
@@ -77,8 +78,9 @@ export function tabFolder(t: DeskTab): string {
   const s = t.panes.find((p) => paneKind(p) === "terminal")?.session;
   return s ? folderOf(s) : (all[0]?.name ?? "");
 }
-/** The folders with a tab in the top bar, in the sidebar's order. */
-export const openFolders = () => folders().filter((f) => f.open).map((f) => f.name);
+/** The folders with a tab in the top bar, as it draws them: the pinned ones first, each group in the sidebar's order. */
+export const openFolders = () => pinnedFirst(folders().filter((f) => f.open)).map((f) => f.name);
+const isPinned = (name: string) => untracked(folders).some((f) => f.name === name && f.pinned);
 /** The folder in front: the shown tab's, else the one last picked, else the first open one. */
 export function shownFolder(): string | null {
   const t = deskTabs().find((x) => x.id === shownTab());
@@ -148,6 +150,8 @@ export function showFolder(name: string) {
 }
 /** A folder's tab closed in the top bar: the folder, its sessions and its tabs stay; the sidebar opens it again. */
 export function closeFolder(name: string) {
+  // A pinned folder stays: said before anything moves (the host refuses it too).
+  if (isPinned(name)) return say(`✗ ${pinnedStays(name)}`);
   const open = untracked(openFolders);
   const at = open.indexOf(name);
   const front = untracked(shownFolder) === name;
@@ -161,6 +165,30 @@ export function closeFolder(name: string) {
     shownTab.set(null);
     focusedPane.set(null);
   });
+}
+/**
+ * Pins or unpins a folder, and says so. Nothing moves before the host's answer: one move, and none on a refusal. The
+ * folder in front stays in front. Resolves whether it was done.
+ */
+export function pinFolder(name: string, pinned: boolean): Promise<boolean> {
+  const no = saveRefusal();
+  if (no) return (say(`✗ ${name} is ${pinned ? "not pinned" : "still pinned"}: ${no}`), Promise.resolve(false));
+  // The window cannot change a repository's list of folders (its menu has Pin off; this is `pin-folder`'s way here).
+  if (pinned && untracked(folders).some((f) => f.name === name && f.workspace))
+    return (say(`✗ ${name} is set by this repository's config-ade.toml, so it is not pinned: pin a folder of your own, or move its [[folders]] rows to your config-ade.toml.`), Promise.resolve(false));
+  // Held by name: with no tab shown and none picked, the front is the bar's first folder, which a pin changes.
+  const front = untracked(shownFolder);
+  if (front !== null) frontFolder.set(front);
+  return setFolderPinned(name, pinned).then(
+    () => (say(pinned ? `✓ ${name} is pinned: it stays open, first in the top bar` : `✓ ${name} is unpinned`), true),
+    (e) => (say(`✗ ${explain(e)}`), false),
+  );
+}
+/** `pin-folder`: pins the folder in front, or unpins it. */
+export function togglePin() {
+  const f = untracked(shownFolder);
+  if (f === null) return say("✗ No folder is in front: press one in the sidebar, then try again.");
+  void pinFolder(f, !isPinned(f));
 }
 /** The next (1) or previous (-1) open folder, around the ends. */
 export function cycleFolder(by: 1 | -1) {

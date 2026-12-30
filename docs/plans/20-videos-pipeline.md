@@ -417,6 +417,10 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   do.
 - `desktop-session-actions` (automate/agents-in-the-app.md, Sessions): not recordable yet (the desktop app): an agent
   lists and renames a session, the footer says who with Undo, and Show is offered while the person types.
+- `desktop-pin-folder` (use/desktop.md, Pin a folder): not recordable yet (the desktop app): a folder pinned from its
+  menu moving first in the top bar while another is opened and closed.
+- `desktop-session-create-remove` (automate/agents-in-the-app.md, Create a session): not recordable yet (the desktop
+  app): an agent creates a session that starts to work behind, the footer offers Open and Undo, then it removes one.
 - `desktop-extension-panes` (use/desktop.md, the Files pane; extend/views.md, Panes): not recordable yet (the
   desktop app): a file as a sub-tab with its icon, ctrl+w, the unsaved question.
 - `ade-file-tabs` (use/desktop-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,

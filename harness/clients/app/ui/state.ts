@@ -53,8 +53,9 @@ export interface Tab {
   viewKey?: string;
   /** When its terminal started, Unix ms (`terminal.list`'s `started`); none from an older node. */
   started?: number;
-  /** The model its launcher was started with, when the shell picked it. */
+  /** The model and the effort its launcher was started with, when the shell picked them (this run only: a restart forgets both). */
   model?: string;
+  effort?: string;
   status: Signal<Status>;
   /** What its needs-you asks, while it holds; `null` once a state comes with none. Agents' tabs only. */
   ask?: Signal<Ask | null>;

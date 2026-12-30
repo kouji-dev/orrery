@@ -92,6 +92,20 @@ test("Keys: the leader's keys are commands, one each, never the app's", () => {
   for (const [k] of LEADER) if (["t", "n", "p", "w", "e", "m", "l", "g", "]", "[", ":", "?", "q"].includes(k) || /\d/.test(k)) throw new Error(`leader ${k} is the app's`);
 });
 
+test("Keys: pin-folder has no chord in any preset and takes one from [keys.bind]", () => {
+  eq(COMMANDS.find(([c]) => c === "pin-folder")?.[1], "Pin or unpin the folder in front", "a command, by its words");
+  for (const p of ALL) {
+    eq("pin-folder" in PRESETS[p], false, `${p}: no chord of its own`);
+    eq(resolve(p, {}, "ctrl+space")["pin-folder"], undefined, `${p}: unbound`);
+    eq(resolve(p, { "pin-folder": "Ctrl+Alt+Home" }, "ctrl+space")["pin-folder"], "ctrl+alt+home", `${p}: bound in [keys.bind]`);
+  }
+  // A bind that takes a preset's chord takes it from that command.
+  const mine = resolve("vscode", { "pin-folder": "ctrl+b" }, "ctrl+space");
+  eq([mine["pin-folder"], mine.sidebar], ["ctrl+b", undefined], "its bind takes the chord from the preset's command");
+  // The window catches it wherever the keys are, a terminal too (it is not in `[keys] terminal`'s default).
+  eq(catchNow(resolve("orrery", { "pin-folder": "ctrl+alt+home" }, "ctrl+space"), TERMINAL_DEFAULT, true)["pin-folder"], "ctrl+alt+home", "caught while a terminal has the keys");
+});
+
 test("Keys: commit and push say they open Changes (the view has no commit or push command to run)", () => {
   const label = (id: string) => COMMANDS.find(([c]) => c === id)?.[1] ?? "";
   eq(label("commit"), "Open Changes, to commit", "commit's label");

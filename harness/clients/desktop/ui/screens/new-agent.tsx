@@ -27,10 +27,9 @@ import {
   parseHead,
   runFor,
   uniqueName,
-  worktreeArgs,
   worktreeDir,
-  worktreeRefusal,
 } from "../spawn.js";
+import { addWorktree, git, startSaved, type Ran } from "../create.js";
 
 // ── What the rail asks of the part that starts terminals ──────────────────────────────────────────────────────────
 
@@ -57,9 +56,6 @@ const sayOnce = (text: string) => void (said.has(text) || (said.add(text), say(`
 
 // ── The dialog ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The host's git on a machine: `{ code, out, err }` when git ran (any exit code); a rejection when refused. */
-type Ran = { code: number; out: string; err: string };
-const git = (machine: string, folder: string, args: string[]) => call<Ran>("git", { folder, machine, args });
 type Repo =
   | { s: "asking" | "none" | "nohost" }
   | { s: "failed"; why: string }
@@ -123,7 +119,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   newPrompt.set(null);
   // Machines › Open presets the machine through `where`, which `startModel` reads into `on` (and clears).
   const m = startModel({ size: p.size, opened: () => {} });
-  const { launchers, failed, pick, choices, missing, model, effort, models, efforts, picked, on, goTo } = m;
+  const { launchers, failed, pick, choices, missing, model, effort, models, efforts, on, goTo } = m;
   if (!loaded()) load().catch((e) => failed.set(explain(e)));
 
   const name = signal(editing?.name ?? "");
@@ -258,16 +254,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     let wt: string | null = null;
     busy.set(true);
     try {
-      if (r.s === "repo" && inWorktree()) {
-        const b = chosen();
-        if (making() && branchProblem(b)) throw new Error(branchProblem(b)!);
-        if (!b) throw new Error("Pick a branch, or type a new one.");
-        wt = worktreeDir(r.top, b, where(), home());
-        const x = await git(machine(), r.top, worktreeArgs(wt, b, !making())).catch((e) => {
-          throw new Error(/handles no/.test(String(e?.message ?? e)) ? "This build cannot add a worktree yet: turn In a new worktree off to start in the directory as it is." : explain(e));
-        });
-        if (x.code !== 0) throw new Error(worktreeRefusal(x.err || x.out, wt, b));
-      }
+      if (r.s === "repo" && inWorktree()) wt = await addWorktree({ machine: machine(), top: r.top, branch: chosen(), making: making(), where: where() });
       const restarting = changed() && restart();
       const s = result(wt);
       if (folder() === NEW_FOLDER) await saveFolder(s.folder!);
@@ -289,10 +276,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
         return;
       }
       const l = launcher();
-      const i = await startSession(s, l ? { picked: picked(), model: models().includes(model()) ? model() : undefined } : {}).catch((e) => {
-        say(`✗ ${s.name} is saved but did not start: ${explain(e)}`);
-        return -1;
-      });
+      const i = await startSaved(s, l, { model: model(), effort: effort() });
       if (i < 0) return;
       // Asked from a pane's switcher (New session…): it lands in that pane, or beside it for a split.
       const at = landIn();

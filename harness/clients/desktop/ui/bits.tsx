@@ -6,7 +6,7 @@ import { call, explain, on, post } from "app/orrery.js";
 import { active, alive, refocus, say, screen, tabs, views, type Status, type Tab } from "app/state.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { act, load } from "./sessions.js";
-import { renaming, type Launcher } from "app/panels.js";
+import { renaming, tooSoon, type Launcher } from "app/panels.js";
 import { type Wired } from "app/wiring.js";
 import { H, TOP, W, overlay } from "./shell.js";
 import { setAdded, type Added, type Entry, type Run } from "./menus.js";
@@ -116,6 +116,9 @@ export interface Question {
   no?: () => void;
   /** A tick under the text, off by default: a further step the yes also takes (Delete session's worktree). */
   tick?: string;
+  /** An agent or an extension asks; and when it showed (both: `asking.ts`). */
+  caller?: boolean;
+  since?: number;
 }
 export const question = signal<Question | null>(null);
 const ticked = signal(false);
@@ -129,14 +132,19 @@ export function Confirm() {
     was?.();
   };
   const yes = () => {
+    // A press already under way was meant for what was there before (another question, a menu's item): as the Send question.
+    if (tooSoon(q()?.since)) return;
     const act = q()?.act;
     const on = !!q()?.tick && ticked();
     question.set(null);
     ticked.set(false);
     act?.(on);
   };
-  // The yes button is always the destructive one: Enter never presses it.
-  cleanup(keymap.bind({ enter: no }, { when: "notEditing" }));
+  // The yes button is always the destructive one: Enter never presses it. It says no, also over a terminal that kept the
+  // keys (`takeKeys`); one meant for that terminal, as a caller's question shows, says nothing.
+  const enter = () => (tooSoon(q()?.since) ? undefined : no());
+  cleanup(keymap.bind({ enter }, { when: "notEditing" }));
+  cleanup(takeKeys((k) => (k === "enter" ? enter() : undefined)));
   return (
     // `fixed`: over the whole window, whichever bar mounts it.
     <View style={{ position: "fixed", left: 0, top: 0, width: W(), height: H() }}>
@@ -195,7 +203,7 @@ export function keptBehind(data: string): boolean {
   // The keys the keymap never hears while the terminal keeps them (the arrows, Enter, Tab) go to the screen or
   // dialog that took them (`takeKeys`), the newest first.
   const key = TYPED[data] ?? (data === "\t" ? "tab" : data === "\x1b[Z" ? "shift+tab" : "");
-  if (key && key !== "escape" && !question() && taken.length) return taken[taken.length - 1](key), true;
+  if (key && key !== "escape" && taken.length) return taken[taken.length - 1](key), true;
   if (data === "" && !closeInnermost()) screen.set(null);
   return true;
 }

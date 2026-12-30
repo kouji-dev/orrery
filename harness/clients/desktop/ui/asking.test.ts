@@ -23,7 +23,7 @@ function dialog() {
     shown = null;
     q.no?.();
   };
-  return { ask, yes, no, title: () => shown?.title ?? null };
+  return { ask, yes, no, title: () => shown?.title ?? null, stamped: () => shown?.since !== undefined };
 }
 
 test("Asking: a second question waits, and each caller hears its own answer", () => {
@@ -64,4 +64,16 @@ test("Asking: the tick reaches the caller, through a wait too (audit A18)", () =
   d.yes(false);
   d.yes(true);
   eq(heard, [false, true], "each yes passes its own tick");
+});
+
+test("Asking: only a caller's question, and one that waited, is stamped: the person's own takes their yes at once", () => {
+  const d = dialog();
+  d.ask({ title: "mine", act: () => undefined });
+  eq(d.stamped(), false, "the person's own, shown at once");
+  d.ask({ title: "next", act: () => undefined });
+  d.yes();
+  eq([d.title(), d.stamped()], ["next", true], "one that took its place");
+  d.yes();
+  d.ask({ title: "theirs", caller: true, act: () => undefined });
+  eq(d.stamped(), true, "a caller's, shown at once");
 });

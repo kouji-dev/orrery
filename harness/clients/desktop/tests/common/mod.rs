@@ -76,6 +76,7 @@ const CALLS: &[&str] = &[
     "sessions",
     "folderMove",
     "folderOpen",
+    "folderPin",
     "folderRemove",
     "folderSave",
     "shellDefault",

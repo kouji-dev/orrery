@@ -37,7 +37,9 @@ impl App {
             running.push(agent("t-02", "scratch", "C:/p/shop", "running"));
         }
         node.terminals(json!(running));
-        node.on("request:terminal.rename", |d| Ok(json!({ "name": d["name"] })));
+        node.on("request:terminal.rename", |d| {
+            Ok(json!({ "name": d["name"] }))
+        });
         let said: Arc<Mutex<Vec<Value>>> = Arc::default();
         let heard = said.clone();
         node.channel.handle("orrery.sessionActions", move |call| {
@@ -102,7 +104,15 @@ fn list_gives_id_name_state_and_folder_and_nothing_else() {
         assert_eq!(keys, ["folder", "id", "name", "state"], "{row}");
     }
     let text = list.to_string();
-    for never in ["\"dir\"", "\"session\"", "\"machine\"", "\"run\"", "\"shell\"", "\"branch\"", "t-01"] {
+    for never in [
+        "\"dir\"",
+        "\"session\"",
+        "\"machine\"",
+        "\"run\"",
+        "\"shell\"",
+        "\"branch\"",
+        "t-01",
+    ] {
         assert!(!text.contains(never), "{never} in {text}");
     }
 }
@@ -110,14 +120,18 @@ fn list_gives_id_name_state_and_folder_and_nothing_else() {
 #[test]
 fn rename_changes_the_row_and_the_terminal_and_shows_who_with_undo() {
     let mut a = App::new(true);
-    let done = a.act("rename", json!({ "id": "s-scratch0", "name": "stripe-retry" }));
+    let done = a.act(
+        "rename",
+        json!({ "id": "s-scratch0", "name": "stripe-retry" }),
+    );
     assert_eq!(
         done,
         json!({ "id": "s-scratch0", "name": "stripe-retry", "was": "scratch" })
     );
-    a.node.wait_call(&mut a.app, "request:terminal.rename", |d| {
-        d["terminal"] == "t-02" && d["name"] == "stripe-retry"
-    });
+    a.node
+        .wait_call(&mut a.app, "request:terminal.rename", |d| {
+            d["terminal"] == "t-02" && d["name"] == "stripe-retry"
+        });
     let text = a.file.text();
     assert!(
         text.contains("name = \"stripe-retry\"") && text.contains("s-scratch0"),
@@ -126,13 +140,16 @@ fn rename_changes_the_row_and_the_terminal_and_shows_who_with_undo() {
     a.app.wait_for("label:Undo").unwrap();
     let shown = a.app.screen().texts();
     assert!(
-        shown.iter().any(|t| t.contains("renamed") && t.contains("scratch") && t.contains("stripe-retry")),
+        shown
+            .iter()
+            .any(|t| t.contains("renamed") && t.contains("scratch") && t.contains("stripe-retry")),
         "{shown:?}"
     );
     a.app.press("label:Undo").unwrap();
-    a.node.wait_call(&mut a.app, "request:terminal.rename", |d| {
-        d["terminal"] == "t-02" && d["name"] == "scratch"
-    });
+    a.node
+        .wait_call(&mut a.app, "request:terminal.rename", |d| {
+            d["terminal"] == "t-02" && d["name"] == "scratch"
+        });
     assert_eq!(a.node.calls("request:terminal.rename").len(), 2);
     let text = a.file.text();
     assert!(
@@ -145,7 +162,10 @@ fn rename_changes_the_row_and_the_terminal_and_shows_who_with_undo() {
 fn a_running_session_renamed_in_its_tab_still_runs_under_the_new_name() {
     let mut a = App::new(false);
     a.act("rename", json!({ "id": "s-api00000", "name": "billing" }));
-    a.node.wait_call(&mut a.app, "request:terminal.rename", |d| d["terminal"] == "t-01");
+    a.node
+        .wait_call(&mut a.app, "request:terminal.rename", |d| {
+            d["terminal"] == "t-01"
+        });
     a.app.wait_for("label:Pane billing").unwrap();
     let list = a.act("list", json!({}));
     let row = list["sessions"]
@@ -165,8 +185,12 @@ fn open_starts_a_stopped_session_and_leaves_the_front_tab() {
     let done = a.act("open", json!({ "id": "s-scratch0" }));
     assert_eq!(done["id"], "s-scratch0");
     assert_ne!(done["state"], "stopped", "{done}");
-    a.node.wait_call(&mut a.app, "request:terminal.open", |_| true);
-    assert!(a.app.screen().id("label:Pane api").is_ok(), "api stays in front");
+    a.node
+        .wait_call(&mut a.app, "request:terminal.open", |_| true);
+    assert!(
+        a.app.screen().id("label:Pane api").is_ok(),
+        "api stays in front"
+    );
     assert!(a.app.screen().id("label:Pane scratch").is_err());
 }
 
@@ -175,7 +199,9 @@ fn focus_right_after_a_key_leaves_the_tab_and_offers_show() {
     let mut a = App::new(true);
     // A key typed in the terminal, as the other tests of a terminal type one.
     a.app.type_text("id:term:t-01", "a").unwrap();
-    a.node.wait_call(&mut a.app, "input", |d| d["terminal"] == "t-01" && d["text"] == "a");
+    a.node.wait_call(&mut a.app, "input", |d| {
+        d["terminal"] == "t-01" && d["text"] == "a"
+    });
     let done = a.act("focus", json!({ "id": "s-scratch0" }));
     assert_eq!(
         (&done["shown"], &done["keys"]),

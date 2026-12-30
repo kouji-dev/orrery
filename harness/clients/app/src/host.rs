@@ -264,6 +264,7 @@ impl Exts {
             id: i.id.clone(),
             dir: i.dir.clone(),
             dev: i.dev,
+            workspace: i.workspace,
             manifest: i.manifest.clone(),
         };
         let mut views: Vec<_> = self.scanned.iter().map(copy).collect();
@@ -782,15 +783,19 @@ impl Core {
         let core = self.clone();
         ch.handle("orrery.launchers", move |call| {
             let core = core.clone();
-            // `{ probe: false }`: the list as it is declared, nothing run (New session draws it while it checks).
-            let probe = call.data()["probe"] != false;
             std::thread::spawn(move || {
                 let exts = core.installed();
+                // `{ probe: false }`: the list as it is declared, nothing run (New session draws it while it checks).
                 // `{ id }`: a session starts, so only its launcher is probed (the rest answer what is remembered).
-                let list = match call.data()["id"].as_str() {
-                    Some(id) => crate::extensions::launchers_only(&exts.scanned, &exts.shipped, id),
-                    None => crate::extensions::launchers_as(&exts.scanned, &exts.shipped, probe),
-                };
+                // `{ caller: true }`: it starts for an agent or an extension, so no repository's launcher is probed.
+                let ask = call.data().clone();
+                let list = crate::extensions::launchers_probing(
+                    &exts.scanned,
+                    &exts.shipped,
+                    &|launcher: &str, workspace: bool| {
+                        crate::extensions::probed(&ask, launcher, workspace)
+                    },
+                );
                 call.resolve(Value::Array(list));
             });
         });
@@ -2582,6 +2587,7 @@ mod tests {
             id: "docs".into(),
             dir: std::env::temp_dir(),
             dev: false,
+            workspace: false,
             manifest: m.clone(),
         };
         core.installed.put(
@@ -2663,11 +2669,13 @@ mod tests {
                     id: "docs".into(),
                     dir: std::env::temp_dir(),
                     dev: false,
+                    workspace: false,
                     manifest: manifest("read = [\"workspace\"]"),
                 }],
             },
         );
-        let descriptor = json!({ "title": "Rename a session", "description": "Renames.", "exposed": true });
+        let descriptor =
+            json!({ "title": "Rename a session", "description": "Renames.", "exposed": true });
         core.host_action(
             "orrery.session.rename",
             &descriptor,

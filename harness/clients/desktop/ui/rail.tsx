@@ -11,9 +11,9 @@ import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, overlay, railDraw
 import { NameField, loadLaunchers, loadSessions, markOf, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
 import { dropFolder, keep, step, type Spot } from "./raildata.js";
 import { caretMenu, folderMenu, sessionsWord, type Entry } from "./menus.js";
-import { act, draft, folderOf, folders, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessions, type Session } from "./sessions.js";
+import { act, draft, folders, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessions, sessionsIn, type Session } from "./sessions.js";
 import { offerUndo, stateOf } from "./lifecycle.js";
-import { showFolder, shownFolder } from "./tabs.js";
+import { pinFolder, showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
 import { Sections } from "./sidebar.js";
 import { followWorking, turn } from "./strip.js";
@@ -77,7 +77,7 @@ function rename(was: string, typed: string): Promise<string | null> {
 function deleteFolder(name: string) {
   const at = folders().findIndex((f) => f.name === name);
   const after = folders()[at + 1]?.name ?? null;
-  const moved = sessions().filter((s) => folderOf(s.name) === name).map((s) => s.name);
+  const moved = sessionsIn(name).map((s) => s.name);
   removeFolder(name).then(() => {
     // Undo puts the folder back where it was, its sessions in it in their order.
     const undo = () =>
@@ -88,6 +88,9 @@ function deleteFolder(name: string) {
     offerUndo(`Deleted folder ${name} · ${sessionsWord(moved.length)} moved to home`, undo);
   }, fail);
 }
+
+/** Tracked: a row, a plate's tooltip and the menu follow a pin. */
+const isPinned = (name: string) => folders().some((f) => f.name === name && f.pinned);
 
 /** A menu's Rename: typed in the row, so icons only says how to reach one. */
 const renameFrom = (name: string) =>
@@ -123,10 +126,12 @@ function removeDuplicates(name: string) {
 // The menu (`menus.ts` says which items): the kit's drawn menu, at the pointer (`bits.tsx`'s `popup`); the top bar's folder tabs use it too.
 export function folderMenuOf(name: string, e?: any) {
   popup(
-    folderMenu(name),
+    folderMenu(name, { pinned: isPinned(name), workspace: folders().some((f) => f.name === name && f.workspace) }),
     (id) => {
       if (id === "new-here") dialog({ folder: name });
       else if (id === "rename") renameFrom(name);
+      else if (id === "pin") void pinFolder(name, true);
+      else if (id === "unpin") void pinFolder(name, false);
       else if (id === "dedupe") removeDuplicates(name);
       else if (id === "delete") deleteFolder(name);
     },
@@ -251,15 +256,15 @@ const Line = (p: { on: () => boolean }) => (
 /** The row under the pointer: its ⋯ shows. */
 const hovered = signal<string | null>(null);
 const hoverOn = (key: string) => ({ onMouseEnter: () => hovered.set(key), onMouseLeave: () => hovered() === key && hovered.set(null) });
-const rowsOf = (name: string) => sessions().filter((s) => folderOf(s.name) === name);
+const rowsOf = sessionsIn;
 
 
 /** A state's mark at the plate's corner (board `.ss-fdot`): the window's one mark (`StateMark`), turning while a
  *  session works (still under reduced motion). Its label says the state without colour. */
 const Mark = (p: { run: () => ReturnType<typeof markOf>; at: number }) => <StateMark state={p.run} at={p.at} angle={() => (motion() ? turn() : null)} />;
 
-/** The folder's plate (board `.ss-finit`): its initial, and its sessions' strongest state at its corner. */
-function Plate(p: { name: string; at: number }) {
+/** The folder's plate (board `.ss-finit`): its initial, and its sessions' strongest state at its corner. The top bar's small pinned tab draws it too. */
+export function Plate(p: { name: string; at: number }) {
   const run = () => strongest(rowsOf(p.name).map((s) => markOf(s.name)));
   return (
     <View style={{ width: 20, height: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderTopWidth: 3, borderColor: ds.hair2, borderRadius: radius.xs, backgroundColor: palette.chip, flexShrink: 0 }}>
@@ -298,6 +303,8 @@ function FolderRow(p: { name: string }) {
     <View ref={spot(p.name)} style={{ flexShrink: 0 }}>
       <Line on={() => target() === p.name} />
       <View
+        // A pin is a shape only: said in words for a screen reader.
+        accessibilityLabel={isPinned(p.name) ? `Folder ${p.name}, pinned` : undefined}
         accessibilityState={{ selected: shown() }}
         onPress={(e: any) => pressFolder(p.name, e, last)}
         onContextMenu={(e: any) => folderMenuOf(p.name, e)}
@@ -327,6 +334,8 @@ function FolderRow(p: { name: string }) {
             <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, fontWeight: shown() ? "500" : "400", color: shown() ? palette.ink : palette.d2 }}>{p.name}</Text>
           )}
         </View>
+        {/* Pinned: the mark between the name and the count; the row keeps its place. */}
+        {!editing() && isPinned(p.name) ? <Icon name="pin" size={12} tone="d" /> : null}
         {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{String(rowsOf(p.name).length)}</Text>}
         {!editing() && hovered() === p.name ? <More label={`Folder ${p.name}`} bg={() => bg() ?? palette.bar} onPress={(e) => folderMenuOf(p.name, e)} /> : null}
       </View>
@@ -361,9 +370,9 @@ function NewFolder() {
 function IconFolder(p: { name: string }) {
   const shown = () => shownFolder() === p.name;
   return (
-    <Tip text={`${p.name}\n${sessionsWord(rowsOf(p.name).length)}`}>
+    <Tip text={`${p.name}\n${sessionsWord(rowsOf(p.name).length)}${isPinned(p.name) ? " · pinned" : ""}`}>
       <View
-        accessibilityLabel={`Folder ${p.name}`}
+        accessibilityLabel={`Folder ${p.name}${isPinned(p.name) ? ", pinned" : ""}`}
         accessibilityState={{ selected: shown() }}
         onPress={() => (cursor.set(p.name), showFolder(p.name))}
         onContextMenu={(e: any) => folderMenuOf(p.name, e)}

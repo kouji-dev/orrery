@@ -8,11 +8,11 @@ import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
 import { launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
-import { showsOver, type By } from "./session-acts.js";
+import { CHANGED, LOOK, NOT_SAVED, WORKTREE_STAYS, deleteAsksFor, deleteQuestion, notRead, notStopped, ours, showsOver, workspaceKept, type Asking, type By, type DeleteWhy } from "./session-acts.js";
 import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { terminalSize } from "./shell.js";
 import { saveRefusal } from "./trouble.js";
-import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, type Run } from "./spawn.js";
+import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, type Run } from "./spawn.js";
 
 export type { Run };
 
@@ -20,6 +20,10 @@ const windows = () => String((nsh as any).platform?.os ?? "") === "windows" || /
 const sessionOf = (name: string) => sessions().find((s) => s.name === name);
 /** Its terminal, or Orrery's own agent's tab, while it runs. */
 const liveTab = (name: string): Tab | undefined => tabs().find((t) => t.kind !== "view" && t.name === name && alive(t.status()));
+/** Every tab of `s`'s own: its name on its machine. A terminal of the same name on another machine is another one's. */
+export const tabsOf = (s: Session): Tab[] => tabs().filter((t) => t.kind !== "view" && t.name === s.name && t.machine === (s.machine ?? LOCAL));
+/** The names a new session cannot take: every session's and every tab's (a terminal that is no saved session too). */
+export const takenNames = (): string[] => [...sessions().map((s) => s.name), ...tabs().filter((t) => t.kind !== "view").map((t) => t.name)];
 /** The launcher a session runs, with the `continue` the host answers. */
 const launcherOf = (s: Session) => (s.run ? (launchers().find((l) => l.id === s.run) as (Launcher & { continue?: string[] }) | undefined) : undefined);
 
@@ -39,13 +43,19 @@ export function stateOf(session: string): Run {
  * Starts `s`'s terminal (an agent through its launcher, else its shell, in its directory or the home folder) and
  * answers its tab's place; rejects with what to do. `extra`: New session's model and effort picks, or `continue`'s
  * arguments. One already running, or on its way, is answered as it is: a session never has two. The New session dialog
- * calls this; everything else calls `start`.
+ * and `orrery.session.create` call this (`create.ts`'s `startSaved`); everything else calls `start`.
  */
-export function startSession(s: Session, extra: { picked?: string[]; model?: string } = {}): Promise<number> {
+export function startSession(s: Session, extra: Picks = {}): Promise<number> {
   const live = liveTab(s.name);
   if (live) return Promise.resolve(tabs().indexOf(live));
   if (!starting.has(s.name)) starting.set(s.name, launch(s, extra).finally(() => starting.delete(s.name)));
   return starting.get(s.name)!;
+}
+/** A start's picks: the arguments they add, and the model and effort by name for the tab (its pane's header shows them). */
+export interface Picks {
+  picked?: string[];
+  model?: string;
+  effort?: string;
 }
 /** The sessions whose tab is not there yet, by name. */
 const starting = new Map<string, Promise<number>>();
@@ -70,7 +80,7 @@ function oddIn(s: Session): string | null {
 /** `oddIn`, after the file was read again when it has one: a fix by hand counts at once. */
 export const refusal = async (s: Session): Promise<string | null> => (oddIn(s) ? load().then(() => oddIn(sessionOf(s.name) ?? s)) : null);
 
-async function launch(s: Session, extra: { picked?: string[]; model?: string }): Promise<number> {
+async function launch(s: Session, extra: Picks): Promise<number> {
   if (oddIn(s)) {
     const why = await refusal(s);
     if (why) throw new Error(why);
@@ -93,7 +103,7 @@ async function launch(s: Session, extra: { picked?: string[]; model?: string }):
       launchers.set(keepFound(found));
       const l = found.find((x) => x.id === s.run && (x.found || machine !== LOCAL));
       if (!l) throw new Error(`${s.run} is not installed on this computer: install its extension (Add-ons) or its CLI, then start ${s.name} again`);
-      return openAgent({ launcher: l, command: l.command, args: l.args, folder, machine, name: s.name, size, picked: extra.picked, model: extra.model });
+      return openAgent({ launcher: l, command: l.command, args: l.args, folder, machine, name: s.name, size, picked: extra.picked, model: extra.model, effort: extra.effort });
     });
   const named = s.shell ?? defaultShell() ?? null;
   if (named) {
@@ -166,10 +176,11 @@ async function close(name: string): Promise<void> {
  * As `close`, for a caller that goes on to something its agent must not see (its folder removed, a second agent):
  * rejects when one could not be ended, whose tab stays.
  */
-export async function closeForGood(name: string): Promise<void> {
+export const closeForGood = (name: string): Promise<void> => endAll(tabs().filter((t) => t.kind !== "view" && t.name === name));
+/** Ends what each of these tabs runs, and resolves once all are over; rejects when one could not be ended, whose tab stays. */
+export async function endAll(mine: Tab[]): Promise<void> {
   // An ended terminal has nothing left to run; Orrery's own agent is asked of the host, which knows.
   const over = (t: Tab) => t.kind !== "orrery" && !alive(t.status());
-  const mine = tabs().filter((t) => t.kind !== "view" && t.name === name);
   await Promise.all(mine.map((t) => (over(t) ? closeTab(tabs().indexOf(t), false) : endTab(t))));
 }
 
@@ -194,19 +205,24 @@ export function stop(session: string, asked = false): Promise<void> {
 
 /** The footer's Undo (UX A17): at window level, so it shows with the sidebar hidden; it goes after `UNDO_MS`. A view's
  *  notice with an action (`notify(text, { action })`) is the same line with its own label. */
-export const undoOffer = signal<{ text: string; label: string; dismiss: string; by: By; act: () => void } | null>(null);
+export const undoOffer = signal<{ text: string; label: string; dismiss: string; by: By; act: () => void; also?: Also } | null>(null);
+/** A second button of the line, drawn before the first (a created session's Open): pressed, the line stays. */
+export interface Also {
+  label: string;
+  act: () => void;
+}
 let undoN = 0;
 /**
  * Offers `undo` in the footer for `UNDO_MS`, over an earlier one; pressed, it goes at once. `label` is its button
  * (Undo), `dismiss` its ✕'s tooltip. `by`: who asked for the offer. One nobody pressed for (an agent's or an
- * extension's line) never replaces the person's own while it shows, and only a newer rename replaces a rename's Undo
- * (`showsOver`): it answers false and is not shown, and nothing waits for later. The one who offers keeps the line in
- * the notices.
+ * extension's line) never replaces the person's own while it shows, and only a newer caller's Undo replaces a caller's
+ * Undo (`showsOver`): it answers false and is not shown, and nothing waits for later. The one who offers keeps the
+ * line in the notices.
  */
-export function offerUndo(text: string, undo: () => void, label = "Undo", dismiss = "Dismiss · it stays deleted", by: By = "person"): boolean {
+export function offerUndo(text: string, undo: () => void, label = "Undo", dismiss = "Dismiss · it stays deleted", by: By = "person", also?: Also): boolean {
   if (!showsOver(untracked(undoOffer)?.by ?? null, by)) return false;
   const mine = ++undoN;
-  undoOffer.set({ text, label, dismiss, by, act: () => (undoOffer.set(null), undo()) });
+  undoOffer.set({ text, label, dismiss, by, act: () => (undoOffer.set(null), undo()), ...(also ? { also } : {}) });
   setTimeout(() => mine === undoN && undoOffer.set(null), UNDO_MS);
   return true;
 }
@@ -228,11 +244,86 @@ async function dropWorktree(dir: string, branch: string | undefined, machine: st
 }
 
 /**
+ * Undo of a delete: the row as it was listed, its `id` and its `worktree` mark too (the host keeps an id that fits and
+ * is not in use, so whatever holds the id, an agent or a view, finds the session again), above `before` in its folder.
+ * Its name taken meanwhile by a session or a tab: it comes back under the next number, and the line says so.
+ */
+export function putBack(s: Session, before: string | null): Promise<void> {
+  const name = uniqueName(s.name, takenNames());
+  return saveSession({ ...s, name })
+    .then(() => moveSession(name, s.folder ?? null, before))
+    .then(
+      () => say(name === s.name ? `✓ ${s.name} is back in its folder` : `✓ ${s.name} is back in its folder as ${name}: its name was taken meanwhile`),
+      (e) => say(`✗ ${s.name} could not come back: ${explain(e)}. Make it again with New session.`),
+    );
+}
+
+/**
+ * Who asks for a delete when it is not the person (`orrery.session.remove`): `who` for the words; `limit`, the
+ * sentence of the limit the host says was reached (the person is then asked whatever the session's state); `ask` shows
+ * a question and resolves on the person's yes, rejecting with the caller's refusal otherwise; `undoFree`: this
+ * caller's line with Undo could show now; `offer` shows it, with what brings the session back; `turn` runs the
+ * removal itself after the creates and deletes before it.
+ */
+export interface Asker {
+  who: string;
+  limit?: string;
+  ask: (q: Asking) => Promise<void>;
+  undoFree: () => boolean;
+  offer: (name: string, back: () => Promise<void>) => void;
+  turn: <T>(job: () => Promise<T>) => Promise<T>;
+}
+/**
+ * A caller's delete of `session` (`id`: its id, to see that it is still the same one in its turn): at once with Undo
+ * when stopped, as the person's own; asked in the window first when its terminal runs, when it was made with its own
+ * worktree (which would be left with no session), when no line of this caller's could show (the person's own Undo, or
+ * another's delete: there would be no way back), when its row has a key Orrery does not know, or when the host says a
+ * limit was reached. The question has no tick: a caller's delete never removes a worktree or a branch. The question is
+ * asked outside the turn, so one that waits holds back nothing; the turn reads everything again. Its terminal is its
+ * name on its machine, in the check and in the close. Rejects with the fixed refusal the caller gets; what failed is
+ * said in the window.
+ */
+async function removeFor(session: string, id: string | undefined, by: Asker): Promise<{ note?: string }> {
+  const kept = (r: { why: string; fix: string }): never => {
+    throw ours(r);
+  };
+  // A start on its way is no stopped session: its terminal is waited for.
+  await settled(session);
+  const s = sessionOf(session);
+  if (!s || s.id !== id) return kept(CHANGED);
+  // Before anything stops: the host would refuse to take the row out after.
+  if (s.workspace) kept(workspaceKept(session));
+  if (saveRefusal()) kept(notRead("delete"));
+  const running = () => tabsOf(s).find((t) => alive(t.status()));
+  const was = running();
+  const why: DeleteWhy = { run: was ? runOf(was.status()) : null, worktree: !!s.worktree, undoShown: !by.undoFree(), odd: !!odd().sessions?.[session], limit: by.limit };
+  if (deleteAsksFor(why)) await by.ask(deleteQuestion(by.who, session, why));
+  return by.turn(async () => {
+    // Read again: a question was open a while, and other creates and deletes had their turn.
+    await settled(session);
+    if (saveRefusal()) kept(notRead("delete"));
+    if (sessionOf(session)?.id !== id) kept(CHANGED);
+    // Started since it was read as stopped: ending it is not what the person said yes to, and has no Undo.
+    if (!was && running()) kept(CHANGED);
+    const before = nextInFolder(sessions(), session);
+    await endAll(tabsOf(s)).catch((e) => (say(`✗ ${notStopped(session)}: ${explain(e)}`), kept({ why: notStopped(session), fix: LOOK })));
+    await removeSession(session).catch((e) => (say(`✗ ${by.who} could not delete “${session}”: ${explain(e)}`), kept({ why: NOT_SAVED, fix: LOOK })));
+    // What ran cannot come back, and an Undo would lose a key Orrery does not know: no Undo for those, nor where its line could not show.
+    if (!was && !why.odd && by.undoFree()) by.offer(session, () => putBack(s, before));
+    return s.worktree ? { note: WORKTREE_STAYS } : {};
+  });
+}
+
+/**
  * Deletes the session (UX A16, one rule): a stopped one at once, with Undo; a running one asks first, since its
  * terminal ends and no Undo brings it back. A session New session made a worktree for always asks: the question holds
- * the tick "also remove its worktree" (off; audit A18).
+ * the tick "also remove its worktree" (off; audit A18). With `by`, a caller's delete (`removeFor`): it answers what
+ * the caller is told, or rejects with its refusal.
  */
-export function remove(session: string): Promise<void> {
+export function remove(session: string): Promise<void>;
+export function remove(session: string, by: Asker, id: string | undefined): Promise<{ note?: string }>;
+export function remove(session: string, by?: Asker, id?: string): Promise<void | { note?: string }> {
+  if (by) return removeFor(session, id, by);
   // Before its terminal is stopped or its worktree removed: the session could not leave the file after.
   const why = saveRefusal();
   if (why) return (say(`✗ ${session} is kept: ${why}`), Promise.resolve());
@@ -243,17 +334,7 @@ export function remove(session: string): Promise<void> {
     const before = nextInFolder(sessions(), session);
     // No live terminal here; an ended one of that name still goes (see `close`).
     return over().then(() => removeSession(session)).then(
-      () =>
-        void offerUndo(`Deleted session ${session}`, () =>
-          // The row as it was listed, its `id` too: the host keeps an id that fits and is not in use, so whatever
-          // holds the id (an agent, a view) finds the session again.
-          void saveSession(s)
-            .then(() => moveSession(session, s.folder ?? null, before))
-            .then(
-              () => say(`✓ ${session} is back in its folder`),
-              (e) => say(`✗ ${session} could not come back: ${explain(e)}. Make it again with New session.`),
-            ),
-        ),
+      () => void offerUndo(`Deleted session ${session}`, () => void putBack(s, before)),
       (e) => say(`✗ ${explain(e)}`),
     );
   }

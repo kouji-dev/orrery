@@ -16,6 +16,7 @@ run from the shell. They act on this session (`ORRERY_SESSION`) and its node (`O
 - `orrery command run <id> --input '<json>'` - run it; the result prints as JSON.
 
 Sessions are listed, opened, shown and renamed by id (`orrery.session.list` gives it), never by name.
+`orrery.session.create` starts a new one with `agent` (a first `prompt` is sent at once or waits for the person's Send: `note` says which); `orrery.session.remove` removes one by id; after many, or to end a running one, the person is asked, and a no is final.
 
 When to use them:
 

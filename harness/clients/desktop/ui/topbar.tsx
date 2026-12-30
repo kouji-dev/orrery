@@ -12,11 +12,12 @@ import { UpdateChip } from "./update.js";
 import { openChangelog } from "./screens/changelog.js";
 import { WinButtons, barInset } from "./winbuttons.js";
 import { markOf, popup, shellActs, tabOf, watchMenus } from "./bits.js";
-import { folderOf, sessions } from "./sessions.js";
+import { folders, sessions, sessionsIn } from "./sessions.js";
 import { closeFolder, cycleTab, folderTabs, openFolders, showFolder, shownFolder } from "./tabs.js";
-import { folderMenuOf } from "./rail.js";
+import { Plate, folderMenuOf } from "./rail.js";
+import { MORE_W, PIN_W, TAB_W, pinnedDrawn, stripFit } from "./pins.js";
 import { strongest } from "./spawn.js";
-import { overflowMenu } from "./menus.js";
+import { overflowMenu, sessionsWord } from "./menus.js";
 import { olderWaits, restartNow } from "./heal.js";
 import { olderChip } from "./heal-lines.js";
 
@@ -97,37 +98,47 @@ function ModeSeg() {
   );
 }
 
-/** A folder tab is at least 96 points; past that it takes the width its name needs, and only shrinks (ellipsis) when the tabs do not fit. */
-const TAB_MIN = 96;
-const MORE_W = 44;
+// A folder tab is at least `TAB_W` (96 points); past that it takes the width its name needs, and only shrinks
+// (ellipsis) when the tabs do not fit. The sizes and what fits are `pins.ts`'s.
 /** Under this much bar right of the sidebar, the restart chip keeps its button and drops its words (the tooltip keeps them). */
 const tight = computed(() => narrow() || W() - railShownW() < 1000);
 /** The bar's width beside the strip, as last measured with every control shown (a start guess: 1280's, 787, less the Commands box it no longer has). */
 const besideStrip = signal(637);
 /** IDE mode, the tabs at their minimum do not fit beside every control: previous, next, Go to and the mode switch's words
  *  give their room to the strip. Measured with them shown only, so it never flickers. */
-const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_MIN);
+const squeeze = computed(() => mode() === "ide" && W() - railShownW() - besideStrip() < openFolders().length * TAB_W);
 
 /** A folder's mark (`.ss-ftab`'s dot): its sessions' strongest, done and exited included (UX A7); stopped shows none. */
-const folderRun = (name: string) => strongest(sessions().filter((s) => folderOf(s.name) === name).map((s) => markOf(s.name)));
+const folderRun = (name: string) => strongest(sessionsIn(name).map((s) => markOf(s.name)));
 
-/** The open folders, in the bar (decision 0179, the board's `proposal-folder-tabs`): a press brings one in front, ✕ closes its tab only. */
+/**
+ * The open folders, in the bar (decision 0179, the board's `proposal-folder-tabs`): a press brings one in front, ✕ closes
+ * its tab only. Pinned folders come first and have a pin where the ✕ is: no press closes them. Crowded, they are small
+ * (the plate and the pin) and stay, and the others scroll in what is left.
+ */
 function FolderStrip() {
   const room = signal(0);
-  // Crowded, the tabs shrink toward their minimum; past it only the folders that fit are drawn, from `first`, and the
-  // overflow button lists them all.
+  // Crowded, the tabs shrink toward their minimum; past it only the folders that fit are drawn (`stripFit`): the pinned
+  // ones small, the others from `first`, and the overflow button lists them all.
   const first = signal(0);
   const list = () => openFolders();
-  const crowded = () => room() > 0 && list().length * TAB_MIN > room();
-  const fit = () => (crowded() ? Math.max(1, Math.floor((room() - MORE_W) / TAB_MIN)) : list().length);
-  const tabMin = () => Math.min(TAB_MIN, Math.max(0, room() - MORE_W));
-  const start = () => Math.max(0, Math.min(first(), list().length - fit()));
-  const inView = () => list().slice(start(), start() + fit());
-  // The folder in front is always scrolled into view.
+  // The bar's order, split once per change: the pinned names, and the two groups in it.
+  const parts = computed(() => {
+    const pins = new Set(folders().filter((f) => f.pinned).map((f) => f.name));
+    const open = list();
+    return { pins, pinned: open.filter((f) => pins.has(f)), rest: open.filter((f) => !pins.has(f)) };
+  });
+  const fit = computed(() => stripFit(room(), parts().pinned.length, parts().rest.length, first()));
+  const crowded = () => fit().crowded;
+  const inView = computed(() => [...pinnedDrawn(parts().pinned, fit().pinned, shownFolder()), ...parts().rest.slice(fit().start, fit().start + fit().rest)]);
+  // What one of the others has at least: the room the small pinned tabs and the overflow button leave.
+  const tabMin = () => Math.min(TAB_W, Math.max(0, room() - MORE_W - (crowded() ? fit().pinned * PIN_W : 0)));
+  // The folder in front is always scrolled into view (a pinned one is always drawn: `pinnedDrawn`). Not tracked on
+  // `first`: the wheel may scroll it away.
   effect(() => {
-    const i = list().indexOf(shownFolder() ?? "");
-    const k = fit();
-    const s = untracked(start);
+    const i = parts().rest.indexOf(shownFolder() ?? "");
+    room();
+    const { rest: k, start: s } = untracked(fit);
     if (i >= 0 && i < s) first.set(i);
     else if (i >= s + k) first.set(i - k + 1);
   });
@@ -137,9 +148,9 @@ function FolderStrip() {
     wheel += e?.deltaMode === "lines" ? d : d / 40;
     const n = Math.trunc(wheel);
     wheel -= n;
-    if (n) first.set(Math.max(0, Math.min(start() + n, list().length - fit())));
+    if (n) first.set(Math.max(0, Math.min(fit().start + n, parts().rest.length - fit().rest)));
   };
-  const more = (e: any) => popup(overflowMenu(list().map((f) => ({ id: f, name: f, kind: "folder" as const })), shownFolder()), showFolder, e, { w: MORE_W, h: 24 });
+  const more = (e: any) => popup(overflowMenu(list().map((f) => ({ id: f, name: f, kind: parts().pins.has(f) ? ("pinned" as const) : ("folder" as const) })), shownFolder()), showFolder, e, { w: MORE_W, h: 24 });
   return (
     <View
       testID="folderstrip"
@@ -156,24 +167,51 @@ function FolderStrip() {
         {(f: () => string) => {
           const on = () => shownFolder() === f();
           const run = () => folderRun(f());
-          const count = () => sessions().filter((s) => folderOf(s.name) === f()).length;
+          const count = () => sessionsIn(f()).length;
+          const pin = () => parts().pins.has(f());
+          // Pinned in a crowded bar: `PIN_W` wide, the sidebar's plate (its initial, its sessions' state) and the pin.
+          const small = () => pin() && crowded();
           return (
             <View
               testID={`folder-tab:${f()}`}
               onPress={() => showFolder(f())}
               onContextMenu={(e: any) => folderMenuOf(f(), e)}
-              accessibilityLabel={`Folder ${f()}`}
+              // A pin is a shape only: said in words for a screen reader.
+              accessibilityLabel={`Folder ${f()}${pin() ? ", pinned" : ""}`}
+              // Small, it shows no name and no count: the tooltip has them.
+              tooltip={tip(small() ? `${f()} · ${sessionsWord(count())} · pinned` : undefined)}
               hoverStyle={deskTab(on()).hoverStyle}
               focusVisibleStyle={focusRing()}
-              style={{ ...deskTab(on()).style, height: TOP - 1, minWidth: tabMin(), flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, borderRightWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
+              style={{
+                ...deskTab(on()).style,
+                height: TOP - 1,
+                flexDirection: "row",
+                alignItems: "center",
+                borderRightWidth: 1,
+                borderColor: ds.hair,
+                cursor: "pointer",
+                ...(small()
+                  ? { width: PIN_W, flexShrink: 0, justifyContent: "center", gap: 4 }
+                  : { minWidth: tabMin(), flexShrink: 1, gap: 6, paddingLeft: 10, paddingRight: 2 }),
+              }}
             >
               {on() ? deskTabLine() : null}
-              <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />
-              <Text tooltip={tip(f())} style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>
-              <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{String(count())}</Text>
-              {/* The strongest state of its sessions, the window's one mark (UX C7): none while all are stopped. */}
-              <StateMark state={run} />
-              <IconButton icon="close" size="sm" dim={!on()} title="Close · the folder and its sessions stay" label={`Close folder ${f()}`} onPress={() => closeFolder(f())} />
+              {small() ? <Plate name={f()} at={-5} /> : <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />}
+              {small() ? null : <Text tooltip={tip(f())} style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>}
+              {small() ? null : <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{String(count())}</Text>}
+              {/* The strongest state of its sessions, the window's one mark (UX C7): none while all are stopped. Small, the plate has it. */}
+              {small() ? null : <StateMark state={run} />}
+              {/* Pinned: the pin where the ✕ is, in the ✕'s 24-point box, so the tab is as wide either way. Not a
+                  button: a slip on it would move the tab back. Unpin is in the tab's menu. */}
+              {small() ? (
+                <Icon name="pin" size={12} tone="d" />
+              ) : pin() ? (
+                <View tooltip={tip("Pinned · right-click to unpin")} style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <Icon name="pin" size={12} tone="d" />
+                </View>
+              ) : (
+                <IconButton icon="close" size="sm" dim={!on()} title="Close · the folder and its sessions stay" label={`Close folder ${f()}`} onPress={() => closeFolder(f())} />
+              )}
             </View>
           );
         }}

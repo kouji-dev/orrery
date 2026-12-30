@@ -1076,6 +1076,7 @@ fn an_agents_feedback_is_shown_in_full_and_only_send_allows_it() {
     // Enter never presses Send.
     node.channel.send("feedback.ask", ask(2)).unwrap();
     app.wait_for(ASK_TITLE).unwrap();
+    settled(&mut app);
     app.press_key("enter").unwrap();
     node.wait_call(&mut app, "feedback", |d| {
         d["op"] == "answer" && d["id"] == 2 && d["allow"] == false
@@ -1083,6 +1084,7 @@ fn an_agents_feedback_is_shown_in_full_and_only_send_allows_it() {
 
     node.channel.send("feedback.ask", ask(3)).unwrap();
     app.wait_for(ASK_TITLE).unwrap();
+    settled(&mut app);
     app.press("text:Send").unwrap();
     node.wait_call(&mut app, "feedback", |d| {
         d["op"] == "answer" && d["id"] == 3 && d["allow"] == true

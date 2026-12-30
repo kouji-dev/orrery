@@ -45,7 +45,7 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 | Backlog | `backlog.list` (`state`: `todo`, `doing` or `done`; all when absent), `backlog.add` (`title`, optional `notes` and `tags`; answers its `id`), `backlog.edit` (`id`, then any of `title`, `notes`, `tags`; a field left out stays), `backlog.move` (`id`, `state`) |
 | Search | `search.find` (`query`, optional `caseSensitive`, `wholeWord`, `regex`, `include` and `exclude` globs separated by commas; answers `{ tool, matches, capped }`, at most 500 lines), `search.open` (`path` as `search.find` gives it, optional `line`; opens it in Files) |
 | Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and the comments queued for the session), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
-| Orrery (the desktop app itself) | `orrery.session.list`, `orrery.session.open`, `orrery.session.focus`, `orrery.session.rename` ([Sessions](#sessions)); `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
+| Orrery (the desktop app itself) | `orrery.session.list`, `orrery.session.open`, `orrery.session.focus`, `orrery.session.rename`, `orrery.session.create`, `orrery.session.remove` ([Sessions](#sessions)); `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
 | Worktrees | `worktrees.list` (answers `{ worktrees }`: each one's `path`, `branch`, `head`, `main`, `locked`, `prunable`, `bare`), `worktrees.open` (`path` as `worktrees.list` gives it; opens New agent with that folder filled in) |
 
 `orrery command show <id>` gives each one's input and result. They act on the session that asks (its folder, its
@@ -87,19 +87,61 @@ Each saved session has an id, `s-k3m9x2aa`, that stays through a rename, a resta
 | `orrery.session.open` | `id` | `{ id, state }`: its tab, without bringing it to the front, started when stopped; answers when the terminal is open, or why it did not start |
 | `orrery.session.focus` | `id` | `{ id, shown, keys, note? }`: its tab in front; a stopped session stays stopped, shown with Start |
 | `orrery.session.rename` | `id`, `name` | `{ id, name, was }`, done at once |
+| `orrery.session.create` | `agent`; optional `name`, `model`, `effort`, `folder`, `path`, `worktree`, `prompt` | `{ session, name, state, note? }`: a new session, started in a tab behind the one in front; `session` is its id |
+| `orrery.session.remove` | `id` | `{ id, name, removed, note? }`: the session taken out; its files and its worktree stay |
 
 ```bash
 orrery command run orrery.session.list
 orrery command run orrery.session.rename --input '{"id":"s-k3m9x2aa","name":"stripe-retry"}'
+orrery command run orrery.session.create --input '{"agent":"codex","name":"refunds-api","worktree":"fix/refunds","prompt":"Fix the double refund."}'
+orrery command run orrery.session.remove --input '{"id":"s-k3m9x2aa"}'
 ```
 
 - **`open` or `focus`:** `open` changes nothing you look at; `focus` changes the tab in front and gives it the keys.
 - **`focus` while you type** (a key in a terminal in the last 5 seconds, or a dialog, a name field, a view, a web page or Orrery's own agent holds the keys) moves nothing. A session already on screen answers `shown: true, keys: false`; another one puts `Session “<caller>” asks to show “<name>”` in the footer with a **Show** button for 8 seconds, and answers `shown: false, keys: false`.
 - **A rename by a caller** says who did it in the footer (`Session “<caller>” renamed “<old>” to “<new>”`, or `Extension “<title>” renamed …`) with **Undo** for 8 seconds, and in the notices list. Undo renames back only while the name is still the new one. Your own Undo offer (after a delete) is never replaced: the caller's line then goes to the notices only. A Show line or an extension's notice does not replace a rename's Undo either.
-- **Nothing asks you first:** not before a rename, not before a start.
+- **Nothing asks you first** before a rename, a start or a create under the limits below, nor before a stopped session with no worktree of its own is removed.
 - **A name from a caller is refused** when it is empty, longer than 80 characters, or holds a quotation mark, a control character or a hidden one (a direction mark, a zero-width character or joiner, a line separator, a no-break space): such a name could read as the app's own words in the footer. Names you type yourself are not restricted this way.
 - **`open` never starts a session that a repository's own `config-ade.toml` sets:** its tab opens, and the answer says that only you start it. A repository could otherwise have a program started by any agent that works in it.
+- **No caller starts an agent that an extension of the repository declares,** through `create` or `open`: its program is the repository's. You still can.
 - **A refusal says what and what to do, never where:** when a start or a save fails, the caller reads `<name> did not start` or `config-ade.toml could not be saved`; the path, the program and the reason are shown to you in the window only.
+
+### Create a session
+
+| Input | What it takes | Left out |
+|---|---|---|
+| `agent` | The id of an agent installed on this computer (its launcher's), never a shell | Refused |
+| `name` | 1 to 80 characters, with the same rules as a rename's. A taken one gets a number, said in `note` | The directory's name, or the agent's id in the home folder |
+| `model`, `effort` | One the agent lists | Your `[new-session]` value when this is its `run` agent and lists it, else the agent's own |
+| `folder` | A sidebar folder that exists, by name | An agent: its own session's. An extension: the folder in front |
+| `path` | The folder of one of your saved sessions on this computer, or of an open terminal, that folder exactly | An agent: its own terminal's. An extension: your home folder |
+| `worktree` | A branch: checked out in a new worktree when it is here or on origin, else made from what is checked out | No worktree: the branch checked out |
+| `prompt` | Up to 20,000 characters, with no control character but line breaks and tabs | None |
+
+The footer says `Session “checkout-fix” created “refunds-api” · Codex, high` with **Open** and **Undo** for 8 seconds. While it shows, the same caller's next create joins it: `Session “checkout-fix” created 2 sessions`, and **Undo** removes them all. **Undo** stops and removes; folders and worktrees stay on disk.
+
+**The first prompt is sent with no press** only when the session is in no new worktree; a running session of the same agent, in the same folder, is working or has finished a turn; the text does not start with `!` or `/` and hides no character; and the agent has said it takes pasted text and asks nothing. Otherwise the window asks **Send to refunds-api?** and waits for your press. `note` says which: `the first prompt was sent`, `the first prompt waits for the person's Send` or `the first prompt was not sent: the window says why`. **Undo** stops a prompt not yet sent.
+
+### Remove a session
+
+A stopped session is removed at once, with **Undo** in the footer (`Session “checkout-fix” deleted “scratch”`). The window asks **Delete session “scratch”?** first when the session runs (itself included), was made with its own worktree, has a key Orrery does not know, or the line could not show (your own Undo, or another caller's delete). Cancel, Esc, Enter and a press outside keep it. The same caller's next delete joins the line (`Session “checkout-fix” deleted 2 sessions`), and one **Undo** brings them all back; a name taken meanwhile comes back with a number. No file, worktree or branch is removed. A session stopped by the removal, or with an unknown key, has no Undo.
+
+### Limits of create and remove
+
+- **Past 5 creates in 10 minutes or 20 in a day, or 3 removes in 10 minutes or 20 in a day, you are asked** (**Let Session “checkout-fix” create another session?**). The counts are for all callers together. They start again when the app restarts, and no setting changes them.
+- **Every call with valid fields counts,** also one that then fails. One caller can use the day's twenty.
+- **After your no, calls of that kind over a limit are refused for 10 minutes** with no question, for every caller.
+- **A yes counts from half a second** after a question of a caller shows, and after a question that waited behind another. One the person opened takes their yes at once.
+- **A question waits 20 seconds.** Then the caller is refused; a later press does nothing and says so. A second caller's question is refused while one shows.
+- **A call gives up after 35 seconds** (a large checkout): the session may still be made or removed. Run `orrery.session.list` before trying again.
+- **A caller that can write files can place an agent's own settings in a folder you work in, then start a session there.**
+- **A worktree runs the repository's own hooks** as git checks it out, with no press.
+- **A worktree can be left with no session** when the save fails or the app closes in between. When the save fails, the window says where it is.
+- **Model and effort are not saved** with the session: they hold for its first start.
+- **Several creates at once whose prompts need your Send show one question.** The other prompts are not sent, and each `note` says so.
+- **No shell, no other machine, no new sidebar folder** through `create`. Orrery's own agent takes no first prompt.
+- **No session is made while the list comes from a repository's `config-ade.toml`,** and one set there cannot be removed.
+- **Refusals about `path` all read the same** (`no session of the person works in that folder`): so they do not tell which folders exist. One case still tells: with an agent that is not installed, a folder of a session of yours is refused for the agent, any other for the path.
 
 ## Which session and which node
 
@@ -139,18 +181,18 @@ Write the `description` for a model: one sentence on what it does. The input is 
 - **Right after a start it can be early.** A window is reachable up to 1 second after it connects, and up to 15 seconds after the node restarts. A call in that time can be refused: run it again.
 - **The session of `--session` is a terminal id** shown in one of the window's tabs. One the app does not show is refused. The ids of `orrery.session.*` are another thing: they name saved sessions.
 - **`current` and "who" are what the caller says:** any program in a terminal can set `ORRERY_SESSION`.
-- **Every program in a session sees the names, states and folders of all sessions**, and can rename or start any of them. A page an agent reads can tell it to. Undo lasts 8 seconds; after that, rename by hand.
-- **`open` can start many programs:** every stopped session you saved, 4 at a time (more is refused). At most 16 session actions wait at once; a window that does not answer in 20 seconds is reported, and a start may still finish.
+- **Every program in a session sees the names, states and folders of all sessions**, and can rename, start, create or remove them, within the limits above. A page an agent reads can tell it to. Undo lasts 8 seconds; after that, rename or delete by hand.
+- **`open` can start many programs:** every stopped session you saved, 4 at a time (more is refused). At most 16 session actions wait at once; a window that does not answer in 20 seconds (35 for `create` and `remove`) is reported, and the work may still finish.
 - **Typing is a guess:** after 5 seconds of thinking, `focus` changes the tab. In a view or a web page it never does, even when nobody types.
-- **One line at a time:** a second caller's line replaces the first's; both stay in the notices.
+- **One line at a time:** a second caller's line replaces the first's, except a delete's: another caller's line never takes its Undo away. All stay in the notices.
 - **A session set in a workspace's file, or read while `config-ade.toml` is broken, has an id made from its name** (`n-…`): it changes when the name does. An agent that kept an id from before the file was mended is refused once, with how to get the new one.
 - **A session in a pane or a `[[tabs]]` entry is still named by its name:** a rename by hand in the file, of a session with an open tab, drops the tab.
 - **The app closed between the two steps of a rename** (the file, then the terminal) leaves the terminal under the old name: the session reads as stopped at the next start.
 - **No paging in `list`:** 1,000 sessions are about 120 KB in one answer.
-- **Another machine:** only this machine's node takes the call. A session there cannot run these from its own terminal, but can be listed, opened, shown and renamed from here.
+- **Another machine:** only this machine's node takes the call. A session there cannot run these from its own terminal, but can be listed, opened, shown, renamed and removed from here.
 - **Time limits:** `list` and `show` wait up to 10 seconds, `run` up to 40. An action's handler has 30 seconds to answer.
 - **Only exposed actions** are listed, shown and run. An action that exists but is not exposed answers as unknown.
-- **No permission question, no switch, no log.** See the warning above. `orrery.feedback` alone asks, because it sends.
+- **No permission question, no switch, no log.** See the warning above. `orrery.feedback` asks every time, because it sends; `orrery.session.create` and `remove` ask [past a limit and in the cases above](#limits-of-create-and-remove).
 - **A stale `ORRERY_NODE_ID` is refused.** A terminal that outlives its node keeps the old id: its calls fail, saying so, until it is started again, or you pass `--node`.
 - **One node per Orrery home.** Several nodes on one machine need one `ORRERY_HOME` each.
 - **An action in code only** is not listed while its view is closed. Declare it in `orrery.toml` to have it always. A call to a declared action loads its view, which takes memory and a moment on the first call.

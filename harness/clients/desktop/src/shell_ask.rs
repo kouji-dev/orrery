@@ -2,8 +2,9 @@
 //! shell's answer handed back by `id` ([`ShellAsk::answered`]). The shell says it listens ([`ShellAsk::ready`]) once
 //! its module is loaded; before that, nothing is sent. Used by `orrery.feedback`'s question and the session actions.
 //!
-//! Limits: at most `limit` asks wait at once, a reserved slot included; each waits `wait`, then is forgotten, so a late
-//! answer is dropped; the sending thread blocks meanwhile.
+//! Limits: at most `limit` asks wait at once, a reserved slot included; each waits `wait` (or the time
+//! [`ShellAsk::send_for`] is given), then is forgotten, so a late answer is dropped; the sending thread blocks
+//! meanwhile.
 
 use std::{
     collections::HashMap,
@@ -125,14 +126,23 @@ impl ShellAsk {
     /// # Errors
     ///
     /// [`Unasked::Deaf`] or [`Unasked::Silent`].
-    pub fn send(&self, slot: Slot, mut body: Value) -> Result<Value, Unasked> {
+    pub fn send(&self, slot: Slot, body: Value) -> Result<Value, Unasked> {
+        self.send_for(slot, body, self.wait)
+    }
+
+    /// [`Self::send`], waiting `wait` in place of [`Self::wait`]: for an ask that holds a question to the person and
+    /// the work after it.
+    ///
+    /// # Errors
+    ///
+    /// [`Unasked::Deaf`] or [`Unasked::Silent`].
+    pub fn send_for(&self, slot: Slot, mut body: Value, wait: Duration) -> Result<Value, Unasked> {
         let Slot { id, rx } = slot;
         body["id"] = json!(id);
         if self.shell.send(self.name, body).is_err() {
             self.waiting.lock().remove(&id);
             return Err(Unasked::Deaf);
         }
-        let wait = self.wait;
         #[cfg(test)]
         let wait = self.hurried.unwrap_or(wait);
         rx.recv_timeout(wait).or_else(|_| {

@@ -28,8 +28,9 @@ export function feedbackQuestion(a: FeedbackAsk, answer: (allow: boolean) => voi
 /** Shows each ask the host sends, and tells the host this window can ask. */
 export function watchFeedbackAsks() {
   on("feedback.ask", (a: FeedbackAsk) =>
-    confirm(
-      feedbackQuestion(a, (allow) =>
+    confirm({
+      caller: true,
+      ...feedbackQuestion(a, (allow) =>
         void call<{ ok: boolean }>("feedback", { op: "answer", id: a.id, allow }).then(
           (r) => {
             if (allow && !r?.ok) say("✗ Too late: the agent's question had ended, so nothing was sent. Ask the agent to run it again.");
@@ -37,7 +38,7 @@ export function watchFeedbackAsks() {
           () => undefined,
         ),
       ),
-    ),
+    }),
   );
   void call("feedback", { op: "asker" }).catch(() => undefined);
 }

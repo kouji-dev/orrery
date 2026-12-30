@@ -17,6 +17,8 @@ export const COMMANDS: [string, string][] = [
   ["previous-tab", "Previous tab"],
   ["next-folder", "Next folder"],
   ["previous-folder", "Previous folder"],
+  // No chord in any preset: a ctrl+alt one would be taken from every terminal. Run from Commands, or bound in `[keys.bind]`.
+  ["pin-folder", "Pin or unpin the folder in front"],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n): [string, string] => [`tab-${n}`, `Tab ${n}`]),
   ["pane-left", "Focus the pane on the left"],
   ["pane-right", "Focus the pane on the right"],

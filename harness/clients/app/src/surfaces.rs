@@ -215,6 +215,7 @@ impl Runner {
                 id: i.id.clone(),
                 dir: i.dir.clone(),
                 dev: i.dev,
+                workspace: i.workspace,
                 manifest: i.manifest.clone(),
             })
             .collect();

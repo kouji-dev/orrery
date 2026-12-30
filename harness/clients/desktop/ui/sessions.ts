@@ -1,7 +1,8 @@
 // Folders, sessions and shells (decision 0164, plan 59): what `config-ade.toml` holds, read and changed through the
 // host (`orrery.sessions` and its calls, `app/src/sessions.rs`). Every call answers the whole list again.
-import { batch, signal } from "nsh";
+import { batch, computed, signal, untracked } from "nsh";
 import { call } from "app/orrery.js";
+import { groupByFolder, pinnedStays } from "./pins.js";
 import { saveRefusal } from "./trouble.js";
 
 /** `[[sessions]]`: a terminal the person keeps. Unset `dir` is the home folder; unset `run` is a shell. */
@@ -51,6 +52,8 @@ export interface Defaults {
 }
 interface All {
   defaults?: Defaults;
+  /** The person's own `[new-session]`, before a workspace's file is put over it. */
+  ownDefaults?: Defaults;
   folders: Folder[];
   sessions: Session[];
   shells: Shell[];
@@ -60,11 +63,18 @@ interface All {
   odd?: { sessions?: Record<string, string[]>; shells?: Record<string, string[]> };
 }
 
-/** `[[folders]]` (decision 0179): `open` is a folder with its tab in the top bar; `shown` the one in front at the last save. */
+/**
+ * `[[folders]]` (decision 0179): `open` is a folder with its tab in the top bar; `shown` the one in front at the last
+ * save; `pinned` one that stays open and first in the top bar (the host answers it `open` too). `pinned` is read
+ * only from the host's answer, never set here. `workspace`: the host's mark on a folder a repository's own
+ * config-ade.toml sets, not the person's (as on a session's row): the window cannot change it, so it is never pinned.
+ */
 export interface Folder {
   name: string;
   open?: boolean;
   shown?: boolean;
+  pinned?: boolean;
+  workspace?: boolean;
 }
 export const folders = signal<Folder[]>([]);
 export const sessions = signal<Session[]>([]);
@@ -79,6 +89,11 @@ export const odd = signal<NonNullable<All["odd"]>>({});
 /** False until the first answer. */
 export const loaded = signal(false);
 export const defaults = signal<Defaults>({});
+/**
+ * The person's own `[new-session]`: what a session made for a caller (`orrery.session.create`) starts on, so a
+ * repository's file never chooses for it. Empty from a host that does not answer it.
+ */
+export const ownDefaults = signal<Defaults>({});
 
 function take(a: All): All {
   folders.set(a.folders ?? []);
@@ -89,6 +104,7 @@ function take(a: All): All {
   foundShells.set(a.found ?? []);
   odd.set(a.odd ?? {});
   defaults.set(a.defaults ?? {});
+  ownDefaults.set(a.ownDefaults ?? {});
   loaded.set(true);
   return a;
 }
@@ -116,17 +132,27 @@ export const saveFolder = (name: string, was?: string) => ask("folderSave", { wa
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
 export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });
-/** Its tab in the top bar, there or not; the folder and its sessions stay. Shown and not written while config-ade.toml does not read. */
+/**
+ * Its tab in the top bar, there or not; the folder and its sessions stay. Shown and not written while config-ade.toml
+ * does not read. A pinned folder is not closed: rejected with the host's words before anything is hidden. A refusal of
+ * the host reads the list again (the tab hidden here comes back, with a pin written by hand since the start), then rejects.
+ */
 export const setFolderOpen = (name: string, open: boolean): Promise<unknown> => {
+  if (!open && untracked(folders).some((f) => f.name === name && f.pinned)) return Promise.reject(new Error(pinnedStays(name)));
   folders.update((l) => l.map((f) => (f.name === name ? { ...f, open } : f)));
-  return saveRefusal() ? Promise.resolve() : ask("folderOpen", { name, open });
+  if (saveRefusal()) return Promise.resolve();
+  const again = (e: unknown) => load().then(() => Promise.reject(e), () => Promise.reject(e));
+  return ask("folderOpen", { name, open }).catch(again);
 };
+/** Pinned or not (`orrery.folderPin`): nothing changes here before the host's answer, so a refusal has nothing to take back. */
+export const setFolderPinned = (name: string, pinned: boolean) => ask("folderPin", { name, pinned });
+/** One pass over the lists each time one changes: every reader below looks up, none filters every session. */
+const grouped = computed(() => groupByFolder(folders(), sessions()));
 /** The folder a session is in: its own, or the first one when it names none that exists (a session of a workspace's file). */
-export const folderOf = (session: string): string => {
-  const f = sessions().find((s) => s.name === session)?.folder;
-  const all = folders();
-  return f && all.some((x) => x.name === f) ? f : (all[0]?.name ?? "");
-};
+export const folderOf = (session: string): string => grouped().of.get(session) ?? grouped().first;
+const NO_SESSIONS: readonly Session[] = [];
+/** The sessions `folderOf` puts in `folder`, in the list's order. Not to be changed: it is the kept list. */
+export const sessionsIn = (folder: string): readonly Session[] => grouped().rows.get(folder) ?? NO_SESSIONS;
 export const saveShell = (shell: Shell, was?: string) => ask("shellSave", { was, shell });
 export const removeShell = (name: string) => ask("shellRemove", { name });
 export const setDefaultShell = (name: string | null) => ask("shellDefault", { name });

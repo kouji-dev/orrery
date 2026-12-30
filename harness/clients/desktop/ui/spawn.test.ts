@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, dropWorktreeArgs, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, worktreeArgs, worktreeDir, worktreeRefusal } from "./spawn.ts";
+import { NAME_MAX, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, dropWorktreeArgs, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal } from "./spawn.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -48,13 +48,61 @@ test("Delete session: removing its worktree (audit A18)", () => {
 test("New agent: the worktree's folder agrees with the host's worktree_dir", () => {
   // @ts-ignore node's URL and import.meta.url: the shell's tsconfig has no node types
   const rs: string = readFileSync(new URL("../../app/src/sessions.rs", import.meta.url), "utf8");
-  const lines = rs.split("\n").filter((l) => l.trim().startsWith("assert_eq!(d("));
-  if (lines.length < 5) throw new Error(`found ${lines.length} cases in sessions.rs`);
-  for (const l of lines) {
-    const t = [...l.matchAll(/"((?:[^"\\]|\\.)*)"|None/g)].map((m) => (m[1] === undefined ? undefined : JSON.parse(`"${m[1]}"`)));
+  // The test's body, to its closing brace: each case is an `assert_eq!(` over several lines (rustfmt), whose strings
+  // are, in order, the four arguments of `d`, what it must answer, then the case's name.
+  const body = /fn a_worktrees_folder_is_new_sessions\(\) \{([^]*?)\n    \}/.exec(rs)?.[1] ?? "";
+  const cases = body.split("assert_eq!(").slice(1);
+  if (cases.length < 5) throw new Error(`found ${cases.length} cases in sessions.rs`);
+  for (const c of cases) {
+    const t = [...c.matchAll(/"((?:[^"\\]|\\.)*)"|None/g)].map((m) => (m[1] === undefined ? undefined : JSON.parse(`"${m[1]}"`)));
     const [top, branch, at, home, want] = t as (string | undefined)[];
-    eq(worktreeDir(top!, branch!, at, home), want, `${l.trim()}`);
+    eq(worktreeDir(top!, branch!, at, home), want, c.replace(/\s+/g, " ").trim());
   }
+});
+
+test("a_model_or_effort_not_listed_is_refused_with_the_list", () => {
+  eq(pickProblem("Codex", "model", "gpt-9", ["gpt-5.3-codex", "o4"]), { why: "Codex has no model gpt-9", fix: "pass one of: gpt-5.3-codex, o4" }, "a model it does not list");
+  eq(pickProblem("Codex", "effort", "extreme", ["low", "high"]), { why: "Codex has no effort extreme", fix: "pass one of: low, high" }, "an effort it does not list");
+  eq(pickProblem("Pi", "model", "x", []), { why: "Pi takes no model here", fix: "leave it out" }, "a launcher that lists none");
+  eq([pickProblem("Codex", "model", "o4", ["gpt-5.3-codex", "o4"]), pickProblem("Codex", "effort", "", ["low"]), pickProblem("Pi", "model", "", [])], [null, null, null], "a listed value, and none passed");
+});
+
+test("a_shell_name_is_not_an_agent", () => {
+  eq(agentProblem("pwsh", ["claude", "codex"]), { why: "pwsh is no agent installed here", fix: "pass one of: claude, codex" }, "a shell's name, whatever [[shells]] lists");
+  eq(agentProblem("pi", ["claude"]), { why: "pi is no agent installed here", fix: "pass one of: claude" }, "a launcher that is not installed");
+  eq(agentProblem("", ["claude"]), { why: "no agent was passed", fix: "pass one of: claude" }, "none passed");
+  eq(agentProblem("claude", []), { why: "claude is no agent installed here", fix: "ask the person to install an agent in Add-ons" }, "none installed");
+  eq(agentProblem("codex", ["claude", "codex"]), null, "a found launcher's id");
+});
+
+test("a_worktrees_branch_is_always_checked_and_a_folder_that_is_no_repository_has_none", () => {
+  const repo = { branches: ["main", "fix/a"], origin: ["feat/b"] };
+  eq(worktreePlan(" fix/a ", repo), { branch: "fix/a", making: false }, "a branch that is here is checked out in the worktree");
+  eq(worktreePlan("feat/b", repo), { branch: "feat/b", making: false }, "one on origin too");
+  eq(worktreePlan("agent/new", repo), { branch: "agent/new", making: true }, "another is made from what is checked out");
+  eq(worktreePlan("main", null), { refused: { why: "that folder is no repository, so no worktree", fix: "leave worktree out" } }, "no repository");
+  for (const bad of ["a b", "-x", "a..b", "x.lock", "@", "--upload-pack=sh"]) {
+    const r = worktreePlan(bad, { branches: [bad], origin: [] }) as { refused?: { why: string; fix: string } };
+    if (!r.refused?.why.startsWith("worktree is no branch name: ") || r.refused.fix !== "pass another branch name") throw new Error(`${bad}: ${JSON.stringify(r)}`);
+  }
+  eq("refused" in worktreePlan("-x", null), true, "the name is checked before the repository is");
+});
+
+test("a_taken_name_of_80_characters_is_cut_so_that_its_number_fits", () => {
+  const long = "n".repeat(NAME_MAX);
+  eq([...uniqueName(long, [long])].length, NAME_MAX, "80 characters with its number");
+  eq(uniqueName(long, [long]), `${"n".repeat(NAME_MAX - 2)} 2`, "the base is cut, the number kept");
+  eq(uniqueName(long, [long, `${"n".repeat(NAME_MAX - 2)} 2`]), `${"n".repeat(NAME_MAX - 2)} 3`, "the next one");
+  eq(uniqueName(`${"n".repeat(NAME_MAX - 3)} xy`, [`${"n".repeat(NAME_MAX - 3)} xy`]), `${"n".repeat(NAME_MAX - 3)} 2`, "no space is left before the number's own");
+  eq([...uniqueName("日".repeat(NAME_MAX), ["日".repeat(NAME_MAX)])].length, NAME_MAX, "counted in characters, as the name's check counts");
+});
+
+test("gits_refusal_to_add_a_worktree_is_one_of_five_faults", () => {
+  eq(
+    ["fatal: 'main' is already checked out at 'C:/p/shop'", "fatal: 'x' is already used by worktree at 'D'", "fatal: a branch named 'x' already exists", "fatal: 'D' already exists", "fatal: invalid reference: x", "fatal: 'x y' is not a valid branch name", "boom"].map(worktreeFault),
+    ["checked-out", "checked-out", "branch-exists", "folder-exists", "no-branch", "no-branch", "other"],
+    "read from git's words",
+  );
 });
 
 test("New agent: [new-session] branch and run", () => {

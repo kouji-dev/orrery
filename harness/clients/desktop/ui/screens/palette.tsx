@@ -5,7 +5,7 @@ import { Icon, Input, Kbd, Muted, Scroll, ds, focusRing, keyText, keymap, palett
 import { listEntries, type ListEntry } from "app/panels.js";
 import { call, explain, params } from "app/orrery.js";
 import { say, screen } from "app/state.js";
-import { chordOf, chords } from "../keybind.js";
+import { NO_LEADER, chordOf, chords } from "../keybind.js";
 import { COMMANDS } from "../keys.js";
 import { openFeedback } from "../feedback-dialog.js";
 import { openMigration } from "./migrate.js";
@@ -25,8 +25,8 @@ const openLog = () =>
     (r) => say(`✓ Opened ${r.path}`),
     (e: unknown) => say(`✗ ${explain(e)}`),
   );
-/** Back and Forward have no leader key: listed with their chord, when one is set. */
-const HISTORY = () => (["back", "forward"] as const).map((what): ListEntry => ({ key: chords()[what] ?? "", title: COMMANDS.find(([c]) => c === what)![1], what, leader: false }));
+/** Back, Forward and Pin or unpin have no leader key: listed with their chord, when one is set. */
+const HISTORY = () => NO_LEADER.map((what): ListEntry => ({ key: chords()[what] ?? "", title: COMMANDS.find(([c]) => c === what)![1], what, leader: false }));
 
 /** The board's palette box, near the top of the window over a scrim; a press outside closes it. */
 function Frame(p: { children?: any; foot: string }) {

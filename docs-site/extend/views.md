@@ -528,19 +528,20 @@ Limits:
 
 ### The app's session actions
 
-A view runs `orrery.session.list`, `open`, `focus` and `rename` with `run`, each one declared:
+A view runs `orrery.session.list`, `open`, `focus`, `rename`, `create` and `remove` with `run`, each one declared:
 
 ```toml
 [requires]
-ui = ["run:orrery.session.list", "run:orrery.session.rename"]
+ui = ["run:orrery.session.list", "run:orrery.session.rename", "run:orrery.session.create"]
 ```
 
 ```js
 const { sessions } = await run("orrery.session.list", {});
 await run("orrery.session.rename", { id: sessions[0].id, name: "stripe-retry" });
+await run("orrery.session.create", { agent: "codex", prompt: "Fix the double refund." });
 ```
 
-Inputs and results are in [What agents can do in the app](../automate/agents-in-the-app.md#sessions). The footer names the extension's title when a view renames.
+Inputs and results are in [What agents can do in the app](../automate/agents-in-the-app.md#sessions). The footer names the extension's title when a view renames, creates or removes. `create` and `remove` have [their own limits and questions](../automate/agents-in-the-app.md#limits-of-create-and-remove).
 
 - **Without the `ui` line the run is refused**, with the line to add.
 - **The id is `desk.sessions()`'s `sessionId`**, not its `id` (the name).

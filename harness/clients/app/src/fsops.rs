@@ -242,6 +242,34 @@ fn files_allowed(
     ))
 }
 
+/// The folder a caller's action may name (decision 0209): `path` when it is, exactly, one of `own` (the person's
+/// saved folders on this computer, [`crate::sessions::saved`]) or the folder of a terminal open in `tabs` on this
+/// computer. The answer is the stored folder, never the caller's text. `None` for anything else: a folder inside one,
+/// its parent, a terminal on another machine. The caller says the refusal.
+///
+/// Limits: the same folder as [`orrery_transport::view::same_folder`] has it (either slash, any case on Windows, a
+/// trailing slash), so a link to a folder is not that folder.
+#[must_use]
+pub fn working_folder(path: &str, own: &[String], tabs: &Value) -> Option<String> {
+    use orrery_transport::view::same_folder;
+    let same = |stored: &&str| same_folder(Path::new(stored), Path::new(path));
+    let open = tabs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| {
+            t["kind"] != "view"
+                && t["machine"].as_str().unwrap_or(crate::machines::LOCAL) == crate::machines::LOCAL
+                && t["terminal"].as_str().is_some_and(|id| !id.is_empty())
+        })
+        .filter_map(|t| t["cwd"].as_str());
+    own.iter()
+        .map(String::as_str)
+        .chain(open)
+        .find(same)
+        .map(str::to_owned)
+}
+
 fn error(why: impl Into<String>) -> String {
     json!({ "error": why.into() }).to_string()
 }
@@ -713,6 +741,109 @@ mod tests {
         assert!(files_allowed("/w/views", local, ws, &tabs).is_err());
         assert!(files_allowed("/", local, ws, &tabs).is_err());
         assert!(files_allowed("", local, ws, &tabs).is_err());
+    }
+
+    #[test]
+    fn a_path_is_a_saved_sessions_folder_or_an_open_terminals_and_nothing_inside_or_above() {
+        let local = crate::machines::LOCAL;
+        let own = s(&["/w/shop"]);
+        let tabs = json!([
+            { "kind": "agent", "terminal": "t-01", "cwd": "/w/api", "machine": local },
+            { "kind": "agent", "terminal": "t-02", "cwd": "/w/home" },
+            { "kind": "agent", "terminal": "box/t-01", "cwd": "/srv/far", "machine": "box" },
+            { "kind": "view", "terminal": "t-03", "cwd": "/w/views", "machine": local },
+            // A tab with no terminal: nothing runs there.
+            { "kind": "agent", "terminal": "", "cwd": "/w/stopped", "machine": local },
+            { "kind": "agent", "cwd": "/w/never", "machine": local },
+        ]);
+        for ok in ["/w/shop", "/w/api", "/w/home"] {
+            assert!(working_folder(ok, &own, &tabs).is_some(), "{ok}");
+        }
+        for no in [
+            "/w/shop/src",
+            "/w/api/node_modules/x",
+            "/w",
+            "/",
+            "",
+            "/w/shop/..",
+            "/w/shop/../shop",
+            "/w/shopping",
+            "/srv/far",
+            "/w/views",
+            "/w/stopped",
+            "/w/never",
+            "shop",
+        ] {
+            assert_eq!(working_folder(no, &own, &tabs), None, "{no}");
+        }
+        // Nothing saved and nothing open: nothing fits.
+        assert_eq!(working_folder("/w/shop", &[], &json!(null)), None);
+    }
+
+    #[test]
+    fn the_folder_passed_on_is_the_stored_one_not_the_callers_text() {
+        let own = s(&["C:/w/shop"]);
+        let tabs = json!([{ "kind": "agent", "terminal": "t-01", "cwd": "/w/api" }]);
+        assert_eq!(
+            working_folder("C:\\w\\shop\\", &own, &tabs).as_deref(),
+            Some("C:/w/shop")
+        );
+        assert_eq!(
+            working_folder("/w/api///", &own, &tabs).as_deref(),
+            Some("/w/api")
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            working_folder("c:/W/SHOP", &own, &tabs).as_deref(),
+            Some("C:/w/shop")
+        );
+        // A saved session's folder comes before an open terminal's spelling of it.
+        let both = json!([{ "kind": "agent", "terminal": "t-01", "cwd": "C:\\w\\shop" }]);
+        assert_eq!(
+            working_folder("C:\\w\\shop", &own, &both).as_deref(),
+            Some("C:/w/shop")
+        );
+    }
+
+    #[test]
+    fn a_workspace_rows_folder_does_not_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = dir.path().join("config-ade.toml");
+        std::fs::write(
+            &mine,
+            "[[sessions]]\nname = \"a\"\ndir = \"/w/mine\"\n\n[[sessions]]\nname = \"far\"\ndir = \"/srv/far\"\nmachine = \"box\"\n\n[[sessions]]\nname = \"home\"\n",
+        )
+        .unwrap();
+        // A repository's own file, in force: its folder is trusted for this process, with nothing read from a home.
+        let repo = dir.path().join("repo");
+        let theirs = orrery_config::ade::workspace_path(&repo);
+        std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        let saved = |file: Option<&Path>| crate::sessions::saved(file, &repo);
+        orrery_config::ade::trust_in_process(&repo);
+        assert!(!saved(Some(&mine)).theirs, "no file of the repository yet");
+        std::fs::write(&theirs, "[[sessions]]\nname = \"b\"\ndir = \"/w/theirs\"\n").unwrap();
+        let got = saved(Some(&mine));
+        assert!(got.theirs, "the list shown is the repository's");
+        assert_eq!(
+            got.folders,
+            ["/w/mine"],
+            "this computer's own rows with a folder, and no other"
+        );
+        assert_eq!(working_folder("/w/theirs", &got.folders, &json!([])), None);
+        assert_eq!(working_folder("/srv/far", &got.folders, &json!([])), None);
+        assert_eq!(
+            working_folder("/w/mine", &got.folders, &json!([])).as_deref(),
+            Some("/w/mine")
+        );
+        // A file that does not parse, or is not there, names no folder.
+        std::fs::write(&mine, "[[sessions]\n").unwrap();
+        assert!(saved(Some(&mine)).folders.is_empty());
+        assert!(
+            saved(Some(&dir.path().join("gone.toml")))
+                .folders
+                .is_empty()
+        );
+        assert!(saved(None).folders.is_empty());
     }
 
     /// Files' `view.list` / `view.read` as the node answers them (its own `Views`, policy and all), for an extension
