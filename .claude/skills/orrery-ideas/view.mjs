@@ -3,27 +3,25 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { root, read, combine, everywhere, worktrees, stamped, parse, quiet, mergedRuns, laneOf, turn, LOOPS } from '../../../.orrery/lib.mjs'
+import { root, read, combine, everywhere, worktrees, stamped, parse, quiet, mergedRuns, rank, turn, waitsFor, LOOPS } from '../../../.orrery/lib.mjs'
 
 const port = Number(process.argv[2]) || 4500
 
 /** Where an idea stands, for the person who reads it. */
-function group(i, all, merged) {
+function group(i, merged) {
   if (i.status === 'doing') return 'building'
   if (i.status === 'built') return merged.has(i.run) ? 'closed' : 'review'
-  if (i.status === 'new') return 'next'
+  if (i.status === 'new') return i.grown && !i.review ? 'short' : 'next'    // short: it won its round, and the user has not judged it yet
   return { draft: 'draft', later: 'later' }[i.status] ?? 'closed'
 }
 
 function data() {
-  const trees = worktrees(), lines = everywhere(trees), all = combine(lines)
+  const trees = worktrees(), lines = everywhere(trees), all = combine(lines).filter(i => !i.pool)    // raw ideas are nothing to look at yet
   const merged = all.some(i => i.status === 'built') ? mergedRuns() : new Set()
   const history = Object.groupBy(Object.values(lines).flatMap(stamped).sort((x, y) => x.at < y.at ? -1 : 1), l => l.id)
-  const finished = id => { const i = all.find(x => x.id === id); return i?.into ? finished(i.into) : ['built', 'released', 'done'].includes(i?.status) }
-  const { lane } = turn(all.filter(i => i.status === 'new' && (!i.after || finished(i.after))), all), later = i => i.kind === 'crash' ? 0 : laneOf(i, all) === lane ? 1 : 2
-  const items = all.map(i => ({ ...i, group: group(i, all, merged), history: history[i.id],
-    waits: i.after && !finished(i.after) ? i.after : undefined }))
-    .sort((x, y) => (x.waits ? 1 : 0) - (y.waits ? 1 : 0) || later(x) - later(y) || x.priority - y.priority || (y.size === 'big') - (x.size === 'big') || x.time.localeCompare(y.time))
+  const items = all.map(i => ({ ...i, group: group(i, merged), history: history[i.id], waits: waitsFor(i, all) }))
+  const best = rank(turn(items.filter(i => i.status === 'new' && !i.waits.length), all).lane, all)
+  items.sort((x, y) => !!x.waits.length - !!y.waits.length || best(x, y))
   const loops = Object.keys(LOOPS).map(name => {
     const found = trees.map(w => ({ ...w, s: JSON.parse(read(path.join(w.dir, `.orrery/state-${name}.json`)) || 'null') })).filter(w => w.s)
     const w = found.find(f => f.s.on) ?? found[0]

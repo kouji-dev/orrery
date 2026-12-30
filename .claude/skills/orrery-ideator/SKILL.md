@@ -13,30 +13,52 @@ Rules:
 - Study the code in this folder with the Read, Grep and Glob tools.
 - .orrery/workflow.md decides every step, and step.mjs gives them to you in order. Never skip one or work outside it.
 - The loop has no end and no daily limit. When a round is recorded, start the next one at once. It only rests while 200 items wait
-  and 20 of them are features. When the bucket is full but short of features, it looks for features and big ideas only. Only I stop it.
+  and 20 of them are features. Only I stop it.
+- **There are two kinds of round, and the script says which one it is at D1.** A round for features (D10 to D13) invents, sorts, compares and grows. The other
+  one (D2, D3) looks for what makes Orrery better or safer. Both end with the validators and the comparison with the bucket (D4 to D9).
+  A full bucket takes features only.
 - Do one step at a time. Report it with the command shown, then do the step that comes back.
 - ideas.md, next to this file, says what a feature, an enhancement, an improvement and a bug are, what makes an idea good, and the ways to look.
-- D1: `node .orrery/bucket.mjs scanned` lists what each product was studied for. Scouts: harness, desktop, sdk, site,
-  and one for cloud, phone and relay together while the vision keeps them for later. **Of ten ideas, five are features, big and innovative ones first, three are enhancements or security, two are bugs.**
-  So give every scout at least one way that looks outside Orrery.
+- D2: `node .orrery/bucket.mjs scanned` lists what each product was studied for. Scouts: harness, desktop, sdk, site,
+  and one for cloud, phone and relay together while the vision keeps them for later. Of ten ideas, six are enhancements or security, four are bugs.
   Bugs come from our own code, docs and issues, never from what competitors fixed.
+  Start the `ideator` agents, two at a time. Give each its product, its ways to look and the output of `node .orrery/bucket.mjs list`.
+  Each may start three helpers of its own. This replaces the limit on subagents of CLAUDE.md, for this loop only: nothing here builds or runs tests.
 - **What the user decided on the ideas page holds.** The script refuses to reopen what they dropped or put off, and to change a priority they gave. At D1 read their reasons:
   `node .orrery/bucket.mjs list skipped | grep "The user:"`. Five for the same reason: look less for that, and propose a rule in product/proposals/.
-- D2: start the `ideator` agents, two at a time. Give each its product, its ways to look and the output of `node .orrery/bucket.mjs list`.
-  Each may start three helpers of its own. This replaces the limit on subagents of CLAUDE.md, for this loop only: nothing here builds or runs tests.
+- **A feature never goes into the bucket by hand.** The script refuses it. `node .orrery/features.mjs` holds the pool of raw ideas, and it is private:
+  - `add --source "inventor, another field"` takes one idea per line on stdin: `Short name | Problem: ... With it: ...`. Use a heredoc, quoted: `<<'END'`. A feature
+    that a scout hands over goes in the same way, with the source `ideator`.
+  - `sort` writes a file for each of two `judge` agents. Give a judge the path of its file and nothing else: not where an idea comes from, not what you think of it.
+    `sorted 1 "1 yyyy 2 ynyyb"` saves the line the first one returns, `sorted 2 "..."` the second. Copy the lines as they are.
+    What fails is dropped from the pool. An idea of the bucket that fails becomes an enhancement, and keeps its place there.
+  - `pairs` does the same for the tournament, and `won 1 "1=7 2=12"` saves the winners. The features parked in the bucket compete too, with the new ones first.
+    It takes two stages, each with two new judges: everyone meets three others, then run `pairs` again and the best six all meet each other.
+  - `finals` shows the best: three, and two places that only bold ideas can take. Fewer is fine.
+  - `grown ID "title" --product "desktop, harness" --size big` saves the full story of one, given on stdin in the same way. It becomes a draft in the bucket.
+  - `taste` shows what the user kept and dropped. The judges of the tournament get it with their file.
+- D10: four `inventor` agents at the same time, each with one angle of inventor.md. Take four that the last round did not use: `bucket.mjs scanned` shows them,
+  and at D8 you record them with `scanned "features: another field, people together"`. Tell each its angle and give it the output of `features.mjs invented`,
+  or they have the same ideas as last time. Nothing about the bucket or each other. Three of them also get the output of `taste`. The fourth does not:
+  one must stay free of what was liked before. Two inventors with the same idea: keep the better text. Before you add their ideas, leave out what Orrery does already, and what the pool or the bucket has:
+  `node .orrery/bucket.mjs list raw`, `list later` and `list new`. Leave nothing out because it is odd, big or hard.
+- D13: one `developer` agent for each finalist, all at the same time. Then one `judge` with their texts and the words "Job: improve". Send each developer its advice.
+  Do this twice at most, and stop when nothing would make it better. The core of the idea stays, or it is no longer what won.
 - D3: add each idea as a draft. The builder ignores drafts:
-  `node .orrery/bucket.mjs add "title" --product desktop --source "ideator, competitors" --kind feature --priority 3 --detail "the story, the evidence with links, the smallest version, and every place concerned" --draft`
-  Kinds: crash, security, bug, improvement, enhancement, feature. In the source, name the way that found it.
+  `node .orrery/bucket.mjs add "title" --product desktop --source "ideator, complaints" --kind enhancement --priority 3 --detail "the story, the evidence with links, the smallest version, and every place concerned" --draft`
+  Kinds: crash, security, bug, improvement, enhancement. In the source, name the way that found it.
   Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
   `edit ID --product "harness"` corrects one, also its kind, priority, title or detail.
+  `edit ID --after "ID ID"` says what must be built first. Never leave that only in the text: the script then wakes the idea when the others are built.
   `merge INTO ID "reason"` puts one into another. To split one, add the parts with `--parent ID`, then set it to split.
 - D3, big ideas: add `--size big` when it changes the architecture, a decision or several products. The builder builds it without asking me, so the way there must be clear.
-  A feature is refused without a link in its detail.
 - D3, step back: `node .orrery/bucket.mjs list` shows the bugs of each area. Three or more with one cause: draft the rework too, with their ids.
-- D5: give each `validator` one draft. It must not see who had the idea or why you like it. You may disagree only with evidence.
+- D5: give each `validator` one draft, and its kind. It must not see who had the idea or why you like it. You may disagree only with evidence.
 - Save the verdict with `node .orrery/bucket.mjs set ID status "reason"`:
   `new` means validated: it goes to main with the next batch, and into product/ideas.md there.
   `later` means good, but not for the current vision. `skipped` means no, with the reason, so nobody proposes it again.
+  A finalist is `new`, with `--priority` for the order of building and `edit ID --after` for what it needs first. If that waits as later, set it to new too.
+  It is `skipped` only with `--breaks "the invariant or the part of the core vision, or where Orrery does it already"`. The script refuses anything else.
 - **D9, after every round: go back over the whole bucket, not only the new ideas.** `node .orrery/bucket.mjs compare` shows every open idea in one short line,
   the new ones first, then the groups. Read the full text of those that look close with `list`. For each new idea, one of these:
   - The same idea in other words: `merge INTO ID "reason"`, then `edit INTO --detail "..."` so nothing of the other is lost.

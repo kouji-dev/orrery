@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = ['ask.mjs', 'bucket.mjs', 'config.json', 'guard.mjs', 'lib.mjs', 'start.sh', 'step.mjs', 'sync.mjs', 'workflow.md', 'writes.mjs'];
+const SCRIPTS = ['ask.mjs', 'bucket.mjs', 'config.json', 'features.mjs', 'guard.mjs', 'lib.mjs', 'start.sh', 'step.mjs', 'sync.mjs', 'workflow.md', 'writes.mjs'];
 
 /** A remote, a builder and an ideator worktree, as start.sh leaves them. */
 function setup(t) {
@@ -192,16 +192,119 @@ test('ideas and security problems from before are taken over at the start', (t) 
   assert.match(ok(builder, 'bucket.mjs', 'list'), /Fsecret/);
 });
 
-test('a big idea needs no yes, and a feature of the ideator needs a link', (t) => {
-  const { builder, ideator, node, ok, at } = setup(t);
-  at('ideator', ideator, 'D3');
-  const feature = (...more) => node(ideator, 'bucket.mjs', 'add', 'teams', '--product', 'harness', '--source', 'x', '--kind', 'feature', ...more);
-  assert.match(feature('--detail', 'I remember it').stderr, /not from memory/);
-  assert.equal(feature('--detail', 'see https://example.com/new').status, 0);
+/** The two judges of a feature round, as text on stdin or as answers. */
+const pool = (l, ...lines) => { const r = spawnSync(process.execPath, [join('.orrery', 'features.mjs'), 'add', '--source', 'inventor, x'], { cwd: l.ideator, encoding: 'utf8', input: lines.join('\n') }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+const judges = (l) => [1, 2].map((n) => readFileSync(join(l.ideator, '.orrery', `judge-${n}.txt`), 'utf8'));
+/** What a judge returns: `say` gets each title, and in pairs the two titles. */
+const label = (l, say) => { l.ok(l.ideator, 'features.mjs', 'sort'); for (const [k, text] of judges(l).entries())
+  l.ok(l.ideator, 'features.mjs', 'sorted', String(k + 1), [...text.matchAll(/^#(\d+) (.*)$/gm)].map(([, n, title]) => `${n} ${say(title, k)}`).join(' ')); };
+const compete = (l, better, met = []) => {
+  if (/nothing more/.test(l.ok(l.ideator, 'features.mjs', 'pairs'))) return met;
+  let said;
+  for (const [k, text] of judges(l).entries()) {
+    const title = Object.fromEntries([...text.matchAll(/^#(\d+) (.*)$/gm)].map((m) => [m[1], m[2]]));
+    const won = [...text.matchAll(/^(\d+)\. #(\d+) or #(\d+)$/gm)].map(([, n, x, y]) => { met.push([title[x], title[y]]); return `${n}=${better(title[x], title[y]) ? x : y}`; });
+    said = l.ok(l.ideator, 'features.mjs', 'won', String(k + 1), won.join(' '));
+  }
+  return /best meet each other/.test(said) ? compete(l, better, met) : met; };
+const grow = (l, id, text, ...more) => spawnSync(process.execPath, [join('.orrery', 'features.mjs'), 'grown', id, `grown ${id}`, '--product', 'desktop', ...more], { cwd: l.ideator, encoding: 'utf8', input: text });
 
-  const big = ok(builder, 'bucket.mjs', 'add', 'new core', '--product', 'harness', '--source', 'x', '--kind', 'improvement', '--size', 'big').trim().split(' ').at(-1);
-  assert.match(ok(builder, 'bucket.mjs', 'next', '9'), /turn of big features[\s\S]*new core/);
-  ok(builder, 'bucket.mjs', 'run', 's', big);
+test('a feature reaches the bucket only by winning its round, and the validator cannot park it', (t) => {
+  const l = setup(t), { builder, ideator, remote, git, node, ok, at } = l;
+  // Two from before the pool
+  const [parked, button] = [['Fparked00', 'parked feature'], ['Fbutton00', 'a button']].map(([id, title]) => {
+    appendFileSync(join(ideator, 'product', 'bucket-ideator.jsonl'), JSON.stringify({ id, time: '2026-12-26T10:00:00Z', title, product: 'sdk', source: 'x', kind: 'feature', priority: 3, status: 'later' }) + '\n');
+    return id;
+  });
+  finish(l, 'D8');
+  assert.match(node(ideator, 'bucket.mjs', 'add', 'teams', '--product', 'sdk', '--source', 'x', '--kind', 'feature', '--detail', 'https://example.com').stderr, /starts in the pool/);
+  assert.match(node(ideator, 'bucket.mjs', 'set', parked, 'new', 'I like it').stderr, /Only a finalist/);
+
+  // The steps follow the script: no step ends before its part is done
+  const step = (cmd, id) => { if (id) at('ideator', ideator, id); return node(ideator, 'step.mjs', 'ideator', cmd, 'x'); };
+  assert.match(step('no', 'D1').stdout, /This round is for features: answer yes/);
+  assert.match(step('yes', 'D1').stdout, /Now at D10/);
+  assert.match(pool(l, ...['k1', 'k2', 'k3', 'k4', 'b1', 'b2', 'b3', 'too small'].map((n) => `${n} | Problem: p. With it: w.`), 'K1 | the same again'), /8 in the pool, 1 had a title/);
+  assert.doesNotMatch(ok(ideator, 'bucket.mjs', 'list'), /too small/, 'raw ideas are no part of the bucket');
+  assert.match(ok(ideator, 'features.mjs', 'invented'), /^- too small: w\. \.\.\.$/m);
+  assert.match(step('done').stdout, /Now at D11/);
+  assert.match(step('done').stderr, /not sorted yet/);
+
+  // The judges see numbers and text, never an id. One no of one judge is enough
+  ok(ideator, 'features.mjs', 'sort');
+  for (const text of judges(l)) assert.doesNotMatch(text, /inventor|\bF[a-z0-9]{8,}/);
+  assert.match(node(ideator, 'features.mjs', 'sorted', '1', '1 yyyy').stderr, /No answer for 2, 3/);
+  label(l, (title, k) => /button/.test(title) ? 'ynny' : /small/.test(title) && k ? 'yyyn' : /^b/.test(title) ? 'yyyyb' : 'yyyy');
+  assert.match(ok(ideator, 'bucket.mjs', 'list', 'later'), new RegExp(`${button}.*\\| enhancement \\|`), 'one of the bucket stays there, under its real kind');
+  assert.match(step('done').stdout, /Now at D12/);
+  assert.match(step('done').stderr, /not competed yet/);
+
+  const met = compete(l, (x, y) => x < y);
+  assert.ok(met.length && met.every(([x, y]) => /^b/.test(x) === /^b/.test(y)), 'bold only meets bold');
+  assert.ok(met.flat().includes('parked feature') && !met.flat().includes('too small'));
+  assert.match(step('done').stdout, /Now at D13/);
+  assert.match(step('done').stderr, /First choose/);
+  const finals = ok(ideator, 'features.mjs', 'finals').split('\n\n').map((f) => f.split(' | ')), names = finals.map((f) => f.find((x) => /^([kb]\d|parked.*)$/.test(x)));
+  assert.ok(['b1', 'k1', 'k2'].every((n) => names.includes(n)) && !names.includes('b3') && names.length <= 5, names.join());
+  assert.match(step('done').stderr, /Not grown yet/);
+
+  assert.match(grow(l, finals[0][0], 'from memory').stderr, /not from memory/);
+  for (const [id] of finals) assert.equal(grow(l, id, 'Problem: p.\n\nEvidence: https://example.com/a').status, 0);
+  assert.match(step('done').stdout, /Now at D4/);
+  const [one, two] = finals.map((f) => f[0]);
+  assert.match(node(ideator, 'bucket.mjs', 'set', one, 'later', 'nobody asks').stderr, /not parked/);
+  assert.match(node(ideator, 'bucket.mjs', 'set', one, 'skipped', 'hard').stderr, /--breaks/);
+  ok(ideator, 'bucket.mjs', 'set', one, 'skipped', 'exists', '--breaks', 'x.rs:1');
+  ok(ideator, 'bucket.mjs', 'set', two, 'new', 'can be built', '--priority', '2');
+
+  // Only what won goes to main, whole, and a parked one never leaves main while it is a draft again
+  at('ideator', ideator, 'D8');
+  ok(ideator, 'step.mjs', 'ideator', 'done', 'x');
+  const sent = git(remote, 'show', 'main:product/bucket-ideator.jsonl');
+  assert.match(sent, new RegExp(two)); assert.match(sent, new RegExp(parked)); assert.doesNotMatch(sent, /too small|"raw"/);
+  at('builder', builder, 'I1');
+  ok(builder, 'step.mjs', 'builder', 'show');
+  assert.match(ok(builder, 'bucket.mjs', 'next'), new RegExp(`turn of new features[^]*${two}`));
+  writeFileSync(join(ideator, '.orrery', 'state-ideator.json'), JSON.stringify({ at: 'D1', fails: {}, on: true, round: 'features' }));
+  assert.match(step('yes').stdout, /This round is for what makes Orrery better/, 'the two kinds of round take turns');
+});
+
+test('what the user kept and dropped reaches the judges of the tournament, and is not judged again', (t) => {
+  const l = setup(t), { top, ideator, ok, add, at } = l;
+  const [liked, bad] = ['liked', 'bad'].map((n) => add(ideator, n, '--kind', 'feature'));
+  const file = join(top, 'r.json');
+  writeFileSync(file, JSON.stringify({ made: new Date().toISOString(), changes: [{ id: liked, verdict: 'keep', priority: 5 }, { id: bad, verdict: 'drop', why: 'feature', comment: 'a setting' }] }));
+  ok(ideator, 'bucket.mjs', 'review', file);
+  at('ideator', ideator, 'D10');
+  pool(l, 'x | Problem', 'y | Problem');
+  label(l, () => 'yyyy');
+  compete(l, (x) => x === 'x');
+  for (const text of judges(l)) assert.match(text, /- liked: kept[^]*- bad: dropped\. not a real feature\. a setting|- bad: dropped\. not a real feature\. a setting[^]*- liked: kept/);
+  assert.doesNotMatch(judges(l)[0], /^#\d+ (liked|bad)$/m, 'the word of the user is not judged again');
+});
+
+test('an idea waits for all it needs, and says when it can start', (t) => {
+  const { builder, node, ok, add } = setup(t);
+  const [a, b] = ['a', 'b'].map((n) => add(builder, n)), c = add(builder, 'c', '--after', `${a} ${b}`), d = add(builder, 'd', '--after', a);
+  assert.match(node(builder, 'bucket.mjs', 'edit', c, '--after', 'Fnothing').stderr, /No item/);
+  ok(builder, 'bucket.mjs', 'set', d, 'later', 'needs a first');
+  const f = add(builder, 'f', '--kind', 'feature', '--after', a);
+  ok(builder, 'bucket.mjs', 'set', f, 'later', 'needs a first');
+  assert.match(ok(builder, 'bucket.mjs', 'edit', b, '--after', d), /nobody builds now/);
+  ok(builder, 'bucket.mjs', 'edit', b, '--detail', ['Conducto', 'r has it'].join(''));
+  assert.match(readFileSync(join(builder, 'product/bucket.jsonl'), 'utf8'), /"another product has it"/, 'your own file is public too');
+  ok(builder, 'bucket.mjs', 'edit', b, '--after', 'none');
+  assert.match(node(builder, 'bucket.mjs', 'run', 's', c).stderr, new RegExp(`waits for ${a}, ${b}`));
+  ok(builder, 'bucket.mjs', 'set', a, 'done', 'x');
+  const next = ok(builder, 'bucket.mjs', 'next', '9');
+  assert.match(next, new RegExp(`is done now[^]*${d}`));
+  assert.doesNotMatch(next, new RegExp(`${c}|${f}`), 'one still waits, and a feature comes back only by winning');
+  // In parts, it is finished once each part is
+  const part = add(builder, 'part', '--parent', b);
+  ok(builder, 'bucket.mjs', 'set', b, 'split', 'x');
+  assert.doesNotMatch(ok(builder, 'bucket.mjs', 'next', '9'), new RegExp(`^${c}`, 'm'));
+  ok(builder, 'bucket.mjs', 'set', part, 'done', 'x');
+  assert.match(ok(builder, 'bucket.mjs', 'next', '9'), new RegExp(`^${c}`, 'm'));
 });
 
 test('ten runs are five features, three of care and two fixes, and a crash never waits', async () => {
@@ -218,14 +321,17 @@ test('ten runs are five features, three of care and two fixes, and a crash never
   assert.equal(without.lane, 'care', 'no feature ready: the next lane takes the turn');
   assert.equal(without.wanted, 'features');
   assert.equal(turn([], []).lane, undefined);
-  const all = [{ id: 'a', kind: 'feature', size: 'big' }, { id: 'b', kind: 'bug', parent: 'a' }];
-  assert.equal(laneOf(all[1], all), 'features', 'a part belongs where its idea belongs');
+  const all = [{ id: 'a', kind: 'feature', status: 'split' }, { id: 'b', kind: 'bug', parent: 'a' }, { id: 'c', kind: 'feature', status: 'later' }, { id: 'd', kind: 'bug', parent: 'c' }, { id: 'e', kind: 'improvement', size: 'big' }];
+  assert.deepEqual(all.map((i) => laneOf(i, all)), ['features', 'features', 'features', 'fixes', 'care'], 'only the parts of a split feature count as one, and big work is no feature');
+  const { rank } = await import('../.orrery/lib.mjs');
+  const row = (id, more) => ({ id, kind: 'feature', priority: 3, time: id, ...more });
+  assert.deepEqual([row('1', { priority: 1 }), row('2', { kept: true, priority: 5 }), row('3', { kind: 'crash' }), row('4', { kind: 'bug', priority: 1 })].sort(rank('features', [])).map((i) => i.id), ['3', '2', '1', '4'], 'a crash, then what the user kept');
 });
 
 test('a run starts with the lane whose turn it is, or with a crash', (t) => {
   const { builder, node, ok, add } = setup(t);
   const bug = add(builder, 'bug'), feature = add(builder, 'feature', '--kind', 'feature'), crash = add(builder, 'crash', '--kind', 'crash');
-  assert.match(node(builder, 'bucket.mjs', 'run', 's', bug).stderr, /turn of big features/);
+  assert.match(node(builder, 'bucket.mjs', 'run', 's', bug).stderr, /turn of new features/);
   ok(builder, 'bucket.mjs', 'run', 's', crash);
   ok(builder, 'bucket.mjs', 'set', crash, 'built', 'x');
   ok(builder, 'bucket.mjs', 'run', 's', feature, bug);
@@ -237,10 +343,15 @@ test('a full bucket sends the ideator after features, and only then lets it rest
   writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), openIdeas: 2, openFeatures: 1 }));
   add(ideator, 'one'); add(ideator, 'two');
   at('ideator', ideator, 'D1');
-  assert.match(ok(ideator, 'step.mjs', 'ideator', 'show'), /features and big ideas only[\s\S]*Now at D1/);
-  const more = (kind) => node(ideator, 'bucket.mjs', 'add', kind, '--product', 'sdk', '--source', 'x', '--kind', kind, '--detail', 'https://example.com');
+  assert.match(ok(ideator, 'step.mjs', 'ideator', 'show'), /for features, because the bucket is full[\s\S]*Now at D1/);
+  const more = (kind, ...a) => node(ideator, 'bucket.mjs', 'add', kind + a, '--product', 'sdk', '--source', 'x', '--kind', kind, ...a);
   assert.match(more('bug').stderr, /bucket is full/);
-  for (const kind of ['crash', 'feature']) assert.equal(more(kind).status, 0, kind);
+  assert.equal(more('crash').status, 0);
+  assert.equal(more('improvement', '--size', 'big').status, 0, 'one that ends many others');
+  assert.match(ok(ideator, 'step.mjs', 'ideator', 'show'), /Now at D1/, 'big work is no feature, so it does not count as one');
+  rmSync(join(ideator, '.orrery', 'state-ideator.json'));
+  add(ideator, 'feature', '--kind', 'feature');
+  at('ideator', ideator, 'D1');
   assert.match(ok(ideator, 'step.mjs', 'ideator', 'show'), /Resting/);
 });
 
@@ -424,12 +535,14 @@ test('alone, a loop reads its own files freely and changes none of them', (t) =>
     input: JSON.stringify({ session_id: 'loop', hook_event_name: 'PreToolUse', cwd: builder, tool_input }) }).status;
   for (const command of ['cat .orrery/workflow.md | head -5 > /tmp/w', 'for f in .orrery/*.mjs; do node --check $f; done', 'cp product/vision.md /tmp/v', 'jq . .claude/settings.json',
     'cargo test -p orrery-proto', 'mkdir -p product/designs && echo x > product/designs/run1.md', 'rm -rf target/x', 'sed -i s/a/b/ harness/x.rs',
+    "node .orrery/features.mjs add --source 'inventor, x' <<'END'\nA name | Problem: they write .orrery/step.mjs, read a file and run git push. With it: w\nEND", 'node .orrery/features.mjs won 1 "1=7 2=12"',
     // Refused in the first days, for nothing
     "sed -n '/^### P1 /,/^### B1 /p' .orrery/workflow.md", 'node .orrery/step.mjs builder show; df -h /c | tail -1', 'node .orrery/bucket.mjs list later | head; gh issue list',
     'git ls-files product; git check-ignore -v product/bucket.jsonl', 'git diff --stat -- product/bucket-ideator.jsonl; node --test scripts/public.test.mjs',
     'python3 - <<E\nopen("docs-site/a.md","w").write("see ~/.orrery/config.toml")\nE', 'printf x > "$W/ws/.orrery/config.toml"; cargo build', 'cat > harness/docs/x.md <<E\nsee harness/docs/vision.md\nE\ncargo check'])
     assert.equal(run({ command }), 0, command);
-  for (const command of ['echo x > .orrery/step.mjs', 'echo x > .orr*/gu*.mjs', 'python3 fix.py .orrery/guard.mjs', 'rm -rf .orrery', 'echo x > product/ideas.md', 'cd .orrery; echo x > lib.mjs',
+  for (const command of ['node .orrery/features.mjs add --source x <<END\nA | $(git push)\nEND', 'node - <<E\nrequire("fs").writeFileSync(".orrery/features.mjs", "")\nE', 'echo x > .claude/agents/judge.md',
+    'echo x > .orrery/step.mjs', 'echo x > .orr*/gu*.mjs', 'python3 fix.py .orrery/guard.mjs', 'rm -rf .orrery', 'echo x > product/ideas.md', 'cd .orrery; echo x > lib.mjs',
     'python3 -c "import os; os.system(\'git push\')"', 'echo "$(git push)"', 'node .orrery/step.mjs accept',
     'F=.orrery/step.mjs; python3 fix.py $F', 'python3 fix.py $(ls .orrery/step.mjs)', 'ls .orrery/*.mjs | grep step.mjs | xargs python3 fix.py', 'ls .orrery/step.mjs | while read f; do python3 fix.py $f; done',
     "sed -n 'w .orrery/step.mjs' x", 'python3 - <<E\nopen(".orrery/config.json","w").write("{}")\nE', 'cat x; python3 fix.py product/vision.md'])

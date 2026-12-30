@@ -52,9 +52,10 @@ function releasing() {
 export function share(step) {
   if (!['D6', 'D8'].includes(step)) return
   const drafts = new Set(items().filter(i => i.status === 'draft').map(i => i.id))
-  const mine = parseLines(unnamed(read(`${root}/${BUCKET.ideator}`))).filter(l => !drafts.has(l.id))
-  const waiting = () => { const there = new Set(inMain(BUCKET.ideator).split('\n')); return mine.filter(l => !there.has(JSON.stringify(l))) }
-  const fresh = waiting(), valid = new Set(fresh.filter(l => l.valid).map(l => l.id))
+  // A line that main has already stays there, also when its idea is a draft again: a finalist that was parked before
+  const there = new Set(inMain(BUCKET.ideator).split('\n'))
+  const mine = parseLines(unnamed(read(`${root}/${BUCKET.ideator}`))).filter(l => !drafts.has(l.id) || there.has(JSON.stringify(l)))
+  const fresh = mine.filter(l => !there.has(JSON.stringify(l))), valid = new Set(fresh.filter(l => l.valid).map(l => l.id))
   const crash = items().some(i => valid.has(i.id) && i.kind === 'crash')
   if (!fresh.length || (step === 'D6' && !crash)) return
   const later = why => say(`The ideas stay here for now: ${why}. The script tries again after the next verdicts.`)

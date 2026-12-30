@@ -2,7 +2,7 @@
 // For you only: <builder|ideator> stop, and accept
 import fs from 'node:fs'
 import { execSync, execFileSync } from 'node:child_process'
-import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting, items, git, quiet, dirty, who, adoptRules, isFull, lacksFeatures, notCompared } from './lib.mjs'
+import { dir, root, read, fail, FILE, LOOPS, noteFile, parse, config, resting, items, git, quiet, dirty, who, adoptRules, isFull, roundFor, notCompared } from './lib.mjs'
 import { adopt, share, follow, news } from './sync.mjs'
 
 const [loop, cmd, why] = process.argv.slice(2)
@@ -46,7 +46,8 @@ const show = () => {
   const rest = resting(loop, s)
   if (rest) return console.log(`Resting: ${rest}. End your turn now. The half-hour pulse will wake you.`)
   if (read(noteFile(loop))) { console.log(read(noteFile(loop))); fs.rmSync(noteFile(loop)) }
-  if (s.at === 'D1' && isFull(items()) && lacksFeatures(items())) console.log('The bucket is full, but short of features. This round looks for features and big ideas only.')
+  if (s.at === 'D1') console.log(roundFor(items(), s.round) === 'features' ? `This round is for features${isFull(items()) ? ', because the bucket is full of other things' : ''}: answer yes.`
+    : 'This round is for what makes Orrery better and safer: answer no.')
   const n = steps[s.at]
   console.log(`Now at ${n.id} (${n.stage}): ${n.text}\n${n.detail}\n`
     + (n.skill ? `Load the ${n.skill} skill if it is not loaded yet.\n` : '')
@@ -81,6 +82,13 @@ else {
   if (!why) fail('Give a reason or a result')
   if (n.id === 'B11' && (dirty() || items().some(i => i.status === 'doing')))
     fail('First commit the run: node .orrery/step.mjs builder commit "what changed"')
+  if (n.id === 'D1') {
+    const round = roundFor(items(), s.round)
+    if ((cmd === 'yes') !== (round === 'features')) { show(); process.exit(1) }
+    s.round = round
+  }
+  // The feature round: features.mjs knows whether its part is done
+  if (['D10', 'D11', 'D12', 'D13'].includes(n.id)) try { execFileSync(process.execPath, [dir + '/features.mjs', 'check', n.id], { stdio: 'inherit' }) } catch { process.exit(1) }
   if (n.id === 'D9') {
     const left = notCompared(items()), drafts = items().some(i => i.status === 'draft')
     if (left.length) fail(`${left.length} open idea(s) are not compared with the bucket yet: ${left.slice(0, 8).map(i => i.id).join(', ')}. See them with: node .orrery/bucket.mjs compare`)

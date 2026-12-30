@@ -6,6 +6,9 @@ description: Show the ideas and the progress of the Orrery loops in the browser.
    If the port is taken, a page may already be running: check http://localhost:4500 first, or give another port as the argument.
 2. Give the user the address it prints.
 
+The shortlist comes first: the features that won their round and that the user has not judged yet. They are built without waiting for it. What the user keeps is
+built first, and each word on them teaches the next round (`node .orrery/features.mjs taste`), so ask for these before the rest.
+
 The review: each idea can be kept, dropped with a reason, put off, given a priority, made smaller or commented, one by one, by group or by keyboard.
 Export saves only these changes, in the downloads folder: `orrery-review-….json`, and `orrery-review-private-….json` for security problems.
 When the user says they exported a review, run `node .orrery/bucket.mjs review FILE [FILE]` in the ideator's folder with the newest of each, and tell them what it could not change.

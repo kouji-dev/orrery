@@ -18,7 +18,8 @@ Rules:
     Products: harness, desktop, relay, cloud, phone, site, sdk, or the name of a new one. Several: "harness, desktop".
     `edit ID --product "harness"` corrects one, also its kind, priority, title or detail.
     Kinds: crash, security, bug, improvement, enhancement, feature. Priority 1 is the highest, 5 the lowest.
-    For a part of a bigger idea, add `--parent ID`, and `--after ID` if another part comes first.
+    For a part of a bigger idea, add `--parent ID`, and `--after "ID ID"` for what comes first. `next` says when something you put aside can start.
+    A feature is what passes the four tests in .claude/skills/orrery-ideator/ideas.md, also when an issue asks for it. The rest is an enhancement, big or not.
   - `run "subject" ID ID ID` starts a run and marks its items as doing. `merge INTO ID "reason"` puts one item into another.
   - A `group` and its `hint` come from the ideator: ideas with one cause or of one feature, and where to split. `next` shows the group of its first item.
     Decide with it what to merge, take together or split, after checking it in the code. The hint is advice, not proof.
@@ -30,8 +31,8 @@ Rules:
   line 1 is `Target: vision` or `Target: workflow`, line 2 says why, and the rest is the new text.
   For the vision, write the full Current section. For the workflow, write only the steps that change.
 - While product/approvals.md has a question in it, keep working on everything else.
-- **The order of work is mine:** of ten runs, five for big features, three for security and enhancements, two for bugs and fixes (`mix` in .orrery/config.json).
-  `next` says whose turn it is, and `run` refuses a run whose first item is not from there. Only a crash goes first. The innovative ones matter most.
+- **The order of work is mine:** of ten runs, five for new features, three for security and enhancements, two for bugs and fixes (`mix` in .orrery/config.json).
+  `next` says whose turn it is, and `run` refuses a run whose first item is not from there. Only a crash goes first. The innovative ones matter most, and what I kept on the ideas page comes before the rest.
 - Big ideas need no yes. Split one into parts at I14, each leaving Orrery working, and `merge` the bugs it names into the part that ends them.
   If it changes a decision, write the new one as proposed. If it would break an invariant of harness/docs/vision.md, mark it as later.
 - Work on one run at a time, from the bucket to the release bucket. Choose items that a user or the code would see as one subject:

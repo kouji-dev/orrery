@@ -133,7 +133,7 @@ const YOURS = [
   ...['settings.json', 'settings.local.json', 'CLAUDE.md', 'hooks', 'plugins', 'skills', 'agents', 'commands', 'scripts']
     .map(f => [`${home}/.claude/${f}`, 'your own Claude Code setup, for every project'])]
 const LOOPS_OWN = [here + '/.orrery', ...['bucket.jsonl', 'bucket-builder.jsonl', 'bucket-ideator.jsonl', 'ideas.md'].map(f => `${here}/product/${f}`),
-  ...['builder', 'ideator', 'ideas'].map(s => `${here}/.claude/skills/orrery-${s}`), ...['ideator', 'validator', 'merger'].map(a => `${here}/.claude/agents/${a}.md`),
+  ...['builder', 'ideator', 'ideas'].map(s => `${here}/.claude/skills/orrery-${s}`), ...['ideator', 'inventor', 'judge', 'developer', 'validator', 'merger'].map(a => `${here}/.claude/agents/${a}.md`),
   ...[FILE.approved, FILE.shared].map(d => slash(path.resolve(d)))].map(f => [f, 'a file of the loops'])
 const list = alone ? [...YOURS, ...LOOPS_OWN] : YOURS
 // The protected file that a change of this path reaches, or nothing
@@ -153,7 +153,7 @@ if (mine && cmd && sends(cmd))
   block('The loops never push, publish, merge or switch branches by hand: the scripts exchange ideas through main, and the user does the rest in their own terminal. To save a finished run: node .orrery/step.mjs builder commit "what changed".')
 
 // The loops' own files in .orrery. Orrery itself keeps a config.toml in folders of that name, which is not theirs.
-const OWN = /\.orrery\/(step|bucket|guard|writes|lib|sync|ask|start|config\.json|workflow|security|state|session|stop|user|note|log|scans)\b|\.orrery\/[^\s/]*[*?[]|\.orrery\/?['"]/
+const OWN = /\.orrery\/(step|bucket|features|batch|judge|guard|writes|lib|sync|ask|start|config\.json|workflow|security|state|session|stop|user|note|log|scans)\b|\.orrery\/[^\s/]*[*?[]|\.orrery\/?['"]/
 const NAMED = RegExp(`(?<![\\w-]\\/)(vision|workflow|approvals)\\.md|product\\/(vision|approvals)\\.md|bucket[\\w-]*\\.jsonl|orrery-(approved|loops)|${OWN.source}|\\.claude\\/(settings|hooks|plugins)`, 'i')
 let hit = (file ? [{ path: file }] : writes(cmd)).map(w => reached(w, cwd)).find(Boolean)
 // A program written in the command itself: it counts when it names a protected file and writes

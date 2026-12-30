@@ -15,7 +15,8 @@ const common = fs.existsSync(gitDir + '/commondir') ? path.resolve(gitDir, read(
 export const BUCKET = { user: 'product/bucket.jsonl', builder: 'product/bucket-builder.jsonl', ideator: 'product/bucket-ideator.jsonl' }
 export const FILE = { vision: root + '/product/vision.md', workflow: dir + '/workflow.md',
   approvals: root + '/product/approvals.md', proposals: root + '/product/proposals', gitDir,
-  shared: common + '/orrery-loops', notes: common + '/orrery-loops/notes.jsonl', security: common + '/orrery-loops/security.jsonl', approved: gitDir + '/orrery-approved' }
+  shared: common + '/orrery-loops', notes: common + '/orrery-loops/notes.jsonl', security: common + '/orrery-loops/security.jsonl',
+  pool: common + '/orrery-loops/pool.jsonl', matches: common + '/orrery-loops/matches.jsonl', approved: gitDir + '/orrery-approved' }
 export const LOOPS = { builder: 'I1', ideator: 'D1' }    // where each loop starts
 export const noteFile = loop => `${dir}/note-${loop}.txt`
 export const config = JSON.parse(read(dir + '/config.json') || '{}')
@@ -48,15 +49,21 @@ export function combine(texts) {
   return [...all.values()]
 }
 // What the builder works on, in runs out of ten. The user sets it in config.json.
-export const LANES = { features: 'big features', care: 'security and enhancements', fixes: 'bugs and fixes' }
+export const LANES = { features: 'new features', care: 'security and enhancements', fixes: 'bugs and fixes' }
 const mix = () => config.mix ?? { features: 5, care: 3, fixes: 2 }
-// A part belongs where the idea it comes from belongs
+// By its kind alone: big work is no feature. Only the parts of an idea that was split belong where that idea belongs
 export function laneOf(i, all) {
-  for (let n = 0, up; n < 20 && (up = all.find(x => x.id === i.parent)); n++) i = up
-  if (i.kind === 'crash') return 'fixes'
-  if (i.kind === 'security') return 'care'
-  return i.kind === 'feature' || i.size === 'big' ? 'features' : i.kind === 'bug' ? 'fixes' : 'care'
+  for (let n = 0, up; n < 20 && (up = all.find(x => x.id === i.parent))?.status === 'split'; n++) i = up
+  return i.kind === 'feature' ? 'features' : ['bug', 'crash'].includes(i.kind) ? 'fixes' : 'care'
 }
+// Best first: a crash, then the lane whose turn it is, then what the user kept, then priority, and a big idea before a small one
+export const rank = (lane, all) => (x, y) => (y.kind === 'crash') - (x.kind === 'crash') || (laneOf(y, all) === lane) - (laneOf(x, all) === lane)
+  || !!y.kept - !!x.kept || x.priority - y.priority || (y.size === 'big') - (x.size === 'big') || x.time.localeCompare(y.time)
+// The ids an item still waits for. One is finished when it is built, also inside another one or in parts
+const finished = (id, all) => { const i = all.find(x => x.id === id)
+  return i?.into ? finished(i.into, all) : i?.status === 'split' ? all.filter(x => x.parent === id).every(x => finished(x.id, all)) : ['built', 'released', 'done'].includes(i?.status) }
+export const idsOf = after => (after ?? '').split(/[\s,]+/).filter(Boolean)
+export const waitsFor = (i, all) => idsOf(i.after).filter(id => !finished(id, all))
 // Whose turn it is: the lane that is furthest behind its share of the last nine runs, among those with something ready.
 // Only runs that recorded their lane count, so the runs from before the mix do not weigh on it.
 export function turn(ready, all) {
@@ -65,8 +72,18 @@ export function turn(ready, all) {
   const best = lanes => lanes.sort((x, y) => behind(y) - behind(x))[0]
   return { lane: best(Object.keys(LANES).filter(l => open.has(l))), wanted: best(Object.keys(LANES)) }
 }
-export const texts = () => ({ ...Object.fromEntries(Object.entries(BUCKET).map(([by, f]) => [by, read(`${root}/${f}`)])), security: read(FILE.security) })
+export const texts = () => ({ ...Object.fromEntries(Object.entries(BUCKET).map(([by, f]) => [by, read(`${root}/${f}`)])), security: read(FILE.security), pool: read(FILE.pool) })
 export const items = () => combine(texts())
+export const newId = () => 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+// The bucket is in git and may be public. Security problems and raw ideas go to files that never leave the git folder.
+export const fileOf = i => i.kind === 'security' ? FILE.security : i.pool ? FILE.pool : `${root}/${BUCKET[who()]}`
+export const append = (f, ...lines) => { fs.mkdirSync(FILE.shared, { recursive: true }); fs.appendFileSync(f, unnamed(lines.map(o => JSON.stringify({ ...o, at: new Date() }) + '\n').join(''))) }
+// The words of a command: { args, opt }. --draft takes no value
+export function wordsOf(argv) {
+  const args = [], opt = {}
+  for (let i = 0; i < argv.length; i++) argv[i] === '--draft' ? opt.draft = true : argv[i].startsWith('--') ? opt[argv[i].slice(2)] = argv[++i] : args.push(argv[i])
+  return { args, opt }
+}
 
 export const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
   maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim()
@@ -99,6 +116,8 @@ export const notCompared = all => all.filter(i => i.status === 'new' && !i.compa
 // The ideator may always look for features while few of them wait, also when the bucket is full of other things
 export const isFull = all => all.filter(i => i.status === 'new').length >= (config.openIdeas ?? 20)
 export const lacksFeatures = all => all.filter(i => i.status === 'new' && laneOf(i, all) === 'features').length < (config.openFeatures ?? 20)
+// What the next round looks for. A full bucket takes features only. Otherwise the two kinds of round take turns while few features wait.
+export const roundFor = (all, last) => isFull(all) || (lacksFeatures(all) && last !== 'features') ? 'features' : 'care'
 
 // What was asked, answered and refused. Private: it stays in the git folder, and it never grows past half a megabyte.
 export const notes = () => parseLines(read(FILE.notes))

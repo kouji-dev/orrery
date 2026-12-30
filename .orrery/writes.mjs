@@ -75,7 +75,8 @@ export function commands(text, depth = 0) {
     const flag = args.findIndex(a => /^(-[a-z]*[ce]|-p|-pe|--eval|--print|-command|eval)$/i.test(a))
     if (SHELLS.test(verb) && (flag >= 0 || doc)) out.push(...commands(flag >= 0 ? args[flag + 1] ?? '' : doc.body, depth + 1))
     else if (verb === 'eval') out.push(...commands(args.join(' '), depth + 1))
-    else if (CODE.test(verb)) c.code = (flag >= 0 ? args[flag + 1] ?? '' : '') + (doc?.body ?? '')
+    // What features.mjs reads is ideas, not a program. A $(...) in it still runs, unless the heredoc is quoted
+    else if (CODE.test(verb) && args[0] !== '.orrery/features.mjs') c.code =(flag >= 0 ? args[flag + 1] ?? '' : '') + (doc?.body ?? '')
     else if (doc?.runs) for (const t of inner(doc.body)) out.push(...commands(t, depth + 1))
     out.push(c)
   }
@@ -115,7 +116,7 @@ export function writes(text) {
 // Commands that change nothing by themselves. What they write through a redirect, writes() finds.
 const READS = /^(|cat|head|tail|ls|wc|grep|rg|diff|cmp|stat|cut|echo|printf|cd|pwd|uniq|tr|jq|test|\[|\[\[|true|false|nl|od|file|basename|dirname|realpath|tree|md5sum|sha256sum|date|sleep|get-content|get-childitem|select-string|select-object|test-path|measure-object)$/i
 const GIT_READS = /^(status|log|diff|show|blame|ls-files|ls-tree|rev-parse|rev-list|merge-base|check-ignore|fetch|add|grep|cat-file|worktree list|branch --show-current)\b/
-const LOOP_SCRIPT = /^\.orrery\/(step\.mjs (builder|ideator) (start|show|yes|no|done|commit)|bucket\.mjs (add|set|edit|merge|group|alone|compare|run|next|list|scanned)|ask\.mjs)\b/
+const LOOP_SCRIPT = /^\.orrery\/(step\.mjs (builder|ideator) (start|show|yes|no|done|commit)|bucket\.mjs (add|set|edit|merge|group|alone|compare|run|next|list|scanned)|features\.mjs (add|sort|sorted|pairs|won|finals|grown|invented|taste)|ask\.mjs)\b/
 export const onlyReads = text => commands(text).every(({ verb, args, code }) => {
   const all = args.join(' ')
   if (/^--(output|pre|upload-pack|exec)\b/m.test(args.join('\n'))) return false

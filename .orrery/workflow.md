@@ -11,7 +11,7 @@ Then `node .orrery/ask.mjs repeats`: what was refused five times needs a rule, o
 - no -> I1: Wait about half an hour. The ideator is looking for more
 
 ### I2 Pick a run
-One to five items that share a subject or the same code. Of ten runs, five are for big features, three for security and enhancements, two for bugs and fixes: `next` says whose turn it is, and the first item is one of those. Only a crash goes before its turn. A crash or a security problem runs alone. Look at its group and the hints first: merge what one change solves, take what belongs together into the same run, and split what is too big. A hint is advice: check it in the code. Then start the run
+One to five items that share a subject or the same code. Of ten runs, five are for new features, three for security and enhancements, two for bugs and fixes: `next` says whose turn it is, and the first item is one of those. It also says which “later” items can start now, because what they waited for is built. Only a crash goes before its turn. A crash or a security problem runs alone. Look at its group and the hints first: merge what one change solves, take what belongs together into the same run, and split what is too big. A hint is advice: check it in the code. Then start the run
 - next -> I3
 
 ### I3 ? Is it a crash or a security problem?
@@ -278,16 +278,33 @@ Write a proposal, which becomes a question in approvals.md
 
 ## Ideator
 
-### D1 Plan the round
-Every product, each with one or two ways to look that were not used last time
-- next -> D2
+### D1 ? Is this a round for features?
+The script says it above: the two kinds of round take turns, and a full bucket takes features only
+- yes -> D10
+- no -> D2
+
+### D10 Invent
+Four inventors at the same time, each from an angle of its own. They see neither the bucket, nor the code, nor each other's ideas, and nobody judges yet. Leave out what Orrery does already and what is in the pool or the bucket, and put the rest in the pool
+- next -> D11
+
+### D11 Sort
+Two judges put every idea through the four tests of a feature, without knowing where it comes from. Both must say yes to all four. What fails is no feature, however good it is
+- next -> D12
+
+### D12 Let them compete
+The features meet in pairs, the parked ones of the bucket too, and bold ones only meet bold ones. Two judges choose which gives people more
+- next -> D13
+
+### D13 Grow the finalists
+The best three, and two places that only bold ideas can take. A developer makes each one stronger, then finds the way there. A judge says what would make people want it more, and the developer uses it, twice at most. Save each as a draft
+- next -> D4
 
 ### D2 Send one scout per product
-Two scouts at a time, each with at most three helpers. Of ten ideas, five are features, big and new ones first, three make something better or safer, two are bugs. What they say about the outside comes from pages they opened now, never from memory
+Each with one or two ways to look that were not used last time. Two scouts at a time, each with at most three helpers. Of ten ideas, six make something better or safer, four are bugs. A feature that comes up goes to the pool. What they say about the outside comes from pages they opened now, never from memory
 - next -> D3
 
 ### D3 Write the drafts
-Merge the ones that say the same, also across products. Drop the ones without a story or evidence. Then step back: put features together when they are better as one, and when three or more bugs sit in one area, also draft the rework that would end them all
+Merge the ones that say the same, also across products. Drop the ones without a story or evidence. Then step back: when three or more bugs sit in one area, also draft the rework that would end them all
 - next -> D4
 
 ### D4 ? Is there a draft that has not been judged?
@@ -295,11 +312,12 @@ Merge the ones that say the same, also across products. Drop the ones without a 
 - no -> D9
 
 ### D5 Let the validators judge
-Up to three at the same time, one draft each. They did not have the idea, and they judge it as the person who would use it
+Up to three at the same time, one draft each. They did not have the idea. A feature has won already, so they only check that Orrery can build it, and what comes first. The others they judge as the person who would use it
 - next -> D6
 
 ### D6 Save each verdict
-New needs five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. A big one needs nothing more. Later if only the current vision says no. Skipped otherwise, with the reason
+A finalist is new, with a priority for the order of building and what it needs first. Only an invariant, the core vision or a feature Orrery has already stops it.
+The others need five times yes: it is new, people would use it, it can work, it fits the core vision and the current vision. Later if only the current vision says no. Skipped otherwise, with the reason
 - next -> D4
 
 ### D9 ? Would one new solution end a whole group of ideas?

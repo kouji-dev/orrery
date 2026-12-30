@@ -1,6 +1,6 @@
 # What a good idea is
 
-The scouts and the validators both follow this file.
+Everyone who looks for ideas or judges them follows this file.
 
 ## What we are after
 
@@ -33,48 +33,60 @@ A big idea needs more than the story below:
 ## Several bugs in one area: step back
 
 Three or more bugs in the same screen, flow or module, counting the bucket and the fixes of the last months in git, are often one wrong design.
-Before you list them, ask: what would make all of these impossible? If there is a good answer, draft it as one idea, a feature or an
+Before you list them, ask: what would make all of these impossible? If there is a good answer, draft it as one idea, an
 improvement, often big. Name the bugs it ends by their ids, the shared cause with file and line, and what the person gets beyond fewer bugs.
 - The bugs stay in the bucket, so the bad ones can be fixed meanwhile. The builder merges them into the rework once it starts.
 - A crash or a security problem never waits for a rework.
 - No shared cause? Then they are just bugs. A rework because the code is ugly is not an idea.
 
-## The kinds
+## A feature
+
+**A feature gives people something they could not do before, or a new way to work.** Extensions, the desktop app, the views, the language servers, the agent
+view, and folders and tabs each were one on the day they came. A fix is not a feature. Nor is a button, a better screen, more speed or a missing detail,
+however useful or big. Four tests, and a feature passes all four:
+
+1. **Now I can ...** End the sentence with something that was impossible in Orrery before. An easier or safer way to do the same does not count.
+2. **It has a place of its own**: a name, a page in the docs, a line in a release announcement.
+3. **It needs no flaw.** It still makes sense when everything Orrery does today works perfectly. "This is lost, unclear, missing or slow" is a fix or an enhancement.
+4. **It changes how people work.** They do a part of their day differently, not the same steps faster.
+
+| Not a feature | Why |
+|---|---|
+| Stay awake while an agent works | 2 and 4: a setting |
+| A usage meter in the footer | 1: the numbers were there, now they are easier to see |
+| A longer wait for a permission | 3: the short one was the flaw |
+
+Two judges who do not know where an idea comes from put it through the tests, and both must say yes four times. It then meets others in pairs, and only the best
+few are built. Nobody calls an idea a feature alone, and `features.mjs` does the counting. That people do not ask for it yet is no reason against it.
+
+## The other kinds
 
 | Kind | What it is | Example |
 |---|---|---|
-| feature | A new solution to a problem that exists, or that we can see coming. Orrery does not solve it today, or tries and fails | Several running agents see each other, share what they find and hand work over |
-| enhancement | A small addition to something that exists: a button, an option, a view | New session can also start from a GitHub issue |
+| enhancement | An addition to something that exists: a button, an option, a view | New session can also start from a GitHub issue |
 | improvement | The same thing, better: a clearer screen, faster, fewer steps | The provider list shows names instead of ids |
 | bug | It does not do what it says, or what anyone would expect | Reload says there is nothing to reload after an edit |
 | crash, security | It stops, loses data, or can be abused | Always first, and security stays private |
 
-- **A feature is a product idea.** It changes what people can do with Orrery, or how they work. The other kinds make what is there better.
-- **A new button is not a feature**, even when Orrery has no such button. Ask: which problem goes away? If the answer is only "this screen
-  gets nicer", it is an enhancement or an improvement. Between those two, pick one and move on: they are treated the same.
-- Something Orrery does so badly that people cannot use it for its purpose may need a new solution. That is a feature, not a list of bugs.
+Between an enhancement and an improvement, pick one and move on: they are treated the same. A big one stays what it is: `--size big` does not make it a feature.
 
 ## How to find a feature
 
-This is the hard part, and the one that matters. It asks for imagination, not for a list of what is missing. Start from the problem, never from a screen.
+It asks for imagination, not for a list of what is missing. So it is done in parts, by different agents, and nobody judges while they invent.
 
-1. **Look wide.** Not one dialog: how people work with agents all day, alone, in a team, on several machines. What do they fight, avoid, or do by hand?
-   What did they stop hoping for?
-2. **Understand the problem before any solution.** Who has it, why it exists, what they tried, and the problem underneath it.
-   Say it in one sentence without naming a feature.
-3. **Look ahead.** Models get cheaper and work longer, people run more agents at once. Which problem will that create next year? Say which change
-   you see, with its page, and why it leads there.
-4. **Find at least three solutions that are really different**, one of them bold: what would you build if today's Orrery were not in the way?
-   What do other fields do with the same problem? What would make it disappear instead of easier?
-5. **Pick the one that solves it best, not the one that is easiest to build**, and say what the others were.
-6. **Then attack it.** Would people change how they work for it? If not, go back to the problem.
+1. **Start from a person's day, never from a screen or a flaw.** What do they fight, avoid, or do by hand? What did they stop hoping for?
+2. **Go far first.** The first ideas are what anybody would say. Another field has solved a like problem. A tool where every part can be replaced allows what a
+   closed one cannot. And what would you build if no such tool existed yet?
+3. **Then choose**, two by two, by what people would really use.
+4. **Then make it stronger**, before you ask how it fits the code.
+5. **Ask last whether it can be built**, and what has to come first. That gives the order, not the answer.
 
 ## Every idea tells a short story
 
 1. **Who, and when.** A real person in a real moment: "someone with three agents running on one repo, waiting for the slowest".
 2. **What they do today.** The workaround, and what it costs them. For a problem that is coming: what they will run into, and when.
 3. **What happens with it.** What they see and do, step by step, in Orrery.
-4. **Evidence.** A file and line, an issue, a thread, a competitor's page. For a feature, at least one from outside Orrery.
+4. **Evidence.** A file and line, an issue, a thread, a competitor's page. For a feature that has won, at least one from outside Orrery.
    It proves the problem, or the change that brings it. The solution may be one nobody has built: that is a good sign, not a missing proof.
 5. **Why us.** What Orrery already has that makes this natural: any agent, sessions, extensions, machines, the phone.
 6. **The smallest version** that would already be worth using, and how we would see that it works.
@@ -86,16 +98,15 @@ No story, no idea. "It would be nice", "for completeness" and "a competitor has 
 Imagine being that person for a day, with the idea built.
 - Did I notice it by myself, at the moment I needed it?
 - Did I use it again the next day? In a month?
-- Would I tell a friend about it? For a feature, this must be yes.
+- Would I tell a friend about it?
 - Would I complain if it were removed?
 - Does it make Orrery harder to understand for everyone else?
 
-For a feature, judge the problem first, then whether this solves it. That it is new, unusual or a lot of work is no weak answer.
-Two or more weak answers: drop it. One great idea is better than ten correct ones.
+Two or more weak answers: drop it. One great idea is better than ten correct ones. A feature is not put to this test: the four tests and the tournament are its own.
 
 ## Ways to look
 
-Use one or two per round, and not the ones used last time for this product.
+For the scouts, one or two per round, and not the ones used last time for this product. The inventors have their own angles.
 
 | Way | How |
 |---|---|
@@ -103,7 +114,7 @@ Use one or two per round, and not the ones used last time for this product.
 | complaints | Issues, forums and threads where people complain about tools like ours, and our own issues. Count how many say it. Which could Orrery solve? |
 | a day with it | Follow one person through a whole task, step by step, in the code and the docs. Where do they wait, guess, repeat or give up? |
 | combine | Take two things, from Orrery or from others, and ask what they could do together. Several sessions plus messages gives agents that work as a team |
-| workarounds | Scripts, notes, plugins and habits people build around agent tools. Each one is a missing feature |
+| workarounds | Scripts, notes, plugins and habits people build around agent tools. Each one is something the tool does not do |
 | what is new | A new model ability, protocol or system feature that makes something possible that was not |
 | step back | Take the area with the most bugs, in the bucket and in git. What design would make them impossible? |
 | remove | What could go away, or happen by itself? |

@@ -81,8 +81,8 @@
     for (const [unit, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) if (Math.abs(s) >= n) return rel.format(Math.round(s / n), unit)
     return 'just now'
   }
-  // The order of a day: what runs, what waits for a look, what comes next, and the rest closed
-  const GROUPS = [['building', 'Building now'], ['review', 'Built, waiting for your review'], ['next', 'Up next'],
+  // The order of a day: what to decide on, what runs, what waits for a look, what comes next, and the rest closed
+  const GROUPS = [['short', 'Shortlist: the features that won, waiting for your word'], ['building', 'Building now'], ['review', 'Built, waiting for your review'], ['next', 'Up next'],
     ['draft', 'Not judged yet'], ['later', 'Good, but not now'], ['closed', 'Closed']]
   const SHUT = ['later', 'closed']
   const shut = new Map(SHUT.map(g => [g, true]))
@@ -111,9 +111,9 @@
   }
 
   // The review. Nothing leaves this browser until Export, and nothing changes the ideas until the file is read by bucket.mjs review.
-  const CAN = ['draft', 'next', 'later'], can = i => CAN.includes(i?.group)
+  const CAN = ['short', 'draft', 'next', 'later'], can = i => CAN.includes(i?.group)
   // The same reasons as WHY in .orrery/bucket.mjs
-  const WHY = { useless: 'Not useful', exists: 'Orrery or another tool already does it', duplicate: 'The same as another idea', direction: 'Not our direction', cost: 'Too big for what it gives', facts: 'The facts are wrong', other: 'Another reason' }
+  const WHY = { useless: 'Not useful', feature: 'Not a real feature', exists: 'Orrery or another tool already does it', duplicate: 'The same as another idea', direction: 'Not our direction', cost: 'Too big for what it gives', facts: 'The facts are wrong', other: 'Another reason' }
   const KEY = 'orrery-review', picked = new Set()
   let mine = JSON.parse(localStorage.getItem(KEY) ?? '{}')
   const keep = () => localStorage.setItem(KEY, JSON.stringify(mine))
@@ -227,8 +227,8 @@
       el('input', { type: 'checkbox', id: 'c-' + i.id, ariaLabel: 'Select ' + i.title, checked: picked.has(i.id), onchange: e => { e.target.checked ? picked.add(i.id) : picked.delete(i.id); draw() } }), line(i), acts([i.id], 'a-' + i.id), said(i.id))
     const line = i => el('button', { className: 'row', type: 'button', id: 'r-' + i.id, ariaCurrent: String(i.id === chosen), onclick: () => choose(i.id) },
       el('span', { className: 'p' + (i.priority === 1 ? ' top' : ''), textContent: 'P' + i.priority, title: 'Priority, 1 is the highest' }),
-      el('span', {}, i.title, el('small', [can(i) && cap(i.kind), products(i).map(cap).join(', '), i.size === 'big' && 'big', i.group === 'building' && i.subject, i.group === 'closed' && WORDS[i.status].toLowerCase(),
-        i.waits && 'waits for: ' + (find(i.waits)?.title ?? i.waits)].filter(Boolean).join(' · '))),
+      el('span', {}, i.title, el('small', [can(i) && cap(i.kind), products(i).map(cap).join(', '), i.size === 'big' && 'big', i.bold && 'bold', i.group === 'building' && i.subject, i.group === 'closed' && WORDS[i.status].toLowerCase(),
+        i.waits.length && 'waits for: ' + i.waits.map(id => find(id)?.title ?? id).join(', ')].filter(Boolean).join(' · '))),
       can(i) ? '' : el('span', { className: 'kind' + (['crash', 'security'].includes(i.kind) ? ' hot' : ''), textContent: cap(i.kind) }))
     const all = l => { const on = l.every(i => picked.has(i.id)); return el('label', { className: 'pick' }, el('input', { type: 'checkbox', checked: on, onchange: () => { for (const i of l) on ? picked.delete(i.id) : picked.add(i.id); draw() } }), `Select these ${l.length}`) }
     const parts = GROUPS.map(([g, name]) => [g, name, shown.filter(i => i.group === g)]).filter(([, , l]) => l.length)
@@ -242,9 +242,9 @@
   }
 
   // An idea is written as one block. Give each part its own paragraph, by the words it is always written with.
-  const PARTS = { 'Change': 'What changes', 'Places': 'Where in the code', 'Evidence': 'Evidence', 'Smallest version': 'Smallest version', 'Why us': 'Why us', 'Story': 'Story', 'Replaces': 'What it replaces', 'The way there': 'The way there' }
+  const PARTS = { 'Problem': 'The problem', 'With it': 'What people can do with it', 'Change': 'What changes', 'Places': 'Where in the code', 'Evidence': 'Evidence', 'Smallest version': 'Smallest version', 'Why us': 'Why us', 'Story': 'Story', 'Replaces': 'What it replaces', 'The way there': 'The way there' }
   function story(text) {
-    const out = [], bits = (text ?? '').split(/(?:^|(?<=[.?!)] ))(Change|Places|Evidence|Smallest version|Why us|Story|Replaces|The way there|Today)(?::| (?=[a-z]))/)
+    const out = [], bits = (text ?? '').split(/(?:^|(?<=[.?!)] ))(Problem|With it|Change|Places|Evidence|Smallest version|Why us|Story|Replaces|The way there|Today)(?::| (?=[a-z]))/)
     const para = t => { const p = el('p'); for (const b of t.trim().split(/(https?:\/\/[^\s,;)]+)/)) p.append(/^https?:/.test(b) ? el('a', { href: b, textContent: b, target: '_blank', rel: 'noreferrer' }) : b); return p }
     if (bits[0].trim()) out.push(para(bits[0]))
     for (let k = 1; k < bits.length; k += 2) out.push(el('h3', PARTS[bits[k]] ?? 'Today'), para(cap(bits[k + 1].trim() || ' ')))
@@ -254,7 +254,7 @@
     const i = find(chosen), box = $('detail'); box.classList.toggle('idle', !i)
     if (!i) return box.replaceChildren(el('p', { className: 'soft', textContent: 'Choose an idea to read it. The arrow keys move through the list. K keeps it, D drops it, L is for later, 1 to 5 set the priority, S makes it smaller, C adds a comment, U takes it back.' }))
     const to = id => el('p', {}, el('button', { className: 'link', type: 'button', textContent: find(id)?.title ?? id, onclick: () => choose(id) }))
-    const links = [['Part of', [i.parent]], ['Merged into', [i.into]], ['Comes after', [i.after]], ['Its parts', data.items.filter(x => x.parent === i.id).map(x => x.id)],
+    const links = [['Part of', [i.parent]], ['Merged into', [i.into]], ['Comes after', (i.after ?? '').split(' ')], ['Its parts', data.items.filter(x => x.parent === i.id).map(x => x.id)],
       ['Merged into it', data.items.filter(x => x.into === i.id).map(x => x.id)],
       ['In the same group', i.group ? data.items.filter(x => x.group === i.group && x !== i).map(x => x.id) : []]].filter(([, ids]) => ids.some(Boolean))
     const past = [[i.time, `Found by ${i.source}`]]
