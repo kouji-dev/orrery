@@ -3,13 +3,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Design: how an idea is shown</title>
+<link rel="stylesheet" href="../../ui/styles/tokens.css">
+<script>
+  const light = matchMedia('(prefers-color-scheme: light)'), theme = () => document.documentElement.dataset.theme = light.matches ? 'paper' : 'graphite'
+  theme(); light.onchange = () => { theme(); document.querySelectorAll('iframe').forEach(f => f.contentDocument.documentElement.dataset.theme = document.documentElement.dataset.theme) }
+</script>
 <style>
-  /* The values of ui/styles/tokens.css, copied so this file opens by itself */
-  :root { --bg: #121315; --panel: #17181a; --panel-2: #1d1e20; --panel-3: #232427; --well: #0d0e10; --hair: #353739; --hair-2: #444548; --ink: #dee0e2; --ink-2: #b0b1b3; --ink-3: #8f9091;
-    --accent: #a855f7; --accent-ink: #c39afc; --add: #57c98a; --del: #e06c7a; --attn: #d9a441; color-scheme: dark;
-    --font: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace }
-  @media (prefers-color-scheme: light) { :root { --bg: #dedede; --panel: #e8e8e8; --panel-2: #f2f2f2; --panel-3: #f7f7f7; --well: #dcdcdc; --hair: #d1d1d1; --hair-2: #b0b0b0; --ink: #2f2f2f; --ink-2: #484848; --ink-3: #5d5d5d;
-    --accent: #7c3aed; --accent-ink: #6325c4; --add: #1a6b35; --del: #a63938; --attn: #855400; color-scheme: light } }
+  /* Colours, spaces and type come from the design system, ui/styles. These are only its short names here. */
+  :root { --add: var(--sem-add); --del: var(--sem-del); --attn: var(--sem-attn); --font: var(--font-ui); --mono: var(--font-mono) }
 
   * { box-sizing: border-box }
   body { margin: 0 auto; max-width: 1240px; padding: 32px 28px 72px; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font) }
@@ -54,25 +55,12 @@
   .said { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 13px } .said span { padding: 2px 8px; background: var(--well); color: var(--accent-ink) }
   .graph.down { flex-direction: column; gap: 30px } .graph.down .col { flex-direction: row; gap: 8px; flex: none } .graph.down .node { flex: 0 1 190px; padding: 8px } .graph.down.back { padding: 20px 34px 46px 20px }
 
-  /* A screen before and after: one text, drawn twice */
-  .screens h4, .cols { margin: 18px 0 6px; font-size: 13px; font-weight: 600 } .pair, .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start } .cols { margin: 12px 0 -8px; font-weight: 500; color: var(--ink-3) }
-  .frame { padding: 6px 0; background: var(--bg); border: 1px solid var(--hair-2); border-radius: 8px; font-size: 13px; line-height: 1.4; overflow: hidden } .frame.new { border-color: var(--add) }
-  .frame.none { display: grid; place-items: center; min-height: 42px; background: none; border-style: dashed; color: var(--ink-3) }
-  .ln { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 28px; padding: 3px 12px 3px 26px } .ln > .end { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--ink-3) } .ln > .main-part { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0 } .dim { color: var(--ink-3); font-weight: 400 }
-  .ln.head { min-height: 32px; margin-bottom: 4px; border-bottom: 1px solid var(--hair) } .ln.head > .main-part { font-weight: 600 } .ln.on { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 500 } .ln.sub { min-height: 0; padding-top: 2px; padding-bottom: 4px; color: var(--ink-2) } .ln.sub.deep { padding-left: 56px }
-  .ln.rule { min-height: 0; height: 1px; padding: 0; margin: 4px 12px; background: var(--hair) } .ln.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; padding-right: 12px } .tiles div { padding: 8px 10px; background: var(--panel-2); border-radius: 6px; color: var(--ink-2) } .tiles b { display: block; font-size: 17px; font-weight: 600; color: var(--ink) }
-  .ln.chart { display: block } .bars { display: flex; align-items: flex-end; gap: 4px; height: 64px; border-bottom: 1px solid var(--hair-2) } .bars i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0 } .chart p { margin-top: 4px; color: var(--ink-3) }
-  .ln.plus:not(.whole)::before, .ln.minus:not(.whole)::before { position: absolute; left: 9px; top: 3px; font: 700 14px/20px var(--mono) } .ln.plus:not(.whole) { background: color-mix(in srgb, var(--add) 13%, transparent) } .ln.minus:not(.whole) { background: color-mix(in srgb, var(--del) 13%, transparent) }
-  .ln.plus:not(.whole)::before { content: '+' / 'new:'; color: var(--add) } .ln.minus:not(.whole)::before { content: '−' / 'goes away:'; color: var(--del) } .ln.sub::before { top: 1px !important }
-  .ui { padding: 1px 9px; border: 1px solid var(--hair-2); border-radius: 5px; background: var(--panel-2); color: var(--ink); font-weight: 500; white-space: nowrap } .ui.first { background: var(--accent-ink); border-color: var(--accent-ink); color: var(--bg) }
-  .sw { width: 28px; height: 16px; padding: 2px; border-radius: 8px; background: var(--hair-2) } .sw::after { content: ''; display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--panel) } .sw.yes { background: var(--accent-ink) } .sw.yes::after { margin-left: 12px }
-  .plate { position: relative; width: 20px; height: 18px; margin-right: 2px; border: 1px solid var(--hair-2); border-top-width: 3px; border-radius: 3px; background: var(--panel-3); font: 600 11px/14px var(--mono); text-align: center } .plate .st { position: absolute; top: -9px; right: -6px; font-size: 11px; line-height: 1 }
-  .frame.term { background: var(--well); font: 12.5px/1.6 var(--mono) } .term .ln { display: block; min-height: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere } .term .ln::before { top: 0 !important } .pick { color: var(--accent-ink) }
-  .legend td:first-child { font: 13px/1.6 var(--mono); white-space: pre-wrap } .legend td .frame { max-width: 360px }
+  /* The sealed frame that draws the screens. What is inside has its own styles, see ROOM below */
+  iframe { display: block; width: 100%; border: 0 }
 
   .split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; margin-top: 20px; align-items: start } pre { margin: 8px 0 0; padding: 14px 16px; background: var(--well); border-radius: 8px; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
   .scroll { overflow-x: auto } .notes { color: var(--ink-2) } section h3 { margin-top: 32px } .graph { margin-top: 8px } q { quotes: '“' '”' }
-  @media (max-width: 860px) { body { padding: 20px 16px 48px } #page, .split, .two, .pair { grid-template-columns: minmax(0, 1fr) } .cols { display: none } .pair { gap: 8px } .pair .frame::before { content: attr(data-side); display: block; padding: 0 12px 4px; font: 500 12px/1.4 var(--font); color: var(--ink-3) } .pair .frame.none::before { padding: 0 } .card { padding: 18px 16px 20px } .card h2 { font-size: 20px } th, td { padding-right: 10px } }
+  @media (max-width: 860px) { body { padding: 20px 16px 48px } #page, .split, .two { grid-template-columns: minmax(0, 1fr) } .card { padding: 18px 16px 20px } .card h2 { font-size: 20px } th, td { padding-right: 10px } }
 </style>
 
 <h1>How an idea is shown</h1>
@@ -81,23 +69,23 @@
 
 <section>
   <h2>When an idea changes a screen</h2>
-  <p class="lead">Each screen it changes gets its own before and after. No screen changes? The part is not there.</p>
+  <p class="lead">The idea holds a piece of HTML for each screen, from one div down. The ideas page adds the design system around it: all of its classes, colours and sizes.</p>
   <div class="split">
-    <div class="scroll"><table class="legend">
-      <thead><tr><th>The agent writes</th><th>You see</th></tr></thead><tbody id="legend"></tbody></table></div>
+    <div id="legend"><h3 style="margin-top:0">Some of the classes, and what you see</h3></div>
     <div>
       <ul class="notes" style="margin-top:0">
-        <li><b>One text, two pictures.</b> A line with + is only in With it, a line with - only in Today. GitHub shows it in green and red.</li>
-        <li><b>Every changed screen</b>, the most important first. A screen that loads, is empty or fails counts too, when that changes.</li>
-        <li><b>Today is the real one</b>, copied from the app’s mockup or code, never from memory.</li>
-        <li><b>Only what is around the change</b>, 10 lines at most for each screen.</li>
-        <li><b>The marks are the app’s</b>: ◆ needs you, ✓ done, ◌ at work, ✕ stopped.</li>
-        <li><b>A name that starts with “Terminal”</b> is drawn as a terminal, letter for letter.</li>
+        <li><b>Only HTML and CSS.</b> No page, no script, no picture, no link. It is drawn in a sealed frame, where nothing can run or load.</li>
+        <li><b>Only our own look.</b> Classes from ui/styles, and var(--name) for each colour. A class or a colour that is not ours is refused.</li>
+        <li><b>Written once, drawn twice.</b> <b>data-new</b> is only in With it, <b>data-old</b> only in Today. Put it on what changes together, not on each line.</li>
+        <li><b>Every changed screen</b>, the most important first. A screen that loads, is empty or fails counts too, when that changes. No screen changes: the part is not there.</li>
+        <li><b>Today is the real one.</b> A script looks up each of its words in the app’s code, and names those it does not find.</li>
+        <li><b>Only the part around the change</b>, 400 pixels wide and 3,000 characters at most for each screen.</li>
       </ul>
-      <h3>What it does not do</h3>
+      <h3>Good to know</h3>
       <ul class="notes">
-        <li>It is a sketch. The real mockup still comes before the code.</li>
-        <li>It shows words and places, not exact sizes or movement. An idea about looks alone needs a real mockup.</li>
+        <li>It is a picture: its buttons do nothing. The real mockup still comes before the code.</li>
+        <li>GitHub cannot draw it. The list of ideas there names the screens that change, without the HTML.</li>
+        <li>When the design system changes, old ideas change their look with it.</li>
         <li>Names and numbers in it are examples.</li>
       </ul>
     </div>
@@ -187,35 +175,70 @@ const IDEAS = [
 - A session has a line too, wherever its name stands.
 - You can write both lines yourself, and nobody overwrites them.`,
     screens: [
-      ["Sidebar", `  # Folders | 3
-  (H◌) home | 2
-+     Notes and small scripts
-  > (P◆) payments | 3
-+     checkout-fix: allow git push?
-  (I✓) infra | 2
-+     terraform is done`],
-      ["Needs you", `  # Needs you | answer in the conversation
-  ◆ checkout-fix needs your permission | [Deny] [[Allow]]
--     Claude needs your permission to use Bash
-+     Allow git push?
-  ✓ refunds-api is done | 12m
--     Ready for you to look at · payments
-+     Retry refunds with backoff · payments`],
-      ["The header of a session", `- (✳◆) checkout-fix · ~/code/payments | A permission, a question or a reply that failed
-+ (✳◆) checkout-fix · ~/code/payments | Allow git push?`],
-      ["Go to", `  checkout-fix · payments · ~/code/payments | needs you
-+     Allow git push?
-  refunds-api · payments · ~/code/payments | done
-+     Retry refunds with backoff`],
-      ["Pointing at a tab", `  checkout-fix
-+     Allow git push?`],
-      ["The menu of a folder", `  New session here…
-  Rename | F2
-+ Description…
-  Remove duplicate sessions`],
-      ["The menu of a session", `  Rename | F2
-+ Description…
-  Edit session…`],
+      ['Sidebar', `<div class="o-sidebar">
+  <div class="o-sidebar__head"><span class="eyebrow">Folders</span><span class="o-badge o-badge--neutral">3</span></div>
+  <div class="o-sidebar__section">
+    <div class="o-item">
+      <span class="o-avatar o-avatar--sq o-avatar--1">H</span>
+      <span class="o-item__text"><span class="o-item__title">home</span><span class="o-item__sub" data-new>Notes and small scripts</span></span>
+      <span class="o-dot o-dot--running"></span><span class="o-item__meta">2</span>
+    </div>
+    <div class="o-item" aria-selected="true">
+      <span class="o-avatar o-avatar--sq o-avatar--2">P</span>
+      <span class="o-item__text"><span class="o-item__title">payments</span><span class="o-item__sub" data-new>checkout-fix: allow git push?</span></span>
+      <span class="o-dot o-dot--waiting"></span><span class="o-item__meta">3</span>
+    </div>
+    <div class="o-item">
+      <span class="o-avatar o-avatar--sq o-avatar--3">I</span>
+      <span class="o-item__text"><span class="o-item__title">infra</span><span class="o-item__sub" data-new>terraform is done</span></span>
+      <span class="o-dot o-dot--done"></span><span class="o-item__meta">2</span>
+    </div>
+  </div>
+</div>`],
+      ['Needs you', `<div class="o-card">
+  <div class="o-card__head"><span class="eyebrow">Needs you</span><span class="o-badge o-badge--neutral">2</span></div>
+  <div class="o-list" style="padding: var(--sp-2)">
+    <div class="o-item"><span class="o-dot o-dot--waiting"></span>
+      <span class="o-item__text"><span class="o-item__title"><b>checkout-fix</b> needs your permission</span><span class="o-item__sub" data-old>Claude needs your permission to use Bash</span><span class="o-item__sub" data-new>Allow git push?</span></span>
+      <button class="o-btn o-btn--outline o-btn--sm">Deny</button><button class="o-btn o-btn--sm">Allow</button>
+    </div>
+    <div class="o-item"><span class="o-dot o-dot--done"></span>
+      <span class="o-item__text"><span class="o-item__title"><b>refunds-api</b> is done</span><span class="o-item__sub" data-old>Ready for you to look at · payments</span><span class="o-item__sub" data-new>Retry refunds with backoff · payments</span></span>
+      <span class="o-item__meta">12m</span>
+    </div>
+  </div>
+</div>`],
+      ['The header of a session', `<div class="o-row" style="padding: var(--sp-3) var(--sp-5); background: var(--panel); border: 1px solid var(--hair)">
+  <span class="o-avatar o-avatar--sq o-avatar--sm">C</span><b style="white-space: nowrap">checkout-fix</b>
+  <span class="mono meta trunc">~/code/payments</span>
+  <span class="push attn trunc meta" data-old>A permission, a question or a reply that failed</span>
+  <span class="push attn trunc meta" data-new>Allow git push?</span>
+</div>`],
+      ['Go to', `<div class="o-palette">
+  <div class="o-palette__input">@pay</div>
+  <div class="o-list" style="padding: var(--sp-2)">
+    <div class="o-item" aria-selected="true"><span class="o-item__text"><span class="o-item__title">checkout-fix</span><span class="o-item__sub">payments · ~/code/payments</span><span class="o-item__sub" data-new>Allow git push?</span></span><span class="o-item__meta">needs you</span></div>
+    <div class="o-item"><span class="o-item__text"><span class="o-item__title">refunds-api</span><span class="o-item__sub">payments · ~/code/payments</span><span class="o-item__sub" data-new>Retry refunds with backoff</span></span><span class="o-item__meta">done</span></div>
+  </div>
+</div>`],
+      ['Pointing at a tab', `<div class="o-tip">
+  <div>checkout-fix</div>
+  <div class="muted" data-new>Allow git push?</div>
+</div>`],
+      ['The menu of a folder', `<div class="o-menu">
+  <div class="o-menu__item">New session here…</div>
+  <div class="o-menu__item">Rename<span class="o-menu__key">F2</span></div>
+  <div class="o-menu__item" data-new>Description…</div>
+  <div class="o-menu__item">Remove duplicate sessions</div>
+  <div class="o-menu__sep"></div>
+  <div class="o-menu__item">Delete folder</div>
+</div>`],
+      ['The menu of a session', `<div class="o-menu">
+  <div class="o-menu__item">Rename<span class="o-menu__key">F2</span></div>
+  <div class="o-menu__item" data-new>Description…</div>
+  <div class="o-menu__item">Edit session…</div>
+  <div class="o-menu__item">Move to folder</div>
+</div>`],
     ],
     who: [['You, with many sessions', 'Open each to look', 'Read the sidebar'], ['You, with very many folders', 'See more at once', 'See fewer: each row is higher'], ['Extensions with a part in the sidebar', 'Have more room', 'Get a little less'], ['Someone with a screen reader', 'Name and number', 'One label that says it all']],
     prompt: ['No.', 'It is about what the sidebar shows. It asks no model at all.'],
@@ -229,17 +252,45 @@ const IDEAS = [
 - By day, week, month or year, split by who asked or by model.
 - The off switch is on the same page.`,
     screens: [
-      ["Settings, Cost", `+ # Cost | Day [[Week]] Month Year
-+ = 412k tokens = 380k input = 32k output = 290k from the cache = 38 questions = ~$0.61 estimated
-+ ~ Tokens each day
-+ Sidebar lines · Claude Code | 2.1k, ~$0.01
-+ Backlog, an extension · Codex | 8.4k, no price known
-+ ---
-+ The app may ask your agent | [on]`],
-      ["Settings, the menu", `  Updates
-  Notifications
-+ Cost
-  Machines`],
+      ['Settings, Cost', `<div class="o-card" data-new>
+  <div class="o-card__head"><span class="o-card__title">Cost</span>
+    <span class="o-seg"><button class="o-seg__opt">Day</button><button class="o-seg__opt" aria-checked="true">Week</button><button class="o-seg__opt">Month</button><button class="o-seg__opt">Year</button></span></div>
+  <div class="o-card__body">
+    <div class="o-grid" style="--cols: 3; --gap: var(--sp-4)">
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">412k</b><span class="meta">tokens</span></div>
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">380k</b><span class="meta">input</span></div>
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">32k</b><span class="meta">output</span></div>
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">290k</b><span class="meta">from the cache</span></div>
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">38</b><span class="meta">questions</span></div>
+    <div class="o-card" style="padding: var(--sp-4) var(--sp-5)"><b style="font-size: var(--fs-md)">~$0.61</b><span class="meta">estimated</span></div>
+    </div>
+    <div>
+      <div class="o-row" style="height: 72px; align-items: flex-end; --gap: var(--sp-2); border-bottom: 1px solid var(--hair-2)">
+        <div class="grow" style="height: 34%; background: var(--accent)"></div>
+        <div class="grow" style="height: 52%; background: var(--accent)"></div>
+        <div class="grow" style="height: 28%; background: var(--accent)"></div>
+        <div class="grow" style="height: 71%; background: var(--accent)"></div>
+        <div class="grow" style="height: 46%; background: var(--accent)"></div>
+        <div class="grow" style="height: 90%; background: var(--accent)"></div>
+        <div class="grow" style="height: 63%; background: var(--accent)"></div>
+      </div>
+      <span class="meta">Tokens each day</span>
+    </div>
+    <div class="o-list o-list--rows">
+      <div class="o-item"><span class="o-item__text"><span class="o-item__title">Sidebar lines</span><span class="o-item__sub">Claude Code</span></span><span class="o-item__meta">2.1k, ~$0.01</span></div>
+      <div class="o-item"><span class="o-item__text"><span class="o-item__title">Backlog, an extension</span><span class="o-item__sub">Codex</span></span><span class="o-item__meta">8.4k, no price known</span></div>
+    </div>
+    <div class="o-set-row"><span class="o-set-row__text"><span class="o-set-row__label">The app may ask your agent</span></span><span class="o-set-row__ctl"><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span></span></span></div>
+  </div>
+</div>`],
+      ['Settings, the menu', `<div class="o-sidebar">
+  <div class="o-sidebar__section">
+    <div class="o-item">Updates</div>
+    <div class="o-item">Notifications</div>
+    <div class="o-item" data-new>Cost</div>
+    <div class="o-item">Machines</div>
+  </div>
+</div>`],
     ],
     who: [['You, on a plan', 'Do not know what the app used', 'See it, and what it would cost with a key'], ['You, with a key', 'See it on the bill', 'See it before the bill'], ['Extensions that ask your agent', '–', 'Stand in the list by name']],
     prompt: ['No.', 'Agents do not know what the app asked them, all together.'],
@@ -253,25 +304,49 @@ const IDEAS = [
     then: `- You choose by name, and the id stays visible.
 - You see what it waits for, and what failed.`,
     screens: [
-      ["Terminal, the list of providers", `  ── Providers ───────────────────
--   ❯ openai-compat · not set up
--     anthropic · not installed
--     claude-code · not installed
--     4 more
-+   ❯ Anthropic · anthropic
-+       Claude models through the Anthropic Messages…
-+     Claude Code (experimental) · claude-code
-+       Orrery's agent on your own Claude Code login
-+     5 more, OpenAI-compatible is the last`],
-      ["Terminal, while the list downloads", `-   working
-+   loading providers`],
-      ["Terminal, when the list cannot be read", `  ── Providers ───────────────────
--   ❯ openai-compat · not set up
-+   ❯ OpenAI-compatible · openai-compat
-+   ✕ Could not read the other ones: no network
-+     Connect, then open /providers again`],
-      ["Terminal, the question after your choice", `-   Name for this setup (Enter keeps openai-compat)
-+   Base URL`],
+      ['Terminal, the list of providers', `<div class="o-term">
+  <div class="o-term__line"><span class="accent">── Providers ──────────</span></div>
+  <div data-old>
+    <div class="o-term__line"><span class="o-term__prompt">❯</span>openai-compat <span class="faint">· not set up</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;anthropic <span class="faint">· not installed</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;claude-code <span class="faint">· not installed</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;4 more</div>
+  </div>
+  <div data-new>
+    <div class="o-term__line"><span class="o-term__prompt">❯</span>Anthropic <span class="faint">· anthropic</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;<span class="muted">Claude models through the Anthropic API</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;Claude Code <span class="faint">· claude-code</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;<span class="muted">Orrery's agent on your own login</span></div>
+    <div class="o-term__line">&nbsp;&nbsp;5 more, OpenAI-compatible is the last</div>
+  </div>
+</div>`],
+      ['Terminal, while the list downloads', `<div class="o-term">
+  <div data-old>
+    <div class="o-term__line">working</div>
+  </div>
+  <div data-new>
+    <div class="o-term__line">loading providers</div>
+  </div>
+</div>`],
+      ['Terminal, when the list cannot be read', `<div class="o-term">
+  <div class="o-term__line"><span class="accent">── Providers ──────────</span></div>
+  <div data-old>
+    <div class="o-term__line"><span class="o-term__prompt">❯</span>openai-compat <span class="faint">· not set up</span></div>
+  </div>
+  <div data-new>
+    <div class="o-term__line"><span class="o-term__prompt">❯</span>OpenAI-compatible <span class="faint">· openai-compat</span></div>
+    <div class="o-term__line o-term__line--err">✕ Could not read the other ones: no network</div>
+    <div class="o-term__line">&nbsp;&nbsp;Connect, then open /providers again</div>
+  </div>
+</div>`],
+      ['Terminal, the question after your choice', `<div class="o-term">
+  <div data-old>
+    <div class="o-term__line">Name for this setup (Enter keeps openai-compat)</div>
+  </div>
+  <div data-new>
+    <div class="o-term__line">Base URL</div>
+  </div>
+</div>`],
     ],
     who: [['Every new user', 'Guesses from ids', 'Picks from descriptions'], ['Someone who sets up a second one', 'Is asked for a name', 'Is still asked, because the id is taken']],
     evidence: 'Read in the code, not run.' },
@@ -297,14 +372,19 @@ flowchart LR
 - Switch one off: the page changes, the server keeps running.
 - Point at a part and say what is wrong. The agent that made it gets it.`,
     screens: [
-      ["Together", `+ # Together | [Point]
-+ (D) Discounts · Codex | [on]
-+ (C) Checkout · Claude Code | [on]
-+ (S✕) Search · Orrery | [off]
-+     Changed the same lines as Checkout, so it waits outside`],
-      ["Pointing at a part of the page", `+ # Discounts, made by Codex
-+ “too wide on a phone”
-+ | [Cancel] [[Send]]`],
+      ['Together', `<div class="o-card" data-new>
+  <div class="o-card__head"><span class="o-card__title">Together</span><button class="o-btn o-btn--outline o-btn--sm">Point</button></div>
+  <div class="o-list" style="padding: var(--sp-2)">
+    <div class="o-item"><span class="o-dot o-dot--running"></span><span class="o-item__text"><span class="o-item__title">Discounts</span><span class="o-item__sub">Codex</span></span><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span></span></div>
+    <div class="o-item"><span class="o-dot o-dot--done"></span><span class="o-item__text"><span class="o-item__title">Checkout</span><span class="o-item__sub">Claude Code</span></span><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span></span></div>
+    <div class="o-item"><span class="o-dot o-dot--blocked"></span><span class="o-item__text"><span class="o-item__title">Search</span><span class="o-item__sub">Orrery · waits, same lines as Checkout</span></span><span class="o-switch" aria-checked="false"><span class="o-switch__track"></span></span></div>
+  </div>
+</div>`],
+      ['Pointing at a part of the page', `<div class="o-card" data-new>
+  <div class="o-card__head"><span class="o-card__title">Discounts</span><span class="o-badge o-badge--accent">made by Codex</span></div>
+  <div class="o-card__body"><input class="o-input" value="too wide on a phone" aria-label="What to change"></div>
+  <div class="o-card__foot"><span class="push"></span><button class="o-btn o-btn--outline o-btn--sm">Cancel</button><button class="o-btn o-btn--sm">Send</button></div>
+</div>`],
     ],
     who: [['You, with several agents', 'Three servers, three pages', 'One page'], ['You, with one agent', 'Fine', 'No change'], ['Your folders and branches', 'Merged one by one to test', 'Not touched, it works on a copy'], ['Extension authors', 'Cannot tell when an agent is done', 'Their views hear it']],
     prompt: ['Partly.', 'An agent can merge the folders once. It cannot keep the page live, or tell you who made a part.'],
@@ -325,17 +405,23 @@ flowchart LR
 - Change line 4 there, or give it to any agent.
 - Play it again: 42.00. Nobody is charged twice.`,
     screens: [
-      ["Your app in the web pane, right-click on the total", `  Total | 37.80
-  ---
-  Copy
-+ How did this get here?`],
-      ["Journey", `+ # How 37.80 got here | [[Play again]]
-+ ✓ You press Pay
-+ ✓ The cart adds up 3 items | 42.00
-+ ◆ An old discount is applied | 37.80
-+     [Change this line] [Ask an agent]
-+ ✓ 2 more lines, all fine
-+ ✓ The page shows the total | 37.80`],
+      ['Your app in the web pane, right-click on the total', `<div class="o-stack o-stack--sm">
+  <div class="o-row o-row--between" style="padding: var(--sp-5); border: 1px solid var(--hair); border-radius: var(--r-md)"><span>Total</span><b>37.80</b></div>
+  <div class="o-menu" style="align-self: flex-end">
+    <div class="o-menu__item">Copy</div>
+    <div class="o-menu__item" data-new>How did this get here?</div>
+  </div>
+</div>`],
+      ['Journey', `<div class="o-card" data-new>
+  <div class="o-card__head"><span class="o-card__title">How 37.80 got here</span><button class="o-btn o-btn--sm">Play again</button></div>
+  <div class="o-list o-list--rows">
+    <div class="o-item"><span class="o-dot o-dot--done"></span><span class="o-item__text"><span class="o-item__title">You press Pay</span></span></div>
+    <div class="o-item"><span class="o-dot o-dot--done"></span><span class="o-item__text"><span class="o-item__title">The cart adds up 3 items</span></span><span class="o-item__meta">42.00</span></div>
+    <div class="o-item" style="background: var(--attn-fill)"><span class="o-dot o-dot--waiting"></span><span class="o-item__text"><span class="o-item__title">An old discount is applied</span><span class="o-item__sub">42.00 goes in, 37.80 comes out</span></span><button class="o-btn o-btn--outline o-btn--sm">Change</button><button class="o-btn o-btn--outline o-btn--sm">Ask an agent</button></div>
+    <div class="o-item"><span class="o-dot o-dot--done"></span><span class="o-item__text"><span class="o-item__title">2 more lines, all fine</span></span></div>
+    <div class="o-item"><span class="o-dot o-dot--done"></span><span class="o-item__text"><span class="o-item__title">The page shows the total</span></span><span class="o-item__meta">37.80</span></div>
+  </div>
+</div>`],
     ],
     who: [['You', 'Eleven files for one wrong number', 'One page, six lines'], ['Your app, while it is watched', 'Full speed', 'Slower, not measured yet'], ['Apps not in JavaScript or TypeScript', 'No change', 'No change at first']],
     prompt: ['Partly.', 'An agent can read the code and guess, or add logs and ask you to do it again.'],
@@ -356,16 +442,22 @@ flowchart LR
 - It does not fit? Orrery asks once more, then fails and says why.
 - You say yes at install, set a cap, and can switch it off.`,
     screens: [
-      ["Installing an extension", `  # Install Backlog
-      It will be able to
-  read · .orrery/backlog.json
-  write · .orrery
-+ ask your agent · 50 questions a day at most
-  | [Cancel] [[Allow and install]]`],
-      ["An update that wants more", `+ # Backlog now wants to ask your agent
-+ It stays off until you say yes.
-+ | [Not now] [[Allow]]`],
-      ["Settings, Cost, once that idea is built", `+ Backlog, an extension · Codex | 8.4k [on]`],
+      ['Installing an extension', `<div class="o-dialog">
+  <div class="o-dialog__head"><span class="o-dialog__title">Install Backlog</span></div>
+  <div class="o-dialog__body">
+    <span class="muted">It will be able to</span>
+    <div class="o-row"><span class="o-badge o-badge--attn">read</span><span class="mono">.orrery/backlog.json</span></div>
+    <div class="o-row"><span class="o-badge o-badge--attn">write</span><span class="mono">.orrery</span></div>
+    <div class="o-row" data-new><span class="o-badge o-badge--attn">ask your agent</span><span>50 questions a day at most</span></div>
+  </div>
+  <div class="o-dialog__foot"><button class="o-btn o-btn--outline o-btn--sm">Cancel</button><button class="o-btn o-btn--sm">Allow and install</button></div>
+</div>`],
+      ['An update that wants more', `<div class="o-dialog" data-new>
+  <div class="o-dialog__head"><span class="o-dialog__title">Backlog now wants to ask your agent</span></div>
+  <div class="o-dialog__body">It stays off until you say yes.</div>
+  <div class="o-dialog__foot"><button class="o-btn o-btn--outline o-btn--sm">Not now</button><button class="o-btn o-btn--sm">Allow</button></div>
+</div>`],
+      ['Settings, Cost, once that idea is built', `<div class="o-item" data-new><span class="o-item__text"><span class="o-item__title">Backlog, an extension</span><span class="o-item__sub">Codex</span></span><span class="o-item__meta">8.4k tokens</span><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span></span></div>`],
     ],
     who: [['Extension authors', 'A key, and parsing by hand', 'One call, typed in TypeScript and Rust'], ['You', 'Do not see who spends your plan', 'Each extension by name, with a cap'], ['Someone with no agent set up', 'No help', 'The call says so, with the fix']],
     prompt: ['No.', 'An extension cannot send a prompt and read the answer today.'],
@@ -382,10 +474,14 @@ flowchart LR
 | An update | No |`,
     then: `- The same question on every way out.`,
     screens: [
-      ["cmd Q on a Mac, Quit in the tray, an update", `- The app closes. Your change is lost.
-+ # Close notes.md?
-+ notes.md has unsaved changes.
-+ | [Cancel] [Discard]`],
+      ['cmd Q on a Mac, Quit in the tray, an update', `<div>
+<div class="muted" data-old>The app closes. Your change is lost.</div>
+<div class="o-dialog" data-new>
+  <div class="o-dialog__head"><span class="o-dialog__title">Close notes.md?</span></div>
+  <div class="o-dialog__body">notes.md has unsaved changes.</div>
+  <div class="o-dialog__foot"><button class="o-btn o-btn--outline o-btn--sm">Cancel</button><button class="o-btn o-btn--danger o-btn--sm">Discard</button></div>
+</div>
+</div>`],
     ],
     who: [['Anyone with an unsaved file', 'Loses the change', 'Is asked'], ['Anyone with running sessions', 'They end without a question', 'Is asked']],
     evidence: 'Read in the code, not run. The close button asks (clients/desktop/ui/winbuttons.tsx near 72). On Windows the tray posts the quit directly (clients/app/src/window.rs near 1037).' },
@@ -432,37 +528,53 @@ function markdown(text) {
   }
   return out
 }
-const STATES = { '◆': ['--attn', 'needs you'], '✓': ['--add', 'done'], '✕': ['--del', 'stopped'], '◌': ['--ink-2', 'at work'] }
-const state = c => { const e = el('span', { className: 'st', textContent: c, title: STATES[c][1] }); e.style.color = `var(${STATES[c][0]})`; return e }
-/** The words of a line, with what stands between them: [a button], [[the main one]], [on] or [off], (P◆) a plate with its state */
-const bitsOf = t => t.split(/(\[\[.+?\]\]|\[.+?\]|\([A-Z✳][◆✓◌✕]?\)|[◆✓◌✕]| · .*$)/).filter(b => b.trim()).map(b =>
-  b === '[on]' || b === '[off]' ? el('span', { className: 'sw' + (b === '[on]' ? ' yes' : ''), role: 'img', ariaLabel: b.slice(1, -1) })
-  : b.startsWith('[[') ? el('span', { className: 'ui first', textContent: b.slice(2, -2) }) : b.startsWith('[') ? el('span', { className: 'ui', textContent: b.slice(1, -1) })
-  : /^\([A-Z✳][◆✓◌✕]?\)$/.test(b) ? el('span', { className: 'plate', textContent: b[1] }, b.length > 3 ? state(b[2]) : '') : STATES[b] ? state(b)
-  : b.startsWith(' · ') ? el('span', { className: 'dim', textContent: b.slice(3) }) : el('span', b.trim()))
-/** One line of a screen. What it starts with says what it is: "# " a title, "> " the chosen row, "= " tiles, "~ " a chart, two spaces the small line under a row, "---" a rule. */
-function line(sign, t, whole, terminal, deep) {
-  const box = (kind, ...kids) => el('div', { className: ['ln', kind, sign === '+' && 'plus', sign === '-' && 'minus', whole && 'whole'].filter(Boolean).join(' ') }, ...kids)
-  if (terminal) return box('', ...t.split(/(^── .*|❯|✕| · .*$)/).filter(Boolean).map(b => /^(──|❯)/.test(b) ? el('span', { className: 'pick', textContent: b }) : STATES[b] ? state(b) : b.startsWith(' · ') ? el('span', { className: 'dim', textContent: b }) : b))
-  if (t === '---') return box('rule')
-  if (t.startsWith('= ')) return box('tiles', ...t.slice(2).split(' = ').map(x => { const [n, ...rest] = x.split(' '); return el('div', {}, el('b', n), rest.join(' ')) }))
-  if (t.startsWith('~ ')) return box('chart', el('div', { className: 'bars', ariaHidden: 'true' }, ...[34, 52, 28, 71, 46, 90, 63].map(h => { const b = el('i'); b.style.height = h + '%'; return b })), el('p', t.slice(2)))
-  const kind = t.startsWith('  ') ? 'sub' + (deep ? ' deep' : '') : t.startsWith('# ') ? 'head' : t.startsWith('> ') ? 'on' : '', [left, end] = t.replace(/^(# |> | +)/, '').split(/(?:^| )\| /)
-  return box(kind, left ? el('span', { className: 'main-part' }, ...bitsOf(left)) : '', end ? el('span', { className: 'end' }, ...bitsOf(end)) : '')
-}
-/** One screen, before and after. It is written once, as a diff, so the two pictures differ only where the idea does. */
-function screen(name, source) {
-  const lines = source.split('\n').map(l => { if (!/^[ +-]( |$)/.test(l)) throw Error('Start each line with "  ", "+ " or "- ": ' + l); return [l[0], l.slice(2)] }), terminal = name.startsWith('Terminal')
-  const side = (label, other) => {
-    const mine = lines.filter(([s]) => s !== other), whole = lines.every(([s]) => s !== ' ' && s !== other)
-    if (!mine.length) return el('div', { className: 'frame none' }, label === 'Today' ? 'Not there today' : 'Gone')
-    let deep = false
-    return el('div', { className: 'frame' + (terminal ? ' term' : '') + (whole && label !== 'Today' ? ' new' : '') }, ...mine.map(([s, t]) => { if (!t.startsWith('  ')) deep = /^(> )?\(/.test(t); return line(s, t, whole, terminal, deep) }))
+const TAGS = /^(div|span|p|b|small|ul|ol|li|h[1-4]|hr|label|button|input|code|kbd|pre|table|thead|tbody|tr|th|td)$/, NAMES = /^(class|style|title|type|value|placeholder|checked|disabled|data-(new|old|active)|aria-(label|selected|checked|current|pressed|disabled))$/
+/** The one element of a screen, or an error that says what is wrong. Only these elements and attributes pass, and a colour only by its name. */
+function clean(html) {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')    // a document of its own: nothing in it runs or loads
+  if (body.children.length !== 1 || [...body.childNodes].some(n => n.nodeType === 3 && n.data.trim())) throw Error('One element holds the whole screen')
+  for (const e of body.querySelectorAll('*')) {
+    if (!TAGS.test(e.localName)) throw Error(`<${e.localName}> is not allowed`)
+    for (const { name, value } of e.attributes) {
+      if (!NAMES.test(name)) throw Error(`The attribute ${name} is not allowed`)
+      if (name === 'style' && /url|image|[\\@#]|rgb|hsl|oklch|fixed|sticky/i.test(value)) throw Error('A style holds sizes and var(--name) only: ' + value)
+    }
   }
-  const pair = [side('Today', '+'), side('With it', '-')]; pair.forEach((f, k) => { f.dataset.side = ['Today', 'With it'][k]; f.role = 'group'; f.ariaLabel = `${name}, ${['today', 'with it'][k]}` })
-  return [el('h4', name), el('div', { className: 'pair' }, ...pair)]
+  return body.firstElementChild
 }
-const written = ([name, source]) => `### ${name}\n\`\`\`diff\n${source}\n\`\`\``
+/** What stands around the screens in the frame: the design system, whole, then the two frames for what is new and what goes. */
+const ROOM = ['tokens', 'base', 'layout', 'components'].map(n => `<link rel="stylesheet" href="../../ui/styles/${n}.css">`).join('') + `<style>
+  body { background: none; font-size: var(--fs-body) } *, *::before, *::after { animation: none !important; transition: none !important; cursor: default !important } button, input { pointer-events: none }
+  .shots h4 { margin: 20px 0 6px; font-size: 13px } .shots h4:first-child { margin-top: 0 } .pair, .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start } .cols { margin-bottom: 12px; font-size: 13px; color: var(--ink-3) }
+  .shot { min-width: 0; padding: 14px; overflow: auto; background: var(--bg); border-radius: 8px } .none { display: grid; place-items: center; min-height: 56px; padding: 0; background: none; border: 1px dashed var(--hair-2); color: var(--ink-3); font-size: 13px }
+  .o-dialog, .o-palette, .o-menu, .o-sidebar, .o-tip { max-width: 100% } .o-dialog, .o-palette { width: 100% } .o-tip, .o-menu { width: max-content } .o-sidebar { overflow: visible; border: 1px solid var(--hair) } .o-grid { grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)) }
+  .shot > * [data-new], .key i { outline: 1.5px solid var(--sem-add); outline-offset: 2px; border-radius: 4px } .shot > * [data-old], .key .goes { outline: 1.5px dashed var(--sem-del); outline-offset: 2px; border-radius: 4px } .o-term { white-space: normal } .o-term__line { white-space: pre-wrap } .o-item__sub:is([data-new], [data-old]) { align-self: flex-start; max-width: 100%; margin-top: 3px; outline-offset: 1px }
+  .key { display: flex; gap: 20px; margin-bottom: 12px; padding: 3px; color: var(--ink-3); font-size: 13px } .key i { display: inline-block; width: 16px; height: 10px; margin-right: 8px }
+  .legend { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 20px; align-items: center } .legend code { padding: 0; background: none; border: 0; overflow-wrap: anywhere } .legend .shot { padding: 10px }
+  @media (max-width: 560px) { .pair, .legend { grid-template-columns: minmax(0, 1fr); gap: 8px } .cols { display: none } .pair .shot::before { content: attr(data-side); display: block; padding-bottom: 8px; font-size: 12px; color: var(--ink-3) } .pair .none::before { content: none } }
+</style>`
+const heights = {}
+/** A sealed frame. An idea can come from anyone, and this page can show private things: so no script runs in here (sandbox) and nothing loads but our own styles (the policy), even if clean() misses something. */
+function sealed(title, ...nodes) {
+  const rules = "default-src 'none'; style-src 'self' file: 'unsafe-inline'"
+  const f = el('iframe', { title, srcdoc: `<!doctype html><html lang="en" data-theme="${document.documentElement.dataset.theme}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${rules}">${ROOM}<body>${nodes.map(n => n.outerHTML).join('')}` })
+  f.sandbox = 'allow-same-origin'    // only so that this page can read how tall it is
+  f.fit = () => { const h = f.contentDocument?.body?.scrollHeight; if (h) f.style.height = heights[title] = h + 'px' }
+  f.style.height = heights[title] ?? '200px'; f.onload = () => { f.fit(); new ResizeObserver(f.fit).observe(f) }
+  return f
+}
+/** One screen, before and after. The HTML is written once: data-new stands only in With it, data-old only in Today. */
+function screen(name, html) {
+  let root; try { root = clean(html) } catch (e) { return [el('h4', name), el('p', { className: 'muted', textContent: 'Not drawn. ' + e.message }), el('pre', html)] }
+  return [el('h4', name), el('div', { className: 'pair' }, ...[['Today', 'new'], ['With it', 'old']].map(([side, other]) => {
+    const box = el('div', { className: 'shot', role: 'group', ariaLabel: `${name}, ${side}` }); box.dataset.side = side
+    if (root.matches(`[data-${other}]`)) { box.classList.add('none'); box.append(side === 'Today' ? 'Not there today' : 'Gone'); return box }
+    const copy = document.importNode(root, true); copy.querySelectorAll(`[data-${other}]`).forEach(e => e.remove()); copy.querySelectorAll('button, input').forEach(e => e.setAttribute('tabindex', -1))
+    box.append(copy); return box
+  }))]
+}
+const screens = i => sealed('What changes on screen: ' + i.name, el('div', { className: 'key' }, el('span', {}, el('i'), 'new'), el('span', {}, el('i', { className: 'goes' }), 'goes away')), el('div', { className: 'cols' }, el('span', 'Today'), el('span', 'With it')), el('div', { className: 'shots' }, ...i.screens.flatMap(x => screen(...x))))
+const written = ([name, html]) => `### ${name}\n\`\`\`html\n${html}\n\`\`\``
 
 const watch = new ResizeObserver(l => l.forEach(({ target }) => target.redraw()))
 function graph(source) {
@@ -510,7 +622,7 @@ function fresh(i) {
   return [
     el('h3', 'The problem'), ...markdown(i.issue),
     el('h3', 'With it'), ...markdown(i.then),
-    i.screens && el('div', { className: 'screens' }, el('h3', 'What changes on screen'), el('div', { className: 'cols', ariaHidden: 'true' }, el('span', 'Today'), el('span', 'With it')), ...i.screens.flatMap(x => screen(...x))),
+    i.screens && el('div', { className: 'screens' }, el('h3', 'What changes on screen'), screens(i)),
     el('h3', 'Who it touches'), table(['Who', 'Today', 'With it'], i.who),
     i.prompt && el('div', { className: 'two' }, el('div', {}, el('h3', 'Can a prompt do it?'), el('p', {}, el('b', i.prompt[0]), ' ' + i.prompt[1])),
       el('div', {}, el('h3', 'What it costs'), el('p', {}, el('b', i.cost[0]), '. ' + i.cost[1] + '.'), list(i.cost[2]))),
@@ -531,11 +643,18 @@ function draw() {
       el('details', { open: true }, el('summary', 'Evidence'), linked(evidence(i))),
       el('details', {}, el('summary', {}, 'For the builder ', el('span', `the full text, ${was} words`)), ...story(RAW[i.id].detail))]
     : [el('div', { className: 'old' }, el('h2', RAW[i.id].title), el('p', { className: 'soft', textContent: `${i.kind}, ${i.meta}` }), ...story(RAW[i.id].detail))]))
-  document.getElementById('source').textContent = '## The problem\n' + i.issue + '\n\n## With it\n' + i.then + (i.screens ? '\n\n## What changes on screen\n' + i.screens.slice(0, 2).map(written).join('\n\n') + (i.screens.length > 2 ? `\n\n… and ${i.screens.length - 2} more, the same way` : '') : '')
+  document.getElementById('source').textContent = '## The problem\n' + i.issue + '\n\n## With it\n' + i.then + (i.screens ? '\n\n## What changes on screen\n' + written(i.screens[0]) + (i.screens.length > 1 ? `\n\n… and ${i.screens.length - 1} more, the same way` : '') : '')
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
 }
-document.getElementById('legend').append(...[['# Folders | 3', 'a title, and what stands at its end'], ['> (P◆) payments | 3', 'the chosen row, a plate, a state'], ['+     allow git push?', 'the small line under it, new'], ['✓ refunds-api | 12m', 'a row'], ['| [Deny] [[Allow]]', 'buttons, the main one last'], ['The app may ask | [on]', 'a switch'], ['= 412k tokens = 38 questions', 'tiles'], ['~ Tokens each day', 'a chart']]
-  .map(([text, what]) => { const m = text.match(/^\+ (.*)$/); return el('tr', {}, el('td', text), el('td', {}, el('div', { className: 'frame', title: what }, line(m ? '+' : ' ', m ? m[1] : text)))) }))
+document.getElementById('legend').append(sealed('Classes of the design system', el('div', { className: 'legend' }, ...[
+  ['o-item, o-item__title, o-item__sub, o-item__meta', '<div class="o-item" aria-selected="true"><span class="o-dot o-dot--waiting"></span><span class="o-item__text"><span class="o-item__title">payments</span><span class="o-item__sub">allow git push?</span></span><span class="o-item__meta">3</span></div>'],
+  ['o-btn, o-btn--outline, o-btn--danger', '<div class="o-row"><button class="o-btn o-btn--outline o-btn--sm">Deny</button><button class="o-btn o-btn--sm">Allow</button><button class="o-btn o-btn--danger o-btn--sm">Discard</button></div>'],
+  ['o-switch, o-seg', '<div class="o-row"><span class="o-switch" aria-checked="true"><span class="o-switch__track"></span></span><span class="o-seg"><button class="o-seg__opt">Day</button><button class="o-seg__opt" aria-checked="true">Week</button></span></div>'],
+  ['o-badge, o-dot, o-avatar', '<div class="o-row"><span class="o-badge o-badge--attn">read</span><span class="o-dot o-dot--done"></span><span class="o-avatar o-avatar--sq">P</span></div>'],
+  ['o-menu, o-menu__item, o-menu__key', '<div class="o-menu"><div class="o-menu__item">Rename<span class="o-menu__key">F2</span></div></div>'],
+  ['o-term, o-term__line, o-term__prompt', '<div class="o-term"><div class="o-term__line"><span class="o-term__prompt">❯</span>openai-compat</div></div>'],
+  ['style="padding: var(--sp-5); background: var(--panel-2)"', '<div style="padding: var(--sp-5); background: var(--panel-2)">sizes and named colours</div>'],
+].flatMap(([text, html]) => [el('code', text), screen('', html)[1].lastChild]))))
 document.getElementById('lessons').append(...LESSONS.map(([l, q, from], k) => el('tr', {}, el('td', `${k + 1}. ${l}`), el('td', {}, el('q', q)), el('td', from))))
 document.getElementById('loop').append(graph(`flowchart LR
   idea["An idea"] --> who(["You, a judge or the validator"]) --> flag["A flag and a reason, for good"]:::new
