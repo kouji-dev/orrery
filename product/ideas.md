@@ -4,204 +4,3578 @@ Written by the loops. Do not edit.
 
 | Added | Priority | Product | Kind | Idea | Why it is worth it | Status | Run |
 |---|---|---|---|---|---|---|---|
-| 2026-12-26 | 2 | desktop | enhancement | New session: pick with the keyboard, and a way forward when no agent CLI is found | Helps new users with no agent CLI yet, or whose check failed, and people who use the keyboard or a screen reader. Today a not installed Run card takes no press, its install address is only in a hover tip, and nothing checks again; after a failed check the cards stay on checking. The cards also cannot take focus and do not say which one is picked, so without a mouse the only route to an agent is a default set in Settings. Change: pressing a not installed card opens its install page; a Look again button beside Run repeats the check, in the words Migrate uses; cards that can be picked take focus with the shared focus ring, arrows and Space pick, Enter creates, the picked card has a check mark and says selected; three a row and 32 high, as decided. Places: Tile, the Run section and create in harness/clients/desktop/ui/screens/new-agent.tsx, startModel in harness/clients/app/ui/panels.tsx, the text of welcome.tsx, tests/new_agent.rs, the design board, the keys in docs-site/use/desktop.md, the Other command text in docs-site/extend/launchers.md. | new |  |
-| 2026-12-26 | 2 | desktop | bug | Welcome: Start an agent opens New session | Helps every new user on their first click. Today the main button of Welcome marks it seen and closes onto the empty window, exactly as Skip does, so the first task needs another button to be found. Change: Start an agent opens New session with the first agent CLI found already picked; with none found it opens with nothing special picked. Skip keeps closing to the empty window. The shell stays the default everywhere else, as decided. Places: finish in harness/clients/desktop/ui/screens/welcome.tsx, the start rule in harness/clients/desktop/ui/screens.tsx, the preset read by new-agent.tsx, tests/screens.rs and tests/settings_skill.rs, the design board and the docs page on the first start. | new |  |
+| 2026-12-26 | 2 | desktop | enhancement | New session: keyboard picking, and a way out without an agent | With no agent found, New session is a dead end, and you cannot pick a card without a mouse. It gets install links, a new check, and keys. | new |  |
+| 2026-12-26 | 2 | desktop | bug | Welcome: Start an agent opens New session | On Welcome, Start an agent only closes the screen, just as Skip does. With this, it opens New session. | new |  |
 | 2026-12-26 | 3 | desktop | bug | New session: Create waits for the default agent | Helps people who set a default agent for new sessions. The default is applied only once the check for installed agents ends, but Create and Enter work before that, so a quick Enter saves and starts a shell in place of the agent. A failed check does the same. Change: while the default is still being checked and no card was picked, Create is off and the footer says which agent is being checked; if the check fails, ask for a card. Places: create, the default Run effect and the footer in harness/clients/desktop/ui/screens/new-agent.tsx, tests/new_agent.rs. The older start in harness/clients/app/ui/panels.tsx already waits. | merged |  |
-| 2026-12-26 | 3 | desktop | bug | New session: a refused Create keeps what was typed and can be tried again | Helps anyone who mistypes a path or changes their mind. Three cases in one dialog. 1: a local directory that is not a folder is shown as a branch reading problem, yet Create saves the session and closes, the start fails, and the first prompt is lost; refuse it in the dialog with the fix. Do not refuse on every failed read, since missing git or another machine can fail too. 2: a first prompt typed for an agent, then a shell picked: the field disappears but its text still makes Create refuse and say to clear the prompt; keep the field visible while it holds text. 3: the worktree is added before the session is saved, so if the save is refused the next Create is refused because the worktree or branch exists already; check the save first or reuse the worktree just made. Places: create, the repo state and promptField in harness/clients/desktop/ui/screens/new-agent.tsx, worktreeRefusal in harness/clients/desktop/ui/spawn.ts, Edit session (same code), the folder check in harness/clients/app/src/fsops.rs, tests/new_agent.rs. Checked again on 2026-12-30: an unreadable config is now refused before the worktree is made; the three cases are still there, the third for a name that is taken already (sessions.rs near 741). | new |  |
+| 2026-12-26 | 3 | desktop | bug | New session: a refused Create keeps your text | In New session, a wrong folder, a hidden prompt or a refused save can cost your text or block Create. With this, you can fix it and try again. | new |  |
 | 2026-12-26 | 3 | desktop | improvement | New session: choose what to run with the keyboard | Helps keyboard and screen reader users. The Run cards, the main choice of the dialog, cannot take focus, have no focus ring, show the pick only by a border colour and do not say it in their label. Enter always creates. So without a mouse the only route to an agent is a default set in Settings. The other controls of the kit (Chip, Toggle, Pick, OnOff) can all be reached. Change: cards that can be picked take focus with the shared focus ring, Enter or Space on one picks it, the picked card has a check mark and says selected; the cards stay three a row and 32 high, as decided. Places: Tile and its Enter binding in harness/clients/desktop/ui/screens/new-agent.tsx, tests/new_agent.rs, the design board, the keys in docs-site/use/desktop.md. The session switcher and the terminal rows also refuse focus but the switcher has its own arrow keys, so it is fine as it is. | merged |  |
-| 2026-12-26 | 3 | desktop | improvement | Call the dialog New session everywhere | Helps new users who are told to open New agent, a name no dialog has. The dialog, the rail and the empty window say New session; the command list, two Welcome messages, two error fixes and several docs pages still say New agent, and one page says press Start where the button is Create. Change: one name, New session, in every text a person reads. The internal id new-agent stays, since views call it. Places: harness/clients/app/ui/panels.tsx (command title), harness/clients/app/ui/wiring.ts and harness/clients/app/src/fsops.rs (fixes in errors), harness/clients/desktop/ui/screens/welcome.tsx, harness/clients/desktop/ui/goto.test.ts, and in docs-site: extend/launchers.md, extend/views.md, use/desktop-extensions.md, automate/agents-in-the-app.md. | new |  |
-| 2026-12-26 | 2 | desktop | bug | New session: the first prompt reaches Orrery's own agent | Helps everyone who starts Orrery's own agent from New session on this computer. The dialog shows First prompt for it and accepts the text, but the prompt is only handed to tabs that run in a terminal. Orrery's own agent on this computer opens as a native tab instead, so the prompt is dropped with no message. Seen in the code, not yet tried in a window. Change: hand the prompt to the native tab after the same question asked for every other agent, or put it in its input ready to send. A prompt seeded by a view, such as Backlog's Start in a new session, takes the same path. Places: the end of create in harness/clients/desktop/ui/screens/new-agent.tsx, openAgent in harness/clients/app/ui/panels.tsx, the native tab in harness/clients/desktop/ui/main.tsx, the prompts sent by extensions in harness/clients/app/ui/wiring.ts, tests/new_agent.rs, docs-site/use/desktop.md. | new |  |
+| 2026-12-26 | 3 | desktop | improvement | The dialog is called New session everywhere | Some messages and docs tell you to open New agent, but no dialog has that name. Every text you read will say New session. | new |  |
+| 2026-12-26 | 2 | desktop | bug | New session: your first prompt reaches Orrery's agent | New session takes a First prompt for Orrery's own agent, then would drop it without a message. With this, the agent gets it. | new |  |
 | 2026-12-26 | 1 | desktop, harness | bug | Orrery's own agent uses the directory picked in New session | Helps everyone who starts Orrery's own agent from New session on this computer. The dialog says it runs in the directory or the new worktree picked, but that choice does not reach the agent, and the file picker of its input lists the picked directory all the same. Other agents run in a terminal and do get it. Seen in the code, not yet tried in a window. Change: the new session opens in the directory picked, and a directory that is refused is said in the tab with the fix. Places: harness/clients/app/ui/panels.tsx, harness/clients/desktop/ui/main.tsx, harness/clients/app/ui/catalog/index.tsx, harness/clients/app/src/session.rs, NewSession in harness/core/crates/orrery-transport/src/node.rs, harness/core/crates/orrery-node/src/cmd/repo.rs, tests on both sides, docs-site/use/desktop.md. | built | run3: Orrery's own agent works in the folder you pick |
-| 2026-12-26 | 2 | harness | enhancement | Setup: go back to the address when the server does not answer | Helps people who connect LM Studio, vLLM or another server through openai-compat, the only provider installed by default. The address is only checked for its shape. When nothing answers, the next step says to check the key and asks for the key again, and the only way out is Esc, which loses the name and the address. Change: when the server does not answer, name the address, say to start the server, and offer to try again or change the address, filled in. A refused key still asks for the key. Places, in harness/core/crates/orrery-cli-core/src: flows/setup.rs (endpoint step, ask_key, change key), with the words that check in setup.rs and providers add in cmd/providers.rs already use; tests; docs-site/start/first-session.md. | new |  |
-| 2026-12-26 | 2 | harness | bug | The first prompt waits for the model to be chosen | Helps new users who type before the setup is done, or start with orrery -i and a prompt. With no model set, a prompt sent opens the model picker and is dropped; if the picker is open already it is refused. The person must type it again after the setup, though decision 0071 says waiting messages are sent. Change: hold the one prompt, show it as waiting and send it once a model is chosen; on Esc put it back in the input. Places, in harness/core/crates/orrery-cli-core/src: control.rs, cmd/interactive.rs (the queue at the start, and the prompt given with -i), view.rs (stage already fills the input), tests in the real terminal, docs-site/start/first-session.md. | new |  |
-| 2026-12-26 | 3 | harness | improvement | No provider errors name the command that fixes them | Helps people whose first command is orrery run, or orrery with a provider they have not installed. One error points to a provider table in orrery.toml, while the setup lives in config.toml, and never names orrery providers add. Another says a known provider such as ollama is not a provider and lists only the installed ones, likely none on a new machine. Change: both name the command that installs and sets up that provider, as orrery providers add already does when an install fails. Places, in harness/core/crates/orrery-cli-core/src: cmd/mod.rs (two errors), session.rs, cmd/models.rs, the report in cmd/providers.rs to reuse; tests for orrery run and json output; docs-site/start/install.md, which says to run orrery providers before any is installed. | new |  |
-| 2026-12-26 | 3 | harness, site | improvement | Trust question: asked once, on the real screen | Helps people whose first folder holds instructions or an Orrery setup. On the first run the trust question comes before the terminal client is installed, so it is a plain numbered menu; a mistyped answer is dropped and the question comes back after the install. A warning says not trusted even when there is nothing to trust, and the command it gives breaks on a folder with spaces. Change: install first, the folder staying untrusted, then ask once on the trust screen; in the plain menu name a wrong answer and ask again; warn only when there is something to trust; quote the path. Places, in harness/core/crates/orrery-cli-core/src: cmd/first_run.rs, cmd/layers.rs, ask.rs; docs-site/start/first-session.md, which gives only the command, and docs-site/extend/install.md, which says the defaults of the first run are still to come. | new |  |
-| 2026-12-26 | 3 | harness | improvement | First setup: provider names and descriptions, the generic one last | Helps every new user at their first choice in the terminal. The provider list shows bare ids and starts with openai-compat, the hardest one, whose first question is a name for the setup. While the list downloads, up to 20 seconds, the screen only says working, and if the download fails the other providers are missing with no reason. Change: show a name and a description for each provider and keep the id visible; order by name, with providers that need a typed address last, by that property and not by id; ask for a name only when the id is taken; say loading providers, and say when the list cannot be read. Places, in harness/core/crates/orrery-cli-core/src: flows/setup.rs, flows.rs, cmd/providers.rs; the choice type in orrery-proto, which has no description, and every client that draws it; the terminal boards in design first; docs-site/use/providers.md; the first run fixtures and the providers clip. | new |  |
-| 2026-12-26 | 3 | harness | bug | The welcome stops saying No provider yet once a model is chosen | Helps new users who just finished the setup in the terminal. The welcome still says No provider yet until the first message is typed, and its hint is a shell command with no word on how to run it there. Change: refresh the welcome when a model is chosen, only if it is still shown, and name the slash command /providers instead. Small, can ship alone. Places, in harness/core/crates/orrery-cli-core/src: flows.rs near 995 and 1617, session.rs near 773, view.rs near 875; the claude_code terminal test, which expects the old hint; docs-site/start/first-session.md. | new |  |
-| 2026-12-26 | 3 | harness | bug | Reload picks up the code of an extension you are editing | Helps every extension author, from the first edit. /extensions reload compares only the text of orrery.toml, so after an edit to the code it says there is nothing to reload, though the docs, the scaffold and /mods:create all tell people to reload. Mods are read only when the session starts. /ext restart starts the new code but keeps the old tool list. Change: for linked extensions, reload also looks at a stamp of the files, restarts what changed, takes its new tool list, and reads mods again. Use one shared list of folders to skip, with target in it: today a linked Rust extension has its whole target folder hashed. Needs a decision that amends 0108, where updated means the manifest changed. Places: orrery-harness/src/build.rs near 2142 and 2203, orrery-host-rpc node.rs near 402 and offers_cache.rs near 105, the stamp in orrery-node ext_calls.rs to reuse, the texts in cli.md, install.md, first-extension.md, mods.md, the scaffold and the create-mod skill. | new |  |
-| 2026-12-26 | 3 | harness | enhancement | ext test can call a tool, and says what it does | Helps authors know their tool works without a provider or a paid model. The help says ext test runs the tests of an extension, but it only starts it and lists what it offers, so ok does not mean a tool works. Change: say so in the help and the docs, and add an option to call one tool with arguments against the same mock broker, print the answer, and show that command as a step of the scaffold. Places: orrery-cli-core/src/args.rs near 893, cmd/ext.rs near 1274-1361, cmd/ext/new.rs, cli.md, install.md, first-extension.md, publish.md, the help snapshot. | new |  |
-| 2026-12-26 | 3 | harness | bug | An extension that did not start says why | Helps authors and anyone whose extension fails. The message sends people to orrery ext ps, which lists only running processes and needs a node, so the reason is not there. At the start of a session a failed load goes only to the log. Change: show the reason, name orrery ext test with the id, which prints the reason and the error output, and show one notice at the start of the session. Places: orrery-cli-core/src/ext_view/act.rs near 362, flows/setup.rs near 301, orrery-harness/src/build.rs near 1773 and 2217, install.md, and the words of decision 0108. | new |  |
-| 2026-12-26 | 3 | harness | enhancement | ext pack prints the list entry, and links to a page that exists | Helps authors at the last step of publishing. ext pack ends with a path inside the Orrery repository, which an author does not have; the ui and client commands do the same. The author then writes the entry of extensions.json by hand from what the manifest already says. The placeholder description of the scaffold passes every check. Change: link the published page, print the entry ready to paste, and have ext check refuse the placeholder. Places: orrery-cli-core/src/cmd/ext.rs near 2017, cmd/ui.rs near 69 and 274, cmd/client.rs near 266, cmd/ext/new.rs near 177, the release template, publish.md. | new |  |
-| 2026-12-26 | 3 | harness, site | bug | ext pack, ext check, install and the release template agree on the program | Helps authors at the moment they share their work. On Windows, pack and check want the exact program name while install also tries .exe, so the Windows row of the release template fails and a hand-made workaround is needed. The Node row expects a lockfile, a build script and a dist folder, never installs pnpm, and its dist bundle packs but cannot start, because the host always starts index.mjs whatever entry the manifest names. Python has no row. With no entry named, pack and check never look for index.mjs or main.py. Change: one program lookup for pack, check and install, with the suffix from the target; check what the host really starts, or make it honour entry; a template whose rows work. Places, in harness/core/crates: orrery-cli-core/src/cmd/ext.rs near 2137, 2229 and 2293, orrery-registry/src/local.rs near 230, orrery-host-rpc/src/node.rs near 450; docs-site/extend/templates and publish.md. | new |  |
-| 2026-12-26 | 3 | harness, site | bug | ext new writes an extension that packs and releases as it is, and teaches ext dev | Helps authors who start from the scaffold and want to share it. The Rust scaffold names no language, so ext pack needs --lang. No release workflow is written, and the page about it gives a path inside the Orrery repository. The Rust build step uses && and cp, which breaks in Windows PowerShell 5.1 and with a shared target folder. Authors also meet two commands for the same thing, install --link and ext dev, and the scaffolds write an older spelling of the manifest. Change: a complete manifest in the current spelling, a matching release workflow, a build step that works everywhere; ext dev taught everywhere, install --link kept for the workspace and for scripts; the tutorial built on the scaffold; one test packs each scaffold. After the item about the program lookup, and with Fmy5jltjrp2, which edits the same scaffold. Places: orrery-cli-core/src/cmd/ext/new.rs and new/view.rs, docs-site publish.md, first-extension.md, install.md, manifest.md and cli.md, the first extension clip. | new |  |
-| 2026-12-26 | 4 | harness | improvement | Help text that says what Orrery is and how to make an extension | Helps people who read orrery --help to find their way. It opens with words for maintainers about the command tree, ext reads inspect and manage with no word on creating one, and decision numbers show in several helps and in two global flags. Change: open with what Orrery is, make ext say create, test, pack and inspect, and take decision numbers out of every help. Places: orrery-cli-core/src/args.rs and flows/commands.rs near 379, and most of the help snapshots. | new |  |
+| 2026-12-26 | 2 | harness | enhancement | Setup: change the address when the server does not answer | When your own model server does not answer, setup asks for the key again. It will name the address and let you try again or change it. | new |  |
+| 2026-12-26 | 2 | harness | bug | Your first prompt waits until a model is chosen | With no model set, a prompt you send is dropped or refused, and you type it again. With this, it waits and is sent after the setup. | new |  |
+| 2026-12-26 | 3 | harness | improvement | Missing provider errors name the command that fixes them | When a provider is missing, the error points to the wrong file or does not help. It will name the command that installs and sets it up. | new |  |
+| 2026-12-26 | 3 | harness, site | improvement | The trust question is asked once, on the real screen | On first run, the trust question comes as a plain numbered menu, and can come back. It will be asked once, on the trust screen, after the install. | new |  |
+| 2026-12-26 | 3 | harness | improvement | First setup lists providers by name, with a description | Your first choice in the terminal is a list of bare ids, hardest first. It will show names and descriptions, with providers that need a typed address last. | new |  |
+| 2026-12-26 | 3 | harness | bug | The welcome stops saying No provider yet | After you choose a model, the terminal welcome still says No provider yet. With this, it updates at once. | new |  |
+| 2026-12-26 | 3 | harness | bug | Reload picks up your extension code changes | You edit the code of an extension, reload, and are told there is nothing to reload. With this, reload restarts what changed. | new |  |
+| 2026-12-26 | 3 | harness | enhancement | ext test can call one of your tools | ext test only starts your extension, so ok does not mean a tool works. It will say so, and can call one tool without a provider or paid model. | new |  |
+| 2026-12-26 | 3 | harness | bug | An extension that did not start says why | When an extension fails to start, you are not told the reason. With this, you see it and how to test the extension. | new |  |
+| 2026-12-26 | 3 | harness | enhancement | ext pack prints the list entry and a working link | Publishing ends with a page you do not have, and you write the list entry by hand. ext pack will print it, with a link to the published page. | new |  |
+| 2026-12-26 | 3 | harness, site | bug | Packing, checking and installing extensions agree | Pack, check, install and the release template expect different things, so sharing an extension can fail. With this, they agree. | new |  |
+| 2026-12-26 | 3 | harness, site | bug | A new extension packs and releases as it is | The extension that ext new writes is not ready to share. With this, it packs and releases as written, and ext dev is what you are taught. | new |  |
+| 2026-12-26 | 4 | harness | improvement | Help says what Orrery is and how to make extensions | The help of orrery opens with words for maintainers and never says how to create an extension. It will say what Orrery is, and what you can do. | new |  |
 | 2026-12-26 | 4 | harness, site | improvement | Teach ext dev as the way to work on an extension folder | Helps new authors, who meet two commands for the same thing: install --link in the tool scaffold and the docs, ext dev in the view scaffold. The scaffolds also write an older spelling of the manifest, while the tutorial starts from a hand-written one. Change: teach ext dev everywhere, keep install --link for the workspace and for scripts, write the current manifest spelling in the scaffolds, and build the tutorial on the scaffold. Places: orrery-cli-core/src/cmd/ext/new.rs and new/view.rs, docs-site first-extension.md, install.md, manifest.md and cli.md, and the first extension clip. | merged |  |
 | 2026-12-26 | 2 | harness | enhancement | Allow this exact command for the session, and say when every command is allowed | Anyone in a long session. Today it is yes each time, or a, which allows every command for the session. A rule does not help: naming a command in allow denies the unnamed ones, and ask is walked before allow, so git freely and ask for the rest cannot be written, though permissions.md advises it. With it: the consent bar also offers always allow git status here; it writes one visible rule and other commands still ask. Evidence: Claude Code saves the shown prefix per repository. Why us: Orrery already splits chained commands and explains rules. Smallest: one key for this session, then saving. Check: git status runs, npm test asks, git status followed by rm asks. Left open in decisions 0132 and 0041; needs a decision. Places: orrery-policy engine.rs near 274 and 399, orrery-config merge.rs, the consent element in every client, boards, permissions.md. Against: it touches the boundary, so an ask written by a person or a managed layer must still win. | built | run13: Trusting one command leaves the others as they were |
 | 2026-12-26 | 1 | harness | bug | A permission prompt or a question rings, and Desktop shows it as needing you | Someone who switches window while the agent works. Today the bell and the notification come only when a turn ends, so a prompt is silent; after 60 seconds it is denied and the model is told the person is away. They come back to unfinished work. With it: the terminal rings and says needs approval with the command, and the prompt waits while someone who can answer is attached. Smallest: notify on a prompt or a question, which can ship alone, then a longer or configurable wait; run -p still refuses at once. Places: ratatui app.rs near 1730, orrery-policy engine.rs near 186 and 778, cmd/acp.rs near 1338, permissions.md, a config key. Against: the 60 seconds is deliberate in plan 37, so keep a long limit. | built | run18: It calls you when it needs you, and only then |
-| 2026-12-26 | 2 | desktop | bug | Continue reopens the conversation of its own session | Anyone with two sessions of one CLI in one directory, after an app update or a reboot. Today both start with a plain continue, which takes the most recent conversation of the directory, so both can open the same one, and messages can go missing. The update does this by itself. With it: each session returns to its own conversation; with no id known and a shared directory the app says so. Evidence: desktop ui spawn.ts near 175, heal.ts near 80, new-agent.tsx near 223, and the Claude Code docs on sessions. Why us: every Claude hook receives the session id, and our launcher hooks already run a command of ours that ignores it. Smallest: Claude Code only; test with two sessions, one directory, a restart and two different ids. Places: orrery-node cmd/node.rs near 2361, terminal/wire.rs, orrery-proto terminal.rs, the claude-code launcher, heal.ts, lifecycle.ts, launchers.md, desktop.md. Against: decision 0180 accepted the limit; the new evidence is the lost messages and an id already sent to us. | new |  |
-| 2026-12-26 | 2 | desktop | bug | Review comments stay with their session after a restart | Someone with queued comments when an update restarts the service. Today comments are kept under the terminal id, and ids start again at t-01, so they can land on another session. With it: comments follow their session. Evidence: the review view review.ts near 410 and 497, orrery-node terminal/registry.rs near 23, desktop.tsx near 696. Smallest: match by name, machine and directory, and keep them unassigned if none match; test with the ids swapped. Also desktop-extensions.md near 319 says the queue is never written to a file, and it is. Against: rare, and the Send question names the receiver. | new |  |
-| 2026-12-26 | 3 | desktop | enhancement | A worktree made in New session brings the files listed in .worktreeinclude | Someone starting an agent in a new worktree of an app that needs its local settings files. Today it is a plain git worktree add, and the app or its tests fail until they copy files by hand. With it: the ignored files that this file names are copied, and the footer says how many. Evidence: Claude Code and Codex both read this file, only for the worktrees they make; claude-code issue 15327 and codex issue 27584 have about 15 thumbs up each. Why us: one file works for every agent. Smallest: copy only files that match and are ignored by git, never overwrite, skip links. Places, all three that add worktrees: new-agent.tsx near 261, the worktrees view near 114, the pull requests view near 231, with one shared copy. Against: it puts secrets in more folders. | new |  |
-| 2026-12-26 | 2 | harness | bug | MCP: read every page of the tools of a server | Someone who connects a large MCP server. Today only the first page of tools is read and the missing ones are never mentioned, while prompts and resources follow every page. Esc on a local server sends our own cancel message and not the one of MCP, so a standard server probably keeps working. Evidence: orrery-mcp client.rs near 311, health.rs near 193, orrery-jsonrpc cancel.rs near 19, and the MCP pages on pagination and cancellation. Smallest: use the existing list for tools and send the MCP message from the MCP client only; test with a two page server and one that records the cancel. Against: no popular server was found that pages its tools today. | new |  |
-| 2026-12-26 | 2 | harness | bug | The model sees the images that MCP tools return | Someone who asks the agent to check a page with a browser MCP server. Today the screenshot reaches the model as text, so it cannot see it and the tokens are paid. With it the model describes the screenshot, and a model without vision gets image left out. Evidence: orrery-mcp health.rs near 474, the Anthropic request.rs near 834, Claude Code history.rs near 102, orrery-kernel turn.rs near 3945; Playwright MCP sends images by default. Smallest: turn image parts into image blocks once in shared code, and check the request with the fixture provider. Against: it touches every provider, and not every API takes images in a tool result. | new |  |
-| 2026-12-26 | 3 | harness | bug | MCP: a server that refuses our version says so in the error | Someone who adds a server that only speaks the 2026-07-28 revision, or one that asks a question during a call. Today Orrery always opens the old way, knows revisions up to 2025-06-18, and its error can hide the cause. Server questions are accepted by decision 0084 and not built. Evidence: the MCP page on versioning, and a Cursor user who hit it, confirmed by staff. Smallest: an error that names the versions of the server, then both handshakes, then questions as our own form; a run with no screen declines. Do not build sampling, which the new revision deprecates. Places: orrery-mcp client.rs near 30 and 254, http.rs near 482, mcp.md. Against: most servers still answer both. | later |  |
-| 2026-12-26 | 3 | sdk, harness | bug | An extension that declares an MCP server brings it | An author who wraps an MCP server with a skill. The manifest documents it and decision 0084 says it is wired, but it is only parsed and used for a label, so users add the server by hand. With it: the install shows the server in the consent and brings it, and removing takes it away. Evidence: orrery-ext-api manifest.rs near 424 and 1744, orrery-registry local.rs near 331, cmd/mod.rs near 393. Smallest: one local server from a manifest; until then the docs say it does nothing. It is the base for installing an Agent Plugin. Against: the field holds only names and needs a new shape. | new |  |
-| 2026-12-26 | 3 | site, harness | bug | Links from the site and from errors reach their section | A Mac user whose first launch is refused by macOS. The how to open it link points to a heading that was renamed, so they land at the top of Install. Two error texts also link to getorrery.dev/extend, a 404, where /docs/extend works. Evidence: landing/index.html near 581, landing/platform.js near 12, orrery-ext-api manifest.rs near 1103 and wire.rs near 2375, whose test expects the wrong address. Smallest: fix the four links, and let the docs build also check the docs links of landing, so a renamed heading fails it. | new |  |
-| 2026-12-26 | 2 | site | bug | The harness page only calls built in what is | Someone choosing the harness for Claude or Ollama. The live page says git, anthropic, ollama and subagents ship with orrery, nothing to install, while a fresh install has only ratatui, openai-compat and builtin. Two more cards are invented samples with a raw price. With it: cards show the real install command, and real extensions replace the samples. Evidence: landing/harness.html near 1403 to 1433, docs-site/start/install.md near 96. Places: that page and its landing board. Check every command against the public list. | new |  |
-| 2026-12-26 | 3 | site | improvement | Docs search shows the section and the line that answer | Someone stuck, who pastes an error or types paste image. Today search only hides sidebar links, wants the words as one exact phrase, has no order, no excerpt and no jump to the section; a hit on Orrery Desktop opens the top of a file of 1600 lines. With it: page, section and the matching line, best first, and Enter opens the section. Evidence: landing/docs/docs.js near 26, scripts/site/build-docs.mjs near 350. Smallest: split the index by section, require all words, rank title, heading, then text; test with five real errors and five questions. Needs its board first. Against: no complaint found, and words do not solve synonyms. | new |  |
-| 2026-12-26 | 3 | site | enhancement | Docs an agent can read | Someone who tells their agent to read the docs and say if Orrery can do something, or to write an extension. Today llms.txt has one link for all the docs and pages exist only as HTML. With it: llms.txt lists every page with one line, each also as Markdown. Evidence: Claude Code does it; a vendor test of 2400 runs found 2.23 dead links a task with HTML and 0.11 this way, with the same accuracy. Why us: our users have an agent open and the sources are Markdown. Smallest: the generated list and the files, no button. Against: the gain is speed, not better answers. | new |  |
-| 2026-12-26 | 2 | desktop, relay | bug | A failed read of the relay list keeps your machines | Someone working on a relayed machine with Machines open. Today any failure to read the list, a network blip or a timeout, counts as an empty list, so every relayed machine is removed and live connections end; the agents keep running there. With it: a failed read keeps the last list and only a real sign-out clears it. Evidence: harness/clients/app machines.rs near 575 to 614; the test covers sign-out only. Smallest: tell not signed in from could not read, and add that case to the test. | new |  |
-| 2026-12-26 | 2 | desktop, relay | bug | A lost machine is noticed and comes back by itself | Someone whose laptop slept, changed Wi-Fi or started before the VPN. Today a dead connection still reads connected, since ssh runs without a keep-alive and the relay client never notices silence; a machine that fails its first try is never tried again, and a lost one stops after about eight tries. With it: the row turns to reconnecting within about 45 seconds and recovers, also when the window gets focus or the relay lists the machine online. Evidence: harness/clients/app machines.rs near 38, 60, 491, 509 and 626, cloud.rs near 1160. Smallest: a keep-alive of 15 seconds for ssh, a silence limit in the relay client, a retry on focus. Test by dropping the network of a container. Against: many ssh tries can trip a ban list, and an option on the command line overrides the setting of the person. | new |  |
+| 2026-12-26 | 2 | desktop | bug | Continue reopens each session's own conversation | Two sessions of one CLI in one folder can continue the same conversation, and messages can go missing. With this, each returns to its own. | new |  |
+| 2026-12-26 | 2 | desktop | bug | Review comments stay with their session after restart | After a restart, your queued review comments can land on another session. With this, they follow their own session. | new |  |
+| 2026-12-26 | 3 | desktop | enhancement | New worktrees get the files listed in .worktreeinclude | A new worktree lacks your local settings files, so the app or its tests fail until you copy them. Orrery will copy the ignored files you list. | new |  |
+| 2026-12-26 | 2 | harness | bug | Large MCP servers show all their tools | From a large MCP server only the first page of tools is read, with no message. With this, every page is read. | new |  |
+| 2026-12-26 | 2 | harness | bug | The model sees images that MCP tools return | A screenshot from an MCP tool would reach the model as text: it cannot see it and you pay the tokens. With this, it sees the image. | new |  |
+| 2026-12-26 | 3 | harness | bug | A newer MCP server connects, or says why not | A server that speaks only the newest MCP version does not work with Orrery, and the error can hide why. You get the reason, then the connection. | later |  |
+| 2026-12-26 | 3 | sdk, harness | bug | An extension that declares an MCP server brings it | An extension can declare an MCP server, but installing it does not add the server. With this, the install brings it. | new |  |
+| 2026-12-26 | 3 | site, harness | bug | Links from the site and errors work | Some links land in the wrong place or on a missing page. With this, they reach the section they name. | new |  |
+| 2026-12-26 | 2 | site | bug | The harness page only calls built in what is | The harness page says some extensions ship with orrery when a fresh install does not have them. With this, it shows what is true. | new |  |
+| 2026-12-26 | 3 | site | improvement | Docs search shows the section and line that answer | Docs search only hides sidebar links, so an error you paste may lead nowhere useful. It will show the page, section and matching line, best first. | new |  |
+| 2026-12-26 | 3 | site | enhancement | Your agent can read the docs, page by page | You tell your agent to read the docs, but it finds one link and web pages only. It will get a list of every page, each also as plain Markdown. | new |  |
+| 2026-12-26 | 2 | desktop, relay | bug | A network blip keeps your relayed machines | If reading the list of your relayed machines fails once, they are all removed. With this, the last list is kept. | new |  |
+| 2026-12-26 | 2 | desktop, relay | bug | A lost machine is noticed and comes back | After sleep or a network change, a dead machine can still read connected, or never come back. With this, it reconnects by itself. | new |  |
 | 2026-12-26 | 1 | harness | bug | A forked agent reads its history in the right order | Someone whose agent starts another one with the whole conversation (context fork). Today the new branch numbers its turns from 1 again, and the view sorts the turns of parent and child together by that number, so they interleave and the model reads a scrambled conversation, with no error. With it: the turns of the parent come first, then those of the child. Evidence, by reading: orrery-ext-session-sqlite lib.rs near 280 registers the child at 1; read.rs near 532 returns the rows in the right order; orrery-session algebra.rs near 180 sorts them by number; the fork is started in orrery-agents lib.rs near 1365. The tests compare two uses of the same sort, so they miss it. Smallest: a test with three parent turns and two child turns, seen failing first, then keep the order of the ancestry. Check also compaction: the watermark is compared with the same numbers and is looked up on the child only, so a fork of a compacted conversation gets the whole history back. | built | run16: A helper keeps its history, its report arrives and it can go on |
 | 2026-12-26 | 2 | desktop, harness | bug | A session stops saying working after Esc or an error, and Orrery's own agent shows its state | Someone with several sessions who looks at the dots to know which agent works, is done or needs them. Today only the Claude Code launcher reports through hooks; the launchers of Codex, Copilot, Cursor, pi, Gemini and Orrery set no state and depend on a terminal signal, and our own agent never sends the one for working. The state can also stay stuck on working: it has no time limit, and the Claude launcher listens to Stop but not to an interrupt or a failure. With it: each agent shows working, needs you and done, also after Esc or an error. Evidence, by reading: orrery-node terminal/signals.rs near 57 and 92, ratatui host.rs near 516, the orrery.toml of each launcher, launchers.md near 95. First find out what each CLI really sends. Smallest: our own agent and the stuck state of Claude Code. Staying awake and phone alerts depend on it. Against: some CLIs may offer no signal. | built | run18: It calls you when it needs you, and only then |
 | 2026-12-26 | 2 | site, harness | bug | permissions.md says what happens to a chained command | Someone who writes a narrow allow rule. The page says in three places that a chained line it does not cover is asked, but naming one command drops the built-in ask, so the line is denied, as the same page says further down. With it: the three places say denied, and the last limit warns that allow rules deny what they do not name. Places: docs-site/use/permissions.md near 39, 161, 162 and 165; check each with orrery permissions explain. | built | run13: Trusting one command leaves the others as they were |
-| 2026-12-26 | 3 | harness | bug | MCP: a cancelled call really stops on the server | Someone who presses Esc on a slow MCP call. Today a local server gets our own cancel message, which standard servers ignore, and a remote one gets none; on old SSE the pending entry also stays in memory. With it the server stops working. Places: orrery-mcp client.rs near 455, http.rs near 566, orrery-jsonrpc cancel.rs near 19. Send notifications/cancelled with the request id, never for initialize; keep our own message for extensions, chosen per peer; revision 2026-07-28 closes the stream instead. Test: the fixture records notifications; check after Esc and after a timeout, on the three transports. Against: a server may ignore it. | new |  |
-| 2026-12-26 | 2 | desktop | bug | Pull requests view: a review in a new worktree checks out the branch | Someone who opens a pull request in a new worktree from the Pull requests view. From reading only: the view runs gh inside the new folder next to the repository (harness/extensions/views/pull-requests/views/prs.ts near 233), and the check on where a view may run a program refuses folders outside a workspace (orrery-policy/src/view.rs near 795). If the list of workspaces does not follow the new worktree, the step fails after the worktree was made. First find out how that list is built and try it once. | new |  |
-| 2026-12-26 | 2 | harness, site | bug | Limits written in the config are applied, or refused: profiles and agents | Someone who writes a review profile with extensions = git, as profiles.md shows, to get a different agent. Today only names that start with mcp. are used; the others are shown by orrery profile show and nothing else reads them, so every installed extension still loads and an uninstalled one gives no message. With it: the profile runs only the extensions it names, or the docs stop promising it. Evidence: orrery-config profile.rs near 353 builds the list and only a test calls it; orrery-cli-core cmd/mcp.rs near 347 is the only filter; docs-site/use/profiles.md and config-keys.md near 113. Check the skills list too: only the ACP path seems to read it. Trap: profiles that work today would lose extensions, so decide what an empty list and the client extension mean. Against: turning one off by id already works. | new |  |
+| 2026-12-26 | 3 | harness | bug | A cancelled MCP call stops on the server | You press Esc on a slow MCP call, and the server is not told in a way it understands. With this, it is told to stop. | new |  |
+| 2026-12-26 | 2 | desktop | bug | Pull requests view: review in a new worktree works | Opening a pull request in a new worktree may fail after the worktree is made. With this, the branch would be checked out there. | new |  |
+| 2026-12-26 | 2 | harness, site | bug | Profile and agent limits are applied, or refused | A profile that names its extensions, as the docs show, still loads them all. With this, the limit works or the docs stop promising it. | new |  |
 | 2026-12-26 | 3 | site, harness | improvement | Docs: a recipe to run until the tests pass | Someone who wants the agent to go on until a command passes, alone or in CI. It can probably be done today with a small loop around orrery --continue run -p, and no page shows it. With it: a recipe in docs-site/automate/run.md, for a Unix shell and PowerShell, with a cap on tries, a budget per try, the allow rules a run with nobody needs, and a look at the changed tests at the end. Run it once for real with the fixture provider. The same page promises an exit code for a grader or gate that said no, which nothing sends: correct that line, near 55. | built | run12: Leave an agent until a command passes |
 | 2026-12-26 | 3 | desktop, sdk, harness | feature | Together: one running app of what all your agents are building, where pointing at a part reaches the agent that made it | Problem: Someone has Claude Code, Codex and Orrery's agent on one shop, each in its own folder. To see the work they run three servers and look at three shops, none of which will ship. When something looks wrong, they hunt for the right terminal. Whether the pieces fit shows only at the merge. With it: They open Together, tick the sessions, and type pnpm dev and the page once. One shop runs with all three pieces, uncommitted work included. Each session has a switch: Discounts off, and the page changes while the server stays up. When an agent ends a turn, its work joins. If two changed the same lines, both rows say so, and the later one waits outside. They press Point and pick a part. The outline says Discounts, Codex. They type "too wide on a phone" and press Send. Codex fixes it in its own folder, and the page reloads. A part no session touched says so and asks who should take it. Smallest version: the running copy, switches, joining and clashes, for one git repository on this computer. Only Together's copy is written: no agent's folder, no branch, not main; the shared .git gains objects and a worktree entry, which the Worktrees list must know. In the first version the person opens New session in the copy and types the command there, so the copy is a workspace (0177) and no new kind of question is needed. Pointing comes next. The way there: 1. A job on the node builds the copy, answers at once and reports progress: a snapshot of each folder, combined with git merge-tree, one commit per session. Reuse snapshot of the handoff (harness/core/crates/orrery-node/src/cmd/handoff.rs 355 to 457): it has an index of its own and leaves out untracked secrets; it sits behind the cloud feature, so move it out. Promises needs the same copy, write it once. 2. An extension: switches and clashes, and a call that can name this computer. 3. Views hear that an agent finished, so work joins by itself; Join now stays, since not every agent reports its end. 4. Point and its note come from Punch list. Together adds the name: the page gives file and line, git blame in the copy gives the session. 5. Check: when tests fail, run them without each session in turn. When leaving out either of two sessions passes, say that these two do not work together. Evidence: Test "on the merged code, not on each branch": https://stackness.dev/blog/running-coding-agents-in-parallel-git-worktrees-and-the-merge-check (2026-10-24). Closest for one app: GitButler, all agents in one folder: https://docs.gitbutler.com/ai-agents/parallel-agents (undated), and it can take one branch out of the folder and back: https://docs.gitbutler.com/commands/but-unapply (undated); ours keeps each agent of any maker in its own folder. Closest for pointing: a plugin where one choice of session holds for a whole address: https://github.com/rahulshah5/claude-ui-feedback-plugin (undated). A page can tell its file and line, also with React 19: https://github.com/KernelMcgregor/openfleet/pull/261 (2026-12-19). Against: pieces that pass alone and fail together were rare in merged Django pull requests, 1 of 834 runs, while made-up tasks failed in 97 percent: https://arxiv.org/abs/2609.25396 (2026-09-21). Why us: agents of any maker, their folders and the page share one window, and the app knows when each one stops. Needs first: Fmy4x8qwsbj and Fmy5pmzeqax, the copy needs the local settings files and an install. Fmy5ouj4pix for step 3, a view hears that an agent finished. Point of Punch list, Fmy5mr7wvdb, for step 4; if Together gets there first, build that step once, as Punch list describes it. Fmy5nj9l4n8 only for Check, it lengthens exec and no other call. No item: a view that hears how a command ended (harness/clients/app/ui/sdk/app.ts near 87), and a view call that names a machine (harness/clients/app/src/host.rs near 1161). A yes to the exact text of a command, for later, is the one approval described in Promises and Fmy5pmzeqax: build it once. Its board in design/. Shares the reading of merge-tree with Fmy5pry3jl1 and Fmy5pmzgqrr. How a part is traced: the app asks the page for file and line, from a mark on the element or the data of React and the source map; git blame --first-parent in the copy gives the commit, so the session. The name comes from git, never from the page. Line unchanged since the base: No session changed this. Several sessions: all are named, one press changes it. No file and line (pages made by a server, a canvas, a frame, a finished build): Cannot tell from the page, and the person picks, or presses Find out, which loads the page without each session in turn. A style in another file can point at the wrong session, so the box shows the file and the name before Send. Decisions: a proposed one extends 0145 part 3, 0151, 0184 and 0192. It builds on 0153, 0197, 0168, 0177 and 0186. Invariants: none breaks. Notes are typed in the pane, not in the page (12). An agent gets another's change, or a note, only when the person presses Send (13). Traps: work joins at the end of each turn and the server runs it as the person, outside the agent's own sandbox, while the text pnpm dev stays the same: ask again when scripts, the lockfile or the server's config change. The page is code the agents wrote, so what it says is data: resolve its path inside the copy, pass it after two dashes, send only the checked file, line and the person's words. A session that merged a newer main gets the lines of main blamed on it, so merge the newest base first as its own commit. The server may change tracked files in the copy; an update overwrites them there only. A view can run git in the folder of a session, but cannot set an index of its own, and the copy is no workspace yet (harness/core/crates/orrery-policy/src/view.rs near 795). New node calls join the list at host.rs near 1132, and older nodes lack them (0180). Pointing crosses two extensions, so Browser needs a declared run grant (0168) to ask Together for the name. One database serves all pieces, so two migrations can still collide. Check runs a failing set twice first. Two sessions in one folder are one row. Not run: the blame step on a combined copy, prove it first with a small repository; the speed on a large one; submodules and large files. Left out: one shared copy for a whole team, it needs a computer that is always on and a sign-in, and Cloud comes later. | skipped |  |
-| 2026-12-26 | 3 | harness, desktop, relay | feature | Any agent runs a command on your other computer, such as tests or the app, and gets the output and a picture of the window back | In short: Your agent runs the tests or the app on another computer of yours, such as a Mac on your desk, and gets the output and a picture of the window back. Problem: An agent can only try its work on the computer it runs on, so "done" means done here. Someone builds an app on a Windows laptop, with a Mac on the desk. For each try they push a half-done commit, pull it on the Mac, run it, look, and tell the agent what is wrong. With it: The agent fixes a bug and types orrery on here -- pnpm test: it passes on the laptop. The skill told it to try orrery on, which lists the Mac: "Xcode, iPhone simulator". It types orrery on mac -- pnpm test. The first time, Orrery asks: may agents in this project run commands on mac and see the app's window there? You press Yes. The files go as they are, no commit, into their own folder. The tests pass there too. Then the agent opens the app on both with --picture, and looks. On the iPhone a button is cut off. It fixes that and runs again. You open the session: pnpm test passed on this computer, pnpm test passed on mac, for exactly these files, with a picture under each mark. One more edit and both turn grey. Smallest version: One other computer over SSH, a git repository, any agent: the command for here and for the other computer, the question, live output, the real exit code, the skill, the marks, and a picture of the app's own window or the iPhone simulator, never the whole screen. A picture never turns a mark green. A locked computer, a missing permission or no window is said in words. If the agent stops waiting, the run goes on, and the same command on the same files joins it. A run has a time limit and a Stop. The first run says: new folder, install first, and the agent installs through the same command. The way there: 1. By hand: a real Mac, ten real changes. Stop if the Mac shows nothing new. 2. The command with its question, since any agent can type it as soon as it exists. 3. Skill and marks. 4. Pictures: the smallest version. 5. Press a mark for a terminal there; a web app running there opens in a pane here. 6. A real iPhone; orrery on all; the relay. Evidence: Agents made Windows code run on Linux: 28 of 50 that passed there had no proven pass on Windows, one model on 91 tasks: https://arxiv.org/html/2610.19368 (2026-10-14). Grok Build rents Macs with the iPhone simulator to agents: https://www.igeeksblog.com/grok-build-mac-vms-ios-apps/ (beta of 2026-12-17). Closest: Crabbox tries uncommitted files on your own computer (https://github.com/openclaw/crabbox), but refuses a picture of your own Mac or Windows screen: https://crabbox.sh/commands/screenshot.html (both undated). Why us: Your computers are already connected, and any agent can type a command. Orrery there can run in your login, where a window can open. A mark comes from the run, not from the agent's word. Needs first: nothing for step 1 but a person with a real Mac. Step 2: Fmy5mo2hltj and Fmy4x8sv19u, a dead ssh hangs today; it can be the first user of Fmya08odzl337. Step 3: Fmy5rxb7tak, the label only. Step 5: Fmy5jltpo3x for the page in a pane. Step 6: Fmy4x8sqqmj. No item yet: a capture part per system (0110), Orrery's own read tool giving a picture to the model (orrery-ext-tools-builtin/src/files.rs returns text only), a simulator declared as data by an extension (core never names one). The yes: any command, on one computer, for one project. That is another yes than the one for one exact command; they share the drawn question, the store and the job. Core asks in the window, never on the input of the command, keeps the question open when the agent stops waiting, and refuses with the fix when no window is open, as orrery trust endpoint does (0112). It says that commands run with the person's rights there, so a misled agent reaches a second computer. Rules of both computers are checked for the inner command; deny wins and a written ask still asks. Marks: they come from orrery on, never from what an agent says, and show their command, or a command that does nothing would be green too. A local run counts only if the files are the same before and after. The mark belongs to the folder. Before one turns grey, ask git, since test output that git ignores raises change events too (orrery-transport/src/view.rs near 71). Files: tree_of (orrery-node/src/cmd/handoff.rs near 355) gives the exact files, always from the top of the repository, with a test first that an untracked secret in a parent folder stays. Not snapshot, bundle or place: they carry history or move a session. A commit with no parent, sent against the last one sent, which a local ref keeps. Unchanged LFS files and clean submodules arrive empty, so check the whole tree and say it. Files that look like secrets stay and are named in the output; a secret tracked in git travels. Over SSH a second ssh carries them, a frame holds 16 MB. One kept folder per project, one run at a time, tracked files reset between runs. A command that reads git history sees only these snapshots. The run: move the code that connects out of the app (clients/app/src/machines.rs near 43 to 307) into core, used by both. Choose in step 2 between a job of the node (orrery-harness/src/tasks.rs near 84) and terminal.open, which outlives its client already; do not build both. A last line on stderr says whose exit code it is, and not reached never looks like a pass. Take the address of a machine from the person's own config only (orrery-config/src/ade.rs near 1645). Pictures: taken by the node there when it started at login or by the app, never by one started over SSH, which node.json does not record yet. Only a window whose program the run started, tried in step 1 since open on a Mac starts no child. The simulator by simctl, which stays while its app is replaced: https://bitrise.io/blog/post/wwdc-2026-device-hub-and-what-it-means-for-ci-cd . A web app in the person's own browser is refused, that window holds their other tabs. macOS needs a permission by hand and forgets it with each build that is not signed: https://docs.openclaw.ai/platforms/mac/permissions.md . The command prints the path of a PNG kept outside the repository, 20 MB and 7 days at most. The window can show real data and goes to the company behind the model: the question says so. Decisions: a proposed one extends 0161, names both kinds of yes, amends 0145 part 3 (a standing yes covers a run), and moves the snapshot code out of the cloud feature of 0059 (Together needs the same move) while it keeps the refusals of platform decision 0014. The skill stays short (0189 part 3): it names orrery on, not the machines. Mockups first: the question, the marks, the pictures. Docs: cli.md, desktop.md, with these limits. Against: few people have two computers on the desk, and Crabbox does the run already. New here: the mark for exact files, any agent, and the picture of your own Mac or Windows. | new, big |  |
-| 2026-12-26 | 4 | site | improvement | The home page shows what changes for the way you work today | Problem: people who already run agents cannot tell what would change for them, so they leave before trying. Someone with Claude Code in two terminal tabs lands from a link and reads a feature list like every other one. With it: how do you work today offers one terminal, several tabs, the agent of an editor; a press shows that moment before and after, one real screen, what they keep and lose, and sometimes stay with what you have. Evidence: two launch threads of a similar app, https://news.ycombinator.com/item?id=46368739 (2025-12-23) and https://news.ycombinator.com/item?id=48236770 (2026-05-22): about 17 people asked how it differs or why they need it (counted by a model). Weighed: a comparison table (plan 21 removed it), a longer video, a replayed session in the browser, this one. Smallest: three choices in place of the four cards at landing/index.html near 498, its board first, shown to five people. Against: words may not fix a product that really is similar. | later |  |
+| 2026-12-26 | 3 | harness, desktop, relay | feature | Your agent runs a command on your other computer | Your agent says "done", but it only tried on this computer. It can now run the same command on your other one, and look at the app's window there. | new, big |  |
+| 2026-12-26 | 4 | site | improvement | The home page starts from how you work today | You already run agents, and the home page reads like every other feature list. You pick how you work and see what would change. | later |  |
 | 2026-12-26 | 1 | harness | bug | A command with long output keeps its exit code and the end of its output | Someone whose agent runs a test suite with a lot of output. When the output passes the limit, builtin.bash returns that it was cut before it looks at the exit code (orrery-ext-tools-builtin/src/bash.rs near 97), so a failed run looks only cut and the agent can take it for a success. Seen in the code, not run. With it: the result carries the exit code and the cut output, and the model reads both. Test: a command that prints past the limit and exits 1. Check the other places that return early, and tools of other extensions that start a process. | built | run20: Long output keeps its exit code and its end, and the agent can read what was kept |
-| 2026-12-26 | 3 | harness | bug | orrery eval runs the profiles it is given | Someone who compares two profiles with orrery eval run --profile a,b. The code says itself that every profile gets the same fixture runner, so the matrix reports agreement it did not measure (orrery-cli-core cmd/eval.rs near 142), while cli.md near 254 offers the option without a warning. Smallest: say it in the docs and in the output, or refuse two profiles until it is real. Later: run the real agent of each profile, after Fmy4xx7z533. | new |  |
-| 2026-12-26 | 2 | site | bug | The home page only promises what the app does | Someone who installs Orrery Desktop for what the home page says. It promises stage, commit, push and pull request in one dialog (landing/index.html near 519) and answering every session from the phone (near 564). desktop.md near 477 says the dialog only shows changes, and phone.md near 62 says only the sessions of the own agent. With it the page says what is true. Also desktop.md near 1563 says there is no folder picker, while lines 150 and 432 describe one. Do it with Fmy4x8s1lvu; check the boards. | new |  |
-| 2026-12-26 | 3 | harness | bug | Errors name a command that exists | Someone who gets a config error and types the fix it gives. Two messages say orrery config doctor names the fix (orrery-cli-core/src/control.rs near 972 and cmd/acp.rs near 1608); the scout found no such command. With it: they name the command that does this today. A test could check that every orrery command named in a message exists in the command line, which ends the class. Do it with Fmy4uvz6cya. | new |  |
-| 2026-12-26 | 3 | harness | bug | Every change an extension rule makes to a call is in the audit | Someone who looks in the audit for why a call ran with another input. A default rule of an extension fills an input with no audit and no log (orrery-harness/src/stage.rs near 344), while decision 0081 and docs-site/extend/interceptors.md near 101 say every rewrite is audited. With it the audit names the extension and the call, with a digest and no values. Test: a default rule that fills a field leaves one entry. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Send a failed check of a pull request to its agent | Problem: once a pull request is open, the person carries messages between GitHub and the agent that wrote it. Today: Pull requests, the check, its page, copy the log, find the session, paste. With it: the header of the session shows the pull request and its failing checks; a press shows the end of the failed log and a Send to the agent, with the question Review uses. Evidence: https://workos.com/blog/agents-babysitting-agents . Rivals: Claude Desktop, https://code.claude.com/docs/en/desktop , and another product. Weighed: the agent watches the checks itself; a bot on GitHub; a list of all pull requests. Smallest: match by branch, checks only, one failed log sent on a press, nothing automatic. GitHub and gh only; refreshed only for the session shown. Against: asking the agent to run gh pr checks covers much of it. | new |  |
-| 2026-12-27 | 2 | harness | improvement | Allowed commands stay allowed when they are chained | Someone who allowed cargo test and git as the docs advise. Today a line with & or > matches no narrow allow, only spawn(*) (orrery-policy/src/match.rs near 137 and 221), and since naming spawn removed the built-in ask, cd api && cargo test is refused and not asked; the refusal suggests spawn(*). With it: each part is checked alone and the strictest answer wins; the prompt shows the answer of each part; a part no rule names is asked, and refused under run -p with only that part named. Evidence: https://github.com/anthropics/claude-code/issues/28240 and https://github.com/anthropics/claude-code/issues/30519 . Rivals: https://code.claude.com/docs/en/permissions.md and https://learn.chatgpt.com/docs/agent-configuration/rules . Smallest: split on && // ; / and newlines outside quotes, ignore 2>&1 and the null device, allow cd inside the workspace; substitutions, groups and file redirects stay as strict as now. Traps: cmd on Windows quotes in another way; cd then git runs the hooks of another folder. Amends decision 0132. Weighed: one command per call by instruction; a model as judge; an OS sandbox; remembering exact lines. Against: a splitting mistake lets a command through, so what is not understood stays not allowed. Related: Fmy4xmerwuh, Fmy4xmec54y, Fmy4x8pw788. | new |  |
-| 2026-12-27 | 3 | harness | enhancement | Copy one code block, clean | Someone who wants the command of an answer. Today a selection with shift takes the border of the code with it (el/markdown.rs near 224), and the copy key takes the whole answer. With it: /copy lists the code blocks of the last answer and the whole answer; Enter copies the source; with one block it copies at once. Evidence: https://github.com/anthropics/claude-code/issues/18170 . Claude Code and Codex have it: https://code.claude.com/docs/en/commands.md . Weighed: no border; a raw view; a mouse selection of our own. Also docs-site tui.md near 77 reads as if the key copied the prompt. Against: parity; some terminals ignore the copy while the message says copied. | new |  |
-| 2026-12-27 | 3 | sdk, desktop | enhancement | The agent sees the view it is building | Problem: whoever writes a view, person or agent, cannot learn from the terminal what it drew or why it failed. Today the error shows only in its block, console.log is dropped (clients/app/src/log.rs near 171), a line does not say which view wrote it, and the skill of Orrery never mentions views. With it: an action run through orrery command gives the state, the error with its file, the last lines of that view and the text it drew, so the agent fixes and looks again. Compare: Claude Desktop checks its web work, https://code.claude.com/docs/en/desktop ; Copilot can build a panel, https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions . Weighed: a developer window; ext check compiles views; a preview with no window. Smallest: linked views in development only, no picture, and a short part in the skill. Unchecked: if the live window can give the text drawn. No outside complaint was found. Against: what a view draws can be private. | new |  |
-| 2026-12-27 | 3 | sdk | enhancement | A new view opens in the editor without red lines | A TypeScript developer in the first minute after orrery ext new --view tsx. Today it writes a manifest, a view and a README (cmd/ext/new/view.rs near 74), with no package.json, tsconfig.json or test, and the types of the tags are only in our checkout (first-extension.md near 56). With it: pnpm install, the editor knows the tags, and one sample test passes. Smallest: ship nsh.d.ts in the npm package and write the three files. Works when tsc --noEmit passes on a new view outside the checkout. Against: the types are loose, and it is three more files. | new |  |
-| 2026-12-27 | 3 | desktop, relay | enhancement | Paste or drop a file into an agent on another machine | Someone with an agent on a server who takes a screenshot. Today paste and drop are refused with copy it there, then type its path (clients/app/ui/terminal.tsx near 507). With it the file goes over the open connection, is saved there and its path is typed. Evidence: https://github.com/anthropics/claude-code/issues/5277 ; https://discuss.ai.google.dev/t/support-pasting-screenshots-and-attaching-local-images-in-the-ide-sidebar-over-remote-ssh/205967 . Rival: https://cmux.com/docs/ssh . Weighed: scp beside it, no relay; a clipboard protocol, each agent must know it; a shared folder. Smallest: one image pasted or files dropped, up to 20 MB, over ssh and the relay, sent in pieces, the name chosen by the node there, kept 7 days as here, an older node refuses with its fix. Works when the file arrives byte for byte and the typed path opens. Limits: image paste is Windows only today; the relay can read the file. | new |  |
-| 2026-12-27 | 3 | site | bug | The extensions page says which ones work with your agent | Someone who uses Claude Code on the extensions page. Today nothing says that most entries act only on the own agent of Orrery, though decision 0144 asks for that sentence wherever an extension is: landing/extensions/extensions.mjs near 78 drops the groups, and the intro says all are for the harness. With it: two headings, Works with every agent, then Only for the own agent of Orrery, does nothing for Claude Code or Codex, also above Install. 21 of 30 entries have no groups in the public list, so the list is refreshed first; until then say not stated, never guess. The board changes too. | new |  |
-| 2026-12-27 | 2 | harness | bug | A limit with no known end does not invent a time | Someone who hits the limit of a Claude plan reads try again in 2s, which is our own waiting time and not the end of the limit (orrery-kernel/src/retry.rs near 113). Say that the end is not known and what to do. Works when a refusal with no time shows none. Also the keys retry.baseMs and retry.maxMs are read and missing in config-keys.md near 176. Checked again on 2026-12-30: the two keys are in config-keys.md now (near 184). What is left is the invented time (retry.rs near 113), and the claude-code route never passes a time for a refusal (map.rs near 183). | new |  |
+| 2026-12-26 | 3 | harness | bug | orrery eval does not really compare your profiles | orrery eval run with two profiles runs the same test double for both, so their agreement means nothing. With this, you are told. | new |  |
+| 2026-12-26 | 2 | site | bug | The home page only promises what the app does | The home page promises things Orrery Desktop does not do. With this, it says what is true. | new |  |
+| 2026-12-26 | 3 | harness | bug | Errors name a command that exists | Some config errors tell you to run orrery config doctor, and no such command was found. With this, they name one that works. | new |  |
+| 2026-12-26 | 3 | harness | bug | The audit shows every change a rule makes | A default rule of an extension can change the input of a call without any record. With this, the audit shows it. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | Send a failed pull request check to its agent | When a check fails on a pull request, you carry the log to the agent by hand. The session will show failing checks and send the log for you. | new |  |
+| 2026-12-27 | 2 | harness | improvement | Allowed commands stay allowed when you chain them | You allowed cargo test and git, yet a chained line with them can be refused. Each part will be checked on its own, and the strictest answer wins. | new |  |
+| 2026-12-27 | 3 | harness | enhancement | Copy one code block of an answer, clean | Selecting a command from an answer takes the code border with it. You will type /copy and take just the block you want. | new |  |
+| 2026-12-27 | 3 | sdk, desktop | enhancement | The agent sees the view it is building | An agent writing a view cannot learn what it drew or why it failed. It will be able to ask, then fix and look again. | new |  |
+| 2026-12-27 | 3 | sdk | enhancement | A new view opens in your editor without errors | A new view shows red lines in your editor and has no test. It will install cleanly, know the tags, and pass a sample test. | new |  |
+| 2026-12-27 | 3 | desktop, relay | enhancement | Paste or drop a file to a remote agent | With an agent on another machine, pasting or dropping a file is refused. The file will be sent over, saved there, and its path typed. | new |  |
+| 2026-12-27 | 3 | site | bug | The extensions page says which work with your agent | The extensions page does not say that many entries act only on Orrery's own agent. With this, it groups them. | new |  |
+| 2026-12-27 | 2 | harness | bug | A plan limit does not invent a retry time | At the limit of a Claude plan you can read try again in 2s, which is not when the limit ends. With this, no time is invented. | new |  |
 | 2026-12-27 | 4 | site | bug | The docs of the desktop app and views say what is true | Someone who follows the pages. desktop.md near 1563 says there is no folder picker, lines 430 describe it; desktop-extensions.md near 519 says no key opens the outline, one does; near 95 a sentence lost its start; near 461 a line is twice; views.md near 1236 says a hidden Rust view gets ticks, 1034 and 1201 say no; views.md near 1276 says calling another extension is not built, 445 shows it. | merged |  |
 | 2026-12-27 | 1 | harness | bug | A rule for a command also allows it with nothing after it | Someone who writes allow = ["spawn(cargo test *)"], as the docs advise, and whose agent runs cargo test. It is refused and not asked, because the star needs a space and something before it (orrery-policy/src/match.rs near 253), and the refusal of a bare command suggests a rule that does not match it either (engine.rs near 1084). Claude Code lets a star at the end match the bare command: https://code.claude.com/docs/en/permissions . Works when cargo test, cargo test -p x are allowed, cargo tester is not, and every suggested rule allows the line it was suggested for. | built | run13: Trusting one command leaves the others as they were |
-| 2026-12-27 | 3 | desktop | enhancement | Changes shows the repositories inside a folder | Someone who keeps api and web side by side and starts an agent in the folder above them. Today Changes says the folder is not a git repository and Files, Changes and Review lose their button (clients/desktop/ui/shell.ts near 182). With it Changes lists the repositories one level down, one group each, read only. Views may already run git in folders below. Limits: one level, a cap on how many, nothing read while hidden. The board changes too. First step of Fmy5jlsvlph, and it shows if people want the rest. | new |  |
-| 2026-12-27 | 4 | desktop | enhancement | A stopped session says what it was about | Someone with eight stopped sessions after a restart. Today each shows a path and two buttons (clients/desktop/ui/stopped.tsx near 19). With it: the last title of the terminal, which the node already holds (orrery-node/src/terminal/screen.rs near 102) and agents set to their task, and the time of the last output. One line on disk per session, bounded, removed with it. Limits: a program that sets no title shows only the time; a title can hold a file name. The board changes too. | later |  |
+| 2026-12-27 | 3 | desktop | enhancement | Changes shows the repositories inside a folder | Start an agent in a folder that holds several repositories, and you lose Files, Changes and Review. Changes will list each repository, read only. | new |  |
+| 2026-12-27 | 4 | desktop | enhancement | A stopped session says what it was about | After a restart, eight stopped sessions show only a path and two buttons. Each now shows its last title and when it last spoke. | later |  |
 | 2026-12-27 | 3 | site, desktop | bug | The docs say which folders the views of a repository load from | Someone who commits a view with a repository, as docs-site/extend/overview.md near 72 describes, and whose colleague trusts the folder. In the desktop app it loads only for the folder the app started in, whatever session is open. desktop.md near 1482 and the line after Trust (clients/desktop/ui/notices.ts near 59) also say it will load. Say it on both pages and in that line, with the way round: orrery ext dev on the committed folder. | merged |  |
 | 2026-12-27 | 1 | harness | improvement | The agent can read any part of a file | Someone on a local model with a 32k window asks about a 20 KB source file, or a long test log. Today read takes a path and a number of bytes from the start (orrery-ext-tools-builtin/src/lib.rs near 122). A long result is cut to 10 percent of the window, 70 percent of it from the start and 20 from the end, and the message says read parts of it with your tools (orrery-kernel/src/output.rs near 77), which read cannot do; reading the kept copy is cut the same way. The way round is a shell command, asked about each time and refused under run -p. With it: a start line and a number of lines, the lines numbered, and the cut names the next call. Compare: https://opencode.ai/docs/tools/ pages with offset and limit; Pi does too. Weighed: a larger cap, which fills small windows; an outline first, a parser per language; a helper agent, costly and inexact. Works when a model with a 32k window quotes a line from the middle of a 60 KB file under run -p with no shell. Also: the broker ignores the offset of a read (orrery-harness/src/broker.rs near 803), so an extension silently gets the start. Decision 0119. Against: a small model may page through whole files, and limit means bytes today. | built | run17: The agent reads and searches exactly what it asked for |
-| 2026-12-27 | 1 | harness | bug | An edit lands on a file with Windows line endings | Someone on Windows whose agent changes three lines in a file with Windows line endings. Today edit compares exact text (orrery-ext-tools-builtin/src/files.rs near 164), so lines sent with a plain newline never match, and the error is only does not contain that text. A replaced line can leave mixed endings. Results also reach the model as JSON with each quote and newline escaped (orrery-openai-wire/src/request.rs near 226). With it: the edit matches whatever the line endings and keeps those of the file; a miss gives the closest lines with their numbers; the model reads code as written. Evidence: https://github.com/anthropics/claude-code/issues/27718 and https://forum.cursor.com/t/windows-agent-file-writes-are-unreliable/170365 . That reading escaped code hurts a model is a guess, to measure. Weighed: a tag on each line, https://stencil.so/blog/the-harness-problem , more tokens on each read; a patch format; a second model that repairs. Pi already ignores line endings. Works when an edit of several lines on such a file lands and leaves every other byte as it was. Against: loose matching can change the wrong place, so only line endings, and several matches are still refused. | new |  |
-| 2026-12-27 | 2 | harness | improvement | The conversation is on screen when you come back to it | Next morning, orrery --continue, and the question what did we decide. Today /resume says the turns are not drawn here and names orrery session show (orrery-cli-core/src/flows/manage.rs near 249); by the code, --continue and --resume draw none either (cmd/interactive.rs near 192), to check in a terminal first. With it: the last turns, tool calls folded, then a line with resumed, the title and how long ago, then the input. Evidence: https://github.com/anthropics/claude-code/issues/44193 , one reaction, a regression there. encode_rows (cmd/replay.rs near 133) already turns stored turns into frames. Weighed: a written recap; a preview in the list; the whole history. Smallest: the last 10 turns for the three ways in, and a line that says how many are above. Decisions 0006 and 0137. Against: a replayed call must never look live, and a compacted session shows turns the model holds only as a summary. | new |  |
-| 2026-12-27 | 2 | sdk, harness | bug | A guard with a short tool name says it can never fire | An author writes tools: bash and the tool is builtin.bash. Today the filter is an exact pattern (orrery-harness/src/stage.rs near 180), nothing matches, nothing is said, and every call passes; refuse rules are the same. The docs of mods teach the opposite: bash also matches builtin.bash (docs-site/extend/mods.md near 85). With it: bash means builtin.bash as in mods, and any other name that no tool has gives one notice with the closest name. Evidence: https://github.com/anthropics/claude-code/issues/33585 , https://github.com/anthropics/claude-code/issues/69970 , https://forum.cursor.com/t/claude-hook-matchers-for-skill-askuserquestion-croncreate-and-monitor-never-fire/174416 . Weighed: refuse the extension, wrong since a server may bring its tools later; a screen of hooks; a test call. Checked once the tools of the session are known and after a reload, except for servers that are not connected. Against: a dead filter wakes up in extensions that load today, so say it in the release notes. | new |  |
+| 2026-12-27 | 1 | harness | bug | Edits work on files with Windows line endings | An edit of several lines can fail on a file with Windows line endings. With this, it lands and keeps those endings. | new |  |
+| 2026-12-27 | 2 | harness | improvement | The conversation is on screen when you come back | Resume a session and earlier turns are not drawn, so you cannot see what was decided. The last turns will be there, above your input. | new |  |
+| 2026-12-27 | 2 | sdk, harness | bug | Guards with a short tool name work or warn | A guard written for bash never matches, and every call passes silently. With this, it matches, or you are warned. | new |  |
 | 2026-12-27 | 3 | site, relay | bug | The docs say what is not open yet | Someone with a laptop and a desktop opens Machines in the docs. ssh and the relay are offered as equal choices (docs-site/use/desktop.md near 1033) with no word on where a relay comes from; cloud.md near 9 and phone.md near 9 speak in the present, while the home page says Coming soon (landing/index.html near 562); running your own also needs a control plane that no page explains. With it: one line on those pages, not open yet, use ssh for your own second computer. The owner must first say who can use the hosted relay. | merged |  |
-| 2026-12-27 | 2 | desktop | improvement | Stopping a session stops what it started | Someone who stops or deletes a session and finds port 3000 taken. Today Stop ends the process of the session only (orrery-node/src/terminal/mod.rs near 702, pty.rs near 200); a program that detached can live on and then leaves Performance (processes.rs near 18). Read in the code, not run. With it Stop ends the tree, and what survives is named with End them. Evidence: https://forum.cursor.com/t/stop-agent-dev-servers-when-a-chat-is-archived-or-show-all-open-local-ports-in-one-place/173394 and https://github.com/anthropics/claude-code/issues/96299 . Rival: Paradev, https://www.paradev.com/changelog/2026-12-18-cloud-on-pro-claude-thinking . Weighed: a cleaner that looks for orphans by name, which can end the wrong one; a list of ports. orrery-platform already holds a tree on both systems (windows.rs near 454, unix.rs near 41) and terminals do not use it. Smallest: first a test with a detached child. Stop and Delete only, never when a program ends by itself. Works when the child is gone and the same server of another session still runs. Against: some detach a server on purpose. | new |  |
-| 2026-12-27 | 4 | harness | bug | Pasting too much text gives advice that works | Someone who pastes over 1 MB in the terminal reads save it to a file and @mention it (clients/ratatui/src/app.rs near 1204), but the terminal has no @. Say save it to a file and give its path. Works when following the message works. | new |  |
-| 2026-12-27 | 3 | site | bug | The docs match the code: permissions, launchers, views, settings, machines | Authors and users who follow the pages. manifest.md near 304: the table of requires leaves out intercept, model, run.send, session.read and session.write, and the error in orrery-policy/src/parse.rs near 112 leaves out the same five and web; tool, mcp, skill, ext, mode and render are missing too, document them or say why not; a test compares the table with the code. launchers.md near 234: a title sets nothing, and OSC 9, 777 and 9;4 are left out; near 95 say that a message for a finished turn counts as needs you too. desktop-extensions.md near 519, 68 and 136: ctrl+shift+o opens the outline; near 95 a sentence of the tree filter lost its start, read its code first; near 461 a line is twice. views.md near 1236: a hidden Rust view gets no ticks; near 1276: calling another extension works, as near 445 shows. Checked again on 2026-12-30: all of it is still there, and manifest.md near 314 also says you grant or deny each line, while the terminal asks one question for all. | new |  |
+| 2026-12-27 | 2 | desktop | improvement | Stopping a session stops what it started | Stop ends only the session's own process, so a server it started could keep your port. Stop will end everything it started, and name what survives. | new |  |
+| 2026-12-27 | 4 | harness | bug | Pasting too much text gives advice that works | After a paste over 1 MB, the terminal tells you to @mention a file, but it has no @. With this, the advice works. | new |  |
+| 2026-12-27 | 3 | site | bug | The docs match what the code does | Several pages about permissions, launchers, views and settings are wrong or incomplete. With this, they match. | new |  |
 | 2026-12-27 | 1 | harness | bug | Searching one file finds what is in it, and reading from an offset gets that part | An agent told that the whole output is in a file runs grep on that file and reads no match, though the text is there: the walk only lists folders and skips what it cannot list (orrery-harness/src/broker.rs near 617, orrery-ext-tools-builtin/src/search.rs near 149). It answers the same for a folder that does not exist. With it: a file is searched as one file, and a path that is not there is an error that says so. Works when grep on a kept output finds a line of its middle, and a wrong path never reads as no match. | built | run17: The agent reads and searches exactly what it asked for |
 | 2026-12-27 | 2 | sdk, harness | bug | An extension that reads from an offset gets that part | An author who reads a large file in pages, as docs-site/extend/first-extension.md near 161 describes. The broker never uses the offset (orrery-harness/src/broker.rs near 803), so each page is the start again, with no error. Works when a file read in two pages equals the file. Needed by Fmy5ki9k7vj for files over 1 MiB. | merged |  |
 | 2026-12-27 | 2 | desktop, harness | enhancement | The app understands the status agents already send | Problem: with agents of several makers open, a person cannot trust the dots, so they open each session to look. Today only the launcher of Claude Code reports through hooks; the others fall back to the bell and OSC 9, and osc_state drops everything else (orrery-node/src/terminal/signals.rs near 200). OSC 7501, a small protocol for the status of a program, says idle, working, blocked with its reason, done or error: https://www.superlogical.com/rex/docs/build/program-status . another product lists the agents it saw send it, Claude Code, Codex, Copilot, pi and OpenCode, not Gemini or Cursor: https://github.com/stablyai/orca/blob/main/src/main/agent-hooks/README.md ; Claude Code names it in https://code.claude.com/docs/en/terminal-config.md . Rivals that read it: another product, cmux, iTerm2, Rex. Weighed: hooks for each agent; titles or the screen; asking each agent again and again. Smallest: read the main record, answer the probe once, blocked is needs you, error is needs you with failed, idle never announces a success; once a terminal sent it, ignore its OSC 9 and bell; the permission hook of Claude stays. Traps: nothing found on it through the Windows console, test first; a dev server can keep Claude on working; we cut a message at 1024 bytes and a report may be 4096; any printed text can fake a state, so it never enables Allow. Completes Fmy4xf2sfaw; Fmy4x8sgfuj and Fmy4x8slrl6 wait on it. Amends decision 0151. | built | run18: It calls you when it needs you, and only then |
-| 2026-12-27 | 3 | desktop | improvement | Done says what the agent answered | Someone in the browser with four sessions. Today the message says api is done with the path of the folder (clients/app/src/notify.rs near 222) and the list says ready for you to look at (clients/desktop/ui/needs.tsx near 73), so every done costs a visit. With it: api is done: Two approaches work. Which do you prefer? Evidence: https://github.com/anthropics/claude-code/issues/43861 , closed; https://simonalford.substack.com/p/my-setup-for-claude-code-codex-notifications . The Stop hook of Claude Code carries last_assistant_message: https://code.claude.com/docs/en/hooks . Rival: VS Code 1.150 has a model flag sessions that need an answer. Weighed: a summary by a model; the last lines of the screen; reading transcripts. Smallest: Claude Code, the first line, or the last when it ends with a question mark, cleaned and capped at 300 characters, and the words of today when there is none. Extends decision 0173. Against: an answer can hold private text on a locked or shared screen, so it needs a switch. | new |  |
-| 2026-12-27 | 2 | harness | enhancement | A background command calls the agent back when it ends | Problem: work stops when a long command outlives the turn, because nobody tells the agent it ended. Today tasks.start returns at once, core records the end and the exit code (orrery-agents/src/tasks.rs near 507), and only the screen is told, while a finished sub-agent does wake the main one (control.rs near 127). run -p waits for sub-agents only and then ends the process (orrery-cli-core/src/cmd/run.rs near 184 and 445). With it: the thread shows t1 failed, exit 101, cargo build, and a turn starts with the command, the code, the last lines and the path of the log. Evidence: https://github.com/openai/codex/issues/13733 and https://github.com/anthropics/claude-code/issues/6854 . Rivals: https://code.claude.com/docs/en/headless , https://opencode.ai/docs/tools/ . Weighed: a longer limit for bash; a tool that waits; each line of output to the model; a small model that watches. Smallest: open sessions, any end nobody asked for, the main agent only, none after a stop, a notice only after three failures in a row, and run -p names what it ended. Amends 0027, extends 0032. Against: it spends money while nobody watches. | new |  |
-| 2026-12-27 | 1 | harness | bug | Write does not destroy what read could not show | Someone whose agent changes a file in Windows-1252 or UTF-16, common in older projects. Today read replaces each byte it cannot decode and does not say so (orrery-ext-tools-builtin/src/files.rs near 39), edit refuses the file and advises write to replace it whole (near 157), and write knows the old content was not text (near 65) and writes anyway, so every accented letter is lost; writes in the workspace are not asked about. With it: read says that some characters are missing, write refuses to replace such a file and names a way that keeps the encoding, and edit stops advising write. Compare: https://code.claude.com/docs/en/tools-reference . Works when such a file is the same byte for byte after a read, a refused edit and a tried write. Trap: a character cut at the 1 MiB limit is not invalid. Against: it blocks a replacement on purpose. | new |  |
+| 2026-12-27 | 3 | desktop | improvement | Done says what the agent answered | Every done message looks the same, so you must open each session. It will show what Claude Code answered or asked. | new |  |
+| 2026-12-27 | 2 | harness | enhancement | A background command calls the agent back when done | A long command ends after the agent's turn, nobody tells the agent, and work stops. Its result will start a new turn. | new |  |
+| 2026-12-27 | 1 | harness | bug | Writing no longer destroys unreadable characters | An agent can rewrite a Windows-1252 or UTF-16 file and lose every accented letter. With this, such a write is refused. | new |  |
 | 2026-12-27 | 2 | harness | improvement | A tool says which arguments it ignored | Someone whose agent reports that a function does not exist when it does. Today the built-in tools accept arguments they do not know and say nothing (orrery-ext-tools-builtin/src/lib.rs near 127), so grep with glob searches everything and read with offset returns the start; and grep answers no match without naming ignored paths, files that are not text and folders it could not list (search.rs near 162, orrery-harness/src/broker.rs near 618 and 643). With it: no match for X, not searched: 212 ignored paths, 1 file that is not text; and glob is not an argument of grep, it takes pattern, path, max_matches. Evidence: https://github.com/anthropics/claude-code/issues/84161 , https://forum.cursor.com/t/agent-grep-tool-silently-returns-no-matches-inside-root-gitignored-nested-repos/179382 , https://github.com/anthropics/claude-code/issues/50184 , https://lucumr.pocoo.org/2026/7/4/better-models-worse-tools/ . Weighed: accept the names of other agents; strict decoding; better descriptions; refuse everything unknown. Chosen: a tool that only reads runs and says first what it ignored, a tool that writes or starts something refuses. Counts only, never names of refused paths. After Fmy5kmi4dke. Against: refusals cost turns, so measure on a local model. | built | run17: The agent reads and searches exactly what it asked for |
-| 2026-12-27 | 1 | site | bug | Quickstart works with only the desktop app, and in PowerShell | A newcomer on Windows or a Mac who follows Install, which says most people start with the desktop app and need only one, then its Next link. Quickstart assumes orrery is on the PATH (docs-site/start/quickstart.md near 9), which the installer of the app does not do (clients/desktop/packaging/windows/installer.nsi near 162), so the first command is not found; and export GEMINI_API_KEY near 25 does not exist in PowerShell. With it: two lines at the top, in the app open New session with your shell and type there, or install the harness; and a line for PowerShell, with how to keep the variable. The node puts its folder first on the PATH of each session (orrery-node/src/terminal/pty.rs near 96). Works when a clean user with only the app reaches a first answer with a local model by copy and paste. | new |  |
+| 2026-12-27 | 1 | site | bug | Quickstart works with only the desktop app | Quickstart fails for a newcomer with only the desktop app, or using PowerShell. With this, copy and paste works. | new |  |
 | 2026-12-27 | 4 | site | bug | The launchers page says what sets needs you | An author of a launcher. docs-site/extend/launchers.md near 234 says needs you shows when a program sets its title, and titles are ignored (orrery-node/src/terminal/signals.rs near 255); near 95 it does not say that any OSC 9 text counts as needs you, so a program that uses it for a finished turn looks as if it asks. | merged |  |
-| 2026-12-27 | 3 | harness | improvement | A search that finds nothing says what it did not search | Someone whose agent reports that a function does not exist, while it is in an ignored folder. Today grep answers no match (orrery-ext-tools-builtin/src/search.rs near 191) and only its description says ignored paths are skipped. With it, only when nothing matched, one line: ignored entries were not searched, pass the folder as path; and how many files were not text. Evidence: https://github.com/anthropics/claude-code/issues/84161 . No number of ignored files, since folders are left out before they are read, and nothing at all on refused paths. A listing needs a new field, so the wire and the SDKs change. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Launchers for Grok Build and Antigravity CLI | Someone who picks Cursor in New session or installs it from there. The install page now leads to Grok Build, https://docs.grok.com/build/overview , whose command is grok; the older CLI is called legacy, with no end date. Its installer also makes a cursor-agent command when that name is free, https://grok.com/product/build/changelog , so our launcher probably still finds it, under the old name and with an old list of models. With it: a launcher for grok, and Cursor kept for those who have it, with a name and a link that say so. Flags: -r or --resume, -c or --continue, -m or --model, --effort, https://docs.grok.com/build/cli/reference . | new |  |
+| 2026-12-27 | 3 | harness | improvement | An empty search says what it did not search | Your agent says a function does not exist, when it sits in an ignored folder. An empty search will say that ignored files were skipped. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | New session offers Grok Build, beside Cursor | Cursor's install page now leads to Grok Build, which New session has no launcher for. You will get one, and Cursor stays if you have it. | new |  |
 | 2026-12-27 | 3 | desktop | enhancement | A launcher for Antigravity CLI | Someone who used Gemini CLI with a personal account or a Google AI plan: that access moved to Antigravity CLI, command agy, on June 18, 2026, https://github.com/google-gemini/gemini-cli . Licences and paid keys stay with Gemini CLI, whose launcher comes with the Gemini provider and stays. Today agy runs only as Other command, with no icon, no Continue and no install link. A launcher is one file of data. Flags: --conversation ID, -c or --continue, --model, --effort, https://antigravity.google/docs/cli/reference . | merged |  |
-| 2026-12-27 | 1 | desktop, harness | bug | Continue reopens the conversation of Orrery's own agent | Someone who works with the own agent of Orrery in the desktop app, closes it and presses Continue the next day. The button shows since its launcher declares continue (harness/extensions/launchers/orrery/orrery.toml near 22), but its arguments are dropped (clients/app/ui/panels.tsx near 73) and the tab always opens a new session (clients/desktop/ui/main.tsx near 295); an update counts it as continued (heal.ts near 86). desktop.md near 1496 says it starts fresh, the button says the reverse. The same happens without the button: after the app is closed and opened, and after the node is restarted, a new conversation starts, and the earlier one stays on the node where nothing in the app shows it. With it the saved session keeps the id of its conversation (clients/app/src/session.rs and sessions.rs), opening it again or Continue attaches to it, still working or waiting if the service runs, and a new one starts only when it is gone. Until then hide Continue for this agent. Start from run 3, which gave this agent its folder and Stop. Related: Fmy4t6js8ll. Decision 0167 left it for later. | new |  |
+| 2026-12-27 | 1 | desktop, harness | bug | Continue reopens your conversation with Orrery's agent | In the desktop app, Continue for Orrery's own agent always starts a new conversation. With this, you get yours back. | new |  |
 | 2026-12-27 | 2 | harness | improvement | Trusting one command does not refuse all the others | Someone who adds allow = spawn(cargo test *), as the docs and our own refusal advise. Before, each command was asked about; after, every other command is refused and not asked, so trusting one command makes the agent less able. Cause: a layer that names an aspect replaces its default (orrery-config/src/merge.rs near 195, decision 0132), and ask is read before allow (orrery-policy/src/engine.rs near 399), so git freely, ask for the rest cannot be written. With it: a command no rule covers is asked, as for a person with no rules. Weighed: better splitting only (Fmy5jlt341a); a new key else = ask, which nobody finds; the default ask read last, after every allow. Smallest: spawn only, the layers of the person and of the project; a managed layer that names spawn stays closed; deny and a written ask still win; run -p still refuses. It makes the page true that Fmy4xmerwuh would rewrite, softens Fmy5jpt9nqw and Fmy5jlt341a, and opens Fmy4xmec54y. Amends 0132. Against: some rely on only what I name, which must stay possible. It moves a default of the boundary, so the user decides. | built | run13: Trusting one command leaves the others as they were |
-| 2026-12-27 | 1 | harness | bug | Orrery knows the real window of a local model | Someone who works with a model in Ollama, LM Studio or vLLM. These providers declare no capabilities, so the host assumes a window of 128000 tokens, 8192 of output and no images (orrery-host-rpc/src/provider.rs near 38 and 776). Ollama is really run at 16384 (orrery-ext-provider-ollama/src/lib.rs near 94), and its own report of that (native.rs near 521) is never asked for. So old turns are not compacted in time, one tool result may take 12800 of the 16384 tokens, the footer is wrong, and past the limit Ollama drops the oldest messages without a word, https://raw.githubusercontent.com/ollama/ollama/main/server/prompt.go , the request of the person first. Decision 0070 and docs-site/use/tui.md near 11 promise the real window. Only the key windows corrects it, contextLength does not. | new |  |
-| 2026-12-27 | 3 | desktop, sdk | enhancement | Change this extension: start your own version from an installed one | Someone who dislikes a small thing in a view, such as Changes, and wants their agent to change it. Today they can only wait for the author, or edit files the next listed update replaces (orrery-registry/src/install.rs near 534); linking their own copy is refused until the installed one is removed (orrery-cli-core/src/cmd/install.rs near 899). With it: orrery ext copy ID and one item in the menu of the view copy it to a folder of theirs, keep the original in git, link it and print the path; the view reloads on each save, as ext dev does today; Back to the original installs it again and keeps the folder. Rivals: https://developers.raycast.com/basics/contribute-to-an-extension . Weighed: more settings; an override layer, which breaks when the file below changes; asking the agent for a new extension. Only views written in JSX, on this computer. | later |  |
-| 2026-12-27 | 3 | harness | bug | A tool call cut at the output limit says so | Someone whose agent writes a large file. When the output limit cuts the call in the middle, the model is told not valid JSON, send the whole call again (orrery-kernel/src/turn.rs near 1562 and 3313), never that the limit was hit, so it can send the same too long call again until the limit of passes, 200 with run -p and none in the terminal. Change: say that the limit cut it and to write in smaller parts, and name maxOutputTokens to the person. | new |  |
-| 2026-12-27 | 3 | desktop | improvement | Worktrees: Delete says when an agent runs in that folder | Someone who cleans up in the Worktrees view while an agent still works there. The view knows which agents are in a folder (extensions/views/worktrees/views/desktop.tsx near 33) but the question of Delete does not say it (near 319). Elsewhere than on Windows the folder goes under the agent. Also desktop-extensions.md near 254 gives a wrong folder name for a new worktree; the code makes shop-worktrees/fix-login (worktrees.ts near 104). | new |  |
-| 2026-12-27 | 2 | harness | improvement | A run says what it was refused | Someone reading a green nightly job whose main step never happened. Only the last tool call decides exit 4 (orrery-cli-core/src/exit.rs near 45): refused, then one harmless read, is exit 0; report prints nothing about a refusal when the run completed (cmd/run.rs near 459), and a script must find it in the events. With it: stderr says 2 calls refused, which ones and the rule to add; RUN_FINISHED carries the list; --fail-on-denied turns any refusal into exit 4. Evidence: https://github.com/anthropics/claude-code/issues/90578 , eight runs exited 0 before anyone noticed; Claude gives the list in JSON, https://github.com/anthropics/claude-code/issues/76867 . The default exit code stays, a model may find another way. | new |  |
-| 2026-12-27 | 1 | harness | bug | orrery attach -p fails when the run fails | Someone whose script sends a prompt to a running server. attach -p and attach --json exit 0 when the run ends in RUN_ERROR or the connection drops (orrery-cli-core/src/cmd/attach.rs near 379, 409 and 1239; harness/clients/json/src/lib.rs near 230), so the script goes on. With it the same exit codes as run -p, and one for a lost connection, written in serve-attach.md. Read in the code, not run. | new |  |
-| 2026-12-27 | 2 | desktop | enhancement | Review shows the whole work of the branch, committed or not | Someone whose agent commits as it goes. Review and Changes compare with the last commit only (extensions/views/review/views/review.ts near 41, changes/views/changes.ts near 603), so once the agent commits, Review says no changes and nothing can be commented. Git graph compares two commits without comments, Pull requests shows no diff. With it: the diff starts where the branch left the default branch, committed or not, with a switch Whole branch or Since last commit, and the header names the base. Evidence: https://github.com/anthropics/claude-code/issues/62655 . Rivals: https://learn.chatgpt.com/docs/code-review.md?surface=app . | new |  |
-| 2026-12-27 | 1 | desktop | bug | Deleting a session can remove its worktree, and checks before it stops the agent | Someone who ran three attempts and deletes two with Also remove its worktree. The terminal is closed first and git asked after (clients/desktop/ui/lifecycle.ts near 206): with work not committed git refuses and the session stays, already stopped; with commits nobody merged or pushed the folder goes, the branch stays and the session points at a missing folder, and the same tick fails again; a clean submodule or a folder two sessions share is refused after the stop too. git can start while the agent still runs, since close returns early, and on Windows a folder in use may be left half deleted. With it: check first, stop nothing when it cannot work and say how many files; for commits not merged offer Delete, keep the branch; wait for the end of the terminal before git; say that files git ignores, such as .env, go too, today they go without a word. | new |  |
-| 2026-12-27 | 3 | harness | enhancement | Text piped into orrery run is read | Someone who pipes a diff or a log into orrery run -p with a question. Today the piped text is ignored without a word (orrery-cli-core/src/cmd/run.rs near 341) and they answer from nothing, or write a temporary file and use --attach. With it the text joins the message as a labelled attachment, under the limits of attachments; the prompt stays the instruction. Rivals: https://code.claude.com/docs/en/headless.md and https://learn.chatgpt.com/docs/non-interactive-mode?surface=cli . | new |  |
-| 2026-12-27 | 2 | harness | bug | What you typed is never lost | Someone clears or replaces half a long message and cannot get it back. ctrl c and ctrl u clear it for good (clients/ratatui/src/composer.rs near 437); the palette of ctrl k, ctrl r then Enter, and e on an old prompt replace it (app/keys.rs near 119, 152 and 364). Less often: a question with free text takes the box, Enter sends the draft as the answer (app.rs near 2434) and Esc deletes it, with choices too (near 2359); an extension stages text over it (near 1123); messages queued behind a stopped run are dropped when the box has text, yet the screen says kept (near 1129); a crash. One cause: a single buffer serves the draft, answers and recalled text. With it whatever is replaced or cleared comes back with the up arrow, and a question gives the draft back when it closes. Rivals keep it: https://code.claude.com/docs/en/interactive-mode . Weighed: a key to put it aside, which must come before the accident; all in the history; asking first. | new |  |
-| 2026-12-27 | 2 | sdk, site | bug | The examples in the extension docs work when copied | An author, or their agent, copies an example from the docs and it does not do what its sentence says, sometimes without a word. Silent: interceptors.md near 71, the rewrite of a bash result expects a string, bash returns an object with text (orrery-ext-tools-builtin/src/lib.rs near 86); near 86 the default rule sets timeout, bash reads timeout_ms (bash.rs near 55); context-and-memory.md near 102 tests tool, the kind is tool-result (orrery-session/src/turn.rs near 116). Interceptors.md near 44, the Rust gate drops its Disposer, which removes the gate at once, with only a compiler warning. Loud: mods.md near 15 lacks run.send and is refused at load; models-and-session.md near 35 and run-and-person.md near 23 and 74 should not compile, since context-api.md near 24 says these methods are on host() and most are on ExtCtx, as tool-offer.md near 57 and placements.md near 53 repeat; types/index.d.ts near 680 asks for build and leaves out top and everyTurn. Also unsaid: a gate that answers handled or rewrite is ignored (orrery-harness/src/stage.rs near 320); session.read returns large bodies whole (facades/session.rs near 98). | new |  |
-| 2026-12-27 | 3 | site | bug | The page of an extension says what it really asks for | Someone who decides on the site whether to trust an extension. The page says you decide each line and denying one disables the tools that need it (landing/extensions/extensions.mjs near 388); the terminal asks once (orrery-cli-core/src/cmd/install.rs near 1225) and install.md near 298 says all or nothing. Every scope reads anything (extensions.mjs near 368), since the release writes only the words (harness/xtask/src/list_entries.rs near 141), while Git asks to start git and gh only. An entry without the optional capabilities reads Nothing, it asks for no capability (near 389). The publish steps offer crates.io (landing/extensions/index.html near 80), which publish.md near 181 says is gone. publish.md near 103 and install.md near 34 say keywords choose the filter, the page uses kinds. With it: Git shows spawn: git, gh; a missing field reads the author did not say; one yes covers all. Smallest: the texts now, then the scopes in a new field, never inside capabilities, which installed apps compare word by word. | new |  |
-| 2026-12-27 | 3 | harness | enhancement | Reply to the last answer in your editor, with the answer quoted | Someone reads a long plan and wants to answer several of its points. Today they scroll, remember and type for the third point. With it: /reply opens the last answer, quoted, in the editor set by VISUAL or EDITOR; saving puts the text in the input, not sent. It needs no layout, so it works inline, with a screen reader, at 40 columns and over ssh. Rival: https://kiro.dev/docs/cli/chat/responding/ . | new |  |
-| 2026-12-27 | 2 | desktop, harness | bug | Add a machine finds Orrery where its own installer put it | Someone who adds their Linux box or Mac over ssh, the only way that needs no Cloud. The installer writes to ~/.local/bin unless the user is root or /usr/local/bin can be written (landing/install.sh near 133); the app then runs plain ssh host orrery --version (clients/app/src/machines.rs near 137) and takes not found as missing, so after a good install the dialog says Orrery is not installed there, with the same Install button, in a loop. orrery machine add fails too (cmd/machine.rs near 204). The node started so keeps the bare PATH, so claude in ~/.local/bin should fail as well (orrery-node/src/terminal/pty.rs near 99). Others had it: https://github.com/pingdotgg/t3code/issues/4761 , fixed with a login shell; https://learn.chatgpt.com/docs/remote-connections . Weighed: a login shell for each call, whose output can break the protocol; an installer that edits profiles; asking for the path. Smallest: when plain orrery is missing try ~/.local/bin/orrery and /usr/local/bin/orrery, keep the path found for each call, and the node takes login_path() at start (orrery-platform/src/lib.rs near 231). Proof: a container with a normal user and the real installer; the present test copies the program to /usr/local/bin. | new |  |
-| 2026-12-27 | 3 | harness | enhancement | Find in the conversation | Someone two hours into a session who looks for an error or a command seen before. Full screen has no key for it (clients/ratatui/src/app/keys.rs near 223), ctrl r searches sent prompts only. SearchView already draws a transcript scope with counts, next and previous, empty and error states (clients/cells/src/el/input.rs near 329), with a fixture, and nothing calls it but the history (app/screen.rs near 1423). Voices: https://github.com/anthropics/claude-code/issues/102328 , one author; https://github.com/anthropics/claude-code/issues/42670 , many but about lost scrollback. Rivals have it: https://code.claude.com/docs/en/fullscreen , https://opencode.ai/v2/docs/keybinds . Smallest: ctrl f and an entry of the palette, plain text, over prompts, answers and tool output, folded output too, opening the fold that matches; Enter for older, Esc returns to where you were. Desktop: its VS Code keys take ctrl f. | new |  |
-| 2026-12-27 | 3 | harness | improvement | Orrery says when a CLAUDE.md beside AGENTS.md was not read | Someone who tries orrery in a repository set up for Claude Code. One file per folder is read, AGENTS.md first (orrery-harness/src/top.rs near 47 and 112); a CLAUDE.md beside it is dropped and nothing says so, neither to the model nor in /context (cmd/context.rs near 157). A study found a CLAUDE.md beside 36 percent of the AGENTS.md files; of those 16 percent never name AGENTS.md and in 5 percent AGENTS.md is a stub, https://gethrbr.com/blog/claude-md-agents-md-github-study . Others also read one file by default: https://opencode.ai/docs/instructions.md , https://learn.chatgpt.com/docs/agent-configuration/agents-md.md , https://code.claude.com/docs/en/memory . With it: one line for the model, CLAUDE.md beside it was not loaded, read it if the task needs it, shown in /context and in the trust question. | new |  |
-| 2026-12-27 | 4 | harness | bug | A node opened to your network still answers its own machine | Someone who runs orrery node up --listen 0.0.0.0:7400 to attach from a second computer, as serve-attach.md near 42 shows. status, down and the hooks of agents send the host 0.0.0.0 without a token (orrery-node/src/cmd/node.rs near 2271), which does not count as local (orrery-transport/src/auth.rs near 176), so they are refused, and down ends the process without closing its runs. When a node already runs, --listen is ignored and success is reported (node.rs near 1849). Smallest: local commands use loopback when the address is not specific; --listen with another address says how to restart. Never relax the check of the host. | new |  |
+| 2026-12-27 | 1 | harness | bug | Orrery knows the real window of a local model | With Ollama, LM Studio or vLLM, Orrery assumes far more room than the model may have. With this, it uses the real size. | new |  |
+| 2026-12-27 | 3 | desktop, sdk | enhancement | Start your own version of an installed view | You dislike a small thing in a view, and an update would erase your edit. One command gives you your own copy to change. | later |  |
+| 2026-12-27 | 3 | harness | bug | A tool call cut at the output limit says so | When a large write is cut off, the model is told its format is bad and may repeat it. With this, it learns why. | new |  |
+| 2026-12-27 | 3 | desktop | improvement | Worktrees warns before deleting a folder in use | Delete in Worktrees does not say that an agent still works in that folder. The question will say so. | new |  |
+| 2026-12-27 | 2 | harness | improvement | A run says what it was refused | A nightly job can look green though its main step was refused. The run will list every refused call, and can fail on any. | new |  |
+| 2026-12-27 | 1 | harness | bug | orrery attach -p fails when the run fails | A script using attach -p would see success even when the run fails or the connection drops. With this, it sees failure. | new |  |
+| 2026-12-27 | 2 | desktop | enhancement | Review shows the branch's work, committed or not | Once your agent commits, Review says there are no changes and you cannot comment. It will show everything since the branch left the default branch. | new |  |
+| 2026-12-27 | 1 | desktop | bug | Delete session and worktree checks before stopping | Deleting a session with its worktree can stop the agent and then fail. With this, it checks first and stops nothing if it cannot work. | new |  |
+| 2026-12-27 | 3 | harness | enhancement | Text piped into orrery run is read | Pipe a diff or log into orrery run -p and it is ignored without a word. It will join your message as an attachment. | new |  |
+| 2026-12-27 | 2 | harness | bug | What you typed is never lost | Clearing or replacing a half written message can lose it for good. With this, the up arrow brings it back. | new |  |
+| 2026-12-27 | 2 | sdk, site | bug | Extension doc examples work when copied | Some examples in the extension docs do not do what they say, sometimes silently. With this, they work when copied. | new |  |
+| 2026-12-27 | 3 | site | bug | The extension page shows what is really asked | The site misstates what an extension asks for and how you accept it. With this, you can judge trust on true facts. | new |  |
+| 2026-12-27 | 3 | harness | enhancement | Reply to the last answer in your editor, quoted | Answering several points of a long plan means scrolling and remembering. /reply will open the answer, quoted, in your editor. | new |  |
+| 2026-12-27 | 2 | desktop, harness | bug | Add a machine finds Orrery after installing it | After a good install on your Linux box or Mac, the app can say Orrery is not there, again and again. With this, it finds it. | new |  |
+| 2026-12-27 | 3 | harness | enhancement | Find in the conversation | In a long full-screen session you cannot search for an error or command seen earlier. You will press ctrl f and find it. | new |  |
+| 2026-12-27 | 3 | harness | improvement | Orrery says when it skipped your CLAUDE.md | With AGENTS.md and CLAUDE.md in one folder, only AGENTS.md is read, and nothing says so. You and the model will be told. | new |  |
+| 2026-12-27 | 4 | harness | bug | A node open to your network answers locally | A node opened to your network would refuse commands from its own machine. With this, they work. | new |  |
 | 2026-12-27 | 2 | desktop, sdk | feature | Punch list: point at what is wrong, send it all at once, check it all at a glance | Problem: Someone tries the app an agent just built. A menu covers a button, a total is wrong, a terminal warns, one diff line is odd. Each must be put into words. Then the agent says all done, and they must remember and find every spot again. With it: They press Point above the page, press the wrong thing and type "covers Pay now". A pin stays and keeps a picture of its spot. Terminal lines, files and the diff take notes into the same list. One Send gives the agent one numbered message in plain text. When it stops, "9 to check" opens one screen with nine rows: the note, then, now. Files and diffs show old and new lines; a terminal note shows its lines and whether they came back. They tick seven at a glance, press Not yet on one (it goes back), and open the real page only for the last. Only the person ticks. Smallest version: all of that for one session; pictures stay on this computer. The way there: every step works alone. 1. Review's queue becomes the list: each note gets a place, number and state (review.ts near 27 and 411). 2. Point, in the Browser extension: Native Shell 0.6.1 already runs a script in a page and hears back. 3. To check: one row for each note, then and now for files and diffs; views learn when an agent finished (clients/app/ui/sdk/app.ts near 87). 4. Note on a terminal selection (terminal.tsx near 545). 5. Pictures of the page: the web view takes none, so the app pictures its own window (clients/app/src/window.rs), and a second pane visits each address for "now". A menu that was open does not open again by itself: the row then says it could not get back to this spot, never a wrong "now". A new decision extends 0151, 0153, 0168, 0178, 0184 and 0192. Evidence: https://hackernoon.com/i-counted-every-time-i-corrected-my-coding-agents-here-are-the-7-mistakes (2026-12-22): 87 of 294 corrections were "said done, still broken", many in the UI. https://github.com/openai/codex/issues/22719 (2026-05-14, closed a day later, one key now sends several): people object to sending notes one by one. Closest: https://orca.dev/docs/browser/design-mode removes notes once sent; https://crit.md (2026-09-29) keeps them open, also on running pages, but lists no terminal; https://developer.chrome.com/blog/devtools-agents-context-comments (2026-12-08) queues comments, and the agent closes them. No then-and-now screen for pages was found. Why us: any agent's page, terminals, files and diffs share one window, and the app knows when it stops. Needs first: Fmy4x8qrnli. Invariants: none breaks; notes are typed in the pane, never in the page (12). | split |  |
-| 2026-12-27 | 2 | desktop | bug | On a Mac, pasting a screenshot reaches the agent | A Mac user with a screenshot on the clipboard, in Claude Code inside the desktop app. The app always takes ctrl v (clients/app/ui/terminal.tsx near 580), and cmd v arrives as an empty paste (near 582); both ask for the image, and every system but Windows refuses (clients/app/src/host.rs near 2417), saying to save it and drag it. Claude Code reads the image itself on ctrl v, https://code.claude.com/docs/en/interactive-mode , but the key never reaches it. Change: read the image with Clipboard.readImage of Native Shell, which turns a TIFF into PNG on a Mac, give it to orrery.pasteImage, save it with the existing code and type its path. Docs: desktop.md near 713, 724 and 753. | new |  |
-| 2026-12-27 | 2 | desktop, harness | feature | Open any session of the desktop app from any terminal | Problem: moving work into an app means it can be reached only there. Someone in Windows Terminal beside their editor, or over ssh from a laptop, goes back to the window or keeps important work in tmux; orrery attach reaches only the sessions of Orrery itself (orrery-cli-core/src/args.rs near 394). With it: orrery attach shop shows that session live, a shell or any agent, typing works, a key leaves it running. Rival: https://docs.paradev.com/cli/cli-reference , attach and a key to leave; claude attach covers only its own background sessions, https://code.claude.com/docs/en/agent-view . Evidence: https://github.com/manaflow-ai/cmux/issues/3003 , ten thumbs up for reaching sessions from elsewhere, though from app to app. Weighed: each session inside tmux, not on Windows; commands to read and send, for scripts; taking over a process that runs elsewhere, no general way known; a real attach, chosen. The node is ready: a list, a snapshot with 500 lines, input, size, detach (orrery-proto/src/terminal.rs near 185); the whole client is missing. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Choose the text size of the terminal | Someone with a 4K screen or tired eyes on the first day. The terminal is Cascadia Mono or Menlo at 13 (clients/desktop/ui/main.tsx near 79), with no setting, key or zoom; the only way is to scale the whole system. With it: font-size in the terminal part of the config, a row in Settings, Terminals, then commands for bigger, smaller and reset. Every terminal has it, https://learn.microsoft.com/windows/terminal/tips-and-tricks . The font itself waits: one that is missing puts the caret off its letters (main.tsx near 74). | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Your own entries in New session: an agent with your flags, or your own command | Someone who always starts Claude Code with the same flags. Picking Claude Code in Run starts claude directly (clients/desktop/ui/lifecycle.ts near 56), so their flags are skipped, and they go back to a plain shell, where the app has no mark, Continue or Allow. With it: extra arguments for each launcher, a list in the config of the person and a row in Settings, used by New session, Continue and a restart. Today only an own launcher extension does it, a copy of the whole manifest to maintain. cmux takes args in its agent actions, https://cmux.com/docs/custom-commands.md . Also: launchers.md near 226 and 250 promise a choice Other command that was not found in the app, fix the page in the same change. | new |  |
+| 2026-12-27 | 2 | desktop | bug | On a Mac, pasting a screenshot reaches the agent | On a Mac, pasting a screenshot into Claude Code in the desktop app is refused. With this, the agent gets the image. | new |  |
+| 2026-12-27 | 2 | desktop, harness | feature | Open any session of the app from any terminal | A session you started in the app can be reached only in the app. Type one command in any terminal, also over ssh, and go on there. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | Choose the text size of the terminal | The terminal text in the app has one small size, with no setting or zoom. You will set it, and change it from commands. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | New session starts your agent with your flags | Picking Claude Code in New session skips the flags you always use. You will set extra arguments once for each agent. | merged |  |
 | 2026-12-27 | 1 | desktop, harness | bug | Looking away from an agent does not clear needs you | Someone sees Claude ask for a permission, then switches to the browser. For a program that asked for focus reports, the loss of focus is sent as ordinary input (clients/app/ui/terminal.tsx near 221); the node takes all input as typing (orrery-node/src/terminal/mod.rs near 677) and clears needs you and the question (signals.rs near 114). The session goes back to working, the bell and the tray lose it, and Allow would be refused. That Claude Code asks for focus reports is what users read, https://github.com/anthropics/claude-code/issues/17010 , confirm with one real session. With it: it stays needs you until the person answers. Smallest: the window marks what it sends by itself (focus, answers on colours near 167, moves of the mouse) as not typed, and the node writes it without clearing; an older node still takes it. Test: ask, send the loss of focus, still asked. Mentioned only as a trap in Fmy5n5dh2q2. | built | run18: It calls you when it needs you, and only then |
-| 2026-12-27 | 2 | desktop, harness | bug | One stuck session does not stop typing in the others | Someone pastes a long log into an agent that does not read its input, then goes to another session. All local sessions share one connection; the node answers its requests one at a time (listener/channel.rs near 253) and waits for each terminal request and for node.processes (orrery-transport/src/node.rs near 897), while view requests run beside (near 926). terminal.input ends in a write that can block with no limit (orrery-node/src/terminal/pty.rs near 179). Then keys for each other session wait, output stops too, and keys pile up without a bound (clients/app/src/node.rs near 240). Milder: the Performance line asks node.processes each 2 seconds and keys wait behind it. With it: only the stuck session waits, and it says the program does not read what you type. Smallest: a bounded writer for each terminal, and node.processes beside. Not run: write the test first, a program that never reads, 1 MB pasted, a second terminal still echoes; Windows may absorb more. | new |  |
-| 2026-12-27 | 2 | sdk, desktop | bug | A slow command of a view no longer fails after 30 seconds | Someone creates a worktree of a large repository, or pushes with slow hooks, in our own views: after 30 seconds the app says the node did not answer, while the work goes on (clients/app/src/node.rs near 432; the call runs in its own task, orrery-transport/src/node.rs near 926). Worktrees, Pull requests and Changes can all meet it, and so does an author whose view runs pnpm test. For authors also: on Windows exec starts the bare name (orrery-transport/src/view.rs near 887) and never finds the cmd files npm installs, and pnpm.cmd does not match a grant for pnpm (orrery-policy/src/view.rs near 845). views.md near 1269 says exec answers when the program ends. With it: exec of pnpm test works on Windows and on a Mac, and a long command ends with its real result. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Performance shows how long an agent is done, with Stop beside its memory | Someone with twelve sessions on a laptop with 16 GB, two at work and ten finished. Performance shows the memory of each agent when opened, and neither how long it has been done nor a way to act; they look for the session, press Stop, and later Continue. With it: done since for each session and a Stop there, which keeps the conversation for Continue. One person measured about 390 MB given back for each idle session, https://github.com/anthropics/claude-code/issues/88524 . | new |  |
-| 2026-12-27 | 3 | desktop | improvement | The Mac window sleeps when minimised | Someone on a MacBook on battery with the app minimised. The window loop runs each 50 ms in every state (window.rs near 453); Windows goes down to 500 ms (near 168). | later |  |
-| 2026-12-27 | 4 | harness, sdk | bug | A private GitHub repository installs, and its new versions show | Someone who keeps their own extension in a private repository. Decision 0104 promises both and neither works: part 7 says a token opens a private repository, and the download uses the public address of the file, which refuses (orrery-registry/src/github.rs near 399, docs-site/extend/install.md near 276 says so); part 9 says an install from a repository updates when a scan finds a newer release, and the scan is called only at install, updates are marked only for ids of the list (browse.rs near 226). | new |  |
-| 2026-12-27 | 3 | harness, desktop, phone | feature | Away: every agent on your phone, and what it built opens there | Problem: Someone starts Claude Code, Codex and Pi and goes out. One asks a question and waits until they are back. Another is done, but its result shows only at the desk. With it: The phone rings: shop, Claude Code, needs an answer. They read the whole command and press Allow. Pi is done, and its row has "Open what it built". The page Pi runs on the computer opens, live. They press the button Pi just added, see a wrong total, and write "total ignores the discount" under it. That is Pi's next task. Smallest version: This computer, over the person's private network, such as Tailscale: the ring, Allow, Deny, Stop, a message, and the page with a note under it. No Orrery app or account. A phone may answer only, or also write; never in a shell. Allow and Deny work for Claude Code first, the others ring and open. The way there: 1. Fix the question bugs below; the node picks the answer keys. 2. A separate door in the node: loopback only, off by default, never /control. Each phone has its own key, which ends. 3. The phone page, a client anyone can replace, then the sealed ring (cloud/server/src/webpush.rs, moved to a shared crate), then Stop and messages. 4. Last, the built page. The node already reads each session's processes (orrery-node/src/processes.rs); new: the ports they listen on. The person picks which are passed on, at an address apart from the phone page, so what an agent built can never press Allow. 5. Other agents' questions, diffs, mods' cards, SSH machines. Evidence: opened 2026-12-28. Prompts missing on Claude's phone remote, open since 2026-03-18, 36 thumbs up: https://github.com/anthropics/claude-code/issues/35637 . Notes on a running page from the phone, set up by hand, dated 2026-12-14: https://lobehub.com/mcp/winlin926-carry-preview . Closest: another product, approvals and a browser on the phone without an account, but no limited phone and no notes on the page: https://orca.dev/docs/mobile (undated). Paseo closed previews on the phone as not planned: https://github.com/getpaseo/paseo/issues/4185 (2026-09-06). Why us: Sessions live in the node: they go on with the window closed, and it can tell which session runs which page. Needs first: Fmy5pzgb0l4, Fmy5nigmn2b, Fmy5nuzaxpp, Fmy4xf2sfaw, Fmy5kymb14a; soon after Fmy4x8sgfuj, so the computer stays awake. Phone boards. A proposed decision amending 0037, 0044, 0148, 0161 and 0173. Invariants: None breaks while both addresses stay on loopback. | new, big |  |
-| 2026-12-27 | 2 | desktop | improvement | Allow shows the command it allows | Someone with four sessions answers from the Needs you list. The row carries only the message of Claude, Claude needs your permission to use Bash (orrery-node/src/cmd/node.rs near 2323, launcher args in extensions/crates/orrery-ext-provider-claude-code/orrery.toml), so Allow is blind unless they open the session, and it comes some seconds late. With it: shop, Bash, the command itself, then Deny and Allow; a command that was cut says so. The PermissionRequest hook of Claude Code carries the tool and its input as it asks, https://code.claude.com/docs/en/hooks . Smallest: Claude Code, the command of Bash or the path of a file. Traps: the later notification makes a new id and replaces the words (terminal/signals.rs near 97), keep the first; the text is cut at 300 characters with no mark (terminal/wire.rs near 214) and the list shows one line (clients/desktop/ui/needs.tsx near 182), both could hide the end; test what a silent hook does; commands can hold secrets, keep them out of the system notification at first. Extends 0173. | new |  |
-| 2026-12-27 | 2 | harness, sdk | bug | A model of another provider named by an extension or an agent is refused, not sent to the wrong one | An author follows docs-site/extend/models-and-session.md near 50 and names anthropic:claude-haiku-5-5 as the cheap model. In a session on another provider the whole name goes to that provider (orrery-harness/src/facades/model.rs near 265 and 290), the call fails, and the default falls back to the model of the caller (near 101), so the cheap model becomes the expensive one without a word. An agent file with a model has the same limit (orrery-kernel/src/run.rs near 444). With it: refused with this session runs on X, name one of its models, and the page says so. | new |  |
-| 2026-12-27 | 4 | harness | bug | orrery replay says that it leaves out the work of subagents | Someone replays a session to see what a subagent did, or a script reads the frames. replay reads only the root branch (orrery-cli-core/src/cmd/replay.rs near 61), and docs-site/automate/wire.md near 156 says it gives every frame of the stored session. Smallest: the page and a line on stderr say how many branches were left out; later, an option to include them. | new |  |
+| 2026-12-27 | 2 | desktop, harness | bug | One stuck session does not stop typing elsewhere | A long paste into an agent that stops reading could freeze your other sessions. With this, only that session waits. | new |  |
+| 2026-12-27 | 2 | sdk, desktop | bug | Slow commands in a view end with their result | A slow push or a new worktree of a large repository would fail after 30 seconds while the work goes on. You get the real result. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | Performance shows finished agents, with a Stop button | Finished agents keep their memory, and Performance neither says since when nor lets you stop them. It will do both. | new |  |
+| 2026-12-27 | 3 | desktop | improvement | The Mac window rests when minimised | On a Mac, the minimised app keeps waking as often as when you use it, also on battery. It slows down, as it does on Windows. | later |  |
+| 2026-12-27 | 4 | harness, sdk | bug | Private GitHub extensions install and show new versions | You cannot install your extension from a private repository, even with a token. New versions of repository installs are not marked. Both will work. | new |  |
+| 2026-12-27 | 3 | harness, desktop, phone | feature | Answer your agents from your phone | You go out, and an agent waits for a yes until you are back. Your phone rings: read the command, press Allow, and open what another agent has built. | new, big |  |
+| 2026-12-27 | 2 | desktop | improvement | Allow shows the command you are allowing | Answering from Needs you, you only see that Claude wants to use Bash. You will see the command itself before you press Allow. | new |  |
+| 2026-12-27 | 2 | harness, sdk | bug | Naming a model of another provider is refused clearly | An extension or agent that names another provider's model gets it sent to yours, where it fails. You would be told why instead. | new |  |
+| 2026-12-27 | 4 | harness | bug | orrery replay says it leaves out subagent work | You replay a session to see what a subagent did, and it is not there, though the docs promise every frame. You would be told it is left out. | new |  |
 | 2026-12-27 | 2 | harness | bug | The agent can read back the output that Orrery kept for it | Someone runs the own agent of Orrery in the desktop app in a folder they picked. A build prints more than the cap, or runs in the background; the agent is told to read the kept file and the rules refuse it, so it runs the command again. The released app does not have this: its agent works in the home of Orrery, where the state is too. run2 and run3 of the builder bring it, since the home is closed to file tools (orrery-policy/src/home.rs) and the session works elsewhere. Today it already happens to sessions in a worktree made by the node and to nodes with their own state folder. No other tool gives the output; the shell can, after a question, and never under run -p. With it: a session reads its own kept output and logs wherever they are, and deny rules still win. Read in the code, not run. | built | run20: Long output keeps its exit code and its end, and the agent can read what was kept |
-| 2026-12-27 | 3 | site | improvement | Docs: comment on a plan of Claude Code in Files | Someone who gets a long plan from Claude Code in the desktop app, agrees with most of it and wants to change two points; today they type them from memory. With plansDirectory set to ./plans in the Claude settings of the project, the plan is a file in the folder of the session, which Files shows as a page and lets them comment on; the notes go back as one message. A short recipe in desktop.md. https://code.claude.com/docs/en/permission-modes.md | new |  |
-| 2026-12-27 | 1 | desktop | bug | Each way out of the app asks about files you have not saved: tray, cmd Q, an update | Someone edits a file in the app, then on a Mac presses cmd Q, or on Windows picks Quit in the menu of the tray: the app ends without a question, neither for the unsaved file nor for running sessions, and the change is lost. The close button asks (clients/desktop/ui/winbuttons.tsx near 72). On a Mac the toolkit asks only when the app listens to quitRequest (nsh-platform-macos app.rs near 889 and 1049) and no client does; on Windows the tray posts the quit directly (clients/app/src/window.rs near 1037). With it: the same question on each way out. Read in the code, not run. | new |  |
-| 2026-12-27 | 2 | desktop | bug | On a Mac the app is called Orrery in its menu | Someone opens the app on a Mac and reads nsh and Quit nsh in the menu bar. The package has the right name in its Info.plist, but the start passes no title (clients/app/src/window.rs near 523) and the toolkit puts its own over it (nsh-platform-macos app.rs near 1237 and 1270). With it: Orrery. | new |  |
-| 2026-12-27 | 2 | desktop | bug | A shell profile that never ends does not stop the Mac app from opening | Someone has a program started in the background in their .zshrc. The app asks the login shell for its PATH before any window or log; the shell is given 5 seconds, then the reader of its output is awaited with no limit (orrery-platform/src/unix.rs near 291), and a program that keeps the output open holds it for ever, so the app never opens. With it: it opens after the limit with the usual PATH and says so in the log. Test with sleep in the profile. | new |  |
-| 2026-12-27 | 3 | desktop | bug | No banner on a Mac for the agent you are watching | Someone watches an agent finish and gets a banner about it. The check of the focus always answers no outside Windows (clients/app/src/notify.rs near 260), while desktop.md near 1277 promises never. A check for the Mac exists already in clients/app/src/window.rs near 281. | new |  |
-| 2026-12-27 | 1 | desktop | bug | On a Mac, Option types the characters of your keyboard | A German developer types the at sign, Option and L, to name a file in Claude Code, and nothing comes; the tilde too, and each accented letter of a Polish keyboard. The terminal sends Option with a letter as Meta on each system (clients/app/ui/terminal.tsx near 90), a rule written for Windows. The only way is to paste the character. The need is known: https://github.com/anthropics/claude-code/issues/22174 , 18 thumbs up, and https://github.com/anthropics/claude-code/issues/37332 , though both are about the handling of Claude Code itself. Ghostty takes Option as Alt only on layouts of the United States, https://ghostty.org/docs/config/reference . With it: the same rule, and a key option-as-alt in the terminal part of the config, true, false, left or right. Two presets also take Option with digits (clients/desktop/ui/keys.ts near 67). It follows a change of layout. Confirm on a real Mac. | new |  |
-| 2026-12-27 | 2 | desktop | improvement | The command keys of a Mac work on the first day | Someone from iTerm2 presses cmd T and nothing happens; cmd W closes the whole window, or asks to. The default keys are the leader on each system (clients/app/ui/keybind.ts near 17), the Mac preset closes with ctrl W and has no cmd T (clients/desktop/ui/keys.ts near 94), and command keys do nothing while a view has the keys (clients/app/src/window.rs near 384). The leader, ctrl space, is taken by macOS to change the keyboard when there are two. Rival: https://github.com/manaflow-ai/cmux uses cmd N and cmd W. With it, on a Mac with no preset written: the Mac preset, cmd T for New session, cmd W closes the pane, shift cmd W the window. Settings also names the leader Ctrl+B (keys.ts near 132) and it is ctrl space. Amends 0168 part 2. | new |  |
-| 2026-12-27 | 2 | harness | bug | Orrery without a screen: each question as numbered lines | A blind developer with screenReader on opens a repository that has a .orrery, then types /model. The mode is documented (docs-site/use/tui.md near 212) and draws only turns: the trust question is sent as a screen that is never drawn there (orrery-cli-core/src/ask.rs near 297, clients/ratatui/src/app.rs near 1498), so there is an empty box and no answer works; /model, /resume and /extensions go the same way (flows.rs near 887 and 1521). The permission prompt is one row cut to the width, at 40 columns before deny (widgets/question.rs near 170 and 201). With it: trust this folder, 1 yes, 2 no, type a number; the same for models, sessions and permissions, each printed once and whole. Evidence: https://github.com/anthropics/claude-code/issues/36765 , 79 thumbs up, and https://github.com/anthropics/claude-code/issues/39900 , 49. Claude Code has it now, https://code.claude.com/docs/en/accessibility.md . Weighed: the screen drawn inline, still a moving list; a plain client of its own, later; reading aloud ourselves; numbered lines, chosen, both halves exist (flows.rs near 862, ask.rs near 506). Also: the end of a long answer is hidden until the turn ends, the live part is drawn from the top (live.rs near 209). Test: a run that trusts a folder, changes the model and denies a command, reading only the scrollback. Checked again on 2026-12-30: the permission request is printed once and whole now, and its choices wrap under 64 columns. Left: the inline screen draws no declared list and no overlay (clients/ratatui/src/app.rs near 1638 to 1803, keys near 2342), so the trust question and the pickers of a question are not shown, and there are no numbered lines. | new |  |
-| 2026-12-27 | 2 | desktop | improvement | The text of an agent stays readable on the light theme | Someone on the light theme, or who changes to it at noon with Claude Code running. The app keeps the colours of the program as they come (clients/app/ui/sgr.ts near 289, desktop.md near 1632), so white made for a dark screen on our light background has a contrast of about 1.35, and faint text, which we blend ourselves (near 315), about 2.5; 4.5 is the usual floor. With it: text too close to its background is moved until it reads, and a key turns it off. VS Code does it by default, https://code.visualstudio.com/docs/terminal/appearance ; Ghostty has minimum-contrast, https://ghostty.org/docs/config/reference . Agents do not fix it for us, https://github.com/anthropics/claude-code/issues/11371 . Smallest: text only, both themes, 4.5, 3 for faint, in the one function that all colours pass. Leave cells where text and background are the same; reverse video apart; cache by pair, it is a hot path. Against: it changes colours the program chose, art can shift. | new |  |
-| 2026-12-27 | 3 | harness | bug | The way back to a session is readable on a white terminal | Someone on a light terminal ends a session. The summary with the orrery --resume line is printed in the near white of the dark theme on the normal terminal (clients/ratatui/src/host.rs near 215, paint.rs near 120), a contrast of about 1.3, so the line they need the next day cannot be read. With it: the default colour of the terminal, bold or faint only. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | One key from any app shows the next agent that needs you | Someone works in their editor with three agents at work and hears that one waits. With it: a global key, off until set, brings Orrery forward on the next session that needs them, longest first; pressed again it hides Orrery and the editor is back. It works for each agent, on Windows and on a Mac, the toolkit has global keys on both (nsh-platform-macos global_shortcut.rs). Today they find the window and then the session. | new |  |
-| 2026-12-27 | 1 | harness | bug | orrery can be read in a terminal with a light background from the first start | Someone installs orrery and starts it in a terminal with a light background. The dark palette is the default wherever full colours are assumed, which is each terminal on Windows and each one that sets COLORTERM or TERM_PROGRAM (clients/ratatui/src/host.rs near 159); it draws its near white text on the own background of the terminal (terminal.rs near 65), a contrast of 1.32 on white, so the first screen cannot be read. The way out, ORRERY_THEME=paper, is only in the docs (tui.md near 187 and 196). With it: a light terminal gets the light palette at the first start, and a theme the person named always wins. Codex asks the terminal too, https://raw.githubusercontent.com/openai/codex/main/codex-rs/tui/src/terminal_palette.rs . Which terminals are light by default was not checked. Read in the code, not run. | new |  |
+| 2026-12-27 | 3 | site | improvement | Docs: comment on Claude Code plans in Files | To change two points of a long plan, you type them from memory. A short recipe will show how to comment on the plan in Files. | new |  |
+| 2026-12-27 | 1 | desktop | bug | Quit asks about files you have not saved | Only the close button asks about unsaved files. Other ways out would close the app and lose your change. All of them will ask. | new |  |
+| 2026-12-27 | 2 | desktop | bug | On a Mac, the menu says Orrery | The menu bar of the Mac app reads nsh and Quit nsh. It will read Orrery. | new |  |
+| 2026-12-27 | 2 | desktop | bug | The Mac app opens despite a stuck shell profile | A program started in the background by your .zshrc can keep the app from ever opening. It will open after a short wait. | new |  |
+| 2026-12-27 | 3 | desktop | bug | Mac banners when an agent you watch finishes | On a Mac you would get a banner for the agent you are already watching, though the docs promise never. You get none. | new |  |
+| 2026-12-27 | 1 | desktop | bug | On a Mac, Option types your keyboard's characters | In the Mac terminal, Option would not type characters such as the at sign on a German keyboard. Your keyboard's characters will work. | new |  |
+| 2026-12-27 | 2 | desktop | improvement | Mac command keys work on the first day | On a Mac, cmd T does nothing and cmd W closes the whole window, or asks to. With no preset written, Mac keys will apply. | new |  |
+| 2026-12-27 | 2 | harness | bug | Screen reader mode asks its questions as numbered lines | With screen reader mode on, the question to trust a folder and the model list are not shown. They become numbered lines you answer. | new |  |
+| 2026-12-27 | 2 | desktop | improvement | Agent text stays readable on the light theme | Colors made for a dark screen can be nearly invisible on the light theme. Text too close to its background will be adjusted until it reads. | new |  |
+| 2026-12-27 | 3 | harness | bug | The way back to a session reads on white terminals | On a light terminal, the line that says how to resume your session is nearly invisible when you quit. You will be able to read it. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | One key shows the next agent that needs you | From your editor, you hear an agent waits, then hunt for the window and session. One key will bring you there. | new |  |
+| 2026-12-27 | 1 | harness | bug | Light terminals are readable from the first start | On a light terminal, orrery can start with near white text you cannot read. It will start with a light look there. | new |  |
 | 2026-12-27 | 1 | desktop | crash | Orrery always opens, with your last good setup | Problem: one file holds each folder, session, tab and machine, and when it cannot be read the app does not open. The start loads config-ade.toml before any window and ends on an error (clients/app/src/lib.rs near 92): a wrong edit by hand or by an agent, a key written by a newer version (unknown keys are refused, orrery-config/src/ade.rs near 154, so going back a version or two versions on one synced home stops it), a file cut by a power loss (the shared writer renames without syncing, atomic.rs near 39). An empty file reads as an empty setup, all sessions gone without a word. On a Mac the reason goes only to stderr (clients/desktop/src/main.rs near 129). No copy of the file is kept. With it: the window opens and says your setup could not be read, line 41, opened with the one from 14:32, with Open the file and Use this one; the bad file stays aside; an unknown key gives a notice. Evidence, others: https://github.com/anthropics/claude-code/issues/28847 , 26 thumbs up, where Claude Code recovers from its own copy. Weighed: only a clearer error; sessions in a database, against decision 0003; a full history with undo; the last good copy, chosen. Traps: edit refuses unknown keys too (ade.rs near 1700); a file emptied on purpose; an older app must not write over the newer file; never defaults in silence. | built | run11: Orrery Desktop always opens, with your last good setup |
 | 2026-12-27 | 1 | desktop | bug | Installing an update asks about files you have not saved | Someone with an unsaved edit in Files presses Update now, and the edit is lost without a question; with the updates mode auto it can happen at an hourly check with nobody pressing anything. installUpdate goes straight to the host (clients/desktop/ui/update.tsx near 77), which ends the app after starting the setup (clients/desktop/src/update.rs near 750), and auto installs when it finds a version (near 679); askBeforeQuit (clients/desktop/ui/tabs.ts near 196) is not on that path. The popup promises that sessions keep running, so people press it without care. With it: the same question as at the close; in auto the install waits until all is saved and the chip says why. Ask before the download and look again after it. Read in the code, not run. With Fmy5ohg3vrk. | merged |  |
-| 2026-12-27 | 2 | desktop, sdk | bug | What a view stored survives a damaged file | Someone has twenty comments waiting in Review. The stored values of a view that cannot be read count as empty (clients/app/src/stored.rs near 30), and the next save writes over them, so the comments are gone; there is no sync before the rename (near 69). Two app processes each keep the file in memory (clients/app/src/host.rs near 1420) and write it whole through one temporary name (stored.rs near 68), so the last one wins. With it: a bad file is set aside and said, the write goes through the shared writer, and a second process reads again under the lock. Whether a second app can start was not checked. | new |  |
-| 2026-12-27 | 4 | harness, desktop | improvement | Old installers and the terminal log are cleaned | Someone after a year of daily use wonders why the home folder is large. Kept output of tools has no limit in total or age, only orrery session rm removes it (orrery-cli-core/src/cmd/session.rs near 430); each installer of an update stays in the temporary folder (clients/desktop/src/update.rs near 742); logs/orrery.log only grows (orrery-cli-core/src/logging.rs near 60). CLAUDE.md says no log grows without a bound. With it: a limit in age and size for each, said in the docs, and never the output of a session still open. | later |  |
-| 2026-12-27 | 4 | harness | bug | Two changes of config.toml at once keep both | Someone changes a setting in a session while another one or the app changes a second one. UserConfig reads, then saves, with no lock across the two (orrery-config/src/edit.rs near 78 and 473), so one of the two is lost without a word; Add-ons takes the lock (clients/app/src/enabled.rs near 124). With it: the same lock for each write. The window is probably short. | new |  |
-| 2026-12-27 | 3 | sdk, desktop | enhancement | A view knows when an agent is working and when it is done | Someone writes a board of their agents, or a view that refreshes when a reply ends. The app knows working and done, and both bridges turn them into running (clients/app/ui/sdk/app.ts near 88, clients/app/src/wasm_views.rs near 891), while a mod in JSON gets the start and the end of a turn (clients/app/src/surfaces.rs near 379), so code can do less than JSON. The page names state without its values (docs-site/extend/views.md near 170). With it: a new optional field activity, working or done, in both bridges, the test double and the docs; views that test for running keep working. Decision 0143 chose three states, so it is amended. Only Claude Code reports well today, until Fmy5kymb14a. | new |  |
+| 2026-12-27 | 2 | desktop, sdk | bug | What a view stored survives a damaged file | If a view's stored file were damaged, your waiting review comments would be erased by the next save. The file is kept and you are told. | new |  |
+| 2026-12-27 | 4 | harness, desktop | improvement | Old installers and logs no longer pile up | After a year of daily use your home folder can be large, because some things are never removed. Each now has a limit of age and size. | later |  |
+| 2026-12-27 | 4 | harness | bug | Two settings changed at once are both kept | If two places change your config.toml at the same moment, one change could be lost without a word. Both will be kept. | new |  |
+| 2026-12-27 | 3 | sdk, desktop | enhancement | A view knows when an agent is working or done | A view you write cannot tell if an agent is working or done, only that it runs. It will get that state. | new |  |
 | 2026-12-27 | 2 | desktop, harness | enhancement | Orrery says when Claude Code waits for its limit and needs you to go on | Someone leaves Claude Code at work, the limit of the plan is reached, and Claude waits to go on alone; after the computer slept it waits for Enter, or it gives up, and nobody is told. Claude Code sends notifications for this since 2.1.234: quota_auto_resume_stale, quota_auto_resume_disabled and quota_auto_resume_fired, https://code.claude.com/docs/en/hooks.md . With it: the first two show needs you, the third shows working. Three more matchers in the hooks of our launcher (orrery-ext-provider-claude-code/orrery.toml near 22), no change in Rust. | merged |  |
-| 2026-12-27 | 3 | harness, site | enhancement | Use orrery with the ChatGPT plan you already pay for | Problem: people who pay for a plan and have no API key cannot send a first message. Someone with ChatGPT Plus installs orrery and picks openai; the only way in is a key (orrery-ext-provider-openai/src/auth.rs near 20), and the sign in of Anthropic and Gemini needs an OAuth client of their own. With it: in /providers, Sign in with ChatGPT, the browser opens, they approve, pick a model and type; /model says your ChatGPT plan. Evidence: OpenAI documents it for open source and locally hosted apps, https://developers.openai.com/siwc/token-sharing-open-source and /sign-in ; announced on 29 September, https://workos.com/blog/sign-in-with-chatgpt-plan-usage-scope . Rivals have it: OpenClaw, OpenCode, Pi and T3 are listed on https://learn.chatgpt.com/docs/sign-in-with-chatgpt ; Pi signs in with Copilot too, https://docs.earendil.com/pi/latest/subscriptions . Weighed: drive the codex program; Codex over ACP; Copilot first, parked in 0114; a free starter model paid by us; the official sign in, chosen, no borrowed identity. Our provider already calls the responses API with store false and stream true, and orrery-oauth has the browser part. Smallest: ChatGPT only, on a computer with a browser. Traps: max_output_tokens must be left out, some tools are refused, https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations ; which plans count is not clear, https://help.openai.com/articles/20001542 ; it is a preview; decision 0003 part 7 makes the client id configuration, amend it; the token stays in core. | new, big |  |
-| 2026-12-27 | 3 | desktop | enhancement | Welcome offers the folders you used with Claude Code | Problem: the work of a newcomer is already in their agent and the new app opens empty. Someone with Claude Code in one terminal and several projects opens Orrery Desktop; Welcome shows none of their projects, then New session asks for a directory and an agent; import knows only the old app and cmux (clients/app/src/sessions.rs near 867). With it: Welcome has a button, Show the folders you used with Claude Code, and reads nothing before the press; then up to five folders of the last 14 days, not ticked; the ticked ones become folders with a stopped Claude Code session, and Continue opens the last conversation there. Evidence: https://github.com/anthropics/claude-code/issues/43786 , 437 sessions in the terminal and one seen in the desktop app. Others: the app of ChatGPT imports projects and chats, https://learn.chatgpt.com/docs/import.md ; the first opening of the Code tab in Claude Desktop makes environments from the most used folders, https://code.claude.com/docs/en/desktop . Weighed: titles and conversations by id, from a private format; a command in the old terminal; a panel of history, Fmy5kiafbd2. | new, big |  |
-| 2026-12-27 | 2 | desktop | bug | An imported conversation reopens itself, not the last one | Someone imports their sessions, and the dialog says that a Codex one continues its conversation. The import says so for any agent with an id (clients/app/src/sessions.rs near 973), the Codex launcher has only resume --last (extensions/launchers/codex/orrery.toml near 22), and Continue falls back to it without a word (clients/desktop/ui/spawn.ts near 175), so the last conversation of the folder opens instead. With it: Codex opens by id, https://learn.chatgpt.com/docs/developer-commands?surface=cli , and an agent that cannot says so before. | new |  |
+| 2026-12-27 | 3 | harness, site | enhancement | Use orrery with the ChatGPT plan you already pay for | You pay for ChatGPT and have no API key, so you cannot send a first message in orrery. Sign in with ChatGPT and start typing. | new, big |  |
+| 2026-12-27 | 3 | desktop | enhancement | Welcome offers the folders you used with Claude Code | You already have projects in Claude Code, but Orrery Desktop opens empty. Press one button, tick your folders, and continue your last conversation there. | new, big |  |
+| 2026-12-27 | 2 | desktop | bug | An imported Codex conversation reopens itself | After an import, continuing a Codex conversation would open the folder's last one instead. You get the one you picked. | new |  |
 | 2026-12-27 | 4 | site | bug | The harness page and Settings say what is really there | A newcomer reads Sign in or paste a key on the harness page (landing/harness.html near 1335), and OpenAI has no sign in while Anthropic and Gemini need an OAuth client of their own. desktop.md near 1024 lists the pages of Settings without Migrations and Skill (settings.tsx near 66). | merged |  |
 | 2026-12-27 | 2 | harness | bug | A setting you write counts, or Orrery says it does not | Problem: a person cannot tell a setting that works from one Orrery never reads. Someone writes modle, or contextLength = 32768 as a number, and nothing is said, though config.md near 66 promises that a misspelt key or a wrong type fails at load. Only a few tables check their names (orrery-config/src/validate.rs near 146), config set only parses the TOML (edit.rs near 413) and config explain calls the wrong key in force (explain.rs near 108). With it: at the start, config.toml:12 nothing reads this key, did you mean model; config set refuses it, explain says so, a wrong type fails with its line. Evidence, the same fault elsewhere: https://github.com/anthropics/claude-code/issues/94232 , closed as stale without reactions; https://claudelab.net/en/articles/claude-code/claude-code-settings-typo-key-silently-ignored-doctor-gate . Weighed: strict types, loses the lines and an older version would refuse a newer file; record which keys the code reads, false alarms; only a test of page against code; one table of keys, chosen, it serves the loader, set, explain, the page and the test. Smallest: name and type of each core key, checked after the merge, warn on unknown names, refuse wrong types; free parts stay free. Traps: the old provider table, the list of extensions, and live keys no page names (retry.baseMs, node.image) go in first; one false warning teaches people to ignore them. The test that each documented key has a reader is in Fmy4xx7z533. | built | run14: A setting you write counts, or Orrery says it does not |
 | 2026-12-27 | 4 | desktop | bug | Settings of the desktop app do what their page says | Someone edits config-ade.toml by hand while the app runs. A wrong layout.height is taken without a message and the next start fails: the watch uses the unchecked load (clients/app/src/config_watch.rs near 18), the start the checked one (lib.rs near 92). After any bad edit notifications.when never notifies again (notify.rs near 311) and updates.mode off offers updates (clients/desktop/src/update.rs near 558), though the page says near 498 that the setup before stays. Settings offers layout.size.right, which sizes nothing (settings.tsx near 586). The page: layout.left makes header buttons, shown is one for each folder, and the table leaves out notifications.cue and volume, log.trace, feedback.errors and terminal.copy-on-select. | merged |  |
 | 2026-12-27 | 2 | harness | bug | A context size written as a number is used, and a wrong price is refused | Someone runs orrery config set providers.ollama.contextLength 32768, or writes it by hand as TOML writes numbers. Our own command writes a number (orrery-config/src/edit.rs near 324) that is dropped without a word, and the default size runs; only the text form works (orrery-harness/src/config.rs near 615). Under prices, an entry with a text, a decimal or without outputPerMillion is skipped (near 680), the cost shows a dash and maxUsd stops nothing for that model (orrery-kernel/src/budget.rs near 116). With it: a whole number counts, and what cannot be used is refused with its line. | built | run14: A setting you write counts, or Orrery says it does not |
-| 2026-12-27 | 1 | harness | bug | One long request goes on when the window fills | Someone gives orrery one large task and leaves. When the conversation fills, only what came before the current request can be summarised (orrery-kernel/src/turn.rs near 1113 and 2512), and the results of tools of this request are never cleared (near 4038), so once the request alone fills the window the run stops (near 1334) with a message that says even after compacting, though nothing may have been compacted (orrery-cli-core/src/session.rs near 2446). A new message would probably go on, and nobody is there to send it. Small local windows get there first; Claude holds longer. With it: finished steps of the request are summarised, the request and the latest steps stay word for word, the marker shows, the work goes on. Claude Code compacts so a long conversation does not end the session, https://code.claude.com/docs/en/context-window.md . Decision 0119 says the results of this turn are not cleared, so it needs a small one; 0120 part 7 on reasoning bound to the text before it. Test: a fixture request whose tool output is larger than the window finishes with the first request unchanged in the last call. Read in the code, not run. | new |  |
-| 2026-12-27 | 2 | harness, desktop | improvement | Your own words survive when the conversation is made shorter | In a long task the person says at minute 20 never touch the public API, and at minute 90 yes, the second way. The window fills and one model writes free text of all of it (orrery-kernel/src/context.rs near 416); nothing checks what is kept, and a rule given with /compact goes at the next automatic one (turn.rs near 2739). With it: their messages stay word for word beside the summary, newest first within a share of the window, with the end of the answer before a short reply such as yes; the marker says 14 of your messages kept. Others: Codex keeps up to 20000 tokens of the words of the user, https://raw.githubusercontent.com/openai/codex/main/codex-rs/core/src/compact.rs ; Pi keeps the last 20000 tokens, https://raw.githubusercontent.com/badlogic/pi-mono/main/packages/coding-agent/docs/compaction.md ; Claude Code says early instructions may be lost, https://code.claude.com/docs/en/how-claude-code-works.md . | new |  |
-| 2026-12-27 | 2 | harness | bug | The summary of a long conversation uses the model in use and is never cut without a word | Someone in a long session. After /model the summary still asks the model of the start (orrery-harness/src/build.rs near 1244 and context_parts.rs near 275): with the same provider the old model writes and bills, with another one it is probably refused and a full conversation then stops; a session started with no model asks one called fixture (orrery-cli-core/src/cmd/mod.rs near 314). The summary may write 2048 tokens (orrery-kernel/src/context.rs near 430) and the reason the model stopped is not read (near 585), so a summary cut in the middle is saved as whole. The list of changed files covers only what came since the last summary (turn.rs near 2704). With it: the model in use writes it, a cut one is asked again with more room or fails where they see it, and the list keeps the files of before. Read in the code, not run. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | A new worktree runs the setup you chose before the agent starts | Problem: every parallel task starts in a folder where the project cannot run. Someone starts four agents on a web app; New session makes the worktree with a plain git worktree add (clients/desktop/ui/new-agent.tsx near 261, spawn.ts near 62) and they install by hand in each, or each agent finds out by failing. With it: the first New session in a repository shows one line, Prepare, filled in from the lockfile, pnpm install, or from the setup file of another app; they accept or change it; each later worktree runs it where they can see it, then the agent starts, of any maker; when it fails, the last lines, Try again and Start anyway. Evidence: https://github.com/anthropics/claude-code/issues/27744 , about 29 thumbs up, closed; https://github.com/openai/codex/issues/27584 , 15 thumbs up, open; an install of 3 minutes in https://hackernoon.com/worktrees-let-ai-agents-work-in-parallel-your-repo-may-not-be-ready-and-your-head-cant-keep-up . Rivals have it: https://docs.paradev.com/setup-teardown-scripts , https://www.conductor.build/docs/reference/scripts , https://learn.chatgpt.com/docs/environments/local-environment ; another product reads conductor.json, https://orca.dev/docs/migrate-from-conductor . Weighed: only copied files, Fmy4x8qwsbj; ask the agent, tokens each time; a file format of our own; a pool of warm worktrees; one command from what exists, chosen. Smallest: this computer, one command for each repository, saved in the user file. Traps: a command of a repository never runs unseen, tie the yes to the repository and the text of the command; Orrery's own agent opens without a terminal; an older app refuses a new key, Fmy5otaf90p. After Fmy4x8qwsbj. | new, big |  |
-| 2026-12-27 | 2 | desktop | improvement | A new branch says where it starts, and can start from main | Someone whose checkout is on an old feature branch starts four agents. New session branches from what is checked out (clients/desktop/ui/spawn.ts near 62) and never names it (new-agent.tsx near 493), so all four start on old code. With it: From: the current branch, or origin/main with the age of its last fetch. Evidence: https://github.com/anthropics/claude-code/issues/28958 , 13 thumbs up; https://github.com/anthropics/claude-code/issues/93703 , one reporter lost about 45 minutes. Claude Code starts from the default branch of the remote and fetches when a day old, https://code.claude.com/docs/en/worktrees . Smallest: the choice, no fetch. Traps: no-track, or the branch follows origin/main; the list of git commands the host allows (fsops.rs near 113); some want their unpushed work, so the choice stays in view. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Worktrees says how far each branch is from main, and whether it fits | Someone with four agents merges the first branch. Worktrees compares with the upstream only (worktrees.ts near 122), and a branch made by New session has none, so it says no upstream. With it: 3 behind main, fits, or conflicts in 2 files, against origin as last fetched. git merge-tree with write-tree says it without touching files or the index, since git 2.38, https://git-scm.com/docs/git-merge-tree . Others: https://github.com/clash-sh/clash compares pairs of worktrees. | new |  |
+| 2026-12-27 | 1 | harness | bug | One long task goes on when memory fills | A large task you leave running would stop once it alone fills the model's memory. Its older steps are summarized and work goes on. | new |  |
+| 2026-12-27 | 2 | harness, desktop | improvement | Your own words survive a shortened conversation | When a long conversation is shortened, a rule you gave can be lost in the summary. Your messages will be kept word for word beside it. | new |  |
+| 2026-12-27 | 2 | harness | bug | Summaries use your current model and are never cut | In a long session, the summary still goes to the model you started with, and a cut summary would be saved as whole. Both are fixed. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | A new worktree is set up before the agent starts | Every new worktree starts without your packages, so you install in each one, or the agent finds out by failing. Say once what to run, and Orrery runs it first. | new, big |  |
+| 2026-12-27 | 2 | desktop | improvement | A new branch says where it starts, or main | New session starts new branches from whatever is checked out, without saying. You will see the start point and can choose the main one. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | Worktrees shows each branch against main | After you merge one branch, you cannot see which others still fit. Worktrees will say how far behind main each is, and if it conflicts. | new |  |
 | 2026-12-27 | 1 | desktop, harness | bug | A question stays until it is answered | Someone whose Claude asks for a permission while its subagents or other tools still work. Each tool that ends reports working through the hook PostToolUse (orrery-ext-provider-claude-code/orrery.toml near 22), and any working wipes the question and needs you (orrery-node/src/terminal/signals.rs near 86, a test near 299 asserts it), so the session leaves Needs you and the bell while the prompt still waits. Subagents fire the same hooks and tools in parallel end one by one, https://code.claude.com/docs/en/hooks . With it: the row stays until an answer, done or exit. Smallest: a working that comes from a hook does not clear a standing permission. Trap: a question answered in another place stays until done. The cause is one flag and one question for each terminal (near 52), which also stands behind Fmy5nuzaxpp, Fmy4xf2sfaw and Fmy5kymb14a. Read in the code, not run. | built | run18: It calls you when it needs you, and only then |
 | 2026-12-27 | 2 | harness | enhancement | An agent that goes in circles is stopped, and told why | Problem: a model repeats the same failing step until the person notices. Someone gives a model a task and goes for coffee; nothing in the kernel looks for repeats, turns have no limit in a session and 200 in run (orrery-kernel/src/turn.rs near 629, orrery-harness/src/config.rs near 135). With it: at the third call with the same name, arguments and result, the model is told that it changed nothing and to try another way; if it goes on, the turn stops: read src/a.ts ran 5 times with the same result, with go on or change model. Evidence: https://news.ycombinator.com/item?id=48545304 , gets into loops quite often; https://news.ycombinator.com/item?id=50785159 . Others: Gemini CLI has it on by default, https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/reference/configuration.md ; OpenCode had doom_loop, https://opencode.ai/docs/permissions/ . Weighed: a lower limit of turns, cuts good work; a second model as judge; a restart with a clean conversation; exact repeats, chosen, cheap and easy to explain. Traps: waiting for a build repeats on purpose, warn first and let the person turn it off; near repeats and loops inside the thinking are missed. | built | run12: Leave an agent until a command passes |
-| 2026-12-27 | 2 | harness | bug | A slow local model is not cut off after five minutes | Someone sends the first message of the day to a local model and sees thinking, 48s, whether it loads, reads or thinks (clients/ratatui/src/app.rs near 1886). After 300 s of silence the request fails (orrery-harness/src/net.rs near 20) and the whole prompt is sent again, three tries by default. With it: loading qwen3:8b, then reading about 12k tokens, and a longer limit of silence for a server on this computer. Evidence: 60 to 90 seconds for prompts of 16k to 24k, https://news.ycombinator.com/item?id=48544749 ; a cut at five minutes in Claude Code with a local model, https://github.com/anthropics/claude-code/issues/107232 , one reporter, fixed. Smallest: Ollama, two labels and the limit. | new |  |
-| 2026-12-27 | 2 | harness | bug | A model that answers nothing is said, and a script sees it | Someone runs orrery run with a small model in a script. With no text and no call the turn counts as completed (orrery-kernel/src/turn.rs near 1544), run prints an empty line and ends with 0 (orrery-cli-core/src/cmd/run.rs near 461); with earlier text in the turn that old text is given as the answer. docs-site/automate/run.md near 62 says an unfinished answer never ends with 0. Anthropic describes empty answers after tool results, https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons ; seven people saw it with llama.cpp, https://github.com/ggml-org/llama.cpp/issues/20837 . With it: the model answered nothing, ask it to continue or try another model, and another code for the script. Read in the code, not run. | new |  |
-| 2026-12-27 | 2 | harness | bug | A thinking model in Ollama gets its thinking back with the results | Someone uses a thinking model in Ollama with tools. Orrery drops its thinking before the next call (orrery-ext-provider-ollama/src/native.rs near 240), while the docs of Ollama say to return those fields together with any tool results, https://docs.ollama.com/capabilities/tool-calling , so the model starts its reasoning again after each tool. With it: the thinking of the current request goes back with its calls. It costs room in a small window: only for the current request. | new |  |
-| 2026-12-27 | 2 | harness | improvement | Orrery uses the MCP servers a project already has | Someone opens in orrery the repository of a colleague on Claude Code, which has .mcp.json; the servers are absent without a word, no code or page of ours names that file, and orrery import reads only settings.json and the config of Codex (orrery-config/src/import.rs near 131). With it: the trust question names them, orrery mcp list says from .mcp.json, and they work. It is the shared file of a project, https://code.claude.com/docs/en/mcp . Weighed: import once, drifts; only a notice; read it live, chosen. Smallest: the file at the root, in a trusted project, its variables with defaults, our own config wins, an unset variable skips the server and says so. Reverses nothing reads a foreign config while a session runs (import.rs near 3), so it needs a decision. | new |  |
-| 2026-12-27 | 3 | harness, site | bug | A model set by the project: the error names the line and the way out, and CI says to trust the folder | A repository says model = a Claude model, as orrery init suggests (cmd/init.rs near 174), and a colleague on another provider gets it sent there (orrery-harness/src/config.rs near 172). In CI on a fresh runner the config and AGENTS.md of the repository are skipped because the folder is not trusted, with only a line on stderr, and the CI section never says so (docs-site/automate/run.md near 80, cmd/layers.rs near 47). The starter also suggests consent = ask, which is no mode (init.rs near 196). With it: a model the provider does not have is refused by name with the fix, the CI page shows the trust step, the starter holds only values that work. Checked again on 2026-12-30: the starter file has a valid consent now (cmd/init.rs near 196). Left: the model of a project replaces the one of the provider with no check that the provider has it (orrery-harness/src/config.rs near 176), and the CI section has no trust step (docs-site/automate/run.md near 153). | new |  |
-| 2026-12-27 | 2 | desktop, sdk | bug | New session offers the Codex models that exist | Someone signed in with ChatGPT picks Codex and a model of our list: most of its ids are gone or going (extensions/launchers/codex/orrery.toml near 27, docs-site/extend/launchers.md near 217). By https://learn.chatgpt.com/docs/models gpt-5.5 and gpt-5.4 are retired for a ChatGPT sign in, gpt-5.3-codex is deprecated, gpt-5.6-sol and gpt-5.6-terra left the picker in December. With it: the ids of today, effort up to max if the config takes it, and each one started once. The model list of Copilot lacks Opus 5.6 and Sonnet 5.6 (its launcher near 29). The list grows old again: codex debug models lists them. | new |  |
-| 2026-12-27 | 2 | harness | improvement | Orrery says which MCP server of the project does not work here, and how to fix it | Someone clones the repository of the team and works with orrery; one MCP server needs a variable or a program they do not have. Today it is logged and skipped (orrery-harness/src/mcp.rs near 123), in a file nobody opens (orrery-cli-core/src/logging.rs near 3), and /mcp points to orrery mcp tools (flows/manage.rs near 361), which only starts local servers. So the agent works without the tools and nobody knows why. With it: at the start one line for each server that misses its program or variable or failed, with the reason and the fix, and the same reason in /mcp. Claude Code warns of an unset variable, https://code.claude.com/docs/en/mcp . Places: orrery-harness/src/mcp.rs, flows/manage.rs, docs-site/extend/mcp.md. | new |  |
-| 2026-12-27 | 3 | desktop, sdk | enhancement | Type a model that is not in the list | Someone wants the model that came out today, or one of a gateway. New session has only a list (clients/desktop/ui/screens/new-agent.tsx near 530), ours for Codex was months old, and Pi offers no model at all since a manifest may not have model without models (orrery-ext-api/src/manifest.rs near 3119). With it: Model ends with Other, type the id, Create; ids used are offered next time, from a key in the config of the person; the same in Settings. Weighed: asking each CLI, differs and may need a sign in; a list in the config only, nobody finds it; no list, loses the easy pick. Trap: picked() drops an id that is not in the list (clients/app/ui/panels.tsx near 158), so does the default (new-agent.tsx near 347). Same checks as the list: no space, no dash first. A typo fails in the CLI, not in our dialog. | new |  |
-| 2026-12-27 | 3 | desktop | bug | Edit session does not show a model and effort it ignores | Someone edits a session to change its model. Model and Effort are drawn while editing (clients/desktop/ui/screens/new-agent.tsx near 524), but the restart starts the session without them (near 276), and a change of the model alone restarts nothing (near 241); desktop.md near 195 says one can pick again. With it: the pick is used at the restart, and changing it offers the restart. Smallest: hide both while editing and correct the page. | new |  |
-| 2026-12-27 | 1 | desktop, sdk | bug | Files never writes over what the agent just changed: Save all and Restore ask first | Someone edits a file in Files, goes to another tab, the agent changes that file, they press Save all: the version of the agent is gone, with no question (harness/extensions/views/files/views/file.tsx, saveOne near 466 writes a tab that is not shown without reading the disk and ignores its stale mark). Restore this version does the same for the shown file (near 446): only the text of the tab goes to the history, though docs-site/use/desktop-extensions.md near 167 says nothing is lost. Autosave and files.save read the disk first (near 430 and 503). With it: each write goes through one checked save; when the disk changed, the tab asks, and the version on disk is kept in the history before it is replaced. A cousin on Windows: one file can open twice, with two sets of edits, since Search gives paths with a backslash and the tree with a slash (search/views/search.ts near 234, files/views/files.ts near 371, clients/desktop/ui/arrange.ts near 399). | new |  |
-| 2026-12-27 | 2 | desktop, sdk | bug | Search and replace: it changes only what it showed, and finds files that start with a dot | Someone replaces a word in a project with a long line, a minified file or a JSON on one line. Search gives ripgrep --max-columns 300, so for such a line it prints a notice in place of the text (harness/extensions/views/search/views/search.ts near 45); the count reads that notice (near 163), but the replace changes each hit of the real line (near 204). Also Search and Go to never find .github/workflows or .env.example, no --hidden (search.ts near 37, orrery-transport/src/view.rs near 799), while the fallback on git does, and the docs promise tracked and untracked files. With it: a long line is shown cut around the hit, with its true count, or left out of the replace and said so; files that start with a dot are found, .git is not. | new |  |
-| 2026-12-27 | 3 | desktop | enhancement | Go through the places the agent names | Problem: the answer of an agent points at places and the person finds each one by hand. The agent ends with fixed src/cart.ts:42 and api/tax.ts:10; today they open Files, find the file, ctrl+g, type the line, three times. Links in the terminal are web addresses only (clients/app/ui/sgr.ts near 175), off while the program reads the mouse (terminal.tsx near 277), and Go to takes no line (clients/desktop/ui/screens/goto.tsx near 69). With it: one key lists the places on the screen of the session, newest first, Enter opens the file at its line beside the session, Next and Previous walk the rest, seen ones are ticked. Evidence, modest: https://github.com/warpdotdev/warp/issues/11157 , https://github.com/manaflow-ai/cmux/issues/1678 . Rivals: Open Detected Link in VS Code, the closest, https://code.visualstudio.com/docs/terminal/basics ; hints of kitty, https://sw.kovidgoyal.net/kitty/kittens/hints/ ; a click in another product, Warp and cmux, https://orca.dev/docs/terminal . Weighed: ctrl and click, lost when the program holds the mouse; the agent opens files itself, costs tokens; Files follows each edit, steals the view; the list, chosen. Smallest: path, path:line, path:line:col from the text Find reads (terminal.tsx near 423), wrapped rows joined, only files that exist in the folder of the session. Limits: in full screen only what is on the screen. | new |  |
-| 2026-12-27 | 2 | harness, sdk | enhancement | Your own agents work in the background, several at once | Someone wrote a reviewer for security, one for tests and one for style in .orrery/agents and asks for all three. agents.spawn always waits (extensions/crates/orrery-ext-agents/src/lib.rs near 234) and the kernel makes calls one after another (orrery-kernel/src/turn.rs near 1560), so they take the sum of their times; spawn_agents runs side by side but cannot name an agent file (orrery-ext-subagents/src/lib.rs near 462). Each wait is cut after 5 minutes (orrery-host-rpc/src/node.rs near 853), the agent goes on and its report seems to reach nobody (orrery-agents/src/lib.rs near 1952). With it: all three start, the person goes on talking, each reports when it ends. Claude Code starts them in the background, https://code.claude.com/docs/en/sub-agents.md . Smallest: a call by the model does not wait unless asked; a command typed by a person still waits, without the cut. Amends 0021. No docs page on sub-agents exists. Against: the main agent may go on before a result it needed, wait_for covers it. | new |  |
-| 2026-12-27 | 2 | harness | bug | The cost shown includes the helpers | Someone hands a search to three helpers and looks at the footer. It shows the turns of the main agent only, and so does orrery run (orrery-cli-core/src/cmd/run.rs near 411, session.rs near 1078) and /cost, while --budget does charge the helpers (orrery-agents/src/lib.rs near 1589), so a run can stop at 1 dollar and show less. The model sees the cost of each helper, the person does not. With it: 1.42 dollars, helpers 0.97, and cost and model on each row of /tasks. Evidence: https://github.com/anomalyco/opencode/issues/45417 , one user saw 1.21 while helpers had spent 6.41. Places: also docs-site/use/sessions.md near 73, docs-site/automate/run.md near 48. Trap: scripts that read the total see it rise, so a field of its own first. | new |  |
-| 2026-12-27 | 1 | harness, site | bug | Esc stops the helpers that work, and their effort and names are true | Someone runs helpers and trusts what the screen says. Esc does nothing while only helpers work, the terminal sends it only during a turn (clients/ratatui/src/app.rs near 641 and 2152), though sessions.md near 81 promises it. The effort for spawn_agents is written in the text of the task and never set, and the answer says it applies (orrery-ext-subagents/src/lib.rs near 308). Names start again at 1 in each new tree (orrery-agents/src/lib.rs near 778), so a view or session show may open an older sub-1. After a resume a finished helper opens as nothing in its thread yet (orrery-cli-core/src/session.rs near 1605). A report is cut at 4800 characters with only three dots (orrery-agents/src/report.rs near 602), so a long review loses its end. A background log keeps its first 64 MiB and drops the end (orrery-harness/src/tasks.rs near 22). With it: each does what it says, and a cut is said with where the rest is. | new |  |
+| 2026-12-27 | 2 | harness | bug | A slow local model is not cut off | A local model that needs over five minutes before answering fails, and your request is sent again. It gets more time and says what it does. | new |  |
+| 2026-12-27 | 2 | harness | bug | A model that answers nothing is reported | If a model returns nothing, orrery run would print an empty line and report success. You and your script are told it failed. | new |  |
+| 2026-12-27 | 2 | harness | bug | Ollama thinking models keep their thinking between tools | A thinking model in Ollama loses its reasoning after each tool and starts again. It gets the reasoning back with the results. | new |  |
+| 2026-12-27 | 2 | harness | improvement | Orrery uses the MCP servers your project has | A project set up for Claude Code has MCP servers that Orrery ignores without a word. It will use them, after you trust the project. | new |  |
+| 2026-12-27 | 3 | harness, site | bug | A project's unavailable model is refused with the fix | A project can set a model your provider does not have, and it is sent there anyway. It will be refused by name, with the way out. | new |  |
+| 2026-12-27 | 2 | desktop, sdk | bug | New session offers Codex models that exist | When you pick Codex, most models in the list are retired or going. You will get today's models. | new |  |
+| 2026-12-27 | 2 | harness | improvement | Orrery says which MCP server fails, and the fix | An MCP server that misses a program or variable is skipped silently. You will be told at start which one, why, and how to fix it. | new |  |
+| 2026-12-27 | 3 | desktop, sdk | enhancement | Type a model that is not in the list | New session offers a fixed list of models, so today's new one or a gateway model is missing. You will type its id. | new |  |
+| 2026-12-27 | 3 | desktop | bug | Edit session applies the model and effort you pick | Edit session lets you change model and effort, then ignores them. Your pick will apply at restart. | new |  |
+| 2026-12-27 | 1 | desktop, sdk | bug | Files asks before writing over the agent's changes | You edit a file, the agent changes it, and Save all erases the agent's work without asking. You will be asked first. | new |  |
+| 2026-12-27 | 2 | desktop, sdk | bug | Replace changes only what search showed | On very long lines, replace changes more than the count showed. Search also misses files starting with a dot. Both will be fixed. | new |  |
+| 2026-12-27 | 3 | desktop | enhancement | Jump through the places the agent names | The agent names files and lines, and you find each one by hand. One key will list them, and Enter opens the file at its line. | new |  |
+| 2026-12-27 | 2 | harness, sdk | enhancement | Your own agents work in the background, together | Ask your own agents for three reviews and they run one after another while you wait. All will start, and report as each ends. | new |  |
+| 2026-12-27 | 2 | harness | bug | The cost shown includes the helpers | The cost on screen counts only the main agent, so helpers can spend far more than you see. You see them included. | new |  |
+| 2026-12-27 | 1 | harness, site | bug | Esc stops helpers, and the screen tells the truth | With helpers running, Esc does nothing and some of what you see is wrong. Both will behave as said. | new |  |
 | 2026-12-27 | 2 | harness | enhancement | A helper that stopped says how to go on, and a message to it is never lost | Someone runs three reviewers; one reaches its 16 turns. A message to it would go on with its thread (orrery-agents/src/lib.rs near 1699 and 2274), but nothing says so, and the main agent starts a new one from zero. A message to one the person stopped answers delivered and is lost, its cancel is never renewed (near 1818). With it: the report of a helper out of turns or failed says that a message continues it; a message of the person to a stopped one starts it again; one of the model is refused with the reason, as in Claude Code, https://code.claude.com/docs/en/sub-agents . Codex users ask for it, https://github.com/openai/codex/issues/19140 . | built | run16: A helper keeps its history, its report arrives and it can go on |
 | 2026-12-27 | 1 | harness, sdk | bug | An agent that works longer than five minutes still delivers its report | Someone types /reviewer or the main agent calls one of the agents in .orrery/agents, and the review takes six minutes. The call fails with did not answer in time (orrery-host-rpc/src/runtime.rs near 544), the agent goes on and spends, and its report goes to the wait that ended, never to the main agent (orrery-agents/src/lib.rs near 1961 and 1986). wait_for could still fetch it, but the error names no id. With it: at the cut the agent goes to the background, the answer names its id, and its report arrives as that of any helper. Test: an agent that runs longer than the limit still reports. | built | run16: A helper keeps its history, its report arrives and it can go on |
-| 2026-12-27 | 1 | desktop, sdk | bug | Delete in Changes never removes a whole folder unasked; it and Discard leave a way back and touch only that file | Someone discards a file and then sees it held an hour of work of the agent. Changes runs git clean -f or git restore (extensions/views/changes/views/changes.ts near 262) and Delete uses fs.remove (near 655), while Files sends the same delete to the trash (files/views/files.ts near 530). GitHub Desktop puts discarded changes in the trash, https://docs.github.com/en/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop . Also the name goes to git as a pattern, so a discard of [id].tsx may take i.tsx beside it too, common names in Next.js; and a staged rename discarded writes over a new file at the old name, which the question does not say. With it: the file on disk goes to the trash first, then git puts the version back, and the question says so; where there is no trash it asks again, as Files does; names are taken literally. fs.trash exists (clients/app/src/fsops.rs near 307). Traps: staged text that differs is still lost; if git fails after the move say where the file is; Discard all too. | new |  |
-| 2026-12-27 | 2 | desktop, sdk | bug | Changes and Review work wherever the session was opened, and keep the comment you are writing | Someone opens a session in a folder inside a repository, packages/web. git lists paths from the top, Review gives them back as paths from the folder (extensions/views/review/views/review.ts near 241, 309 and 350), so each file says it has no changes now; Changes handles it with repoRoot. Names with accents fail too, ls-files runs without quotePath=false (near 42). And while the agent writes, a live read empties the diffs: press Enter on a comment at that moment and keep() finds no file and drops the text without a word (review/views/desktop.tsx near 149 and 168). With it: Review reads paths as Changes does, and a comment that cannot be placed stays in its box with the reason. | new |  |
-| 2026-12-27 | 2 | desktop, sdk | bug | A pull request holds the commits it counted | Someone pushed once, committed twice more and presses Create pull request. The dialog counts all commits but only checks that an upstream exists (extensions/views/pull-requests/views/prs.ts near 272, compose.ts near 101), and gh pr create with --head does not push, https://cli.github.com/manual/gh_pr_create , so the pull request lacks the last two. With it: 2 commits are not on GitHub, Push and create. The code no one uses in changes/views/pr.ts near 248 has it right. Also an open pull request can jump back: a slow answer replaces the list or another one, also after a change of folder (pull-requests/views/desktop.tsx near 62), and k then checks out that number in the new repository. | new |  |
-| 2026-12-27 | 2 | desktop | enhancement | SSH asks its questions in the app | Someone on Windows adds their first server. ssh runs with BatchMode=yes (clients/app/src/machines.rs near 63), so a new host key or a key with a passphrase fails, and the advice is to check ssh in a shell (near 136). That settles the host key; the passphrase fails until an agent holds the key, and the one of Windows is off by default, https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement . With it: the dialog shows the fingerprint, or asks for the passphrase, then goes on; a host key that changed is always refused, with the reason. Rivals: https://zed.dev/docs/remote-development shows the questions of ssh; another product keeps the passphrase in memory. One user of Cursor was blocked by the same, https://forum.cursor.com/t/windows-3-32-24-ssh-failure-blocks-existing-server-conversations-in-agents-window/179684 . How: SSH_ASKPASS with our own program, not tested with the ssh of Windows. In Add a machine and Reconnect, in memory only. Against: each connection is several runs of ssh, so without memory it asks again and again. | new |  |
-| 2026-12-27 | 3 | desktop, relay | improvement | A machine says its Orrery is older, and updates from its row | Someone whose desktop updated and whose server did not. The app checks the build of the service on this computer only (clients/app/src/node.rs near 736 and 822), never the one of a machine (machines.rs near 239 and 480); a missing request fails later with update Orrery there. node up leaves an old one that runs (machines.rs near 233), so an install there may change nothing until it starts again. With it: the row says older Orrery with Update, which names the agents that would stop and waits for a yes. VS Code has Update Server and warns, https://code.visualstudio.com/docs/agents/run/remote-agent-sessions ; Zed fetches a matching one, https://zed.dev/docs/remote-development . Smallest: the label, and Update over SSH when nothing runs there. Against: the wire bears older services, many would never notice. | new |  |
-| 2026-12-27 | 2 | desktop | bug | A plain shell opens on a machine with another system | Someone on a Windows laptop opens a shell session on a Linux server. The shell is chosen by the system of the laptop (clients/desktop/ui/lifecycle.ts near 16 and 73, spawn.ts near 121), so it tries pwsh, powershell and cmd there and says to install PowerShell; a default shell of Settings is sent there too (near 57). With it: the shell of that machine, asked from its service. Also after a restart of that machine its agents keep their last state, working included, since Reconnect touches only terminals the service still lists (clients/app/ui/machines.tsx near 17), though desktop.md near 804 says stopped. And two programs start without the flag that hides a console on Windows (clients/app/src/machines.rs near 60 and 257), so a black window may flash in the release: look at a release build first. Checked again on 2026-12-30: the ssh start hides its console now (lifecycle.ts near 61). Left: the shell is still chosen by this computer's system and its default shell is sent to the other machine (near 89 and 104), reconnect touches only the terminals the node lists (clients/app/ui/machines.tsx near 18), and two starts have no console flag (clients/app/src/machines.rs near 257 and 568). | new |  |
-| 2026-12-27 | 3 | harness, sdk | bug | Workflow steps run as the agents they name, and a check that fails can be fixed | Someone writes a workflow as the page says, build, run the tests, fix until they pass. A command that fails ends the whole workflow, also in a loop (extensions/crates/orrery-ext-tools-builtin/src/bash.rs near 109, orrery-harness/src/steps.rs near 347, orrery-orchestrator/src/workflow.rs near 362 and 415), so until the tests pass cannot be written. Two agents side by side: the second is refused as branch-busy (steps.rs near 242, orrery-session/src/lease.rs near 213), the test uses a stand-in. The model and prompt of the agent file are ignored (steps.rs near 117 and 184), its share of the budget does not reach its turn (near 225), and its prompt is stored as typed by the person (near 252). A loop that never passes says completed and exits 0 (orrery-cli-core/src/cmd/workflow.rs near 129). Without the extension the error names no install command (near 71). One cause for most: steps go around the agent tree of core; 0009 near 70 asks to run them through it. | new |  |
-| 2026-12-27 | 2 | harness, sdk, site | bug | What the scaffolds write builds outside our team | An outside author runs orrery client new --from ratatui, or ext new --view rust and then ext dev; both stop at the first build. The client depends on a git address that is not public (orrery-cli-core/src/cmd/client.rs near 182), and its crate is not published; the Rust view asks crates.io for orrery-view (cmd/ext/new/view.rs near 139), which is not there. The way out both offer is a checkout nobody outside has (docs-site your-own-client.md near 107, views.md near 1263). With it: the commands of the page work, or say first that they cannot build yet and offer a JSX view. Smallest: client new and both pages say it now; orrery-view is in the list to publish (scripts/release/bump-harness.mjs near 89), confirm at the next release; a check builds each scaffold with no checkout. A public repository ends the client half. | new |  |
-| 2026-12-27 | 2 | harness, site | bug | A conversation down a pipe works after the first run at a terminal | Someone installed orrery, used it once, and then follows run.md near 71 to pipe a conversation. The first run saved ui.default = ratatui (orrery-cli-core/src/cmd/first_run.rs near 768), and that wins before the terminal is looked at (orrery-client-host/src/lib.rs near 554), so the terminal client starts with no terminal and ends with 2. With it: without a terminal a default client for people is passed over for the one for programs, unless --ui names it. Test: ui.default set, a pipe in, JSON out. Decision 0040 part 2 fixes the order. | new |  |
+| 2026-12-27 | 1 | desktop, sdk | bug | Delete and Discard in Changes leave a way back | In Changes, a delete or discard is final and can take more than the file you chose. The file goes to the trash first. | new |  |
+| 2026-12-27 | 2 | desktop, sdk | bug | Changes and Review work from any folder | Open a session in a subfolder and Review says files have no changes. A comment you are writing can also vanish. Both are fixed. | new |  |
+| 2026-12-27 | 2 | desktop, sdk | bug | A pull request holds all the commits counted | The dialog counts commits you have not pushed, then creates the pull request without them. It will offer to push first. | new |  |
+| 2026-12-27 | 2 | desktop | enhancement | SSH asks its questions in the app | Adding a server fails when SSH needs you to confirm its identity or type a passphrase. The app will ask you. | new |  |
+| 2026-12-27 | 3 | desktop, relay | improvement | An outdated machine says so and updates from its row | After your desktop updates, a server can stay on an older Orrery, and things fail later. You will see it and update it. | new |  |
+| 2026-12-27 | 2 | desktop | bug | A shell opens on a machine with another system | From Windows, a shell on a Linux server looks for PowerShell there and fails. It will use that machine's own shell. | new |  |
+| 2026-12-27 | 3 | harness, sdk | bug | Workflow steps use their agents and can retry | A workflow cannot loop until tests pass, because a failing command ends it all. It will, and each step runs as its named agent. | new |  |
+| 2026-12-27 | 2 | harness, sdk, site | bug | New extension and client starters build for outsiders | Following the docs to start your own client or Rust view stops at the first build. It will build, or say first that it cannot. | new |  |
+| 2026-12-27 | 2 | harness, site | bug | Piping a conversation works after first use | After your first run at a terminal, piping a conversation into orrery fails. It will work. | new |  |
 | 2026-12-27 | 3 | desktop, sdk, harness | feature | Choices: what your agents decided without asking, clashes first | Problem: Agents left alone settle questions nobody asked them, and settle the same one in different ways. Shop stores dates in UTC, Reports in local time. Each diff looks right alone, so the person finds out when the numbers are wrong. With it: The sidebar shows Choices, for all sessions. It opens with the clashes: "How are dates stored? Shop: UTC. Reports: local time. Which one?" Press UTC, and Reports gets the message, which you see first. Below come the single choices: question, pick, other option, file. Keep, or Change. The next agent CLI, of any maker, reads your answers before it chooses. Smallest version: that list, for agent CLIs in terminals on this computer. An agent notes its pick, and the app saves it. Only then does the agent get the subjects still open in that project, four plain words at most, never a pick. It links its own to the same one. You can split a wrong link or join rows by hand. At most 7 open per session. The way there: 1. By hand: ten finished sessions, and three pairs on one project. Go on if most hold a choice worth changing that the last answer left out, and the pairs link rightly. 2. Mockup, then an extension: sidebar view (0191), actions to note, link and list (0186), sending that asks first (0153). 3. A line in Orrery's skill (0189), and a rule so the CLI does not ask before a note or link. A proposed decision adds to 0188. 4. An agent of another maker reads the diff and adds what was left out. Evidence: https://openai.com/index/human-oversight-of-ai-research/ (2026-12-18, research work): Codex told just under half of its decisions in its last answer. https://hackernoon.com/four-ai-coding-agents-one-codebase-and-a-coordination-problem (2026-10-08, a vendor): the same coder run three times named one column user_id, id, user_id, a choice nobody had asked about. Closest: https://github.com/pirate/codex-structured-steering and https://github.com/isaacpovey/agent-drs . No clashes between agents were found on either page. Why us: agents of any maker write to one list, and the app can type the answer back. Needs first: Fmy4x8qrnli, Fmy5otal4gl. Invariants: none breaks. Between sessions only your answers and those subjects cross, never a pick (7). A choice is never an approval. | skipped |  |
-| 2026-12-27 | 2 | desktop | feature | Record a bug by clicking it once in the Browser pane: agents play it back to prove the fix, and again after later changes | In short: Click through a bug once in the Browser pane, and Orrery can play the same clicks again to show whether an agent really fixed it, now and later. Problem: Someone tries the app an agent built. They reload, and the cart is empty. Putting that in words takes minutes and loses the step that matters. The agent says fixed, and they click through it again. Weeks later another agent brings it back, and nobody looks. With it: They recorded nothing, but the web pane kept their steps. They press That's wrong, press the empty cart and type "should still hold the mug". Orrery plays the steps: it came back. Send. Their agent, of any maker, gets the steps and errors as text, and a command that plays the same clicks. They watch it: "1 item". They press Fixed, and Orrery keeps the bug, with "1 item" as the right result. From then on, when an agent finishes in that project, every kept bug is played out of sight. One line beside the page says "6 old bugs still fixed", or "Empty cart is back, after Checkout finished". One press shows it, another sends it to Checkout. Smallest version: All of that for pages of this computer, on Windows, with ten kept bugs. "Back" needs the old wrong result twice. Anything else is "changed, look", with This is right now and Forget. Each bug keeps the folder and the address it was seen at, and is played only when an agent finishes in that same folder; the line names the address. Every other case, an agent on another computer too, and a page that does not answer is "not checked", never fixed. The way there: 1. A script in the page that reports steps and errors, the proposed decision and the mockup (design/desktop, the board webbrowser-states). 2. That's wrong and Send, useful alone. 3. Play, by the person. Stop here if real apps break it. 4. Play, by the agent. 5. First a trial of a page out of sight, then Fixed: it tries the steps in a private page out of sight. One that needs a sign-in is played by hand. Steps that save data run alone only after a yes that lists them, and a new kind of save stops the play. 6. All kept bugs after an agent finishes, one at a time, two minutes in all. The line names every agent that finished there since the last good play. 7. Mac. Evidence: Over many changes, most models kept everything working in under a quarter of samples: https://arxiv.org/html/2603.03823v2 (2026-03-17). 87 of 294 corrections were "said done, still broken": https://hackernoon.com/i-counted-every-time-i-corrected-my-coding-agents-here-are-the-7-mistakes (2026-12-22). Closest: fast-replay plays a person's recording for four agents and reports whether the bug is fixed: https://github.com/mukhrr/fast-replay (undated); ours adds pressing what is wrong and a kept list that runs by itself. Meticulous replays sessions on pull requests, with answers from the recording: https://app.meticulous.ai/docs/concepts/network-recording-and-patching.md (undated). Seven searches found none doing it after each agent's turn. Why us: Page and agents of any maker share one window, and Orrery hears them finish. Needs first: nothing for steps 1 to 4. Step 5 needs Fmy5otal4gl, or a damaged file wipes the kept bugs. Step 6 needs Fmy5ouj4pix; for an agent that does not report its end, the person presses Check. Two parts have no item: a web page the app draws out of sight (only a pane may hold one today, clients/app/src/views.rs near 204 to 260, and it was not tried in the pinned Native Shell 0.6.1), and more room than the 64 KB an extension may store (clients/app/src/stored.rs near 11). Decisions: a proposed one amends 0178 and 0184 parts 2 and 9; 0188 part 5 stays when an agent can play only what the person sent. It settles that steps are kept without being asked: only on pages of this computer, only in memory, off with one key. Shared: the script in the page and pressing a part are built here first, then used by comments on a page (Fmya34ul63ezu); if that one comes first, it builds step 1 as written here. Traps: agents work in worktrees with servers of their own, so the page may show other code than the one that changed: the rule of folder and address above comes before everything else, and a server that does not restart runs the old code. The player lives in the view, since scripts of the page die at each reload. Changing the script sends the page back to its first address, so it is the same from the first draw, is switched off by a message, and its messages count only while the address is on this computer; Windows reports full page loads only, so the script reports moves inside a page; the page can forge a message, so check type and size and show everything before Send; real clicks work on Mac only, on Windows the script makes them and a file picker or popup may refuse; app calls end at 30 seconds, so a play answers with an id; never record passwords, cards, codes, headers or bodies, and leave out what stands after the question mark of an address; the agent plays in a pane of its own with Stop, at most ten times for one Send, opened without taking the keys, which openPane cannot do today (clients/desktop/ui/arrange.ts near 266); private pages open together share their data on Windows, so one page for each bug, closed after; a hidden page may slow down: try the real size cut away with clip (clients/app/src/window.rs near 718); frames inside the page are not seen, and the play says so; whether a step saves data is a guess, and what cannot be seen counts as may save; a field that was a password stays masked; Fixed writes the typed text to the disk and says so; Fixed is never an action an agent can call; Linux has no web pane. | new, big |  |
-| 2026-12-27 | 3 | harness, sdk | enhancement | Only this: a limit you say in the request holds until the job is done | Problem: what you say an agent must not do is only advice to it. Someone who allowed commands types fix the header, only in packages/web, no push. With it: the first step of the agent records the limits, drawn above the input, This job: writes only in packages/web, no push; a call outside is refused with that reason; the person removes a limit with a key, the agent cannot; they end with the job. Evidence: https://github.com/openai/codex/issues/59060 , 547 votes, but many mock the author; about six of fifteen recent issues of Claude Code report a stated limit ignored, no votes, https://github.com/anthropics/claude-code/issues/99334 . Main rival: the auto mode of Claude Code respects stated limits, but its docs say they are not stored as rules and compaction can drop them, https://code.claude.com/docs/en/permission-modes.md . Why us: gates at tool.before fail closed, 0081; a wrong guess can only block. Smallest: an extension with one tool that only tightens, four shapes, write nothing, write only under a path, no push, only these commands; it still holds after a compaction and in a sub-agent. Weighed: a model that judges each step, parked, Fmy5lb8f1sf; a plan approved first; a throwaway copy; permanent rules, Fmy4zg2j9is, maybe one item with for this job as a duration. Against: rules match text and do not sandbox (docs-site/use/permissions.md near 163), an allowed script can still push, say it on screen; the model has to notice the limit. | new |  |
+| 2026-12-27 | 2 | desktop | feature | Show a bug once, and agents replay it to prove the fix | You describe a bug, the agent says fixed, and you click through it again. Press That's wrong: Orrery replays your clicks for the agent, and again after later changes. | new, big |  |
+| 2026-12-27 | 3 | harness, sdk | enhancement | A limit you state holds until the job ends | When you tell an agent no push, it is only advice. It will become a rule that blocks the call. | new |  |
 | 2026-12-28 | 3 | desktop, sdk, harness | feature | Promises: Orrery finds what your software must always do, and shows which promises hold, since when, and which change broke one | Problem: A team knows what its product must always do. It stands only in their heads. Several agents change the code, nobody reads every diff, and a customer finds what broke. With it: They open Promises and press Find. Any agent reads the code, the tests and the past bug fixes, and offers up to eight promises in plain words, each with its source: "A paid order is never lost, from a fix in October". They press Yes, No, or reword. For each yes it writes a proof, and a small change that breaks the promise on purpose. Orrery runs both: the proof must pass on the code and fail on the broken copy, or it does not count. Then it runs them through the history, and the page fills in: seven hold, one broken since 3 December, by "faster checkout". They typed nothing. Repair puts an agent on it. When an agent finishes, the promises run in its folder; a broken one goes back to it, three tries. People read the promises first, and the diff only where one moved. Smallest version: one git repository, this computer: offers, proofs seen to fail, history, Check, Repair; no speed promises. The way there: 1. An extension, promises: offers, proofs, Check. 2. History and Repair. 3. Checks when an agent finishes. 4. Speed, with numbers. 5. Another maker's agent attacks a promise. 6. CI. Orrery works after each. Evidence: Most models broke something that worked in over three of four long series of changes: https://arxiv.org/html/2603.03823v2 (2026-03-17). 80 percent of agents' test changes check weakly or not at all: https://arxiv.org/html/2606.18168v1 (2026-06-16). Closest: Kiro, tests from requirements, https://kiro.dev/docs/specs/correctness/ (2026-08-04); Agents Remember, invariants with tests in git, https://github.com/Foxfire1st/agents-remember/issues/111 (2026-11-12). Neither page shows since when a promise holds. Why us: any agent, a folder for each session, and proofs that also run without Orrery. Needs first: Fmy5nj9l4n8 and Fmy5pmzeqax for step 1. Step 3: Fmy4xf2sfaw, Fmy5kymb14a, Fmy5ouj4pix, and the node telling an extension that an agent finished (no item). Invariants: none breaks: no command runs before a yes to its exact text; an edit asks again. | skipped |  |
-| 2026-12-28 | 3 | desktop, sdk | feature | Before a long run, an agent tries the job quickly and asks you its questions first, so it does not stop at night | In short: Before a long unattended job, an agent tries it in a throwaway copy, comes back with the questions it will meet, and you answer them before you leave. Problem: Someone leaving at six asks an agent to move the 140 screens of a shop to a new component library. At seven it asks what to do with a table the new library does not have, and the night is lost. With it: At half past five they open Night drive, type the job, pick an agent. For ten minutes it tries the whole route in a throwaway copy and returns with each fork and what it saw: "12 screens sort a table, the new one cannot: keep the old table there, or write the sorting?" They press one, "show me both", or "leave this to me". They settle the login that stopped it, set limits (until seven, no push), press Start, and wait for: You can go. The agent fetches one part at a time, with the answers for it. At a fork nobody saw, a checkout form the new library splits in two, it builds both ways, each on its own branch, and goes on with the parts that do not need the choice. In the morning two finished results stand side by side: how the checkout looks in each, its commits, its test run. They press one. It joins the rest, the other goes, with Undo, and the parts that waited start. Smallest version: all of that, for Claude Code on this computer, with the app left open. Two forks a night at most are built twice; one that reaches outside the repository, such as a database, waits, and Start says so. The way there: 1. No code: scout ten finished long jobs from their first commit and count the real questions foreseen. Under half: change it. 2. An extension built like Backlog: scout, forks, answers. 3. Start: a session in a new worktree, kept going by /goal. 4. Both ways, the morning page, the merge. 5. Codex, our own agent, a server. Evidence: Claude Code stops itself most often to offer a choice, 35 percent: https://www.anthropic.com/research/measuring-agent-autonomy (2026-02-18). About 387 thumbs up against questions that went on unanswered, changed since: https://github.com/anthropics/claude-code/issues/73125 (2026-07-02). Closest, it goes on with what can be undone and parks the rest, but does not try the route first: https://github.com/TokonoMix/agents-never-sleep (undated). Why us: any agent can call the app from its session. Needs first: Fmy4x8qwsbj, Fmy5n9t9ole; better after Fmy5pzgb0l4, Fmy5pmzeqax and Fmy4x8sgfuj. Invariants: none breaks. An answer is never a permission; a drive ends at the hour, when no part is left, or when a part was handed out twice (6). | new, big |  |
-| 2026-12-30 | 5 | desktop, harness | feature | Test your app from the screen you are on: many copies each try another path from there, and show which ones break | In short: From any moment in your running app, Orrery makes copies of it and tries many different next steps at once, then shows which ones went wrong. Problem: A tester stands halfway through a refund, twenty clicks deep, and can follow one path by hand. For the next, she clicks the twenty again. When an agent changes the code, all she tried is unproven again. With it: She presses From here. A hundred paths set off from that second, each in its own copy of the whole app (page, server, data), in waves of as many as the computer holds: one goes back, one loses the network, one presses twice, one returns next week. A tree grows while she watches, and the paths gather into six endings. Orrery compares each with the plain path, data included. She plays a strange one as a film, steps into the page where it ended, and presses From here again. She keeps the moment as "Refund, halfway" and turns on Watch. Next day an agent finishes a change. The same paths set off by themselves on the new code: "One new ending: pressing twice now refunds 80. Six as before." Old and new film play side by side. Send gives the agent the moment and the path. Smallest version: All of that for one web app and its database, on Windows 11 (there is no Linux build of the app today). Common habits need no model, nor does walking them again; any agent can add paths. The app runs in a small virtual machine from the first click; an ordinary page cannot be copied. Copies reach nothing outside, so a path to a payment service stops there. New code: the copy gets the new files and restarts its server on the kept data. Watch is off until turned on, never runs on battery, and has Stop. The way there: 1. No Orrery code: a shop, its database and a browser in one virtual machine, stopped mid-refund, copied eight times, the picture and her keys streamed to a page outside. Untried: all eight must show the same half-filled form, and fit in 8 GB, since WSL takes half of a 16 GB computer. Stop here if they do not. 2. A separate part of the core that reuses the manifest, the detection and the network gate of orrery-runner; its runner of today starts agent sessions and has no copy call. A copy call answers at once with an id and sends progress. 3. An extension (0184): From here, tree, film, moments. 4. New code in a kept moment. 5. Watch, started by the node since a view may be closed, Send and actions for agents (0188). Evidence: The better of two models found 20 of 49 planted bugs by exploring, without seeing data, the other 6: https://www.awesome-testing.com/2026/12/scripted-tests-vs-ai-exploration (2026-12-05). One reported click, two refunds, a likely bug, cause not confirmed: https://attik.featurebase.app/p/investigate-possible-double-refund-on-single-click (15 June, no year). Closest: Meticulous replays recorded sessions on old and new code, but "tests your frontend, not your backend": https://app.meticulous.ai/docs/concepts/network-recording-and-patching.md (undated). PandaStack starts ten copies with the browser running, from a script: https://www.pandastack.ai/blog/best-browserbase-alternatives-2026/ (2026-08-18). Antithesis opens any moment of its own simulation: https://antithesis.com/docs/multiverse_debugging (2026). Many tools fork machines; none was found that starts amid a person's own clicks. Why us: Page, agents of any maker and the moment they finish share one window; extensions can add habits. Needs first: step 1. Then a start command in .orrery/environment.toml (orrery-runner/src/manifest.rs near 93 has none, and an older Orrery refuses a file with a new key, near 197) and the part that copies a machine; neither has an item. For Watch, the node acts when an agent finishes: no item, and Promises (Fmy7aszjlf3qv) needs the same. It may share the format of the steps with Fmy6axd7ax7. Another machine and Mac come later. Decisions: a new one, proposed, amends 0143 (new calls, a new grant); it builds on 0184, 0188, and 0153 for Send, which still asks. Invariants: none breaks if the core makes the copies and the extension only asks, under a grant of its own, checked and logged (1, 2); no audit call was found in the checks of a view (orrery-transport and orrery-policy, view.rs), so the log is new work. Core names the ability, not the product behind it (4). Each path has a limit of steps and time, each tree and check a limit of copies, in core, since exposed actions ask no permission (6). New code, and what is lost: old and new both restart the server on the kept data, so the comparison is fair; what the server held only in memory is lost on both sides, and Orrery says so once. If page code changed, Orrery goes back to a copy it kept when the page last loaded, puts in the new code and repeats her clicks. If that does not reach the same screen, or a migration, an install or the start fails, it says that this moment is not reached with the new code, never a new ending. New packages are installed first, in one copy that may reach only the package hosts. When Watch may run: only for moments she turned on, only after an agent finished and changed files of that project; one check at a time, two copies at a time, ten minutes at most; a newer change replaces the running check; one setting turns it all off. Traps: a new ending is shown only when it came twice, since times and random numbers differ; Linux 5.18 and later renews its own random numbers after a copy, a program's own generator repeats. A kept moment is the whole memory of the app, secrets included: it stays in Orrery's home, outside what agents may read (orrery-policy/src/home.rs near 19), with a size limit and an end date. The stream of the picture needs a token for each page, as local_web.rs does. A database declared as a service is a Docker container beside the app today (manifest.rs near 48), so the machine needs its own way to run it. One writable disk layer for each copy, and the memory file stays while any copy runs. WSL ends an idle system after 15 seconds, so something holds it open. "Next week" moves the clock, so the jobs of the days between do not run, and the path says so. Requests of the app and actions of agents stop at 30 seconds (harness/clients/app/src/node.rs near 432, host.rs near 194). The engine exists: https://raw.githubusercontent.com/firecracker-microvm/firecracker/main/docs/snapshotting/snapshot-support.md (undated), whose page calls resuming one state more than once insecure for that reason; WSL 2 on Windows 11 allows virtual machines inside it by default, https://learn.microsoft.com/en-us/windows/wsl/wsl-config (2026-10-16). Not checked: a live browser copied under WSL, memory for each copy, ARM and managed computers. | new, big |  |
+| 2026-12-28 | 3 | desktop, sdk | enhancement | The agent asks its questions before a long run | You leave at six, the agent asks something at seven, and the night is lost. It now tries the job for ten minutes and asks you first. | new, big |  |
+| 2026-12-30 | 5 | desktop, harness | feature | Test your app from the screen you are on | You stand twenty clicks deep in a refund and can try one path by hand. Press From here: a hundred copies each try another path and show which ones break. | new, big |  |
 | 2026-12-30 | 4 | desktop, sdk | feature | Journey: right-click a wrong value, read on one page how it got there | Problem: A developer sees a wrong total. To learn how it got there he must hold eleven files in his head, and loses the thread at the sixth. Agents now write those files, so he answers for a path he never read. With it: His shop runs in the web pane beside his agent. Follow keeps the last two minutes by itself. The total says 37.80; he expected 42.00. He right-clicks it and picks How did this get here? One page opens, from the button he pressed down to that number: only the six lines that made it, each with what went in and came out. The rest is one fold away. The fourth line applies an old discount. He changes it there, or marks it and asks any agent. The page plays again and marks what differs: 42.00. Outside calls get the answers of the first play, so nobody is charged twice. Where the trail ends, the page says so and never guesses. He names the page Pay; when an agent later changes how it happens, Orrery says so. Smallest version: JavaScript and TypeScript apps with one named framework on Vite and Node, on this computer, started with one command; no file of the project changes. A right-click opens the whole journey at the line that drew the value. Change a line, Ask, play again. The way there: 1. A trial on a small shop: speed, and finding the six lines. Stop here if the app becomes slow. 2. Follow, the right-click and the whole page, to read. The script in the page fetches the part of the server through the page's own address and hands both parts to Browser, since a view has no network. 3. Change a line; Ask. 4. Play again: the smallest version. 5. Only the lines that made the value, in the page, then across the server. 6. Named pages; agents read them, and those he allows play when an agent finishes. 7. The format goes in the SDK, for Python or Go. Evidence: Developers who could ask a program why it showed something found bugs twice as fast (https://www.microsoft.com/en-us/research/?p=182651, 2008-03-18, the abstract of a talk). A vendor's survey of 300 engineering leaders, most with C or C++: 35% of generated code reaches production before the team fully understands it (https://www.infoq.com/news/2026/10/survey-complex-codebases-agents/, 2026-10-07). Closest: Replay gives an agent the chain of causes in a browser recording; its page names no server code, no editing (https://docs.replay.io/basics/replay-mcp/tools, undated). click-to-handler ties a click to its server handler, not the services under it (https://github.com/lotus0000/click-to-handler, read 2026-12-30). None found that does both and can be edited. Against, only seen in a search result: a study of 2025 says developers with a recording were neither faster nor more successful; read it before step 1. Why us: Orrery holds both ends, the terminal of the server and the pane of the page, beside an agent of any maker. A recorder for another language is an extension. Needs first: for steps 1 to 3 the trial and the decision of Fmy6axd7ax7, the script in the web pane; for step 4 its Play again. For step 3 Fmy5r1dr7v0, a save never writes over what an agent just changed: put that checked save in @getorrery/app, since a view cannot use a file of another extension. For step 6 Fmy5ouj4pix, a view hears that an agent finished. Later Fmy5n9t9ole, the start command as an entry of New session, and Fmy5jltpo3x, other machines. Finding file and line from a part of the page is also step 4 of Together (Fmy4zg25at7): build it once. Tracing a value back: in the project's own code yes, if the recorder also notes what each line read; that is step 5. Across the server, an answer in JSON is joined by its request and the place of the field in it, never because two values are equal. The trail ends in a library, a database, another program, or before the kept minutes; the page then shows the last line reached and the reason, such as "read from the database here; who wrote it was not seen". A value no line can be tied to, as in a drawn chart, opens the list of kept journeys. Limits of Follow: two minutes or 64 MB for each program; a busy program fills 64 MB in less than a second when every line is kept, so whole journeys are dropped, oldest first, never single lines, and the trial sets the numbers. Only the project's own files, a loop keeps its first and last rounds and a count, in memory until a page is opened, nothing while the pane is hidden. Off with one press in the bar, or a key in config.toml. An app never started with it pays nothing. Decisions: a new one, proposed, amends 0178 (the web pane only opens pages today) and 0184 part 4 (never the content of another pane), and allows values in this recording only, masked, where Fmy6axd7ax7 keeps no bodies, headers or queries. It builds on 0190 and 0192. The Browser extension records, a separate Journey extension draws and writes (0142, 0186, 0188), so the view that shows web pages never gets the right to write files. Invariants: none breaks. The recorder is a program the person starts in their own terminal, not an extension's process (2), and it runs with the rights of the server, so the yes says that. Traps: the part on the server holds cards and passwords, so any way to it needs a token used once and checks of who asks; mask values, keep them out of git, show them before Ask. What a page sends is data, never an order, and Change takes only a file that exists in the workspace. An action that returns values is never open to every program, and the app asks before a named page plays by itself, since an open action asks nothing (0188 part 5). A message of the page carries no address and scripts run in the top frame only (Native Shell 0.6.1, web.rs near 957 and 2588). No event for a right-click was found there, and taking it over loses the page's own Copy and Paste: Browser should publish a menu, and Journey add its entry (0190). A change of the page probably points at the framework, not at the component. A play starts again from the address where the journey began, and stops at the first step it cannot repeat. A database is written again on each play; the page says so. An outside call with no kept answer stops the play and asks. View calls go to the machine of the session in front (harness/clients/app/src/host.rs near 1161), and actions stop at 30 seconds (near 194). Start the app through a small node script in front of the command, since variables before a command differ in each shell. A Node server that does not restart by itself runs the old code. The hook needs Node 22.15 or later. Not tried: Vite without its config, the cost in speed, a Mac; Linux has no web view. | skipped |  |
 | 2026-12-30 | 3 | desktop, sdk, harness | feature | Say it first: say what should happen while the agent works, then see what the change really does | Problem: A developer has nine finished changes before lunch. She skims each, nods, and cannot tell whether she agreed or only read. With it: She types the task in Say it first. The agent reads the project, and the first situations appear: "The card expires while the order is open. What should happen?" She picks "keep the order, ask for a new card", or types her own, and all her picks go to the agent in one message as part of the task. When the work is done she presses Check, and Orrery runs her answers: "Three happen as you said. One does not." She opens only that one: her answer beside what happened, order cancelled, customer mailed. "Mine is right" sends the case back, "The change is right" keeps it. One more asks what the code decided by itself, again before she sees it. For the nine finished already, Ask me does the same: answer first, result after. The change is examined, never her. Smallest version: That, for agents in terminals on this computer and changes a script can run, five situations at most. The agent gets her answers, never the scripts. A second agent, best of another maker, in one session that is used for all the changes, writes the scripts once the work is done, with names and dates nobody was shown, and is not told her answers. Orrery runs them. What cannot run is never called settled. The way there: 1. No code: ten real tasks; go on if her answers find what reading the diff missed. 2. Mockup, then an extension for finished changes: actions take situations and scripts (0186, 0188), and results stay hidden until she answers. Core asks, keeps the approval and runs the scripts; the extension only keeps scripts and answers in its data folder. A run is a job: it starts, answers at once, and the page asks for progress. 3. Before the work: New session filled with the task; the agent posts its situations and ends its turn, so nothing is typed while it works, then one message carries all picks (0153, 0197). 4. Answers run on later changes, by any agent, and a situation returns only when its outcome moves. 5. Web pages, the phone. Evidence: 81 percent of 228 people said their team merged AI code or tests without fully understanding them, 28 of these rarely: https://www.testmuai.com/research/state-of-ai-in-quality-engineering/ (2026-11-12, a vendor). Agents pass every test they can see and still fail hidden ones: https://arxiv.org/abs/2605.21384 (2026-09-09). For small Python tasks a person says what a test should give, and code that disagrees is removed; people who typed a hidden result erred on edge cases: https://arxiv.org/html/2404.10100v2 (2024-10-02). That choices work better is our guess, for step 1 to test. Closest: https://github.com/QuintinBotes/swarm-code-factory/issues/258 (2026-11-17), a checker from another family of models hides scenarios from the builder; the interview of Claude Code asks first and writes a spec, https://code.claude.com/docs/en/best-practices (undated). New here: any agent, whole changes, also finished ones. Why us: Two makers' agents work side by side; one knows her answers, the other the scripts, and only Orrery knows both. Needs first: nothing for step 1. For step 2: one approval in core for the repository, the command and the hash of the files, described in Promises (Fmy7aszjlf3qv) and Fmy5pmzeqax, with the runner: the first one built makes it for all. Fmy4x8qrnli, for the key that finds a session after a restart. For step 3: Fmy5ouj4pix, a view hears that an agent finished; until then she presses Check. For step 4: Fmy5pmzeqax. Shared and different: Night drive (Fmy7ass20otdm) shares the list of questions, the kept answers and the way they reach an agent; build that once. Its forks ask how to go on, and the work stops when nobody answers. A situation asks what the software should do, stops nothing, and is checked by a run. Fmy5o6zenxz, which is put off, sets the agent's own plan beside the result and runs nothing. Invariants: none breaks when core asks and core runs. A script from an agent run without a yes would go around 1 and 2, and an extension drawing that question would break 12. An answer is never a permission. Traps: the yes shows the text of the script and holds for its hash, since the line node check.mjs hides what runs. Scripts are frozen once shown; scripts, answers, Run and Yes are never actions an agent can call. The scripts are hidden, not locked: an agent with her rights can search the disk. A script in the folder of a change can be committed, meet a working agent, or touch her real database: run only when no agent works there, then clean up; a throwaway copy comes with Fmy5pmzeqax. Limit the time and stop the whole tree of processes. An action takes its input only as an argument, so a long script goes by its path (orrery-cli-core/src/cmd/command.rs near 160). Every call of a view or an extension stops at 30 seconds (harness/clients/app/src/node.rs near 432, host.rs near 194 and 1140). View calls go to the machine of the session in front (host.rs near 1161), so name this computer. What a view stores holds 64 KB for each extension, so answers go in the data folder. Each script prints which outcome happened and what it faked; no model judges, and she compares a typed answer herself. A script that crashes means cannot tell, never differs. Not tried: whether an agent writes fair choices before any code exists; step 1 decides that. | skipped |  |
-| 2026-12-28 | 3 | harness, desktop | feature | Orrery finds jobs your agents repeat and turns each into a list of steps that runs without a model | In short: Orrery reads your past sessions, finds the jobs agents did again and again, and turns each into steps that run by themselves without a model. Problem: Every Thursday a developer has an agent do the same release. Each time they pay, wait half an hour and wonder whether it will skip something. It has done this job four times, and still works it out from the start. With it: They open a new page, Jobs, and press "Look through past sessions". It shows: Release, 4 times, 31 minutes each. Reset the test database, 9 times. New customer setup, 5 times. Each opens as a finished list of steps. What varies, such as the version, is already marked. A step only one run had is theirs to keep or drop. They tick "ask me first" on publish. Reset the test database runs that same minute, with no model. After that, "release 1.5" said to any agent, or orrery job run release 1.5 typed with none, does the same steps in the same order, and hands over only where an agent is needed, such as the release notes. When a step gives an answer it never gave before, the agent wakes there, with the list, what is done and what was expected. It deals with it, the list goes on, and a change is proposed: "Add this step?" Later jobs join the page quietly. Nothing is read before the press. The search uses no model and sends nothing from the computer. Smallest version: Steps 1 to 3 below, for Claude Code and Orrery's own agent, on one computer: find, run, wake. The way there: 1. The press and the page, reading only; a list can be copied out. This is a trial: if real runs do not line up, or nobody wants to run what they see, stop here. The scan runs in the extension's own process and reports progress. 2. Run a list: values, expected answers, your yes, no model set up. It uses the workflow engine, whose tool steps call no model (orrery-orchestrator/src/step.rs). 3. Wake the agent: job run ends with the list, what is done and the command to go on, and the agent that called it continues; the change is proposed. 4. Later jobs join by themselves, read from the saved session when an agent stops. 5. Codex, then other machines. Evidence: An agent dropped three of nine written steps: https://github.com/anthropics/claude-code/issues/61257 (2026-05-21, closed as a duplicate). A daily agent job, rebuilt by a model from its past runs, used 94% fewer tokens: https://www.vivekhaldar.com/articles/compiling-an-ai-agent-skill/ (2026-07-13). Someone searched their own git history and sessions, and found one pattern over 50 times: https://dev.to/pponali/i-built-a-claude-code-skill-that-discovers-which-automations-to-build-by-mining-my-own-work-8lp (2026-06-18). Closest: /insights of Claude Code reads past sessions and gives suggestions, for tokens: https://code.claude.com/docs/en/costs.md (opened 2026-12-30). determinize turns repeats into scripts; its page does not say it runs them: https://github.com/iamdgarcia/determinize (undated). Against: the one request found for such an offer was closed as inactive: https://github.com/anthropics/claude-code/issues/17161 (2026-01-09). Why us: Orrery holds any agent, its sessions and one permission check. What Claude Code taught, Codex, a colleague or a server without a key can run. Needs first: nothing for step 1. For step 2, the exit code of a command as a value, from Fmy5s9m6vzi, and its agent steps unless the notes go to the agent that called. To run from the page: Fmy5nj9l4n8. One approval in core, the exact commands and the file unchanged, shared with Promises (Fmy7aszjlf3qv): build it once. Fmy5s9m1ihg, your way of working as one file, is close: join them if both are built. Fmy6axd7ax7 makes the same promise for clicks. Mockups first, terminal before the app (0091). What the engine lacks: a value inside a command (orrery-proto/src/expr.rs near 23), going on after a command failed (orrery-ext-tools-builtin/src/bash.rs near 118), a start at any step (orrery-ext-api/src/wire.rs near 1395, orrery-orchestrator/src/workflow.rs near 229), a start with no model set up (orrery-cli-core/src/cmd/workflow.rs near 107). The workflows extension is not installed by default (0105). Decisions, both proposed: a yes to a list allows exactly its lines, in that folder, while the file is unchanged (amends 0202 part 5). Orrery may read another agent's past sessions, started by a press; the reader ships with that agent's extension (0148) and declares the folder it reads. Reading is approved when the extension is installed (0194), so the press is a promise of the page and not a lock. Invariants: none breaks. Every step passes the policy check: a deny wins, a written ask is still asked, nobody there means stop (2). Only the person approves a list, and one that comes with a repository is approved again. No loops, and a cap on wakes per run (6). What can be read: Claude Code keeps text files in ~/.claude/projects, or where CLAUDE_CONFIG_DIR points, for 30 days by default (https://code.claude.com/docs/en/claude-directory, opened 2026-12-30), so a weekly job shows about four runs and a monthly one at most one. Command, output, folder, time and error are there; the name of the tool says Bash or PowerShell, and the text of a failure starts with the exit code. The format is internal and changes between versions (https://code.claude.com/docs/en/sessions), so the reader says "could not read these" and never guesses. Codex saves commands only in one of its two history modes (https://github.com/openai/codex/pull/11227, 2026-02-12), so later. Orrery's own agent has all but the shell in its session store; session show and replay read one session, nothing compares several. Privacy: the page names the folders before the press. Only the lists the person keeps are saved, with what looks like a secret masked. Quiet joining has its own switch. When the agent wakes, its model does get the list and the output of that step, and the page says so. Traps: an edit of a file is no command, so a version changed with an edit tool must show as a step for the agent, or publish goes out wrong. Orrery runs a line with cmd on Windows (orrery-platform/src/windows.rs near 102), so the runner must start the shell that was recorded. Output differs every time: compare the exit code and the lines all past runs share, never the whole text. A command stops after 5 minutes (bash.rs near 53): take the limit from past runs. Approve and Run are never actions an agent can call, and "ask me first" is answered in Orrery's window, never on the input of a command, where an agent could type yes: a page or a file an agent read must not be able to start publish. The check of a typed command of run --until is not for text from a file or a model (0201 part 2). A value must fit the shape of the earlier ones and is never pasted into a command unchecked. A finished step such as publish must never run twice. App calls fail after 30 seconds (harness/clients/app/src/node.rs near 432). Not known until step 1: whether real runs line up. | new, big |  |
-| 2026-12-30 | 3 | harness, desktop, sdk | enhancement | One yes for one exact command: Orrery asks, remembers it and runs it, for every view that needs it | Someone uses a view that runs a command of their project: the steps of a repeated job (Fmy7ass20hdy4), a try on another computer (Fmy4zg2s95g), the setup of a new worktree (Fmy5pmzeqax). Today a view may only start the programs its manifest names, each call ends at 30 seconds (harness/clients/app/src/node.rs near 432), and the own process of an extension starts programs under the consent given at install (harness/core/crates/orrery-node/src/ext_calls.rs near 13). So nothing can ask the person: may this exact command run in this repository? Each needs the question, its memory or its runner. Built apart, the person meets several questions that look and forget in their own way. With it: an extension hands the command, the folder and the files it names to Orrery. Orrery shows one question, the same everywhere: the whole command, the folder, who asks, and the text of the files, paged when long, with the note that the command may run other files too. Run once, Always for this command here, No. Always holds for this repository, this exact text and these files as they are; when one changes, the question comes back and shows what changed. The command then runs as a job: it starts at once, sends its last lines and its end to the view, goes on when the view closes, has Stop, and a time limit when the caller sets one. What was allowed is in one list, where each line can be taken back. Smallest version: the question, the memory and the job for this computer, built inside the run of its first user, never alone. The way there: 1. The job on the node, on PolicyLauncher (orrery-harness/src/tasks.rs near 84) and Tasks (orrery-agents/src/tasks.rs near 449 and 541), which have the log, the events and the stop of the whole tree; the call of a view starts it (orrery-transport/src/node.rs near 965), answers with an id and sends events. 2. The question drawn by the host, in the app first, since views run only there (0195), with its mockup. 3. The memory in trust.toml beside the endpoints (0112), listed by orrery trust list; trust.rs near 13 says why answers stay out of config.toml. 4. The call for views and for the process of an extension, in the SDK, with a fixture. Rules: core asks, core keeps, core runs; an extension never draws the question, and Approve is never an action an agent can call (0188 part 5). A deny rule of the person wins over every yes, read with the rules of that folder (rules_for, orrery-node/src/cmd/node.rs near 1100). A yes is for one command, never a pattern. With nobody there it is refused, with the fix. Decisions: a new one, proposed, extends 0145 part 3, 0151 and 0188, beside 0112, 0194, 0202 and 0201 part 2: the check of a typed command there is for text the person wrote, so this one gets a check of its own. Rival: Codex ties the trust of a hook to a hash and skips a changed one until it is looked at (https://learn.chatgpt.com/docs/hooks.md, undated); ours also shows the text and what changed. Traps: remember by repository, or each worktree asks again, but ask again on a branch from origin, whose scripts can differ. Hash and run the same bytes. Allow does nothing until every row was shown, one question at a time (product/patterns.md near 97, clients/app/ui/panels.tsx near 312). View calls go to the machine of the session in front (clients/app/src/host.rs near 1161), so name this computer. Limit to state: an agent with a shell and the rights of the person can write trust.toml. Near: Fmy5nj9l4n8, a time limit for exec, stays what a view uses for programs its manifest names. Slow change (Fmy7ass20tau6) and Done there too (Fmy4zg2s95g) can also be its first user. The second needs another kind of yes, for any command on one computer in one project: it shares the question, the store and the job, and the decision names both kinds. | new, big |  |
-| 2026-12-30 | 1 | desktop | feature | The sidebar's folders and every session say in one line what goes on | Problem: with nine sessions open, a tab shows a name and a state, and the person opens each to remember what it is for. The sidebar shows a folder as its name and a number. With it: each folder in the sidebar has a second line that says what the project is, and when an agent in it waits or is done, that line says so instead: "checkout-fix: allow git push?". Each session has a line too, in its header, in Go to, in Needs you and in the tooltip of its tab. Orrery asks no model for any of it. The line of a session, in this order: what the person wrote, the question the agent waits on, the window title unless it only names the program, the first prompt when it is known (typed in New session, or given by the hook of Claude Code). A stopped session shows only the hand-written line. The line of a folder: a waiting agent's question or its name with needs you, several as "2 need you: checkout-fix, refunds"; else what finished, "refunds-api is done"; else the description the person wrote; else the path its sessions share; "No sessions yet" when it is empty. The person writes and clears both in the menus; nobody overwrites them. The user asked for a redesign of how the sidebar shows folders and left the look open: improve it as you see fit, look at the competitors, but at least a description shows on each folder. A scout compared twelve apps on 2026-12-30. Draw these three in design/desktop at 256 and 220 pixels, and build B unless the user picks another: A, one row of 28, name and description side by side, 27 folders in 800 pixels, about 28 characters for both; B, 44, name and count, then the line, 17 folders; C, 60, name, description, and the live line under it, 12 folders. B follows https://code.claude.com/docs/en/agent-view.md and VS Code, gives every folder a steady description and lends the line only to an agent that waits or is done. Folders only (0179): others list sessions under projects, but long lists are a complaint of their own (https://github.com/anthropics/claude-code/issues/90303) and our strip shows the sessions of the folder in front. Rules for the line: one line, cut with dots, the whole text in the tooltip; one fixed height with or without text. It changes only when a wait or a done starts or ends, or the person edits; a wait lasts a second first, the mark changes at once; no timer and no moving text (https://github.com/anthropics/claude-code/issues/31477). The order of the folders stays the one the person dragged (https://github.com/anthropics/claude-code/issues/70104). A screen reader hears one label: name, description, number of sessions, who needs the person. Without colour the marks differ by shape and the words say it. Icons only: unchanged, the tooltip gains the line. An update redraws one row, never all: live rows cost another app a whole core (https://github.com/manaflow-ai/cmux/issues/2487). The way there: 1. mockup, a proposed decision that amends 0165, 0175 part 3 (a row says its state, not what the agent is doing) and 0179 part 2, then the folder rows with hand-written descriptions and the question. 2. The line of a session. 3. An optional title on the state frame, terminal.list and the attach reply, not a new frame, cleaned and cut, once a second at most (orrery-node/src/terminal/screen.rs near 42 and 102, wire.rs near 221). 4. The first prompt and the last answer from the hooks of Claude Code through the existing --stdin of orrery node notify (orrery-node/src/cmd/node.rs near 2552), with no new flag, because an older orrery on another machine could refuse it and stop the prompt of the person. Places: FolderRow in clients/desktop/ui/rail.tsx near 292 and ROW near 22; the room kept for the folders in sidebar.tsx near 12 is a fixed number, so the sections of extensions (0191) get less; the button with the three dots would cover the count (rail.tsx near 273); the question is there already (needs.tsx near 183), and the count of who needs the person is the one of the bell (near 43); lifecycle.ts near 194 for rename, delete and Undo. Keep the hand-written lines of folders and sessions in [layout.lines]: a new key in a session row stops an older app from starting it (0200 part 8), and a new top table turns its updates off. Limits: after a restart nothing is known yet of what changed: the description shows. Lines are not searched by the filter. Every line is plain cut text, a program can put anything in its title. Boards folders-as-tabs, session-folder-menu, session-drag-to-folder, session-new-folder, session-needs-you, session-compact-rail and sidebar-sections change with it, and docs-site/use/desktop.md, reference/config-keys.md and extend/views.md. | new |  |
-| 2026-12-30 | 1 | desktop, harness | feature | Ask your agent: the app gets a sentence written by the agent you already pay for | Problem: the app cannot write a line of text, though an agent the person pays for sits right there. With it: Settings has two kinds of work, simple and intelligent, and for each the person picks agent, model and effort. When an agent finishes or asks something, the chosen one writes the line of that session. The order of the line becomes: the person's own, the question, the line the agent wrote, the window title, the first prompt. No call is made when the question already has words. What the user asked for: detect which agent CLIs are installed and signed in; use the setting, else the first available agent, Claude Code first, saved as the default, else nothing, said with what needs it and how to set one up; the rest of the app works without it; a session on another machine uses the local agent. One call, generic from the first day: a prompt in, text out, or an object when the caller gives a JSON Schema (the extensions use the same call later), no tools, the kind of work named by the caller. When the line is made is a setting: when an agent finishes or asks (the default), on creation, from time to time, never; always in the background and cached. One yes before the first use: it names the agent picked, the text that is sent, the company it goes to, that it uses the person's plan, and that the text of a session on another machine leaves that machine. The pick is saved with that yes, never silently. The order of the agents comes from the launchers, not from core (invariant 4). Limits, all part of this step because it spends: a cap per call and per day, a time limit, one call at a time, one waiting for each session, an off switch, a log of each call without its text, nothing in the app waits for it. The way there: a proposed decision beside 0148 for launcher fields that say how to ask one question without tools, or that the agent cannot, and how to check the sign-in (detect only runs --version today); it says why the app may propose Claude Code although 0114 never offers that provider as a default. Core runs the program and logs it. Claude Code first (its flags are in orrery-ext-provider-claude-code/src/launch.rs near 68), then Orrery once orrery run can go without tools. A fixture agent for the tests, never a paid call. Traps: run it in a folder of its own with no settings of any repository, no MCP servers, no tools and no saved session, or it runs the hooks of the repository and Continue would reopen it. --bare does not use the sign-in of a plan, and the page says it becomes the default, so this way in can stop working after an update. A failed sign-in can print as the answer: check for the error first. The words of a Codex session go to Anthropic when Claude writes the line: send the first prompt and the last answer only, mask secrets with the one mask we have (clients/app/src/log.rs near 466; it knows shapes, some get through), allow off for each folder. Never pick Gemini by itself. The end of a turn is certain only where the launcher uses hooks, Claude Code today. Only the person's own config turns this on, never a repository. A new top table in the config turns updates off in an older app: use an existing one. Terms, for the user to settle before it ships: https://code.claude.com/docs/en/legal-and-compliance allows a person to sign in to the unmodified Claude Code with their own plan, and does not permit developers to route requests through plan credentials on behalf of their users. Questions the app asks by itself sit between the two. An API key or a local model is always fine. Evidence: https://code.claude.com/docs/en/headless ; https://paseo.sh/docs/metadata-generation makes titles, branch names and commit texts through the agents of the person; https://github.com/anthropics/claude-code/issues/86879 progress lines of 27 subagents were 22.7 percent of the requests of one session, each resending the whole history. It also writes the description of a folder that has none of the person's own, once, from the readme of the project and the first prompts of its sessions, and shows it in place of the path; the person asks for a new one from the menu of the folder, it never changes by itself. | new, big |  |
-| 2026-12-30 | 1 | desktop | feature | Cost panel in Settings: what the app asked your agent, in tokens and estimated price, over time | In short: Settings of the desktop app gets a Cost panel: totals as tiles, a chart over time, and each question the app or an extension asked your agent. Problem: the app spends from the plan of the person, and nobody can say on what. With it: a Cost panel in Settings, not a page or a view of its own, in three parts. On top, tiles with the totals of the chosen time: tokens in all, input, output, read from the cache, questions asked, and the estimated price. Below, a chart over time (a day, a week, a month, a year), split by who asked or by model. Below that, the history: one line for each question, with who asked, kind of work, agent, model, tokens of each kind and price. The caps and the off switch of the step before sit beside it. The price is worked out for each model from its tokens of each kind, since tokens from the cache cost less, and is always called an estimate: on a plan the tile says what it would have cost with an API key, and that the plan is not billed for it. A model without a known price shows no price and is named, never guessed. A number of tokens is exact only where the CLI reports it, otherwise it is marked. The way there: it reads the log that core writes for each call: who asked, kind of work, agent, model, time, tokens of each kind, the cost the CLI named, result, never the text; failed calls count too, and the log has a bound. A proposed decision amends one consequence of 0185, no cost per session anywhere in the app, for what the app itself asks only; no cost per session comes back. What made the old view useless must not return: numbers that are guessed, a panel that stays empty. Say in the panel that a view which may start programs can call an agent on its own, and that this is not counted. The rows of extensions stay empty until the call for extensions is built. Mockup first, on the board of Settings: nothing asked yet, one day, a year, 40 columns narrow, no colour. Where prices come from: Claude Code names an estimated cost for each model in its JSON answer; Codex names input, cached input and output tokens and no cost, https://developers.openai.com/codex/noninteractive ; for those, the price table of Orrery ([prices] in the config with input, output and cached, orrery-config/src/validate.rs near 243, and what each provider declares), with the date of the price in the panel. Keep the price of the day with each line, so an old total does not change when a price does. Evidence: https://code.claude.com/docs/en/headless . | new |  |
-| 2026-12-30 | 1 | sdk, desktop | feature | An extension asks your agent for a sentence, with your leave | Problem: an author of a view who wants a summary, a name or a commit text has to bring a key or start an agent on their own, unseen. With it: one generic call in the SDK, the same the app uses: the caller gives its own prompt, the kind of work, and if it wants data and not a sentence, a JSON Schema. It gets back text, or an object that fits the schema, typed in TypeScript and Rust, ready to use with no parsing of its own. So a view can ask for a summary, but also for a list of risks with file and line, tags for a session, or the fields of a form. Core checks the answer against the schema, asks once more when it does not fit, then fails with what was wrong, never with half an object; the person grants it at install, and the Cost panel shows the extension by name. A cap for each extension, and an off switch. With no agent set up the call says so with the fix. The way there: a view permission in a proposed decision that amends 0194 part 2 for this one permission: an update that adds it leaves it off until the person says yes, on a screen the app does not have today, mockup first. The call in @getorrery/app and in the Rust view SDK, the check in orrery_policy::view, the test double, a working example and a fixture, so that a test asks no real agent; docs extend/views.md and extend/manifest.md with the limits. An extension that runs as a process has model.complete already (0075), inside a running session of Orrery's own agent: the docs say which one to use when. Limits: a call of a view ends at 30 seconds, so this one has its own limit or answers by event. An exposed action that asks lets any agent spend, so the cap of the extension covers it. Writing at the moment an agent finishes needs Fmy5ouj4pix. The terms named in the ask service count here even more, because somebody else's extension asks. How each agent gives JSON: Claude Code takes a schema with --json-schema and answers in structured_output, which is missing when it declined, https://code.claude.com/docs/en/headless ; Codex takes one with --output-schema, https://developers.openai.com/codex/noninteractive ; an agent without such a flag gets the schema in the prompt and the same check. A launcher says which way its agent has. A schema has a limit on size and depth, and the answer is data from a model, never run or drawn as code. The app itself uses the same call with a schema for what the sidebar shows. | new, big |  |
-| 2026-12-30 | 1 | desktop | feature | Sessions as commands: an agent or an extension opens, focuses, renames, creates or removes one | Problem: an agent in a session can open files and pages through orrery command, but cannot start, show or name a session, so the person does it by hand. With it: orrery command list shows orrery.session.list, open, focus, rename, create and remove, for agents and for extensions. What each does: list gives id, name, state and folder name, without paths and without the lines of other sessions. Open runs at once for a session that runs; a stopped one is shown stopped and the person starts it, because starting a program is their act (0145 part 3). Focus shows the session and never takes the keys while the person types. An agent renames at once only the session it says it runs in, any other rename asks; the footer says who did it and offers Undo. Create opens New session filled in and the person presses Create; it is refused while that dialog is open. Remove always asks the person in the window, names the session, and never touches a worktree: it needs a way of its own, because lifecycle.remove (clients/desktop/ui/lifecycle.ts near 221) deletes a stopped session at once. The reason: nothing asks before an exposed action runs (0188), a loop could empty the list, and which session asks is what the caller says, not a proof. A proposed decision amends 0188 part 5. The way there: actions of the app itself with their descriptions (0186), through the channel that orrery.feedback uses to ask in the window (clients/desktop/src/feedback.rs near 585): 20 seconds, one question at a time, refused with the fix when no window is open. Docs: automate/agents-in-the-app.md, reference/cli.md, and the text of the skill (0189). Evidence: the user asked for it; https://code.claude.com/docs/en/agent-view.md manages its own sessions only. | new |  |
+| 2026-12-28 | 3 | harness, desktop | feature | Jobs you repeat become steps that need no model | Every week your agent works out the same release from the start, and you pay and wait. Orrery finds such jobs and replays them as fixed steps, without a model. | new, big |  |
+| 2026-12-30 | 3 | harness, desktop, sdk | enhancement | One question before a view runs a command for you | Several coming views want to run a command of your project, and each would ask in its own way. You get one question, the same everywhere, and one list of what you allowed. | new, big |  |
+| 2026-12-30 | 1 | desktop | feature | Every folder and session says in one line what goes on | With nine sessions open you click each one to remember what it is for. The sidebar gets a second line: what the project is, or which agent waits for you. | new |  |
+| 2026-12-30 | 1 | desktop, harness | feature | The app asks your own agent for a sentence | Orrery cannot sum up what a session does, though you already pay for an agent that could. You pick one, say yes once, and it writes the line of each session. | new, big |  |
+| 2026-12-30 | 1 | desktop | feature | Cost panel in Settings | When the app asks your agent something, it uses up your plan, and you cannot see how much. Settings shows the tokens and the estimated price over time. | new |  |
+| 2026-12-30 | 1 | sdk, desktop | feature | An extension asks your agent, and gets data back | An extension that wants a summary has to bring its own key today. It can ask the agent you picked, with your yes, and get text or ready data back. | new, big |  |
+| 2026-12-30 | 1 | desktop | feature | Agents and extensions can open and name sessions | An agent can open a file for you, but not a session: you create, find and rename each one yourself. Now it can do that too, and asks where it matters. | new |  |
 | 2026-12-28 | 4 | desktop, harness, sdk | feature | Slow change: a change too big to schedule, made in small steps every day until it is done | Problem: Leaving an old framework would take a team months, so it waits for a quiet quarter that never comes, or stops halfway while new code in the old way arrives. With it: They write where they want to end: "No screen uses the old component library." Orrery counts 206 places and does three for real: easy, ordinary, and the hardest. They correct one and read what the rest takes, measured on their own code: "Two a day, done in May, about 300 dollars." First comes the rule: a line every agent reads, and a test that fails when the count grows. Then two finished steps wait each morning: Approve, Correct or Skip. After eight dropdowns approved untouched, the morning says: "90 more look like these. Land them as they pass, five a day?" One yes, and the date moves from 14 May to 12 March. Now they read only places that differ. One correction stops that kind and lists the landed places with the same mistake, to fix or put back. Steps stay out of files in a colleague's open branch. They can pause, move the goal or stop any day: main only got steps that passed. Smallest version: All of that for one git repository on this computer, with Orrery's own agent, on any model, which only reads and edits in its own folder. Nothing leaves the computer without a yes to that step or its kind; a required reviewer still decides. Nothing runs while it sleeps or is off; once back, it makes one day's steps. A day costs at most its steps times their limit, set in turns, tokens and minutes, and in money only when the model has a price: a plan has none, so the trial then says tokens and time. The way there: 1. No new code: the three trials on two real projects with orrery run --until, one where each place needs a decision, and two finished migrations read for how many edits are alike, with and without their import lines. Stop if few are, or if one big change would be done in two weeks. It needs a real model, so the user runs it or allows its cost. 2. An extension: goal, count, trials, Approve, Correct, put back. 3. Colleagues' files, Pause, a moved goal. 4. Kinds: approved as a group, then landing alone. 5. The clock: steps start by themselves. 6. Any agent (orrery run --provider ID:default runs an installed one once already, but it is not held to its folder, and its yes says so), other computers, CI. Evidence: Asana began leaving a test library in 2022 and was still roughly five years from finishing: https://asana.com/inside-asana/migrating-off-enzyme-2-weeks (2026-08-07). At Google one person often approves a large mechanical change; tools compare each piece with a pattern, and people read the odd ones: https://abseil.io/resources/swe-book/html/ch22.html (undated). Closest: SHIP, where a person files each step and merges it before the next; its page shows what a step cost, but no pace, count or date: https://letsship.ai/platform/code-migrations (reviewed 2026-10-01). Against: with agents, Asana then finished in about a week and a half of work over two weeks, for about 12,000 dollars. Why us: Orrery works with its window closed, knows the folders of its agents, runs agents of any maker, and can use a computer that stays on. Needs first: Fmy4x8qwsbj, Fmy5pmzimm5 and Fmy5pmzeqax, made so that the node can do it with no window. Fmya08odzl337 covers the check and the count, not the agent: starting it needs a yes of its own, with agent, model, repository, limits and pace. Better after Fmy4x8sgfuj. No item yet: a clock in the node, kept on disk, shared with Night drive (Fmy7ass20otdm); the yes to a kind with its comparison; the landing; trust for a worktree Orrery made from a trusted repository, or its agents miss AGENTS.md there. In core, never in the extension: the clock and the step (the process of an extension has no timers and is parked after 10 idle minutes), the comparison that decides what lands unread, the counts of steps a day, unread and landed, and the start of the agent. The host draws the yes to a kind. Approve, in full: commit, then main, or a branch and a pull request when a reviewer is required. Commit and push exist as the person's own act (0051); joining main and opening the pull request are new, and a landing nobody pressed gets a name of its own in the log. Core reads a rule that denies pushing before it lands. Decisions: a proposed one, work a person scheduled may run with nobody there, and a yes to a kind may land work nobody read. It extends 0145 part 3, 0078 part 5, 0201 part 2, 0051 and 0114. Start, Approve and the yes to a kind are never actions an agent can call (0188 parts 3 and 5). Alike, without a model: the approved edits are lined up word by word; what is the same in all is fixed, what differs is a gap. A new edit is alike only if the fixed part is identical, each gap is filled with text from that place's own old code, and it touches nothing else. The yes names the change, the pattern, the check and the branch, holds a number, five a day and 30 days, and ends with Stop, a correction, a revert, a failed check on main or a moved goal. It never covers an edit of tests, packages, the lockfile, CI, the count or the check. It is kept in the person's own file, never in the repository. A like step says in its commit that nobody read it, and goes on today's main and through the check again. Traps: the check runs what the agent wrote with the person's rights, and the yes says so; a command in the repository's file needs a yes on each computer; files a colleague did not push cannot be seen; with four steps unread nothing new is made; after days off it makes one day's steps, never all the missed ones; view calls stop at 30 seconds, so a step is a job on the node; an update waits for its own sessions only (clients/desktop/ui/heal.ts near 43), so the node has to report a running step; after a restart of the computer nothing runs until the app opens, unless orrery node up --install was done; New session makes its worktree in a dialog, so reuse prepare_as (orrery-node/src/cmd/repo.rs near 235) and pass the branch; a colleague who edits the script of the check stops the night, and the morning page says it. Goal, count, check and corrections live in one file in the repository, pace and money limit in the person's config. The start at an hour, the own worktree and the limits are the same part as in Night drive: build it once. Main risk: a yes to a kind puts code nobody read on main. It is only as safe as the check the person chose. | skipped |  |
-| 2026-12-28 | 5 | harness, desktop | feature | The people who use your app can ask for changes on their screen and get a version of their own, made by an agent | In short: People who use your web app point at a screen, say what should differ, and get their own version of it made by an agent, without touching the app. Problem: A warehouse clerk walks by shelf, but her list is sorted by name. She asked months ago. The developer has thirty such wishes and guesses what each means. So people print lists, keep spreadsheets, or build their own tool. With it: Mia opens the app at a second address, under Orrery's bar. She presses Change this, points at the list and types "by shelf, what I picked at the bottom". Minutes later she looks, presses Keep, and works in it with her own sign-in and real data. Original is one press away. She presses Offer, with or without her name. The next clerk on that list reads "Sorted by shelf, made by Mia. Try it." He can look at once, with saving off. Once the developer says yes, he works in it, or adds a wish to a copy of his own. If Mia changes hers, he keeps what he has and is asked. If she leaves, it stays while used. If it breaks, everyone in it gets Original, and one repair serves all. The developer reads "6 of 11 still choose this over yours after 9 days". He takes it into the app with an agent of any maker, leaves it, or closes it with a reason they can read. Smallest version: All of that for one web app whose page builds to static files from a git repository, for people he invites, on a computer that stays on. Not yet: apps whose page files also hold server code (Next, Remix, SvelteKit), pages written by the server, and apps where every save goes to one address. Versions nobody offers count as alike when they change the same screen. The way there: 1. No code: ten real wishes made by hand. Go on if most need only the page, their apps build to static files and some wishes spread. Ask also whether step 2 alone would be enough, since it has most of the value and little of the risk. 2. The second address, the bar, pointing; wishes land in Versions. 3. An agent changes a copy, a closed container builds it; Look, Keep, limits. 4. Offer, after a check that only the page changed, with no new kind of save and no error; then the yes, again after each change. 5. New releases, Take, Close: the smallest version. Evidence: Of 5,177 US employees, 24 percent built an app with AI that they use for work: https://www.quickbase.com/news/press-releases/pave-survey-state-of-employee-built-apps-2026 (2026-10-28, a vendor). With spreadsheets, coworkers have long done this for each other: https://www.inkandswitch.com/essay/malleable-software/ (June 2025). Closest: "Make your own" in Claude, a private copy of a colleague's artifact; the page speaks only of artifacts: https://claude.com/resources/articles/explore-artifacts (2026-12-09). 40 tools that change an existing app are compared, and none is described as giving each user a version: https://www.butterneck.com/blog/tools-for-non-developers-to-change-an-existing-app (2026-12-02, a vendor). Why us: Agents, permissions, spending limits and containers already run on the developer's own machine, so no outside company sits in between. Needs first: for step 5, the combining of Together (Fmy4zg25at7). Shared with others, whoever builds it first: the picker of comments on a page (Fmya34ul63ezu), and one door in the node with Away (Fmy5nuz6qub): off by default, on loopback, with its own keys, never the control address. No item yet: the build as a job of the node, keys for invited people that end one by one, the store of versions, a limit for each person, which must exist before step 3 opens to anybody invited. The agent of a wish is Orrery's own, since only there can core hold the limits; an agent of any maker is right for Take. sessions.new has no rules or budget, so the node starts orrery run -p in the copy with a profile and its limits in money and in passes, because a model without a price is not stopped by money (orrery-kernel/src/budget.rs near 116). Read and write on the page's folders only, without build settings, package files and .env; no commands, no network, no MCP servers of the repository. The build: scripts/build from package.json, read as detect.rs near 310 reads the test script, with the developer's own config over it, so no new key in environment.toml. Two containers over one folder: installs with the network, then the build without it and without ports (orrery-runner/src/runner.rs near 555). What a version may touch: what the page shows, its order, words, sizes, keys, sums over what is on screen, printouts. Never: the server, the database, sign-in and rights, other people's screens, an address outside the app, a kind of save the original page does not have, packages and build settings. The agent sees only the page's folders and has no shell and no network tool; git checks afterwards that nothing else changed; the second address passes only the kinds of save the original was seen to send; the server checks the person's rights as before. The right kind of save with a wrong number is not caught, so Look, where saving is off, shows what would be sent (a save that waits for Send would run out of time in many apps), and each save is logged by its kind and version, never its content. Who pays: the developer's company, with its own key or a local model, with a limit for each wish and each person. One person's plan must not serve the others: https://code.claude.com/docs/en/legal-and-compliance . A finished version costs no model. Decisions: a proposed one amends 0044 part 3, because the node gets an address for people who are not its user, and a node token is good for every session and cannot be ended alone. The node opens the address, never an extension; the bar and its questions are Orrery's and stand outside the page; invited people send wishes and never answer a permission; the developer's yes is for one exact version. Take, Close and Allow are never actions an agent can call (0188 part 5). product/vision.md puts enterprise features later: this needs no account and no Cloud, but it is for a team. Traps: looking with saving off still runs the version under the colleague's sign-in, so where opening something changes data, Try waits for the yes too; the app keeps its old address, so with Orrery off only the versions are away; the app must say which commit is deployed; some sign-in pages refuse a frame; several people share one computer, so a version follows the person's key; the agent runs with questions off, since nobody is there to answer; building is a job on the node, not a view call; it needs Docker there. The node has no HTTPS, so the door stays behind the developer's own front, and always asks for its key, since behind a front every visitor looks local. The address behind it is fixed when the app is added, and the ports of the node are refused. Cookies are shared between ports: the key of the bar is never a cookie, and cookies of Orrery are removed before the app sees them. Keep, Offer and Send check where they come from. A version and Original share an address, so no service worker is allowed there and stored data is said to be shared. The frame may not move to another address or open windows. People sign in again there, and a company sign-in that returns to one fixed address does not come back. The developer sees who made a version and on how many days it is used, never what they do in it, the invitation says so, and a number of users shows only from three people. Against: the developer becomes the operator of a proxy that carries the sign-ins and data of colleagues, from their own computer, for changes an agent wrote. A bug to fix before step 3, found while checking this and read in the code, not run: with node.sessions set to container, a second session of the same project starts from the saved layer and setup runs no install (orrery-runner/src/runner.rs near 1112), yet each session has a clone of its own and the layer leaves mounted folders out, so its node_modules are missing. Fix: from the layer, skip the toolchains and still run the installs; the Docker test uses one folder twice and cannot see it. | new, big |  |
-| 2026-12-28 | 4 | desktop, harness, sdk | feature | Try a risky change of a live database on copies, with your apps running on them, then run exactly those steps for real | In short: Try a risky database change on copies while your apps run on them, see at which step one breaks, and then run exactly the same steps for real. Problem: Someone must rename "customer" to "client" in a live database that twelve apps share, each in its own repository. Each yes to the agent is given before anyone can see where it leads. Whether checkout survives step 7 shows only when customers are in it. With it: They press New rehearsal and pick the database, the repositories and an agent of any maker. The agent gets only copies and hands over a list: 14 steps, each with its way back. Orrery plays the list on fresh copies, without the agent, while the apps run on them. Under the steps, a strip shows each app green or red: "Steps 6 to 9: checkout fails." They click step 7, and the shop opens as it would be at that moment, with its error. They say "keep both names until the last app has moved" and play again. The strip stays green. On Thursday night they press Perform. One question shows every line and the real names. The same lines run, once, in order. Step 9 gives another answer, and it stops there. Go back was played too. Or Rehearse from here, on new copies of how things stand now. Smallest version: All of that, for Postgres databases, their repositories and the apps they tick, as many at once as memory holds, with Docker on this computer. An app that does not start is grey and says why, never green. A step that moves an app to a commit is played as a restart of its copy; for real the team deploys it their way and presses Continue. What has no copy, such as a deploy or a mail, is marked Never rehearsed; Perform waits there for them. The way there: 1. No code: one real change, three apps, on Windows with Docker Desktop; count how many apps start with no way out. Stop if the list alone does not reach the same end, or the strip is wrong. 2. Mockup, the gate image and the closed room. 3. The copy, with its question. 4. The list and the play: stop, change, ways back. 5. Apps, checks, strip, open a step. 6. Perform. 7. Other systems, from extensions; a server beside the database. Evidence: People approve 97 percent of prompts: https://claude.com/blog/auto-mode-default-in-claude-code (2026-08-07). Renamed columns went live before the app that used them, about 39 minutes of errors: https://status.obvious.ai/incidents/01M1HEFV2M66JQ8YP0SFMYG1DR (2026-09-02). A change took 14 milliseconds in tests and 19 minutes for real: https://hackernoon.com/our-postgresql-migration-took-14-milliseconds-in-ci-and-19-minutes-in-production (2026-12-05). Closest: Neon's agent tries a change and the app's queries on a copy, then runs the same SQL on a branch after a yes. Its page compares schemas only and names no running apps: https://neon.com/faqs/let-ai-agent-change-database-schema-safely.md (2026-11-21). Why us: Any agent can work on copies, the shop opens in a pane beside the steps, core alone handles the real addresses, and a copy of another system is an extension. Needs first: Fmya08odzl337 from step 3 on, since the copy uses a real address: its question, its log and its Stop, always for once and never remembered. This builds the start command that From here (Fmy9zg3hjx4fh) reuses, kept in the file of the rehearsal; only the format of the list is shared with Learned by heart (Fmy7ass20hdy4), whose engine is an extension. No item yet: a gate image pinned by digest, with a plain way to exactly one host and port (on Windows and Mac the closed room has no door today, orrery-node/src/cmd/containers.rs near 293, and the gate passes web traffic to public addresses only, orrery-runner/src/egress.rs near 8 and 225); several apps on one closed network; a service on its own with a readiness check and limits; variables, a time limit and Stop for Runner::exec (orrery-runner/src/runner.rs near 977). In core: a small loop that runs an ordered list, checks each real line against the person's rules, logs it first, saves before a step starts and after it ends, and compares. Perform runs the lines in the same image as the play, with only the real address reachable, for the hash of the list that last played green; an edit needs a new play, and the copies are fresh once the agent is done. The strip is drawn by the extension, so the question states the result of the last play from the record of core. New calls for views are needed (clients/app/src/host.rs near 1132), they name this computer, and answer with an id and progress. The agent hands over the list as the path of a file. Decisions: a proposed one, an extension declares a stand-in as data, as launchers do (0148): how to copy, how to go back to the start, how to look; core runs those lines. It extends 0143, 0145 part 3, 0151, 0184, 0186 and 0188. The lock limit, the check that a service is ready and the lines that look belong to the data of the stand-in. A stand-in is named by what it does, never by a product in core. Perform is never an action an agent can call (0188 part 5). What counts as another answer: the exit code, an error, the shape of the tables, the branches, and the checks written in the list. Row counts are shown side by side with a margin, since a live table grows. A lost connection means cannot tell, and that step is never run again by itself. Before step 1 Orrery looks at the real things: another version, shape or commit than the copies had, and nothing starts. Times: a step shows one only when all rows were copied, marked as on this computer; with masked or shape-only copies none. What a copy cannot answer, said on the page: other people using the database at that moment, the speed and the rights of the real server, rows added since, anything sent outside. Traps: the agent's own terminal has the person's rights, so it can still reach the real thing if the computer can; say it at the start, and refuse a line that names a real address. The rehearsal never gets the local settings files with real addresses. The copy is made with an address that can only read; the one that can write is asked at Perform, in a field the app draws, and forgotten at the end. The copy holds customers' data and the model reads what the agent looks at: ask before copying, all rows, masked, or shape only; delete copies with the rehearsal. The room has no way out and no app gets a real key; a check that needs the outside is grey. The agent proposes a check, the person ticks it, then it is frozen, and it counts only if it is green before step 1 and red with the database stopped. Each step gets a short limit for waiting on a lock. After a step that throws data away there is no way back, and the list says so. Copying, playing and Perform are jobs on the node, saved after every step; after a crash the page shows where it stopped and never goes on by itself. Apps that do not fit in memory are watched in groups, one whole play for each. Installs run before the room closes, for every commit the list names. Opening step 7 plays steps 1 to 7 again on a fresh copy. The page runs in the pane and not in the room, so the gate adds a policy that allows only the room; sign-in with an outside provider needs a test user or the app is grey; settings of an app are asked once, with harmless values. Rights that miss show only at Perform, since the copy has no roles. An agent with rights on Docker can step into the room: Perform is offered only when it is stopped. Leftover copies are removed when the node starts. A step that stops halfway has no rehearsed way back. | new, big |  |
-| 2026-12-30 | 1 | desktop, sdk | feature | Comment in Changes, Files, Review or an extension, and send all comments to the agent in one message | In short: Comment on lines in Changes, Files and Review, and in any extension that adds it, see all comments of a session in one list, and send them to its agent as one message. Problem: Someone checks what an agent did, with Changes and Files. They find six things in four places. Only Review and Files take comments today, only Review shows them, and an extension from somebody else cannot take part. So the rest is typed by hand, one message after another, with each place described in words. With it: They press + on a line in Changes and type "this must stay optional". They open another file and comment on three lines. A button beside the session says "4 comments". It opens the list: place, quote, their words, each to edit, remove or jump to. Send all gives the agent one numbered message with every place. When the agent asks something or has stopped, nothing is sent and nothing is lost: the list stays. The SDK, actions of the app named orrery.comments, so that no extension can own them. add takes a label, a quote, the text and a place. update, remove and list work on the caller's own comments only, so no extension reads what another one quoted. send sends all of a session, and always asks the person when a view calls it. The app itself understands one kind of place, lines of a file with path, side and lines, so that a comment made in Changes is also marked in Files and Review. Any other place is only for the view that made it: to jump back, the app runs that extension's own action, which opens the view first. What it makes possible: comments on a page (Fmya34ul63ezu), answers of the agent to each one (Fmya34un0sdea), and comments on a pull request, a picture, a test result, or by another agent that reviews the work. Smallest version: Changes, Files and Review on one list, with Send all. Sent comments leave the list. The way there: 1. Mockup: the button, the list, a line with a comment in Changes. 2. The list moves from Review (extensions/views/review/views/review.ts near 405) into the host of the app, like orrery.feedback (clients/app/src/host.rs near 1604). A view needs a run grant only (near 1286), no new permission, and the app sets the name of the extension itself (near 1297). 3. A new event tells views that their comments changed (clients/app/ui/sdk/app.ts, app-sdk-ts and its test double): an action cannot, and shared reaches one extension only. 4. Review and Files use it. review.comment stays in Review and passes on, and review.add, review.list and review.discard stay, since agents use them. 5. Changes takes comments on its lines (changes/views/diffpane.tsx). 6. The count in the top bar (clients/desktop/ui/topbar.tsx near 210) and the Review card, which sends to Orrery's own agent (clients/app/ui/catalog/desktop.tsx near 1196), read the new list. 7. Docs, and an example extension that adds a comment. Traps: call it comments, since feedback means reports to the makers of Orrery (0170 to 0183). Keep it by session and not by terminal, or comments of a closed agent are stuck as today. A session of the desk has its name as id, so a new name must carry its comments along. Lines count from 0 in Review and from 1 in Files. Files sends its quote and note as one text, and Review makes one line of it: send the quote apart. The app does not look into a place, so its size needs a limit, as the whole list does. The check that a line moved must stay. Extensions update apart from the app: a new Review on an old app falls back to its own queue. A quote is text from a file or a page: the message marks it as such. Decisions: a proposed one extends 0153, 0168, 0184 and 0186. First version: Send all opens the same question as today, so 0153 stays. Later the list itself may be the yes, if it shows the exact message, the agent, the extension of each comment and the same warnings. Never while the agent asks something (0197). Evidence: people object to sending notes one by one: https://github.com/openai/codex/issues/22719 (2026-05-14, closed a day later). Closest: https://crit.md takes comments on files and running pages, and a script can add one with its command. None found where an extension brings its own kind of place and jumps back to it. Why not a prompt: a message cannot point at a place, and a person would copy file, line and text for each one. | new, big |  |
-| 2026-12-30 | 1 | desktop, sdk | feature | Click something on a page in the Browser pane, comment on it, and send it to the agent with your comments on code | In short: In the Browser pane, press Comment, click a button or table of your running app, write what is wrong, and send it to the session's agent together with your comments on code. Problem: The agent built a page and it runs in Browser on the right. The Pay button is hidden behind a menu, a column of a table is too narrow. In words that is "the second table, no, the one below", and the agent changes the wrong one. With it: They press Comment above the page. What is under the mouse gets a frame. They click the button and type "the menu covers it" in a small box that names the session. A number stays on the button. They click the table and write another one, go to Changes, comment on two lines, and press Send all. The agent gets one message: for each part of the page its address, what it is, its text, how to find it in the page, and their words. Smallest version: pages of this computer, one click for each part, the numbers stay while the page is open. The way there: 1. Mockup: the button, the frame, the numbers, the box. 2. A script in the page that frames, names and finds an element, put in when Comment is pressed and again after each load, with injectJavaScript and onMessage of Native Shell 0.6.1, both there on Windows and Mac (extensions/views/browser/views/page.tsx near 221). Not with the property injectedJavaScript: changing it loads the first address again. evaluate is for the Mac only. 3. orrery.comments.add with the address and the way to find the element as the place. A click on the comment scrolls to it, or says that it is not there any more. When the pane is closed, open.tsx, which is always loaded, opens it again. 4. Later: file and line, only as a good guess, since React 19 took that out of its pages; and a picture of the part, for which no call was found. The script is one piece with Fmy6axd7ax7, a recorded bug: whoever is first builds it. Traps: a page pane has no session of its own: take the terminal in its tab, ask when there is none or several, and always show the name. Pressing Comment takes the focus from the page, so an open menu may close: let a key in the page start it too, or say that this is a limit. The click that picks must not press the button. The words are typed in the pane, never in the page, whose scripts could read or change them. Any script of the page can send messages, and they do not say who sent them: take one pick, only while Comment is on, by type and size, and check it again in the app. The page changes its address without a load, so the script sends it: keep the names in the query and drop the values, and pass it through fromLoopback (address.ts near 22), or the secret of a served file reaches the agent. Read the host properly to know what is on this computer: the test in address.ts near 17 also takes localhost.evil.com. A frame of another site is not reached, and it says so. A page can hold text written to mislead an agent: the message marks it as text from the page, and the person sees all of it before Send. Picking is never something an agent can do. Tests cannot show the page, so look at real windows on Windows and Mac. Decisions: a proposed one extends 0178 and 0184. No new permission. Evidence: tools for agents work on this now: Chrome's own queue comments on a page since https://developer.chrome.com/blog/devtools-agents-context-comments (2026-12-08), and https://crit.md takes comments on running pages, diffs and files. Ours: in the same window as the session, in one message, and any extension adds to the same list. Why not a prompt: the agent does not see what the person sees, and the person cannot name the element. | new |  |
-| 2026-12-30 | 2 | desktop, sdk | feature | After you send comments to an agent, see its answer and the code before and after for each one, and send back what is not right | In short: In Orrery Desktop, the comments you sent to an agent stay in a list: for each, read its answer, see the code before and after, then tick it off or send it back. Problem: The agent says all nine are done. The person has to remember nine places, find them again and look. Two are not done, and one broke something else. Today Review deletes a comment once it is sent (extensions/views/review/views/review.ts near 445). With it: After Send, the button beside the session says "9 to check". Each row shows the comment, what the place was and what it is now, and what the agent says: "moved the menu, see checkout.css". They tick seven, press Not yet on two and add a word. Only these two go back. What is ticked goes to the history of the session. Smallest version: lines of files and diffs show before and after. A page or another view shows its address and jumps there. No pictures. The way there: 1. The list keeps what was sent, with a state: to send, sent, answered, done, again. What was sent is frozen: no extension can change or remove it. 2. At Send, the app keeps the path, the lines and some lines around them. Later it reads the file and searches for that text, so it still works after a commit. Review's own check for moved lines (near 209) cannot be used: it only compares one line with the diff against the last commit. 3. The message tells the agent how to answer: one call of orrery command with all its answers, not one for each comment, since each may ask for a permission. The action adds answers and nothing else, takes only ids of comments sent to that session, and cuts long ones. 4. The list lives in the app, which hears already when an agent stops (clients/app/src/notify.rs near 143), so this waits for nothing else. Traps: only the person ticks. An answer proves nothing, since another program can give the same session name: it reads "the agent says". To check is there from the moment of sending, because some agents never report that they stopped, none does after Esc, and Orrery's own agent ends as idle. Say "the agent stopped", never "handled": it may have been another turn. Orrery's own agent does not know its session from its surroundings, so the message carries it. An agent on another machine cannot answer yet, and its rows say so. A comment on a deleted line has no after. History belongs to the saved session, not to the terminal, whose id is new at each start. review.list keeps giving only what Send would give. Every count says whether it is to send or to check. Evidence: 87 of 294 corrections of one developer were "said done, still broken", as sorted by a model: https://hackernoon.com/i-counted-every-time-i-corrected-my-coding-agents-here-are-the-7-mistakes (2026-12-22). Closest: in https://github.com/tomasz-tomczyk/crit (0.25.1, 2026-12-09) the agent answers each comment and only the reviewer closes it; in Chrome's tools the agent closes them itself: https://developer.chrome.com/blog/devtools-agents-context-comments (2026-12-08). Ours: before and after beside each comment, for the comments of all views, next to the running session. Why not a prompt: the person needs to see it for themselves, side by side, and not to read that it is done. | new |  |
+| 2026-12-28 | 5 | harness, desktop | feature | Your users change their own screen, with an agent | A clerk asked months ago for a list sorted by shelf. She points at it, says so, and works in her own version minutes later. You decide what joins the app. | new, big |  |
+| 2026-12-28 | 4 | desktop, harness, sdk | feature | Rehearse a database change on copies before the real one | You approve each step of a risky database change without seeing where it leads. Watch it on copies, with your apps running on them, then run exactly those steps. | new, big |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | One list of comments for the agent, from every view | You find six wrong things in four places, and type them to the agent one by one. Comment where you see each one, then send them all as one message. | new, big |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | Comment on a page in the Browser pane | "The second table, no, the one below": the agent changes the wrong one. Click the thing on the page, write your comment, and send it with your comments on code. | new |  |
+| 2026-12-30 | 2 | desktop, sdk | feature | See what became of each comment you sent | The agent says all nine are done, and you look for nine places again. Each comment shows its answer and the code before and after. Send back what is not right. | new |  |
+| 2026-12-30 | 3 | sdk, harness, desktop | feature | Agents share one running app, and queue for tests | Five agents in one folder start five servers, run all tests at once, and all repair the same failure. Now they share one app, take turns with tests, and one agent gets the repair. | new, big |  |
+| 2026-12-30 | 3 | desktop, sdk | feature | An agent shows you its work, place by place | An agent hands you a page of text about forty files. Press Show me: you settle the choices it made for you, then the app opens each place, one by one. | new, big |  |
+| 2026-12-30 | 1 | sdk, desktop, harness | feature | Sessions wait for reviews, then go on by themselves | You check all evening whether a review came, then type "go on". Now the session asks once, waits for it, and goes on by itself, also while you sleep. | new, big |  |
+| 2026-12-30 | 3 | desktop, harness, sdk | feature | Rules Orrery checks before any agent commits or pushes | You write "Only the agent Release may push", and another one forgets and pushes. Orrery itself checks such rules when an agent commits or pushes, and stops it with the reason. | new, big |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | A card for each of your agents and accounts | New session has no place for a second account or your usual permissions. Now each agent and account on this computer has a card, and one press starts it the way you like. | new |  |
+| 2026-12-30 | 1 | desktop, sdk, harness | feature | An agent starts other agents after your one yes | You start every helper by hand and look when it ends. Now one agent proposes its helpers, one yes starts them, and their results are saved under your session. | new, big |  |
+| 2026-12-30 | 3 | desktop, sdk, harness | feature | Agents ask each other, and you correct wrong answers | A helper (an agent another agent started) with a question stops, or guesses. Now the agent that started it answers, you see both and can correct it, and your own typing stays untouched. | new |  |
+| 2026-12-30 | 3 | desktop, sdk, harness | feature | Several agents in one folder, each one's work apart | Two agents in one folder overwrite each other, and a commit mixes their work. Now Claude Code and Codex take turns on a file, and you keep or take out each agent's work. | new, big |  |
+| 2026-12-30 | 2 | desktop, sdk | feature | A helper's finished branch is checked, then merged | Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it. | new |  |
+| 2026-12-30 | 4 | desktop, sdk | feature | One page shows all agents, then the finished result | Five helpers do not fit on your screen, and their results are in five places. One page shows what each does now, and becomes one result to keep or send back. | new |  |
+
+## New session: keyboard picking, and a way out without an agent
+
+With no agent found, New session is a dead end, and you cannot pick a card without a mouse. It gets install links, a new check, and keys.
+
+### The problem
+- Pressing an agent that is not installed does nothing, and nothing checks again.
+- If the check fails, the cards stay on checking.
+- Cards cannot take focus and do not say which one is picked.
+
+### With it
+- Press a missing agent to open its install page. Look again checks again.
+- Arrows and Space pick, Enter creates, and the picked card has a check mark.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New, with no agent installed | Stuck | Install, then Look again |
+| Keyboard or screen reader users | Only the default set in Settings | Picks any card |
+
+## Welcome: Start an agent opens New session
+
+On Welcome, Start an agent only closes the screen, just as Skip does. With this, it opens New session.
+
+### The problem
+- You click the main button and get an empty window.
+- For your first task you must find another button.
+
+### With it
+- Start an agent opens New session, with the first agent found already picked.
+- With no agent found, it opens with nothing special picked.
+- Skip still closes to the empty window.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New user | Lands on an empty window | Lands on New session |
+| You, pressing Skip | Empty window | No change |
+
+## New session: a refused Create keeps your text
+
+In New session, a wrong folder, a hidden prompt or a refused save can cost your text or block Create. With this, you can fix it and try again.
+
+### The problem
+| Case | What happens |
+|---|---|
+| The path is not a folder | The dialog closes, the start fails, the prompt is lost |
+| You type a prompt, then pick a shell | The hidden text makes Create refuse |
+| The save is refused after the worktree was made | The next Create is refused: it already exists |
+
+### With it
+- A path that is not a folder is refused in the dialog, with the fix.
+- The prompt field stays visible while it holds text.
+- A refused save no longer blocks your next try.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, mistyping a path | Lose your first prompt | Fix it in the dialog |
+| You, changing your mind | Can be stuck on Create | Can try again |
+
+## The dialog is called New session everywhere
+
+Some messages and docs tell you to open New agent, but no dialog has that name. Every text you read will say New session.
+
+### The problem
+- The dialog says New session; the command list, Welcome, some errors and docs say New agent.
+- One docs page says press Start, but the button is Create.
+
+### With it
+- One name, New session, everywhere.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| A new user | Looks for a dialog that is not there | Finds it by its name |
+
+## New session: your first prompt reaches Orrery's agent
+
+New session takes a First prompt for Orrery's own agent, then would drop it without a message. With this, the agent gets it.
+
+### The problem
+- On this computer the prompt would be lost for Orrery's own agent. Read in the code, not tried.
+- A prompt prepared by a view, such as Start in a new session in Backlog, takes the same path.
+
+### With it
+- The prompt reaches Orrery's own agent, or waits in its input ready to send.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, starting Orrery's agent | The prompt would be dropped | It arrives |
+| You, using other agents | The prompt is handed over | No change |
+
+## Setup: change the address when the server does not answer
+
+When your own model server does not answer, setup asks for the key again. It will name the address and let you try again or change it.
+
+### The problem
+- Setup says to check the key, though the server is what did not answer.
+- The only way out is Esc, which loses the name and the address.
+
+### With it
+- It says to start the server at that address.
+- You try again, or change the address, already filled in. A refused key still asks for the key.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with LM Studio, vLLM or another server | Start over | Fix it and go on |
+
+## Your first prompt waits until a model is chosen
+
+With no model set, a prompt you send is dropped or refused, and you type it again. With this, it waits and is sent after the setup.
+
+### The problem
+- Sending it opens the model picker and drops your text.
+- With the picker already open, the prompt is refused.
+
+### With it
+- Your prompt is shown as waiting and sent once you choose a model.
+- Press Esc and it goes back into the input.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New user typing early | Types the prompt twice | Types it once |
+| You, with orrery -i and a prompt | The prompt is lost before setup | It is sent after setup |
+
+## Missing provider errors name the command that fixes them
+
+When a provider is missing, the error points to the wrong file or does not help. It will name the command that installs and sets it up.
+
+### The problem
+- One error points to a table in the wrong settings file and never names the command.
+- Ask for one not installed, such as ollama, and you are told it is no provider.
+
+### With it
+- Both errors give the command that installs and sets up that provider.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New, starting with orrery run | Guesses what to do | Types the command shown |
+
+## The trust question is asked once, on the real screen
+
+On first run, the trust question comes as a plain numbered menu, and can come back. It will be asked once, on the trust screen, after the install.
+
+### The problem
+- A mistyped answer is dropped, and the question returns after the install.
+- You are warned "not trusted" even when there is nothing to trust.
+- The command it gives breaks on a folder with spaces.
+
+### With it
+- Install first, the folder untrusted, then one question. The plain menu names a wrong answer.
+- A warning only when there is something to trust, with a command that works.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New, in a folder with instructions or setup | Plain menu, maybe twice | Asked once |
+
+## First setup lists providers by name, with a description
+
+Your first choice in the terminal is a list of bare ids, hardest first. It will show names and descriptions, with providers that need a typed address last.
+
+### The problem
+- The first provider listed is the hardest, and first asks you to name the setup.
+- While the list downloads, up to 20 seconds, the screen only says working.
+- If the download fails, providers are missing with no reason.
+
+### With it
+- A name and a description for each, ordered by name, the id still visible.
+- It asks for a name only when the id is taken.
+- It says loading providers, and says when the list cannot be read.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Every new user | Guesses from ids | Picks from descriptions |
+
+## The welcome stops saying No provider yet
+
+After you choose a model, the terminal welcome still says No provider yet. With this, it updates at once.
+
+### The problem
+- The message stays until you type your first message.
+- Its hint is a shell command, with no word on how to run it there.
+
+### With it
+- The welcome refreshes when you choose a model, if it is still shown.
+- The hint names /providers instead.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New user who just finished setup | Thinks setup failed or is unfinished | Sees an up-to-date welcome |
+
+## Reload picks up your extension code changes
+
+You edit the code of an extension, reload, and are told there is nothing to reload. With this, reload restarts what changed.
+
+### The problem
+- /extensions reload only looks at orrery.toml, not at your code.
+- Mods are read only when the session starts.
+- /ext restart runs the new code but keeps the old tool list.
+
+### With it
+- For a linked extension, reload sees changed files and restarts what changed.
+- The new tool list is taken and mods are read again.
+- Large build folders such as target are skipped.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Edits, reloads, sees nothing new | Reload shows the edit |
+| You, with a linked Rust extension | The whole target folder is read | It is skipped |
+
+## ext test can call one of your tools
+
+ext test only starts your extension, so ok does not mean a tool works. It will say so, and can call one tool without a provider or paid model.
+
+### The problem
+- The help says it runs the tests of your extension, but it only lists what it offers.
+
+### With it
+- The help and docs say what it really does.
+- An option calls one tool with your arguments and prints the answer.
+- A new extension shows that command as a step.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension authors | Cannot tell from ok that a tool works | Calls it and reads the answer |
+
+## An extension that did not start says why
+
+When an extension fails to start, you are not told the reason. With this, you see it and how to test the extension.
+
+### The problem
+- The message sends you to orrery ext ps, which lists only running extensions and needs a node.
+- A load that fails at session start goes only to the log.
+
+### With it
+- The reason is shown to you.
+- The message names orrery ext test, which prints the reason and the error output.
+- One notice appears at the start of the session.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Searches for the reason | Reads it |
+| You, with a failing extension | May not notice it failed | Get one notice |
+
+## ext pack prints the list entry and a working link
+
+Publishing ends with a page you do not have, and you write the list entry by hand. ext pack will print it, with a link to the published page.
+
+### The problem
+- The last message points inside Orrery's own code, which you do not have.
+- The placeholder description of a new extension passes every check.
+
+### With it
+- A link to the published page, and the entry ready to paste.
+- ext check refuses the placeholder.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension authors | Write the entry by hand | Paste it |
+
+## Packing, checking and installing extensions agree
+
+Pack, check, install and the release template expect different things, so sharing an extension can fail. With this, they agree.
+
+### The problem
+| Case | What goes wrong |
+|---|---|
+| Windows row of the release template | It fails without a hand-made fix |
+| Node row | Expects files and tools it does not set up, and the packed result cannot start |
+| Python | The template has no row |
+
+### With it
+- Pack, check and install find the program the same way.
+- What check accepts is what really starts.
+- The template rows work.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Hits failures when sharing | Packs and releases |
+| Python author | Has no template row, and main.py is not looked for | It is found |
+
+## A new extension packs and releases as it is
+
+The extension that ext new writes is not ready to share. With this, it packs and releases as written, and ext dev is what you are taught.
+
+### The problem
+- A Rust one needs --lang to pack, and no release workflow is written.
+- Its build step breaks in Windows PowerShell 5.1 and with a shared target folder.
+- Two commands do the same thing: install --link and ext dev.
+
+### With it
+- ext new writes a complete manifest and a release workflow.
+- The build step works everywhere.
+- ext dev is taught everywhere; install --link stays for the workspace and scripts.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Fixes the scaffold by hand | Shares it as written |
+| You, using install --link in scripts | Works | No change |
+
+## Help says what Orrery is and how to make extensions
+
+The help of orrery opens with words for maintainers and never says how to create an extension. It will say what Orrery is, and what you can do.
+
+### The problem
+- The help for ext says inspect and manage, with no word on creating one.
+- Internal decision numbers show in several helps.
+
+### With it
+- The help opens with what Orrery is.
+- ext says create, test, pack and inspect, and the numbers are gone.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, reading the help to find your way | Maintainer words | Plain words and next steps |
+
+## Continue reopens each session's own conversation
+
+Two sessions of one CLI in one folder can continue the same conversation, and messages can go missing. With this, each returns to its own.
+
+### The problem
+- After an update or a reboot, both take the most recent conversation of the folder.
+- An app update does this by itself.
+
+### With it
+- Each session returns to its own conversation.
+- When that is not known and the folder is shared, the app says so.
+- This starts with Claude Code only.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, two Claude Code sessions in one folder | Can lose messages | Each keeps its conversation |
+| You, with other CLIs | Plain continue | No change at first |
+
+## Review comments stay with their session after restart
+
+After a restart, your queued review comments can land on another session. With this, they follow their own session.
+
+### The problem
+- Comments are tied to a terminal number, and numbering starts again after a restart.
+- It is rare, and the question before Send names who receives them.
+
+### With it
+- Comments follow their session by name, machine and folder.
+- When nothing matches, they stay unassigned.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with comments queued during an update | They can reach the wrong session | They stay with yours |
+
+## New worktrees get the files listed in .worktreeinclude
+
+A new worktree lacks your local settings files, so the app or its tests fail until you copy them. Orrery will copy the ignored files you list.
+
+### The problem
+- A new worktree is plain git: ignored files stay behind.
+
+### With it
+- Files named in .worktreeinclude are copied, and the footer says how many.
+- Only ignored files, never overwriting, skipping links. One file works for every agent.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, starting an agent in a new worktree | Copy files by hand | They are there |
+| Your secrets | In one folder | Copied into more folders |
+
+## Large MCP servers show all their tools
+
+From a large MCP server only the first page of tools is read, with no message. With this, every page is read.
+
+### The problem
+- The missing tools are never mentioned.
+- Esc on a local server sends a message the server probably does not understand, so it keeps working.
+
+### With it
+- All tools of the server are listed.
+- Esc sends the standard MCP cancel message.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with a large MCP server | Some tools are missing | All are there |
+| You, with small servers | All tools show | No change |
+
+## The model sees images that MCP tools return
+
+A screenshot from an MCP tool would reach the model as text: it cannot see it and you pay the tokens. With this, it sees the image.
+
+### The problem
+- You ask the agent to check a page with a browser server, and it cannot look at the screenshot.
+
+### With it
+- The model can describe the screenshot.
+- A model that cannot see images is told the image was left out.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, checking pages with a browser server | Pay for an unreadable image | The model sees it |
+| You, on a model without vision | Gets the image as text | Gets a short note instead |
+
+## An extension that declares an MCP server brings it
+
+An extension can declare an MCP server, but installing it does not add the server. With this, the install brings it.
+
+### The problem
+- The declaration is read and only used for a label.
+- You add the server by hand.
+
+### With it
+- The install shows the server when you consent, then adds it.
+- Removing the extension removes the server.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Asks users to add it by hand | Ships it |
+| You, installing it | Set the server up yourself | See it and accept it |
+
+## Links from the site and errors work
+
+Some links land in the wrong place or on a missing page. With this, they reach the section they name.
+
+### The problem
+| Link | Where it goes today |
+|---|---|
+| How to open it, on a Mac that refuses the app | The top of Install |
+| Two error messages about extensions | A missing page |
+
+### With it
+- The four broken links are fixed.
+- The docs build fails if a renamed heading breaks a link from the site.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Mac user at first launch | Hunts for the steps | Lands on them |
+| You, following an error link | Get a missing page | Reach the docs |
+
+## The harness page only calls built in what is
+
+The harness page says some extensions ship with orrery when a fresh install does not have them. With this, it shows what is true.
+
+### The problem
+- git, anthropic, ollama and subagents are shown as built in, but you must install them.
+- Two other cards are invented samples with a raw price.
+
+### With it
+- Cards show the real install command.
+- Real extensions replace the samples.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, choosing it for Claude or Ollama | Expect them to be there | Know what to install |
+
+## Docs search shows the section and line that answer
+
+Docs search only hides sidebar links, so an error you paste may lead nowhere useful. It will show the page, section and matching line, best first.
+
+### The problem
+- Your words must appear as one exact phrase, with no order and no excerpt.
+- A hit opens the top of the page, even a very long one.
+
+### With it
+- Page, section and matching line, best first. Enter opens the section.
+- All words must match; synonyms are still not found.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, stuck and searching | Scan a whole page | Land on the answer |
+
+## Your agent can read the docs, page by page
+
+You tell your agent to read the docs, but it finds one link and web pages only. It will get a list of every page, each also as plain Markdown.
+
+### The problem
+- The list made for agents has one link for all the docs.
+
+### With it
+- Every page listed with one line, each also in Markdown.
+- The gain is speed, not better answers.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, asking an agent what Orrery can do | It works through web pages | It reads the right page |
+
+## A network blip keeps your relayed machines
+
+If reading the list of your relayed machines fails once, they are all removed. With this, the last list is kept.
+
+### The problem
+- A timeout or network blip counts as an empty list.
+- Live connections end, while the agents keep running on those machines.
+
+### With it
+- A failed read keeps the last list.
+- Only a real sign-out clears it.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, working on a relayed machine | Lose it on a blip | It stays |
+| You, signing out | The list is cleared | No change |
+
+## A lost machine is noticed and comes back
+
+After sleep or a network change, a dead machine can still read connected, or never come back. With this, it reconnects by itself.
+
+### The problem
+- A machine that fails its first try is never tried again.
+- A lost one stops after about eight tries.
+
+### With it
+- The row turns to reconnecting within about 45 seconds and recovers.
+- It also retries when the window gets focus or the machine shows online.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, after sleep or a Wi-Fi change | See a dead machine as connected | It reconnects |
+| You, on a server that bans repeated tries | Few tries | Many ssh tries could get you banned |
+| You, with your own ssh option on the command | It applies | It still wins |
+
+## A cancelled MCP call stops on the server
+
+You press Esc on a slow MCP call, and the server is not told in a way it understands. With this, it is told to stop.
+
+### The problem
+- Local servers get a message that standard servers ignore.
+- Remote servers get none.
+
+### With it
+- The standard cancel message is sent, after Esc and after a timeout.
+- A server may still ignore it.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, pressing Esc on a slow call | The server keeps working | It is asked to stop |
+| Extension author | Gets Orrery's own message | No change |
+
+## Pull requests view: review in a new worktree works
+
+Opening a pull request in a new worktree may fail after the worktree is made. With this, the branch would be checked out there.
+
+### The problem
+- Seen by reading the code only: the view could be refused permission to run gh in the new folder.
+- This must first be tried once to confirm it.
+
+### With it
+- Check whether the new worktree counts as a workspace.
+- The branch is checked out in the new worktree.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, reviewing in a new worktree | The step may fail halfway | The review opens |
+
+## Profile and agent limits are applied, or refused
+
+A profile that names its extensions, as the docs show, still loads them all. With this, the limit works or the docs stop promising it.
+
+### The problem
+- Only names starting with mcp. are used; other names are just displayed.
+- A name that is not installed gives no message.
+
+### With it
+- The profile runs only the extensions it names, or the docs no longer promise it.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, writing a review profile | Get every extension anyway | Get what you named, or honest docs |
+| You, whose profile works today | All extensions load | Could lose some if limits apply |
+| You, turning one off by name | Works | No change |
+
+## Your agent runs a command on your other computer
+
+Your agent says "done", but it only tried on this computer. It can now run the same command on your other one, and look at the app's window there.
+
+### The problem
+```mermaid
+flowchart LR
+  a["The agent fixes a bug on Windows"] --> b["You push a half-done commit"]
+  b --> c["You pull it on the Mac and run it"]
+  c --> d["You tell the agent what is wrong"]:::bad
+  d -->|"again, for each try"| a
+```
+
+### With it
+```mermaid
+flowchart LR
+  a["The agent types: orrery on mac -- pnpm test"] --> q["Orrery asks you once"]:::new
+  q --> m["The files go over, no commit"]
+  m --> r["It runs on the Mac"]
+  r -->|"output and a picture"| back["The agent sees it and fixes it"]
+```
+- The session shows a mark for each computer: passed, for exactly these files.
+- One more edit, and the marks turn grey.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with two computers | You carry every try by hand | You press Yes once |
+| Any agent with a shell | Knows only this computer | One command to type |
+| Your files | Pushed as half-done commits | Copied as they are, secrets stay here |
+| Someone with one computer | – | A mark for tests passed here |
+
+### Can a prompt do it?
+Partly. An agent can type ssh itself. It cannot carry uncommitted files safely, ask you, or prove that the test passed.
+
+### What it costs
+Big. Two fixes for lost connections come first, and one trial on a real Mac.
+- Commands run there with your rights, so a misled agent reaches a second computer.
+- If the Mac shows nothing new in ten real changes, we stop.
+
+## orrery eval does not really compare your profiles
+
+orrery eval run with two profiles runs the same test double for both, so their agreement means nothing. With this, you are told.
+
+### The problem
+- The docs offer the option with no warning.
+- The result shows agreement that was never measured.
+
+### With it
+- The docs and output say it, or two profiles are refused until the comparison is real.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, comparing two profiles | Trust a result that compares nothing | Know it is not a real comparison |
+
+## The home page only promises what the app does
+
+The home page promises things Orrery Desktop does not do. With this, it says what is true.
+
+### The problem
+| The page says | The docs say |
+|---|---|
+| Commit, push and pull request in one dialog | The dialog only shows changes |
+| Answer every session from your phone | Only sessions of Orrery's own agent |
+
+### With it
+- The home page claims are corrected.
+- The docs stop saying there is no folder picker, since they describe one elsewhere.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, deciding to install | Expect features that are not there | Know what you get |
+
+## Errors name a command that exists
+
+Some config errors tell you to run orrery config doctor, and no such command was found. With this, they name one that works.
+
+### The problem
+- You type the suggested fix and it does not help you.
+- Two messages do this.
+
+### With it
+- Both messages name the command that does this today.
+- A test can check that every command named in a message exists.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with a config error | Follow a dead end | Get a working fix |
+
+## The audit shows every change a rule makes
+
+A default rule of an extension can change the input of a call without any record. With this, the audit shows it.
+
+### The problem
+- You look in the audit for why a call ran with another input and find nothing.
+- The docs say every rewrite is recorded.
+
+### With it
+- The audit names the extension and the call, with a fingerprint and no values.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, checking what ran | The change is invisible | It is recorded |
+
+## Send a failed pull request check to its agent
+
+When a check fails on a pull request, you carry the log to the agent by hand. The session will show failing checks and send the log for you.
+
+### The problem
+- Open Pull requests, the check, its page, copy the log, find the session, paste.
+
+### With it
+- The session header shows its pull request and failing checks.
+- Press to see the end of the failed log, then Send to the agent.
+- GitHub only, nothing sent on its own.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with an open pull request | Copy and paste between two places | One press |
+
+## Allowed commands stay allowed when you chain them
+
+You allowed cargo test and git, yet a chained line with them can be refused. Each part will be checked on its own, and the strictest answer wins.
+
+### The problem
+- A line such as cd api && cargo test is refused, not asked.
+- The refusal suggests allowing every command.
+
+### With it
+- The prompt shows the answer for each part; an unlisted part is asked.
+- In run -p, only that part is refused and named.
+- What Orrery cannot split safely stays as strict as today.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with narrow allow rules | Refused, or allow everything | Narrow rules work |
+| Your safety | Strict | A splitting mistake could let a command through |
+
+## Copy one code block of an answer, clean
+
+Selecting a command from an answer takes the code border with it. You will type /copy and take just the block you want.
+
+### The problem
+- A selection with shift includes the border, and the copy key takes the whole answer.
+
+### With it
+- /copy lists the code blocks and the whole answer; Enter copies.
+- With one block, it copies at once.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, wanting one command | Clean it up by hand | Copy it clean |
+
+## The agent sees the view it is building
+
+An agent writing a view cannot learn what it drew or why it failed. It will be able to ask, then fix and look again.
+
+### The problem
+- The error shows only inside the view, and what the view logs is lost.
+- Orrery's own skill never mentions views.
+
+### With it
+- A command gives the state, the error and its file, recent lines and drawn text.
+- Only for linked views in development, without pictures. A view's content may be private.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You or your agent, writing a view | Guess from outside | Read what happened |
+
+## A new view opens in your editor without errors
+
+A new view shows red lines in your editor and has no test. It will install cleanly, know the tags, and pass a sample test.
+
+### The problem
+- A new view has no package or TypeScript setup, and no test.
+- The types of the tags exist only in Orrery's own code.
+
+### With it
+- Run pnpm install and your editor knows the tags.
+- Three more files, and one sample test that passes. The types are loose.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| TypeScript developers, first minute | Red lines | A clean start |
+
+## Paste or drop a file to a remote agent
+
+With an agent on another machine, pasting or dropping a file is refused. The file will be sent over, saved there, and its path typed.
+
+### The problem
+- You are told to copy the file there, then type its path.
+
+### With it
+- One pasted image or dropped files, up to 20 MB, over ssh or the relay.
+- Pasting an image works on Windows only today. The relay can read the file.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with an agent on a server | Copy the screenshot by hand | Paste it |
+| A machine running an older Orrery | Refused | Refused, with the fix |
+
+## The extensions page says which work with your agent
+
+The extensions page does not say that many entries act only on Orrery's own agent. With this, it groups them.
+
+### The problem
+- With Claude Code you cannot tell what will do nothing for you.
+- The page says all are for the harness.
+
+### With it
+- Two headings: works with every agent, and only for Orrery's own agent.
+- When an entry does not say, the page shows not stated.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, using Claude Code or Codex | Can install something that does nothing | See it before installing |
+| Extension authors with no group stated | No note | Shown as not stated |
+
+## A plan limit does not invent a retry time
+
+At the limit of a Claude plan you can read try again in 2s, which is not when the limit ends. With this, no time is invented.
+
+### The problem
+- The 2 seconds are Orrery's own waiting time, not the end of your limit.
+
+### With it
+- With no known end, no time is shown.
+- You are told the end is not known and what to do.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, at the plan limit | Retry in vain | Know the end is unknown |
+
+## Changes shows the repositories inside a folder
+
+Start an agent in a folder that holds several repositories, and you lose Files, Changes and Review. Changes will list each repository, read only.
+
+### The problem
+- Changes says the folder is not a git repository.
+
+### With it
+- One group for each repository, one level down, up to a limit.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with api and web side by side | No changes shown | Sees both |
+
+## Edits work on files with Windows line endings
+
+An edit of several lines can fail on a file with Windows line endings. With this, it lands and keeps those endings.
+
+### The problem
+- The lines never match, and the error only says the text is not there.
+- A replaced line can leave mixed endings.
+- File results reach the model with every quote and new line escaped.
+
+### With it
+- Edits match whatever the line endings and keep those of the file.
+- A miss shows the closest lines with numbers.
+- The model reads code as written; still refused if several places match.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on Windows | Edits can fail | Edits land |
+| You, with other files | Edits work | No change to matching |
+
+## The conversation is on screen when you come back
+
+Resume a session and earlier turns are not drawn, so you cannot see what was decided. The last turns will be there, above your input.
+
+### The problem
+- Resume says the turns are not drawn and names another command.
+
+### With it
+- The last 10 turns, tool calls folded, and how many are above.
+- A line says resumed, the title and how long ago.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, coming back next morning | Run another command to recall | Read it on screen |
+
+## Guards with a short tool name work or warn
+
+A guard written for bash never matches, and every call passes silently. With this, it matches, or you are warned.
+
+### The problem
+- The real name is builtin.bash, and nothing tells you.
+- Refuse rules fail the same way, while the docs for mods teach the short name works.
+
+### With it
+- bash means builtin.bash.
+- Any other name no tool has gives one notice with the closest name.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Guard is silently ignored | It works or warns |
+| You, with a dead guard installed | Calls pass | It starts to act |
+
+## Stopping a session stops what it started
+
+Stop ends only the session's own process, so a server it started could keep your port. Stop will end everything it started, and name what survives.
+
+### The problem
+- A program that detached can live on, and then no longer shows in Performance.
+
+### With it
+- Stop and Delete end all of it; survivors are named, with End them.
+- Some programs are detached on purpose.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, after Stop or Delete | May find port 3000 taken | The port is freed |
+
+## Pasting too much text gives advice that works
+
+After a paste over 1 MB, the terminal tells you to @mention a file, but it has no @. With this, the advice works.
+
+### The problem
+- Following the message gets you nowhere.
+
+### With it
+- The message says to save the text to a file and give its path.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, pasting very large text | Follow advice that fails | Follow advice that works |
+
+## The docs match what the code does
+
+Several pages about permissions, launchers, views and settings are wrong or incomplete. With this, they match.
+
+### The problem
+- Permissions are missing from the reference and from an error message.
+- Some statements on keys, views and notifications are wrong or missing.
+- The docs say you grant each permission; the terminal asks once for all.
+
+### With it
+- The listed pages are corrected.
+- A test compares the permission table with the code.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author | Misses permissions | Sees them documented |
+| You, reading the docs | Are misled | Read what happens |
+
+## Done says what the agent answered
+
+Every done message looks the same, so you must open each session. It will show what Claude Code answered or asked.
+
+### The problem
+- The message says api is done, with a folder path.
+
+### With it
+- It says: api is done: Two approaches work. Which do you prefer?
+- Claude Code only; other cases keep today's words. A switch turns it off.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with four sessions | Visit each one | Know which needs you |
+| On a locked or shared screen | No answer shown | Private text could show |
+
+## A background command calls the agent back when done
+
+A long command ends after the agent's turn, nobody tells the agent, and work stops. Its result will start a new turn.
+
+### The problem
+- Only your screen is told how the command ended.
+- orrery run -p ends without waiting for it.
+
+### With it
+- The agent gets the command, exit code, last lines and log path.
+- It stops repeating after three failures in a row.
+- It can spend money while nobody watches.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, running long builds or tests | Nudge the agent yourself | It carries on |
+
+## Writing no longer destroys unreadable characters
+
+An agent can rewrite a Windows-1252 or UTF-16 file and lose every accented letter. With this, such a write is refused.
+
+### The problem
+- Reading replaces what it cannot decode and does not say so.
+- Editing refuses and advises replacing the whole file, which then writes anyway.
+
+### With it
+- Reading says that some characters are missing.
+- Writing refuses to replace such a file and names a way that keeps the encoding.
+- Editing stops advising that replacement.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with older projects | Can lose letters unasked | The file stays untouched |
+| You, wanting it replaced anyway | Write does it | Write refuses |
+
+## Quickstart works with only the desktop app
+
+Quickstart fails for a newcomer with only the desktop app, or using PowerShell. With this, copy and paste works.
+
+### The problem
+- The app does not put orrery on your PATH, so the first command is not found.
+- The key command shown does not exist in PowerShell.
+
+### With it
+- Two lines at the top: use a shell session in the app, or install the harness.
+- A PowerShell line, and how to keep the variable.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Newcomer with the app only | Stops at the first command | Reaches a first answer |
+| Newcomer in PowerShell | The key line fails | Has a line that works |
+
+## An empty search says what it did not search
+
+Your agent says a function does not exist, when it sits in an ignored folder. An empty search will say that ignored files were skipped.
+
+### The problem
+- The search answers no match, with no word on what it skipped.
+
+### With it
+- Only when nothing matched: one line on ignored entries and how to search them.
+- It also says how many files were not text.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You and your agent | Trust a wrong no | Search the ignored folder too |
+
+## New session offers Grok Build, beside Cursor
+
+Cursor's install page now leads to Grok Build, which New session has no launcher for. You will get one, and Cursor stays if you have it.
+
+### The problem
+- The new command is grok; the older Cursor command is called legacy.
+- Cursor probably still finds the new install, under the old name, with old models.
+
+### With it
+- A launcher for grok, with resume, continue, model and effort.
+- Cursor stays, with a name and link that say what it is.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New to Cursor | Installs Grok, sees old names | Picks Grok Build |
+| Cursor users | Use Cursor | Keep it |
+
+## Continue reopens your conversation with Orrery's agent
+
+In the desktop app, Continue for Orrery's own agent always starts a new conversation. With this, you get yours back.
+
+### The problem
+- Closing the app or restarting its background service does the same.
+- The earlier conversation is kept, but nothing in the app shows it.
+
+### With it
+- The session remembers its conversation and reopens it.
+- A new one starts only when the old one is gone.
+- Until then, Continue is hidden for this agent.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, coming back the next day | Start from nothing | Find your conversation |
+| You, using other agents | Their own Continue | No change |
+
+## Orrery knows the real window of a local model
+
+With Ollama, LM Studio or vLLM, Orrery assumes far more room than the model may have. With this, it uses the real size.
+
+### The problem
+- It assumes 128000 tokens; Ollama is really run at 16384.
+- Old turns are not shortened in time, and the footer is wrong.
+- Past the limit, Ollama silently drops the oldest messages, your request first.
+
+### With it
+- Orrery asks for and uses the real window.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on a local model | Can lose your request unnoticed | Turns are shortened in time |
+| You, on other providers | Current behaviour | No change |
+
+## A tool call cut at the output limit says so
+
+When a large write is cut off, the model is told its format is bad and may repeat it. With this, it learns why.
+
+### The problem
+- It is never told the output limit was hit, so it can send the same too long call again.
+
+### With it
+- The model is told the limit cut the call, and to write smaller parts.
+- You are told about the maxOutputTokens setting.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, asking for a large file | Can watch repeated failures | It writes in parts |
+
+## Worktrees warns before deleting a folder in use
+
+Delete in Worktrees does not say that an agent still works in that folder. The question will say so.
+
+### The problem
+- The view knows which agents are there, but the question of Delete does not say.
+- Except on Windows, the folder goes from under the agent.
+
+### With it
+- Delete says when an agent runs in that folder.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, cleaning up worktrees | May delete under a working agent | Are told first |
+
+## A run says what it was refused
+
+A nightly job can look green though its main step was refused. The run will list every refused call, and can fail on any.
+
+### The problem
+- Only the last tool call decides failure: refused, then a harmless read, is success.
+
+### With it
+- It says how many calls were refused, which, and the rule to add.
+- With --fail-on-denied, any refusal fails the run. The default stays.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with scheduled or scripted runs | Dig through events | See it at once |
+
+## orrery attach -p fails when the run fails
+
+A script using attach -p would see success even when the run fails or the connection drops. With this, it sees failure.
+
+### The problem
+- The same applies to attach --json.
+- This was read in the code, not run.
+
+### With it
+- The same exit codes as run -p.
+- One more code for a lost connection, written in the docs.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, scripting attach | The script would go on | It stops on failure |
+
+## Review shows the branch's work, committed or not
+
+Once your agent commits, Review says there are no changes and you cannot comment. It will show everything since the branch left the default branch.
+
+### The problem
+- Review and Changes compare with the last commit only.
+
+### With it
+- A switch: Whole branch or Since last commit.
+- The header names what you compare with.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with an agent that commits | Nothing to review | Comment on all of it |
+
+## Delete session and worktree checks before stopping
+
+Deleting a session with its worktree can stop the agent and then fail. With this, it checks first and stops nothing if it cannot work.
+
+### The problem
+| Case | What happens |
+|---|---|
+| Work not committed | Refused, but the agent is already stopped |
+| Commits nobody merged or pushed | The session points at a missing folder |
+| Shared folder or submodule | Refused after the stop |
+| Ignored files such as .env | Deleted without a word |
+
+### With it
+- It checks first and says how many files are at stake.
+- For unmerged commits it offers Delete, keep the branch.
+- It waits for the agent to end, and warns that ignored files go too.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, running several attempts | Can be left half deleted | Nothing stops unless it can work |
+
+## Text piped into orrery run is read
+
+Pipe a diff or log into orrery run -p and it is ignored without a word. It will join your message as an attachment.
+
+### The problem
+- The model answers without the text, unless you save it to a file first.
+
+### With it
+- The text joins as a labelled attachment, under the usual size limits.
+- Your prompt stays the instruction.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, piping into orrery run | A temporary file and --attach | Just pipe it |
+
+## What you typed is never lost
+
+Clearing or replacing a half written message can lose it for good. With this, the up arrow brings it back.
+
+### The problem
+- ctrl c, ctrl u, the command palette or editing an old prompt can erase your draft.
+- A question from the agent can take the box and send your draft as the answer.
+
+### With it
+- Whatever is replaced or cleared comes back with the up arrow.
+- A question gives your draft back when it closes.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, writing long messages | Retype what was lost | Get it back |
+
+## Extension doc examples work when copied
+
+Some examples in the extension docs do not do what they say, sometimes silently. With this, they work when copied.
+
+### The problem
+- Some do nothing without a word, such as a rule setting the wrong field.
+- Others are refused at load or should not compile.
+- Some behaviour is not written anywhere.
+
+### With it
+- The examples are corrected.
+- The unsaid behaviour is documented.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension author, or their agent | Copies broken code | Copies working code |
+
+## The extension page shows what is really asked
+
+The site misstates what an extension asks for and how you accept it. With this, you can judge trust on true facts.
+
+### The problem
+| The site says | In fact |
+|---|---|
+| You accept each permission | One answer covers all |
+| Every permission reads anything | Git asks to start only git and gh |
+| No capability, when the information is missing | The author did not say |
+
+### With it
+- The texts say what is true, including one yes for all.
+- Each permission shows its real scope.
+- The publish steps and filter wording are corrected.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, deciding whether to trust | Judge on wrong facts | See what is asked |
+| Extension author | Told to use a removed publish route | Given the current one |
+
+## Reply to the last answer in your editor, quoted
+
+Answering several points of a long plan means scrolling and remembering. /reply will open the answer, quoted, in your editor.
+
+### The problem
+- By the third point, you scroll back to recall it.
+
+### With it
+- /reply opens the last answer, quoted, in your VISUAL or EDITOR editor.
+- Saving puts the text in the input, not sent.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, answering a long plan | Type from memory | Write under each point |
+
+## Add a machine finds Orrery after installing it
+
+After a good install on your Linux box or Mac, the app can say Orrery is not there, again and again. With this, it finds it.
+
+### The problem
+```mermaid
+flowchart LR
+  install["Install puts Orrery in your home folder"] --> look["The app looks over ssh"]
+  look --> missing["Not found: Install again"]:::bad
+  missing --> install
+```
+- orrery machine add fails too, and agents installed there should not be found either.
+
+### With it
+- The usual install folders are also tried, and the found path is kept.
+- Agents on that machine get your normal PATH.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, adding a box as a normal user | Loop on Install | It connects |
+| You, installed system-wide | Works | No change |
+
+## Find in the conversation
+
+In a long full-screen session you cannot search for an error or command seen earlier. You will press ctrl f and find it.
+
+### The problem
+- The only search, ctrl r, looks through your own prompts.
+
+### With it
+- ctrl f searches prompts, answers and tool output, folded ones too.
+- Enter goes to older hits, Esc returns where you were.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, two hours into a session | Scroll and hunt | Jump to it |
+
+## Orrery says when it skipped your CLAUDE.md
+
+With AGENTS.md and CLAUDE.md in one folder, only AGENTS.md is read, and nothing says so. You and the model will be told.
+
+### The problem
+- What you wrote in CLAUDE.md is silently missing.
+
+### With it
+- The model is told it was not loaded, and to read it if needed.
+- The context view and the trust question show it.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, in a repository set up for Claude Code | Do not know it was skipped | See it |
+
+## A node open to your network answers locally
+
+A node opened to your network would refuse commands from its own machine. With this, they work.
+
+### The problem
+- status, down and agent hooks are refused, and down ends the node without closing its runs.
+- With a node already running, --listen is ignored but success is reported.
+
+### With it
+- Commands on the same machine connect locally.
+- A different --listen says how to restart.
+- The security check stays as strict.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, attaching from a second computer | Local commands fail | They work |
+
+## On a Mac, pasting a screenshot reaches the agent
+
+On a Mac, pasting a screenshot into Claude Code in the desktop app is refused. With this, the agent gets the image.
+
+### The problem
+- The app takes ctrl v and cmd v itself, then says to save the image and drag it.
+
+### With it
+- The pasted image is saved and its path is typed for the agent.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Mac user | Saves and drags the image | Pastes it |
+| Windows user | Pasting works | No change |
+
+## Open any session of the app from any terminal
+
+A session you started in the app can be reached only in the app. Type one command in any terminal, also over ssh, and go on there.
+
+### The problem
+| Where you are | Can you reach the session? |
+|---|---|
+| In the app | Yes |
+| In a terminal beside your editor | Only a session of Orrery's own agent |
+| On a laptop, over ssh | Only a session of Orrery's own agent |
+
+### With it
+- `orrery attach shop` shows the session live, whatever agent runs in it.
+- You type in it as if you sat in front of the app.
+- One key leaves it, and it goes on running.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, in a terminal | Go back to the window | One command |
+| People who use tmux to be safe | Keep important work out of the app | Can start it in the app |
+| Someone who stays in the app | – | Sees no change |
+
+### Can a prompt do it?
+No. It is about reaching a running program, not about asking an agent for something.
+
+### What it costs
+Medium. Nothing has to come first: the part that keeps the sessions can already do it.
+- Two windows of different sizes show one session: which size wins must be settled.
+- It cannot take over a program that was started outside Orrery.
+
+## Choose the text size of the terminal
+
+The terminal text in the app has one small size, with no setting or zoom. You will set it, and change it from commands.
+
+### The problem
+- Only scaling your whole system makes it bigger.
+
+### With it
+- A row in Settings, Terminals, also written in your settings file.
+- Commands for bigger, smaller and reset. The font itself cannot change yet.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on a 4K screen or with tired eyes | Scale the whole system | Change only the terminal |
+
+## One stuck session does not stop typing elsewhere
+
+A long paste into an agent that stops reading could freeze your other sessions. With this, only that session waits.
+
+### The problem
+- All local sessions share one connection, so keys and output elsewhere could stall.
+- This was read in the code, not run; Windows may absorb more.
+
+### With it
+- Only the stuck session waits.
+- It says the program does not read what you type.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with several sessions | All could freeze | The others keep working |
+
+## Slow commands in a view end with their result
+
+A slow push or a new worktree of a large repository would fail after 30 seconds while the work goes on. You get the real result.
+
+### The problem
+- After 30 seconds the app says it got no answer, though the command still runs.
+- On Windows, a view would not find commands npm installed, such as pnpm.
+
+### With it
+- A long command ends with its real result.
+- A view can run pnpm test on Windows and on a Mac.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Users of Worktrees, Pull requests and Changes | A slow command can look failed | See how it really ended |
+| Authors of views | pnpm test would fail on Windows | It runs |
+
+## Performance shows finished agents, with a Stop button
+
+Finished agents keep their memory, and Performance neither says since when nor lets you stop them. It will do both.
+
+### The problem
+- You must find the session, then press Stop there.
+
+### With it
+- Done since, for each session.
+- Stop right there; Continue brings the conversation back.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with many sessions on one laptop | Memory held by finished agents | Free it in one place |
+
+## Private GitHub extensions install and show new versions
+
+You cannot install your extension from a private repository, even with a token. New versions of repository installs are not marked. Both will work.
+
+### The problem
+- The download uses the public address of the file, which refuses a private repository.
+- After install, an extension installed from a repository is never marked as having an update.
+
+### With it
+- Your token opens your private repository.
+- A newer release shows as an update.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Authors keeping an extension private | Cannot install it | Install it with a token |
+| Anyone who installed from a repository | No update is shown | New releases show |
+
+## Answer your agents from your phone
+
+You go out, and an agent waits for a yes until you are back. Your phone rings: read the command, press Allow, and open what another agent has built.
+
+### The problem
+```mermaid
+flowchart LR
+  go(["You go out"]) --> a["Claude Code asks a question"]
+  go --> b["Pi is done"]
+  a --> w["Both wait until you are at the desk"]:::bad
+  b --> w
+```
+
+### With it
+```mermaid
+flowchart LR
+  a["An agent needs an answer, or is done"] --> p(["Your phone rings"])
+  p --> y["Allow, Deny, Stop or a message"]:::new
+  p --> o["Open what it built, live"]:::new
+  o -->|"a note under the page"| t["The agent's next task"]
+```
+- No Orrery app and no account: a page over your own private network.
+- You decide for each phone: only answer, or also write.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, away from the desk | Agents stand still | You answer in a minute |
+| Users of Claude Code | – | Allow and Deny from the first day |
+| Users of other agents | – | It rings and opens; answers come later |
+| Someone who finds your phone | – | Can never type in a shell; you end its key |
+
+### Can a prompt do it?
+No. An agent cannot ring your phone or show you its question there.
+
+### What it costs
+Big. Five fixes to questions and marks come first.
+- It opens a door on your computer: off until you turn it on, and never open to the internet.
+- You need a private network such as Tailscale.
+
+## Allow shows the command you are allowing
+
+Answering from Needs you, you only see that Claude wants to use Bash. You will see the command itself before you press Allow.
+
+### The problem
+- Allow is blind unless you open the session, and the row comes seconds late.
+
+### With it
+- The row shows the project, the tool and the command, then Deny and Allow.
+- A cut command says so. Claude Code only, at first.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, answering from the list | Allow blind, or open the session | Read, then answer |
+| Secrets in commands | Not in the row | In the row, not system notifications |
+
+## Naming a model of another provider is refused clearly
+
+An extension or agent that names another provider's model gets it sent to yours, where it fails. You would be told why instead.
+
+### The problem
+- A cheap model named this way falls back to your main model, without a word.
+- You then pay for the expensive one.
+
+### With it
+- It is refused: your session runs on one provider, name one of its models.
+- The docs page says the same.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension authors | The call fails | Learn what to name |
+| You, paying for the session | The expensive model can be used silently | It is said |
+
+## orrery replay says it leaves out subagent work
+
+You replay a session to see what a subagent did, and it is not there, though the docs promise every frame. You would be told it is left out.
+
+### The problem
+- Only the main conversation is replayed.
+
+### With it
+- A line says how many branches were left out, and the docs page says so.
+- An option to include them could come later.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, checking a subagent | It is silently missing | Told it was left out |
+| A script reading the replay | Takes it as complete | Gets a warning line beside it |
+
+## Docs: comment on Claude Code plans in Files
+
+To change two points of a long plan, you type them from memory. A short recipe will show how to comment on the plan in Files.
+
+### The problem
+- Nothing in the docs tells you the plan can be a file you comment on.
+
+### With it
+- Set plansDirectory to ./plans in your project's Claude settings.
+- Comment on the plan in Files; your notes go back as one message.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, using Claude Code in the desktop app | Retype points | Comment on them |
+
+## Quit asks about files you have not saved
+
+Only the close button asks about unsaved files. Other ways out would close the app and lose your change. All of them will ask.
+
+### The problem
+| Way out | Asks first? |
+|---|---|
+| The close button | Yes |
+| cmd Q on a Mac | No, the change would be lost |
+| Quit in the tray on Windows | No, the change would be lost |
+
+### With it
+- The same question on every way out, an update included.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone with an unsaved file | Can lose the change | Is asked |
+| Anyone with running sessions | They end without a question | Is asked |
+
+## On a Mac, the menu says Orrery
+
+The menu bar of the Mac app reads nsh and Quit nsh. It will read Orrery.
+
+### The problem
+- The app gives no name when it starts, so another one is put in the menu.
+
+### With it
+- The menu shows Orrery.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone using the app on a Mac | Reads nsh | Reads Orrery |
+
+## The Mac app opens despite a stuck shell profile
+
+A program started in the background by your .zshrc can keep the app from ever opening. It will open after a short wait.
+
+### The problem
+- The app reads your shell settings before showing any window, and can wait for ever.
+
+### With it
+- It opens after the limit, with the usual PATH.
+- The log says why.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Mac users with such a profile | The app never opens | It opens |
+
+## Mac banners when an agent you watch finishes
+
+On a Mac you would get a banner for the agent you are already watching, though the docs promise never. You get none.
+
+### The problem
+- Outside Windows, the app never thinks you are looking at it.
+
+### With it
+- No banner for the agent you are watching.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Mac users watching an agent | Get a needless banner | Get none |
+
+## On a Mac, Option types your keyboard's characters
+
+In the Mac terminal, Option would not type characters such as the at sign on a German keyboard. Your keyboard's characters will work.
+
+### The problem
+- Option with a letter is always sent as a shortcut, a rule made for Windows.
+- You would have to paste the character.
+
+### With it
+- Option types the characters of your keyboard, and follows a change of layout.
+- A setting, option-as-alt: true, false, left or right.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| German or Polish keyboard users on a Mac | Would paste characters | Type them |
+| Anyone using Option as a shortcut | It works | Can set it in the config |
+
+## Mac command keys work on the first day
+
+On a Mac, cmd T does nothing and cmd W closes the whole window, or asks to. With no preset written, Mac keys will apply.
+
+### The problem
+- The default main key, ctrl space, switches keyboards on a Mac that has two.
+- Settings names it wrongly as Ctrl+B.
+
+### With it
+- cmd T opens New session, cmd W closes the pane.
+- shift cmd W closes the window.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New Mac users, say from iTerm2 | Keys do the wrong thing | Keys they know |
+
+## Screen reader mode asks its questions as numbered lines
+
+With screen reader mode on, the question to trust a folder and the model list are not shown. They become numbered lines you answer.
+
+### The problem
+- You get an empty box when asked to trust a folder.
+- The lists for model, session and extensions are not shown either.
+
+### With it
+- Lines such as: trust this folder, 1 yes, 2 no. Type a number.
+- The same for models and sessions, each printed once and whole.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Blind users with a screen reader | Cannot answer these questions | Answer with a number |
+
+## Agent text stays readable on the light theme
+
+Colors made for a dark screen can be nearly invisible on the light theme. Text too close to its background will be adjusted until it reads.
+
+### The problem
+- White and faint text on a light background are very hard to read.
+
+### With it
+- Only text is adjusted, on both themes; a key turns it off.
+- It changes colors the program chose, so text art can shift.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on the light theme | Strain to read | Read it |
+
+## The way back to a session reads on white terminals
+
+On a light terminal, the line that says how to resume your session is nearly invisible when you quit. You will be able to read it.
+
+### The problem
+- The summary is printed in near white, on your white background.
+
+### With it
+- It uses your terminal's own text colour, only bold or faint.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on a light terminal | Cannot read the resume line | Can read it |
+
+## One key shows the next agent that needs you
+
+From your editor, you hear an agent waits, then hunt for the window and session. One key will bring you there.
+
+### The problem
+- You find the window first, then the session.
+
+### With it
+- A global key, off until you set it, opens the longest waiting session.
+- Press again to hide Orrery. Any agent, Windows and Mac.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, working with three agents | Hunt for the session | One key there and back |
+
+## Light terminals are readable from the first start
+
+On a light terminal, orrery can start with near white text you cannot read. It will start with a light look there.
+
+### The problem
+- The dark colours are used on many terminals whatever their background.
+- The way out, ORRERY_THEME=paper, is only in the docs.
+
+### With it
+- A light terminal gets light colours at the first start.
+- A theme you chose yourself always wins.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| New users on a light terminal | Would not read the first screen | Read it |
+| Anyone who chose a theme | Their theme | No change |
+
+## What a view stored survives a damaged file
+
+If a view's stored file were damaged, your waiting review comments would be erased by the next save. The file is kept and you are told.
+
+### The problem
+- A file that cannot be read counts as empty, and is then written over.
+- Two running copies of the app would overwrite each other's changes.
+
+### With it
+- A damaged file is set aside and reported.
+- Saving is made safe against both cases.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with comments waiting in Review | Could lose them all | The file is set aside |
+
+## Two settings changed at once are both kept
+
+If two places change your config.toml at the same moment, one change could be lost without a word. Both will be kept.
+
+### The problem
+- One session and another, or the app, can write over each other. The moment is probably short.
+
+### With it
+- Changes wait their turn, so both are saved.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with a session and the app open | A change can vanish | Both are kept |
+
+## A view knows when an agent is working or done
+
+A view you write cannot tell if an agent is working or done, only that it runs. It will get that state.
+
+### The problem
+- A board or a view that refreshes after a reply cannot know the reply ended.
+- A plain JSON mod is told, but code is not.
+
+### With it
+- A new field says working or done; existing views keep working.
+- Only Claude Code reports it well today.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| View authors | Only see running | React when a reply ends |
+
+## Use orrery with the ChatGPT plan you already pay for
+
+You pay for ChatGPT and have no API key, so you cannot send a first message in orrery. Sign in with ChatGPT and start typing.
+
+### The problem
+| You have | Can you start? |
+|---|---|
+| An API key | Yes |
+| ChatGPT Plus and no key | No: a key is the only way in |
+
+### With it
+```mermaid
+flowchart LR
+  p["Open /providers"] --> s["Sign in with ChatGPT"]:::new --> b(["You approve in the browser"]) --> m["Pick a model and type"]
+```
+- `/model` says that it uses your ChatGPT plan.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Someone new, with a plan | Stops at the first screen | Types a message in a minute |
+| Someone with a key | Works | No change |
+| Someone on a server without a browser | Needs a key | Still needs a key |
+
+### Can a prompt do it?
+No. It happens before there is an agent to ask.
+
+### What it costs
+Big. Nothing has to come first.
+- OpenAI calls it a preview, and does not say clearly which plans count.
+- Some tools are refused on a plan.
+
+## Welcome offers the folders you used with Claude Code
+
+You already have projects in Claude Code, but Orrery Desktop opens empty. Press one button, tick your folders, and continue your last conversation there.
+
+### The problem
+- Welcome shows none of your projects.
+- You add each folder and session by hand.
+- Import knows only the old app and cmux.
+
+### With it
+```mermaid
+flowchart LR
+  w["Welcome"] --> b["Show the folders you used with Claude Code"]:::new --> t(["You tick some"]) --> c["Continue opens the last conversation"]
+```
+- Up to five folders of the last 14 days, none ticked.
+- Nothing is read before you press.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Someone new, with Claude Code | An empty app | Their own work, in a minute |
+| Users of other agents | An empty app | No change for now |
+| Someone who does not want it | – | Does not press: nothing is read |
+
+### Can a prompt do it?
+No. It is the first screen, before any agent runs.
+
+### What it costs
+Big. Nothing has to come first.
+- It reads the files where Claude Code keeps its sessions, and those can change.
+- Only the last conversation of a folder comes over, not a list of all.
+
+## An imported Codex conversation reopens itself
+
+After an import, continuing a Codex conversation would open the folder's last one instead. You get the one you picked.
+
+### The problem
+- The dialog says it continues your conversation, but the last one opens, without a word.
+
+### With it
+- Codex opens the conversation you picked.
+- An agent that cannot do that says so before.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone importing Codex sessions | May get another conversation | Gets the right one |
+
+## One long task goes on when memory fills
+
+A large task you leave running would stop once it alone fills the model's memory. Its older steps are summarized and work goes on.
+
+### The problem
+- Only what came before your current request can be shortened.
+- The run stops, and nobody is there to send another message.
+
+### With it
+- Finished steps are summarized; your request and latest steps stay word for word.
+- A marker shows it happened.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, leaving a large task | It would stop | It goes on |
+| Users of small local models | Hit this first | Go on too |
+
+## Your own words survive a shortened conversation
+
+When a long conversation is shortened, a rule you gave can be lost in the summary. Your messages will be kept word for word beside it.
+
+### The problem
+- A model writes a free summary, and nothing checks what it keeps.
+- A rule given with /compact is gone at the next automatic shortening.
+
+### With it
+- Your newest messages stay, within a share of the window, with context for short replies.
+- The marker says how many were kept.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, in long tasks | Repeat your rules | They stay |
+
+## Summaries use your current model and are never cut
+
+In a long session, the summary still goes to the model you started with, and a cut summary would be saved as whole. Both are fixed.
+
+### The problem
+- After /model, the old model still writes and bills the summary.
+- The list of changed files loses those from before the last summary.
+
+### With it
+- The model in use writes the summary.
+- A cut one is asked again, or you are told.
+- The list keeps earlier files.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, after switching model | Billed by the old one, or stuck | The new one does it |
+| Anyone in a long session | May lose details silently | Is told |
+
+## A new worktree is set up before the agent starts
+
+Every new worktree starts without your packages, so you install in each one, or the agent finds out by failing. Say once what to run, and Orrery runs it first.
+
+### The problem
+```mermaid
+flowchart LR
+  n["Four agents, four new worktrees"] --> e["Nothing is installed in any"]:::bad
+  e --> y(["You install four times"])
+  e --> a["Or each agent fails first"]
+```
+
+### With it
+- New session shows one line, Prepare, filled in from your lockfile: `pnpm install`.
+- You accept or change it once for each repository.
+- It fails? You see the last lines, Try again and Start anyway.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with parallel tasks | Install in every worktree | Say it once |
+| Your agents, of any maker | Spend their first minutes on failing | Start in a folder that works |
+| Someone who came from another app | Writes the setup again | Orrery reads that app's setup file |
+
+### Can a prompt do it?
+Partly. Each agent can install by itself, but you pay for that every time.
+
+### What it costs
+Big. Copying your local files into a new worktree comes first.
+- A repository could bring a harmful command: you see it and say yes before it runs.
+- It works on this computer only, with one command for each repository.
+
+## A new branch says where it starts, or main
+
+New session starts new branches from whatever is checked out, without saying. You will see the start point and can choose the main one.
+
+### The problem
+- On an old feature branch, four new agents all start on old code.
+
+### With it
+- From: your current branch, or origin/main with the age of its last fetch.
+- Nothing is fetched for you.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, starting agents on new branches | May start on old code | See and choose |
+
+## Worktrees shows each branch against main
+
+After you merge one branch, you cannot see which others still fit. Worktrees will say how far behind main each is, and if it conflicts.
+
+### The problem
+- Worktrees compares only with a remote branch, so new branches show no upstream.
+
+### With it
+- For each: 3 behind main, fits, or conflicts in 2 files.
+- Checked against origin as last fetched, without touching your files.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with four agents merging in turn | Find conflicts at merge | Know before |
+
+## A slow local model is not cut off
+
+A local model that needs over five minutes before answering fails, and your request is sent again. It gets more time and says what it does.
+
+### The problem
+- You only see thinking and a timer, whatever the model is doing.
+
+### With it
+- You see loading, then reading, with the size.
+- A longer wait is allowed for a model on your computer, starting with Ollama.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Users of local models | Fails after five minutes and retries | Waits and shows progress |
+
+## A model that answers nothing is reported
+
+If a model returns nothing, orrery run would print an empty line and report success. You and your script are told it failed.
+
+### The problem
+- An earlier piece of text can even be passed off as the answer.
+
+### With it
+- It says the model answered nothing: continue, or try another model.
+- Your script gets a failure code.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Scripts using orrery run | See success with no answer | See a failure |
+| Users of small models | An empty line | A clear message |
+
+## Ollama thinking models keep their thinking between tools
+
+A thinking model in Ollama loses its reasoning after each tool and starts again. It gets the reasoning back with the results.
+
+### The problem
+- Orrery drops the thinking before the next step, though Ollama asks to return it.
+
+### With it
+- The thinking of your current request goes back with its tool results.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Users of thinking models in Ollama | The model starts over | It carries on |
+| Users with a small memory window | More free room | Less room during a request |
+
+## Orrery uses the MCP servers your project has
+
+A project set up for Claude Code has MCP servers that Orrery ignores without a word. It will use them, after you trust the project.
+
+### The problem
+- The shared project file, .mcp.json, is never read.
+
+### With it
+- The trust question names the servers, and they work.
+- Your own settings win; a server with an unset variable is skipped, and says so.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, in a colleague's repository | Servers missing | Servers work |
+
+## A project's unavailable model is refused with the fix
+
+A project can set a model your provider does not have, and it is sent there anyway. It will be refused by name, with the way out.
+
+### The problem
+- Nothing checks that your provider has the project's model.
+- The automation guide never says to trust the folder, so project settings are skipped.
+
+### With it
+- The error names the model and the fix.
+- The guide shows the trust step.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| A colleague on another provider | Gets the wrong model sent | Is told the fix |
+| Anyone running Orrery in automation | Project settings quietly skipped | Knows to trust the folder |
+
+## New session offers Codex models that exist
+
+When you pick Codex, most models in the list are retired or going. You will get today's models.
+
+### The problem
+- The Copilot list also misses Opus 5.6 and Sonnet 5.6.
+
+### With it
+- Today's Codex models are listed, each one tried once.
+- The list will age again over time.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Codex users signed in with ChatGPT | May pick a dead model | Pick a working one |
+| Copilot users | Newer models missing | Listed |
+
+## Orrery says which MCP server fails, and the fix
+
+An MCP server that misses a program or variable is skipped silently. You will be told at start which one, why, and how to fix it.
+
+### The problem
+- The reason goes to a log nobody opens, so the agent works without the tools.
+
+### With it
+- One line at start for each failed server, with reason and fix.
+- /mcp shows the same reason.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, in your team's repository | Cannot tell why tools are missing | Fix it at once |
+
+## Type a model that is not in the list
+
+New session offers a fixed list of models, so today's new one or a gateway model is missing. You will type its id.
+
+### The problem
+- The list can be months old, and some agents offer no model at all.
+
+### With it
+- Choose Other, type the id, then Create. Used ids are offered again.
+- The same in Settings. A typo fails in the agent itself.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, wanting a new or gateway model | Not in the list | Type it |
+
+## Edit session applies the model and effort you pick
+
+Edit session lets you change model and effort, then ignores them. Your pick will apply at restart.
+
+### The problem
+- The restart starts without them, and changing only the model restarts nothing.
+
+### With it
+- Your pick is used at the restart.
+- Changing it offers to restart.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone changing a session's model | The change is ignored | It applies |
+
+## Files asks before writing over the agent's changes
+
+You edit a file, the agent changes it, and Save all erases the agent's work without asking. You will be asked first.
+
+### The problem
+- Restore this version does the same, though the docs say nothing is lost.
+- On Windows, one file can open twice with two different edits.
+
+### With it
+- If the file changed on disk, you are asked.
+- The disk version is kept in history before being replaced.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, editing beside an agent | Its work can vanish | You decide |
+
+## Replace changes only what search showed
+
+On very long lines, replace changes more than the count showed. Search also misses files starting with a dot. Both will be fixed.
+
+### The problem
+- A very long line is not shown, but every match in it is replaced.
+- Files such as .env.example are never found.
+
+### With it
+- Long lines show around the match with their true count, or are left out and reported.
+- Dot files are found, except .git.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone replacing in minified or JSON files | Unseen changes | Sees what changes |
+| Anyone searching project settings | Dot files missing | Found |
+
+## Jump through the places the agent names
+
+The agent names files and lines, and you find each one by hand. One key will list them, and Enter opens the file at its line.
+
+### The problem
+- For each: open Files, find the file, type the line.
+
+### With it
+- A list of places on screen, newest first, opening beside the session.
+- Next and Previous walk the rest; seen ones are ticked.
+- Only existing files; in full screen, only what is visible.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, checking an agent's work | Find each place by hand | One key, then Enter |
+
+## Your own agents work in the background, together
+
+Ask your own agents for three reviews and they run one after another while you wait. All will start, and report as each ends.
+
+### The problem
+- The waits add up.
+- After 5 minutes the wait is cut, and the report seems to reach nobody.
+
+### With it
+- They run side by side and you keep talking.
+- A command you type still waits, without the cut.
+- The main agent may go on before a result it needed.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with your own reviewer agents | Wait for the sum | Get reports as they come |
+
+## The cost shown includes the helpers
+
+The cost on screen counts only the main agent, so helpers can spend far more than you see. You see them included.
+
+### The problem
+- A spending limit counts helpers, so a run can stop while showing less than the limit.
+
+### With it
+- The cost shows the helpers' share, such as 1.42 dollars, helpers 0.97.
+- Each task row shows cost and model.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, using helpers | See too low a cost | See what was spent |
+| Scripts reading the total | Read the main agent's cost | May get a separate field first |
+
+## Esc stops helpers, and the screen tells the truth
+
+With helpers running, Esc does nothing and some of what you see is wrong. Both will behave as said.
+
+### The problem
+- The effort you ask for helpers is said to apply but is never set.
+- A long report is cut with only three dots, and you lose its end.
+
+### With it
+- Esc stops the helpers that work.
+- Effort and helper names are true.
+- A cut says where the rest is.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, running helpers | Cannot stop them with Esc | Can |
+| You, reading a long review | End is lost | Finds the rest |
+
+## Delete and Discard in Changes leave a way back
+
+In Changes, a delete or discard is final and can take more than the file you chose. The file goes to the trash first.
+
+### The problem
+- An hour of agent work can be discarded for good.
+- Discarding a file like [id].tsx may also discard a neighbour.
+
+### With it
+- The file goes to the trash before the old version returns, and the question says so.
+- Without a trash, you are asked again.
+- Only the named file is touched.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Anyone discarding or deleting | No way back | Finds it in the trash |
+| Anyone with staged edits | Can lose them | Staged text that differs is still lost |
+
+## Changes and Review work from any folder
+
+Open a session in a subfolder and Review says files have no changes. A comment you are writing can also vanish. Both are fixed.
+
+### The problem
+- File names with accents fail too.
+- Press Enter while the agent writes, and your comment can be dropped.
+
+### With it
+- Review finds your files from any folder, accents included.
+- A comment that cannot be placed stays in its box, with the reason.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Users of subfolders | Review shows nothing | Sees the changes |
+| Anyone commenting while the agent works | Text can vanish | It stays |
+
+## A pull request holds all the commits counted
+
+The dialog counts commits you have not pushed, then creates the pull request without them. It will offer to push first.
+
+### The problem
+- An open pull request can also jump back to another one, after a slow answer.
+- You could then check out the wrong one.
+
+### With it
+- You see: 2 commits are not on GitHub, Push and create.
+- The open pull request stays the one you chose.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, creating a pull request | Latest commits missing | Push and create |
+| You, after switching folder | May check out the wrong one | Checks out the right one |
+
+## SSH asks its questions in the app
+
+Adding a server fails when SSH needs you to confirm its identity or type a passphrase. The app will ask you.
+
+### The problem
+- You are told to go and check SSH in a shell.
+
+### With it
+- The dialog shows the server's fingerprint or asks for the passphrase, then goes on.
+- A server whose identity changed is always refused, with the reason.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Windows users adding a server | The connection fails | Answer in the app |
+| Users with a passphrase key | Need a key helper running | Type it, kept in memory only |
+
+## An outdated machine says so and updates from its row
+
+After your desktop updates, a server can stay on an older Orrery, and things fail later. You will see it and update it.
+
+### The problem
+- Installing there may change nothing while the old one keeps running.
+
+### With it
+- The row says older Orrery, with Update.
+- It names the agents that would stop and waits for your yes.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with a remote server | Fails on a missing feature | Updates from the row |
+| You, if nothing needs the new version | No notice | Sees a label you may not need |
+
+## A shell opens on a machine with another system
+
+From Windows, a shell on a Linux server looks for PowerShell there and fails. It will use that machine's own shell.
+
+### The problem
+- The shell is chosen by your computer, not the server.
+- After a server restart, its agents can still show working.
+
+### With it
+- The server's own shell opens.
+- Agents show their real state after a restart.
+- No black window should flash on Windows.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on a server of another system | Shell fails to open | It opens |
+
+## Workflow steps use their agents and can retry
+
+A workflow cannot loop until tests pass, because a failing command ends it all. It will, and each step runs as its named agent.
+
+### The problem
+- A second step in parallel is refused as busy.
+- The agent's own model and instructions are ignored.
+- A loop that never passes still says completed.
+
+### With it
+- A failed check can be fixed and run again.
+- Each step runs as the agent it names.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Workflow authors | Cannot write fix until it passes | Can |
+| Scripts running a workflow | See success on failure | See the truth |
+
+## New extension and client starters build for outsiders
+
+Following the docs to start your own client or Rust view stops at the first build. It will build, or say first that it cannot.
+
+### The problem
+- The starter needs code that is not public yet.
+
+### With it
+- The commands of the page work, or warn you first.
+- A JSX view is offered instead.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Outside authors | Stuck at the first build | Builds, or knows why not |
+
+## Piping a conversation works after first use
+
+After your first run at a terminal, piping a conversation into orrery fails. It will work.
+
+### The problem
+- The first run saves the screen interface as default, and it is used even without a terminal.
+
+### With it
+- Without a terminal, the output meant for programs is used.
+- Naming one with --ui still wins.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, piping into orrery | It ends with an error | It answers |
+
+## Show a bug once, and agents replay it to prove the fix
+
+You describe a bug, the agent says fixed, and you click through it again. Press That's wrong: Orrery replays your clicks for the agent, and again after later changes.
+
+### The problem
+```mermaid
+flowchart LR
+  y(["You find an empty cart"]) --> w["You write down the steps"] --> f["The agent says fixed"]
+  f --> c(["You click through it again"])
+  c -->|"weeks later it is back"| y
+```
+
+### With it
+```mermaid
+flowchart LR
+  y(["You press That's wrong"]) --> s["The steps go to your agent"]:::new --> r["It plays the same clicks"]:::new --> k(["You press Fixed"])
+  k --> l["Played again when an agent finishes"]:::new
+```
+- One line beside the page says "6 old bugs still fixed", or which one is back.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Type steps, then test by hand | Click once, then watch |
+| Your agent, of any maker | Guesses from your words | Gets the steps and the errors |
+| The next agent | Brings an old bug back unseen | You see it at once |
+| Your data | – | Steps that save something run alone only after your yes |
+
+### Can a prompt do it?
+Partly. An agent can write a test from your words. It did not see your clicks, and nobody runs that test for you later.
+
+### What it costs
+Big. The first steps need nothing; keeping bugs needs two other fixes.
+- Real apps may not replay well: then we stop after the part you press yourself.
+- Your clicks are kept in memory, never passwords, and you can turn it off.
+
+## A limit you state holds until the job ends
+
+When you tell an agent no push, it is only advice. It will become a rule that blocks the call.
+
+### The problem
+- You allowed commands, so the agent can still ignore your words.
+
+### With it
+- Above the input: This job: writes only in packages/web, no push.
+- A call outside is refused with that reason.
+- You can remove a limit with a key; the agent cannot.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, delegating a job | Hope it obeys | Calls outside are refused |
+| You, relying on it as a sandbox | No protection | Still none: an allowed script can push |
+
+## The agent asks its questions before a long run
+
+You leave at six, the agent asks something at seven, and the night is lost. It now tries the job for ten minutes and asks you first.
+
+### The problem
+```mermaid
+flowchart LR
+  y(["You leave at six"]) --> a["The agent works"] --> q["At seven it asks a question"]:::bad --> n["Nothing happens until morning"]
+```
+
+### With it
+```mermaid
+flowchart LR
+  j(["You describe the job"]) --> t["Ten minutes in a throwaway copy"]:::new --> q(["You answer what it met"]) --> s["Start, until seven, no push"]
+  s -->|"a question nobody saw"| b["It builds both ways"]:::new --> m(["You pick one in the morning"])
+```
+- The parts that do not depend on that answer go on.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with a long job | Come back to a question | Come back to work done |
+| Your repository | One branch | Two for a choice; the other goes, with Undo |
+| Users of other agents than Claude Code | – | Have to wait for a later step |
+
+### Can a prompt do it?
+Partly. "Ask me everything first" helps, but an agent does not know its questions before it has tried.
+
+### What it costs
+Big. Saved agents and the files of a new worktree come first.
+- The app must stay open, and a choice built twice costs twice.
+- If a trial foresees under half of the questions, we change the idea.
+
+## Test your app from the screen you are on
+
+You stand twenty clicks deep in a refund and can try one path by hand. Press From here: a hundred copies each try another path and show which ones break.
+
+### The problem
+- To try a second path, you click the twenty again.
+- When an agent changes the code, all you tried is unproven again.
+
+### With it
+```mermaid
+flowchart LR
+  h(["You press From here"]) --> c["Copies of page, server and data"]:::new
+  c --> a["One goes back"] --> e["Six endings to look at"]:::new
+  c --> b["One loses the network"] --> e
+  c --> d["One presses twice"] --> e
+```
+- Play a strange ending as a film, or step into the page where it ended.
+- Keep the moment, and the same paths run again after each change.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Whoever tests the app | One path, by hand | A hundred, while they watch |
+| Your agent, of any maker | Never sees what it broke here | Gets the moment and the path |
+| Payment and mail services | – | Not reached: a path stops there |
+| A small computer | – | Fewer copies at once |
+
+### Can a prompt do it?
+Partly. An agent can write tests that start from zero. It cannot copy the running app in the middle of your work.
+
+### What it costs
+Big. A trial comes first: eight copies must fit in 8 GB of memory.
+- The app has to run in a small virtual machine from the first click.
+- One web app and its database, on Windows 11 only at first.
+
+## Jobs you repeat become steps that need no model
+
+Every week your agent works out the same release from the start, and you pay and wait. Orrery finds such jobs and replays them as fixed steps, without a model.
+
+### The problem
+| Job | Today, each time |
+|---|---|
+| Release, done 4 times | 31 minutes of an agent |
+| Reset the test database, 9 times | A model for a few commands |
+| Any of them | You wonder whether it skipped a step |
+
+### With it
+```mermaid
+flowchart LR
+  p(["You press Look through past sessions"]) --> l["Release: a list of steps"]:::new --> r["Runs the same way each time"]:::new
+  r -->|"an answer it never gave before"| a["The agent wakes and deals with it"]
+```
+- You can say "release 1.5" to any agent, or type it with none.
+- Tick "ask me first" on a step such as publish.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Pay for the same thinking again | Pay only where thinking is needed |
+| A colleague without a key | Cannot run it | Can run most of it |
+| Your past sessions | Nobody reads them | Read on this computer, only after your press |
+
+### Can a prompt do it?
+Partly. You can ask an agent to write a script. You must know what repeats, and the script gives up when something is new.
+
+### What it costs
+Big. Finding the jobs needs nothing; running them needs two small fixes.
+- If past runs do not line up, or you want to run none, we stop there.
+- Claude Code keeps its sessions for 30 days, so older jobs are not found.
+
+## One question before a view runs a command for you
+
+Several coming views want to run a command of your project, and each would ask in its own way. You get one question, the same everywhere, and one list of what you allowed.
+
+### The problem
+| A view wants to | Today |
+|---|---|
+| Run the steps of a job you repeat | It cannot ask you |
+| Set up a new worktree | It cannot ask you |
+| Try your work on another computer | It cannot ask you |
+
+### With it
+```mermaid
+flowchart LR
+  v["A view hands over a command"] --> q["The whole command, the folder, who asks"]:::new --> y(["Run once, Always or No"]) --> j["It runs, and goes on when the view closes"]:::new
+```
+- Always counts for this exact text and these files. A change asks again, and shows it.
+- One list shows what you allowed, and each line can be taken back.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Would meet several kinds of questions | One, that you learn once |
+| Extension authors | Can start only programs they named before | One call for any command, after your yes |
+| Agents | – | Can never press Always for you |
+
+### Can a prompt do it?
+No. A question that protects you has to come from the app, not from an agent.
+
+### What it costs
+Big. It is never built alone, only together with the first view that needs it.
+- A command you allow can run other files too. The question says so.
+- An agent with a shell and your rights could change the list.
+
+## Every folder and session says in one line what goes on
+
+With nine sessions open you click each one to remember what it is for. The sidebar gets a second line: what the project is, or which agent waits for you.
+
+### The problem
+| Where | What you see today |
+|---|---|
+| A folder in the sidebar | A name and a number |
+| A session | A name and a state |
+
+### With it
+- A folder shows your description, or "checkout-fix: allow git push?" while an agent waits.
+- A session has a line too: in its header, in Go to and in Needs you.
+- You can write both lines yourself, and nobody overwrites them.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with many sessions | Open each to look | Read the sidebar |
+| You, with very many folders | See more at once | See fewer: each row is higher |
+| Extensions with a part in the sidebar | Have more room | Get a little less |
+| Someone with a screen reader | Name and number | One label that says it all |
+
+### Can a prompt do it?
+No. It is about what the sidebar shows. It asks no model at all.
+
+### What it costs
+Medium. Nothing has to come first. Three drawings of the sidebar come before the code.
+- A program can put anything in its title, so the line is plain, cut text.
+- After a restart it shows only the description, until something happens.
+
+## The app asks your own agent for a sentence
+
+Orrery cannot sum up what a session does, though you already pay for an agent that could. You pick one, say yes once, and it writes the line of each session.
+
+### The problem
+- The line of a session is a window title or your first words, not what was done.
+- Orrery has no model, and a second key only for that would be too much.
+
+### With it
+```mermaid
+flowchart LR
+  e["An agent finishes or asks"] --> c["The agent you picked gets the last answer"]:::new --> l["Checkout fixed, tests pass, not pushed"]:::new
+```
+- Settings: one agent and model for simple work, one for hard work.
+- When: at the end of a turn, on creation, from time to time or never.
+- No agent installed? The app works as before, and says how to set one up.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with many sessions | Guess from titles | Read what happened |
+| Your plan | – | Pays a little, with a cap for each day |
+| Your words | Stay with that agent | The last answer also goes to the one you picked |
+| Extension authors | – | Get the same call later |
+
+### Can a prompt do it?
+No. You would ask every session after every turn, and copy the answer into its name.
+
+### What it costs
+Big. The lines in the sidebar come first.
+- The terms of Claude do not clearly allow the app to use your plan by itself. You decide.
+- An update of an agent can break the way we ask it.
+
+## Cost panel in Settings
+
+When the app asks your agent something, it uses up your plan, and you cannot see how much. Settings shows the tokens and the estimated price over time.
+
+### The problem
+- The app will ask your agent by itself, for the lines in the sidebar.
+- Nothing says how often, for what, and what it would cost.
+
+### With it
+- Tiles on top: all tokens, input, output, read from the cache, questions, estimated price.
+- A chart over a day, a week, a month or a year, split by model or by who asked.
+- A list with one line for each question, and the off switch beside it.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, on a plan | Do not know what the app used | See it, and what it would cost with a key |
+| You, with a key | See it on the bill | See it before the bill |
+| Extensions that ask your agent | – | Stand in the list by name |
+
+### Can a prompt do it?
+No. Agents do not know what the app asked them, all together.
+
+### What it costs
+Medium. The app asking your agent comes first: before that there is nothing to count.
+- The price is an estimate. A model without a known price shows none.
+- It counts only what the app asked, not what your own sessions cost.
+
+## An extension asks your agent, and gets data back
+
+An extension that wants a summary has to bring its own key today. It can ask the agent you picked, with your yes, and get text or ready data back.
+
+### The problem
+```mermaid
+flowchart LR
+  x["An extension wants a summary"] --> k["It asks you for another key"]:::bad
+  x --> h["Or it starts an agent, and you do not see it"]:::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  x["An extension asks, and names the form of the answer"] --> o["Orrery checks your yes and the cap"]:::new --> a["The agent you picked"] --> r["Text, or data in that form"]:::new
+```
+- Data can be a list of risks with file and line, tags, or the fields of a form.
+- Orrery checks the answer. It does not fit twice? The call fails and says why.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| Extension authors | Bring a key, read loose text | One call, typed in TypeScript and Rust |
+| You | One more key for each extension | One yes at install, a cap and an off switch |
+| Your plan | – | Pays: the Cost panel names the extension |
+
+### Can a prompt do it?
+No. This is a call for a program, not something you ask in a chat.
+
+### What it costs
+Big. The app asking your agent comes first.
+- Somebody else's extension uses up your plan, so the cap matters more here.
+- An extension that gains this in an update stays without it until you say yes.
+
+## Agents and extensions can open and name sessions
+
+An agent can open a file for you, but not a session: you create, find and rename each one yourself. Now it can do that too, and asks where it matters.
+
+### The problem
+- You say "put this in a session of its own", and the agent cannot.
+- Ten sessions carry names that say nothing, and you rename them by hand.
+
+### With it
+| It wants to | What happens |
+|---|---|
+| Show a session, or rename its own | At once, with Undo for the name |
+| Create one | New session opens, filled in, and you press Create |
+| Rename or remove another one | You are asked in the window |
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Do it all by hand | Press Create |
+| Your agent, of any maker | Knows only files and pages | Sees names and states of sessions |
+| Extension authors | Cannot reach sessions | The same six commands |
+| Your worktrees | – | Never touched by Remove |
+
+### Can a prompt do it?
+No. An agent has no command for sessions today.
+
+### What it costs
+Medium. Nothing has to come first. Agents that work as a team build on it.
+- Any agent can see the names of all your sessions.
+- It works only while the window of the app is open.
+
+## Your users change their own screen, with an agent
+
+A clerk asked months ago for a list sorted by shelf. She points at it, says so, and works in her own version minutes later. You decide what joins the app.
+
+### The problem
+```mermaid
+flowchart LR
+  u(["A user wants a small change"]) --> d["It is one of thirty wishes"] --> g["You guess what it means"]
+  d --> w["They print lists and keep spreadsheets"]:::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  u(["She points and writes: by shelf"]) --> v["An agent makes her version"]:::new --> k(["She presses Keep"])
+  k --> o["Offered to others, after your yes"]:::new --> t(["You take it into the app, or not"])
+```
+- Original is always one press away, also when a version breaks.
+- You read "6 of 11 still choose this over yours after 9 days".
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| People who use your app | Wait, or work around it | Get their change in minutes |
+| You, who build it | Guess from thirty wishes | See what people really keep |
+| Your server and data | – | Not touched: only the page changes |
+| Someone who wants nothing | – | Sees the app as it is |
+
+### Can a prompt do it?
+No. Your users have no agent and no code, and a prompt cannot limit what a stranger may change.
+
+### What it costs
+Big. Limits on what each person may spend come before you invite anybody.
+- Your computer has to stay on, and the agent runs on your account.
+- Only web apps that build to plain files. Ten wishes made by hand come first.
+
+## Rehearse a database change on copies before the real one
+
+You approve each step of a risky database change without seeing where it leads. Watch it on copies, with your apps running on them, then run exactly those steps.
+
+### The problem
+- Twelve apps share a live database, and you must rename a column.
+- You say yes to each step, and cannot see what it breaks.
+- You find out when customers are already in it.
+
+### With it
+```mermaid
+flowchart LR
+  a["The agent works on copies and writes 14 steps"] --> r["Orrery plays them while your apps run"]:::new
+  r --> s["Steps 6 to 9: checkout fails"]:::bad --> f(["You ask for another way"])
+  f -->|"play again, until all is green"| r
+  r --> p["Perform: the same steps, for real"]:::new
+```
+- Click a step, and the shop opens as it would be at that moment.
+- For real, a step gives another answer? It stops there.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, who press the button | Hope | Have seen it green |
+| Your customers | Meet the error first | The copy meets it |
+| Your agent, of any maker | Works on the real database | Gets only copies |
+| Your team | Hears about it afterwards | Can look at the steps before |
+
+### Can a prompt do it?
+Partly. An agent can make a copy and try. It cannot show you every app at every step, or promise that the same lines run for real.
+
+### What it costs
+Big. The shared question "may this command run?" comes first.
+- It needs Docker, and copies of your apps in memory. Only Postgres at first.
+- If your apps do not start on copies, we stop after the first trial.
+
+## One list of comments for the agent, from every view
+
+You find six wrong things in four places, and type them to the agent one by one. Comment where you see each one, then send them all as one message.
+
+### The problem
+| Where you look | Can you comment there? |
+|---|---|
+| Review and Files | Yes, but only Review shows the list |
+| Changes | No, you describe the line in the chat |
+| An extension from someone else | No, it cannot take part |
+
+### With it
+```mermaid
+flowchart LR
+  a["A line in Changes"] --> list["One list beside the session"]:::new
+  b["Three lines in a file"] --> list
+  c["A place in any extension"] --> list
+  list -->|"Send all"| agent["The agent gets one numbered message"]
+```
+- Edit, remove or jump to each comment before you send.
+- The agent asks something just then? Nothing is sent, and nothing is lost.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | One message for each remark | One list, one Send |
+| Extension authors | Must build comments themselves | One call to add a comment |
+| Your agent | Guesses which line you mean | Gets the file, the lines and the quote |
+| Someone who only uses Review | Comments are there | The same, in the shared list |
+
+### Can a prompt do it?
+No. A message cannot point at a place. You would copy the file, the line and the text for each remark.
+
+### What it costs
+Big. Nothing has to come first.
+- An extension must never read what another one quoted.
+- A new Review on an older app has to keep its own list.
+
+## Comment on a page in the Browser pane
+
+"The second table, no, the one below": the agent changes the wrong one. Click the thing on the page, write your comment, and send it with your comments on code.
+
+### The problem
+```mermaid
+flowchart LR
+  y(["You see a button under a menu"]) --> w["You describe it in words"] --> g["The agent looks for it"] --> x["It changes the wrong one"]:::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  p(["You press Comment and click the button"]) --> l["Your list of comments"]
+  c["Two lines in Changes"] --> l
+  l -->|"Send all"| a["The agent knows which button"]:::new
+```
+- A number stays on each thing you commented on, while the page is open.
+- The agent gets the address, the text and how to find it in the page.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, looking at a page | Describe where it is | Click it |
+| Your agent, of any maker | Guesses | Goes to the right element |
+| The page | – | Cannot read what you write |
+
+### Can a prompt do it?
+No. The agent does not see what you see, and you cannot name the element.
+
+### What it costs
+Medium. The one list of comments comes first.
+- Only pages of this computer, and no parts that come from another site.
+- Pressing Comment may close an open menu. A key in the page has to help.
+
+## See what became of each comment you sent
+
+The agent says all nine are done, and you look for nine places again. Each comment shows its answer and the code before and after. Send back what is not right.
+
+### The problem
+```mermaid
+flowchart LR
+  s(["You send nine comments"]) --> d["The agent says all done"] --> l(["You find nine places again"]) --> t["Two are not done"]:::bad
+```
+
+### With it
+- A button beside the session says "9 to check".
+- Each row shows your comment, before and after, and what the agent says about it.
+- Tick what is right. Press Not yet on the rest, and only those go back.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Remember what you asked for | Tick a list |
+| Your agent, of any maker | Says "all done" | Answers each one |
+| Someone who uses Review | A comment is gone once sent | It stays until you tick it |
+| Extensions | – | Cannot change what was sent |
+
+### Can a prompt do it?
+Partly. You can ask for a report. Only you can judge it, and for that you must see the code beside it.
+
+### What it costs
+Medium. The one list of comments comes first.
+- An answer proves nothing. It reads "the agent says", and only you can tick.
+- An agent on another computer cannot answer yet, and its rows say so.
+
+## Agents share one running app, and queue for tests
+
+Five agents in one folder start five servers, run all tests at once, and all repair the same failure. Now they share one app, take turns with tests, and one agent gets the repair.
+
+### The problem
+```mermaid
+flowchart LR
+  a["Claude Code"] --> t["Five full test runs at once"]:::bad
+  b["Codex"] --> t
+  c["Pi and two more"] --> t
+  t --> d["They empty the same test database"]
+  d --> f["A test fails for no reason in the code"]
+  f --> e["All five start to repair it"]:::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  q["One test run is going, the others ask and wait"] --> r["One next run serves them all"]:::new
+  r -->|"it fails"| o["Codex changed that file last, so Codex fixes it"]:::new
+  r -->|"it fails"| g["The other four go on"]:::new
+```
+- Running, in the sidebar, shows one app, its address and the agents that use it.
+- A session says "waits for tests, second in the queue". Move the urgent one up.
+- Add anything only one can use, such as a test phone or a database.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with several agents | A slow computer, and failures without a cause | One app, fewer runs, one agent fixing |
+| Your agents, of any maker | A server and a test run each | Same commands. One that cannot reach the queue works as today |
+| Extension authors | Would each build a lock of their own | One call to hold something, or queue for it |
+| Someone with one agent | – | Sees no change |
+
+### Can a prompt do it?
+Partly. A prompt or a small script can make agents take turns. One forgets, and no script knows who changed a file last.
+
+### What it costs
+Big. Nothing has to come first. Codex may be shut out by its own sandbox. A trial of one day decides: if the commands of two agents do not reach the queue, we stop.
+- It is not a lock: an agent can go around it. Running then shows that program, with Stop.
+- If Orrery does not know who changed a file last, all agents get the failure, as today.
+
+## An agent shows you its work, place by place
+
+An agent hands you a page of text about forty files. Press Show me: you settle the choices it made for you, then the app opens each place, one by one.
+
+### The problem
+```mermaid
+flowchart LR
+  agent["The agent worked all night"] --> page["A page of text"]
+  page --> you(["You hunt for each place"])
+  page --> lost["What it decided or left out: not said"]:::bad
+```
+- In real sessions, an agent's final report named about 9 percent of its steps, small ones included.
+
+### With it
+```mermaid
+flowchart LR
+  you(["You press Show me"]) --> decide["I rounded per order, not per line: Keep or Change?"]:::new
+  decide --> web["The running page, the new button framed"]:::new
+  web --> lines["The changed lines, marked"]:::new
+  lines --> test["The test"]:::new
+  test --> count["35 of 40 changed files were not shown"]:::new
+```
+- Nothing opens by itself. The session's header says "Show me, 6, 2 to decide".
+- Change puts your words in your list of comments, sent to the agent when you press Send all.
+- Stop and go on later, even with the agent closed. Orrery must be open when it hands over its stops.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, back after a long run | You read, then hunt for each place | You answer the choices, the rest is optional |
+| Your agent, once it has Orrery's skill | It writes a summary | It also hands over a list of stops |
+| Extension authors | Others can open your view, not a place in it | A comment, a stop or a search opens a place in it |
+| You, with an agent on another machine | You read its summary | Nothing changes yet |
+
+### Can a prompt do it?
+Partly. An agent can list its choices, and open a file for you. But it must still be running, your typing jumps to that file, nothing is marked, and nobody counts what it left out.
+
+### What it costs
+Big. The shared list of comments comes first, then the part that frames a button on a page.
+- An agent can forget to name a choice, so the count of files not shown stays.
+- The stops are the agent's own pick. Orrery shows them and never says they were checked.
+
+## Sessions wait for reviews, then go on by themselves
+
+You check all evening whether a review came, then type "go on". Now the session asks once, waits for it, and goes on by itself, also while you sleep.
+
+### The problem
+```mermaid
+flowchart LR
+  pr["The agent opens pull request 212"] --> stop["Its turn ends, nothing watches"]:::bad
+  stop --> you(["You look all evening"])
+  review["The review comes at 23:10"] --> you
+  you --> late["Next morning you type: go on"]:::bad
+```
+- Agents that wait keep asking. In Codex, one developer counted 30 percent of their input tokens for that.
+
+### With it
+```mermaid
+flowchart LR
+  ask["Go on when 212 is reviewed?"]:::new -->|"Yes"| row["Waits for review of 212"]:::new
+  row -->|"23:10"| say["Review came on 212, fix the comments."]:::new
+  say --> work["The agent fixes and pushes"]
+  work --> morning["Went on at 23:10, pushed 2 commits"]:::new
+```
+- The session's row asks after a pull request, if you use GitHub's program gh. Then you can close the window.
+- It can also wait for finished checks, a time, or another session, so one agent can wait for others.
+- It never types over your words or answers a question. If it cannot go on, you see Send.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, waiting for a review | You look, then type go on | One Yes, then read the result |
+| An agent with helpers | Asks again and again | Sleeps until they are done |
+| Extension authors | No way to wake a session | Add an event in a few lines |
+| Agents other than Claude Code, at first | You type go on | You press Send |
+
+### Can a prompt do it?
+Partly. Claude Code can watch a pull request while it runs, and Claude's own app has a switch for it. Neither wakes another maker's agent, and an extension cannot add its own events.
+
+### What it costs
+Big. First, a session needs an id that survives a restart.
+- Orrery types the sentence you agreed to while you are away. The agent then acts on what the reviewer wrote.
+- The computer must be on and awake. After a restart you press Continue yourself.
+
+## Rules Orrery checks before any agent commits or pushes
+
+You write "Only the agent Release may push", and another one forgets and pushes.
+Orrery itself checks such rules when an agent commits or pushes, and stops it with the reason.
+
+### The problem
+```mermaid
+flowchart LR
+  you(["You: only Release may push"]) --> release["Release, a Claude Code agent"]
+  you --> server["Server, a Codex agent"] -->|"forgets"| pushed["Half-done work is pushed"]:::bad
+```
+- A rule in AGENTS.md is a request. In one study, agents broke one in a third of the tasks.
+
+### With it
+```mermaid
+flowchart LR
+  agent["An agent commits or pushes"] --> check["Orrery checks your rules"]:::new
+  check --> through["It goes through"]
+  check --> stopped["Refused, with the reason"]:::new
+  check --> wait["Refused until you say yes"]:::new
+```
+- Rules, in a folder's menu, finds plain sentences you wrote and asks: "Check it from now on?"
+- Three kinds: who may push, files that need a yes, and a look by a different agent, which you confirm.
+- Claude Code, Codex and Orrery's own agent are stopped before their edit tools change a file that needs a yes.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with several agents | You watch who pushes what | You see who was stopped, and say yes or no |
+| Agents of any maker | Each reads the rule its own way | All you run in Orrery are checked at commit and push |
+| You, pushing by hand | Nothing stops you | Nothing changes |
+| Extension authors | Can stop only Orrery's own agent | Can add a rule for every agent |
+
+### Can a prompt do it?
+Partly. An agent can write a Git hook that blocks a push. The hook does not know which agent pushes, and cannot ask you for a yes.
+
+### What it costs
+Big. It changes an earlier choice: the app would set rules for agents again. Nothing has to come first.
+- An agent runs with your rights, so one that wants to can get around it. A protected branch stays safer.
+- Other agents are stopped only at the commit, when the edit is already made.
+
+## A card for each of your agents and accounts
+
+New session has no place for a second account or your usual permissions. Now each agent and account on this computer has a card, and one press starts it the way you like.
+
+### The problem
+- A second account means a plain shell, without Continue, and for Claude Code without Allow and Deny.
+- New session does not ask how much an agent may do, so you set it inside each agent.
+
+### With it
+| Card in New session | What Start does |
+|---|---|
+| Claude Code | As today |
+| Claude Code, work | Found on this computer: your second account |
+| Careful Codex | Saved by you: it reads, and asks before anything else |
+- Press Start on a card, and it begins where the session in front works, else in your home folder.
+- Change a choice, press Save as, give it a name: one more card.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with two accounts | A plain shell for the second | Two cards |
+| You, with one agent | One card | The same card, and Save as |
+| Extension authors | Describe an agent's command and models | Also its accounts and permission levels |
+| Your sign-ins | In each agent's own folder | They stay there. Orrery only remembers which folder |
+
+### Can a prompt do it?
+Partly. An agent can write you a small extension that adds a card for one account. It cannot find your accounts or save a choice from New session.
+
+### What it costs
+Medium. Nothing has to come first.
+- A second account has its own settings and conversations, and Orrery's skill is not in it.
+- An account in an unusual folder is not found. You enter it once.
+
+## An agent starts other agents after your one yes
+
+You start every helper by hand and look when it ends. Now one agent proposes its helpers, one yes starts them, and their results are saved under your session.
+
+### The problem
+```mermaid
+flowchart LR
+  you(["You"]) -->|"open, paste"| one["Session 1"]
+  you -->|"open, paste"| two["Session 2"]
+  one --> look["Done, stuck or waiting? You go and look"]:::bad
+  two --> look
+```
+- An agent's built-in helpers come from its own maker only. One of another maker, you start.
+
+### With it
+| Helper | Task | May |
+|---|---|---|
+| Codex | Check the money rules | Only read |
+| Claude, a cheaper model | Write the tests | Edit its own copy |
+| Codex | Check the tests, once they are written | Only read |
+- Swap an agent, strike a row, set how many more it may start, then press Allow.
+- The helpers stand under your session in the sidebar, with their state. Codex tells less than Claude Code.
+- Results outlive the app and your first session. New helpers start only while the app is open.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Open, paste and check each session | One yes to start them, then only the questions a helper asks |
+| You, with one agent | One session | No change |
+| Extension authors | Cannot start an agent | Can, and you get the same question |
+| Your files | Agents work in your folder | A helper that writes gets its own copy |
+
+### Can a prompt do it?
+Partly. An agent can run another agent's program in its shell. But you do not see that helper, and cannot answer what it asks.
+
+### What it costs
+Big. Saved agents, agents that open sessions, and sessions that wait come first. Then a trial whether Codex can reach Orrery without asking you each time.
+- Several helpers spend at once. Their number and time are limited, their money is not.
+- What a helper may do is enforced by its own program, not by Orrery.
+
+## Agents ask each other, and you correct wrong answers
+
+A helper (an agent another agent started) with a question stops, or guesses. Now the agent that started it answers, you see both and can correct it, and your own typing stays untouched.
+
+### The problem
+```mermaid
+flowchart LR
+  ask["Helper: per line or per order?"] --> guess["It guesses"]:::bad --> work["More work is built on the guess"]:::bad
+  ask --> stop["Or it stops until you notice"]:::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  ask["Helper: per line or per order?"] --> first["First agent answers: per order"]:::new --> goes["The helper goes on"]
+  first --> row["Both stand under the helper in the sidebar"]:::new --> you(["Wrong? You press Correct"])
+```
+- If the first agent does not know, it asks you in its own session.
+- Only a question, an answer, a result or a helper that ended without one wakes an agent.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Notice a stopped helper and answer it | Read the answer, correct a wrong one |
+| Your first agent | Is not told that a helper is stuck | Gets the question and answers it |
+| You, with one agent | One session | No change |
+| Extension authors | Send text to an agent after your yes | Also ask and answer the agents they started |
+
+### Can a prompt do it?
+Partly. Claude Code sessions already ask and answer each other, even without being told to. They cannot reach an agent of another maker, and nothing lets you correct an answer for both.
+
+### What it costs
+Medium. First come starting helpers, and the call that lets a session wait.
+- At first only an idle Claude Code wakes by itself. For others you press a button on the row.
+- Two agents could talk without end. After 20 questions the next one comes to you.
+
+## Several agents in one folder, each one's work apart
+
+Two agents in one folder overwrite each other, and a commit mixes their work. Now Claude Code and Codex take turns on a file, and you keep or take out each agent's work.
+
+### The problem
+```mermaid
+flowchart LR
+  login["Login agent"] --> file["The same cart file"]:::bad
+  cart["Cart agent"] --> file
+  file --> commit["One commit, with half the work of both"]:::bad
+```
+- A copy for each agent does not always work: sometimes all must stay on one branch.
+
+### With it
+```mermaid
+flowchart LR
+  cart["Cart agent writes the cart file"] --> free["It commits, or you press Keep: the file is free"]
+  login["Login agent wants it too"] --> line["It gets in line and does other work"]:::new
+  free --> told["Login agent: yours, 12 lines changed"]:::new
+  line --> told
+```
+- Changes lists the files under each agent.
+- Keep commits one agent's files. Take out removes its work, and you can undo that.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You, with agents in one folder | Sort out mixed changes | Keep or take out one agent's work |
+| You, with a copy for each agent | They meet at the merge | No change |
+| Extension authors | Cannot tell who writes which file | Can see it, and reserve files too |
+| Your files | The last writer wins | One writer at a time, where the agent allows it |
+
+### Can a prompt do it?
+Partly. You can tell each agent which files are its own. In one study that was not enough in longer work, and a copy each did better. No prompt stops an edit.
+
+### What it costs
+Big. Sessions that wait come first.
+- Claude Code is stopped before an edit, Codex once you trust the check. Other agents are not.
+- Edits by shell commands and other agents are listed as "not known who".
+
+## A helper's finished branch is checked, then merged
+
+Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it.
+
+### The problem
+```mermaid
+flowchart LR
+  a["Branch of helper 1"] --> you(["You merge and test"])
+  b["Branch of helper 2"] --> you
+  you --> late["Clashes show up last, when the helpers have stopped"]:::bad
+```
+
+### With it
+| The row says | What happens next |
+|---|---|
+| Fits, tests pass | You press Merge |
+| Fits, tests fail | The helper gets the end of the output and repairs it |
+| Clashes in 2 files | The helper settles it in its own copy |
+| No test command yet | You give it once |
+- The merge goes into the branch of your first session. Nothing is pushed.
+- Helpers are merged one after another, so a failing test tells you whose work broke it.
+- Claude Code goes on by itself. For other agents you press Send.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Merge, test and tidy up by hand | Read one line, press Merge |
+| The helper | Never hears that its work clashes | Settles it in its own copy |
+| Your team | Sees what you push | No change |
+| Your files | You merge into them by hand | Unchanged until you press Merge, or let your first agent do it |
+
+### Can a prompt do it?
+Partly. An agent can merge and test a branch when you ask. It cannot keep each row up to date, and you must read its terminal to know what was tested.
+
+### What it costs
+Medium. Starting helpers comes first, then the one question before Orrery runs a command.
+- The tests run what the helpers wrote, with your rights, in a copy that needs its packages installed.
+- Tests that pass do not prove that the code is right, and each merge means another run.
+
+## One page shows all agents, then the finished result
+
+Five helpers do not fit on your screen, and their results are in five places. One page shows what each does now, and becomes one result to keep or send back.
+
+### The problem
+- Marks show who works and who waits. What each one does, you learn only in its terminal.
+- At the end you read five answers and put them together yourself.
+
+### With it
+- While they work: one line each, in starting order. Press the one that needs you, and its question opens.
+- When all have ended and the first agent has summed up, the page shows this:
+
+| On the page | Example |
+|---|---|
+| Who did what | Claude: 6 files. Haiku: 3 test files |
+| What was caught | Codex: rounding error, fixed |
+| Still open | Nobody knows the return period |
+| Your choice | One branch with all changes: Keep or Send back |
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Five terminals, five answers | One page, then Keep or Send back |
+| You, with one agent | One session | No change |
+| Extension authors | No list of the agents of a job | Can build a page of their own from it |
+| Your files | Copies stay until you remove them | Keep asks, merges the work and removes the helpers' copies |
+
+### Can a prompt do it?
+Partly. An agent can write a summary at the end. Claude Code also lists its own helpers while they work, but not another maker's. A summary is what the agent believes. The page takes who changed what from git.
+
+### What it costs
+Medium. Starting helpers and merging their branches come first.
+- What was caught and what is open is what the agents say. The page marks it so.
+- It shows the time. Tokens come later, and only for agents that report them.
