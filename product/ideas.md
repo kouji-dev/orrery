@@ -216,7 +216,7 @@ Written by the loops. Do not edit.
 | 2026-12-30 | 2 | desktop, sdk | feature | A helper's finished branch is checked, then merged | Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it. | skipped |  |
 | 2026-12-30 | 4 | desktop, sdk | feature | One page shows all agents, then the finished result | Five helpers do not fit on your screen, and their results are in five places. One page shows what each does now, and becomes one result to keep or send back. | skipped |  |
 | 2026-12-30 | 1 | desktop | feature | Pin a folder: it stays open and in place | A folder's tab closes with one slip, and its spot moves when others open. Pin a folder: it stays open, in its place, until you unpin it. | new |  |
-| 2026-12-30 | 1 | desktop, sdk | feature | An extension's own folder, first one: your GitHub and Jira issues | Your issues live in a browser, your agents in Orrery. An extension can now have a folder of its own, and the first one is a board of your GitHub and Jira issues. | new, big |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | An extension can have a folder of its own, and still open beside a session. Browser first | A page you need all day lives beside one session. Now an extension can also have a folder of its own. Browser is the first, and it still opens beside a session. | new, big |  |
 | 2026-12-30 | 2 | sdk, desktop | feature | An extension runs once, for its folder and every session | Three open panes of one extension ask GitHub three times and show three ages. One file that runs once would ask once. Measured: it saves no memory, so it should wait for a second extension. | new |  |
 
 ## New session: keyboard picking, and a way out without an agent
@@ -3571,57 +3571,55 @@ Small. Nothing comes first.
 - A program that can write your files can still take the pin away.
 - The pin holds the folder. The tabs and sessions in it still close as today.
 
-## An extension's own folder, first one: your GitHub and Jira issues
+## An extension can have a folder of its own, and still open beside a session. Browser first
 
-Your issues live in a browser, your agents in Orrery. An extension can now have a folder of its own, and the first one is a board of your GitHub and Jira issues.
+A page you need all day lives beside one session. Now an extension can also have a folder of its own. Browser is the first, and it still opens beside a session.
 
 ### The problem
 ```mermaid
 flowchart LR
-  gh["An issue in the browser"] -->|"copied by hand"| you(["You"]) --> s["A session in Shop"]
-  s --> q["Which agent has which issue?"]:::bad
+  docs["A page you read all day"] --> pane["A pane beside one session"] --> other["You go to another session"]
+  other --> q["Where is the page?"]:::bad
 ```
-- An extension's board opens as a tab inside one folder of sessions, or as a small section of the sidebar.
+- An extension that is about all your work, such as a board, has no place of its own either.
 
 ### With it
-```mermaid
-flowchart LR
-  row["Issues, a pinned folder"]:::new --> board["To do, With an agent, Closed"]:::new
-  board -->|"Start"| sess["New session, filled in"] --> agent["The agent takes the card"]:::new
-  agent --> board
-```
-- One board mixes GitHub and Jira. Make more boards, each with its own sources and filters.
-- A card shows priority, labels and the session that has it. Press it for the whole issue, or Start.
-- An extension decides: one folder (Issues) or many (Browser). Either can still open in a pane of a session.
+| An extension can have | For example | How it opens |
+|---|---|---|
+| Many folders | Browser | As many as you want, each with its own page |
+| One folder | A board of issues | Pressing it again brings it to the front |
+| A pane in a session too | Browser | Beside any session, as today, at the same time |
+- An author writes one view, and it works in both places.
+- One press on a page beside a session gives it a folder too. The pane stays.
+- The board of GitHub and Jira issues is only an example. Anybody can build it, or another one.
 
 ### What changes on screen
-- Issues: a folder of its own, with GitHub and Jira on one board
+- Browser in a folder of its own: pinned, the whole width, and no session behind it
 
-- Press a card: the whole issue beside the board, and Start at its foot
+- At the same time, Browser stays a pane beside a session. One press gives its page a folder too
 
-- Start: a session with the issue filled in
+- Or start with an empty one: the menu beside +
 
-- Browser: as many folders of its own as you open, and still in a pane beside a session
+- Only an example of what an extension can build: a board that mixes GitHub and Jira
 
-- New board: its sources and what it shows
+- The same example: press a card, and the whole issue stands beside the board
 
-- Issues, the first time: choose where they come from
+- The same example: a board of your own, from the sources you choose
 
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
-| You | Issues copied into sessions by hand | A board one click away that says who works |
-| Extension authors | A view inside a session's folder | A folder of their own, declared in four lines |
-| Agents on this computer | Can move Backlog tickets, not issues | Take a card in their session's name |
-| Your team | Works on GitHub and Jira | No change: the board only reads them |
+| You | Open the same page again in each session | One press away, in a folder that stays |
+| Extension authors | A view inside a session's folder | Also a folder for all sessions, for four lines |
+| Agents | Open a page beside their session | Can give it a folder too. Only you close it |
 
 ### Can a prompt do it?
-Partly. An agent can list your issues in its session. It cannot give them a folder that stays.
+No. An agent can open a page beside its session. It cannot give the page a place that stays for all of them.
 
 ### What it costs
-Big. Pins come first. Start works from day one. Going from a card to its session comes later.
-- Many extensions could fill your sidebar. Only you open a second folder of one, and you can hide any.
-- You need the command of GitHub or of Jira, installed and signed in. One of them is enough.
+Medium. Pinned folders come first. The board is built later, and only if you want it.
+- Each open folder keeps its page in memory, like a pane does today.
+- Many extensions could fill your sidebar. One with many folders shows none until you open one.
 
 ## An extension runs once, for its folder and every session
 
