@@ -77,11 +77,6 @@ if (cmd === 'add') {    // one idea per line on stdin: title | what a person can
   const seen = new Set(all.map(i => i.title.toLowerCase())), rows = fs.readFileSync(0, 'utf8').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split(/\s*\|\s*/))
   if (!opt.source || !rows.length || rows.some(([title, text, more]) => !title || !text || more)) fail('Use: add --source "inventor, another field", with one idea per line: title | Problem: ... With it: ...')
   const fresh = rows.filter(([title]) => !seen.has(title.toLowerCase()) && seen.add(title.toLowerCase()))
-  // Past half a megabyte, the raw ideas that failed or lost go
-  if (quiet(() => fs.statSync(FILE.pool).size) > 500000) {
-    const r = ratings(), gone = new Set(all.filter(i => i.pool && !i.final && (i.status === 'skipped' || r[i.id] < 1)).map(i => i.id))
-    fs.writeFileSync(FILE.pool, read(FILE.pool).split('\n').filter(l => l && !gone.has(JSON.parse(l).id)).map(l => l + '\n').join(''))
-  }
   append(FILE.pool, ...fresh.map(([title, detail]) => ({ id: newId(), time: new Date(), title, detail, source: opt.source, kind: 'feature', priority: 3, status: 'raw', pool: true })))
   console.log(`${fresh.length} in the pool` + (fresh.length < rows.length ? `, ${rows.length - fresh.length} had a title that is there already` : ''))
 } else if (cmd === 'sort') {

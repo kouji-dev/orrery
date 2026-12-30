@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Design: how an idea is shown</title>
+<style>
+  /* The values of ui/styles/tokens.css, copied so this file opens by itself */
+  :root { --bg: #121315; --panel: #17181a; --panel-2: #1d1e20; --panel-3: #232427; --well: #0d0e10; --hair: #353739; --hair-2: #444548; --ink: #dee0e2; --ink-2: #b0b1b3; --ink-3: #8f9091;
+    --accent: #a855f7; --accent-ink: #c39afc; --add: #57c98a; --del: #e06c7a; --attn: #d9a441; color-scheme: dark;
+    --font: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace }
+  @media (prefers-color-scheme: light) { :root { --bg: #dedede; --panel: #e8e8e8; --panel-2: #f2f2f2; --panel-3: #f7f7f7; --well: #dcdcdc; --hair: #d1d1d1; --hair-2: #b0b0b0; --ink: #2f2f2f; --ink-2: #484848; --ink-3: #5d5d5d;
+    --accent: #7c3aed; --accent-ink: #6325c4; --add: #1a6b35; --del: #a63938; --attn: #855400; color-scheme: light } }
+
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 1240px; padding: 32px 28px 72px; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font) }
+  h1, h2, h3, p, ul, ol, table { margin: 0; padding: 0 }
+  h1 { font-size: 24px; line-height: 1.25; font-weight: 600 } h3 { font-size: 14px; font-weight: 600 }
+  section > h2 { font-size: 20px; line-height: 1.3; font-weight: 600; margin-top: 64px }
+  .soft { color: var(--ink-3) } .lead { margin-top: 4px; max-width: 84ch; text-wrap: pretty; color: var(--ink-2) }
+  button { font: inherit; color: inherit } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+  a { color: var(--accent-ink); overflow-wrap: anywhere }
+
+  .btn { min-height: 32px; padding: 4px 12px; background: var(--panel-2); border: 1px solid var(--hair-2); border-radius: 5px; cursor: pointer; white-space: nowrap } .btn:hover { background: var(--panel-3) }
+  .btn[aria-pressed=true] { border-color: var(--accent); font-weight: 600 }
+  .flag { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap } .flag::before { content: '○'; } .flag.kept { color: var(--add) } .flag.kept::before { content: '✓' }
+  .flag.dropped { color: var(--del) } .flag.dropped::before { content: '✕' } .flag.waits { color: var(--attn) } .flag.waits::before { content: '●' } .flag.aside { color: var(--ink-2) }
+
+  /* The ideas page: the list, and the card of the chosen idea */
+  #page { display: grid; grid-template-columns: 288px minmax(0, 1fr); gap: 16px; margin-top: 24px; align-items: start }
+  #list { display: grid; gap: 4px }
+  .row { display: grid; gap: 2px; padding: 10px 12px; text-align: left; background: none; border: 0; border-radius: 8px; cursor: pointer } .row:hover { background: var(--panel) }
+  .row[aria-current=true] { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--hair-2) } .row b { font-weight: 600 } .row span { color: var(--ink-2); font-size: 13px }
+  .card { background: var(--panel); border-radius: 12px; padding: 24px 28px 28px; min-width: 0 }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 20px } .seg { display: flex } .seg .btn:first-child { border-radius: 5px 0 0 5px } .seg .btn:last-child { border-radius: 0 5px 5px 0; margin-left: -1px }
+  .card h2 { font-size: 24px; line-height: 1.25; font-weight: 600 } .line { margin-top: 4px; font-size: 16px; line-height: 1.5; text-wrap: pretty }
+  .meta { margin-top: 8px; color: var(--ink-3); font-size: 13px } .card h3 { margin: 28px 0 8px }
+  .card ul, .notes { padding-left: 18px; margin-top: 12px } li { margin-top: 4px; max-width: 76ch } li::marker { color: var(--ink-3) }
+
+  table { width: 100%; border-collapse: collapse } th { text-align: left; font-size: 13px; font-weight: 500; color: var(--ink-3) } th, td { padding: 8px 16px 8px 0; vertical-align: top; border-bottom: 1px solid var(--hair) } td:last-child, th:last-child { padding-right: 0 } tr:last-child td { border-bottom: 0 }
+  td:first-child { font-weight: 500 }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px } .two p b { font-weight: 600 }
+  .you { margin-top: 24px; padding: 14px 16px; background: var(--panel-2); border-radius: 8px } .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px } .acts:first-child { margin-top: 0 } .you p + p { margin-top: 4px }
+  details { margin-top: 20px; border-top: 1px solid var(--hair); padding-top: 12px } details + details { margin-top: 12px } summary { cursor: pointer; font-weight: 600 } summary span { font-weight: 400; color: var(--ink-3) } details p, .old p { margin-top: 8px; max-width: 74ch; color: var(--ink-2); overflow-wrap: anywhere }
+  .old h3 { margin: 18px 0 0; font-size: 13px; color: var(--ink-2) } .old p { color: var(--ink); margin-top: 6px }
+
+  /* The graph: boxes are HTML, so words wrap; the lines are drawn under them */
+  .graph { position: relative; display: flex; justify-content: space-between; gap: 44px; padding: 20px; background: var(--well); border-radius: 8px } .graph.back { padding-bottom: 62px }
+  .graph svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none } .graph path { fill: none; stroke: var(--ink-3); stroke-width: 1.5 } .graph path.loop { stroke: var(--accent) }
+  .col { display: flex; flex-direction: column; justify-content: center; gap: 12px; flex: 0 1 176px; min-width: 0 }
+  .node { position: relative; padding: 8px 12px; background: var(--panel-3); border: 1px solid var(--hair-2); border-radius: 8px; font-size: 13px; line-height: 1.35; text-align: center; text-wrap: balance }
+  .node.you-node { border-radius: 999px; border-color: var(--accent) } .node.bad { border-color: var(--del); box-shadow: inset 0 0 0 1px var(--del) } .node.new { border-color: var(--add) }
+  .node.bad::before, .node.new::before { position: absolute; top: -9px; left: 50%; translate: -50%; width: 18px; height: 18px; border-radius: 50%; font: 700 12px/18px var(--font); color: var(--bg) }
+  .node.bad::before { content: '!'; background: var(--del) } .node.new::before { content: '+'; background: var(--add) }
+  .said { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 13px } .said span { padding: 2px 8px; background: var(--well); color: var(--accent-ink) }
+  .graph.down { flex-direction: column; gap: 30px } .graph.down .col { flex-direction: row; gap: 8px; flex: none } .graph.down .node { flex: 0 1 190px; padding: 8px } .graph.down.back { padding: 20px 34px 46px 20px }
+
+  .split { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; margin-top: 20px; align-items: start } pre { margin: 8px 0 0; padding: 14px 16px; background: var(--well); border-radius: 8px; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
+  .scroll { overflow-x: auto } .notes { color: var(--ink-2) } section h3 { margin-top: 32px } .graph { margin-top: 8px } q { quotes: '“' '”' }
+  @media (max-width: 860px) { body { padding: 20px 16px 48px } #page, .split, .two { grid-template-columns: minmax(0, 1fr) } .card { padding: 18px 16px 20px } .card h2 { font-size: 20px } th, td { padding-right: 10px } }
+</style>
+
+<h1>How an idea is shown</h1>
+<p class="lead">Four real ideas from your bucket. Pick one, then compare New with Today.</p>
+<div id="page"><nav id="list" aria-label="Ideas"></nav><article class="card" id="card"></article></div>
+
+<section>
+  <h2>The structure</h2>
+  <p class="lead">Always the same order. An idea that cannot fill it goes back to the ideator, not to you.</p>
+  <div class="split">
+    <div class="scroll"><table>
+      <thead><tr><th>Part</th><th>It answers</th><th>Shape and limit</th></tr></thead>
+      <tbody>
+        <tr><td>The top</td><td>What is wrong, and what do I get?</td><td>2 lines, 35 words, no invented terms</td></tr>
+        <tr><td>The problem</td><td>What goes wrong today, and where?</td><td>The shape that fits, see below</td></tr>
+        <tr><td>With it</td><td>What do I see and do instead?</td><td>The shape that fits, and 3 bullets</td></tr>
+        <tr><td>Who it touches</td><td>What changes, and for whom? Also authors, your team, your files</td><td>Table, 4 rows</td></tr>
+        <tr><td>Can a prompt do it?</td><td>Why is this a feature?</td><td>Yes, partly or no, and why. Yes: it is dropped</td></tr>
+        <tr><td>What it costs</td><td>How big, what comes first, what can go wrong?</td><td>Size, ideas it waits for, 2 risks</td></tr>
+        <tr><td>Your word</td><td>Keep, drop, later or comment</td><td>One press, and a reason</td></tr>
+        <tr><td>Evidence</td><td>Is it true?</td><td>As today</td></tr>
+        <tr><td>For the builder</td><td>How is it built?</td><td>The full text of today, closed</td></tr>
+      </tbody></table>
+      <h3>Which shape</h3>
+      <table>
+        <thead><tr><th>The case</th><th>Shape</th><th>Example</th></tr></thead>
+        <tbody>
+          <tr><td>A path, or several parties at work</td><td>Mermaid graph, 8 boxes at most</td><td>Together</td></tr>
+          <tr><td>Choices or cases side by side</td><td>Table, 4 rows at most</td><td>An extension asks, Quit</td></tr>
+          <tr><td>A few separate facts</td><td>Bullets, 3 at most</td><td>Journey</td></tr>
+        </tbody></table></div>
+    <div>
+      <h3 style="margin-top:0">What the agent writes: Markdown</h3>
+      <pre id="source"></pre>
+      <ul class="notes">
+        <li><b>:::bad</b> where it goes wrong, in red with a !</li>
+        <li><b>:::new</b> what is new, in green with a +</li>
+        <li><b>(["You"])</b> a person, in a round box</li>
+        <li>GitHub draws the same text. It shows the boxes without red and green.</li>
+        <li>Only flowcharts are drawn. Other Mermaid, or a box named with one of its own words such as <b>call</b> or <b>end</b>, shows as text.</li>
+      </ul>
+      <p class="notes" style="padding:0">Bugs and small ideas stop after “Who it touches”.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Nothing is deleted, and every reason teaches</h2>
+  <p class="lead">Like a memory file: each idea stays, with a flag and a reason. The reasons become short lessons, kept in one place: “Where you want to go” on the ideas page.</p>
+  <div id="loop"></div>
+
+  <h3>Every idea keeps its flag</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Flag</th><th>Who decided</th><th>Why</th><th>Idea</th></tr></thead>
+    <tbody>
+      <tr><td><span class="flag kept">Kept</span></td><td>You</td><td>Not asked today. New: Keep asks why too</td><td>Away</td></tr>
+      <tr><td><span class="flag dropped">Dropped</span></td><td>You</td><td><q>not sure I understand the idea.</q></td><td>Journey</td></tr>
+      <tr><td><span class="flag waits">Rework</span></td><td>You</td><td><q>need to rework both into maybe 1 big feature</q></td><td>Choices, Together</td></tr>
+      <tr><td><span class="flag dropped">Dropped</span></td><td>The validator</td><td>Nobody asked, and another fix already ends the loss</td><td>Keep both: your edit and the one of the agent</td></tr>
+      <tr><td><span class="flag aside">Lost its round</span></td><td>The judges</td><td>Others were better. It stays, and can compete again</td><td>Most invented ideas</td></tr>
+    </tbody></table></div>
+
+  <h3>What it would have learned from your review of 30 December</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Lesson</th><th>Your words</th><th>From</th></tr></thead>
+    <tbody id="lessons"></tbody></table></div>
+  <ul class="notes">
+    <li>A new round does not start before your last review is worked in.</li>
+    <li>Everyone who invents, grows or judges reads the lessons first. One inventor in four does not, so new ideas stay new.</li>
+    <li>It stays short, so it is rewritten each time. The ideas and your reasons stay as they are.</li>
+    <li>Something wrong? Say it in the chat, or in the comment of an idea.</li>
+  </ul>
+</section>
+
+<script>
+const RAW = {"Fmy4zg25at7":{"title":"Together: one running app of what all your agents are building, where pointing at a part reaches the agent that made it","detail":"Problem: Someone has Claude Code, Codex and Orrery's agent on one shop, each in its own folder. To see the work they run three servers and look at three shops, none of which will ship. When something looks wrong, they hunt for the right terminal. Whether the pieces fit shows only at the merge. With it: They open Together, tick the sessions, and type pnpm dev and the page once. One shop runs with all three pieces, uncommitted work included. Each session has a switch: Discounts off, and the page changes while the server stays up. When an agent ends a turn, its work joins. If two changed the same lines, both rows say so, and the later one waits outside. They press Point and pick a part. The outline says Discounts, Codex. They type \"too wide on a phone\" and press Send. Codex fixes it in its own folder, and the page reloads. A part no session touched says so and asks who should take it. Smallest version: the running copy, switches, joining and clashes, for one git repository on this computer. Only Together's copy is written: no agent's folder, no branch, not main; the shared .git gains objects and a worktree entry, which the Worktrees list must know. In the first version the person opens New session in the copy and types the command there, so the copy is a workspace (0177) and no new kind of question is needed. Pointing comes next. The way there: 1. A job on the node builds the copy, answers at once and reports progress: a snapshot of each folder, combined with git merge-tree, one commit per session. Reuse snapshot of the handoff (harness/core/crates/orrery-node/src/cmd/handoff.rs 355 to 457): it has an index of its own and leaves out untracked secrets; it sits behind the cloud feature, so move it out. Promises needs the same copy, write it once. 2. An extension: switches and clashes, and a call that can name this computer. 3. Views hear that an agent finished, so work joins by itself; Join now stays, since not every agent reports its end. 4. Point and its note come from Punch list. Together adds the name: the page gives file and line, git blame in the copy gives the session. 5. Check: when tests fail, run them without each session in turn. When leaving out either of two sessions passes, say that these two do not work together. Evidence: Test \"on the merged code, not on each branch\": https://stackness.dev/blog/running-coding-agents-in-parallel-git-worktrees-and-the-merge-check (2026-10-24). Closest for one app: GitButler, all agents in one folder: https://docs.gitbutler.com/ai-agents/parallel-agents (undated), and it can take one branch out of the folder and back: https://docs.gitbutler.com/commands/but-unapply (undated); ours keeps each agent of any maker in its own folder. Closest for pointing: a plugin where one choice of session holds for a whole address: https://github.com/rahulshah5/claude-ui-feedback-plugin (undated). A page can tell its file and line, also with React 19: https://github.com/KernelMcgregor/openfleet/pull/261 (2026-12-19). Against: pieces that pass alone and fail together were rare in merged Django pull requests, 1 of 834 runs, while made-up tasks failed in 97 percent: https://arxiv.org/abs/2609.25396 (2026-09-21). Why us: agents of any maker, their folders and the page share one window, and the app knows when each one stops. Needs first: Fmy4x8qwsbj and Fmy5pmzeqax, the copy needs the local settings files and an install. Fmy5ouj4pix for step 3, a view hears that an agent finished. Point of Punch list, Fmy5mr7wvdb, for step 4; if Together gets there first, build that step once, as Punch list describes it. Fmy5nj9l4n8 only for Check, it lengthens exec and no other call. No item: a view that hears how a command ended (harness/clients/app/ui/sdk/app.ts near 87), and a view call that names a machine (harness/clients/app/src/host.rs near 1161). A yes to the exact text of a command, for later, is the one approval described in Promises and Fmy5pmzeqax: build it once. Its board in design/. Shares the reading of merge-tree with Fmy5pry3jl1 and Fmy5pmzgqrr. How a part is traced: the app asks the page for file and line, from a mark on the element or the data of React and the source map; git blame --first-parent in the copy gives the commit, so the session. The name comes from git, never from the page. Line unchanged since the base: No session changed this. Several sessions: all are named, one press changes it. No file and line (pages made by a server, a canvas, a frame, a finished build): Cannot tell from the page, and the person picks, or presses Find out, which loads the page without each session in turn. A style in another file can point at the wrong session, so the box shows the file and the name before Send. Decisions: a proposed one extends 0145 part 3, 0151, 0184 and 0192. It builds on 0153, 0197, 0168, 0177 and 0186. Invariants: none breaks. Notes are typed in the pane, not in the page (12). An agent gets another's change, or a note, only when the person presses Send (13). Traps: work joins at the end of each turn and the server runs it as the person, outside the agent's own sandbox, while the text pnpm dev stays the same: ask again when scripts, the lockfile or the server's config change. The page is code the agents wrote, so what it says is data: resolve its path inside the copy, pass it after two dashes, send only the checked file, line and the person's words. A session that merged a newer main gets the lines of main blamed on it, so merge the newest base first as its own commit. The server may change tracked files in the copy; an update overwrites them there only. A view can run git in the folder of a session, but cannot set an index of its own, and the copy is no workspace yet (harness/core/crates/orrery-policy/src/view.rs near 795). New node calls join the list at host.rs near 1132, and older nodes lack them (0180). Pointing crosses two extensions, so Browser needs a declared run grant (0168) to ask Together for the name. One database serves all pieces, so two migrations can still collide. Check runs a failing set twice first. Two sessions in one folder are one row. Not run: the blame step on a combined copy, prove it first with a small repository; the speed on a large one; submodules and large files. Left out: one shared copy for a whole team, it needs a computer that is always on and a sign-in, and Cloud comes later."},"Fmy9zg45tb8tc":{"title":"Journey: right-click a wrong value, read on one page how it got there","detail":"Problem: A developer sees a wrong total. To learn how it got there he must hold eleven files in his head, and loses the thread at the sixth. Agents now write those files, so he answers for a path he never read. With it: His shop runs in the web pane beside his agent. Follow keeps the last two minutes by itself. The total says 37.80; he expected 42.00. He right-clicks it and picks How did this get here? One page opens, from the button he pressed down to that number: only the six lines that made it, each with what went in and came out. The rest is one fold away. The fourth line applies an old discount. He changes it there, or marks it and asks any agent. The page plays again and marks what differs: 42.00. Outside calls get the answers of the first play, so nobody is charged twice. Where the trail ends, the page says so and never guesses. He names the page Pay; when an agent later changes how it happens, Orrery says so. Smallest version: JavaScript and TypeScript apps with one named framework on Vite and Node, on this computer, started with one command; no file of the project changes. A right-click opens the whole journey at the line that drew the value. Change a line, Ask, play again. The way there: 1. A trial on a small shop: speed, and finding the six lines. Stop here if the app becomes slow. 2. Follow, the right-click and the whole page, to read. The script in the page fetches the part of the server through the page's own address and hands both parts to Browser, since a view has no network. 3. Change a line; Ask. 4. Play again: the smallest version. 5. Only the lines that made the value, in the page, then across the server. 6. Named pages; agents read them, and those he allows play when an agent finishes. 7. The format goes in the SDK, for Python or Go. Evidence: Developers who could ask a program why it showed something found bugs twice as fast (https://www.microsoft.com/en-us/research/?p=182651, 2008-03-18, the abstract of a talk). A vendor's survey of 300 engineering leaders, most with C or C++: 35% of generated code reaches production before the team fully understands it (https://www.infoq.com/news/2026/10/survey-complex-codebases-agents/, 2026-10-07). Closest: Replay gives an agent the chain of causes in a browser recording; its page names no server code, no editing (https://docs.replay.io/basics/replay-mcp/tools, undated). click-to-handler ties a click to its server handler, not the services under it (https://github.com/lotus0000/click-to-handler, read 2026-12-30). None found that does both and can be edited. Against, only seen in a search result: a study of 2025 says developers with a recording were neither faster nor more successful; read it before step 1. Why us: Orrery holds both ends, the terminal of the server and the pane of the page, beside an agent of any maker. A recorder for another language is an extension. Needs first: for steps 1 to 3 the trial and the decision of Fmy6axd7ax7, the script in the web pane; for step 4 its Play again. For step 3 Fmy5r1dr7v0, a save never writes over what an agent just changed: put that checked save in @getorrery/app, since a view cannot use a file of another extension. For step 6 Fmy5ouj4pix, a view hears that an agent finished. Later Fmy5n9t9ole, the start command as an entry of New session, and Fmy5jltpo3x, other machines. Finding file and line from a part of the page is also step 4 of Together (Fmy4zg25at7): build it once. Tracing a value back: in the project's own code yes, if the recorder also notes what each line read; that is step 5. Across the server, an answer in JSON is joined by its request and the place of the field in it, never because two values are equal. The trail ends in a library, a database, another program, or before the kept minutes; the page then shows the last line reached and the reason, such as \"read from the database here; who wrote it was not seen\". A value no line can be tied to, as in a drawn chart, opens the list of kept journeys. Limits of Follow: two minutes or 64 MB for each program; a busy program fills 64 MB in less than a second when every line is kept, so whole journeys are dropped, oldest first, never single lines, and the trial sets the numbers. Only the project's own files, a loop keeps its first and last rounds and a count, in memory until a page is opened, nothing while the pane is hidden. Off with one press in the bar, or a key in config.toml. An app never started with it pays nothing. Decisions: a new one, proposed, amends 0178 (the web pane only opens pages today) and 0184 part 4 (never the content of another pane), and allows values in this recording only, masked, where Fmy6axd7ax7 keeps no bodies, headers or queries. It builds on 0190 and 0192. The Browser extension records, a separate Journey extension draws and writes (0142, 0186, 0188), so the view that shows web pages never gets the right to write files. Invariants: none breaks. The recorder is a program the person starts in their own terminal, not an extension's process (2), and it runs with the rights of the server, so the yes says that. Traps: the part on the server holds cards and passwords, so any way to it needs a token used once and checks of who asks; mask values, keep them out of git, show them before Ask. What a page sends is data, never an order, and Change takes only a file that exists in the workspace. An action that returns values is never open to every program, and the app asks before a named page plays by itself, since an open action asks nothing (0188 part 5). A message of the page carries no address and scripts run in the top frame only (Native Shell 0.6.1, web.rs near 957 and 2588). No event for a right-click was found there, and taking it over loses the page's own Copy and Paste: Browser should publish a menu, and Journey add its entry (0190). A change of the page probably points at the framework, not at the component. A play starts again from the address where the journey began, and stops at the first step it cannot repeat. A database is written again on each play; the page says so. An outside call with no kept answer stops the play and asks. View calls go to the machine of the session in front (harness/clients/app/src/host.rs near 1161), and actions stop at 30 seconds (near 194). Start the app through a small node script in front of the command, since variables before a command differ in each shell. A Node server that does not restart by itself runs the old code. The hook needs Node 22.15 or later. Not tried: Vite without its config, the cost in speed, a Mac; Linux has no web view."},"Fmya0u8298yzx":{"title":"An extension asks your agent for a sentence, with your leave","detail":"Problem: an author of a view who wants a summary, a name or a commit text has to bring a key or start an agent on their own, unseen. With it: one generic call in the SDK, the same the app uses: the caller gives its own prompt, the kind of work, and if it wants data and not a sentence, a JSON Schema. It gets back text, or an object that fits the schema, typed in TypeScript and Rust, ready to use with no parsing of its own. So a view can ask for a summary, but also for a list of risks with file and line, tags for a session, or the fields of a form. Core checks the answer against the schema, asks once more when it does not fit, then fails with what was wrong, never with half an object; the person grants it at install, and the page of what was used shows the extension by name. A cap for each extension, and an off switch. With no agent set up the call says so with the fix. The way there: a view permission in a proposed decision that amends 0194 part 2 for this one permission: an update that adds it leaves it off until the person says yes, on a screen the app does not have today, mockup first. The call in @getorrery/app and in the Rust view SDK, the check in orrery_policy::view, the test double, a working example and a fixture, so that a test asks no real agent; docs extend/views.md and extend/manifest.md with the limits. An extension that runs as a process has model.complete already (0075), inside a running session of Orrery's own agent: the docs say which one to use when. Limits: a call of a view ends at 30 seconds, so this one has its own limit or answers by event. An exposed action that asks lets any agent spend, so the cap of the extension covers it. Writing at the moment an agent finishes needs Fmy5ouj4pix. The terms named in the ask service count here even more, because somebody else's extension asks. How each agent gives JSON: Claude Code takes a schema with --json-schema and answers in structured_output, which is missing when it declined, https://code.claude.com/docs/en/headless ; Codex takes one with --output-schema, https://developers.openai.com/codex/noninteractive ; an agent without such a flag gets the schema in the prompt and the same check. A launcher says which way its agent has. A schema has a limit on size and depth, and the answer is data from a model, never run or drawn as code. The app itself uses the same call with a schema for what the sidebar shows."},"Fmy5ohg3vrk":{"title":"Each way out of the app asks about files you have not saved: tray, cmd Q, an update","detail":"Someone edits a file in the app, then on a Mac presses cmd Q, or on Windows picks Quit in the menu of the tray: the app ends without a question, neither for the unsaved file nor for running sessions, and the change is lost. The close button asks (clients/desktop/ui/winbuttons.tsx near 72). On a Mac the toolkit asks only when the app listens to quitRequest (nsh-platform-macos app.rs near 889 and 1049) and no client does; on Windows the tray posts the quit directly (clients/app/src/window.rs near 1037). With it: the same question on each way out. Read in the code, not run."}}
+const IDEAS = [
+  { id: 'Fmy4zg25at7', name: 'Together', kind: 'Feature', meta: 'desktop, sdk, harness', flag: ['waits', 'Rework, asked by you'],
+    top: 'Each agent works in its own copy of your app, so you first see their work together at the merge. This runs it all as one app, before you merge.',
+    issue: `\`\`\`mermaid
+flowchart LR
+  a["Claude Code"] --> a1["App copy 1"] --> you(["You compare three copies"])
+  b["Codex"] --> b1["App copy 2"] --> you
+  c["Orrery"] --> c1["App copy 3"] --> you
+  you --> merge["The merge: first time they meet"]:::bad
+\`\`\`
+- Something looks wrong? You hunt for the terminal that made it.`,
+    then: `\`\`\`mermaid
+flowchart LR
+  a["Claude Code"] --> one["One app, with the work of all three"]:::new
+  c["Orrery"] --> one
+  b["Codex"] --> one
+  one --> you(["You"])
+  you -->|"you point at its part: too wide on a phone"| b
+\`\`\`
+- Tick the sessions. Their work runs together, committed or not.
+- Switch one off: the page changes, the server keeps running.
+- Point at a part and say what is wrong. The agent that made it gets it.`,
+    who: [['You, with several agents', 'Three servers, three pages', 'One page'], ['You, with one agent', 'Fine', 'No change'], ['Your folders and branches', 'Merged one by one to test', 'Not touched, it works on a copy'], ['Extension authors', 'Cannot tell when an agent is done', 'Their views hear it']],
+    prompt: ['Partly.', 'An agent can merge the folders once. It cannot keep the page live, or tell you who made a part.'],
+    cost: ['Big', '3 small ideas first', ['The page runs what your agents wrote, with your rights.', 'Two agents that both change the database can still collide.']],
+    word: 'need to rework both into maybe 1 big feature', about: ', about this one and Choices', lesson: 3 },
+  { id: 'Fmy9zg45tb8tc', name: 'Journey', kind: 'Feature', meta: 'desktop, sdk', flag: ['dropped', 'Dropped by you'],
+    top: 'A number in your app is wrong, and agents wrote the code behind it. Right-click the number to see the exact lines that made it.',
+    issue: `- The total says 37.80. You expected 42.00.
+- The path runs through eleven files you never read. You lose it at the sixth.
+- The code shows what could happen, not what did.`,
+    then: `\`\`\`mermaid
+flowchart LR
+  pay(["You press Pay"]) --> ok["3 lines, all fine: 42.00"]
+  ok --> old["Line 4, an old discount: 42.00 becomes 37.80"]:::bad
+  old --> rest["2 lines, all fine"] --> page["The page shows 37.80"]
+\`\`\`
+- One page: only the six lines that made the number, with what went in and out.
+- Change line 4 there, or give it to any agent.
+- Play it again: 42.00. Nobody is charged twice.`,
+    who: [['You', 'Eleven files for one wrong number', 'One page, six lines'], ['Your app, while it is watched', 'Full speed', 'Slower, not measured yet'], ['Apps not in JavaScript or TypeScript', 'No change', 'No change at first']],
+    prompt: ['Partly.', 'An agent can read the code and guess, or add logs and ask you to do it again.'],
+    cost: ['Big', '2 other ideas first', ['The recording can hold cards and passwords, so they must be masked.', 'Playing again writes to the database again.']],
+    word: 'not sure I understand the idea.', lesson: 1 },
+  { id: 'Fmya0u8298yzx', name: 'An extension asks your agent', kind: 'Feature', meta: 'sdk, desktop', flag: ['kept', 'Kept by you'],
+    top: 'An extension that needs a summary must bring a key, or start an agent you never see. With this, it asks the agent you already have, and gets text or JSON back.',
+    issue: `| What an extension can do today | The catch |
+|---|---|
+| Bring its own key | One more key, though you already pay for an agent |
+| Start an agent by itself | You do not see it, or what it uses |`,
+    then: `\`\`\`mermaid
+flowchart LR
+  ext["The extension"] --> ask["One call: a prompt, and a JSON Schema"]:::new
+  ask --> agent["Your agent"] --> check["Orrery checks the answer"]:::new
+  check -->|"an object that fits, ready to use"| ext
+\`\`\`
+- It does not fit? Orrery asks once more, then fails and says why.
+- You say yes at install, set a cap, and can switch it off.`,
+    who: [['Extension authors', 'A key, and parsing by hand', 'One call, typed in TypeScript and Rust'], ['You', 'Do not see who spends your plan', 'Each extension by name, with a cap'], ['Someone with no agent set up', 'No help', 'The call says so, with the fix']],
+    prompt: ['No.', 'An extension cannot send a prompt and read the answer today.'],
+    cost: ['Big', 'After “Ask your agent”', ['Someone else’s extension spends your plan. The cap is what holds it.']],
+    evidence: 'Claude Code takes a schema with --json-schema and answers in structured_output, https://code.claude.com/docs/en/headless ; Codex takes one with --output-schema, https://developers.openai.com/codex/noninteractive .',
+    word: 'the SDK should be generic, it should allow using structured output', lesson: 4 },
+  { id: 'Fmy5ohg3vrk', name: 'Quit loses what you did not save', kind: 'Bug', meta: 'desktop, priority 1', flag: ['', 'Not reviewed'],
+    top: 'Only the close button asks about a file you did not save. The other ways out close the app, and your change is lost.',
+    issue: `| Way out | Asks first? |
+|---|---|
+| The close button | Yes |
+| cmd Q on a Mac | No, the change is lost |
+| Quit in the tray on Windows | No, the change is lost |
+| An update | No |`,
+    then: `- The same question on every way out.`,
+    who: [['Anyone with an unsaved file', 'Loses the change', 'Is asked'], ['Anyone with running sessions', 'They end without a question', 'Is asked']],
+    evidence: 'Read in the code, not run. The close button asks (clients/desktop/ui/winbuttons.tsx near 72). On Windows the tray posts the quit directly (clients/app/src/window.rs near 1037).' },
+]
+const LESSONS = [
+  ['Clear in the first two lines, or it does not reach you.', 'not sure I understand the idea.', 'Journey, Say it first, Slow change'],
+  ['If a prompt can do it, it is not a feature.', 'its something user can do via a prompt', 'Slow change, Promises'],
+  ['Two ideas over one problem become one.', 'solves the underneath problem which is agents collaboration', 'Choices, Together'],
+  ['What extensions get must be generic.', 'the SDK should be generic', 'An extension asks your agent'],
+  ['Usage is shown as tiles and a chart over time.', 'some KPI tiles on the top', 'What the app asked your agent'],
+]
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), typeof props === 'string' ? { textContent: props } : props); e.append(...kids.filter(k => k != null && k !== '')); return e }
+const words = t => t.split(/\s+/).filter(w => /\w/.test(w)).length
+
+/** A Mermaid flowchart, the part of it an idea needs: ["a box"], (["a person"]), -->, -->|"words"|, :::bad and :::new. Anything else fails, and shows as text. */
+function parse(source) {
+  const nodes = new Map(), edges = []
+  const reach = (a, b) => a === b || edges.some(e => !e.back && e.from === a && reach(e.to, b))
+  const node = t => { const m = t.match(/^(\w+)(?:(\(?)\["(.+)"\]\)?)?(?::::(bad|new))?$/); if (!m || /^(call|click|class|classDef|default|end|flowchart|graph|href|style|subgraph)$/.test(m[1])) throw Error('Not a box: ' + t)
+    const n = nodes.get(m[1]) ?? { id: m[1], at: 0 }; if (m[3]) Object.assign(n, { text: m[3], person: !!m[2] }); n.mark ??= m[4]; nodes.set(n.id, n); return n.id }
+  const [head, ...lines] = source.trim().split('\n').map(l => l.trim())
+  if (head !== 'flowchart LR') throw Error('Not a flowchart: ' + head)
+  for (const line of lines) {
+    const bits = line.split(/\s*-->(?:\|"([^"]*)"\|)?\s*/)
+    for (let k = 0, from; k < bits.length; k += 2) { const to = node(bits[k]); if (k) edges.push({ from, to, back: reach(to, from), label: bits[k - 1] }); from = to }
+  }
+  for (let n = 0; n < nodes.size; n++) for (const e of edges) if (!e.back) nodes.get(e.to).at = Math.max(nodes.get(e.to).at, nodes.get(e.from).at + 1)
+  return { nodes: [...nodes.values()], edges }
+}
+/** The Markdown of a part: a Mermaid graph, a table, bullets, or a sentence */
+function markdown(text) {
+  const out = []
+  for (const [, code, rows, items, words] of text.matchAll(/```mermaid\n([\s\S]*?)```|((?:^\|.*\n?)+)|((?:^- .*\n?)+)|(^.+$)/gm)) {
+    if (code) { try { out.push(graph(code)) } catch { out.push(el('pre', code)) } }
+    else if (rows) { const [head, , ...body] = rows.trim().split('\n').map(r => r.slice(1, -1).split('|').map(c => c.trim())); out.push(table(head, body)) }
+    else out.push(items ? list(items.trim().split('\n').map(l => l.slice(2))) : el('p', words))
+  }
+  return out
+}
+const watch = new ResizeObserver(l => l.forEach(({ target }) => target.redraw()))
+function graph(source) {
+  const { nodes, edges } = parse(source), named = id => nodes.find(n => n.id === id).text, back = edges.find(e => e.back), boxes = {}, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const cols = Object.values(Object.groupBy(nodes, n => n.at)).map(l => el('div', { className: 'col' }, ...l.map(n => boxes[n.id] = el('div', { className: ['node', n.person && 'you-node', n.mark].filter(Boolean).join(' '), textContent: n.text }))))
+  const box = el('div', { className: 'graph' + (back ? ' back' : ''), role: 'img', ariaLabel: edges.map(e => `${named(e.from)}, then ${named(e.to)}${e.label ? ` (${e.label})` : ''}`).join('. ') }, svg, ...cols, back?.label && el('div', { className: 'said' }, el('span', back.label)))
+  box.redraw = () => {
+    const down = box.clientWidth < 620; box.classList.toggle('down', down)
+    const o = box.getBoundingClientRect(), at = id => { const r = boxes[id].getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top, x: (r.left + r.right) / 2 - o.left, y: (r.top + r.bottom) / 2 - o.top } }
+    svg.replaceChildren(...edges.map(e => {
+      const a = at(e.from), b = at(e.to), p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      const top = nodes.find(n => n.id === e.to).mark ? 10 : 2    // the arrow stops before the mark on the box
+      const right = (x, y) => `M${x - 6} ${y - 4}L${x} ${y}L${x - 6} ${y + 4}`, below = (x, y) => `M${x - 4} ${y - 6}L${x} ${y}L${x + 4} ${y - 6}`
+      let d
+      if (e.back && down) { const x = o.width - 12; d = `M${a.r} ${a.y}H${x}V${b.y}H${b.r + 2}M${b.r + 8} ${b.y - 4}L${b.r + 2} ${b.y}L${b.r + 8} ${b.y + 4}` }
+      else if (e.back) { const y = o.height - 24; d = `M${a.x} ${a.b}V${y}H${b.x}V${b.b + 2}M${b.x - 4} ${b.b + 8}L${b.x} ${b.b + 2}L${b.x + 4} ${b.b + 8}`; p.setAttribute('stroke-linejoin', 'round') }
+      else if (down) { const m = (a.b + b.t) / 2; d = `M${a.x} ${a.b}C${a.x} ${m} ${b.x} ${m} ${b.x} ${b.t - top}` + below(b.x, b.t - top) }
+      else { const m = (a.r + b.l) / 2; d = `M${a.r} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.l - 2} ${b.y}` + right(b.l - 2, b.y) }
+      p.setAttribute('d', d); if (e.back) p.classList.add('loop')
+      return p
+    }))
+  }
+  watch.observe(box)
+  return box
+}
+
+// How the ideas page shows an idea today: the same split as story() in .claude/skills/orrery-ideas/view.html
+const PARTS = { 'Problem': 'The problem', 'With it': 'What people can do with it', 'Change': 'What changes', 'Places': 'Where in the code', 'Evidence': 'Evidence', 'Smallest version': 'Smallest version', 'Why us': 'Why us', 'Story': 'Story', 'Replaces': 'What it replaces', 'The way there': 'The way there' }
+const linked = t => { const p = el('p'); for (const b of t.trim().split(/(https?:\/\/[^\s,;)]+)/)) p.append(/^https?:/.test(b) ? el('a', { href: b, textContent: b, target: '_blank', rel: 'noreferrer' }) : b); return p }
+const bits = text => text.split(/(?:^|(?<=[.?!)] ))(Problem|With it|Change|Places|Evidence|Smallest version|Why us|Story|Replaces|The way there|Today)(?::| (?=[a-z]))/)
+function story(text) {
+  const b = bits(text), out = b[0].trim() ? [linked(b[0])] : []
+  for (let k = 1; k < b.length; k += 2) out.push(el('h3', PARTS[b[k]] ?? 'Today'), linked(b[k + 1].trim().replace(/^./, c => c.toUpperCase())))
+  return out
+}
+const evidence = i => { const b = bits(RAW[i.id].detail), k = b.indexOf('Evidence'); return i.evidence ?? b[k + 1] }
+
+const WHY = { Keep: ['I would use it every day', 'It solves a real problem', 'Nobody else has it', 'Another reason'], Drop: ['I do not understand it', 'A prompt can do it', 'Not useful', 'Not our direction', 'Another reason'] }
+let chosen = IDEAS[0], view = 'New', asked, reason
+const list = l => l.length ? el('ul', {}, ...l.map(t => el('li', t))) : ''
+const table = (head, rows) => el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => el('th', h)))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', c)))))))
+function fresh(i) {
+  const pick = v => { asked = asked === v ? undefined : v; reason = undefined; draw(v) }
+  const press = v => el('button', { className: 'btn', type: 'button', id: 'b-' + v, textContent: v, ariaPressed: String(asked === v), onclick: () => WHY[v] && pick(v) })
+  return [
+    el('h3', 'The problem'), ...markdown(i.issue),
+    el('h3', 'With it'), ...markdown(i.then),
+    el('h3', 'Who it touches'), table(['Who', 'Today', 'With it'], i.who),
+    i.prompt && el('div', { className: 'two' }, el('div', {}, el('h3', 'Can a prompt do it?'), el('p', {}, el('b', i.prompt[0]), ' ' + i.prompt[1])),
+      el('div', {}, el('h3', 'What it costs'), el('p', {}, el('b', i.cost[0]), '. ' + i.cost[1] + '.'), list(i.cost[2]))),
+    el('div', { className: 'you' }, i.word && el('p', {}, el('b', 'You said: '), el('q', i.word), i.about), i.lesson && el('p', { className: 'soft', textContent: `Lesson ${i.lesson}: ${LESSONS[i.lesson - 1][0]}` }),
+      el('div', { className: 'acts' }, ...['Keep', 'Drop', 'Later', 'Comment'].map(press)),
+      asked && el('div', { className: 'acts', role: 'group', ariaLabel: 'Why?' }, ...WHY[asked].map((w, k) => el('button', { className: 'btn', type: 'button', id: 'w-' + k, textContent: w, ariaPressed: String(reason === w), onclick: () => { reason = w; draw() } })))),
+  ].filter(Boolean)
+}
+function draw() {
+  const focus = document.activeElement?.id, i = chosen, was = words(RAW[i.id].title + ' ' + RAW[i.id].detail)
+  document.getElementById('list').replaceChildren(...IDEAS.map(x => el('button', { className: 'row', type: 'button', id: 'r-' + x.id, ariaCurrent: String(x === chosen), onclick: () => { chosen = x; asked = reason = undefined; draw() } }, el('b', x.name), el('span', x.top.match(/^.+?\.(?= [A-Z])/)[0]), el('span', { className: 'flag ' + x.flag[0], textContent: x.flag[1] }))))
+  const head = [el('h2', i.name), el('p', { className: 'line', textContent: i.top })], body = view === 'New' ? fresh(i) : []
+  const count = [...head, ...body].map(e => e.cloneNode(true)).filter(e => !e.matches('.you')).reduce((n, e) => n + words([...(e.querySelectorAll('.node, li, td, th, p, h3, .said').length ? e.querySelectorAll('.node, li, td, th, p, h3, .said') : [e])].map(x => x.textContent).join(' ')), 0)
+  document.getElementById('card').replaceChildren(
+    el('div', { className: 'bar' }, el('div', { className: 'seg', role: 'group', ariaLabel: 'Compare' }, ...['New', 'Today'].map(v => el('button', { className: 'btn', type: 'button', id: 'v-' + v, textContent: v, ariaPressed: String(v === view), onclick: () => { view = v; draw() } }))),
+      el('span', { className: 'soft', id: 'count', textContent: view === 'New' ? `${count} words before the evidence, ${was} today` : `${was} words` })),
+    ...(view === 'New' ? [...head, el('p', { className: 'meta', textContent: `${i.kind}, ${i.meta}` }), ...body,
+      el('details', { open: true }, el('summary', 'Evidence'), linked(evidence(i))),
+      el('details', {}, el('summary', {}, 'For the builder ', el('span', `the full text, ${was} words`)), ...story(RAW[i.id].detail))]
+    : [el('div', { className: 'old' }, el('h2', RAW[i.id].title), el('p', { className: 'soft', textContent: `${i.kind}, ${i.meta}` }), ...story(RAW[i.id].detail))]))
+  document.getElementById('source').textContent = '## The problem\n' + i.issue + '\n\n## With it\n' + i.then
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
+}
+document.getElementById('lessons').append(...LESSONS.map(([l, q, from], k) => el('tr', {}, el('td', `${k + 1}. ${l}`), el('td', {}, el('q', q)), el('td', from))))
+document.getElementById('loop').append(graph(`flowchart LR
+  idea["An idea"] --> who(["You, a judge or the validator"]) --> flag["A flag and a reason, for good"]:::new
+  flag --> lesson["A lesson"]:::new --> next["The next round"]
+  next -->|"better ideas, and not the same ones again"| idea`))
+draw()
+</script>
+</html>
