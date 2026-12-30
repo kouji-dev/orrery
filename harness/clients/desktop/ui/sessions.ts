@@ -1,11 +1,17 @@
 // Folders, sessions and shells (decision 0164, plan 59): what `config-ade.toml` holds, read and changed through the
 // host (`orrery.sessions` and its calls, `app/src/sessions.rs`). Every call answers the whole list again.
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { call } from "app/orrery.js";
 import { saveRefusal } from "./trouble.js";
 
 /** `[[sessions]]`: a terminal the person keeps. Unset `dir` is the home folder; unset `run` is a shell. */
 export interface Session {
+  /**
+   * What stays through a rename, an edit and a move: the host sends it on every row it lists (stored in the file, or
+   * made from the name while the file cannot be written). Absent only on a row the shell builds to save: the host
+   * gives a new session its id, and keeps the old row's on a change.
+   */
+  id?: string;
   name: string;
   folder?: string;
   dir?: string;
@@ -19,6 +25,11 @@ export interface Session {
   machine?: string;
   /** New session made its folder with `git worktree add` (audit A18): Delete offers to remove it. Never written false. */
   worktree?: boolean;
+  /**
+   * The host's mark on a row read from a repository's own config-ade.toml, not the person's: `orrery.session.open`
+   * never starts it (`session-acts.ts` `workspaceRefusal`). Read only: never written to the file.
+   */
+  workspace?: boolean;
 }
 /** `[[shells]]`. */
 export interface Shell {
@@ -84,8 +95,20 @@ function take(a: All): All {
 const ask = (name: string, data?: unknown) => call<All>(name, data).then(take);
 
 export const load = () => ask("sessions");
-/** Adds a session, or changes the one named `was` (a rename too). */
-export const saveSession = (session: Session, was?: string) => ask("sessionSave", { was, session });
+/** The session with this id. Whatever points at a session from outside the shell holds its id, never its name. */
+export const sessionOfId = (id: string): Session | undefined => sessions().find((s) => s.id === id);
+/**
+ * Adds a session, or changes the one named `was` (a rename too). `also` runs in the batch that takes the answer: what
+ * must change with the list in one frame (a renamed session's tab takes the name, so it never reads as stopped).
+ */
+export const saveSession = (session: Session, was?: string, also?: () => void) =>
+  call<All>("sessionSave", { was, session }).then((a) => {
+    batch(() => {
+      take(a);
+      also?.();
+    });
+    return a;
+  });
 export const removeSession = (name: string) => ask("sessionRemove", { name });
 /** Into `folder` (null: no folder), above the session `before` (null: last). */
 export const moveSession = (name: string, folder: string | null, before: string | null) => ask("sessionMove", { name, folder, before });

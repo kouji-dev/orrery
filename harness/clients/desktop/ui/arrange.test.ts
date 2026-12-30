@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { buttonsFor, draft, dropAt, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
+import { buttonsFor, deskOf, draft, dropAt, followIn, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -91,4 +91,34 @@ test("A view's icon: its [surface] icon first, then the board's for Files, Chang
   eq(viewIcon({ ext: "changes", icon: "check-circle" }), "check-circle", "its own over the board's");
   eq(viewIcon({ ext: "changes" }), "commit", "the board's");
   eq(viewIcon({ ext: "notes" }), "panel", "none: a panel");
+});
+
+const lay = (...tabs: string[][]) => ({ tabs: tabs.map((panes, i) => ({ id: `t${i}`, split: "row" as const, panes: panes.map((session) => ({ id: `p-${session}`, session })) })), shown: "t0", focus: null });
+const shown = (l: { tabs: { panes: { id: string; session: string }[] }[] }) => l.tabs.map((t) => t.panes.map((p) => `${p.id}=${p.session}`).join(" "));
+
+test("two_renames_in_one_answer_keep_both_panes", () => {
+  const l = lay(["a", "b"], ["c"]);
+  const before = [{ id: "s-1", name: "a" }, { id: "s-2", name: "b" }, { id: "s-3", name: "c" }];
+  eq(shown(followIn(l, before, [{ id: "s-1", name: "a2" }, { id: "s-2", name: "b2" }, { id: "s-3", name: "c" }])), ["p-a=a2 p-b=b2", "p-c=c"], "both renamed: both panes follow");
+  eq(shown(followIn(l, before, [{ id: "s-1", name: "b" }, { id: "s-2", name: "a" }, { id: "s-3", name: "c" }])), ["p-a=b p-b=a", "p-c=c"], "two that take each other's name");
+  eq(shown(followIn(l, before, [{ id: "s-1", name: "a2" }, { id: "s-2", name: "b" }])), ["p-a=a2 p-b=b"], "a rename and a delete in one answer");
+  eq(shown(followIn(l, before, [{ id: "s-1", name: "a" }, { id: "s-2", name: "b" }, { id: "s-9", name: "new" }])), ["p-a=a p-b=b"], "one deleted and one made are two sessions: no pane follows");
+  eq(followIn(l, before, before), l, "nothing changed: the same layout");
+});
+
+test("a_deleted_sessions_name_taken_by_a_renamed_one_in_one_answer_keeps_one_pane_on_the_right_session", () => {
+  const l = lay(["a", "b"]);
+  eq(shown(followIn(l, [{ id: "s-1", name: "a" }, { id: "s-2", name: "b" }], [{ id: "s-2", name: "a" }])), ["p-b=a"], "s-1's pane goes; s-2's follows to the name s-1 had");
+  eq(shown(followIn(l, [{ id: "s-1", name: "a" }, { id: "s-2", name: "b" }], ["a", "b"])), ["p-a=a p-b=b"], "a list with no ids after one with ids: the names still hold their panes");
+});
+
+test("a_row_whose_id_is_made_from_its_name_still_follows_one_rename", () => {
+  const l = lay(["a", "b"]);
+  eq(shown(followIn(l, [{ id: "n-11111111", name: "a" }, { id: "s-2", name: "b" }], [{ id: "n-22222222", name: "a2" }, { id: "s-2", name: "b" }])), ["p-a=a2 p-b=b"], "a derived id changes with the name: one gone and one new is a rename");
+  eq(shown(followIn(l, ["a", "b"], ["a2", "b"])), ["p-a=a2 p-b=b"], "names alone, as before ids");
+});
+
+test("desk_sessions_gain_the_id_that_stays_and_keep_the_name_as_id", () => {
+  const d = deskOf({ lay: lay(["a"]), folders: ["f"], folderOf: {}, front: "f", sessions: [{ id: "s-1", name: "a", folder: "f", running: false, agent: null }, { name: "b", folder: "f", running: false, agent: null }], local: "local" });
+  eq(d.sessions.map((s) => [s.id, (s as { sessionId?: string }).sessionId ?? null]), [["a", "s-1"], ["b", null]], "id is the name; sessionId is the row's id");
 });

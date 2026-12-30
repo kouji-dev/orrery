@@ -269,7 +269,10 @@ export interface PaneItem {
 
 /** A session: an agent's terminal, saved in a folder. */
 export interface DeskSession {
+  /** The session's name today: it changes with a rename. Use `sessionId` to keep hold of a session. */
   id: string;
+  /** The id that stays through a rename and a restart; what the `orrery.session.*` actions take. */
+  sessionId?: string;
   name: string;
   dir: string;
   machine: string;

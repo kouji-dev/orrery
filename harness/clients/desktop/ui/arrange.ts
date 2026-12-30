@@ -486,6 +486,8 @@ export const selfOf = (p: Pane, tab: string, shown: boolean) => ({
 });
 /** What the shell knows of a session, for `desk`. */
 export interface DeskSession {
+  /** Its row's `id`, which stays through a rename: what the `orrery.session.*` actions take. */
+  id?: string;
   name: string;
   dir?: string;
   machine?: string;
@@ -518,21 +520,48 @@ export function deskOf(d: { lay: Lay; folders: string[]; folderOf: Record<string
     const first = d.sessions.find((s) => s.folder === name);
     return { id: name, name, dir: first?.dir ?? "", machine: first?.machine ?? d.local, tabs: tabs.filter((t) => t.folder === name).map((t) => t.id) };
   });
-  const sessions = d.sessions.map((s) => ({ id: s.name, name: s.name, dir: s.dir ?? "", machine: s.machine ?? d.local, folder: s.folder, running: s.running, agent: s.agent }));
+  // `id` is still the name (views match it to a pane's `session`); `sessionId` is the one that stays.
+  const sessions = d.sessions.map((s) => ({ id: s.name, ...(s.id ? { sessionId: s.id } : {}), name: s.name, dir: s.dir ?? "", machine: s.machine ?? d.local, folder: s.folder, running: s.running, agent: s.agent }));
   return { folders, tabs, panes, sessions, folder: d.front, tab: d.lay.shown };
 }
 
-/** The sessions' list changed: one gone and one new in one answer is a rename (its panes follow); gone, its panes go. */
-export function followIn(l: Lay, before: string[], after: string[]): Lay {
-  const gone = before.filter((n) => !after.includes(n));
-  const added = after.filter((n) => !before.includes(n));
-  if (!gone.length) return l;
-  if (gone.length === 1 && added.length === 1) {
-    const [was, now] = [gone[0], added[0]];
-    const tabs = l.tabs.map((t) => ({ ...t, panes: t.panes.map((p) => (p.session === was ? { ...p, session: now } : p)) }));
-    return { ...l, tabs };
+/** A session in a list that changed: its row's `id` and name, or its name alone (a list read before ids were known). */
+export type Listed = string | { id?: string; name: string };
+/** An id the app wrote or the person did (never `n-`, the host's id made from a name: it changes with the name). */
+const stays = (id: string | undefined) => !!id && !id.startsWith("n-");
+/**
+ * The sessions' list changed. A row whose id stays and whose name changed is a rename: its panes follow, however many
+ * in one answer. Where no id says (none, or one made from the name), one gone and one new is a rename, as before ids.
+ * The rest that are gone: their panes go. A row whose id stays is gone when its id is, not its name: another may have
+ * taken the name in the same answer.
+ */
+export function followIn(l: Lay, before: Listed[], after: Listed[]): Lay {
+  const row = (x: Listed) => (typeof x === "string" ? { id: undefined, name: x } : x);
+  const [was, now] = [before.map(row), after.map(row)];
+  const byId = new Map(now.filter((r) => stays(r.id)).map((r) => [r.id!, r.name]));
+  const renamed = new Map<string, string>();
+  for (const r of was) {
+    const to = stays(r.id) ? byId.get(r.id!) : undefined;
+    if (to !== undefined && to !== r.name) renamed.set(r.name, to);
   }
-  return settle(lift(l, gone), l);
+  const names = new Set(now.map((r) => r.name));
+  const targets = new Set(renamed.values());
+  // A list with no ids (read before they were known) still holds a session by its name.
+  const loose = new Set(now.filter((r) => !stays(r.id)).map((r) => r.name));
+  let gone = was.filter((r) => (stays(r.id) ? !byId.has(r.id!) && !loose.has(r.name) : !names.has(r.name) && !renamed.has(r.name)));
+  const had = new Set(was.map((r) => r.name));
+  const added = now.filter((r) => !had.has(r.name) && !targets.has(r.name));
+  // Both with an id that stays are two sessions: one deleted, one made.
+  if (gone.length === 1 && added.length === 1 && !(stays(gone[0].id) && stays(added[0].id))) {
+    renamed.set(gone[0].name, added[0].name);
+    gone = [];
+  }
+  if (!renamed.size && !gone.length) return l;
+  // The gone ones' panes first, by their old names: a renamed session may hold one of those names after.
+  const kept = gone.length ? lift(l, gone.map((r) => r.name)) : l;
+  // One pass: two sessions that take each other's name both keep their pane.
+  const tabs = kept.tabs.map((t) => ({ ...t, panes: t.panes.map((p) => (renamed.has(p.session) ? { ...p, session: renamed.get(p.session)! } : p)) }));
+  return gone.length ? settle({ ...kept, tabs }, l) : { ...l, tabs };
 }
 /**
  * `[[tabs]]` read: a pane whose session is gone dropped (`known` null: all kept), at most three, one shown. A view's tab

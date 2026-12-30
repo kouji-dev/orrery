@@ -19,6 +19,8 @@ use orrery_app::{
 pub mod boot;
 pub mod fonts;
 pub mod local_web;
+pub mod session_actions;
+pub mod shell_ask;
 pub mod skills;
 
 include!(concat!(env!("OUT_DIR"), "/shell.rs"));

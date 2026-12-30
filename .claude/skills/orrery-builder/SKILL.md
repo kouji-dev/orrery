@@ -38,7 +38,27 @@ Rules:
   `next` says whose turn it is, and `run` refuses a run whose first item is not from there. Only a crash goes first. The innovative ones matter most, and what I kept on the ideas page comes before the rest.
 - Big ideas need no yes. Split one into parts at I14, each leaving Orrery working, and `merge` the bugs it names into the part that ends them.
   If it changes a decision, write the new one as proposed. If it would break an invariant of harness/docs/vision.md, mark it as later.
-- Work on one run at a time, from the bucket to the release bucket. Choose items that a user or the code would see as one subject:
+- **Take the fastest path to the result, and finish the ideas.** What counts is an idea that is built, whole, and ready for my review:
+  - an idea split into parts is finished before another idea starts: its parts go into the same run when they fit, else into the next runs;
+  - a step is answered from what is already known. Do not start an agent, a search or a check for an answer the design, the code or a
+    report already gives, and answer the steps that follow from one piece of work in one go;
+  - a finding is fixed where it is, in the same pass, by whoever is in that file. No step is gone back to for something a small edit ends;
+  - no run of tests, no build and no whole-suite pass before the end of the batch (below). Compiling is the check while building;
+  - when two ways give the same result, take the shorter one, and say in the design file what was left out. Speed never drops what a person
+    would miss: a state of the screen, a refusal with its fix, a limit, the docs, the mockup, a security check.
+- **A run is a batch of features, worked on at the same time.** Take up to five items into one run, also of different subjects, as long as
+  they can be told apart in the review. Then, at each stage, everything that can run together does:
+  - design: one agent per item, all at once (P1 to P11: read the code, find the patterns, write the item's section, a fresh agent attacks it);
+  - build: one agent per part, at most five agents in all, each with its own files. Two items that need the same file go to one agent, or the
+    second waits for the first: say the order in the design file. Never two agents in one file;
+  - review: quality, performance and security at once, each over the whole run.
+  Never wait idle: while a run waits for its agents, reviewers or tests, design the items of the next run, in product/designs/ahead/, named
+  after the idea, and move them into that run's design file when it starts, checked against what changed since. Tell me in one line what
+  runs beside what.
+- **Tests are written with the code and run once, at the end of the run.** Each part writes its tests and compiles them, and nobody runs them:
+  not after a part, not after a review fix, not between steps. When the run is built, reviewed and fixed, run its tests one after the other,
+  fix what fails, and run again only what failed. Then the merger at B12. Answer B3 from the tests that are written and compile, and say so.
+- One run is open at a time, from the bucket to the release bucket (two would commit over each other). Items of one subject go together first:
   the same screen, the same command, the same files. Start from the first item of `next` and add what goes with it, never the other way round.
   A run of one is fine.
 - A question of the workflow counts for every item of the run. An item with another answer leaves the run with its own `set` and its reason,

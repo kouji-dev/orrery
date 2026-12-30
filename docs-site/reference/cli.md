@@ -124,6 +124,13 @@ What an agent, a script or a person typing in a session can ask the app to do ([
 | `orrery command show <id> [--node <id>]` | One action in full: its description, the extension it comes from, its input and what it returns. |
 | `orrery command run <id> [--input '<json>'] [--node <id>] [--session <id>]` | Run it for a session and print its result as JSON. `--input` is a JSON object (default `{}`); single quotes keep the shell off it. |
 
+```bash
+orrery command run orrery.session.list
+orrery command run orrery.session.rename --input '{"id":"s-k3m9x2aa","name":"stripe-retry"}'
+```
+
+`--session` is the terminal that asks (`t-01`); the `id` in the input is the saved session's, from [`orrery.session.list`](../automate/agents-in-the-app.md#sessions).
+
 Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refused by the node or the app (no window open, an unknown or unexposed action, an input that does not fit, no answer in time), `6` the node could not be reached. Every refusal prints the fix on stderr.
 
 **Limits**

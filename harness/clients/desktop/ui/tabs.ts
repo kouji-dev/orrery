@@ -172,10 +172,23 @@ export function cycleFolder(by: 1 | -1) {
 
 /** Tracked on the tabs: what draws from it follows them. */
 export const whereOpen = (session: string) => whereIn({ tabs: deskTabs(), shown: null, focus: null }, session);
+/** Its own new tab, or the tab that has it, in front with the keys; a stopped session stays stopped, with its Start. */
+export const showSession = (session: string) => apply(openIn(now(), session, fresh));
 /** Its own new tab (started when it is stopped), or shows the tab that has it. */
 export function openSession(session: string): void {
-  apply(openIn(now(), session, fresh));
+  showSession(session);
   if (untracked(() => stateOf(session)) === "stopped") void start(session);
+}
+/**
+ * Its own new tab behind the one in front (`orrery.session.open`): one move, so the shown tab and the pane with the
+ * keys never change, not even for a frame. One that has a tab is left where it is. Only when no tab shows does the new
+ * one show. Starts nothing.
+ */
+export function openBehind(session: string): void {
+  const l = now();
+  if (whereIn(l, session)) return;
+  const next = openIn(l, session, fresh);
+  apply(l.shown === null ? next : { ...next, shown: l.shown, focus: l.focus });
 }
 /** A pane beside the focused one (three at most). */
 export const openBeside = (session: string) => apply(besideIn(now(), session, fresh));
@@ -484,13 +497,14 @@ export function watchTabs() {
     clearTimeout(timer);
     timer = setTimeout(() => untracked(held) || call("tabsSave", what).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
   });
-  let before: string[] | null = null;
+  let before: { id?: string; name: string }[] | null = null;
   effect(() => {
     if (!loaded()) return;
-    const after = sessions().map((s) => s.name);
+    // With its id: a rename is told from a delete and a new session by it (`followIn`).
+    const after = sessions().map((s) => ({ id: s.id, name: s.name }));
     untracked(() => {
       // Read before the list: a pane naming no session goes. Then a rename follows and a delete goes.
-      if (unchecked.length) apply(followIn(now(), unchecked.filter((n) => !after.includes(n)), []));
+      if (unchecked.length) apply(followIn(now(), unchecked.filter((n) => !after.some((s) => s.name === n)), []));
       unchecked = [];
       restored();
       if (before && !again) apply(followIn(now(), before, after));

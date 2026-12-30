@@ -8,6 +8,7 @@ import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
 import { launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
+import { showsOver, type By } from "./session-acts.js";
 import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { terminalSize } from "./shell.js";
 import { saveRefusal } from "./trouble.js";
@@ -48,6 +49,14 @@ export function startSession(s: Session, extra: { picked?: string[]; model?: str
 }
 /** The sessions whose tab is not there yet, by name. */
 const starting = new Map<string, Promise<number>>();
+/** Resolves once no start of `name` is on its way (at once when none is), whether it started or not: a rename waits for it. */
+export const settled = (name: string): Promise<void> => starting.get(name)?.then(() => undefined, () => undefined) ?? Promise.resolve();
+/** Each running session's state by its name, in one pass over the tabs (`stateOf` for every session at once). */
+export function liveStates(): Map<string, Run> {
+  const live = new Map<string, Run>();
+  for (const t of tabs()) if (t.kind !== "view" && !live.has(t.name) && alive(t.status())) live.set(t.name, runOf(t.status()));
+  return live;
+}
 
 /** Why a row of config-ade.toml is not run: a key with a slip in it (`machin`) may be what says where or how it runs. */
 const oddLine = (what: string, keys: string[] | undefined) =>
@@ -185,16 +194,21 @@ export function stop(session: string, asked = false): Promise<void> {
 
 /** The footer's Undo (UX A17): at window level, so it shows with the sidebar hidden; it goes after `UNDO_MS`. A view's
  *  notice with an action (`notify(text, { action })`) is the same line with its own label. */
-export const undoOffer = signal<{ text: string; label: string; dismiss: string; act: () => void } | null>(null);
+export const undoOffer = signal<{ text: string; label: string; dismiss: string; by: By; act: () => void } | null>(null);
 let undoN = 0;
 /**
- * Offers `undo` in the footer for `UNDO_MS`, over any earlier one; pressed, it goes at once. `label` is its button
- * (Undo), `dismiss` its ✕'s tooltip.
+ * Offers `undo` in the footer for `UNDO_MS`, over an earlier one; pressed, it goes at once. `label` is its button
+ * (Undo), `dismiss` its ✕'s tooltip. `by`: who asked for the offer. One nobody pressed for (an agent's or an
+ * extension's line) never replaces the person's own while it shows, and only a newer rename replaces a rename's Undo
+ * (`showsOver`): it answers false and is not shown, and nothing waits for later. The one who offers keeps the line in
+ * the notices.
  */
-export function offerUndo(text: string, undo: () => void, label = "Undo", dismiss = "Dismiss · it stays deleted") {
+export function offerUndo(text: string, undo: () => void, label = "Undo", dismiss = "Dismiss · it stays deleted", by: By = "person"): boolean {
+  if (!showsOver(untracked(undoOffer)?.by ?? null, by)) return false;
   const mine = ++undoN;
-  undoOffer.set({ text, label, dismiss, act: () => (undoOffer.set(null), undo()) });
+  undoOffer.set({ text, label, dismiss, by, act: () => (undoOffer.set(null), undo()) });
   setTimeout(() => mine === undoN && undoOffer.set(null), UNDO_MS);
+  return true;
 }
 
 type Ran = { code: number; out: string; err: string };
@@ -230,7 +244,9 @@ export function remove(session: string): Promise<void> {
     // No live terminal here; an ended one of that name still goes (see `close`).
     return over().then(() => removeSession(session)).then(
       () =>
-        offerUndo(`Deleted session ${session}`, () =>
+        void offerUndo(`Deleted session ${session}`, () =>
+          // The row as it was listed, its `id` too: the host keeps an id that fits and is not in use, so whatever
+          // holds the id (an agent, a view) finds the session again.
           void saveSession(s)
             .then(() => moveSession(session, s.folder ?? null, before))
             .then(

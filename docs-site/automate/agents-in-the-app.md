@@ -45,7 +45,7 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 | Backlog | `backlog.list` (`state`: `todo`, `doing` or `done`; all when absent), `backlog.add` (`title`, optional `notes` and `tags`; answers its `id`), `backlog.edit` (`id`, then any of `title`, `notes`, `tags`; a field left out stays), `backlog.move` (`id`, `state`) |
 | Search | `search.find` (`query`, optional `caseSensitive`, `wholeWord`, `regex`, `include` and `exclude` globs separated by commas; answers `{ tool, matches, capped }`, at most 500 lines), `search.open` (`path` as `search.find` gives it, optional `line`; opens it in Files) |
 | Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and the comments queued for the session), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
-| Orrery (the desktop app itself) | `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
+| Orrery (the desktop app itself) | `orrery.session.list`, `orrery.session.open`, `orrery.session.focus`, `orrery.session.rename` ([Sessions](#sessions)); `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
 | Worktrees | `worktrees.list` (answers `{ worktrees }`: each one's `path`, `branch`, `head`, `main`, `locked`, `prunable`, `bare`), `worktrees.open` (`path` as `worktrees.list` gives it; opens New agent with that folder filled in) |
 
 `orrery command show <id>` gives each one's input and result. They act on the session that asks (its folder, its
@@ -77,13 +77,37 @@ repository, the pane beside it), and on the focused one when no session is named
   and sends only on their press. No answer in 20 seconds, no window ready, a second call while one waits, or feedback
   turned off: refused, nothing sent.
 
+## Sessions
+
+Each saved session has an id, `s-k3m9x2aa`, that stays through a rename, a restart and a stopped terminal (`[[sessions]] id`, [config keys](../reference/config-keys.md)). The actions take that id, never the name.
+
+| Action | Input | Result |
+|---|---|---|
+| `orrery.session.list` | none | `{ sessions, current? }`: each session's `id`, `name`, `state` (`stopped`, `running`, `working` or `needs-you`) and `folder`; `current` is the asking session's id |
+| `orrery.session.open` | `id` | `{ id, state }`: its tab, without bringing it to the front, started when stopped; answers when the terminal is open, or why it did not start |
+| `orrery.session.focus` | `id` | `{ id, shown, keys, note? }`: its tab in front; a stopped session stays stopped, shown with Start |
+| `orrery.session.rename` | `id`, `name` | `{ id, name, was }`, done at once |
+
+```bash
+orrery command run orrery.session.list
+orrery command run orrery.session.rename --input '{"id":"s-k3m9x2aa","name":"stripe-retry"}'
+```
+
+- **`open` or `focus`:** `open` changes nothing you look at; `focus` changes the tab in front and gives it the keys.
+- **`focus` while you type** (a key in a terminal in the last 5 seconds, or a dialog, a name field, a view, a web page or Orrery's own agent holds the keys) moves nothing. A session already on screen answers `shown: true, keys: false`; another one puts `Session “<caller>” asks to show “<name>”` in the footer with a **Show** button for 8 seconds, and answers `shown: false, keys: false`.
+- **A rename by a caller** says who did it in the footer (`Session “<caller>” renamed “<old>” to “<new>”`, or `Extension “<title>” renamed …`) with **Undo** for 8 seconds, and in the notices list. Undo renames back only while the name is still the new one. Your own Undo offer (after a delete) is never replaced: the caller's line then goes to the notices only. A Show line or an extension's notice does not replace a rename's Undo either.
+- **Nothing asks you first:** not before a rename, not before a start.
+- **A name from a caller is refused** when it is empty, longer than 80 characters, or holds a quotation mark, a control character or a hidden one (a direction mark, a zero-width character or joiner, a line separator, a no-break space): such a name could read as the app's own words in the footer. Names you type yourself are not restricted this way.
+- **`open` never starts a session that a repository's own `config-ade.toml` sets:** its tab opens, and the answer says that only you start it. A repository could otherwise have a program started by any agent that works in it.
+- **A refusal says what and what to do, never where:** when a start or a save fails, the caller reads `<name> did not start` or `config-ade.toml could not be saved`; the path, the program and the reason are shown to you in the window only.
+
 ## Which session and which node
 
 The call needs to know who is asking and which node holds the app. Orrery sets both in every terminal it starts:
 
 | Variable | Is |
 |---|---|
-| `ORRERY_SESSION` | The session's id. Programs it starts inherit it, so an agent you type by hand in a session's shell has it. |
+| `ORRERY_SESSION` | The terminal's id (`t-01`), not the session id that `orrery.session.list` gives. Programs it starts inherit it, so an agent you type by hand in a session's shell has it. |
 | `ORRERY_NODE_ID` | The id of the node that started the terminal. |
 
 `--session <id>` overrides the first and `--node <id>` the second. With no `--node` and no `ORRERY_NODE_ID`, the call goes to the **default node**: `node.default` in `config.toml`, which the first node started writes. `orrery node list` shows the nodes and marks the default; `orrery node default <id>` names another.
@@ -113,7 +137,17 @@ Write the `description` for a model: one sentence on what it does. The input is 
 
 - **The app must be open** on this machine. With no window the call is refused at once, saying to open Orrery. Only this machine's node is reached.
 - **Right after a start it can be early.** A window is reachable up to 1 second after it connects, and up to 15 seconds after the node restarts. A call in that time can be refused: run it again.
-- **The session is a terminal id** shown in one of the window's tabs. One the app does not show is refused.
+- **The session of `--session` is a terminal id** shown in one of the window's tabs. One the app does not show is refused. The ids of `orrery.session.*` are another thing: they name saved sessions.
+- **`current` and "who" are what the caller says:** any program in a terminal can set `ORRERY_SESSION`.
+- **Every program in a session sees the names, states and folders of all sessions**, and can rename or start any of them. A page an agent reads can tell it to. Undo lasts 8 seconds; after that, rename by hand.
+- **`open` can start many programs:** every stopped session you saved, 4 at a time (more is refused). At most 16 session actions wait at once; a window that does not answer in 20 seconds is reported, and a start may still finish.
+- **Typing is a guess:** after 5 seconds of thinking, `focus` changes the tab. In a view or a web page it never does, even when nobody types.
+- **One line at a time:** a second caller's line replaces the first's; both stay in the notices.
+- **A session set in a workspace's file, or read while `config-ade.toml` is broken, has an id made from its name** (`n-…`): it changes when the name does. An agent that kept an id from before the file was mended is refused once, with how to get the new one.
+- **A session in a pane or a `[[tabs]]` entry is still named by its name:** a rename by hand in the file, of a session with an open tab, drops the tab.
+- **The app closed between the two steps of a rename** (the file, then the terminal) leaves the terminal under the old name: the session reads as stopped at the next start.
+- **No paging in `list`:** 1,000 sessions are about 120 KB in one answer.
+- **Another machine:** only this machine's node takes the call. A session there cannot run these from its own terminal, but can be listed, opened, shown and renamed from here.
 - **Time limits:** `list` and `show` wait up to 10 seconds, `run` up to 40. An action's handler has 30 seconds to answer.
 - **Only exposed actions** are listed, shown and run. An action that exists but is not exposed answers as unknown.
 - **No permission question, no switch, no log.** See the warning above. `orrery.feedback` alone asks, because it sends.

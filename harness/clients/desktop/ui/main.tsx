@@ -5,7 +5,7 @@ import { computed, effect, mount, signal, untracked, Text, View } from "nsh";
 import { Button, Icon, ds, look, palette, setLook, windowText, fs, radius } from "@getorrery/app/ui";
 import { ask, call, explain, on, params, post, request } from "app/orrery.js";
 import { onChange } from "app/changed.js";
-import { isShell } from "app/sgr.js";
+import { isKey, isShell } from "app/sgr.js";
 import { LOCAL, PLAIN, active, current, machines, say, popup, screen, sizes, tabs, views, type Screen, type Tab, type ViewInfo } from "app/state.js";
 import { done as saveLayout } from "app/layout.js";
 import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/panels.js";
@@ -42,6 +42,7 @@ import { restartNow, watchHeal } from "./heal.js";
 import { tween } from "./shell.js";
 import { watchConfig } from "./config-sync.js";
 import { watchFeedbackAsks } from "./feedback-ask.js";
+import { keyed, watchSessionActions } from "./session-actions.js";
 // Commands' Stop all agents and Run all (`pause`, `run-all`) register with the shell there.
 import "./pause.js";
 
@@ -146,6 +147,7 @@ function App() {
   watchUpdates();
   watchConfig();
   watchFeedbackAsks();
+  watchSessionActions(webFocused);
   loadMode();
   watchKeys(runCommand, wired.openView);
   viewOpen.open = wired.openView;
@@ -383,6 +385,9 @@ function App() {
               if (pane) focusPane(pane);
             }}
             onInput={(data) => {
+              // The person is typing (`orrery.session.focus` leaves their tab): one assignment a key, nothing drawn.
+              // A key only: a paste, or what the terminal answers a program, is no typing.
+              if (isKey(data)) keyed();
               if (keptBehind(data)) return true;
               // A web pane focused beside it too: a press on a terminal gives it the field's focus, not its pane's.
               const pane = (current()?.id !== t().id || webFocused()) && paneIdOf(t());

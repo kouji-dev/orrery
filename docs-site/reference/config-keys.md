@@ -388,6 +388,7 @@ For the node and the sessions it runs.
 | `[[shells]]` `name` · `command` · `args` | A shell a session can run. `name` unique in the file and not empty; `command` the program (`pwsh.exe`), not empty; `args` optional, default `[]`. |
 | `[[folders]]` `name` | A group of sessions in the rail, no directory. `name` unique in the file and not empty. The file's order is the top bar's. `open = true`: the folder has a tab in the top bar (unset: closed; a new folder is written open). `shown = true`: the folder in front, on one folder at most. |
 | `[[sessions]]` `name` | A terminal you keep. `name` unique in the file and not empty; its terminal has the same name. The file's order is the rail's, within its folder. |
+| `[[sessions]]` `id` | What a session is known by through a rename, an edit or a move. The desktop app writes one (`s-` and 8 characters) for a row that has none; you may write your own: 1 to 32 of `a-z 0-9 -`, a letter or digit first, not starting with `n-`. Of two rows with one id, the first keeps it and the other gets a new one; so does an id that does not fit. The log says so. |
 | `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: it goes to a `home` folder, added first when missing); the directory it starts in (unset: your home folder); the branch, shown. |
 | `[[tabs]]` `panes` · `split` · `name` · `shown` · `folder` | Written by the app as tabs change: a top bar tab, in order. `panes`: 1 to 3 entries, each a `[[sessions]]` name, a web page (saved as `"browser:page <address>"`, the Browser extension's pane; a bare `http://`, `https://` or `file:///` address from an older version is still read), or an extension's pane (`"<ext>:<pane>"`, like `"files:editor"`, or `"<ext>:<pane> <state>"`: the text after the first space is the pane's own saved state, kept as written); `split`: `"row"` or `"column"` (with two or three panes); `name`: a group's name (unset: "first +N"); `shown = true`: the tab in front, one per folder. `folder`: the `[[folders]]` name the tab belongs to. |
 | `[[tabs]]` `file` · `from` | Deprecated, read only: a file's tab from an older version (the file's path, and the session it was opened from; no `panes`). The desktop reads it as a Files pane (`"files:editor"`) holding that file, and writes it as one: it never writes `file` again. Use `[tabs.items]` for a file. |
@@ -559,6 +560,9 @@ effort = "high"
 - `[[projects]]` and `[[agents]]`: a name twice in one file fails at load. A workspace's list replaces yours
   rather than adding to it. An agent's `project` is not checked against `[[projects]]`.
 - An agent's `launcher` that is not installed is listed and cannot be opened until it is.
+- `[[sessions]] id`: a row in a workspace's file is never written, nor is any row while your file does not read or
+  cannot be written. Such a row is listed with an id made from its name (`n-…`), which changes when the name does.
+  An app from before `id` does not start a row that has one: to go back to it, remove the `id` lines.
 - `[[shells]]`, `[[folders]]`, `[[sessions]]`: a name twice in one file, an empty name or `command`, a session's
   `folder` or `shell` or a `terminal.shell` that names nothing in the same file each fail at load with the fix. A
   workspace's list replaces yours rather than adding to it, so a workspace file cannot name a shell from yours.

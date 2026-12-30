@@ -19,6 +19,7 @@ import { paneKind } from "./arrange.js";
 import { bootMinMs } from "./boot.js";
 import { healChecked } from "./heal.js";
 import { checkConfig } from "./config-sync.js";
+import type { By } from "./session-acts.js";
 import { dirsIn, keep, stoppedByRestart, troubleLine, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
 import { openFile, trouble, troubleHidden, useKept } from "./trouble.js";
 
@@ -62,12 +63,20 @@ export function watchTrust() {
   });
 }
 
+/**
+ * A line with one button that nobody pressed for (a view's notice with an action, a caller's rename with its Undo, a
+ * caller's Show): the Undo's line for its 8 s, and the notices list, where it is read after. While the person's own
+ * offer shows (a delete's Undo) it goes to the list only and its button is given up; false then. The same while a
+ * rename's Undo shows, unless this is a newer rename (`by`: "rename"): a Show or a view's notice never takes an Undo away.
+ */
+export function callerOffer(text: string, label: string, act: () => void, dismiss = "Dismiss", by: Exclude<By, "person"> = "caller"): boolean {
+  said.set(keep(untracked(said), text, Date.now()));
+  return offerUndo(text, act, label, dismiss, by);
+}
+
 /** Keeps every notice the app says, once: `main.tsx` calls it at start. A view's notice with an action takes the Undo's line. */
 export function watchNotices() {
-  desktopCommands.offer = (text, label, act) => {
-    said.set(keep(untracked(said), text, Date.now()));
-    offerUndo(text, act, label, "Dismiss");
-  };
+  desktopCommands.offer = (text, label, act) => void callerOffer(text, label, act);
   effect(() => {
     const n = notice();
     if (!n) return;

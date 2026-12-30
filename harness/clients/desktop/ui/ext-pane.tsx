@@ -185,7 +185,7 @@ const deskNow = () =>
     folders: folders().map((f) => f.name),
     folderOf: Object.fromEntries(deskTabs().map((t) => [t.id, tabFolder(t)])),
     front: shownFolder(),
-    sessions: sessions().map((s) => ({ name: s.name, dir: s.dir, machine: s.machine, folder: folderOf(s.name), running: stateOf(s.name) !== "stopped", agent: s.run ?? null })),
+    sessions: sessions().map((s) => ({ id: s.id, name: s.name, dir: s.dir, machine: s.machine, folder: folderOf(s.name), running: stateOf(s.name) !== "stopped", agent: s.run ?? null })),
     local: LOCAL,
   });
 

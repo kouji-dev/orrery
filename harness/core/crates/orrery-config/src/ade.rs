@@ -380,6 +380,10 @@ pub struct Folder {
 pub struct Session {
     /// Unique in the file; its terminal's name.
     pub name: String,
+    /// What stays through a rename: the app writes one when unset, and replaces a second row's copy or one that is
+    /// not 1 to 32 of `a-z 0-9 -` (`n-` is for the ids it derives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// A `[[folders]]` name; none: listed first, in no folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -2484,6 +2488,7 @@ trace = \"yes\"
             }],
             sessions: vec![Session {
                 name: format!("s{n}"),
+                id: Some(format!("s-{n}")),
                 ..Session::default()
             }],
             tabs: vec![DeskTab {

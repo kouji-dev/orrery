@@ -468,6 +468,7 @@ Limits:
   installed or its view not loaded"; a closed view's command is refused with the key that shows views again.
 - **The app's own command names win.** A view that declares `new-agent` never gets it from `run`.
 - **One entry per command name, no patterns.** `"run:review.*"` matches nothing.
+- **The app's session actions** are named the same way: see [The app's session actions](#the-apps-session-actions).
 
 ### Described commands
 
@@ -524,6 +525,26 @@ Limits:
 - **A command declared only in code is unknown while its view is closed:** it is not listed and cannot back a menu item then. Declare it in the manifest to have it always. A call to a manifest-declared command loads the view first, which takes its memory and a moment on the first call.
 - **A refused descriptor** (a wrong field type, or code and manifest that disagree) is shown in the view's block with the fix, and the view keeps running without that command.
 - **A described command is a public contract.** Changing its input breaks the callers that depend on it, and there is no version rule: they fail with the field named until they are changed.
+
+### The app's session actions
+
+A view runs `orrery.session.list`, `open`, `focus` and `rename` with `run`, each one declared:
+
+```toml
+[requires]
+ui = ["run:orrery.session.list", "run:orrery.session.rename"]
+```
+
+```js
+const { sessions } = await run("orrery.session.list", {});
+await run("orrery.session.rename", { id: sessions[0].id, name: "stripe-retry" });
+```
+
+Inputs and results are in [What agents can do in the app](../automate/agents-in-the-app.md#sessions). The footer names the extension's title when a view renames.
+
+- **Without the `ui` line the run is refused**, with the line to add.
+- **The id is `desk.sessions()`'s `sessionId`**, not its `id` (the name).
+- **A view has no `current`:** it is no session.
 
 ### Menus
 
@@ -800,7 +821,7 @@ runs again when the tabs change. It gives titles, kinds, ids and items, never an
 | `desk.folders()` | Every folder: `id`, `name`, `dir`, `machine`, `tabs` (their ids). |
 | `desk.tabs(folder?)` | Every tab, or a folder's: `id`, `folder?`, `title`, `layout` (`one`, `row` or `column`), `panes` (ids), `active`. |
 | `desk.panes(tab?)` | Every pane, or a tab's: `id`, `tab`, `kind` (`terminal`, or `<ext>:<pane>`), `title`, `icon?`, `badge?`, `session?`, `items`, `item?` (the shown one), `focused`. An item is `id`, `title`, `icon?`, `dirty?`. |
-| `desk.sessions(folder?)` | Every session, or a folder's: `id`, `name`, `dir`, `machine`, `folder?`, `running`, `agent?` (the launcher's id). |
+| `desk.sessions(folder?)` | Every session, or a folder's: `id`, `name`, `dir`, `machine`, `folder?`, `running`, `agent?` (the launcher's id), `sessionId`. `sessionId` stays through a rename and is what [the session actions](#the-apps-session-actions) take; `id` is the name, and will become the same id in a later release, as a pane's `session` will. |
 | `desk.folder(id?)` · `desk.tab(id?)` | The one with that id, or the one in front. |
 | `desk.pane(id)` | The pane with that id. With no id: [this view's own pane](#a-panes-own-calls). |
 | `desk.findPanes({ kind, tab, folder, session })` | The panes matching every field given. |

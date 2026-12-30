@@ -26,8 +26,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc,
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
@@ -35,7 +34,7 @@ use std::{
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
 use orrery_config::ade::{FEEDBACK_MAIL, in_force};
-use parking_lot::Mutex;
+use orrery_desktop::shell_ask::{self, Unasked};
 use serde_json::{Value, json};
 
 /// The most a message may hold, in characters (the board: 5,000, a counter from 4,500).
@@ -43,7 +42,7 @@ pub const MAX_MESSAGE: usize = 5000;
 /// How long the service has to answer (the board's failed state says 15 s).
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long an agent's ask waits for the person: with [`TIMEOUT`], inside the node's 40 s for a run.
-pub const ASK_WAIT: Duration = Duration::from_secs(20);
+pub use orrery_desktop::shell_ask::ASK_WAIT;
 /// The action's id, as `orrery command` names it.
 pub const ACTION: &str = "orrery.feedback";
 
@@ -582,88 +581,41 @@ pub fn act(
 /// Asks in the desktop window: `feedback.ask { id, kind, shown }` to the shell, whose confirm dialog answers with
 /// `orrery.feedback { op: "answer", id, allow }`. The shell says it can ask (`op: "asker"`) once its module is loaded;
 /// before that, nobody is asked. One ask waits at most; nothing is kept once it is answered or its time passed.
-pub struct ShellAsk {
-    shell: orrery_app::log::Shell,
-    wait: Duration,
-    ready: AtomicBool,
-    next: AtomicU64,
-    waiting: Mutex<Option<(u64, mpsc::SyncSender<bool>)>>,
-}
+pub struct ShellAsk(shell_ask::ShellAsk);
 
 impl ShellAsk {
     pub fn new(shell: orrery_app::log::Shell, wait: Duration) -> Self {
-        Self {
-            shell,
-            wait,
-            ready: AtomicBool::new(false),
-            next: AtomicU64::new(0),
-            waiting: Mutex::new(None),
-        }
+        Self(shell_ask::ShellAsk::new(shell, "feedback.ask", wait, 1))
     }
 
     /// The shell can show the question now.
     pub fn ready(&self) {
-        self.ready.store(true, Ordering::Release);
+        self.0.ready();
     }
 
     /// The person's answer to the ask `id`. False when it no longer waits (answered, or its time passed).
     pub fn answered(&self, id: u64, allow: bool) -> bool {
-        let mut w = self.waiting.lock();
-        match w.take() {
-            Some((i, tx)) if i == id => tx.send(allow).is_ok(),
-            other => {
-                *w = other;
-                false
-            }
-        }
-    }
-
-    fn forget(&self, id: u64) {
-        let mut w = self.waiting.lock();
-        if w.as_ref().is_some_and(|(i, _)| *i == id) {
-            *w = None;
-        }
+        self.0.answered(id, Value::Bool(allow))
     }
 }
 
 impl Ask for ShellAsk {
     fn ask(&self, note: &Note) -> Result<bool, Refused> {
-        let nobody = || {
-            refused(
+        let asked = json!({ "kind": note.kind.as_str(), "shown": shown(note.message.as_str()) });
+        match self.0.ask(asked) {
+            Ok(allow) => Ok(allow == true),
+            Err(Unasked::Deaf) => Err(refused(
                 "Nobody can be asked: no Orrery window is ready to show the question, so nothing was sent.",
                 "Open Orrery and send it from Send feedback (the footer, or Commands).",
-            )
-        };
-        if !self.ready.load(Ordering::Acquire) {
-            return Err(nobody());
-        }
-        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let (tx, rx) = mpsc::sync_channel(1);
-        {
-            let mut w = self.waiting.lock();
-            if w.is_some() {
-                return Err(busy());
-            }
-            *w = Some((id, tx));
-        }
-        let asked =
-            json!({ "id": id, "kind": note.kind.as_str(), "shown": shown(note.message.as_str()) });
-        if self.shell.send("feedback.ask", asked).is_err() {
-            self.forget(id);
-            return Err(nobody());
-        }
-        match rx.recv_timeout(self.wait) {
-            Ok(allow) => Ok(allow),
-            Err(_) => {
-                self.forget(id);
-                // An answer that came between the time passing and the forget still counts.
-                rx.try_recv().map_err(|_| {
-                    refused(
-                        format!("Nobody answered the question in the Orrery window within {} s: nothing was sent.", self.wait.as_secs()),
-                        "Ask the person to watch the Orrery window, then run it again; or they send it from Send feedback.",
-                    )
-                })
-            }
+            )),
+            Err(Unasked::Full) => Err(busy()),
+            Err(Unasked::Silent) => Err(refused(
+                format!(
+                    "Nobody answered the question in the Orrery window within {} s: nothing was sent.",
+                    self.0.wait().as_secs()
+                ),
+                "Ask the person to watch the Orrery window, then run it again; or they send it from Send feedback.",
+            )),
         }
     }
 }

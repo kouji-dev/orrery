@@ -8,11 +8,16 @@
 //! file has neither `[[folders]]` nor `[[sessions]]`; `[welcome] sessions = true` records it (and every change here
 //! sets it), so an empty rail later never imports again.
 //!
+//! Every session row answered has an `id` that a rename keeps: the file's, written here when a row has none, or one
+//! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row set in
+//! the workspace's file also says `workspace: true` and always has the derived id, whatever `id` it writes.
+//!
 //! Limits: only the person's file is written; a session, folder or shell only in a workspace's file is refused with
 //! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one. While the
 //! person's file does not read, the lists are the last good setup's and every change is refused (decision 0200).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::path::{Path, PathBuf};
 
 use orrery_config::ade;
@@ -224,11 +229,14 @@ fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, Strin
 
 /// Carries out `op` on the person's file `file`, then answers the list as both layers have it. The file is read once
 /// and written at most once: `sessions` with nothing to mend writes nothing, nor does it while the file does not read.
+/// `sessions` whose mending cannot be written answers the list all the same, and is not tried or said again until the
+/// file's text changes.
 ///
 /// # Errors
 ///
 /// What stops it, with what to do; nothing is written then (not even the mending).
 pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    let mut unwritten = None;
     if op == "sessions" {
         let (text, trouble) = ade::text_in_force(file);
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
@@ -236,21 +244,109 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
         })?;
         steps(&mut doc, op, data)?;
         let mended = doc.to_string();
-        if trouble.is_some() || mended == text {
+        if trouble.is_some() || (mended == text && !give_ids(&mut doc)) {
             return list(&mended, file, workspace);
         }
+        if unwritable().get(file) == Some(&text) {
+            return list(&mended, file, workspace);
+        }
+        unwritten = Some((mended, text));
     } else {
         writable(file)?;
     }
     // Under the file's lock, on what the file holds then: another writer in between loses nothing.
     let mut out = String::new();
-    ade::edit(file, |doc| {
+    let done = ade::edit(file, |doc| {
         steps(doc, op, data)?;
+        give_ids(doc);
         out = doc.to_string();
         Ok(())
     })
-    .map_err(|e| format!("{}: {}", e.file, e.message))?;
-    list(&out, file, workspace)
+    .map_err(|e| format!("{}: {}", e.file, e.message));
+    match (done, unwritten) {
+        (Ok(()), _) => {
+            unwritable().remove(file);
+            list(&out, file, workspace)
+        }
+        (Err(why), Some((mended, text))) => {
+            unwritable().insert(file.to_owned(), text);
+            crate::log::warn("sessions", &why);
+            list(&mended, file, workspace)
+        }
+        (Err(why), None) => Err(why),
+    }
+}
+
+/// Per file, the text whose mending could not be written: one entry for the person's file.
+fn unwritable() -> std::sync::MutexGuard<'static, HashMap<PathBuf, String>> {
+    static FAILED: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Mutex::default);
+    FAILED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An id a person may write: 1 to 32 of `a-z 0-9 -`, a letter or digit first; `n-` is [`derived`]'s.
+fn fits(id: &str) -> bool {
+    (1..=32).contains(&id.len())
+        && !id.starts_with('-')
+        && !id.starts_with("n-")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The low 40 bits of `n`, as 8 of `a-z2-7`.
+fn base32(n: u64) -> String {
+    (0..8)
+        .map(|i| char::from(b"abcdefghijklmnopqrstuvwxyz234567"[(n >> (i * 5)) as usize & 31]))
+        .collect()
+}
+
+/// The id of a row none is written for: FNV-1a 64 of its name, the same until the name changes. One already in `seen`
+/// (two names with one hash) is hashed again with a counter, so the rows' order decides, the same at every read.
+fn derived(name: &str, seen: &mut HashSet<String>) -> String {
+    let mut key = name.to_owned();
+    let mut n = 0_u32;
+    loop {
+        let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let id = format!("n-{}", base32(hash));
+        if seen.insert(id.clone()) {
+            return id;
+        }
+        n += 1;
+        key = format!("{name}\0{n}");
+    }
+}
+
+/// A new id for every session with none, one that does not fit, or one a row above has. Answers whether it wrote.
+fn give_ids(doc: &mut DocumentMut) -> bool {
+    let Some(list) = doc
+        .get_mut("sessions")
+        .and_then(Item::as_array_of_tables_mut)
+    else {
+        return false;
+    };
+    let mut seen = HashSet::new();
+    let mut given = false;
+    for t in list.iter_mut() {
+        let old = t.get("id").and_then(Item::as_str);
+        if old.is_some_and(|i| fits(i) && seen.insert(i.to_owned())) {
+            continue;
+        }
+        if let Some(old) = old {
+            // The file's text goes into the log: cut, and no control or direction character as it is.
+            let old: String = old.escape_debug().take(64).collect();
+            crate::log::warn(
+                "sessions",
+                &format!("id `{old}` is on two sessions or does not fit: a new one is given"),
+            );
+        }
+        // A uuid v7's low bits are random.
+        let new = base32(orrery_proto::ReqId::new().as_uuid().as_u128() as u64);
+        t.insert("id", toml_edit::value(format!("s-{new}")));
+        given = true;
+    }
+    given
 }
 
 /// Mend, import once, mend again (the file refuses a session naming a folder that is not there, so it is mended
@@ -492,7 +588,7 @@ pub fn tabs(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Val
         ));
     }
     let text = written.unwrap_or_else(|| ade::text_in_force(file).0);
-    let c = layers(&text, file, workspace)?;
+    let c = layers(&text, file, workspace)?.0;
     let (open, dropped) = c.open_tabs();
     Ok(json!({ "tabs": serde_json::to_value(&open).unwrap_or_default(), "dropped": dropped }))
 }
@@ -556,6 +652,28 @@ fn change(
                 .filter(|f| !f.is_empty())
             {
                 no_such_folder(doc, f)?;
+            }
+            // The id is the row's own, whatever was sent; a new row gets one when the file is written.
+            if let Some(was) = s("was") {
+                let list = rows(doc, "sessions")?;
+                if let Some(id) = index(list, &was)
+                    .and_then(|i| list.get(i))
+                    .and_then(|r| r.get("id"))
+                {
+                    t.insert("id", id.clone());
+                }
+            } else if let Some(id) = row["id"].as_str().filter(|i| fits(i)) {
+                // A new row keeps the id sent while no row has it: the Undo of a delete.
+                let held = doc
+                    .get("sessions")
+                    .and_then(Item::as_array_of_tables)
+                    .is_some_and(|l| {
+                        l.iter()
+                            .any(|r| r.get("id").and_then(Item::as_str) == Some(id))
+                    });
+                if !held {
+                    t.insert("id", toml_edit::value(id));
+                }
             }
             // `worktree` (audit A18): as sent, else kept from the row saved before while its dir and branch stay the same.
             let old = s("was").unwrap_or_else(|| name.clone());
@@ -1370,6 +1488,7 @@ fn migrate(
             }
         }
         normalize(doc)?;
+        give_ids(doc);
         mark(doc);
         doc.entry("migration")
             .or_insert(toml_edit::table())
@@ -1391,13 +1510,17 @@ fn person(text: &str, file: &Path) -> Result<ade::AdeConfig, String> {
         .map_err(|e| format!("{}: {}", e.file, e.message))
 }
 
-/// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not).
-fn layers(text: &str, file: &Path, workspace: &Path) -> Result<ade::AdeConfig, String> {
+/// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not). The
+/// flag: the sessions are the workspace's (its list replaces the person's when it has one).
+fn layers(text: &str, file: &Path, workspace: &Path) -> Result<(ade::AdeConfig, bool), String> {
     let user = ade::AdeConfig::default().over(person(text, file)?);
     let theirs = ade::workspace_layer(workspace).and_then(|w| ade::AdeConfig::read(&w).ok());
     Ok(match theirs {
-        Some(w) => user.over(w),
-        None => user,
+        Some(w) => {
+            let sessions = !w.sessions.is_empty();
+            (user.over(w), sessions)
+        }
+        None => (user, false),
     })
 }
 
@@ -1447,11 +1570,33 @@ fn odd(text: &str, workspace: &Path, c: &ade::AdeConfig) -> Value {
 
 /// The whole list, as both layers have it, the person's file being `text`.
 fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
-    let c = layers(text, file, workspace)?;
+    let (c, theirs) = layers(text, file, workspace)?;
     let shells: Vec<Value> = c
         .shells
         .iter()
         .map(|s| json!({ "name": s.name, "command": s.command, "args": s.args }))
+        .collect();
+    // The same rule as `give_ids`, for the rows nothing was written for.
+    let mut seen = HashSet::new();
+    let sessions: Vec<Value> = c
+        .sessions
+        .iter()
+        .map(|s| {
+            let mut v = serde_json::to_value(s).unwrap_or_default();
+            // A repository's row: its `id` is not believed, and no action may start what it defines.
+            if theirs {
+                v["workspace"] = json!(true);
+            }
+            if theirs
+                || !s
+                    .id
+                    .as_deref()
+                    .is_some_and(|i| fits(i) && seen.insert(i.to_owned()))
+            {
+                v["id"] = json!(derived(&s.name, &mut seen));
+            }
+            v
+        })
         .collect();
     let found: Vec<Value> = found()
         .iter()
@@ -1473,7 +1618,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
             }
             v
         }).collect::<Vec<_>>(),
-        "sessions": serde_json::to_value(&c.sessions).unwrap_or_default(),
+        "sessions": sessions,
         "odd": odd(text, workspace, &c),
         "shells": shells,
         "shell": c.terminal.shell,
@@ -1498,7 +1643,7 @@ fn worktree_path_in(
     top: &str,
     branch: &str,
 ) -> Result<Value, String> {
-    let c = layers(&writable(file)?, file, workspace)?;
+    let c = layers(&writable(file)?, file, workspace)?.0;
     let home = home().map(|h| h.display().to_string()).unwrap_or_default();
     Ok(json!(worktree_dir(
         top,
@@ -1753,6 +1898,27 @@ mod tests {
     fn call(file: &Path, ws: &Path, op: &str, data: Value) -> Result<Value, String> {
         answer(file, ws, op, &data)
     }
+    /// A session's row without its id, which is random.
+    fn no_id(row: &Value) -> Value {
+        let mut row = row.clone();
+        if let Some(o) = row.as_object_mut() {
+            o.remove("id");
+        }
+        row
+    }
+    fn ids(v: &Value) -> Vec<String> {
+        v["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+    fn made(id: &str, prefix: &str) -> bool {
+        id.strip_prefix(prefix).is_some_and(|r| {
+            r.len() == 8 && r.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
+        })
+    }
     fn names(v: &Value, key: &str) -> Vec<String> {
         v[key]
             .as_array()
@@ -1987,7 +2153,7 @@ mod tests {
         .unwrap();
         assert_eq!(names(&v, "sessions"), ["a", "b", "c"]);
         assert_eq!(
-            v["sessions"][0],
+            no_id(&v["sessions"][0]),
             json!({ "name": "a", "folder": "payments", "dir": "C:/p", "run": "claude" })
         );
         // A taken name is refused, nothing written.
@@ -2312,11 +2478,11 @@ worktrees = \"~/wt\"
         let v = call(&file, &ws, "sessions", Value::Null).unwrap();
         assert_eq!(names(&v, "folders"), ["home", "shop"]);
         assert_eq!(
-            v["sessions"],
-            json!([
-                { "name": "fix", "folder": "shop", "dir": "/w/fix", "branch": "feat/x", "run": "claude", "session": "s1" },
-                { "name": "loose", "folder": "home", "dir": "/w/l", "run": "codex" },
-            ])
+            [no_id(&v["sessions"][0]), no_id(&v["sessions"][1])],
+            [
+                json!({ "name": "fix", "folder": "shop", "dir": "/w/fix", "branch": "feat/x", "run": "claude", "session": "s1" }),
+                json!({ "name": "loose", "folder": "home", "dir": "/w/l", "run": "codex" }),
+            ]
         );
         let c = ade::AdeConfig::read(&file).unwrap();
         assert_eq!(
@@ -2728,7 +2894,7 @@ worktrees = \"~/wt\"
         assert_eq!(names(&v, "sessions"), ["fix", "fix-2", "odd"]);
         let wt1 = dir.path().join("wt1").display().to_string();
         assert_eq!(
-            v["sessions"][1],
+            no_id(&v["sessions"][1]),
             json!({ "name": "fix-2", "folder": "shop", "dir": wt1, "branch": "agent/fix", "run": "claude", "session": "s-1" })
         );
         assert_eq!(v["sessions"][2]["folder"], "infra");
@@ -2947,7 +3113,14 @@ worktrees = \"~/wt\"
             shop.display().to_string(),
             infra.display().to_string()
         );
-        assert_eq!(ade::AdeConfig::parse(&by_hand, "by hand").unwrap(), c);
+        // But for the ids, which the import gives and nobody writes by hand.
+        let mut without_ids = c.clone();
+        assert!(without_ids.sessions.iter().all(|s| s.id.is_some()));
+        without_ids.sessions.iter_mut().for_each(|s| s.id = None);
+        assert_eq!(
+            ade::AdeConfig::parse(&by_hand, "by hand").unwrap(),
+            without_ids
+        );
 
         // A second time: nothing; then a new terminal in an imported workspace, and a new workspace.
         assert!(all_ids(&preview(&file, &found, &launchers).unwrap()).is_empty());
@@ -3085,5 +3258,146 @@ worktrees = \"~/wt\"
                 .unwrap_err()
                 .contains("workspace")
         );
+    }
+
+    #[test]
+    fn a_row_without_an_id_gets_one_and_the_rest_of_the_file_is_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let before = "# mine\n[[folders]]\nname = \"a\"\nopen = true\n\n[[sessions]]\nname = \"x\" # kept\nfolder = \"a\"\n";
+        std::fs::write(&file, before).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        let id = ids(&v).remove(0);
+        assert!(made(&id, "s-"), "{id}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.replace(&format!("id = \"{id}\"\n"), ""), before);
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(ids(&v), [id], "written once");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
+    fn an_id_stays_through_a_rename_an_edit_and_a_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        call(&file, &ws, "folderSave", json!({ "name": "f" })).unwrap();
+        let save = |data: Value| call(&file, &ws, "sessionSave", data).unwrap();
+        let id = ids(&save(json!({ "session": { "name": "a", "folder": "f" } }))).remove(0);
+        assert!(made(&id, "s-"), "{id}");
+        let v = save(json!({ "session": { "name": "b", "folder": "f", "id": id } }));
+        assert_ne!(ids(&v)[1], id, "a new session gets its own");
+        let v =
+            save(json!({ "was": "a", "session": { "name": "a2", "folder": "f", "id": "other" } }));
+        assert_eq!(ids(&v)[0], id, "renamed");
+        let v = save(json!({ "was": "a2", "session": { "name": "a2", "dir": "C:/p" } }));
+        assert_eq!(ids(&v)[0], id, "edited");
+        let v = call(
+            &file,
+            &ws,
+            "sessionMove",
+            json!({ "name": "a2", "folder": "f", "before": null }),
+        )
+        .unwrap();
+        assert_eq!(ids(&v)[1], id, "moved");
+    }
+
+    #[test]
+    fn a_copied_id_is_replaced_on_the_second_row_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(&file, "[[folders]]\nname = \"a\"\nopen = true\n[[sessions]]\nname = \"x\"\nid = \"mine-1\"\nfolder = \"a\"\n[[sessions]]\nname = \"y\"\nid = \"mine-1\"\nfolder = \"a\"\n[[sessions]]\nname = \"z\"\nid = \"n-kept\"\nfolder = \"a\"\n").unwrap();
+        let got = ids(&call(&file, &ws, "sessions", Value::Null).unwrap());
+        assert_eq!(got[0], "mine-1", "written by hand: taken as it is");
+        assert!(made(&got[1], "s-") && made(&got[2], "s-"), "{got:?}");
+        let c = ade::AdeConfig::read(&file).unwrap();
+        assert_eq!(c.sessions[1].id.as_ref(), Some(&got[1]), "written");
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_not_written_and_answers_the_same_derived_id_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::write(
+            &file,
+            "[[folders]]\nname = \"a\"\nopen = true\n[[sessions]]\nname = \"x\"\nfolder = \"a\"\n",
+        )
+        .unwrap();
+        ade::keep(&file).unwrap();
+        std::fs::write(&file, "[[sessions]\n").unwrap();
+        let first = ids(&call(&file, &ws, "sessions", Value::Null).unwrap());
+        assert!(made(&first[0], "n-"), "{first:?}");
+        assert_eq!(
+            ids(&call(&file, &ws, "sessions", Value::Null).unwrap()),
+            first
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[[sessions]\n");
+    }
+
+    #[test]
+    fn a_workspace_row_keeps_a_derived_id_and_is_never_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        std::fs::create_dir_all(ws.join(".orrery")).unwrap();
+        ade::trust_in_process(&ws);
+        let theirs = "[[sessions]]\nname = \"w\"\nid = \"mine-1\"\n";
+        std::fs::write(ade::workspace_path(&ws), theirs).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(v["sessions"][0]["workspace"], true, "{v}");
+        let first = ids(&v);
+        assert!(made(&first[0], "n-"), "{first:?}");
+        assert_eq!(
+            ids(&call(&file, &ws, "sessions", Value::Null).unwrap()),
+            first
+        );
+        assert_eq!(
+            std::fs::read_to_string(ade::workspace_path(&ws)).unwrap(),
+            theirs
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_still_lists_its_sessions_with_derived_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        let text =
+            "[[folders]]\nname = \"a\"\nopen = true\n[[sessions]]\nname = \"x\"\nfolder = \"a\"\n";
+        std::fs::write(&file, text).unwrap();
+        // A folder where the lock file goes: every write is refused, on every system.
+        std::fs::create_dir(dir.path().join(format!("{}.lock", ade::FILE))).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(names(&v, "sessions"), ["x"]);
+        assert!(made(&ids(&v)[0], "n-"), "{v}");
+        assert!(v["sessions"][0].get("workspace").is_none(), "{v}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // Not tried again while the text is the same, then tried once it changes.
+        std::fs::remove_dir(dir.path().join(format!("{}.lock", ade::FILE))).unwrap();
+        call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        std::fs::write(&file, format!("{text}# edited\n")).unwrap();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        assert!(made(&ids(&v)[0], "s-"), "{v}");
+    }
+
+    #[test]
+    fn two_names_with_one_derived_id_get_different_ones() {
+        let first = derived("x", &mut HashSet::new());
+        let mut seen = HashSet::from([first.clone()]);
+        let second = derived("x", &mut seen);
+        assert!(made(&second, "n-") && second != first, "{second}");
+        assert_eq!(second, derived("x", &mut HashSet::from([first])));
+    }
+
+    #[test]
+    fn a_new_row_keeps_the_id_sent_while_no_row_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join(ade::FILE), dir.path().join("ws"));
+        call(&file, &ws, "folderSave", json!({ "name": "f" })).unwrap();
+        let save = |name: &str, id: &str| {
+            let row = json!({ "session": { "name": name, "folder": "f", "id": id } });
+            ids(&call(&file, &ws, "sessionSave", row).unwrap())
+        };
+        assert_eq!(save("a", "s-back0000"), ["s-back0000"]);
+        assert!(made(&save("b", "s-back0000")[1], "s-"));
+        assert!(made(&save("c", "n-repo")[2], "s-"), "a derived id is not kept");
     }
 }

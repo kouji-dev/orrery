@@ -415,6 +415,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
 - `ade-worktrees` (use/desktop-extensions.md): needs `agent.new` (plan 53 F5, the shell's half) in the staged build.
 - `ade-pull-requests` (use/desktop-extensions.md): needs `gh` signed in to a real GitHub repository, which a take cannot
   do.
+- `desktop-session-actions` (automate/agents-in-the-app.md, Sessions): not recordable yet (the desktop app): an agent
+  lists and renames a session, the footer says who with Undo, and Show is offered while the person types.
 - `desktop-extension-panes` (use/desktop.md, the Files pane; extend/views.md, Panes): not recordable yet (the
   desktop app): a file as a sub-tab with its icon, ctrl+w, the unsaved question.
 - `ade-file-tabs` (use/desktop-extensions.md, Files: new, rename, delete in the tree; files in tabs, save all, recent,

@@ -1294,7 +1294,12 @@ impl Core {
                             return reply(Err(why));
                         }
                     }
-                    let caller = json!({ "kind": "extension", "ext": e });
+                    let title = self
+                        .manifest_of(e)
+                        .ok()
+                        .and_then(|m| m.listing.title)
+                        .unwrap_or_else(|| crate::extensions::title_case(e));
+                    let caller = json!({ "kind": "extension", "ext": e, "title": title });
                     return self.run_action(name, d["input"].clone(), caller, reply);
                 }
                 let consent = op == "run"
@@ -2638,6 +2643,51 @@ mod tests {
         assert_eq!(
             refusal_of(got.lock().pop().unwrap()),
             policy(orrery_policy::view::check_run(&m, "review.comment"))
+        );
+    }
+
+    #[test]
+    fn a_view_without_the_run_line_is_refused_with_the_line_to_add() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        core.installed.put(
+            (),
+            (),
+            super::Exts {
+                scanned: Vec::new(),
+                broken: Vec::new(),
+                shipped: Vec::new(),
+                views: vec![crate::extensions::Installed {
+                    id: "docs".into(),
+                    dir: std::env::temp_dir(),
+                    dev: false,
+                    manifest: manifest("read = [\"workspace\"]"),
+                }],
+            },
+        );
+        let descriptor = json!({ "title": "Rename a session", "description": "Renames.", "exposed": true });
+        core.host_action(
+            "orrery.session.rename",
+            &descriptor,
+            Arc::new(|_, _, reply| reply(Ok(Value::Null))),
+        )
+        .unwrap();
+        let got: Got = Arc::default();
+        core.view_app(
+            "docs:panel",
+            "docs",
+            json!({ "op": "run", "name": "orrery.session.rename" }),
+            keep(&got),
+        );
+        let refused = refusal_of(got.lock().pop().unwrap());
+        assert!(
+            refused["fix"]
+                .as_str()
+                .unwrap()
+                .contains("ui = [\"run:orrery.session.rename\"]"),
+            "{refused}"
         );
     }
 

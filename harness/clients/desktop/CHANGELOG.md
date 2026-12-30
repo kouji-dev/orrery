@@ -3,6 +3,13 @@
 Each `## X.Y.Z` section is that version's release page and the text the update prompt shows. A release refuses to
 build without its section (`pnpm release:desktop:local`). Write for the person updating: what they see or can do now.
 
+## 0.30.22
+
+- Agents and extensions can list, open, show and rename your sessions: `orrery command list` shows `orrery.session.list`, `open`, `focus` and `rename`. A rename says who did it at the bottom of the window, with Undo for 8 seconds.
+- `focus` never takes you away from what you type: after a key in the last 5 seconds, a line offers **Show** instead.
+- A running session renamed in its tab keeps running under the new name. It showed as stopped.
+- Each session has an `id` in `config-ade.toml`, written once by the app. Before going back to an older version, remove the `id` lines of `[[sessions]]`: it does not start a session that has one.
+
 ## 0.30.21
 
 - A session that asks for a permission stays in Needs you until you answer. It left the list when another tool or a sub-agent of the same agent finished.

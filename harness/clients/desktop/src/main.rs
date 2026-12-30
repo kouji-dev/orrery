@@ -115,6 +115,7 @@ fn main() -> ExitCode {
     // A `--dev` window is never an installed copy: `update` finds no install and offers nothing.
     update::serve(&core);
     feedback::serve(&core);
+    orrery_desktop::session_actions::serve(&core);
     orrery_desktop::skills::serve(&core);
     pick::serve(&core);
     orrery_desktop::local_web::serve(&core);

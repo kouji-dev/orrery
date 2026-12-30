@@ -15,6 +15,8 @@ run from the shell. They act on this session (`ORRERY_SESSION`) and its node (`O
 - `orrery command show <id>` - one action: what it does and the input it takes.
 - `orrery command run <id> --input '<json>'` - run it; the result prints as JSON.
 
+Sessions are listed, opened, shown and renamed by id (`orrery.session.list` gives it), never by name.
+
 When to use them:
 
 - The person asks for something the app does, not a change to files: run `orrery command list` first and

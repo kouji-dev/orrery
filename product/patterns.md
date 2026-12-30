@@ -202,3 +202,27 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `ctx.budget.result_bytes`; `read` in `orrery-ext-tools-builtin/src/files.rs` measures the page as the kernel does (`Outcome::model_len`).
 - **Used by:** `read`. `grep` and `glob` keep their counts and are cut by the kernel.
 - **Limit:** absent on a host before 0.6.0; a hook that adds text after the tool can still push a page over.
+
+## A session has an id; a name is only shown
+
+- **What:** each `[[sessions]]` row has an `id` that stays through a rename, a restart and a stopped terminal. The app writes it once; a row it cannot write (a repository's file, a file that does not read) gets one made from its name, starting `n-`.
+- **When:** anything that points at a session from outside the shell: an action, a call, something stored.
+- **How:** `give_ids` in `clients/app/src/sessions.rs`; `sessionOfId` and `resolve` in `clients/desktop/ui`. The id is tried first; a name is only answered with "its id is …".
+- **Used by:** `orrery.session.list`, `open`, `focus`, `rename`; `desk.sessions()[].sessionId`. Not yet: `[[tabs]] panes`, `desk.sessions()[].id`, the match of a terminal to its session.
+- **Limit:** an older app does not start a row that has `id`.
+
+## A line nobody pressed for never replaces the person's own offer
+
+- **What:** the footer holds one offer. One made for an agent or an extension is not shown while the person's own Undo shows: it goes to the notices.
+- **When:** any line with a button that an agent, an extension or the app raises by itself.
+- **How:** `offerUndo`'s "who asked" in `clients/desktop/ui/lifecycle.ts`.
+- **Used by:** the rename line, the Show line, a view's notice with an action.
+- **Limit:** the caller's Undo is given up in that case; the rename stays in the notices.
+
+## The host asks the shell and waits for its answer
+
+- **What:** an action of the app that only the window can carry out asks the shell, waits 20 s at most, and is refused at once when the shell does not listen yet. At most 16 wait.
+- **When:** an app action that needs what only the shell knows: what is open, what has the keys.
+- **How:** `ShellAsk` in `clients/desktop/src/shell_ask.rs`; the shell answers on its own channel, which no view can reach.
+- **Used by:** `orrery.feedback`, the four `orrery.session.*` actions.
+- **Limit:** a call that timed out may still be carried out by the window.

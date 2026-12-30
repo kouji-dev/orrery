@@ -251,7 +251,11 @@ The caret beside the `+` has the one shortcut: **Shell in ~** starts a shell in 
 Organizing:
 
 - **Rename a folder**: press its name twice, or `F2` on the selected row; `enter` keeps it, `esc` does not.
-  **Rename a session**: **Rename** in its tab's menu, typed in the tab.
+  **Rename a session**: **Rename** in its tab's menu, typed in the tab. A running session keeps running under the
+  new name. When an agent or an extension renames one, the footer says who did it, with **Undo** for 8 seconds; when
+  one asks to show a session while you type, the footer offers **Show** instead of changing your tab
+  ([Agents in the app](../automate/agents-in-the-app.md)). Limits: such a line never replaces an Undo of your own
+  (it goes to the footer's notices); Undo does nothing once the name changed again.
 - **Remove duplicate sessions**: in a folder's menu. It removes each later session with the same folder and the
   same agent as an earlier one; **Undo** in the footer saves them back. Limits: shells never count; a duplicate with
   a tab open stays (close the tab, then again); undone sessions go to the end of the list; two paths match only

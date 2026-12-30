@@ -1,23 +1,68 @@
 // What the sidebar's session row offered, now on a session's tab (decision 0179): its menu items, what they do, and
 // the name typed in the tab. The items are `menus.ts`'s `sessionMenu`; a tab is already open, so Open items go.
 import { signal } from "nsh";
-import { explain } from "app/orrery.js";
-import { say, screen } from "app/state.js";
+import { ask, explain, refusal } from "app/orrery.js";
+import { say, screen, tabs, type Tab } from "app/state.js";
+import { nameProblem, named } from "app/panels.js";
 import { sessionMenu, type Entry, type Subject } from "./menus.js";
 import { draft, folderOf, folders, moveSession, saveSession, sessions } from "./sessions.js";
-import { canContinue, continueLast, remove, start, stateOf, stop } from "./lifecycle.js";
+import { canContinue, continueLast, remove, settled, start, stateOf, stop } from "./lifecycle.js";
 
 /** The session whose name is being typed in its tab. */
 export const renamingSession = signal<string | null>(null);
 
 const fail = (e: unknown) => say(`✗ ${explain(e)}`);
 
-/** Saves a name typed in the tab: null once saved, or the host's words (said, and the field stays). */
+/**
+ * The one rename, for the person and for a caller (`orrery.session.rename`): the session's row, its tab and its
+ * terminal on its node take `typed`, so a running session keeps running under the new name (a session and its terminal
+ * are matched by name). Says nothing: it rejects with why, a host's or a node's refusal as it came.
+ * - A start of that session on its way is waited for: its terminal would open under the old name.
+ * - The tab takes the name in the batch that takes the host's answer: no frame shows the session as stopped.
+ * - The node refuses the terminal's name: the row and the tab go back, and its refusal is passed on. When the way back
+ *   fails too, the refusal says so and is marked `half`: the row has the new name, the terminal the old one.
+ *   Passed on, the node's refusal is marked `node`, with its words as they were: a caller is told which of the two failed.
+ * Limit: the window closed between the row and the terminal leaves the terminal under the old name.
+ */
+export async function renameRow(was: string, typed: string): Promise<void> {
+  const name = typed.trim();
+  const problem = nameProblem(name);
+  if (problem) throw new Error(problem);
+  if (name === was) return;
+  await settled(was);
+  const s = sessions().find((x) => x.name === was);
+  const mine: Tab[] = [];
+  // Every tab of that name: an ended terminal left under the old one would come back as a tab no session has.
+  const take = (from: string, to: string) => {
+    for (const t of tabs()) {
+      if (t.kind === "view" || t.name !== from) continue;
+      if (!mine.some((x) => x.id === t.id)) mine.push(t);
+      named(t.id, to);
+    }
+  };
+  await saveSession({ ...(s ?? { name: was }), name }, was, () => take(was, name));
+  // A start pressed while the host wrote the row opened its terminal under the old name: it takes the new one too.
+  await settled(was);
+  take(was, name);
+  const onNode = (to: string) => Promise.all(mine.filter((t) => t.kind === "agent" && t.terminal).map((t) => ask(t.machine, { t: "terminal.rename", terminal: t.terminal, name: to })));
+  try {
+    await onNode(name);
+  } catch (e) {
+    // With several terminals of that name, those the node did rename go back with the row (best effort).
+    void onNode(was).catch(() => undefined);
+    await saveSession({ ...(s ?? { name: was }), name: was }, name, () => take(name, was)).catch((back) => {
+      throw { half: true, refused: { why: `the session is saved as “${name}” but its terminal is still “${was}” (${explain(e)}), and the name could not go back (${explain(back)})`, fix: `open Edit session on “${name}” and save its name again` } };
+    });
+    throw { ...refusal(e), node: true };
+  }
+}
+
+/** Saves a name typed in the tab: null once saved, or why not (said, and the field stays). */
 export function renameSession(was: string, typed: string): Promise<string | null> {
   const name = typed.trim();
+  // An emptied field, or the same name: the field closes, as Esc.
   if (!name || name === was) return Promise.resolve(null);
-  const s = sessions().find((x) => x.name === was);
-  return saveSession({ ...(s ?? { name: was }), name }, was).then(
+  return renameRow(was, name).then(
     () => null,
     (e) => {
       const why = explain(e);
