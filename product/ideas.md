@@ -119,7 +119,7 @@ Written by the loops. Do not edit.
 | 2026-12-27 | 3 | desktop | enhancement | Performance shows finished agents, with a Stop button | Finished agents keep their memory, and Performance neither says since when nor lets you stop them. It will do both. | new |  |
 | 2026-12-27 | 3 | desktop | improvement | The Mac window rests when minimised | On a Mac, the minimised app keeps waking as often as when you use it, also on battery. It slows down, as it does on Windows. | later |  |
 | 2026-12-27 | 4 | harness, sdk | bug | Private GitHub extensions install and show new versions | You cannot install your extension from a private repository, even with a token. New versions of repository installs are not marked. Both will work. | new |  |
-| 2026-12-27 | 3 | harness, desktop, phone | feature | Answer your agents from your phone | You go out, and an agent waits for a yes until you are back. Your phone rings: read the command, press Allow, and open what another agent has built. | new, big |  |
+| 2026-12-27 | 3 | harness, desktop, phone | feature | Answer your agents from your phone | You go out, and an agent waits for a yes until you are back. Open a page on your phone: read the command, press Allow, and see what another agent has built. | new, big |  |
 | 2026-12-27 | 2 | desktop | improvement | Allow shows the command you are allowing | Answering from Needs you, you only see that Claude wants to use Bash. You will see the command itself before you press Allow. | new |  |
 | 2026-12-27 | 2 | harness, sdk | bug | Naming a model of another provider is refused clearly | An extension or agent that names another provider's model gets it sent to yours, where it fails. You would be told why instead. | new |  |
 | 2026-12-27 | 4 | harness | bug | orrery replay says it leaves out subagent work | You replay a session to see what a subagent did, and it is not there, though the docs promise every frame. You would be told it is left out. | new |  |
@@ -185,14 +185,14 @@ Written by the loops. Do not edit.
 | 2026-12-27 | 2 | harness, sdk, site | bug | New extension and client starters build for outsiders | Following the docs to start your own client or Rust view stops at the first build. It will build, or say first that it cannot. | new |  |
 | 2026-12-27 | 2 | harness, site | bug | Piping a conversation works after first use | After your first run at a terminal, piping a conversation into orrery fails. It will work. | new |  |
 | 2026-12-27 | 3 | desktop, sdk, harness | feature | Choices: what your agents decided without asking, clashes first | Problem: Agents left alone settle questions nobody asked them, and settle the same one in different ways. Shop stores dates in UTC, Reports in local time. Each diff looks right alone, so the person finds out when the numbers are wrong. With it: The sidebar shows Choices, for all sessions. It opens with the clashes: "How are dates stored? Shop: UTC. Reports: local time. Which one?" Press UTC, and Reports gets the message, which you see first. Below come the single choices: question, pick, other option, file. Keep, or Change. The next agent CLI, of any maker, reads your answers before it chooses. Smallest version: that list, for agent CLIs in terminals on this computer. An agent notes its pick, and the app saves it. Only then does the agent get the subjects still open in that project, four plain words at most, never a pick. It links its own to the same one. You can split a wrong link or join rows by hand. At most 7 open per session. The way there: 1. By hand: ten finished sessions, and three pairs on one project. Go on if most hold a choice worth changing that the last answer left out, and the pairs link rightly. 2. Mockup, then an extension: sidebar view (0191), actions to note, link and list (0186), sending that asks first (0153). 3. A line in Orrery's skill (0189), and a rule so the CLI does not ask before a note or link. A proposed decision adds to 0188. 4. An agent of another maker reads the diff and adds what was left out. Evidence: https://openai.com/index/human-oversight-of-ai-research/ (2026-12-18, research work): Codex told just under half of its decisions in its last answer. https://hackernoon.com/four-ai-coding-agents-one-codebase-and-a-coordination-problem (2026-10-08, a vendor): the same coder run three times named one column user_id, id, user_id, a choice nobody had asked about. Closest: https://github.com/pirate/codex-structured-steering and https://github.com/isaacpovey/agent-drs . No clashes between agents were found on either page. Why us: agents of any maker write to one list, and the app can type the answer back. Needs first: Fmy4x8qrnli, Fmy5otal4gl. Invariants: none breaks. Between sessions only your answers and those subjects cross, never a pick (7). A choice is never an approval. | skipped |  |
-| 2026-12-27 | 2 | desktop | feature | Show a bug once, and agents replay it to prove the fix | You describe a bug, the agent says fixed, and you click through it again. Press That's wrong: Orrery replays your clicks for the agent, and again after later changes. | new, big |  |
+| 2026-12-27 | 5 | desktop | feature | Show a bug once, and agents replay it to prove the fix | You describe a bug, the agent says fixed, and you click through it again. Press That's wrong: Orrery replays your clicks for the agent, and again after later changes. | new, big |  |
 | 2026-12-27 | 3 | harness, sdk | enhancement | A limit you state holds until the job ends | When you tell an agent no push, it is only advice. It will become a rule that blocks the call. | new |  |
 | 2026-12-28 | 3 | desktop, sdk, harness | feature | Promises: Orrery finds what your software must always do, and shows which promises hold, since when, and which change broke one | Problem: A team knows what its product must always do. It stands only in their heads. Several agents change the code, nobody reads every diff, and a customer finds what broke. With it: They open Promises and press Find. Any agent reads the code, the tests and the past bug fixes, and offers up to eight promises in plain words, each with its source: "A paid order is never lost, from a fix in October". They press Yes, No, or reword. For each yes it writes a proof, and a small change that breaks the promise on purpose. Orrery runs both: the proof must pass on the code and fail on the broken copy, or it does not count. Then it runs them through the history, and the page fills in: seven hold, one broken since 3 December, by "faster checkout". They typed nothing. Repair puts an agent on it. When an agent finishes, the promises run in its folder; a broken one goes back to it, three tries. People read the promises first, and the diff only where one moved. Smallest version: one git repository, this computer: offers, proofs seen to fail, history, Check, Repair; no speed promises. The way there: 1. An extension, promises: offers, proofs, Check. 2. History and Repair. 3. Checks when an agent finishes. 4. Speed, with numbers. 5. Another maker's agent attacks a promise. 6. CI. Orrery works after each. Evidence: Most models broke something that worked in over three of four long series of changes: https://arxiv.org/html/2603.03823v2 (2026-03-17). 80 percent of agents' test changes check weakly or not at all: https://arxiv.org/html/2606.18168v1 (2026-06-16). Closest: Kiro, tests from requirements, https://kiro.dev/docs/specs/correctness/ (2026-08-04); Agents Remember, invariants with tests in git, https://github.com/Foxfire1st/agents-remember/issues/111 (2026-11-12). Neither page shows since when a promise holds. Why us: any agent, a folder for each session, and proofs that also run without Orrery. Needs first: Fmy5nj9l4n8 and Fmy5pmzeqax for step 1. Step 3: Fmy4xf2sfaw, Fmy5kymb14a, Fmy5ouj4pix, and the node telling an extension that an agent finished (no item). Invariants: none breaks: no command runs before a yes to its exact text; an edit asks again. | skipped |  |
 | 2026-12-28 | 3 | desktop, sdk | enhancement | The agent asks its questions before a long run | You leave at six, the agent asks something at seven, and the night is lost. It now tries the job for ten minutes and asks you first. | new, big |  |
 | 2026-12-30 | 5 | desktop, harness | feature | Test your app from the screen you are on | You stand twenty clicks deep in a refund and can try one path by hand. Press From here: a hundred copies each try another path and show which ones break. | new, big |  |
 | 2026-12-30 | 4 | desktop, sdk | feature | Journey: right-click a wrong value, read on one page how it got there | Problem: A developer sees a wrong total. To learn how it got there he must hold eleven files in his head, and loses the thread at the sixth. Agents now write those files, so he answers for a path he never read. With it: His shop runs in the web pane beside his agent. Follow keeps the last two minutes by itself. The total says 37.80; he expected 42.00. He right-clicks it and picks How did this get here? One page opens, from the button he pressed down to that number: only the six lines that made it, each with what went in and came out. The rest is one fold away. The fourth line applies an old discount. He changes it there, or marks it and asks any agent. The page plays again and marks what differs: 42.00. Outside calls get the answers of the first play, so nobody is charged twice. Where the trail ends, the page says so and never guesses. He names the page Pay; when an agent later changes how it happens, Orrery says so. Smallest version: JavaScript and TypeScript apps with one named framework on Vite and Node, on this computer, started with one command; no file of the project changes. A right-click opens the whole journey at the line that drew the value. Change a line, Ask, play again. The way there: 1. A trial on a small shop: speed, and finding the six lines. Stop here if the app becomes slow. 2. Follow, the right-click and the whole page, to read. The script in the page fetches the part of the server through the page's own address and hands both parts to Browser, since a view has no network. 3. Change a line; Ask. 4. Play again: the smallest version. 5. Only the lines that made the value, in the page, then across the server. 6. Named pages; agents read them, and those he allows play when an agent finishes. 7. The format goes in the SDK, for Python or Go. Evidence: Developers who could ask a program why it showed something found bugs twice as fast (https://www.microsoft.com/en-us/research/?p=182651, 2008-03-18, the abstract of a talk). A vendor's survey of 300 engineering leaders, most with C or C++: 35% of generated code reaches production before the team fully understands it (https://www.infoq.com/news/2026/10/survey-complex-codebases-agents/, 2026-10-07). Closest: Replay gives an agent the chain of causes in a browser recording; its page names no server code, no editing (https://docs.replay.io/basics/replay-mcp/tools, undated). click-to-handler ties a click to its server handler, not the services under it (https://github.com/lotus0000/click-to-handler, read 2026-12-30). None found that does both and can be edited. Against, only seen in a search result: a study of 2025 says developers with a recording were neither faster nor more successful; read it before step 1. Why us: Orrery holds both ends, the terminal of the server and the pane of the page, beside an agent of any maker. A recorder for another language is an extension. Needs first: for steps 1 to 3 the trial and the decision of Fmy6axd7ax7, the script in the web pane; for step 4 its Play again. For step 3 Fmy5r1dr7v0, a save never writes over what an agent just changed: put that checked save in @getorrery/app, since a view cannot use a file of another extension. For step 6 Fmy5ouj4pix, a view hears that an agent finished. Later Fmy5n9t9ole, the start command as an entry of New session, and Fmy5jltpo3x, other machines. Finding file and line from a part of the page is also step 4 of Together (Fmy4zg25at7): build it once. Tracing a value back: in the project's own code yes, if the recorder also notes what each line read; that is step 5. Across the server, an answer in JSON is joined by its request and the place of the field in it, never because two values are equal. The trail ends in a library, a database, another program, or before the kept minutes; the page then shows the last line reached and the reason, such as "read from the database here; who wrote it was not seen". A value no line can be tied to, as in a drawn chart, opens the list of kept journeys. Limits of Follow: two minutes or 64 MB for each program; a busy program fills 64 MB in less than a second when every line is kept, so whole journeys are dropped, oldest first, never single lines, and the trial sets the numbers. Only the project's own files, a loop keeps its first and last rounds and a count, in memory until a page is opened, nothing while the pane is hidden. Off with one press in the bar, or a key in config.toml. An app never started with it pays nothing. Decisions: a new one, proposed, amends 0178 (the web pane only opens pages today) and 0184 part 4 (never the content of another pane), and allows values in this recording only, masked, where Fmy6axd7ax7 keeps no bodies, headers or queries. It builds on 0190 and 0192. The Browser extension records, a separate Journey extension draws and writes (0142, 0186, 0188), so the view that shows web pages never gets the right to write files. Invariants: none breaks. The recorder is a program the person starts in their own terminal, not an extension's process (2), and it runs with the rights of the server, so the yes says that. Traps: the part on the server holds cards and passwords, so any way to it needs a token used once and checks of who asks; mask values, keep them out of git, show them before Ask. What a page sends is data, never an order, and Change takes only a file that exists in the workspace. An action that returns values is never open to every program, and the app asks before a named page plays by itself, since an open action asks nothing (0188 part 5). A message of the page carries no address and scripts run in the top frame only (Native Shell 0.6.1, web.rs near 957 and 2588). No event for a right-click was found there, and taking it over loses the page's own Copy and Paste: Browser should publish a menu, and Journey add its entry (0190). A change of the page probably points at the framework, not at the component. A play starts again from the address where the journey began, and stops at the first step it cannot repeat. A database is written again on each play; the page says so. An outside call with no kept answer stops the play and asks. View calls go to the machine of the session in front (harness/clients/app/src/host.rs near 1161), and actions stop at 30 seconds (near 194). Start the app through a small node script in front of the command, since variables before a command differ in each shell. A Node server that does not restart by itself runs the old code. The hook needs Node 22.15 or later. Not tried: Vite without its config, the cost in speed, a Mac; Linux has no web view. | skipped |  |
 | 2026-12-30 | 3 | desktop, sdk, harness | feature | Say it first: say what should happen while the agent works, then see what the change really does | Problem: A developer has nine finished changes before lunch. She skims each, nods, and cannot tell whether she agreed or only read. With it: She types the task in Say it first. The agent reads the project, and the first situations appear: "The card expires while the order is open. What should happen?" She picks "keep the order, ask for a new card", or types her own, and all her picks go to the agent in one message as part of the task. When the work is done she presses Check, and Orrery runs her answers: "Three happen as you said. One does not." She opens only that one: her answer beside what happened, order cancelled, customer mailed. "Mine is right" sends the case back, "The change is right" keeps it. One more asks what the code decided by itself, again before she sees it. For the nine finished already, Ask me does the same: answer first, result after. The change is examined, never her. Smallest version: That, for agents in terminals on this computer and changes a script can run, five situations at most. The agent gets her answers, never the scripts. A second agent, best of another maker, in one session that is used for all the changes, writes the scripts once the work is done, with names and dates nobody was shown, and is not told her answers. Orrery runs them. What cannot run is never called settled. The way there: 1. No code: ten real tasks; go on if her answers find what reading the diff missed. 2. Mockup, then an extension for finished changes: actions take situations and scripts (0186, 0188), and results stay hidden until she answers. Core asks, keeps the approval and runs the scripts; the extension only keeps scripts and answers in its data folder. A run is a job: it starts, answers at once, and the page asks for progress. 3. Before the work: New session filled with the task; the agent posts its situations and ends its turn, so nothing is typed while it works, then one message carries all picks (0153, 0197). 4. Answers run on later changes, by any agent, and a situation returns only when its outcome moves. 5. Web pages, the phone. Evidence: 81 percent of 228 people said their team merged AI code or tests without fully understanding them, 28 of these rarely: https://www.testmuai.com/research/state-of-ai-in-quality-engineering/ (2026-11-12, a vendor). Agents pass every test they can see and still fail hidden ones: https://arxiv.org/abs/2605.21384 (2026-09-09). For small Python tasks a person says what a test should give, and code that disagrees is removed; people who typed a hidden result erred on edge cases: https://arxiv.org/html/2404.10100v2 (2024-10-02). That choices work better is our guess, for step 1 to test. Closest: https://github.com/QuintinBotes/swarm-code-factory/issues/258 (2026-11-17), a checker from another family of models hides scenarios from the builder; the interview of Claude Code asks first and writes a spec, https://code.claude.com/docs/en/best-practices (undated). New here: any agent, whole changes, also finished ones. Why us: Two makers' agents work side by side; one knows her answers, the other the scripts, and only Orrery knows both. Needs first: nothing for step 1. For step 2: one approval in core for the repository, the command and the hash of the files, described in Promises (Fmy7aszjlf3qv) and Fmy5pmzeqax, with the runner: the first one built makes it for all. Fmy4x8qrnli, for the key that finds a session after a restart. For step 3: Fmy5ouj4pix, a view hears that an agent finished; until then she presses Check. For step 4: Fmy5pmzeqax. Shared and different: Night drive (Fmy7ass20otdm) shares the list of questions, the kept answers and the way they reach an agent; build that once. Its forks ask how to go on, and the work stops when nobody answers. A situation asks what the software should do, stops nothing, and is checked by a run. Fmy5o6zenxz, which is put off, sets the agent's own plan beside the result and runs nothing. Invariants: none breaks when core asks and core runs. A script from an agent run without a yes would go around 1 and 2, and an extension drawing that question would break 12. An answer is never a permission. Traps: the yes shows the text of the script and holds for its hash, since the line node check.mjs hides what runs. Scripts are frozen once shown; scripts, answers, Run and Yes are never actions an agent can call. The scripts are hidden, not locked: an agent with her rights can search the disk. A script in the folder of a change can be committed, meet a working agent, or touch her real database: run only when no agent works there, then clean up; a throwaway copy comes with Fmy5pmzeqax. Limit the time and stop the whole tree of processes. An action takes its input only as an argument, so a long script goes by its path (orrery-cli-core/src/cmd/command.rs near 160). Every call of a view or an extension stops at 30 seconds (harness/clients/app/src/node.rs near 432, host.rs near 194 and 1140). View calls go to the machine of the session in front (host.rs near 1161), so name this computer. What a view stores holds 64 KB for each extension, so answers go in the data folder. Each script prints which outcome happened and what it faked; no model judges, and she compares a typed answer herself. A script that crashes means cannot tell, never differs. Not tried: whether an agent writes fair choices before any code exists; step 1 decides that. | skipped |  |
-| 2026-12-28 | 3 | harness, desktop | feature | Jobs you repeat become steps that need no model | Every week your agent works out the same release from the start, and you pay and wait. Orrery finds such jobs and replays them as fixed steps, without a model. | new, big |  |
+| 2026-12-28 | 5 | harness, desktop | feature | Jobs you repeat become steps that need no model | Every week your agent works out the same release from the start, and you pay and wait. Orrery finds such jobs and replays them as fixed steps, without a model. | new, big |  |
 | 2026-12-30 | 3 | harness, desktop, sdk | enhancement | One question before a view runs a command for you | Several coming views want to run a command of your project, and each would ask in its own way. You get one question, the same everywhere, and one list of what you allowed. | new, big |  |
 | 2026-12-30 | 1 | desktop | feature | Every folder and session says in one line what goes on | With nine sessions open you click each one to remember what it is for. The sidebar gets a second line: what the project is, or which agent waits for you. | new |  |
 | 2026-12-30 | 1 | desktop, harness | feature | The app asks your own agent for a sentence | Orrery cannot sum up what a session does, though you already pay for an agent that could. You pick one, say yes once, and it writes the line of each session. | new, big |  |
@@ -202,19 +202,22 @@ Written by the loops. Do not edit.
 | 2026-12-28 | 4 | desktop, harness, sdk | feature | Slow change: a change too big to schedule, made in small steps every day until it is done | Problem: Leaving an old framework would take a team months, so it waits for a quiet quarter that never comes, or stops halfway while new code in the old way arrives. With it: They write where they want to end: "No screen uses the old component library." Orrery counts 206 places and does three for real: easy, ordinary, and the hardest. They correct one and read what the rest takes, measured on their own code: "Two a day, done in May, about 300 dollars." First comes the rule: a line every agent reads, and a test that fails when the count grows. Then two finished steps wait each morning: Approve, Correct or Skip. After eight dropdowns approved untouched, the morning says: "90 more look like these. Land them as they pass, five a day?" One yes, and the date moves from 14 May to 12 March. Now they read only places that differ. One correction stops that kind and lists the landed places with the same mistake, to fix or put back. Steps stay out of files in a colleague's open branch. They can pause, move the goal or stop any day: main only got steps that passed. Smallest version: All of that for one git repository on this computer, with Orrery's own agent, on any model, which only reads and edits in its own folder. Nothing leaves the computer without a yes to that step or its kind; a required reviewer still decides. Nothing runs while it sleeps or is off; once back, it makes one day's steps. A day costs at most its steps times their limit, set in turns, tokens and minutes, and in money only when the model has a price: a plan has none, so the trial then says tokens and time. The way there: 1. No new code: the three trials on two real projects with orrery run --until, one where each place needs a decision, and two finished migrations read for how many edits are alike, with and without their import lines. Stop if few are, or if one big change would be done in two weeks. It needs a real model, so the user runs it or allows its cost. 2. An extension: goal, count, trials, Approve, Correct, put back. 3. Colleagues' files, Pause, a moved goal. 4. Kinds: approved as a group, then landing alone. 5. The clock: steps start by themselves. 6. Any agent (orrery run --provider ID:default runs an installed one once already, but it is not held to its folder, and its yes says so), other computers, CI. Evidence: Asana began leaving a test library in 2022 and was still roughly five years from finishing: https://asana.com/inside-asana/migrating-off-enzyme-2-weeks (2026-08-07). At Google one person often approves a large mechanical change; tools compare each piece with a pattern, and people read the odd ones: https://abseil.io/resources/swe-book/html/ch22.html (undated). Closest: SHIP, where a person files each step and merges it before the next; its page shows what a step cost, but no pace, count or date: https://letsship.ai/platform/code-migrations (reviewed 2026-10-01). Against: with agents, Asana then finished in about a week and a half of work over two weeks, for about 12,000 dollars. Why us: Orrery works with its window closed, knows the folders of its agents, runs agents of any maker, and can use a computer that stays on. Needs first: Fmy4x8qwsbj, Fmy5pmzimm5 and Fmy5pmzeqax, made so that the node can do it with no window. Fmya08odzl337 covers the check and the count, not the agent: starting it needs a yes of its own, with agent, model, repository, limits and pace. Better after Fmy4x8sgfuj. No item yet: a clock in the node, kept on disk, shared with Night drive (Fmy7ass20otdm); the yes to a kind with its comparison; the landing; trust for a worktree Orrery made from a trusted repository, or its agents miss AGENTS.md there. In core, never in the extension: the clock and the step (the process of an extension has no timers and is parked after 10 idle minutes), the comparison that decides what lands unread, the counts of steps a day, unread and landed, and the start of the agent. The host draws the yes to a kind. Approve, in full: commit, then main, or a branch and a pull request when a reviewer is required. Commit and push exist as the person's own act (0051); joining main and opening the pull request are new, and a landing nobody pressed gets a name of its own in the log. Core reads a rule that denies pushing before it lands. Decisions: a proposed one, work a person scheduled may run with nobody there, and a yes to a kind may land work nobody read. It extends 0145 part 3, 0078 part 5, 0201 part 2, 0051 and 0114. Start, Approve and the yes to a kind are never actions an agent can call (0188 parts 3 and 5). Alike, without a model: the approved edits are lined up word by word; what is the same in all is fixed, what differs is a gap. A new edit is alike only if the fixed part is identical, each gap is filled with text from that place's own old code, and it touches nothing else. The yes names the change, the pattern, the check and the branch, holds a number, five a day and 30 days, and ends with Stop, a correction, a revert, a failed check on main or a moved goal. It never covers an edit of tests, packages, the lockfile, CI, the count or the check. It is kept in the person's own file, never in the repository. A like step says in its commit that nobody read it, and goes on today's main and through the check again. Traps: the check runs what the agent wrote with the person's rights, and the yes says so; a command in the repository's file needs a yes on each computer; files a colleague did not push cannot be seen; with four steps unread nothing new is made; after days off it makes one day's steps, never all the missed ones; view calls stop at 30 seconds, so a step is a job on the node; an update waits for its own sessions only (clients/desktop/ui/heal.ts near 43), so the node has to report a running step; after a restart of the computer nothing runs until the app opens, unless orrery node up --install was done; New session makes its worktree in a dialog, so reuse prepare_as (orrery-node/src/cmd/repo.rs near 235) and pass the branch; a colleague who edits the script of the check stops the night, and the morning page says it. Goal, count, check and corrections live in one file in the repository, pace and money limit in the person's config. The start at an hour, the own worktree and the limits are the same part as in Night drive: build it once. Main risk: a yes to a kind puts code nobody read on main. It is only as safe as the check the person chose. | skipped |  |
 | 2026-12-28 | 5 | harness, desktop | feature | Your users change their own screen, with an agent | A clerk asked months ago for a list sorted by shelf. She points at it, says so, and works in her own version minutes later. You decide what joins the app. | new, big |  |
 | 2026-12-28 | 4 | desktop, harness, sdk | feature | Rehearse a database change on copies before the real one | You approve each step of a risky database change without seeing where it leads. Watch it on copies, with your apps running on them, then run exactly those steps. | new, big |  |
-| 2026-12-30 | 1 | desktop, sdk | feature | One list of comments for the agent, from every view | You find six wrong things in four places, and type them to the agent one by one. Comment where you see each one, then send them all as one message. | new, big |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | One list of comment threads, from every view | You find six wrong things in four places, and a comment is gone once sent. Comment where you see each one, send all at once, and each stays as a thread until you resolve it. | new, big |  |
 | 2026-12-30 | 1 | desktop, sdk | feature | Comment on a page in the Browser pane | "The second table, no, the one below": the agent changes the wrong one. Click the thing on the page, write your comment, and send it with your comments on code. | new |  |
-| 2026-12-30 | 2 | desktop, sdk | feature | See what became of each comment you sent | The agent says all nine are done, and you look for nine places again. Each comment shows its answer and the code before and after. Send back what is not right. | new |  |
+| 2026-12-30 | 2 | desktop, sdk | feature | Comment threads where agents answer and you resolve | The agent says all nine are done, and you look for nine places again. Now it answers in each thread, opens its own where it was unsure, and only you resolve them. | new |  |
 | 2026-12-30 | 3 | sdk, harness, desktop | feature | Agents share one running app, and queue for tests | Five agents in one folder start five servers, run all tests at once, and all repair the same failure. Now they share one app, take turns with tests, and one agent gets the repair. | new, big |  |
 | 2026-12-30 | 3 | desktop, sdk | feature | An agent shows you its work, place by place | An agent hands you a page of text about forty files. Press Show me: you settle the choices it made for you, then the app opens each place, one by one. | new, big |  |
 | 2026-12-30 | 1 | sdk, desktop, harness | feature | Sessions wait for reviews, then go on by themselves | You check all evening whether a review came, then type "go on". Now the session asks once, waits for it, and goes on by itself, also while you sleep. | new, big |  |
 | 2026-12-30 | 3 | desktop, harness, sdk | feature | Rules Orrery checks before any agent commits or pushes | You write "Only the agent Release may push", and another one forgets and pushes. Orrery itself checks such rules when an agent commits or pushes, and stops it with the reason. | new, big |  |
 | 2026-12-30 | 1 | desktop, sdk | feature | A card for each of your agents and accounts | New session has no place for a second account or your usual permissions. Now each agent and account on this computer has a card, and one press starts it the way you like. | new |  |
-| 2026-12-30 | 1 | desktop, sdk, harness | feature | An agent starts other agents after your one yes | You start every helper by hand and look when it ends. Now one agent proposes its helpers, one yes starts them, and their results are saved under your session. | new, big |  |
+| 2026-12-30 | 2 | desktop, sdk, harness | feature | An agent starts other agents after your one yes | You start every helper by hand and look when it ends. Now one agent proposes its helpers, one yes starts them, and their results are saved under your session. | new, big |  |
 | 2026-12-30 | 3 | desktop, sdk, harness | feature | Agents ask each other, and you correct wrong answers | A helper (an agent another agent started) with a question stops, or guesses. Now the agent that started it answers, you see both and can correct it, and your own typing stays untouched. | new |  |
 | 2026-12-30 | 3 | desktop, sdk, harness | feature | Several agents in one folder, each one's work apart | Two agents in one folder overwrite each other, and a commit mixes their work. Now Claude Code and Codex take turns on a file, and you keep or take out each agent's work. | new, big |  |
-| 2026-12-30 | 2 | desktop, sdk | feature | A helper's finished branch is checked, then merged | Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it. | new |  |
+| 2026-12-30 | 2 | desktop, sdk | feature | A helper's finished branch is checked, then merged | Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it. | skipped |  |
 | 2026-12-30 | 4 | desktop, sdk | feature | One page shows all agents, then the finished result | Five helpers do not fit on your screen, and their results are in five places. One page shows what each does now, and becomes one result to keep or send back. | new |  |
+| 2026-12-30 | 1 | desktop | feature | Pin a folder: it stays open and in place | A folder's tab closes with one slip, and its spot moves when others open. Pin a folder: it stays open, in its place, until you unpin it. | new |  |
+| 2026-12-30 | 1 | desktop, sdk | feature | An extension's own folder, first one: your GitHub issues | Your issues live in a browser, your agents in Orrery. An extension can now have a folder of its own, and the first one is a board of the GitHub issues assigned to you. | new, big |  |
+| 2026-12-30 | 2 | sdk, desktop | feature | An extension runs once, for its folder and every session | Each pane of an extension reads the same data again for itself. Now an extension can run once for the whole app, and its folder and panes all read from it. | new |  |
 
 ## New session: keyboard picking, and a way out without an agent
 
@@ -836,6 +839,11 @@ flowchart LR
 - The session shows a mark for each computer: passed, for exactly these files.
 - One more edit, and the marks turn grey.
 
+### What changes on screen
+- The question, once
+
+- The session's header
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -1210,6 +1218,13 @@ A long command ends after the agent's turn, nobody tells the agent, and work sto
 | Who | Today | With it |
 |---|---|---|
 | You, running long builds or tests | Nudge the agent yourself | It carries on |
+
+### Can a prompt do it?
+No. Nothing starts an agent again once its turn has ended.
+
+### What it costs
+Medium. Nothing has to come first.
+- It can spend money while nobody watches. Three failures in a row end that.
 
 ## Writing no longer destroys unreadable characters
 
@@ -1718,7 +1733,7 @@ You cannot install your extension from a private repository, even with a token. 
 
 ## Answer your agents from your phone
 
-You go out, and an agent waits for a yes until you are back. Your phone rings: read the command, press Allow, and open what another agent has built.
+You go out, and an agent waits for a yes until you are back. Open a page on your phone: read the command, press Allow, and see what another agent has built.
 
 ### The problem
 ```mermaid
@@ -1732,7 +1747,7 @@ flowchart LR
 ### With it
 ```mermaid
 flowchart LR
-  a["An agent needs an answer, or is done"] --> p(["Your phone rings"])
+  a["An agent needs an answer, or is done"] --> p(["A page on your phone shows it"])
   p --> y["Allow, Deny, Stop or a message"]:::new
   p --> o["Open what it built, live"]:::new
   o -->|"a note under the page"| t["The agent's next task"]
@@ -1740,16 +1755,25 @@ flowchart LR
 - No Orrery app and no account: a page over your own private network.
 - You decide for each phone: only answer, or also write.
 
+### What changes on screen
+- Phone, a session that needs you
+
+- Phone, your sessions
+
+- Phone, what an agent built
+
+- Settings, Phone
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
 | You, away from the desk | Agents stand still | You answer in a minute |
 | Users of Claude Code | – | Allow and Deny from the first day |
-| Users of other agents | – | It rings and opens; answers come later |
+| Users of other agents | – | You see them; answers come later |
 | Someone who finds your phone | – | Can never type in a shell; you end its key |
 
 ### Can a prompt do it?
-No. An agent cannot ring your phone or show you its question there.
+No. An agent cannot show you its question on your phone, or take your answer from there.
 
 ### What it costs
 Big. Five fixes to questions and marks come first.
@@ -2072,6 +2096,9 @@ flowchart LR
   p["Open /providers"] --> s["Sign in with ChatGPT"]:::new --> b(["You approve in the browser"]) --> m["Pick a model and type"]
 ```
 - `/model` says that it uses your ChatGPT plan.
+
+### What changes on screen
+- Terminal, /providers and then OpenAI
 
 ### Who it touches
 | Who | Today | With it |
@@ -2686,6 +2713,13 @@ flowchart LR
 ```
 - One line beside the page says "6 old bugs still fixed", or which one is back.
 
+### What changes on screen
+- The Browser pane, beside the session
+
+- That's wrong
+
+- After the play, before Send
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -2714,11 +2748,24 @@ When you tell an agent no push, it is only advice. It will become a rule that bl
 - A call outside is refused with that reason.
 - You can remove a limit with a key; the agent cannot.
 
+### What changes on screen
+- Terminal, above the input while the job runs
+
+- Terminal, a call outside your limit
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
 | You, delegating a job | Hope it obeys | Calls outside are refused |
 | You, relying on it as a sandbox | No protection | Still none: an allowed script can push |
+
+### Can a prompt do it?
+Partly. A prompt states the limit. It cannot make an agent keep it.
+
+### What it costs
+Medium. Nothing has to come first.
+- The agent has to notice your limit first.
+- An allowed script can still push, and the screen says so.
 
 ## The agent asks its questions before a long run
 
@@ -2772,6 +2819,11 @@ flowchart LR
 - Play a strange ending as a film, or step into the page where it ended.
 - Keep the moment, and the same paths run again after each change.
 
+### What changes on screen
+- From here: your app, and where each path ends
+
+- An ending, played as a film
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -2807,6 +2859,11 @@ flowchart LR
 ```
 - You can say "release 1.5" to any agent, or type it with none.
 - Tick "ask me first" on a step such as publish.
+
+### What changes on screen
+- Jobs, with one open
+
+- A job, after a new answer
 
 ### Who it touches
 | Who | Today | With it |
@@ -2872,6 +2929,21 @@ With nine sessions open you click each one to remember what it is for. The sideb
 - A session has a line too: in its header, in Go to and in Needs you.
 - You can write both lines yourself, and nobody overwrites them.
 
+### What changes on screen
+- Sidebar
+
+- Needs you
+
+- The header of a session
+
+- Go to
+
+- Pointing at a tab
+
+- The menu of a folder
+
+- The menu of a session
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -2905,6 +2977,17 @@ flowchart LR
 - When: at the end of a turn, on creation, from time to time or never.
 - No agent installed? The app works as before, and says how to set one up.
 
+### What changes on screen
+- Sidebar
+
+- Needs you
+
+- The header of a session
+
+- Before the first use
+
+- Settings
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -2933,6 +3016,9 @@ When the app asks your agent something, it uses up your plan, and you cannot see
 - Tiles on top: all tokens, input, output, read from the cache, questions, estimated price.
 - A chart over a day, a week, a month or a year, split by model or by who asked.
 - A list with one line for each question, and the off switch beside it.
+
+### What changes on screen
+- Settings, Cost
 
 ### Who it touches
 | Who | Today | With it |
@@ -2968,6 +3054,13 @@ flowchart LR
 - Data can be a list of risks with file and line, tags, or the fields of a form.
 - Orrery checks the answer. It does not fit twice? The call fails and says why.
 
+### What changes on screen
+- Installing an extension
+
+- An update that wants more
+
+- Settings, Cost, once that idea is built
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -2997,6 +3090,13 @@ An agent can open a file for you, but not a session: you create, find and rename
 | Show a session, or rename its own | At once, with Undo for the name |
 | Create one | New session opens, filled in, and you press Create |
 | Rename or remove another one | You are asked in the window |
+
+### What changes on screen
+- New session, opened by an agent
+
+- Footer, after an agent renamed its own session
+
+- An agent asks to remove a session
 
 ### Who it touches
 | Who | Today | With it |
@@ -3034,6 +3134,13 @@ flowchart LR
 - Original is always one press away, also when a version breaks.
 - You read "6 of 11 still choose this over yours after 9 days".
 
+### What changes on screen
+- The clerk's page: point at it, say what should change
+
+- Versions, for you who build the app
+
+- The app, looking at the new version
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3070,6 +3177,11 @@ flowchart LR
 - Click a step, and the shop opens as it would be at that moment.
 - For real, a step gives another answer? It stops there.
 
+### What changes on screen
+- Rehearsal, after a play with an error
+
+- Perform?
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3086,41 +3198,53 @@ Big. The shared question "may this command run?" comes first.
 - It needs Docker, and copies of your apps in memory. Only Postgres at first.
 - If your apps do not start on copies, we stop after the first trial.
 
-## One list of comments for the agent, from every view
+## One list of comment threads, from every view
 
-You find six wrong things in four places, and type them to the agent one by one. Comment where you see each one, then send them all as one message.
+You find six wrong things in four places, and a comment is gone once sent. Comment where you see each one, send all at once, and each stays as a thread until you resolve it.
 
 ### The problem
 | Where you look | Can you comment there? |
 |---|---|
-| Review and Files | Yes, but only Review shows the list |
+| Review | Yes, but a comment is gone once sent |
+| Files | Yes, but only Review shows the list |
 | Changes | No, you describe the line in the chat |
-| An extension from someone else | No, it cannot take part |
+| An extension from someone else | Only by adding a line to Review's list |
 
 ### With it
 ```mermaid
 flowchart LR
-  a["A line in Changes"] --> list["One list beside the session"]:::new
+  a["A line in Changes"] --> list["Your threads beside the session"]:::new
   b["Three lines in a file"] --> list
   c["A place in any extension"] --> list
-  list -->|"Send all"| agent["The agent gets one numbered message"]
+  list -->|"Send all"| agent["The agent gets one message"] --> look(["You look: Resolve, or reply"]):::new
+  look -->|"Reply"| list
 ```
-- Edit, remove or jump to each comment before you send.
-- The agent asks something just then? Nothing is sent, and nothing is lost.
+- The line keeps a mark in Review, Changes and Files. If the code moved, the thread says so.
+- Next open takes you to the next thread. Send all takes only words not sent yet.
+- Threads stay with the session through a restart, a new name or a merge. Deleting it deletes them.
+
+### What changes on screen
+- Changes, and all your comments beside it
+
+- Changes, a line you comment on
+
+- Send all
+
+- A thread you resolved
 
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
-| You | One message for each remark | One list, one Send |
-| Extension authors | Must build comments themselves | One call to add a comment |
-| Your agent | Guesses which line you mean | Gets the file, the lines and the quote |
-| Someone who only uses Review | Comments are there | The same, in the shared list |
+| You | One message for each remark | One list, one Send, and a count of what is open |
+| Extension authors | Can only add a line to Review's list | One call opens a thread |
+| Your agent, of any maker | Guesses the line you describe in the chat | Gets the file, the lines and the quote |
+| Someone who only uses Review | A comment is gone once sent | It stays until you resolve it |
 
 ### Can a prompt do it?
-No. A message cannot point at a place. You would copy the file, the line and the text for each remark.
+Partly. You can type each file and line, and ask the agent to keep a list. But no line is marked, and the agent decides what is done.
 
 ### What it costs
-Big. Nothing has to come first.
+Big. Each session needs an id that lasts, and saved data has to survive a damaged file.
 - An extension must never read what another one quoted.
 - A new Review on an older app has to keep its own list.
 
@@ -3137,12 +3261,17 @@ flowchart LR
 ### With it
 ```mermaid
 flowchart LR
-  p(["You press Comment and click the button"]) --> l["Your list of comments"]
+  p(["You press Comment and click the button"]) --> l["Your comment threads"]
   c["Two lines in Changes"] --> l
   l -->|"Send all"| a["The agent knows which button"]:::new
 ```
-- A number stays on each thing you commented on, while the page is open.
+- A number stays on each thing while the page is open. The thread stays with the session.
 - The agent gets the address, the text and how to find it in the page.
+
+### What changes on screen
+- The Browser pane, beside the session
+
+- Send all
 
 ### Who it touches
 | Who | Today | With it |
@@ -3155,40 +3284,51 @@ flowchart LR
 No. The agent does not see what you see, and you cannot name the element.
 
 ### What it costs
-Medium. The one list of comments comes first.
+Medium. The one list of comment threads comes first.
 - Only pages of this computer, and no parts that come from another site.
 - Pressing Comment may close an open menu. A key in the page has to help.
 
-## See what became of each comment you sent
+## Comment threads where agents answer and you resolve
 
-The agent says all nine are done, and you look for nine places again. Each comment shows its answer and the code before and after. Send back what is not right.
+The agent says all nine are done, and you look for nine places again. Now it answers in each thread, opens its own where it was unsure, and only you resolve them.
 
 ### The problem
 ```mermaid
 flowchart LR
   s(["You send nine comments"]) --> d["The agent says all done"] --> l(["You find nine places again"]) --> t["Two are not done"]:::bad
+  d --> u["It guessed once, and nobody tells you"]:::bad
 ```
 
 ### With it
-- A button beside the session says "9 to check".
-- Each row shows your comment, before and after, and what the agent says about it.
-- Tick what is right. Press Not yet on the rest, and only those go back.
+```mermaid
+flowchart LR
+  a["checkout: I rounded here, is that right?"]:::new --> y(["You: yes, but per line"])
+  y -->|"Send all"| d["checkout: done, says resolved"]:::new --> r(["You see before and after: Resolve"]):::new
+```
+- Every comment shows who wrote it: you, or an agent under the name of its session.
+- Ask another agent in the same thread: Codex can check what Claude Code wrote.
+- Orrery passes an agent's words to another only when you send them, so two never go on without you.
+
+### What changes on screen
+- Changes, after the agent answered
+
+- Reply, with another agent under To
 
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
-| You | Remember what you asked for | Tick a list |
-| Your agent, of any maker | Says "all done" | Answers each one |
-| Someone who uses Review | A comment is gone once sent | It stays until you tick it |
-| Extensions | – | Cannot change what was sent |
+| You | Remember what you asked for | See which threads wait for you |
+| Your agent, of any maker | Says "all done" | Answers in each thread, or asks on the line |
+| An agent on another computer | Gets your words | The same: it cannot answer yet |
+| Extensions | – | Can open threads, cannot change what was sent |
 
 ### Can a prompt do it?
-Partly. You can ask for a report. Only you can judge it, and for that you must see the code beside it.
+Partly. You can ask for a report. It has no place you can press, no before and after, and a second agent cannot add to it.
 
 ### What it costs
-Medium. The one list of comments comes first.
-- An answer proves nothing. It reads "the agent says", and only you can tick.
-- An agent on another computer cannot answer yet, and its rows say so.
+Medium. The one list of comment threads comes first.
+- An answer proves nothing, and the name on it is the one the agent gave. No agent can resolve.
+- With Orrery's window closed, agents cannot answer at first, and some never say that they stopped.
 
 ## Agents share one running app, and queue for tests
 
@@ -3215,6 +3355,13 @@ flowchart LR
 - Running, in the sidebar, shows one app, its address and the agents that use it.
 - A session says "waits for tests, second in the queue". Move the urgent one up.
 - Add anything only one can use, such as a test phone or a database.
+
+### What changes on screen
+- Sidebar
+
+- The session's header
+
+- An agent asks to share an app
 
 ### Who it touches
 | Who | Today | With it |
@@ -3258,6 +3405,13 @@ flowchart LR
 - Change puts your words in your list of comments, sent to the agent when you press Send all.
 - Stop and go on later, even with the agent closed. Orrery must be open when it hands over its stops.
 
+### What changes on screen
+- The app opens each place, with what the agent says
+
+- The session's header
+
+- The last stop, Orrery's own count
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3296,9 +3450,16 @@ flowchart LR
   say --> work["The agent fixes and pushes"]
   work --> morning["Went on at 23:10, pushed 2 commits"]:::new
 ```
-- The session's row asks after a pull request, if you use GitHub's program gh. Then you can close the window.
+- Needs you asks after a pull request, if you use GitHub's program gh. Then you can close the window.
 - It can also wait for finished checks, a time, or another session, so one agent can wait for others.
 - It never types over your words or answers a question. If it cannot go on, you see Send.
+
+### What changes on screen
+- Needs you, the agent has opened a pull request
+
+- The session's header, after the Yes
+
+- Needs you, next morning
 
 ### Who it touches
 | Who | Today | With it |
@@ -3341,13 +3502,20 @@ flowchart LR
 - Three kinds: who may push, files that need a yes, and a look by a different agent, which you confirm.
 - Claude Code, Codex and Orrery's own agent are stopped before their edit tools change a file that needs a yes.
 
+### What changes on screen
+- Rules of a folder
+
+- Rules, the first time
+
+- Needs you
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
 | You, with several agents | You watch who pushes what | You see who was stopped, and say yes or no |
 | Agents of any maker | Each reads the rule its own way | All you run in Orrery are checked at commit and push |
 | You, pushing by hand | Nothing stops you | Nothing changes |
-| Extension authors | Can stop only Orrery's own agent | Can add a rule for every agent |
+| Extension authors | Can stop only Orrery's own agent | Can add a rule, such as no push while a comment thread is open |
 
 ### Can a prompt do it?
 Partly. An agent can write a Git hook that blocks a push. The hook does not know which agent pushes, and cannot ask you for a yes.
@@ -3373,6 +3541,13 @@ New session has no place for a second account or your usual permissions. Now eac
 | Careful Codex | Saved by you: it reads, and asks before anything else |
 - Press Start on a card, and it begins where the session in front works, else in your home folder.
 - Change a choice, press Save as, give it a name: one more card.
+
+### What changes on screen
+- New session, the cards
+
+- New session, with Codex picked
+
+- Settings, New session
 
 ### Who it touches
 | Who | Today | With it |
@@ -3414,6 +3589,13 @@ flowchart LR
 - The helpers stand under your session in the sidebar, with their state. Codex tells less than Claude Code.
 - Results outlive the app and your first session. New helpers start only while the app is open.
 
+### What changes on screen
+- Needs you
+
+- The question: start helpers
+
+- Sidebar
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3449,6 +3631,13 @@ flowchart LR
 ```
 - If the first agent does not know, it asks you in its own session.
 - Only a question, an answer, a result or a helper that ended without one wakes an agent.
+
+### What changes on screen
+- Sidebar, a helper asks
+
+- Sidebar, the first agent answered
+
+- Correct
 
 ### Who it touches
 | Who | Today | With it |
@@ -3490,6 +3679,13 @@ flowchart LR
 - Changes lists the files under each agent.
 - Keep commits one agent's files. Take out removes its work, and you can undo that.
 
+### What changes on screen
+- Changes
+
+- Needs you, when another agent waits for the file
+
+- The line at the bottom, after Take out
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3505,45 +3701,6 @@ Partly. You can tell each agent which files are its own. In one study that was n
 Big. Sessions that wait come first.
 - Claude Code is stopped before an edit, Codex once you trust the check. Other agents are not.
 - Edits by shell commands and other agents are listed as "not known who".
-
-## A helper's finished branch is checked, then merged
-
-Each helper, an agent started by yours, leaves a branch you merge and test by hand. Now its row says "Fits, tests pass", tried on the merged code, and one press merges it.
-
-### The problem
-```mermaid
-flowchart LR
-  a["Branch of helper 1"] --> you(["You merge and test"])
-  b["Branch of helper 2"] --> you
-  you --> late["Clashes show up last, when the helpers have stopped"]:::bad
-```
-
-### With it
-| The row says | What happens next |
-|---|---|
-| Fits, tests pass | You press Merge |
-| Fits, tests fail | The helper gets the end of the output and repairs it |
-| Clashes in 2 files | The helper settles it in its own copy |
-| No test command yet | You give it once |
-- The merge goes into the branch of your first session. Nothing is pushed.
-- Helpers are merged one after another, so a failing test tells you whose work broke it.
-- Claude Code goes on by itself. For other agents you press Send.
-
-### Who it touches
-| Who | Today | With it |
-|---|---|---|
-| You | Merge, test and tidy up by hand | Read one line, press Merge |
-| The helper | Never hears that its work clashes | Settles it in its own copy |
-| Your team | Sees what you push | No change |
-| Your files | You merge into them by hand | Unchanged until you press Merge, or let your first agent do it |
-
-### Can a prompt do it?
-Partly. An agent can merge and test a branch when you ask. It cannot keep each row up to date, and you must read its terminal to know what was tested.
-
-### What it costs
-Medium. Starting helpers comes first, then the one question before Orrery runs a command.
-- The tests run what the helpers wrote, with your rights, in a copy that needs its packages installed.
-- Tests that pass do not prove that the code is right, and each merge means another run.
 
 ## One page shows all agents, then the finished result
 
@@ -3564,6 +3721,11 @@ Five helpers do not fit on your screen, and their results are in five places. On
 | Still open | Nobody knows the return period |
 | Your choice | One branch with all changes: Keep or Send back |
 
+### What changes on screen
+- Helpers, while they work
+
+- Helpers, when all is done
+
 ### Who it touches
 | Who | Today | With it |
 |---|---|---|
@@ -3579,3 +3741,125 @@ Partly. An agent can write a summary at the end. Claude Code also lists its own 
 Medium. Starting helpers and merging their branches come first.
 - What was caught and what is open is what the agents say. The page marks it so.
 - It shows the time. Tokens come later, and only for agents that report them.
+
+## Pin a folder: it stays open and in place
+
+A folder's tab closes with one slip, and its spot moves when others open. Pin a folder: it stays open, in its place, until you unpin it.
+
+### The problem
+- Shop was the third tab. You opened two folders listed above it, and now it is the fifth.
+- The ✕ sits beside the name. One slip, and the folder is out of the bar.
+- Agents and extensions get more commands. Nothing says which folder is only yours to close.
+
+### With it
+- Right-click a folder, then Pin. In the sidebar it stays where it is. On top it goes first.
+- A pin takes the place of the ✕. Agents and extensions get no way to close it.
+- Only you unpin it, in the window. Drag in the sidebar to order them.
+
+### What changes on screen
+- Top bar
+
+- The menu of a folder
+
+- The menu of a pinned folder
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Folders move, and close by a slip | Pinned folders stay put, also after a restart |
+| Agents and extensions | Cannot touch folders yet | Never get to close a pinned one |
+| You, without pins | Your folders as they are | No change |
+
+### Can a prompt do it?
+No. An agent can edit your setup file once. It cannot stop the next slip.
+
+### What it costs
+Small. Nothing comes first.
+- A program that can write your files can still take the pin away.
+- The pin holds the folder. The tabs and sessions in it still close as today.
+
+## An extension's own folder, first one: your GitHub issues
+
+Your issues live in a browser, your agents in Orrery. An extension can now have a folder of its own, and the first one is a board of the GitHub issues assigned to you.
+
+### The problem
+```mermaid
+flowchart LR
+  gh["An issue in the browser"] -->|"copied by hand"| you(["You"]) --> s["A session in Shop"]
+  s --> q["Which agent has which issue?"]:::bad
+```
+- An extension's board opens as a tab inside one folder of sessions, or as a small section of the sidebar.
+
+### With it
+```mermaid
+flowchart LR
+  row["Issues, a pinned folder"]:::new --> board["To do, With an agent, Closed"]:::new
+  board -->|"Start"| sess["New session, filled in"] --> agent["The agent takes the card"]:::new
+  agent --> board
+```
+- The board fills the window. Each card shows its repository, labels, and the session that has it.
+- Click Issues on the left or on top. Its number says how many issues are open.
+- Turn the extension off and its folder goes. Turn it on, and it is back in its spot.
+
+### What changes on screen
+- The Issues folder, open
+
+- New session, after Start on a card
+
+- The Issues folder, when there is nothing to show
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Issues copied into sessions by hand | A board one click away that says who works |
+| Extension authors | A view inside a session's folder | A folder of their own, declared in four lines |
+| Agents on this computer | Can move Backlog tickets, not issues | Take a card in their session's name |
+| Your team | Works on GitHub | No change: the board only reads it |
+
+### Can a prompt do it?
+Partly. An agent can list your issues in its session. It cannot give them a folder that stays.
+
+### What it costs
+Big. Pins come first. Start works from day one. Going from a card to its session comes later.
+- Many extensions could fill your sidebar. Each gets one folder, and you can hide it.
+- You need GitHub's own command, installed and signed in. Jira comes after.
+
+## An extension runs once, for its folder and every session
+
+Each pane of an extension reads the same data again for itself. Now an extension can run once for the whole app, and its folder and panes all read from it.
+
+### The problem
+```mermaid
+flowchart LR
+  p1["Pane in session 1"] --> gh["GitHub, asked three times"]:::bad
+  p2["Pane in session 2"] --> gh
+  p3["Its board in a tab"] --> gh
+  gh --> you(["You see three ages of one list"]):::bad
+```
+
+### With it
+```mermaid
+flowchart LR
+  gh["GitHub, asked once"] --> app["The extension, running once"]:::new
+  app --> f["Its folder"]
+  app --> p1["Pane in session 1"]
+  app --> p2["Pane in session 2"]
+```
+- Press Refresh in one place, and all of them change.
+- Close every pane: the number on the folder still counts.
+
+### Who it touches
+| Who | Today | With it |
+|---|---|---|
+| You | Panes of one extension can disagree | One answer everywhere |
+| Extension authors | A hidden popup, used as a trick | One file that runs once |
+| Your computer | Every tab and popup view loads at start | Views of extensions that use this load when first opened |
+| Extensions you have | Work as they are | No change |
+
+### Can a prompt do it?
+Partly. An agent can write an extension that hides this in a popup, as Browser does. That popup follows the session in front, and starts over when you switch light and dark.
+
+### What it costs
+Medium. It is best after the folder, which uses it first.
+- Each open pane still needs memory of its own to draw. The saving is not measured yet.
+- It runs as long as Orrery does, so a badly written one costs you all day.
