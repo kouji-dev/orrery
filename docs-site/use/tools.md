@@ -27,6 +27,11 @@ How much one result may hold depends on the model's window ([Tool output](../ext
 
 An output Orrery cut works the same way: the cut says which lines are left out, where the whole output is, and the `offset` to read it from. `grep` on that file finds a line anywhere in it.
 
+## Changing a file
+
+- **`edit` does not mind line endings.** `old_text` with `\n` finds the lines of a file with `\r\n` (Windows), and the reverse. The new lines take the ending of the place they go to; every other byte of the file stays as it was. Two texts that differ in line endings only are used as they are: that is how to change them.
+- **`write` and `edit` leave a file alone when it is not UTF-8 text.** Windows-1252 or UTF-16, common in older projects, cannot be shown whole: `read` puts `�` or a zero byte where it cannot, and says so in a line at the end. Both refuse such a file, since what it holds would be lost. A shell command can change it in its own encoding, or delete it first when nobody needs what it holds.
+
 ## Arguments a tool does not take
 
 The tool runs, and its first line names them: ``[ignored: grep takes no `glob`. It takes pattern, path, max_matches]``. Two are refused, because without them the call would do something else than asked: `append` on `write`, and `background` or `run_in_background` on `bash`. A `description` on `bash` is taken without a word.
@@ -51,7 +56,12 @@ The tool runs, and its first line names them: ``[ignored: grep takes no `glob`. 
 - **Past 64 MiB `bash` stops reading,** and a line at the end says so. Most commands then end with an error of their own; one that ignores it runs until its time limit.
 - **A program a command left running** can hold the output open. Under 1 MiB `bash` waits for it up to the time limit; past it, half a second after the command ended.
 - **A command stopped by a signal** (macOS, Linux) is a failure, `no-exit-code`, also when it printed something.
-- **`edit` refuses a file that is not UTF-8 text** and leaves it as it was. Change it with `bash`, or replace it whole with `write`.
+- **`edit` and `write` refuse a file that is not UTF-8 text** and leave it as it was. Where the agent may not run `bash`, as under `orrery run -p` with no rule for it, such a file cannot be changed at all.
+- **They also refuse a file with a zero byte,** such as an image or UTF-16 without a mark, also when the rest is UTF-8.
+- **`write` cannot tell when the first bytes that are not text come after the call's output ceiling** (1 MiB), or when the rules let it write a file but not read it. It then replaces the file.
+- **`write` keeps nothing of the old file's form:** its line endings and its byte order mark are those of the text it was given.
+- **When `edit` replaces lines of both kinds of ending at once,** the new text goes in with the endings it was sent with.
+- **Places that differ in line endings only count as the same text,** so `edit` may ask for a longer `old_text` in a file that mixes them.
 - **`edit` refuses a file longer than the call's output ceiling,** since rewriting it from the part it read would drop the rest.
 - **A walk looks at 20,000 entries at most.** Past that, `grep` and `glob` end with a line saying the walk stopped: narrow `path`.
 - **`max_matches` and `max_results` are 200 by default and at most 1,000.** A larger number is held to 1,000, and the result says when the cap was reached.

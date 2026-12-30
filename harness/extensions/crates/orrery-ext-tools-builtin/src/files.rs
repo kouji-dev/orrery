@@ -10,6 +10,8 @@
 //! [`BrokerFacade`](orrery_ext_api::BrokerFacade), which is what makes the
 //! ceiling real and the write revertible.
 
+use std::ops::Range;
+
 use orrery_ext_api::{BrokerError, CallCtx, ReadRequest, SurfaceBuilders, WriteRequest};
 use orrery_proto::Outcome;
 use serde_json::Value;
@@ -24,6 +26,21 @@ const ENVELOPE: u64 = 11;
 /// Room for the line that says which lines these are, with its longest numbers.
 const NOTE: u64 = 160;
 
+/// Said under what `read` shows of a file that is not text, and its room.
+const NOT_TEXT: &str = "[not UTF-8 text, or it holds zero bytes: a \u{fffd} or a zero byte stands for what cannot be shown. Change it with `bash`]";
+const NOT_TEXT_ROOM: u64 = 150;
+
+/// Where `bytes` stop being text: a byte that is not UTF-8, or a zero byte, which UTF-16 is full
+/// of. A character cut by their end is no fault when `more` of the file follows.
+fn not_text(bytes: &[u8], more: bool) -> Option<usize> {
+    let wrong = match std::str::from_utf8(bytes) {
+        Err(e) if e.error_len().is_some() || !more => Some(e.valid_up_to()),
+        _ => None,
+    };
+    let zero = bytes.iter().position(|b| *b == 0);
+    wrong.into_iter().chain(zero).min()
+}
+
 /// Read a file: whole when it fits a result, else a page of whole lines and a
 /// last line naming the next call. `reserved` is what the caller adds in front.
 pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<Outcome, Outcome> {
@@ -35,7 +52,6 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
         .budget
         .result_bytes
         .map_or(u64::MAX, |bytes| bytes.saturating_sub(ENVELOPE + reserved));
-    let page = room.saturating_sub(NOTE);
 
     let mut lines = Lines::open(ctx, &path).await?;
     lines.skip_to(from).await?;
@@ -44,15 +60,24 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
     // How much of `text` leaves room for the note, and the line it ends with.
     let (mut end, mut to) = (0, from - 1);
     let mut full = false;
+    // Where the first thing that is not text stands, and the room to say so.
+    let mut lost = None;
+    let mut spare = 0;
     while !full && lines.number < last {
         let Some(line) = lines.next().await? else {
             break;
         };
+        if lost.is_none()
+            && let Some(at) = not_text(&line.bytes, line.cut || lines.cut_short().is_some())
+        {
+            lost = Some(text.len() + at);
+            spare = NOT_TEXT_ROOM;
+        }
         let shown = String::from_utf8_lossy(&line.bytes);
         used += json_len(&shown);
         text.push_str(&shown);
-        full = line.cut || used > room;
-        if !full && used <= page {
+        full = line.cut || used + spare > room;
+        if !full && used + spare + NOTE <= room {
             (end, to) = (text.len(), line.number);
         }
     }
@@ -71,7 +96,17 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
             ),
         }));
     }
+    // Only when what is shown reaches it.
+    let mark = |text: &mut String| {
+        if lost.is_some_and(|at| at < text.len()) {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(NOT_TEXT);
+        }
+    };
     if !full && from == 1 && total == Some(lines.number) {
+        mark(&mut text);
         return Ok(text_outcome(ctx, text));
     }
 
@@ -83,7 +118,7 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
             .char_indices()
             .find(|(_, c)| {
                 used += json_len(c.encode_utf8(&mut [0; 4]));
-                used > page
+                used + spare + NOTE > room
             })
             .map_or(text.len(), |(at, _)| at);
         if end == 0 {
@@ -94,6 +129,7 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
         }
     }
     text.truncate(end);
+    mark(&mut text);
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
@@ -119,8 +155,9 @@ pub(crate) async fn read(input: Value, ctx: &CallCtx, reserved: u64) -> Result<O
 }
 
 /// What a file held before a `write`: its text, `None` for no file, or
-/// `Err(())` when that is unknown (unreadable, past the ceiling, binary) and
-/// no diff can be shown.
+/// `Err(())` when that is unknown (unreadable, past the ceiling) and no diff
+/// can be shown. One that is not text is refused: `read` could not show it, so
+/// what replaces it was written without knowing what is lost.
 async fn before_write(
     path: &std::path::Path,
     ctx: &CallCtx,
@@ -130,6 +167,11 @@ async fn before_write(
         .read(ReadRequest::new(path, ctx.budget.output_bytes))
         .await
     {
+        Ok(chunk) if not_text(&chunk.bytes, !chunk.eof).is_some() => Err(bad_input(format!(
+            "`{path}` is not UTF-8 text, or holds zero bytes, so `write` left it untouched: what it holds would be lost. \
+             Change it with `bash`, in its own encoding; delete it first only if nobody needs what it holds",
+            path = path.display()
+        ))),
         Ok(chunk) if chunk.eof => Ok(String::from_utf8(chunk.bytes).map(Some).map_err(|_| ())),
         Ok(_) => Ok(Err(())),
         // The read was stopped: so is the write.
@@ -196,6 +238,71 @@ pub(crate) async fn write(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcom
     })
 }
 
+/// Where `old` stands in `file`, as ranges of the file's own bytes, with `\r\n` and `\n` taken for
+/// the same thing. A range never splits a `\r\n`.
+fn places(file: &str, old: &str) -> Vec<Range<usize>> {
+    let old = old.replace("\r\n", "\n");
+    // Each `\r` left out, as its place in `plain`.
+    let mut out = Vec::new();
+    let mut plain = String::with_capacity(file.len());
+    for (n, part) in file.split("\r\n").enumerate() {
+        if n > 0 {
+            out.push(plain.len());
+            plain.push('\n');
+        }
+        plain.push_str(part);
+    }
+    let own = |at: usize| at + out.partition_point(|r| *r < at);
+    plain
+        .match_indices(&old)
+        .map(|(at, _)| own(at)..own(at + old.len()))
+        .collect()
+}
+
+/// `file` with `new` at each of `places`, in the line endings each place has: its own, or those of
+/// its line. A place that has both kinds takes `new` as it was sent, and `as_sent` makes them all.
+fn replaced(file: &str, places: &[Range<usize>], new: &str, as_sent: bool) -> String {
+    let kind = |at: usize| {
+        if file[..at].ends_with('\r') {
+            "\r\n"
+        } else {
+            "\n"
+        }
+    };
+    let plain = new.replace("\r\n", "\n");
+    // The line ending after the last place looked at, so that a long line is walked once.
+    let mut next = (0, None);
+    let mut after = String::with_capacity(file.len());
+    let mut done = 0;
+    for place in places {
+        let old = &file[place.clone()];
+        let ends = old.matches('\n').count();
+        let pairs = old.matches("\r\n").count();
+        if ends == 0 && next.0 < place.end {
+            next = match file[place.end..].find('\n') {
+                Some(n) => (place.end + n, Some(kind(place.end + n))),
+                None => (usize::MAX, file[..place.start].rfind('\n').map(kind)),
+            };
+        }
+        let ending = match (ends, pairs) {
+            _ if as_sent => None,
+            (0, _) => next.1,
+            (_, 0) => Some("\n"),
+            (ends, pairs) if ends == pairs => Some("\r\n"),
+            _ => None,
+        };
+        after.push_str(&file[done..place.start]);
+        match ending {
+            Some("\n") => after.push_str(&plain),
+            Some(ending) => after.push_str(&plain.replace('\n', ending)),
+            None => after.push_str(new),
+        }
+        done = place.end;
+    }
+    after.push_str(&file[done..]);
+    after
+}
+
 /// Replace one run of text in a file with another.
 pub(crate) async fn edit(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome> {
     let path = normalise(string_arg(&input, "path")?);
@@ -221,15 +328,36 @@ pub(crate) async fn edit(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             limit = ctx.budget.output_bytes
         )));
     }
-    // Lossy decoding would write U+FFFD over every byte it could not read.
-    let Ok(before) = String::from_utf8(chunk.bytes) else {
-        return Err(bad_input(format!(
-            "`{path}` is not UTF-8 text, so `edit` left it untouched; \
-             use `bash` to change it, or `write` to replace it whole",
-            path = path.display()
-        )));
+    // Lossy decoding would write U+FFFD over every byte it could not read, and text of one byte a
+    // letter breaks UTF-16.
+    let before = match String::from_utf8(chunk.bytes) {
+        Ok(text) if not_text(text.as_bytes(), false).is_none() => text,
+        _ => {
+            return Err(bad_input(format!(
+                "`{path}` is not UTF-8 text, or holds zero bytes, so `edit` left it untouched; \
+                 use `bash` to change it, in its own encoding",
+                path = path.display()
+            )));
+        }
     };
-    let hits = before.matches(&old).count();
+    if old.is_empty() && !before.is_empty() {
+        return Err(bad_input(
+            "`old_text` is empty: give the text to replace".to_owned(),
+        ));
+    }
+    // An edit about line endings is done as it was sent, but never takes the `\n` of a `\r\n` alone.
+    // shortcut: a place skipped for that hides one that overlaps it (`\n\n` in `\r\n\n\n`); scan by hand if it is ever met.
+    let as_sent = old.ends_with('\r') || old.replace("\r\n", "\n") == new.replace("\r\n", "\n");
+    let places = if as_sent {
+        before
+            .match_indices(&old)
+            .filter(|(at, _)| !(old.starts_with('\n') && before[..*at].ends_with('\r')))
+            .map(|(at, _)| at..at + old.len())
+            .collect()
+    } else {
+        places(&before, &old)
+    };
+    let hits = places.len();
     if hits == 0 {
         return Err(bad_input(format!(
             "`{path}` does not contain that text",
@@ -243,11 +371,7 @@ pub(crate) async fn edit(input: Value, ctx: &CallCtx) -> Result<Outcome, Outcome
             path = path.display()
         )));
     }
-    let after = if all {
-        before.replace(&old, &new)
-    } else {
-        before.replacen(&old, &new, 1)
-    };
+    let after = replaced(&before, &places, &new, as_sent);
 
     ctx.broker
         .write(WriteRequest::new(&path, after.clone().into_bytes()))

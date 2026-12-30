@@ -34,6 +34,8 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - A rule such as `spawn(git *)` covers `git` alone too.
 - A command that prints a lot keeps its exit code and the end of its output. Past 1 MiB a failed one looked cut and nothing more, and a long failure lost its last lines, where
   test summaries are. A command stopped by a signal (macOS, Linux) is a failure now, not a success.
+- `write` no longer replaces a file that is not UTF-8 text (Windows-1252, UTF-16): every letter the agent could not see was lost. `read` says when a file is one.
+- `edit` finds its text whatever the line endings, and keeps those of the file. On Windows an edit of several lines failed, or left both kinds.
 - The agent can read the output Orrery kept for it, wherever that is. A rule that denies it still wins.
 - An extension attached with `/extensions reload` works as in a new session: its guards are asked and it reads its settings. Before,
   its guards were never asked, and it could use the network after you refused that when you installed it for yourself. An open node or editor had the same

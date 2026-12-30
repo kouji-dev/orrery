@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = ['ask.mjs', 'bucket.mjs', 'config.json', 'features.mjs', 'guard.mjs', 'lib.mjs', 'start.sh', 'step.mjs', 'sync.mjs', 'workflow.md', 'writes.mjs'];
+const CARD = 'It helps someone.\n\n## The problem\n```mermaid\nflowchart LR\n  you(["You"]) --> a["Agent"]\n```\n\n## With it\n- One thing.\n\n## Who it touches\n| Who | Today | With it |\n|---|---|---|\n| You | Wait | Read |';
+// What the card of a feature adds
+const FEATURE = '\n\n## Can a prompt do it?\nNo. An agent cannot open a session.\n\n## What it costs\nBig. Nothing first.\n- A risk.';
+const SCRIPTS = ['ask.mjs', 'bucket.mjs', 'card.mjs', 'config.json', 'features.mjs', 'guard.mjs', 'lib.mjs', 'start.sh', 'step.mjs', 'sync.mjs', 'workflow.md', 'writes.mjs'];
 
 /** A remote, a builder and an ideator worktree, as start.sh leaves them. */
 function setup(t) {
@@ -39,7 +42,12 @@ function setup(t) {
   const node = (cwd, script, ...a) => spawnSync(process.execPath, [join('.orrery', script), ...a], { cwd, encoding: 'utf8' });
   const ok = (...a) => { const r = node(...a); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   for (const w of [builder, ideator]) ok(w, 'step.mjs', 'accept');
-  const add = (cwd, title, ...more) => ok(cwd, 'bucket.mjs', 'add', title, '--product', 'desktop', '--source', 'test', '--kind', 'bug', ...more).trim().split(' ').at(-1);
+  // A draft is validated only with its card: the drafts of these tests get the smallest one
+  const card = (cwd, id, more = '') => { const r = spawnSync(process.execPath, [join('.orrery', 'bucket.mjs'), 'edit', id, '--card', '-'], { cwd, input: CARD + more, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return id; };
+  const add = (cwd, title, ...more) => {
+    const id = ok(cwd, 'bucket.mjs', 'add', title, '--product', 'desktop', '--source', 'test', '--kind', 'bug', ...more).trim().split(' ').at(-1);
+    return more.includes('--draft') ? card(cwd, id) : id;
+  };
   const at = (loop, cwd, step) => writeFileSync(join(cwd, '.orrery', `state-${loop}.json`), JSON.stringify({ at: step, fails: {}, on: true }));
   /** One whole run, from the bucket to its commit. */
   const run = (title) => {
@@ -52,7 +60,7 @@ function setup(t) {
     at('builder', builder, 'I1');
     return id;
   };
-  return { top, builder, ideator, remote, git, node, ok, add, at, run };
+  return { top, builder, ideator, remote, git, node, ok, add, card, at, run };
 }
 
 /** The ideator's round up to `step`, which it then finishes. */
@@ -87,13 +95,13 @@ test('ideas stay local until the round ends, then go to main, and the builder re
 });
 
 test('ideas wait until they are compared with the bucket, and only a crash goes at once', (t) => {
-  const l = setup(t), { ideator, ok, add, at } = l;
+  const l = setup(t), { ideator, ok, add, card, at } = l;
   at('ideator', ideator, 'D3');
   const judge = (title) => ok(ideator, 'bucket.mjs', 'set', add(ideator, title, '--draft'), 'new', 'validated');
   for (const n of [1, 2, 3, 4, 5, 6]) judge('idea ' + n);
   assert.doesNotMatch(finish(l, 'D6'), /Sent/);
   const crash = ok(ideator, 'bucket.mjs', 'add', 'it stops', '--product', 'desktop', '--source', 'x', '--kind', 'crash', '--draft').trim().split(' ').at(-1);
-  ok(ideator, 'bucket.mjs', 'set', crash, 'new', 'validated');
+  ok(ideator, 'bucket.mjs', 'set', card(ideator, crash), 'new', 'validated');
   assert.match(finish(l, 'D6'), /Sent to main: 7/);
 });
 
@@ -210,7 +218,7 @@ const compete = (l, better, met = []) => {
 const grow = (l, id, text, ...more) => spawnSync(process.execPath, [join('.orrery', 'features.mjs'), 'grown', id, `grown ${id}`, '--product', 'desktop', ...more], { cwd: l.ideator, encoding: 'utf8', input: text });
 
 test('a feature reaches the bucket only by winning its round, and the validator cannot park it', (t) => {
-  const l = setup(t), { builder, ideator, remote, git, node, ok, at } = l;
+  const l = setup(t), { builder, ideator, remote, git, node, ok, card, at } = l;
   // Two from before the pool
   const [parked, button] = [['Fparked00', 'parked feature'], ['Fbutton00', 'a button']].map(([id, title]) => {
     appendFileSync(join(ideator, 'product', 'bucket-ideator.jsonl'), JSON.stringify({ id, time: '2026-12-26T10:00:00Z', title, product: 'sdk', source: 'x', kind: 'feature', priority: 3, status: 'later' }) + '\n');
@@ -255,7 +263,7 @@ test('a feature reaches the bucket only by winning its round, and the validator 
   assert.match(node(ideator, 'bucket.mjs', 'set', one, 'later', 'nobody asks').stderr, /not parked/);
   assert.match(node(ideator, 'bucket.mjs', 'set', one, 'skipped', 'hard').stderr, /--breaks/);
   ok(ideator, 'bucket.mjs', 'set', one, 'skipped', 'exists', '--breaks', 'x.rs:1');
-  ok(ideator, 'bucket.mjs', 'set', two, 'new', 'can be built', '--priority', '2');
+  ok(ideator, 'bucket.mjs', 'set', card(ideator, two, FEATURE), 'new', 'can be built', '--priority', '2');
 
   // Only what won goes to main, whole, and a parked one never leaves main while it is a draft again
   at('ideator', ideator, 'D8');

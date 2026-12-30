@@ -684,6 +684,202 @@ async fn an_edit_of_a_file_that_is_not_utf8_leaves_it_byte_identical() {
     assert_eq!(after.bytes, latin1, "byte for byte as it was");
 }
 
+/// The file's bytes now.
+async fn bytes_of(harness: &TestHarness, path: &str) -> Vec<u8> {
+    harness
+        .ctx("read")
+        .broker
+        .read(ReadRequest::new(path, 64 << 20))
+        .await
+        .expect("the file is there")
+        .bytes
+}
+
+/// `write` replaced every byte `read` had shown as U+FFFD, on `edit`'s own advice.
+#[tokio::test]
+async fn a_file_that_is_not_text_is_never_replaced_by_what_was_read_of_it() {
+    let latin1 = b"caf\xe9 old\n".to_vec();
+    let unmarked: Vec<u8> = "old\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let marked = [&[0xff, 0xfe][..], &unmarked].concat();
+    let cut = b"old caf\xe9".to_vec();
+    let path = format!("{WS}/a.txt");
+    for file in [latin1, unmarked, marked, cut] {
+        let harness = rig().with_file(&path, file.clone());
+        let shown = text_of(&read_with(&harness, json!({ "path": path }), paged(5, 3_200)).await);
+        assert!(shown.contains("[not UTF-8 text"), "{shown}");
+        for (tool, input) in [
+            (
+                "edit",
+                json!({ "path": path, "old_text": "o", "new_text": "oo" }),
+            ),
+            ("write", json!({ "path": path, "content": "new\n" })),
+        ] {
+            match call(&harness, tool, input).await {
+                Outcome::Failed { code, message } => {
+                    assert_eq!(code, "invalid-input");
+                    assert!(message.contains("`bash`"), "a way to go on: {message}");
+                    assert!(tool == "write" || !message.contains("`write`"), "{message}");
+                }
+                other => panic!("{tool} of {file:?}: {other:?}"),
+            }
+            assert_eq!(bytes_of(&harness, &path).await, file, "{tool}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn text_is_written_over_and_read_with_nothing_added() {
+    let path = format!("{WS}/a.txt");
+    for file in [
+        "",
+        "caf\u{e9} \u{65e5}\n",
+        "\u{feff}mark\n",
+        "a \u{fffd} of its own\n",
+    ] {
+        let harness = rig().with_file(&path, file);
+        let shown = text_of(&read_with(&harness, json!({ "path": path }), paged(2, 3_200)).await);
+        assert!(!shown.contains("not UTF-8"), "{shown}");
+        let outcome = call(&harness, "write", json!({ "path": path, "content": "new" })).await;
+        assert!(outcome.is_ok(), "{file:?}: {outcome:?}");
+    }
+    // So does the most that is held of one line.
+    let file = format!("{}\u{e9}\nend", "x".repeat((1 << 20) - 1));
+    let harness = rig().with_file(&path, file);
+    let input = json!({ "path": path });
+    let shown = text_of(&read_with(&harness, input, paged(1 << 20, 64 << 20)).await);
+    assert!(!shown.contains("not UTF-8"));
+    // The ceiling cuts the last character in two: that is no fault of the file.
+    let harness = rig().with_file(&path, "aaa\u{e9}bbb");
+    let input = json!({ "path": path, "content": "new" });
+    let outcome = call_with(
+        &harness,
+        "write",
+        input,
+        paged(4, 3_200),
+        CancellationToken::new(),
+    );
+    assert!(outcome.await.is_ok());
+}
+
+/// The line that says it is counted, and is not said of lines that are text.
+#[tokio::test]
+async fn the_line_about_bytes_that_are_not_text_stays_under_the_cap() {
+    let path = format!("{WS}/a.txt");
+    let mut file = "plain line\n".repeat(300).into_bytes();
+    file.extend(b"caf\xe9 line\n".repeat(300));
+    let harness = rig().with_file(&path, file);
+    let first = read_with(&harness, json!({ "path": path }), paged(1 << 20, 1_000)).await;
+    assert!(!text_of(&first).contains("not UTF-8"), "{first:?}");
+    for cap in 600..900 {
+        let input = json!({ "path": path, "offset": 295 });
+        let outcome = read_with(&harness, input, paged(1 << 20, cap)).await;
+        assert!(text_of(&outcome).contains("[not UTF-8 text"), "{outcome:?}");
+        assert!(measured(&outcome) <= cap, "{} > {cap}", measured(&outcome));
+    }
+    // One line longer than a result, and a read that ran out of time.
+    let harness = rig().with_file(&path, b"\xe9 caf ".repeat(500));
+    for cap in 600..700 {
+        let outcome = read_with(&harness, json!({ "path": path }), paged(1 << 20, cap)).await;
+        let text = text_of(&outcome);
+        assert!(
+            text.contains("[not UTF-8 text") && text.contains("too long"),
+            "{text}"
+        );
+        assert!(measured(&outcome) <= cap, "{} > {cap}", measured(&outcome));
+    }
+    let harness = rig().with_file(&path, b"caf\xe9 line\n".repeat(500));
+    let mut budget = paged(1_000, 3_200);
+    budget.wall_clock_ms = 0;
+    let text = text_of(&read_with(&harness, json!({ "path": path }), budget).await);
+    assert!(
+        text.contains("[not UTF-8 text") && text.ends_with("running out]"),
+        "{text}"
+    );
+    // A whole file, at each size around the cap.
+    let file = b"caf\xe9 line\n".repeat(40);
+    let harness = rig().with_file(&path, file);
+    for cap in 400..800 {
+        let outcome = read_with(&harness, json!({ "path": path }), paged(1 << 20, cap)).await;
+        assert!(measured(&outcome) <= cap, "{} > {cap}", measured(&outcome));
+        assert!(text_of(&outcome).contains("[not UTF-8 text"), "{outcome:?}");
+    }
+}
+
+/// What the model sends has `\n`; the file keeps its own line endings.
+#[tokio::test]
+async fn an_edit_lands_whatever_the_line_endings_and_keeps_the_files_own() {
+    for (file, old, new, all, after) in [
+        // Several lines, in a file of either kind.
+        (
+            "a\r\nb\r\nc\r\n",
+            "a\nb\n",
+            "x\ny\nz\n",
+            false,
+            "x\r\ny\r\nz\r\nc\r\n",
+        ),
+        ("a\nb\nc\n", "a\r\nb", "x\r\ny", false, "x\ny\nc\n"),
+        // One line made into two.
+        ("a\r\nb\r\n", "b", "x\ny", false, "a\r\nx\r\ny\r\n"),
+        ("a\r\nb", "b", "x\ny", false, "a\r\nx\r\ny"),
+        ("a\nb\n", "b", "x\r\ny", false, "a\nx\ny\n"),
+        // The lines around a place keep theirs.
+        (
+            "a\nb\r\nc\r\nd\n",
+            "b\nc",
+            "x\ny",
+            false,
+            "a\nx\r\ny\r\nd\n",
+        ),
+        ("a\nb\r\na\r\nb\n", "a\nb", "x\ny", true, "x\ny\r\nx\r\ny\n"),
+        // A place that starts or ends at a line ending takes the whole of it.
+        ("a\r\nb\r\nc", "\nb\n", "\n", false, "a\r\nc"),
+        ("a\r\nb\r\nc", "a\nb\n", "", false, "c"),
+        // Each place takes the ending it has.
+        (
+            "a\r\nb\r\n-\r\na\r\nb\r\n",
+            "a\nb",
+            "x\ny",
+            true,
+            "x\r\ny\r\n-\r\nx\r\ny\r\n",
+        ),
+        ("k\r\nk\n", "k", "x\ny", true, "x\r\ny\r\nx\ny\n"),
+        ("a\r\nb\r\n", "\nb", "\nx\nb", false, "a\r\nx\r\nb\r\n"),
+        // An edit about line endings is done as it was sent, and never inside a pair.
+        ("a\r\nb\n", "\n", "\r\n", true, "a\r\nb\r\n"),
+        ("a\r\nb\r\n", "\r", "", true, "a\nb\n"),
+        ("a\r\nb\r\n", "a\r\n", "a\n", false, "a\nb\r\n"),
+        ("a\r\nb\nc\n", "a\r\nb\n", "a\r\nx\n", false, "a\r\nx\nc\n"),
+        // No line ending to go by, and a lone `\r` is no line ending.
+        ("a", "a", "x\r\ny", false, "x\r\ny"),
+        ("a\rb\r\nc\r\n", "b\nc", "x\ny", false, "a\rx\r\ny\r\n"),
+    ] {
+        let path = format!("{WS}/a.txt");
+        let harness = rig().with_file(&path, file);
+        let input = json!({ "path": path, "old_text": old, "new_text": new, "replace_all": all });
+        let outcome = call(&harness, "edit", input).await;
+        assert!(outcome.is_ok(), "{old:?} in {file:?}: {outcome:?}");
+        let now = String::from_utf8(bytes_of(&harness, &path).await).unwrap();
+        assert_eq!(now, after, "{old:?} to {new:?} in {file:?}");
+    }
+}
+
+#[tokio::test]
+async fn places_that_differ_in_line_endings_only_are_counted_and_refused() {
+    let path = format!("{WS}/a.txt");
+    let file = "a\r\nb\r\na\r\nb\r\n";
+    let harness = rig().with_file(&path, file);
+    for (old, says) in [
+        ("a\nb", "appears 2 times"),
+        ("a\nc", "does not contain"),
+        ("", "`old_text` is empty"),
+    ] {
+        let input = json!({ "path": path, "old_text": old, "new_text": "x" });
+        let text = text_of(&call(&harness, "edit", input).await);
+        assert!(text.contains(says), "{text}");
+        assert_eq!(bytes_of(&harness, &path).await, file.as_bytes());
+    }
+}
+
 // --- bash -----------------------------------------------------------------
 
 /// The shell the bundle asks the broker to start on this platform.
