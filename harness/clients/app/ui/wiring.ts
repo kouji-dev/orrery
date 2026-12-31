@@ -52,6 +52,11 @@ export function newArgs(args: string[]): [string | null, string | null] {
 }
 /** The desktop asks before a quit that drops unsaved items; the leader's `q` comes here, as Commands' quit does there. */
 export const quitGuard: { ask?: (go: () => void) => void } = {};
+/**
+ * A view's `threads.write` and `threads.open` (decision 0217, proposed), as the host checked them: the desktop shows
+ * its own box or card (`comments.tsx`) and answers what the view hears; a rejection is said to it with its fix.
+ */
+export const threadsAsked: { show?: (a: { key: string; ext: string; what: string; args: any }) => Promise<unknown> } = {};
 
 /** The shell's commands a view may `run` (decision 0143). */
 const COMMANDS = ["new-agent", "close", "extensions", "machines", "settings", "layout", "views", "commands", "keys", "quit", "terminal", "terminal-new", "terminal-split", "welcome", "whats-new", "rename", "pause", "run-all", "restart-service"];
@@ -242,6 +247,11 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       const hook = desktopCommands.tabs;
       if (!hook) answer(a, { ok: false, error: "panes are the desktop app's" });
       else hook(String(tabsAsk.what ?? ""), tabsAsk.args ?? {}).then((value) => answer(a, { ok: true, value }), (e: unknown) => answer(a, { ok: false, error: explain(e) }));
+    }
+    if (a?.ask === "threads") {
+      const show = threadsAsked.show;
+      if (!show) answer(a, { ok: false, error: "comments are the desktop app's" });
+      else show({ key: String(a.key ?? ""), ext: String(a.ext ?? ""), what: String(a.what ?? ""), args: a.args ?? {} }).then((value) => answer(a, { ok: true, value }), (e: unknown) => (a.id ? answer(a, { ok: false, error: explain(e) }) : say(`✗ ${explain(e)}`)));
     }
     if (ask.op === "run") {
       const r = runAsked(String(a.ext ?? ""), String(ask.name ?? ""), Array.isArray(ask.args) ? ask.args.map(String) : [], (later) => answer(a, later));

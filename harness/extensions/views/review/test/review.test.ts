@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
   DIFF_ARGS,
@@ -47,7 +47,23 @@ import {
   QUEUED,
   type Comment,
   type Queue,
+  threads,
 } from "../views/review";
+
+// The queue is Review's own only in an app before decision 0217: this file is that app, with no `threads`
+// (test/threads.test.ts is the app that has them).
+vi.mock("@getorrery/app", async (real) => {
+  const { threads: _, ...older } = await real<typeof import("@getorrery/app")>();
+  return { ...older, threads: undefined };
+});
+
+it("loads in an app with no threads, and keeps its queue there", () => {
+  expect(threads).toBeUndefined();
+  const app = createDouble().install();
+  saveQueue(putAgent({}, { id: "t1", name: "docs", cwd: "/p", machine: "local" }, [{ path: "a.ts", header: "L:new:0", where: "line 1", text: "why" }], ""));
+  expect(readQueue().t1.comments.map((c) => c.text)).toEqual(["why"]);
+  app.uninstall();
+});
 
 // Captured from git 2.x: an edit with two hunks, a rename with an edit, a deleted file, a new file whose name has a
 // space (git ends its +++ line with a tab), and a binary.
@@ -175,7 +191,7 @@ describe("with the double", () => {
     app = createDouble({ answers: { [DIFF]: execOk(PATCH), [UNTRACKED]: execOk("notes.md\nsrc/new.ts\n") } }).install();
     const d = await loadDiff("/p/shop");
     expect(d.ok && [d.files.length, d.untracked]).toEqual([5, ["notes.md", "src/new.ts"]]);
-    expect(app.calls[0].args[2]).toEqual({ cwd: "/p/shop" });
+    expect(gitCalls(app)[0].args[2]).toEqual({ cwd: "/p/shop" });
   });
 
   it("says a repository without a commit has nothing to compare with", async () => {
@@ -223,7 +239,7 @@ describe("comments on a line", () => {
 
   it("sets, replaces and removes a line's comment, quoting the line", () => {
     let cs = setLineComment([], a, "new", 1, " why two? ");
-    expect(cs).toEqual([{ path: "src/a.ts", header: "L:new:1", where: "line 2", text: "why two?", quote: "two" }]);
+    expect(cs).toMatchObject([{ path: "src/a.ts", header: "L:new:1", where: "line 2", text: "why two?", quote: "two" }]);
     cs = setLineComment(cs, a, "new", 1, "again");
     expect(cs.map((c) => c.text)).toEqual(["again"]);
     expect(lineOfComment(cs[0])).toEqual({ side: "new", line: 1 });
@@ -265,6 +281,9 @@ describe("comments on a line", () => {
   });
 });
 
+/** The reads, without the question of where the repository's top is (unanswered here: the folder itself). */
+const gitCalls = (app: Double) => app.calls.filter((c) => c.fn === "exec" && (c.args[1] as string[])[0] !== "rev-parse");
+
 // `git diff HEAD -M --numstat -z` for the same changes as PATCH.
 const NUMSTAT = ["1\t1\tsrc/a.ts", "1\t1\t", "old.ts", "new.ts", "0\t2\tdel.ts", "1\t0\tsp ace.txt", "-\t-\ti.png", ""].join("\0");
 
@@ -292,6 +311,7 @@ describe("the file list from numstat", () => {
     ];
     const m = commentCounts(cs);
     expect([m.get("a.ts"), m.get("b.ts"), m.get("c.ts")]).toEqual([2, 1, undefined]);
+    expect(commentCounts([{ path: "a.ts", n: 2 }, { path: "a.ts", n: 1 }]).get("a.ts")).toBe(3);
     expect(commentCounts([]).size).toBe(0);
   });
 });
@@ -311,7 +331,7 @@ describe("the list and the patches with the double", () => {
     const l = await loadList("/p/shop");
     expect(l.ok && [l.files.map((f) => f.path), l.untracked]).toEqual([["src/a.ts", "new.ts", "del.ts", "sp ace.txt", "i.png", "notes.md"], []]);
     expect(l.ok && l.files[5]).toEqual({ path: "notes.md", added: 0, deleted: 0, binary: false, isNew: true });
-    expect(app.calls.map((c) => (c.args[1] as string[]).includes("--numstat") || (c.args[1] as string[])[0] === "ls-files")).toEqual([true, true]);
+    expect(gitCalls(app).map((c) => (c.args[1] as string[]).includes("--numstat") || (c.args[1] as string[])[0] === "ls-files")).toEqual([true, true]);
   });
 
   it("says why the list could not be read, with the fix", async () => {
@@ -328,8 +348,8 @@ describe("the list and the patches with the double", () => {
     await cache.want(files[0]);
     await cache.want(files[1]);
     await cache.want(files[4]);
-    expect(app.calls.length).toBe(2);
-    expect(app.calls[0].args[2]).toEqual({ cwd: "/p/shop" });
+    expect(gitCalls(app).length).toBe(2);
+    expect(gitCalls(app)[0].args[2]).toEqual({ cwd: "/p/shop" });
     const a = cache.get("src/a.ts");
     expect(a?.state === "ok" && a.file.hunks.length).toBe(2);
     const r = cache.get("new.ts");
@@ -361,7 +381,7 @@ describe("the list and the patches with the double", () => {
     await cache.want(files[2]);
     expect(cache.get("del.ts")).toEqual({ state: "failed", why: "del.ts has no changes now.", fix: "Press r to read the diff again." });
     await cache.want(files[0], true);
-    expect(app.calls.length).toBe(3);
+    expect(gitCalls(app).length).toBe(3);
   });
 });
 
@@ -380,7 +400,7 @@ describe("new files, against empty", () => {
     const r = await loadNewPatch("/p", "notes.md");
     expect(r.ok && r.files.map((f) => [f.path, f.hunks.length, f.from])).toEqual([["notes.md", 1, undefined]]);
     const f = r.ok ? r.files[0] : undefined;
-    expect(setLineComment([], f!, "new", 1, "why?")).toEqual([{ path: "notes.md", header: "L:new:1", where: "line 2", text: "why?", quote: "second" }]);
+    expect(setLineComment([], f!, "new", 1, "why?")).toMatchObject([{ path: "notes.md", header: "L:new:1", where: "line 2", text: "why?", quote: "second" }]);
   });
 
   it("says why a new file could not be read", async () => {

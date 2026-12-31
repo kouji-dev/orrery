@@ -8,6 +8,7 @@
 // and call `orrery_app::session::serve(&core, node, token)` once in main.rs.
 import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { call, explain, on } from "../orrery.js";
+import { turns } from "../panels.js";
 import { CatalogNode } from "./node.js";
 import { color, muted } from "./look.js";
 import { pending, Screen, type Ctx, type Send } from "./screen.js";
@@ -72,6 +73,9 @@ export function OrreryTab(p: OrreryTabProps) {
     said.set(null);
     call("session.send", { key: p.id, request }).catch((e) => said.set(explain(e)));
   };
+  // What `sendText` sends this agent (its comments): a turn, after the same question.
+  turns.set(p.id, (text) => call("session.send", { key: p.id, request: { t: "turn.submit", input: { text } } }));
+  cleanup(() => turns.delete(p.id));
 
   // While a prompt is asked and this tab shows: y a n d answer it, Esc stops the turn.
   effect(() => {

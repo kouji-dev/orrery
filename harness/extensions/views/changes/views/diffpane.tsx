@@ -1,31 +1,57 @@
-import { DiffView, ds, palette } from "@getorrery/app/ui";
-import { diffTints } from "./changes";
+import { DiffView, ds, focusRing, palette, Text, View } from "@getorrery/app/ui";
+import { diffTints, type Spot } from "./changes";
+
+type Side = "old" | "new";
+type Point = { x: number; y: number };
+/** The threads of a file: where they hang, what draws one, and what a line or a range (from 0) commented on calls. */
+export interface Notes {
+  at: Spot[];
+  draw: (id: string) => unknown;
+  add: (side: Side, start: number, end: number, at?: Point) => void;
+  /** Where the pointer is over the diff. */
+  over: (at?: Point) => void;
+}
 
 /** The change's diff as the board draws it: a sign column, muted numbers, green and red rows (drop-in for `<DiffView>`). */
-export function DiffPane(p: { old: string; new: string; name: string; split: boolean }) {
+export function DiffPane(p: { old: string; new: string; name: string; split: boolean; notes?: Notes }) {
   const t = diffTints(palette);
+  const noted = p.notes
+    ? {
+        onLineNumberPress: ({ line }: { line: { side: Side; line: number } }) => p.notes?.add(line.side, line.line, line.line),
+        renderAddAnnotation: (r: { side: Side; start: number; end: number }) => (
+          <View accessibilityLabel="Comment on these lines" onPress={(e: any) => p.notes?.add(r.side, r.start, r.end, e?.pagePosition)} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
+            <Text style={{ fontSize: 12, fontWeight: "700", color: palette.onPri }}>+</Text>
+          </View>
+        ),
+        renderAnnotation: (a: { id: string }) => p.notes?.draw(a.id),
+      }
+    : {};
   return (
-    <DiffView
-      style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-      oldValue={p.old}
-      newValue={p.new}
-      language={p.name.slice(p.name.lastIndexOf("/") + 1)}
-      layout={p.split ? "split" : "unified"}
-      indicators="classic"
-      fontFamily={ds.mono}
-      fontSize={13}
-      lineHeight={18}
-      styles={{
-        lineNumber: { color: palette.d },
-        lineNumberAdded: { color: palette.d },
-        lineNumberDeleted: { color: palette.d },
-        lineAdded: { backgroundColor: t.addBg },
-        lineDeleted: { backgroundColor: t.delBg },
-        indicatorAdded: { color: t.add },
-        indicatorDeleted: { color: t.del },
-        wordAdded: { backgroundColor: t.addWord },
-        wordDeleted: { backgroundColor: t.delWord },
-      }}
-    />
+    <View onMouseMove={p.notes ? (e: { pagePosition?: Point }) => p.notes?.over(e?.pagePosition) : undefined} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+      <DiffView
+        style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+        oldValue={p.old}
+        newValue={p.new}
+        language={p.name.slice(p.name.lastIndexOf("/") + 1)}
+        layout={p.split ? "split" : "unified"}
+        indicators="classic"
+        fontFamily={ds.mono}
+        fontSize={13}
+        lineHeight={18}
+        annotations={(p.notes?.at ?? []).map(({ id, side, line }) => ({ id, side, line }))}
+        {...noted}
+        styles={{
+          lineNumber: { color: palette.d },
+          lineNumberAdded: { color: palette.d },
+          lineNumberDeleted: { color: palette.d },
+          lineAdded: { backgroundColor: t.addBg },
+          lineDeleted: { backgroundColor: t.delBg },
+          indicatorAdded: { color: t.add },
+          indicatorDeleted: { color: t.del },
+          wordAdded: { backgroundColor: t.addWord },
+          wordDeleted: { backgroundColor: t.delWord },
+        }}
+      />
+    </View>
   );
 }

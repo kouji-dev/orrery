@@ -14,7 +14,7 @@
 //   as in a browser: held, or clicked then moved, the page goes the pointer's way, faster the farther from where it
 //   started, and a table or code block it started on goes sideways; a release (held), any press, esc or the pointer
 //   leaving ends it. nsh reports no middle press, so a hold starts at its first move. Text selected in a block shows Comment at
-//   the selection's end, which opens the comment dialog on the block's lines, quoting the selection (`comment.tsx`;
+//   the selection's end, which comments on the block's lines (`comment.tsx`;
 //   a selection stays inside one block, each a document of its own to nsh). The page keys scroll it while it shows
 //   alone (the hidden Editor keeps the focus); with Source beside it they are the Editor's.
 // - Local history keeps the newest 30 copies of a file, 5 MB together, in the agent's folder: on a remote machine,
@@ -55,7 +55,9 @@ import {
   View,
 } from "@getorrery/app/ui";
 import { Outline } from "./outline";
-import { askPicked, asking, marks, picked, type Box } from "./comment";
+import * as kit from "@getorrery/app/ui";
+import { askPicked, asking, marks, picked, read, reading, type Box } from "./comment";
+import type { Spot } from "./review";
 import { baseName, hasLongLine, openInPane, sessionAt, type Doc } from "./files";
 import {
   age,
@@ -161,7 +163,7 @@ function Wide(p: { children?: unknown; onMiddle?: (by: Sideways) => void }) {
 }
 
 /** What nsh's TextView says of its selection (`onSelectionChange`): the text, and its box in the view when known. */
-type Selected = { text?: string; start?: number; bounds?: Box | null };
+type Selected = { text?: string; start?: number; bounds?: Box | null; pageBounds?: Box | null };
 
 /**
  * Made once per file and kept while Source shows (hidden), so its place survives Source <-> Preview and a save.
@@ -169,9 +171,10 @@ type Selected = { text?: string; start?: number; bounds?: Box | null };
  * pagedown, space, home, end, up, down). A field of its own, unseen, takes the focus then: the hidden Editor's
  * bindings of those keys, made while it has the focus, win over any of a view's, and nsh gives the focus only to a
  * field on Windows. The File tab gives the focus back to the Editor when Source shows again.
- * `y`: where it opens (points down), once first shown; `onY` hears each scroll of a reader after that.
+ * `y`: where it opens (points down), once first shown; `onY` hears each scroll of a reader after that. `spots`: the
+ * file's threads, each a circle in its block's margin.
  */
-export function Preview(p: { text: () => string; path: string; root: string; shown?: () => boolean; keys?: () => boolean; y?: number; onY?: (y: number) => void }) {
+export function Preview(p: { spots: () => Spot[]; text: () => string; path: string; root: string; shown?: () => boolean; keys?: () => boolean; y?: number; onY?: (y: number) => void }) {
   let sv: any;
   let sink: any;
   /** The outline's keyboard route has the keys (`outline.tsx`): the page keys below stand down while it does. */
@@ -246,7 +249,7 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
     const width = signal(0);
     const onSelect = (e: Selected) => {
       const mine = picked()?.key === b().key && picked()?.path === p.path;
-      if (e?.text?.trim()) picked.set({ path: p.path, root: p.root, key: b().key, start: b().start, end: b().end, text: e.text, at: e.bounds ?? undefined });
+      if (e?.text?.trim()) picked.set({ path: p.path, root: p.root, key: b().key, start: b().start, end: b().end, text: e.text, at: e.bounds ?? undefined, page: e.pageBounds ?? undefined });
       else if (mine) picked.set(null);
     };
     const body = (bars: boolean) => <Markdown markdown={b().text} selectable links="report" scrollbars={bars} onLinkPress={onLink} loadImage={load} onSelectionChange={(e) => onSelect(e as Selected)} />;
@@ -259,13 +262,15 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
       const top = at ? Math.max(0, at.origin.y + at.size.height - 24) : 0;
       return (
         // On the press going down, as the old ADE's mousedown: the press may clear the text's selection before it ends.
-        <View style={{ position: "absolute", left, top }} onPressDown={() => askPicked()}>
-          <IconButton icon="feedback" size={22} title="Comment on selection" label="Comment on selection" onPress={() => askPicked()} />
+        <View style={{ position: "absolute", left, top }} onPressDown={() => askPicked(p.text())}>
+          <IconButton icon="feedback" size={22} title="Comment on selection" label="Comment on selection" onPress={() => askPicked(p.text())} />
         </View>
       );
     };
     /** The comments added on this block's lines this run: a mark in the margin, its notes on hover. */
     const notes = () => marks().filter((m) => m.path === p.path && m.start <= b().end && m.end >= b().start);
+    /** The threads that end in this block. */
+    const here = () => p.spots().filter((s) => s.at.lines[1] >= b().start && s.at.lines[1] <= b().end);
     // Each block is a document of its own to nsh, so the space between two is ours (it was nsh's).
     const above = () => {
       const all = blocks();
@@ -283,6 +288,13 @@ export function Preview(p: { text: () => string; path: string; root: string; sho
       >
         {b().kind === "table" || b().kind === "code" ? <Wide onMiddle={(by) => auto || (side = by)}>{body(false)}</Wide> : <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>{body(true)}</View>}
         {action()}
+        {here().length ? (
+          <View style={{ position: "absolute", right: desktop ? -24 : 0, top: 2, flexDirection: "column", gap: 4 }}>
+            {here().map((s) => (
+              <kit.ThreadMark of={s.of} size={18} on={reading()?.ids.includes(s.of.thread)} onPress={(e) => read(p, [s], e?.pagePosition)} />
+            ))}
+          </View>
+        ) : null}
         {notes().length ? (
           // In the reading column's margin, so the text does not move (the old ADE's `.md-mark`).
           <View

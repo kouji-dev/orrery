@@ -14,11 +14,11 @@ export const SPECS: (Action & { exposed: true })[] = [
   {
     id: "review.list",
     title: "Review: list changes and comments",
-    description: "Lists the files changed since the last commit, with their line counts, and the review comments queued for the session. Only reads." + CALL,
+    description: "Lists the files changed since the last commit, with their line counts, of the session's repository. Only reads." + CALL,
     returns: {
       files: { type: "array", description: "Objects { path, added, deleted, binary, isNew }; path is from the repository's top." },
       more: { type: "number", description: "New files past the first 20, not listed." },
-      comments: { type: "array", description: "Objects { path, where, text }: what Send would give the session, in order." },
+      comments: { type: "array", description: "Objects { path, where, text } in an app older than comments; empty in this one, whose list of comments only the person reads." },
     },
     exposed: true,
   },

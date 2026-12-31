@@ -15,8 +15,14 @@ clipboard), Copy prompt copies it; agents list, add, edit and move tickets throu
 
 Check: `pnpm exec tsc --noEmit` and `pnpm exec vitest run` in this folder.
 
+## Comments
+
+**Comment**, on a ticket's page, opens the app's box on that ticket (`threads`, decision 0217); the thread belongs to the
+view's session, and its circle is on the ticket's row and page until it is resolved.
+
 ## Limits
 
+- Pressing a ticket's thread in the app's list opens its card, not the ticket. An app from before `threads` has no Comment.
 - One file per workspace (the agent's folder); no sync between machines.
 - Last write wins when two windows edit the same ticket at the same moment (each save reads the file first).
 - Tags are free text: lowercase, trimmed, unique, at most 8 to a ticket, 24 characters each; no colours or rename.

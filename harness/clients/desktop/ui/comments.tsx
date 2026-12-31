@@ -1,0 +1,662 @@
+// Comments (decision 0217, proposed; boards #comments-*): the list of every session, the list of one, a thread, and the
+// box to write in. One flyout over the views and the terminals, as the switcher is: opened from the shell's buttons, or
+// by a view's `threads.write` and `threads.open`. Only here is a comment typed, changed, sent or resolved: a view draws
+// words and circles, never a field. The rules are `threads.ts`'s, the threads and Send `thread-store.ts`'s.
+import * as nsh from "nsh";
+import { cleanup, computed, effect, List, signal, Text, untracked, View } from "nsh";
+import { Badge, Button, Field, Icon, IconButton, Markdown, Notice, Scroll, Seg, ThreadMark, clockText, ds, focusRing, fs, keyText, keymap, palette, radius, threadPlace, tip, whoTone } from "@getorrery/app/ui";
+import { call, explain, on, post } from "app/orrery.js";
+import { popup, refocus, say, screen, viewFocus, views } from "app/state.js";
+import { threadsAsked } from "app/wiring.js";
+import { isChanges } from "./arrange.js";
+import { escCloses, flyoutAt, launchers, loadLaunchers, markOf, question } from "./bits.js";
+import { inFolder } from "./goto.js";
+import { start } from "./lifecycle.js";
+import { plainLine } from "./lines.js";
+import { ago } from "./needs.js";
+import { changesFor, fileChanges, openChanges } from "./pane.js";
+import { openFile } from "./screens/goto.js";
+import { folderOf, sessionOfId, sessions } from "./sessions.js";
+import { H, PANE_HEAD, TOP, W, dirOf, footerBlocks, paneIdOf, paneRect, popupFrame, repoOf, sessionTab, viewBlocks } from "./shell.js";
+import { sidebarBlocks } from "./sidebar.js";
+import { Mark } from "./switcher.js";
+import { showSession } from "./tabs.js";
+import { entries, entryFor, left, notSent, problems, runningTab, sendComments, threadIn } from "./thread-store.js";
+import { Drafts, badge, counts, nextOpen, plural, rowsOf, toSendIn, toneOf, unsent, type By, type Comment, type Entry, type Filter, type Place, type Row, type Thread } from "./threads.js";
+
+/** A point of the window. */
+type At = { x: number; y: number };
+/** What the flyout shows: a thread, else the box, else the list. */
+interface Show {
+  /** The list, shown or behind the thread: every session's, or one's (its id). */
+  list?: "all" | string;
+  thread?: { session: string; id: string };
+  box?: { session: string; place: Place; via: string; done: (r: { thread: string } | null) => void };
+  /** Where the press was; none: at the list's place. */
+  at?: At;
+  /** The view that had the keys: they go back to it. */
+  key?: string;
+}
+const shown = signal<Show | null>(null);
+const filter = signal<Filter>("open");
+/** The person's own unsent comment being changed in the thread's field. */
+const editing = signal<string | null>(null);
+/** The thread shown last, for Next open comment. */
+let last: string | undefined;
+const drafts = new Drafts();
+
+/**
+ * Shows it, in place of what was shown. On Windows a field of the shell does not take the keys from a view's window by
+ * itself: the host is told no view has them. Told each time: it knows of presses in views the shell never hears.
+ */
+function show(next: Show) {
+  const was = untracked(shown);
+  if (was?.box && was.box !== next.box) was.box.done(null);
+  editing.set(null);
+  if (next.thread) last = next.thread.id;
+  shown.set({ ...next, key: next.key ?? was?.key ?? untracked(viewFocus) ?? undefined });
+  post("viewFocus", { key: null });
+}
+/** Closes it. The keys go back to where they were, unless something else took them (`elsewhere`: a press in a view, a screen). */
+function shut(elsewhere = false) {
+  const was = untracked(shown);
+  if (!was) return;
+  shown.set(null);
+  editing.set(null);
+  was.box?.done(null);
+  if (elsewhere) return;
+  if (was.key) post("viewFocus", { key: was.key });
+  else refocus.update((n) => n + 1);
+}
+/** Esc and the back arrow: the change being typed, then the thread's list, then all of it. */
+function back() {
+  const s = untracked(shown);
+  if (untracked(editing)) editing.set(null);
+  else if (s?.thread && s.list) show({ list: s.list, key: s.key });
+  else shut();
+}
+
+/** The list of every session's comments, or of one's. */
+export function openComments(session?: string) {
+  filter.set("open");
+  show({ list: session ?? "all" });
+}
+/** Commands' Next open comment: the one after the last shown, by file and line, session after session. */
+export function openNextComment() {
+  const next = nextOpen(untracked(entries).filter((e) => e.listed), last);
+  if (!next) return say("No comment is open");
+  toThread("all", next.session, next.thread);
+}
+
+/** The place to open once the session is in front and its repository known: a place's file is named from its top. */
+const seek = signal<{ name: string; place: Place } | null>(null);
+/** A thread pressed in a list: its session to the front, its file at the place, the thread over them. */
+function toThread(list: string, session: string, id: string) {
+  const s = sessionOfId(session);
+  const t = untracked(() => threadIn(session, id));
+  show({ list, thread: { session, id } });
+  if (!s || !t) return;
+  showSession(s.name);
+  if ("file" in t.place) seek.set({ name: s.name, place: t.place });
+}
+function openPlace(name: string, place: Place, top: string) {
+  if (!("file" in place)) return;
+  const t = sessionTab(name);
+  const path = inFolder(top, String(place.file));
+  // A deleted line stands in Changes only. The dialog open already: it shows the file, or it would hide it.
+  if (place.side === "old" || popupFrame()?.view.ext === "changes") {
+    const v = changesFor(t) ?? fileChanges(views());
+    if (!v) return say("✗ No extension here shows changes: install Changes (Add-ons), then open the comment again.");
+    openChanges(v.key, t, path);
+    // It took the keys as it opened: they are the thread's.
+    return post("viewFocus", { key: null });
+  }
+  popup.set(null);
+  openFile(path, dirOf(t), place.lines?.[0]);
+}
+
+// ── Who wrote ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A comment's writer as it is drawn: a session by the name it has now, never by one it chose for its words. */
+function writer(by: By, moved?: boolean): { kind: By["kind"]; label: string; face: string; tone: 0 | 1 | 2 | 3 | 4 } {
+  if (by.kind === "person") return { kind: "person", label: "You", face: "YO", tone: 0 };
+  if (by.kind === "extension") {
+    const title = plainLine(by.title) || by.ext;
+    return { kind: "extension", label: moved ? `Moved from ${title}` : title, face: (title.match(/[\p{L}\p{N}]/gu) ?? []).slice(0, 2).join("").toUpperCase(), tone: toneOf(by.ext) };
+  }
+  loadLaunchers();
+  const name = plainLine(sessionOfId(by.session)?.name ?? by.name);
+  return { kind: "agent", label: name, face: launchers().find((l) => l.id === by.agent)?.glyph ?? name.slice(0, 1).toUpperCase(), tone: toneOf(by.session) };
+}
+const markFor = (t: Thread) => ({ thread: t.id, place: t.place as any, state: t.state, comments: t.comments.length, toSend: toSendIn(t), by: writer(t.comments[0]?.by ?? { kind: "person" }, t.comments[0]?.moved) });
+/** Its first words, on one line. */
+const gist = (t: Thread) => plainLine(t.comments[0]?.text ?? "");
+
+function Face(p: { of: () => ReturnType<typeof writer>; size: number }) {
+  const c = () => whoTone(p.of().tone) ?? palette.d;
+  return (
+    <View style={{ width: p.size, height: p.size, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, borderWidth: 1, borderColor: c(), backgroundColor: palette.bar }}>
+      <Text style={{ fontSize: Math.round(p.size * 0.44), fontWeight: "600", color: palette.ink }}>{p.of().face}</Text>
+    </View>
+  );
+}
+
+// ── The buttons ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The button of the top bar (no `session`), of a session's header and of the Changes dialog's title: the number to
+ * send, else the number open. There only while a comment is open; the top bar's also while a file of comments does not
+ * read, or some have no session any more.
+ */
+export function CommentsButton(p: { session?: () => string | undefined; bar?: boolean }) {
+  const mine = () => (p.session ? [entryFor(p.session())].filter((e): e is Entry => !!e) : entries());
+  const n = () => badge(mine());
+  const wrong = () => !p.session && problems().length + left().length > 0;
+  const here = () => shown()?.list === (p.session ? p.session() : "all");
+  const says = () => (n().n ? `Comments: ${n().n} ${n().send ? "to send" : "open"}` : "Comments: something needs you");
+  return (
+    <Each of={mine().some((e) => e.open) || wrong() ? [1] : []}>
+      {() => (
+        <View
+          tooltip={tip(p.session ? `${says()} in this session` : `${says()} in every session`)}
+          accessibilityLabel={p.session ? "Comments of this session" : "Comments"}
+          onPress={() => openComments(p.session?.())}
+          hoverStyle={p.bar ? { borderColor: ds.hair2 } : { backgroundColor: palette.chip }}
+          focusVisibleStyle={focusRing()}
+          style={{ height: p.bar ? 26 : 24, flexDirection: "row", alignItems: "center", gap: p.bar ? 6 : 5, paddingHorizontal: p.bar ? 8 : 6, borderRadius: 5, borderWidth: 1, borderColor: p.bar || here() ? ds.hair : "transparent", backgroundColor: here() ? palette.chip : p.bar ? palette.bar : "transparent", cursor: "pointer", flexShrink: 0 }}
+        >
+          <Icon name="chat" size={p.bar ? 14 : 13} tone={n().send || here() ? "ac" : "d"} />
+          {p.bar ? null : <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: here() ? palette.ink : palette.d }}>Comments</Text>}
+          <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{n().n ? String(n().n) : "!"}</Text>
+        </View>
+      )}
+    </Each>
+  );
+}
+
+// ── The flyout ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Where a view stands in the window. */
+function blockOf(key: string): At | undefined {
+  const f = popupFrame();
+  if (f?.view.key === key) return { x: f.x + 1, y: f.y + 40 };
+  return [...viewBlocks(), ...sidebarBlocks(), ...footerBlocks()].find((b) => b.key === key);
+}
+/** A view's own `threads.write` or `threads.open`, checked by the host; `at` is in the view's points (0, 0: none, the list's place then). */
+async function asked(a: { key: string; ext: string; what: string; args: any }): Promise<unknown> {
+  const { session, thread, place, at } = a.args ?? {};
+  const b = untracked(() => blockOf(a.key));
+  const from = b && (at?.x || at?.y) ? { x: b.x + (Number(at.x) || 0), y: b.y + (Number(at.y) || 0) + 8 } : undefined;
+  if (typeof session !== "string" || !sessionOfId(session)) throw { refused: { why: "the comment's session is not in the app's list", fix: "show a session, then try again" } };
+  if (a.what === "write") return new Promise((done) => show({ box: { session, place: place ?? {}, via: a.ext, done }, at: from, key: a.key }));
+  if (typeof thread !== "string") return openComments(session), {};
+  if (!untracked(() => threadIn(session, thread))) throw { refused: { why: "that comment is gone", fix: "read the comments again: threads.of()" } };
+  return show({ thread: { session, id: thread }, at: from, key: a.key }), {};
+}
+
+const MARGIN = 8;
+/** Mounted once, last: over the terminals, a view's dialog and the panes. */
+export function ThreadsHost() {
+  threadsAsked.show = asked;
+  cleanup(() => (threadsAsked.show = undefined));
+  // A press in a view. Another app in front (`away`) leaves it: people copy from there into their comment.
+  cleanup(on("menu.close", (d) => void (d?.away || shut(true))));
+  // A pane or a view opened under it (a thread's own file) is given the keys as it opens: what is typed for the comment
+  // would go into the file. They stay here, and are that view's once this closes. After the turn: the giver posts last.
+  // Null is a terminal's turn (a thread's session shown): the view that had them before may be hidden by now.
+  effect(() => {
+    const key = viewFocus();
+    if (!untracked(shown)) return;
+    setTimeout(() => {
+      const now = untracked(shown);
+      if (!now) return;
+      shown.set({ ...now, key: key ?? undefined });
+      if (key) post("viewFocus", { key: null });
+    }, 0);
+  });
+  effect(() => {
+    // Send and a question come over it and give it back; any other screen takes its place.
+    if (screen() && screen() !== "send") untracked(() => shut(true));
+  });
+  effect(() => {
+    const s = seek();
+    if (!s) return;
+    const repo = repoOf(sessionTab(s.name));
+    if (repo === undefined) return;
+    untracked(() => {
+      seek.set(null);
+      openPlace(s.name, s.place, repo?.top ?? dirOf(sessionTab(s.name)));
+    });
+  });
+  const open = computed(() => (question() || screen() ? null : shown()));
+  const id = (s: Show) => (s.thread ? `thread:${s.thread.id}` : s.box ? "box" : `list:${s.list}`);
+  return (
+    <Each of={open() ? [open()!] : []} key={id}>
+      {(s: () => Show) => <Flyout s={s} />}
+    </Each>
+  );
+}
+
+function Flyout(p: { s: () => Show }) {
+  const first = untracked(p.s);
+  const tall = signal(0);
+  const w = () => Math.min(W() - 2 * MARGIN, first.list === "all" ? 480 : first.list ? 380 : 400);
+  const at = (): At => {
+    const s = p.s();
+    if (s.at) return s.at;
+    if (s.list === "all") return { x: W() - w() - 12, y: TOP + 4 };
+    // One session's: at its pane's right edge, or under the title of the dialog that covers it.
+    const f = popupFrame();
+    if (f) return { x: f.x + f.w - w() - MARGIN, y: f.y + 44 };
+    const name = sessionOfId(s.list ?? s.thread?.session ?? "")?.name;
+    const r = paneRect(name ? paneIdOf(sessionTab(name)) : null);
+    return { x: r.x + r.w - w() - 4, y: r.y + PANE_HEAD + 4 };
+  };
+  const x = () => Math.round(Math.max(MARGIN, Math.min(at().x, W() - w() - MARGIN)));
+  const y = () => Math.round(Math.max(MARGIN, Math.min(at().y, H() - tall() - MARGIN)));
+  const most = () => Math.min(640, H() - 2 * MARGIN);
+  effect(() => void (tall() && flyoutAt("comments", { x: x(), y: y(), w: w(), h: tall() })));
+  cleanup(() => flyoutAt("comments", null));
+  cleanup(keymap.bind({ escape: back }, { when: "always" }));
+  cleanup(escCloses(back));
+  return (
+    <View style={{ position: "fixed", left: 0, top: 0, width: W(), height: H() }} onPress={() => shut()}>
+      <View
+        onPress={() => undefined}
+        focusable={false}
+        accessibilityLabel={first.thread ? "Comment thread" : first.box ? "Write a comment" : "Comments list"}
+        onLayout={(e: any) => tall.set(Math.round(e?.bounds?.size?.height ?? 0))}
+        style={{ position: "absolute", left: x(), top: y(), width: w(), maxHeight: most(), flexDirection: "column", overflow: "hidden", borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.lg, backgroundColor: ds.elev, boxShadow: ds.shadow, fontFamily: ds.ui }}
+      >
+        {first.thread ? <Card at={first.thread} list={first.list} /> : first.box ? <Box box={first.box} /> : <Lists only={first.list === "all" ? undefined : first.list} w={w()} most={most()} />}
+      </View>
+    </View>
+  );
+}
+
+const Head = (p: { children?: any }) => (
+  <View style={{ height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+    {p.children}
+    <IconButton icon="close" size="sm" title="Close" label="Close comments" onPress={() => shut()} />
+  </View>
+);
+const Title = (p: { text: string }) => <Text tooltip={tip(p.text)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>{p.text}</Text>;
+const Sub = (p: { text: string; tip?: string }) => <Text tooltip={tip(p.tip)} style={{ numberOfLines: 1, flexShrink: 100, minWidth: 0, fontSize: 12, color: palette.d }}>{p.text}</Text>;
+const Grow = () => <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} />;
+const Quote = (p: { text: string }) => (
+  <Scroll style={{ maxHeight: 128, flexShrink: 0, marginHorizontal: 12, marginBottom: 10, borderWidth: 1, borderColor: ds.hair, borderRadius: radius.sm, backgroundColor: ds.well }}>
+    <Text style={{ paddingVertical: 8, paddingHorizontal: 10, fontFamily: ds.mono, fontSize: 12, lineHeight: 18, color: palette.d2 }}>{p.text}</Text>
+  </Scroll>
+);
+/** Takes the keys where there is no field: the arrows and Enter walk the list, and none of it reaches the terminal. */
+const Catcher = (p: { hold: (r: any) => void }) => <View focusable autoFocus ref={(r: any) => (p.hold(r), [0, 50, 200].forEach((ms) => setTimeout(() => r?.focus?.(), ms)))} style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, opacity: 0 }} />;
+
+function copy(text: string, done: string) {
+  try {
+    (nsh as any).Clipboard.writeText(text);
+    say(`✓ ${done}`);
+  } catch (e) {
+    say(`✗ Not copied: ${explain(e)}. Try again`);
+  }
+}
+
+// ── The lists ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const TALL: Record<Row["k"], number> = { problem: 58, left: 66, apart: 28, session: 36, stopped: 40, thread: 74 };
+const NONE: Record<Filter, string> = { open: "No comment is open.", send: "Nothing waits to be sent.", resolved: "No comment is resolved." };
+const FILTERS: [Filter, string][] = [["open", "Open"], ["send", "To send"], ["resolved", "Resolved"]];
+const stoppedNow = (e: Entry) => !runningTab(e.name);
+
+function Lists(p: { only?: string; w: number; most: number }) {
+  const mine = () => (p.only ? [entryFor(p.only)].filter((e): e is Entry => !!e) : entries());
+  const rows = computed(() => rowsOf(mine(), filter(), { only: p.only, stopped: stoppedNow, problems: problems(), left: left() }));
+  const walk = () => rows().filter((r): r is Row & { k: "thread" } => r.k === "thread");
+  const pick = signal<string | null>(null);
+  const on = () => pick() ?? walk()[0]?.id;
+  const n = () => counts(mine());
+  const e = () => mine()[0];
+  const why = () => (notSent() && (!p.only || notSent()!.session === p.only) ? notSent()!.text : "");
+  cleanup(() => notSent.set(null));
+  let list: any;
+  let keys: any;
+  const move = (by: number) => {
+    const all = walk();
+    const i = Math.max(0, Math.min(all.length - 1, all.findIndex((r) => r.id === on()) + by));
+    if (!all[i]) return;
+    pick.set(all[i].id);
+    // nsh gives Enter to a button that has the focus before any binding: the arrows take it back for the row.
+    keys?.focus?.();
+    list?.scrollToIndex?.({ index: rows().findIndex((r) => r.id === all[i].id), animated: false });
+  };
+  const go = (r: Row | undefined) => r?.k === "thread" && toThread(p.only ?? "all", r.e.session, r.t.id);
+  cleanup(keymap.bind({ up: () => move(-1), down: () => move(1), enter: () => go(walk().find((r) => r.id === on())) }, { when: "always" }));
+  const clear = () => {
+    const at = e();
+    if (!at) return;
+    question.set({
+      title: `Delete the ${plural(n().resolved, "resolved thread")} of ${at.name}?`,
+      text: "Their comments go for good: this has no Undo.",
+      yes: "Delete",
+      act: () => void call("threads", { op: "clear", session: at.session }).catch((err) => say(`✗ Not deleted: ${explain(err)}`)),
+    });
+  };
+  // Cells are recycled across the kinds of row: the choice (`rowOf`) is made in the JSX, so it follows the cell.
+  // Every row has its height, so the list is as tall as its rows and no taller than the window leaves.
+  const height = () => Math.min(p.most - (why() ? 170 : 83), rows().reduce((h, r) => h + TALL[r.k], 0));
+  return (
+    <>
+      {/* First, so Tab goes on to the list's own buttons. */}
+      <Catcher hold={(r) => (keys = r)} />
+      <Head>
+        <Icon name="chat" size={14} tone="ac" />
+        <Title text="Comments" />
+        {p.w < 420 && !p.only ? null : <Sub text={p.only ? (e()?.name ?? "") : "in every session"} />}
+        <Grow />
+        {p.only && filter() === "resolved" && n().resolved ? <Button text="Clear resolved" icon="trash" kind="ghost" size="sm" onPress={clear} /> : null}
+        {p.only && filter() !== "resolved" && e()?.toSend && !stoppedNow(e()!) ? <Button text={`Send ${e()!.toSend}`} icon="send" kind="primary" size="sm" onPress={() => void sendComments(e()!.session)} /> : null}
+      </Head>
+      <View style={{ height: 41, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+        <Seg
+          text
+          label="Which comments"
+          value={filter()}
+          options={FILTERS.map(([value, word]) => ({ value, label: `${word} ${n()[value]}` }))}
+          onChange={(v) => {
+            filter.set(v as Filter);
+            pick.set(null);
+          }}
+        />
+        <Grow />
+        {p.w < 380 ? null : <Sub text="Newest first" />}
+      </View>
+      {why() ? <View style={{ padding: 8, flexShrink: 0 }}><Notice kind="er" text={why()} /></View> : null}
+      {rows().length ? (
+        <List ref={(r: any) => (list = r)} each={rows()} keyExtractor={(r: Row) => r.id} estimatedItemSize={74} style={{ height: height(), flexShrink: 0 }}>
+          {(r: () => Row) => <View style={{ height: TALL[r().k], flexShrink: 0 }}>{rowOf(r(), () => on() === r().id, () => go(r()), p.w)}</View>}
+        </List>
+      ) : (
+        <Text style={{ padding: 28, textAlign: "center", fontSize: 13, color: palette.d }}>{mine().length ? NONE[filter()] : "No comment yet: press + beside a line in Changes, Files or Review."}</Text>
+      )}
+    </>
+  );
+}
+
+const LINE = { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair } as const;
+function rowOf(r: Row, on: () => boolean, go: () => void, w: number) {
+  if (r.k === "thread") return <ThreadRow t={r.t} on={on} onPress={go} />;
+  if (r.k === "session") return <SessionRow e={r.e} w={w} />;
+  if (r.k === "apart") return <View style={{ ...LINE, height: TALL.apart }}><Sub text="Not in the list" /></View>;
+  if (r.k === "stopped")
+    return (
+      <View style={{ ...LINE, height: TALL.stopped }}>
+        <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d }}>{`${r.e.name} is stopped: start it, then send.`}</Text>
+        <Button text="Start" icon="play" kind="primary" size="sm" onPress={() => void start(r.e.name)} />
+      </View>
+    );
+  if (r.k === "problem") {
+    const text = `${r.problem.why}. ${r.problem.fix}`.replace(/([^.])$/, "$1.");
+    return (
+      <View style={{ ...LINE, height: TALL.problem }}>
+        <Icon name="alert" size={14} tone="er" />
+        <Text selectable tooltip={tip(text)} style={{ numberOfLines: 2, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, lineHeight: 18, color: palette.ink }}>{text}</Text>
+      </View>
+    );
+  }
+  const l = r.left;
+  const forget = () =>
+    question.set({
+      title: `Forget ${l.comments.length === 1 ? "this comment" : `these ${l.comments.length} comments`}?`,
+      text: "They are deleted for good: this has no Undo. Copy them first to keep the words.",
+      yes: "Forget",
+      act: () => void call("threads", { op: "forget", left: l.name }).catch((err) => say(`✗ Not forgotten: ${explain(err)}`)),
+    });
+  return (
+    <View style={{ ...LINE, height: TALL.left, flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 6 }}>
+      <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.ink }}>{`${plural(l.comments.length, "comment")} of ${plainLine(l.name)} ${l.comments.length === 1 ? "has" : "have"} no session any more.`}</Text>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        <Button text="Copy" icon="copy" size="sm" onPress={() => copy(l.comments.join("\n\n"), `Copied ${plural(l.comments.length, "comment")}`)} />
+        <Button text="Forget" icon="trash" kind="ghost" size="sm" onPress={forget} />
+      </View>
+    </View>
+  );
+}
+
+function SessionRow(p: { e: Entry; w: number }) {
+  const s = () => sessions().find((x) => x.id === p.e.session) ?? { name: p.e.name };
+  return (
+    <View style={{ ...LINE, height: TALL.session, backgroundColor: palette.bar }}>
+      {p.e.listed ? <Mark s={s} /> : <Icon name="terminal" size={14} tone="d" />}
+      <Title text={plainLine(p.e.name)} />
+      {/* The first to go in a narrow window. */}
+      {p.w < 420 ? null : <Sub text={`${p.e.listed ? `${folderOf(p.e.name)} · ` : ""}${ago(p.e.newest, Date.now())}`} />}
+      <Grow />
+      {p.e.toSend ? <Badge text={`${p.e.toSend} to send`} tint="at" /> : <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{p.e.threads.some((t) => t.comments.some(unsent)) ? "none to send" : "all sent"}</Text>}
+      {p.w < 420 ? null : <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{`${p.e.open} open`}</Text>}
+      {p.e.listed && p.e.toSend && !stoppedNow(p.e) ? <Button text="Send" icon="send" kind="primary" size="sm" onPress={() => void sendComments(p.e.session)} /> : null}
+    </View>
+  );
+}
+
+/** What a thread's row says at its end. */
+function standing(t: Thread): string {
+  if (t.state === "resolved") return t.resolvedAt ? `resolved ${clockText(t.resolvedAt, Date.now())}` : "resolved";
+  const sent = t.comments.flatMap((c) => c.sent.map((s) => s.at));
+  return sent.length ? `sent ${clockText(Math.max(...sent), Date.now())}` : "";
+}
+const isFile = (p: Place): p is Extract<Place, { file: string }> => "file" in p;
+function ThreadRow(p: { t: Thread; on: () => boolean; onPress: () => void }) {
+  const where = () => threadPlace(p.t.place as any);
+  /** Each writer once. */
+  const faces = () => [...new Map(p.t.comments.map((c) => [JSON.stringify(c.by), writer(c.by, c.moved)])).values()].slice(0, 4);
+  return (
+    <View
+      accessibilityLabel={`Thread ${gist(p.t)}`}
+      onPress={p.onPress}
+      hoverStyle={{ backgroundColor: palette.sel }}
+      focusVisibleStyle={focusRing()}
+      style={{ height: TALL.thread, flexDirection: "row", gap: 10, paddingVertical: 9, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: p.on() ? palette.sel : undefined, cursor: "pointer" }}
+    >
+      <ThreadMark of={markFor(p.t)} size={20} />
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
+        <Text style={{ numberOfLines: 1, fontSize: 13, lineHeight: 19, color: palette.ink }}>{gist(p.t)}</Text>
+        <View style={{ height: 18, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Icon name={isFile(p.t.place) ? "file" : "tag"} size={12} tone="d" />
+          <Sub text={W() < 420 && isFile(p.t.place) ? p.t.place.file : where()} tip={where()} />
+        </View>
+        <View style={{ height: 18, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {faces().map((f) => <Face of={() => f} size={16} />)}
+          {toSendIn(p.t) ? <Badge text="to send" tint="at" /> : <Sub text={standing(p.t)} />}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// ── A thread, and the box ───────────────────────────────────────────────────────────────────────────────────
+
+/** The field and its button. What is typed stays for the next time at that place; a refusal keeps it too. */
+function Write(p: { draft: string; hint: string; yes: () => string; save: (text: string) => Promise<unknown>; label: string }) {
+  const text = signal(drafts.get(p.draft));
+  const failed = signal("");
+  let busy = false;
+  const write = () => {
+    const typed = untracked(text);
+    const words = typed.trim();
+    if (!words || busy) return;
+    busy = true;
+    failed.set("");
+    p.save(words).then(
+      () => {
+        busy = false;
+        // What was typed meanwhile was not written: it stays.
+        if (drafts.get(p.draft) === typed) drafts.set(p.draft, "");
+        if (untracked(text) === typed) text.set("");
+      },
+      (e) => {
+        busy = false;
+        failed.set(explain(e));
+      },
+    );
+  };
+  cleanup(keymap.bind({ "ctrl+enter": write }, { when: "always" }));
+  return (
+    <View style={{ flexDirection: "column", gap: 8, flexShrink: 0, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: 1, borderColor: ds.hair }}>
+      {failed() ? <Notice kind="er" text={`Not written: ${failed()}`} /> : null}
+      <Field
+        multiline
+        autoFocus
+        value={text()}
+        placeholder={p.hint}
+        accessibilityLabel={p.label}
+        ref={(r: any) => [0, 50, 200].forEach((ms) => setTimeout(() => r?.focus?.(), ms))}
+        onChange={({ value }: any) => {
+          text.set(value);
+          drafts.set(p.draft, value);
+        }}
+        style={{ height: 72, paddingVertical: 7 }}
+      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Sub text={`Markdown · ${keyText("ctrl+enter")}`} />
+        <Grow />
+        {editing() ? <Button text="Cancel" kind="ghost" size="sm" onPress={() => (drafts.set(p.draft, ""), editing.set(null))} /> : null}
+        <Button text={p.yes()} kind="primary" size="sm" disabled={!text().trim()} onPress={write} />
+      </View>
+    </View>
+  );
+}
+
+function Box(p: { box: NonNullable<Show["box"]> }) {
+  const { session, place, via, done } = p.box;
+  const name = () => sessionOfId(session)?.name ?? "";
+  const title = isFile(place) ? threadPlace({ ...place, file: place.file.split("/").pop() ?? place.file } as any) : "at" in place ? plainLine(String(place.label)) : "the whole work";
+  const write = async (text: string) => {
+    const r = await call<{ thread: string }>("threads", { op: "write", session, place, text, via });
+    done({ thread: r.thread });
+    shut();
+  };
+  return (
+    <>
+      <Head>
+        <Icon name="chat" size={14} tone="ac" />
+        <Title text={`Comment on ${title}`} />
+        <Grow />
+      </Head>
+      <View style={{ height: 10, flexShrink: 0 }} />
+      {"quote" in place && place.quote ? <Quote text={String(place.quote)} /> : null}
+      <View style={{ paddingHorizontal: 12, paddingBottom: 10, flexDirection: "row" }}><Sub text={`to ${name()}`} /></View>
+      <Write draft={Drafts.at(session, { place })} hint="Write a comment…" label="Your comment" yes={() => "Comment"} save={write} />
+    </>
+  );
+}
+
+function Card(p: { at: { session: string; id: string }; list?: string }) {
+  const now = () => threadIn(p.at.session, p.at.id);
+  let was = untracked(now);
+  if (!was) return setTimeout(back, 0), null;
+  // The last one known: a thread deleted meanwhile stays drawn for the moment its card takes to close.
+  const t = computed(() => (was = now() ?? was!));
+  const e = () => entryFor(p.at.session);
+  // Computed: read as they are, every comment that comes in would build the field again and end what is being typed.
+  const listed = computed(() => !!e()?.listed);
+  const resolved = computed(() => t().state === "resolved");
+  const failed = signal("");
+  // Deleted here or in another window: its list, else nothing.
+  effect(() => {
+    if (!now()) untracked(back);
+  });
+  const resolve = (open: boolean) => {
+    failed.set("");
+    call("threads", { op: "resolve", session: p.at.session, thread: p.at.id, open }).catch((err) => failed.set(explain(err)));
+  };
+  const remove = (c: Comment) =>
+    question.set({
+      title: "Delete this comment?",
+      text: "It was not sent, and it cannot be brought back.",
+      yes: "Delete",
+      act: () => void call("threads", { op: "delete", session: p.at.session, thread: p.at.id, comment: c.id }).catch((err) => say(`✗ Not deleted: ${explain(err)}`)),
+    });
+  const place = (): Place => t().place;
+  const quote = () => String((place() as { quote?: string }).quote ?? "");
+  const words = () => t().comments.map((c) => `${writer(c.by, c.moved).label}: ${c.text}`).join("\n\n");
+  let scroller: any;
+  // The newest in view, and again as one is written.
+  effect(() => {
+    t().comments.length;
+    const wait = setTimeout(() => scroller?.scrollToEnd?.({ animated: false }), 0);
+    cleanup(() => clearTimeout(wait));
+  });
+  const changing = () => t().comments.find((c) => c.id === editing());
+  return (
+    <>
+      <Head>
+        {p.list ? <IconButton icon="arrow-left" size="sm" title="Back to the list" label="Back to the list" onPress={back} /> : null}
+        <ThreadMark of={markFor(t())} size={20} />
+        <Title text={gist(t())} />
+        <Grow />
+        {!listed() ? <Button text="Copy" icon="copy" size="sm" onPress={() => copy(words(), "Copied the comments")} /> : !resolved() ? <Button text="Resolve" icon="check" size="sm" onPress={() => resolve(false)} /> : <Button text="Open again" icon="refresh" size="sm" onPress={() => resolve(true)} />}
+      </Head>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, paddingTop: 10, paddingBottom: 8, paddingHorizontal: 12 }}>
+        <Icon name={isFile(place()) ? "file" : "tag"} size={12} tone="d" />
+        <Text tooltip={tip(threadPlace(place() as any))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{threadPlace(place() as any)}</Text>
+        <Grow />
+        {listed() && isFile(place()) ? <Button text="Open" icon="external" size="sm" onPress={() => seek.set({ name: e()!.name, place: place() })} /> : null}
+      </View>
+      {quote() ? <Quote text={quote()} /> : null}
+      <Scroll ref={(r: any) => (scroller = r)} style={{ flexShrink: 1, minHeight: 0, borderTopWidth: 1, borderColor: ds.hair }}>
+        <Each of={t().comments} key={(c: Comment) => c.id}>
+          {(c: () => Comment) => <Said c={c} closed={resolved} mine={() => listed() && !resolved() && c().by.kind === "person" && unsent(c())} onDelete={() => remove(c())} />}
+        </Each>
+      </Scroll>
+      {failed() ? <View style={{ paddingHorizontal: 12, paddingVertical: 8, flexShrink: 0 }}><Notice kind="er" text={failed()} /></View> : null}
+      {!listed() ? null : resolved() ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0, paddingVertical: 8, paddingHorizontal: 12 }}>
+          <Icon name="check" size={12} tone="d" />
+          <Sub text={standing(t()).replace(/^r/, "R")} />
+        </View>
+      ) : (
+        // Made again when the comment being changed is another: its words are the field's.
+        <Each of={[editing() ?? ""]} key={(k: string) => k}>
+          {(k: () => string) => {
+            const id = untracked(k);
+            const draft = Drafts.at(p.at.session, { thread: id ? `${p.at.id}/${id}` : p.at.id });
+            if (id && !drafts.get(draft)) drafts.set(draft, untracked(changing)?.text ?? "");
+            return (
+              <Write
+                draft={draft}
+                hint="Reply…"
+                label={id ? "Your comment, changed" : "Your reply"}
+                yes={() => (id ? "Save" : "Reply")}
+                save={(text) => call("threads", { op: id ? "edit" : "write", session: p.at.session, thread: p.at.id, ...(id ? { comment: id } : {}), text }).then(() => void (id && editing.set(null)))}
+              />
+            );
+          }}
+        </Each>
+      )}
+    </>
+  );
+}
+
+/** One comment: who, when, the words, whether they were sent; your own unsent ones can still change. */
+function Said(p: { c: () => Comment; closed: () => boolean; mine: () => boolean; onDelete: () => void }) {
+  const who = () => writer(p.c().by, p.c().moved);
+  const sent = () => p.c().sent.at(-1);
+  return (
+    <View style={{ flexDirection: "row", gap: 10, padding: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
+      <Face of={who} size={24} />
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", gap: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: whoTone(who().tone) ?? palette.ink }}>{who().label}</Text>
+          {who().kind === "person" ? null : <Badge text={who().kind} tint="d" />}
+          <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{clockText(p.c().at, Date.now())}</Text>
+        </View>
+        {/* No picture is loaded: a comment is words. nsh shows a link's address while the pointer is on it, whatever its words say. */}
+        <Markdown markdown={p.c().text} selectable loadImage={() => Promise.resolve(undefined)} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {sent() ? <Sub text={`sent ${clockText(sent()!.at, Date.now())}`} /> : !unsent(p.c()) ? null : p.closed() ? <Sub text="not sent" /> : <Badge text="to send" tint="at" />}
+          {p.mine() ? <Button text="Edit" icon="edit" kind="ghost" size="sm" onPress={() => editing.set(p.c().id)} /> : null}
+          {p.mine() ? <Button text="Delete" icon="trash" kind="ghost" size="sm" onPress={p.onDelete} /> : null}
+        </View>
+      </View>
+    </View>
+  );
+}

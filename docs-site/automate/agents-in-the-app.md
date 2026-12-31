@@ -44,7 +44,7 @@ orrery command run review.comment --input '{"path":"src/a.ts","line":12}'
 | Browser | `browser.open-page`, `browser.go`, `browser.back`, `browser.forward`, `browser.reload`, `browser.pages`, `browser.current`, `browser.close`, `browser.open-in-browser`, `browser.history` |
 | Backlog | `backlog.list` (`state`: `todo`, `doing` or `done`; all when absent), `backlog.add` (`title`, optional `notes` and `tags`; answers its `id`), `backlog.edit` (`id`, then any of `title`, `notes`, `tags`; a field left out stays), `backlog.move` (`id`, `state`) |
 | Search | `search.find` (`query`, optional `caseSensitive`, `wholeWord`, `regex`, `include` and `exclude` globs separated by commas; answers `{ tool, matches, capped }`, at most 500 lines), `search.open` (`path` as `search.find` gives it, optional `line`; opens it in Files) |
-| Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and the comments queued for the session), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
+| Review | `review.list` (answers `{ files, more, comments }`: the files changed since the last commit with their line counts, and `comments`, empty once the app keeps them: see below), `review.add` (`path` from the repository's top, `text`, optional `line`; answers how many are `queued`) |
 | Orrery (the desktop app itself) | `orrery.session.list`, `orrery.session.open`, `orrery.session.focus`, `orrery.session.rename`, `orrery.session.create`, `orrery.session.remove` ([Sessions](#sessions)); `orrery.feedback` (`kind`: `Bug report`, `Feature request` or `Other`; `message`, at most 5,000 characters; asks the person in the window every time, then sends; answers `{ sent: true }`: [When an agent sends feedback](../use/desktop.md#when-an-agent-sends-feedback)) |
 | Worktrees | `worktrees.list` (answers `{ worktrees }`: each one's `path`, `branch`, `head`, `main`, `locked`, `prunable`, `bare`), `worktrees.open` (`path` as `worktrees.list` gives it; opens New agent with that folder filled in) |
 
@@ -64,15 +64,16 @@ repository, the pane beside it), and on the focused one when no session is named
 - **`search.find` only reads,** with ripgrep when it is installed, else `git grep` (a folder that is no repository
   is then refused, saying to install ripgrep); `capped: true` says to narrow the search. **`search.open` is refused** when Files is not
   installed or is closed.
-- **`review.add` sends nothing:** the comment waits in Review's queue until the person presses Send (or OK in
-  Feedback). It is a comment on a file or a line number, never checked against the diff, so it is never marked
+- **`review.add` sends nothing:** the comment joins the session's list ([Comments for the agent](../use/desktop-extensions.md#comments-for-the-agent))
+  and waits there until the person presses **Send**. An agent cannot read that list yet: `comments` in `review.list` is
+  empty. It is a comment on a file or a line number, never checked against the diff, so it is never marked
   "moved". The older string command `review.comment` other views run is a different thing; there is no
   `review.send` and no discard.
 - **`worktrees.open` starts no agent:** it opens New agent with the folder filled in, and only for a folder git lists
   as a worktree of the repository (not a bare one, not one whose folder is gone). Making, deleting, locking and
   pruning worktrees are not exposed: they stay the person's, in the view.
 - **Review and Worktrees run git on the focused session's machine:** a call from a session on another machine is
-  refused, saying to focus one there (`review.add` only writes the queue, so it is not).
+  refused, saying to focus one there (`review.add` runs no git, so it is not).
 - **`orrery.feedback` is the one that asks:** it sends data off the machine, so the window asks the person each time
   and sends only on their press. No answer in 20 seconds, no window ready, a second call while one waits, or feedback
   turned off: refused, nothing sent.
@@ -121,7 +122,7 @@ orrery command run orrery.session.remove --input '{"id":"s-k3m9x2aa"}'
 - **`open` or `focus`:** `open` changes nothing you look at; `focus` changes the tab in front and gives it the keys.
 - **`focus` while you type** (a key in a terminal in the last 5 seconds, or a dialog, a name field, a view, a web page or Orrery's own agent holds the keys) moves nothing. A session already on screen answers `shown: true, keys: false`; another one puts `Session “<caller>” asks to show “<name>”` in the footer with a **Show** button for 8 seconds, and answers `shown: false, keys: false`.
 - **A rename by a caller** says who did it in the footer (`Session “<caller>” renamed “<old>” to “<new>”`, or `Extension “<title>” renamed …`) with **Undo** for 8 seconds, and in the notices list. Undo renames back only while the name is still the new one. Your own Undo offer (after a delete) is never replaced: the caller's line then goes to the notices only. A Show line or an extension's notice does not replace a rename's Undo either.
-- **Nothing asks you first** before a rename, a start or a create under the limits below, nor before a stopped session with no worktree of its own is removed.
+- **Nothing asks you first** before a rename, a start or a create under the limits below, nor before a stopped session with no worktree of its own and no unsent comment is removed.
 - **A name from a caller is refused** when it is empty, longer than 80 characters, or holds a quotation mark, a control character or a hidden one (a direction mark, a zero-width character or joiner, a line separator, a no-break space): such a name could read as the app's own words in the footer. Names you type yourself are not restricted this way.
 - **`open` never starts a session that a repository's own `config-ade.toml` sets:** its tab opens, and the answer says that only you start it. A repository could otherwise have a program started by any agent that works in it.
 - **No caller starts an agent that an extension of the repository declares,** through `create` or `open`: its program is the repository's. You still can.
@@ -145,7 +146,7 @@ The footer says `Session “checkout-fix” created “refunds-api” · Codex, 
 
 ### Remove a session
 
-A stopped session is removed at once, with **Undo** in the footer (`Session “checkout-fix” deleted “scratch”`). The window asks **Delete session “scratch”?** first when the session runs (itself included), was made with its own worktree, has a key Orrery does not know, or the line could not show (your own Undo, or another caller's delete). Cancel, Esc, Enter and a press outside keep it. The same caller's next delete joins the line (`Session “checkout-fix” deleted 2 sessions`), and one **Undo** brings them all back; a name taken meanwhile comes back with a number. No file, worktree or branch is removed. A session stopped by the removal, or with an unknown key, has no Undo.
+A stopped session is removed at once, with **Undo** in the footer (`Session “checkout-fix” deleted “scratch”`). The window asks **Delete session “scratch”?** first when the session runs (itself included), was made with its own worktree, holds comments never sent, has a key Orrery does not know, or the line could not show (your own Undo, or another caller's delete). Cancel, Esc, Enter and a press outside keep it. The same caller's next delete joins the line (`Session “checkout-fix” deleted 2 sessions`), and one **Undo** brings them all back; a name taken meanwhile comes back with a number. No file, worktree or branch is removed. A session stopped by the removal, or with an unknown key, has no Undo.
 
 ### Limits of create and remove
 

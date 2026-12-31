@@ -36,10 +36,10 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 
 | Part | What it holds |
 |---|---|
-| Top bar | The mode (**Agent** or **IDE**), previous and next session, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). A [pinned folder](#pin-a-folder) comes first, with a pin where the ✕ is. |
+| Top bar | The mode (**Agent** or **IDE**), previous and next session, [**Comments**](#comments) while a comment is open, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). A [pinned folder](#pin-a-folder) comes first, with a pin where the ✕ is. |
 | Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
 | Rail (left) | Your folders, one row each: its initial, the strongest state of its sessions, its name, how many sessions it holds, and [its line](#a-line-for-a-folder-and-for-a-session). A press shows the folder (and puts its tab back in the top bar when it was closed). A pinned folder has a small pin before its count. `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
-| Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, [its line](#a-line-for-a-folder-and-for-a-session), what a waiting agent asked for, and a button for each view that applies to it. |
+| Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, [its line](#a-line-for-a-folder-and-for-a-session), what a waiting agent asked for, [**Comments**](#comments) while it has an open one, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
 | Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
 | Bottom strip | One line: what runs, what needs you, folders and sessions, the machines, the directory and `keys` on the left (a message takes the directory's place for the few seconds it shows); footer views take the rest, ending at the right. Performance there reads `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms  details ›` in the same type; **details** (or a press on the figures) opens its processes in a dialog: the totals, then every process in a table you sort by pressing a column's header. |
@@ -270,7 +270,8 @@ Organizing:
 - **Delete folder** (not a [pinned one](#pin-a-folder): unpin it first): its sessions move to the folder `home`. **Undo** shows in the footer for 8 seconds, with the
   sidebar hidden too.
 - **Delete session…** (a session tab's menu): a stopped session goes at once, with **Undo** in the footer for 8
-  seconds, which puts it back where it was in its folder, with its line. A running one asks first, since stopping it cannot be undone.
+  seconds, which puts it back where it was in its folder, with its line and its [comments](#comments). A running one asks first, since stopping it cannot be undone.
+  One with a comment that was never sent asks too.
   A session New session made a worktree for (`worktree = true` in its `[[sessions]]` row) always asks, with the tick
   **Also remove its worktree and branch** (off). Ticked, the app runs `git worktree remove <dir>`, then
   `git branch -d <branch>`, in the repository's own folder, before the session goes.
@@ -1001,8 +1002,8 @@ Beside what the terminal shows of it:
 - **Attach a file:** the paperclip, or `@` typed in the message, lists the files of the agent's folder; type to
   narrow it, `↑` `↓` move, `enter` puts `@<path>` in the message, `esc` closes the list and keeps your text.
 - **open changes →** on the edited-files card opens the Changes view.
-- **Review:** when the Review view holds comments for this agent, a card above the message lists them, with
-  **Send review** and **Discard**.
+- **Comments** you write on its work are sent as a turn, from [**Comments**](#comments). An older Review shows its own
+  in a card above the message, with **Send review** and **Discard**.
 
 **Limits**
 
@@ -1259,14 +1260,71 @@ sequence, OSC 52), the text lands on this computer's clipboard.
   Mono) so the caret and a program's highlighted cells stay under their letters at any scaling. A character the
   font lacks (some symbols, CJK, emoji) draws in another font, and the rest of that line can sit off its cells.
 
-### Review queue
+### Comments
 
-While review comments wait to be sent, the top bar shows the **Review queue** with their count, across every agent.
-A press opens Review, where **Feedback** lists them and **OK** sends each agent its own
-([Orrery Desktop's extensions](desktop-extensions.md#review-and-the-feedback-queue)). With nothing queued the button is not
-there. **Send feedback** in the bottom strip is something else: a note or a bug report to the Orrery team.
+What you write beside a line in Changes, Files or Review, or on a ticket in Backlog, is a **comment** of that session
+([where to press](desktop-extensions.md#comments-for-the-agent)). It stays, sent or not, through a restart and a rename,
+until you resolve it.
 
-- **Limits:** the chip shows its icon and count only; its name is in its tooltip and what a screen reader says.
+| Where | What it shows |
+|---|---|
+| **Comments** in the top bar | The number that waits to be sent, else the number open. A press lists every session's, the newest comment first, one part for each session |
+| **Comments** in a session's header, and in the Changes dialog's title | That session's only, from every view |
+| **Commands** (`ctrl+space`, then `:`): **Comments**, **Next open comment** | The first list; the open comment after the last one shown, by file and line |
+
+Both buttons are there only while a comment is open. The top bar's also shows when a session's comments cannot be read,
+or belong to a session that is gone.
+
+- **The list:** **Open**, **To send** and **Resolved** filter it. `↑` `↓` walk, `enter` opens, `esc` closes. A press
+  brings the session to the front, opens the file at its line (a deleted line opens Changes) and shows the comment
+  over it.
+- **A comment and its answers:** who wrote each one, when, and whether it was sent. You are **You**. An agent has its
+  session's name and the tag `agent`, an extension its title and the tag `extension`. Write in the field at the
+  bottom; `ctrl+enter` writes it. While one of yours was not sent, it has **Edit** and **Delete**.
+- **Send:** each session has its own **Send**. A question shows the whole message; `enter` or **Send** types it into
+  the agent and presses Enter. Orrery's own agent gets it as a turn. The comments stay in the list and read **sent**.
+- **Resolve** takes a comment out of the open list. **Open again** puts it back. **Clear resolved**, under
+  **Resolved** in a session's list, deletes them after a question.
+- **Deleting the session** deletes its comments. When some were never sent it asks first; **Undo** brings the session
+  and its comments back.
+- **After the update,** what Review still held is here, under **Moved from Review**. Comments of a session that is
+  gone show at the top of the list, with **Copy** and **Forget**.
+
+**Limits:**
+
+- **A comment is of a session on this computer.** It is not in the repository, and nobody else sees it.
+- **Only you resolve one.** It never closes because the code changed. The card shows the lines as they stood when you
+  wrote; the view that shows the file says when they moved. When it cannot find them, Changes, Review and Files say
+  *2 comments cannot be found here now*: press it for the list. One in a resolved thread that was not sent reads
+  **not sent**: open the thread again to change it or send it.
+- **A renamed file** loses its circles until it has its old name back. The comment stays in the list.
+- **One session at a time:** there is no Send for all, and the question has no **Always**.
+- **A stopped session** takes comments but no message: **Start** is beside the reason. An agent that is asking you
+  something takes none either: answer it, then send. When a send is refused, the list says why and the comments stay
+  **to send**.
+- **A long message is cut at whole comments:** 20,000 characters or 2,000 lines, so the question can say *Send 34 of
+  50*. Send again for the rest.
+- **When a comment comes in while the question is open,** nothing is typed and the question shows the new message.
+  Two windows that press **Send** at the same moment can still send the same comments twice, and the app closing right
+  after a send can leave a comment that reads **to send** though it was sent.
+- **Lines marked `>`** in the message are copied from files. The mark tells the agent they are not your words; it does
+  not make them harmless. Read the message before **Send**.
+- **`esc`, ✕ or a press elsewhere in Orrery closes it.** Another app in front leaves it open, and so does a press inside a web page: the keys stay with the comment until you close it. Words you had not written yet
+  come back at the same place, until you close Orrery's window: they are not on disk.
+- **The list and the card cover part of what is under them.** Nothing is resized for them.
+- **Text only:** Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its words can say
+  anything.
+- **On a ticket** the list opens the comment, not the ticket.
+- **Comments cannot be read** (a damaged file, or one written by a newer Orrery): the list says which file and nothing is
+  written over it. Fix or move the file.
+- **A session that is not in this window's list** (a folder whose own setup hides yours, a row renamed by hand) shows
+  under **Not in the list**: read and copy its comments, no **Send**.
+- **Bounds:** 4,000 characters a comment, 200 comments under one place, 1,000 places a session. At the last one, press
+  **Clear resolved**, then write it again.
+- **An older Review** (before this version) keeps its own list: its button, **Review queue**, stays beside **Comments**
+  while that holds something.
+
+**Send feedback** in the bottom strip is something else: a note or a bug report to the Orrery team.
 
 ### Go to
 
@@ -2064,7 +2122,7 @@ orrery-desktop [--home <dir>] [--node <url>] [--workspace <dir>] [--token <token
 - **The changed-lines count is for agents on this computer**, read at most every 15 seconds for each folder; a
   folder that is not a git repository shows none. The time running counts from when the node started the agent.
 - **The file list for `@` is the folder's first 20 000 files** that git does not ignore; with more, type more of
-  the path. The review card shows what the Review view queued; it is read-only there (edit a comment in Review).
+  the path. An older Review's card is read-only there (edit a comment in Review).
 - **Pause stops, it does not freeze:** the terminal of every session that runs an agent is closed after one
   question (plain shells are left alone, and so are sessions on a machine that is not connected: the message says
   how many). **Run all paused agents** (Commands) opens them again. The list of what was paused lasts until the

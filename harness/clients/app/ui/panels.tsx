@@ -354,11 +354,25 @@ type SendAsk = {
   since: number;
   go: () => void;
   no: (declined: boolean) => void;
+  own?: OwnSend;
 };
+/**
+ * The app's own send, pressed by the person (Comments): its question's title, its line over the text and one under it.
+ * It has no "Always" and never goes by one. `same` is asked right before the text is typed: false, and it is not
+ * (`changed`), for whoever sent it to ask again with the new text.
+ */
+export interface OwnSend {
+  title: string;
+  says: string;
+  after?: string;
+  same: () => Promise<boolean>;
+}
+/** How Orrery's own agent takes a text, by its tab's id: a turn, it has no terminal (`catalog/index.tsx` registers it). Answers once its node did. */
+export const turns = new Map<string, (text: string) => Promise<unknown>>();
 export const pendingSend = signal<SendAsk | null>(null);
 const sendAllowed = new Set<string>();
 /** `declined`: the person said no; else it could not be sent, and the caller still has its text. */
-export type Sent = { ok: true } | { ok: false; declined?: true; refused: { why: string; fix: string } };
+export type Sent = { ok: true } | { ok: false; declined?: true; changed?: true; refused: { why: string; fix: string } };
 /** The most of a text the question draws. */
 const SHOWN = { chars: 20_000, lines: 2_000 };
 /** Empty lines enough to push what follows out of sight. */
@@ -382,8 +396,9 @@ const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180e\u200b\u202a-\u202e\u2060-\u2069\
  * out of sight). The one who creates it adds its own conditions before it passes "created" (`session-actions.ts`).
  * `o.asked` is called when the question opens: whoever sent it need not wait for the press. `o.stopped`: the send
  * was taken back (the person's Undo of the create); read each time before anything is written, it refuses.
+ * `o.own`: the app's own send (`OwnSend`).
  */
-export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => void, first: boolean | "created" = false, o: { asked?: () => void; stopped?: () => boolean } = {}) {
+export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => void, first: boolean | "created" = false, o: { asked?: () => void; stopped?: () => boolean; own?: OwnSend } = {}) {
   const no = (why: string, fix: string) => done({ ok: false, refused: { why, fix } });
   const cleaned = asText(raw);
   // Counted from the end: a pattern looks at every run of line breaks again and again.
@@ -391,7 +406,8 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
   while (cleaned[end - 1] === "\r") end--;
   const text = cleaned.slice(0, end);
   const lines = text.includes("\r");
-  const paste = () => !!t.takesPaste?.();
+  const turn = turns.get(t.id);
+  const paste = () => !!turn || !!t.takesPaste?.();
   const gone = () => t.status() === "exited" || !tabs().some((x) => x.id === t.id);
   /** Why it cannot be sent now, said; what the tab shows is checked too, for a node that does not know the guard. */
   const cannot = () => {
@@ -406,7 +422,7 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
     if (cannot()) return;
     // Without paste mode a tab is a key: a shell completes on it.
     const typed = paste() ? forProgram({ paste: true }, text, true) : text.replace(/\t/g, " ");
-    call("terminalSend", { machine: t.machine, terminal: t.terminal, text: `${typed}\r`, guard }).then(
+    (turn ? turn(text.replace(/\r/g, "\n")) : call("terminalSend", { machine: t.machine, terminal: t.terminal, text: `${typed}\r`, guard })).then(
       () => done({ ok: true }),
       (e) => {
         const { code } = refusal(e);
@@ -435,7 +451,7 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
       ...looks(),
     ];
     const guard = may ? "asked" : "asking";
-    if (!notes.length && sendAllowed.has(ext)) return send(guard);
+    if (!o.own && !notes.length && sendAllowed.has(ext)) return send(guard);
     // One question at a time, and never another in its place: a press meant for it would answer the new one.
     if (pendingSend()) return no("another text waits for your answer", "answer that question, then send again");
     o.asked?.();
@@ -445,7 +461,14 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
       text: shown,
       notes,
       since: Date.now(),
-      go: () => send(guard),
+      own: o.own,
+      go: () =>
+        o.own
+          ? void o.own.same().then(
+              (same) => (same ? send(guard) : done({ ok: false, changed: true, refused: { why: "it changed while the question was open", fix: "read it again, then send" } })),
+              (e) => no(`it could not be read again: ${explain(e)}`, "send it again"),
+            )
+          : send(guard),
       no: (declined) =>
         declined
           ? done({ ok: false, declined, refused: { why: "the person declined to send it", fix: "nothing to fix: ask again when they want it sent" } })
@@ -453,7 +476,8 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
     });
     screen.set("send");
   };
-  const ask = () => cannot() || show(t.status() === "needs-you");
+  // A turn answers no question: Orrery's own agent takes it after the one it asks.
+  const ask = () => cannot() || show(!turn && t.status() === "needs-you");
   if (!text.trim()) return no("there is no text to send", "write it, then send again");
   if (!first) return ask();
   // A new session's program needs a moment: before it takes a paste there is nothing to look at, and what is typed
@@ -478,7 +502,7 @@ export function answerSend(yes: boolean, always = false) {
   pendingSend.set(null);
   screen.set(null);
   if (!ask) return;
-  if (yes && always && !ask.notes.length) sendAllowed.add(ask.ext);
+  if (yes && always && !ask.own && !ask.notes.length) sendAllowed.add(ask.ext);
   if (yes) ask.go();
   else ask.no(true);
 }

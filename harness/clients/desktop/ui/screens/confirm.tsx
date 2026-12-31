@@ -59,26 +59,29 @@ export function Send() {
   const s = () => pendingSend();
   const notes = () => s()?.notes ?? [];
   const plain = () => !notes().length;
+  // The app's own (Comments): the person pressed Send, so it has its own words and nothing to allow for good.
+  const own = () => s()?.own;
   // With something to look at first, no key sends: the person may be typing as the question opens.
-  keys({ enter: () => plain() && answerSend(true), escape: () => answerSend(false), a: () => plain() && answerSend(true, true) });
+  keys({ enter: () => plain() && answerSend(true), escape: () => answerSend(false), a: () => plain() && !own() && answerSend(true, true) });
   // Answered, nothing is pending any more: this is another screen taking its place.
   cleanup(() => untracked(dropSend));
   return (
     <Modal
-      title={`Send to ${s()?.agent ?? "the agent"}?`}
+      title={own()?.title ?? `Send to ${s()?.agent ?? "the agent"}?`}
       size="md"
       onClose={() => answerSend(false)}
       footer={[
         <Button text="Cancel" onPress={() => answerSend(false)} />,
-        plain() ? <Button text={`Always for ${s()?.ext ?? "it"}`} onPress={() => answerSend(true, true)} /> : null,
+        plain() && !own() ? <Button text={`Always for ${s()?.ext ?? "it"}`} onPress={() => answerSend(true, true)} /> : null,
         <Button text="Send" kind="primary" onPress={() => answerSend(true)} />,
       ]}
     >
-      <Text style={{ color: palette.d2 }}>{`${s()?.ext ?? "An extension"} wants to type this into ${s()?.agent ?? "the agent"}, then press Enter:`}</Text>
+      <Text style={{ color: palette.d2 }}>{own()?.says ?? `${s()?.ext ?? "An extension"} wants to type this into ${s()?.agent ?? "the agent"}, then press Enter:`}</Text>
       {notes().map((note) => <Text style={{ color: palette.at }}>{note}</Text>)}
       <View style={{ padding: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.well }}>
         <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{s()?.text ?? ""}</Text>
       </View>
+      {own()?.after ? <Text style={{ color: palette.d }}>{own()!.after}</Text> : null}
     </Modal>
   );
 }

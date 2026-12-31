@@ -124,7 +124,7 @@ fn descriptors() -> [(&'static str, Value); 6] {
             "remove",
             action(
                 "Remove a session",
-                "Removes a stopped session at once, with Undo for the person; one that runs, or has its own worktree, is removed only after the person says yes in the window. Its files and its worktree stay.",
+                "Removes a stopped session at once, with Undo for the person; one that runs, has its own worktree or holds comments never sent is removed only after the person says yes in the window. Its files and its worktree stay.",
                 json!({ "id": id() }),
                 json!({ "id": "string", "name": "string", "removed": "boolean", "note": maybe("string") }),
             ),

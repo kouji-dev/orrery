@@ -195,6 +195,8 @@ A view imports `@getorrery/app` (its types and its test double; the calls themse
 | Extension | `notify(text, { action? })` | A short notice in the footer; with `action: { label, run }`, its one button ([A notice with an action](#a-notice-with-an-action)). | |
 | Extension | `desk.self.status(state)` | The state of this view's button in the strip and the pane switcher: a count, loading, failed or none ([The button's state](#the-buttons-state)). | |
 | Extension | `closeSelf()` | Close this view's popup, as Esc does ([Close a popup](#close-a-popup)). | |
+| Comments | `threads.of(session?)` · `threads.write(place, at?, session?)` · `threads.open(thread?, at?, session?)` | The session's comments: list them, open the app's box for the person to write one, open one ([Comments](#comments)). | the words of a comment on a file: `read = ["workspace"]` |
+| Comments | `threads.find(place, text)` · `threads.place(file, text, lines, side?)` | Where a comment stands in a text now, or `null`; the place of some lines, with what finds them again. | |
 | Extension | `worktreePath(top, branch)` | The folder New session makes a worktree of `branch` in, for the repository at `top` ([The worktree folder](#the-worktree-folder)). | |
 
 The state calls are reactive: read them inside a component or an `effect` and it redraws when they change.
@@ -320,8 +322,12 @@ Limits:
   a quit inside that wait loses the last change.
 - **Never another extension's values.** Not for settings either: what a person chooses goes in `[settings]`
   ([Settings](#settings)), where `config.toml` reproduces it.
-- **Read once per extension per run,** with the view's first state; a file edited while the app runs is not read
-  again. A file that does not parse reads as empty.
+- **Two windows, or two running apps, keep each other's keys:** each save reads the file again and changes only its
+  own key. Two saves of one key: the last wins. An edit made by hand shows after a save or a restart.
+- **A damaged file is set aside** as `<id>.json.damaged` (only the newest one is kept), the extension starts empty, and
+  the person is told. A file that cannot be read is never written over: `setStored` is refused until it can.
+- **At most 64 calls of one extension wait for the disk;** the next one is refused. Wait for a `setStored` before the
+  next one.
 - **On this computer,** whatever machine the focused agent runs on; removing the extension leaves its file.
 - **Needs an Orrery home** (`ORRERY_HOME`, else `~/.orrery`): without one `stored` reads nothing and `setStored` is
   refused with the fix.
@@ -442,21 +448,92 @@ Limits:
   changes (a build outran the watch) names the watched folder: that always reads again.
 - **`followed()` remembers the last focused agent per view,** not across a restart of the view.
 
+### Comments
+
+The person comments on what they read, wherever they read it: a line in Files, a change in Review, a ticket. The app
+keeps the comments of a session as threads, and draws the box to write in, the list, **Resolve** and **Send**. Your
+view says where a comment is and draws its circle there.
+
+A **place** is what the comment is about:
+
+- **lines of a file:** `{ file, lines, side?, quote?, before?, after?, label? }`. `file` is from the repository's top (no
+  repository: from the session's folder). `threads.place(file, text, [12, 14])` makes one from the file's text.
+  `side: "old"` is a deleted line of a diff, numbered in the text before the change;
+- **a thing of your own:** `{ at, label, quote? }`. `at` is its id in your extension, `label` its name for the person;
+- **`{}`:** the session's whole work.
+
+A ticket the person can comment on:
+
+```tsx
+import { notify, threads } from "@getorrery/app";
+import { IconButton, Text, ThreadMark, View } from "@getorrery/app/ui";
+
+export function Ticket(p: { id: string; title: string; body: string }) {
+  const mine = () => threads.of().filter((m) => "at" in m.place && m.place.at === p.id && m.state === "open");
+  const comment = async (e: any) => {
+    const r = await threads.write({ at: p.id, label: `Ticket ${p.id} · ${p.title}`, quote: p.body }, e);
+    if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+  };
+  return (
+    <View style={{ flexDirection: "row" }}>
+      <Text>{p.title}</Text>
+      {mine().map((m) => <ThreadMark of={m} onPress={(e) => void threads.open(m.thread, e)} />)}
+      <IconButton icon="chat" title="Comment" onPress={(e) => void comment(e)} />
+    </View>
+  );
+}
+```
+
+- **`of`** is reactive. Each entry has `thread` (its id), `place`, `state` (`open` or `resolved`), `comments` and
+  `toSend` (counts), `by` (who began it) and `words` when your view may see them.
+- **`write`** opens the box at the press you hand it (the event of an `onPress`, or `{ x, y }` in your view's points)
+  and answers `{ thread }`, or `null` when the person closed it with nothing written.
+- **`open`** shows a thread's card; with no thread, the session's list.
+- **`find`** looks for a file's place in the text as it is now: `{ lines, as }`, where `as` is `same`, `moved` or
+  `changed` (its text went, the lines around it did not). `null`: nowhere, or in two places it cannot tell apart.
+- **`session`** is a `DeskSession.sessionId` or an `Agent.id`; left out, the session `followed()` names.
+- **In a diff,** give `DiffView` an `annotations` entry per thread and draw `ThreadNote` in `renderAnnotation`;
+  **beside a line,** float a `ThreadNote` with `onClose` ([Comments in your view](components.md#comments-in-your-view)).
+- **In a test,** the double's `state.threads` (by `sessionId`, with that session in `state.desk`) is what `of` lists.
+  `write` adds one, or answers the table's `threads.write` (`null`: the person closed the box).
+
+Limits:
+
+- **Only the person writes, resolves and sends,** in the app's card. No call does it for them, and none reads a draft.
+- **`write` and `open` need the keys:** call them from a press or a key in your view. From a timer or a view the
+  person is not in, they are refused.
+- **Words are kept back:** a view whose extension cannot read the workspace gets the places and the counts of file
+  comments, not their words nor the quote. It gets the words of its own `at` places. `ThreadNote` then says how many
+  there are and to open the thread.
+- **No session, no comment:** `of` is empty, `write` and `open` are refused with the fix. The threads belong to a session
+  on this computer, not to the repository: a colleague does not see them, and deleting the session deletes them.
+- **A place is found by its text,** never by its number alone. A renamed file loses its circles until it has its old name.
+  A text over 2 MB is not searched: a comment there shows only while its lines have not moved.
+- **Pressing a ticket's thread in the app's list opens its card, not the ticket:** an extension cannot say yet how to
+  show its own thing.
+- **`view` in an `at` place is written by the app** and dropped from what you send.
+- **Not in a Rust view** yet, and not in the terminal.
+- **An older app has no `threads`,** and a view that names it in `import { threads }` does not load there. To support
+  both, `import * as app from "@getorrery/app"` and look at `app.threads` before you call.
+
+`review.comment`, Review's command that queued a comment before, still works: the app moves what it queues into
+threads. It is deprecated, with no end date set yet: write with `threads`.
+
 ### Another extension's command
 
 `run(name, args)` reaches a command another extension's view added with `command(name, handler)`; the handler
-gets `args`. The caller's manifest names each such command:
+gets `args`. The caller's manifest names each such command, here `board.open` of a `board` extension:
 
 ```toml
 [requires]
-ui = ["links", "run:review.comment"]
+ui = ["links", "run:board.open"]
 ```
 
 ```tsx
-await run("review.comment", [agent.id, "src/a.ts", "line 12", "Why a copy here?"]);
+await run("board.open", ["T-12"]);
 ```
 
-Install and consent show it as "run review.comment, a command of another extension". Without it the call is
+Install and consent show it as "run board.open, a command of another extension". Without it the call is
 refused with the line to add.
 
 Limits:
@@ -467,7 +544,7 @@ Limits:
 - **The other view must be loaded.** A command nobody declared yet answers "not a command, or its extension is not
   installed or its view not loaded"; a closed view's command is refused with the key that shows views again.
 - **The app's own command names win.** A view that declares `new-agent` never gets it from `run`.
-- **One entry per command name, no patterns.** `"run:review.*"` matches nothing.
+- **One entry per command name, no patterns.** `"run:board.*"` matches nothing.
 - **The app's session actions** are named the same way: see [The app's session actions](#the-apps-session-actions).
 
 ### Described commands
@@ -715,6 +792,7 @@ view names them with `el`.
 | `SearchField` | nsh's `Input` after a search icon; every `Input` prop |
 | `Splitter` | A drag handle between two panes: `vertical`, `onDrag(dx, dy)`, `onEnd(dx, dy)` |
 | `AgentIcon` | A launcher's chip: `glyph`, `color`, `size` |
+| `ThreadMark`, `ThreadNote`, `ThreadsLost` | A comment's circle, its words between the lines of a diff or beside a line, and the line that counts those with no place left ([Comments in your view](components.md#comments-in-your-view)) |
 | `Stack`, `Columns` | Children in a column or a row, `gap` points apart (12 and 8 by default); `Columns` takes `align` |
 | `Tip` | `text` shown while the pointer rests on its children; a terminal shows the children only |
 

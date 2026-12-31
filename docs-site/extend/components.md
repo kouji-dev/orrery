@@ -232,6 +232,67 @@ export function Preview(p: { file: string; text: string }) {
 of this (an outline, comments on a block, a link to a file opening in its tab, autoscroll): none of that is needed
 to show a document.
 
+### Comments in your view
+
+The app keeps the comments of a session; a view draws where they are ([Comments](views.md#comments)). `ThreadMark` and
+`ThreadNote` take an entry of `threads.of()` as `of`:
+
+| Part | Draws | Props |
+|---|---|---|
+| `ThreadMark` | The circle: the number of comments, in the colour of who began the thread, `✓` once resolved. Its tooltip says it in words | `of`, `size` (24; 17 in a list's row), `on` (ringed, its card open), `onPress(e)` |
+| `ThreadNote` | The words: who, when, the text, what is not sent yet, then **Reply** and **Resolve…**. Between lines it folds to its circle; with `onClose` it is a card 360 points wide to float beside a line | `of`, `at` (what `threads.find` answered: it says when the place moved or changed), `onOpen(at)`, `onClose` |
+| `ThreadsLost` | Over the file: "2 comments cannot be found here now", how many open threads stand on no line of it. Nothing when each has its line | `of` (the file's threads), `found` (the ids `threads.find` placed), `onPress(e)`: pass it to `threads.open` with no thread, the session's list |
+
+```tsx
+import { threads } from "@getorrery/app";
+import { DiffView, Text, ThreadNote, ThreadsLost, View } from "@getorrery/app/ui";
+
+/** A file's change, a thread under its line, a + on any line. */
+export function Diff(p: { file: string; old: string; now: string }) {
+  const mine = () => threads.of().filter((m) => "file" in m.place && m.place.file === p.file && m.place.side !== "old");
+  const spots = () =>
+    mine().flatMap((m) => {
+      const at = threads.find(m.place, p.now);
+      return at ? [{ m, at }] : [];
+    });
+  const spot = (id: string) => spots().find((x) => x.m.thread === id);
+  return (
+    <View style={{ flexDirection: "column" }}>
+      <ThreadsLost of={mine()} found={spots().map((s) => s.m.thread)} onPress={(e) => void threads.open(undefined, e)} />
+      <DiffView
+        oldValue={p.old}
+        newValue={p.now}
+        // Lines from 0 here, from 1 in a place.
+        annotations={spots().map((s) => ({ id: s.m.thread, side: "new", line: s.at.lines[1] - 1 }))}
+        // Called once for a thread: look it up inside the props, or an answer, Send and Resolve never show.
+        renderAnnotation={(a: { id: string }) => {
+          const s = spot(a.id);
+          return s ? <ThreadNote of={(spot(a.id) ?? s).m} at={spot(a.id)?.at} onOpen={(at) => void threads.open(a.id, at)} /> : <View />;
+        }}
+        renderAddAnnotation={(r: { side: "new" | "old"; start: number; end: number }) => (
+          <Text onPress={(e: any) => void threads.write(threads.place(p.file, r.side === "old" ? p.old : p.now, [r.start + 1, r.end + 1], r.side), e)}>+</Text>
+        )}
+      />
+    </View>
+  );
+}
+```
+
+Beside them, `threadPlace(place, at?)` is a place in words (`src/cart.ts · line 40`), `whoTone(tone)` the colour of a
+writer and `clockText(at, now)` the time of a comment (`14:32`, with the date when it is not today).
+
+Limits:
+
+- **`ThreadNote` takes no words.** **Reply** and **Resolve…** call `onOpen`: pass it to `threads.open`, and the person
+  writes in the app's card.
+- **Between lines it shows the five newest comments** and says how many came before; the card has them all. The text is
+  Markdown: no picture, no HTML.
+- **A thread of an unchanged stretch shows only while its line does:** a diff folds those.
+- **A floating `ThreadNote` stays where you put it:** place it inside your view, and take it away on `onClose`.
+- **For the desktop.** A terminal draws the count in brackets and the place.
+- **`ThreadsLost` counts open threads on lines only:** a resolved one, or one on the whole file, is not lost.
+- **An older app's kit has none of them:** `import * as kit from "@getorrery/app/ui"` and use them only where `threads` is.
+
 ### Limits of `If`, `Each` and `Markdown`
 
 - **`If` and `Each` are typed by Orrery's stand-in declarations,** `types/nsh.d.ts` in the Orrery checkout; the

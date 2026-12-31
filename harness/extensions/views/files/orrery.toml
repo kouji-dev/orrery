@@ -9,14 +9,14 @@
 # refused by the view first for a path outside the session's folder. Beside the text: a Markdown preview, `git blame`,
 # `git log --follow` and `git show <commit>:` (all read only, through `spawn`), and local history: a copy at each
 # save written to `.orrery/history/` in the session's folder (a `write`, its folders `fs.mkdir`, old copies `fs.remove`).
-# The Markdown preview opens web and mail links (`openUrl`, `ui = ["links"]`) and puts a comment on a block into
-# Review's queue (`run("review.comment", ...)`, `ui = ["run:review.comment"]`).
+# The Markdown preview opens web and mail links (`openUrl`, `ui = ["links"]`). A comment is the app's (`threads`, decision
+# 0217); in an app from before it goes into Review's queue (`run("review.comment", ...)`, `ui = ["run:review.comment"]`).
 api = "orrery-ext/2"
 runtime = "none"
 
 [extension]
 id = "files"
-version = "0.2.4"
+version = "0.2.5"
 
 [listing]
 title       = "Files"
@@ -27,7 +27,7 @@ spawn = ["git"]
 read  = ["workspace"]
 # The Files pane saves (`view.write`, checked as a write inside the folders agents work in).
 write = ["workspace"]
-# The preview's web and mail links; a comment on the preview into Review's queue.
+# The preview's web and mail links; a comment into Review's queue, in an app with no `threads`.
 ui    = ["links", "run:review.comment"]
 
 # `[extensions.files] autosave` in config.toml: off (the default), focus (when the text or its tab loses the focus)

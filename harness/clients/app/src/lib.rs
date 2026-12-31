@@ -24,6 +24,7 @@ pub mod session;
 pub mod sessions;
 pub mod stored;
 pub mod surfaces;
+pub mod threads;
 pub mod views;
 pub mod wasm_views;
 pub mod watches;

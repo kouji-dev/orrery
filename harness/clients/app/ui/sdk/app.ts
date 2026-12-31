@@ -6,6 +6,7 @@
 // Every machine call is `orrery.view` on the view's own host channel; the host
 // fills in `ext` and `surface`, so a view cannot speak for another.
 import { host, signal } from "nsh";
+import { findPlace, placeIn } from "./places.js";
 // The SDK's own types (audit 2026-12-17 A8), not copies: type-only, so the compiler drops the import and the VM
 // never loads that file. A path, not `@getorrery/app`: in the VM that name is this module.
 import type {
@@ -17,11 +18,14 @@ import type {
   DeskState,
   DeskTab,
   Machine,
+  Mark,
   MenuItem,
   NotifyOptions,
   OpenFolderOptions,
   PaneItem,
   PaneStatus,
+  Place,
+  PressAt,
   Processes,
   Project,
   Result,
@@ -379,6 +383,73 @@ export const desk = {
     /** This view's button state (count, loading, failed, none): the host keys it by this view, checked by type. */
     status: (state: PaneStatus): Promise<Result<void>> => app<void>("status", { status: state }),
   },
+};
+
+// The threads (decision 0217): the host answers a session's marks once, then says what changed (`app.threads`), so
+// nothing asks again. Same names and rules as `threads` in app-sdk-ts/src/index.ts.
+type Threaded = { session: string; marks: Mark[]; gone?: string[] };
+const held = signal<Record<string, Mark[]>>({});
+/** The sessions asked and not answered yet, with what changed meanwhile. */
+const waiting = new Map<string, Threaded[]>();
+const changed = (l: Mark[], e: Threaded): Mark[] => {
+  const now = new Map(l.map((m) => [m.thread, m]));
+  for (const m of e.marks ?? []) now.set(m.thread, m);
+  for (const id of e.gone ?? []) now.delete(id);
+  return [...now.values()];
+};
+host.on("app.threads", (e: any) => {
+  const early = waiting.get(e?.session);
+  if (early) return void early.push(e);
+  if (held()[e?.session]) held.update((h) => ({ ...h, [e.session]: changed(h[e.session], e) }));
+});
+function marksOf(session: string): Mark[] {
+  const l = held()[session];
+  if (l) return l;
+  if (!waiting.has(session)) {
+    waiting.set(session, []);
+    app<Threaded>("threads", { ask: "of", session }).then((r) => {
+      const early = waiting.get(session) ?? [];
+      waiting.delete(session);
+      // Not answered: the next time the view draws asks again.
+      if (r.ok) held.update((h) => ({ ...h, [session]: early.reduce(changed, r.value?.marks ?? []) }));
+    });
+  }
+  return [];
+}
+const NO_SESSION = { why: "no session is open to keep the comment in", fix: "open a session in this folder, then try again" };
+/** The lasting id of `session` (its id or its terminal's), or of the one the view follows. A tab bears its session's name. */
+function lasting(session?: string): string | undefined {
+  // `followed()` too: a stopped session in front is not among the agents.
+  const at = followed();
+  const name = (session === undefined || at?.id === session ? at : agents().find((a) => a.id === session))?.name;
+  return desktop().sessions.find((s) => (session !== undefined && s.sessionId === session) || s.name === name)?.sessionId;
+}
+const pointOf = (at?: PressAt) => ({ x: at?.pagePosition?.x ?? at?.x ?? 0, y: at?.pagePosition?.y ?? at?.y ?? 0 });
+
+export const threads = {
+  /** The session's threads, resolved ones too. Reactive. Empty with no session. */
+  of: (session?: string): Mark[] => {
+    const id = lasting(session);
+    return id ? marksOf(id) : [];
+  },
+  /** Opens the app's box at the press; the person writes there. `null`: closed with nothing written. */
+  write: (place: Place, at?: PressAt, session?: string): Promise<Result<{ thread: string } | null>> => {
+    const id = lasting(session);
+    if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
+    // The app writes `view` itself: a mark's own place, given back, is taken.
+    const { view: _, ...own } = place as Record<string, unknown>;
+    return app("threads", { ask: "write", place: own, at: pointOf(at), session: id });
+  },
+  /** Shows a thread's card at the press; with no thread, the session's list. */
+  open: (thread?: string, at?: PressAt, session?: string): Promise<Result<void>> => {
+    const id = lasting(session);
+    if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
+    return app("threads", { ask: "open", ...(thread ? { thread } : {}), ...(at ? { at: pointOf(at) } : {}), session: id });
+  },
+  /** Where a place stands in a text now, or null. */
+  find: findPlace,
+  /** The place of some lines of a file, with what `find` needs later. */
+  place: placeIn,
 };
 
 /** As `ImageAt` in app-sdk-ts/src/index.ts. */

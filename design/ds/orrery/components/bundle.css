@@ -1658,6 +1658,44 @@ a { color: var(--accent-ink); }
 .stack { display: flex; flex-direction: column; gap: var(--sp-4); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 
+/* Comment threads (th-*): the circle at a place, the faces, a thread's comments, the lists (desktop #comments-*).
+   A writer's colour is --th: the person's accent, one of four for a session. Name, face and tag say the same. */
+.th, .th-say { --th: var(--accent-ink); }
+.th--1 { --th: var(--sem-live); }
+.th--2 { --th: var(--sem-add); }
+.th--3 { --th: var(--sem-change); }
+.th--4 { --th: var(--sem-attn); }
+.th-pin { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--th); color: var(--on-solid); font: 600 11px/1 var(--font-ui); }
+.th-pin--done { background: transparent; border: 1px solid var(--hair-2); color: var(--ink-3); }
+.th-face { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 24px; height: 24px; border: 1px solid var(--th); border-radius: 50%; background: var(--panel-2); color: var(--th); font: 600 10.5px/1 var(--font-ui); }
+.th-face--sm { width: 16px; height: 16px; font-size: 8px; }
+.th-faces { display: inline-flex; gap: 3px; }
+.th-pop { display: flex; flex-direction: column; box-sizing: border-box; max-width: 100%; overflow: hidden; border: 1px solid var(--hair-2); border-radius: var(--r-lg); background: var(--elev); box-shadow: var(--shadow); color: var(--ink); font: 13px/19px var(--font-ui); }
+.th-head { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--hair); }
+.th-head > b, .th-part > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.th-grow { flex: 1; min-width: 0; }
+.th-sub { overflow: hidden; color: var(--ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.th-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px; border-bottom: 1px solid var(--hair); }
+.th-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.th-part { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--panel-2); border-bottom: 1px solid var(--hair); }
+.th-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--hair); }
+.th-row:hover, .th-row[aria-current="true"] { background: var(--ui-sel); }
+.th-row p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-row small { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--ink-3); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.th-place { display: flex; align-items: center; gap: 6px; flex: none; padding: 10px 12px 8px; }
+.th-code { margin: 0 12px 10px; padding: 8px 10px; max-height: 128px; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--well); color: var(--ink-2); font: 12px/18px var(--font-mono); white-space: pre-wrap; }
+.th-say { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; padding: 12px; border-bottom: 1px solid var(--hair); }
+.th-say > * { grid-column: 2; }
+.th-say > .th-face { grid-column: 1; grid-row: 1 / span 9; }
+.th-name { display: flex; align-items: center; gap: 6px; }
+.th-name b { color: var(--th); font-weight: 600; }
+.th-name > span:last-child { color: var(--ink-3); font-size: 12px; }
+.th-acts { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.th-write { display: flex; flex-direction: column; gap: 8px; flex: none; padding: 10px 12px; border-top: 1px solid var(--hair); }
+.th-write .o-input { height: auto; min-height: 56px; padding: 7px 10px; white-space: pre-wrap; }
+.th-note { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px; color: var(--ink-3); font-size: 12px; }
+.th-mono .th, .th-mono .th-say { --th: var(--ink); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }

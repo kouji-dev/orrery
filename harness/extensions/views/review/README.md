@@ -1,7 +1,10 @@
 # Review
 
-The agent's diff a hunk (or a line) at a time, a comment on each, and the comments sent to the agent's terminal as
-one message. It runs git and writes nothing.
+The agent's diff, a comment on any line. It runs git and writes nothing.
+
+In an app that keeps the comments (`threads`, decision 0217) Review keeps none: it draws the session's threads between the
+lines and opens the app's box, and what `review.comment` and `review.add` queue is moved into threads by the app. In an
+older app Review keeps its own queue, sent to the agent's terminal as one message from **Feedback**.
 
 ## Commands it serves
 
@@ -9,7 +12,7 @@ Another view runs these with `run(name, args)`.
 
 | Command | Args | Does |
 |---|---|---|
-| `review.comment` | `[agent, path, where, text]` | Adds a comment to that agent's queue: shown in Review's list, sent with the others. |
+| `review.comment` | `[agent, path, where, text]` | Adds a comment to that agent's queue, which the app moves into the session's threads (an older app: shown in Review's list). Deprecated: a view writes with `threads`. |
 | `review.discard` | `[agent]` | Drops that agent's queued comments. |
 
 `review.comment`'s args:
@@ -27,6 +30,12 @@ await run("review.comment", [agent.id, "docs/readme.md", "line 12", "Say why thi
 
 ## Limits
 
+- Threads: the shown file is read a second time, whole (`git diff -U1000000`), only when it has a thread or a comment
+  begins; over 4 MiB of diff it is not, and its threads are in the app's list only. A thread that cannot be found has no
+  circle here: a line over the diff counts them, and a press on it opens the app's list. The pointer's place is used when a line's number is pressed: a press says no place of its own.
+
+The rest is of Review's own queue, in an older app:
+
 - Not sent until the person presses Send in Review (or OK on its card): a comment only waits in the queue.
 - At most 50 comments go in one message; the rest stay queued for the next Send.
 - The queue is kept on disk (the app's per-extension store, 64 KB) and comes back after a restart. A change is written
@@ -35,7 +44,7 @@ await run("review.comment", [agent.id, "docs/readme.md", "line 12", "Say why thi
 - `path` is taken as given (backslashes turned to `/`); it is not checked to exist.
 - A failure (unknown agent, no file, empty text) is a notification, not an answer: `run` answers before Review hears
   the command, so the caller cannot tell it failed.
-- The same path, place and text twice is kept once; a place comment is never marked "moved", since it has no line to
+- The same path, place and text twice is kept once while the first still waits; a place comment is never marked "moved", since it has no line to
   follow.
 - Desktop: the file list is `git diff --numstat` only; a file's patch is read when it is shown and kept until the
   diff is read again (r, ↻, another folder). A huge patch is read and drawn whole: there is no limit.

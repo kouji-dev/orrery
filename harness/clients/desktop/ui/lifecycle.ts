@@ -8,9 +8,11 @@ import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
 import { launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
-import { CHANGED, LOOK, NOT_SAVED, WORKTREE_STAYS, deleteAsksFor, deleteQuestion, notRead, notStopped, ours, showsOver, workspaceKept, type Asking, type By, type DeleteWhy } from "./session-acts.js";
+import { CHANGED, LOOK, NOT_SAVED, WORKTREE_STAYS, deleteAsksFor, deleteQuestion, neverSent, notRead, notStopped, ours, showsOver, workspaceKept, type Asking, type By, type DeleteWhy } from "./session-acts.js";
 import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { terminalSize } from "./shell.js";
+import { entryFor } from "./thread-store.js";
+import { plural } from "./threads.js";
 import { saveRefusal } from "./trouble.js";
 import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, type Run } from "./spawn.js";
 
@@ -300,7 +302,7 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
   if (saveRefusal()) kept(notRead("delete"));
   const running = () => tabsOf(s).find((t) => alive(t.status()));
   const was = running();
-  const why: DeleteWhy = { run: was ? runOf(was.status()) : null, worktree: !!s.worktree, undoShown: !by.undoFree(), odd: !!odd().sessions?.[session], limit: by.limit };
+  const why: DeleteWhy = { run: was ? runOf(was.status()) : null, worktree: !!s.worktree, undoShown: !by.undoFree(), odd: !!odd().sessions?.[session], limit: by.limit, unsent: entryFor(s.id)?.toSend };
   if (deleteAsksFor(why)) await by.ask(deleteQuestion(by.who, session, why));
   return by.turn(async () => {
     // Read again: a question was open a while, and other creates and deletes had their turn.
@@ -321,7 +323,8 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
 /**
  * Deletes the session (UX A16, one rule): a stopped one at once, with Undo; a running one asks first, since its
  * terminal ends and no Undo brings it back. A session New session made a worktree for always asks: the question holds
- * the tick "also remove its worktree" (off; audit A18). With `by`, a caller's delete (`removeFor`): it answers what
+ * the tick "also remove its worktree" (off; audit A18). One with a comment never sent asks too (decision 0217); its
+ * comments go and come back with it. With `by`, a caller's delete (`removeFor`): it answers what
  * the caller is told, or rejects with its refusal.
  */
 export function remove(session: string): Promise<void>;
@@ -333,19 +336,25 @@ export function remove(session: string, by?: Asker, id?: string): Promise<void |
   if (why) return (say(`✗ ${session} is kept: ${why}`), Promise.resolve());
   const s = sessionOf(session);
   const over = () => closeForGood(session, true).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
+  const kept = entryFor(s?.id);
   // One with a key Orrery does not know asks: Undo would bring it back without the key.
-  if (s && !s.worktree && !odd().sessions?.[session] && deleteAsks(!!liveTab(session)) === "undo") {
+  const undone = s && !s.worktree && !odd().sessions?.[session] && deleteAsks(!!liveTab(session)) === "undo" ? s : null;
+  const takeOut = (was: Session) => {
     const before = nextInFolder(sessions(), session);
     // No live terminal here; an ended one of that name still goes (see `close`).
     return over().then(() => removeSession(session)).then(
-      () => void offerUndo(`Deleted session ${session}`, () => void putBack(s, before)),
+      () => void offerUndo(`Deleted session ${session}${kept?.open ? ` and its ${plural(kept.open, "open comment")}` : ""}`, () => void putBack(was, before)),
       (e) => say(`✗ ${explain(e)}`),
     );
-  }
+  };
+  if (undone && !kept?.toSend) return takeOut(undone);
   return new Promise((done) =>
     confirm({
       title: `Delete session ${session}?`,
-      text: liveTab(session) ? "It stops, and it is removed from its folder. Stopping cannot be undone." : "It is removed from its folder.",
+      text: [
+        liveTab(session) ? "It stops, and it is removed from its folder. Stopping cannot be undone." : "It is removed from its folder.",
+        ...(kept?.toSend ? [neverSent(kept.toSend)] : []),
+      ].join(" "),
       yes: "Delete",
       no: done,
       ...(s?.worktree && s.dir ? { tick: `Also remove its worktree${s.branch ? ` and branch ${s.branch}` : ""}` } : {}),
@@ -353,6 +362,8 @@ export function remove(session: string, by?: Asker, id?: string): Promise<void |
         // The file may have broken while the question was open.
         const now = saveRefusal();
         if (now) return (say(`✗ ${session} is kept: ${now}`), done());
+        // Asked for its comments alone: it goes with Undo, as one with none does.
+        if (undone && !liveTab(session)) return void takeOut(undone).then(done);
         // The terminal ends first: Windows keeps a folder a process runs in.
         void over()
           .then(() => (alsoWorktree && s?.dir ? dropWorktree(s.dir, s.branch, s.machine ?? LOCAL) : undefined))

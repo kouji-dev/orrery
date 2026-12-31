@@ -76,6 +76,8 @@ export {
   Tooltip,
 } from "nsh/base";
 
+import type { Found, Mark as ThreadInfo, Place, PressAt } from "./index";
+
 type El = unknown;
 type Press = () => void;
 
@@ -93,6 +95,8 @@ export declare function clamp(n?: number): { numberOfLines?: number };
 export declare function keyText(chord: string): string;
 /** `text` cut in its middle to at most `max` characters (`C:\Users\…\src\main.rs`); show the whole as a tooltip when cut. Counts characters, not points. */
 export declare function cutMiddle(text: string, max: number): string;
+/** `14:32` today, else `2026-12-27 14:32`, in the person's own time; both in milliseconds since 1970. */
+export declare function clockText(at: number, now: number): string;
 /** A `tooltip` prop's value in the kit's look (`.o-tip`), or `undefined` for no text: `tooltip={tip(full)}`. */
 export declare function tip(text?: string | null): El | undefined;
 /** The keyboard focus ring (`--ui-ring`): a hand-built pressable takes `focusVisibleStyle={focusRing()}`. */
@@ -163,7 +167,7 @@ export declare function Button(p: { text?: string; children?: unknown; kind?: Bu
 /** An icon button's three sizes: sm 24, md 28 (default), lg 34 points. */
 export type IconButtonSize = "sm" | "md" | "lg";
 /** A one-icon button: `icon` is a name in `ICONS` or one glyph; `title` its tooltip on the desktop; `active` draws it pressed; `kind` fills it (primary: Start, danger: Stop); a numeric `size` snaps to the nearest of the three; `busy`: its work runs: a still ring in place of the icon, and a press does nothing (a second Refresh while one reads). */
-export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: Press; busy?: boolean }): El;
+export declare function IconButton(p: { icon: string; tone?: Token; title?: string; label?: string; active?: boolean; size?: IconButtonSize | number; kind?: "primary" | "danger"; onPress?: (e?: any) => void; busy?: boolean }): El;
 /** A ring with one side open: work running. Still: no timer runs for it. */
 export declare function Ring(p: { size?: number; color?: string }): El;
 /** A count as a badge reads it: over 99 is "99+". */
@@ -371,6 +375,28 @@ export declare function Loading(p: { text?: string; rows?: number }): El;
 export declare function SearchField(p: { placeholder?: string; [k: string]: any }): El;
 /** A drag handle between two panes: `onDrag(dx, dy)` hears the distance from where the press went down. */
 export declare function Splitter(p: { vertical?: boolean; onDrag?: (dx: number, dy: number) => void; onEnd?: (dx: number, dy: number) => void }): El;
+/** The colour of a comment's writer (`MarkBy.tone`), or `undefined` without colour. */
+export declare function whoTone(tone: number): string | undefined;
+/**
+ * A thread's circle (decision 0217): its number of comments in the colour of who began it, `✓` once resolved. `of` is a
+ * `Mark` of `threads.of()`; the press's event is what `threads.open(of.thread, event)` takes. `size` is its width
+ * (24); `on` rings it, its card open. An app before decision 0217 has none: read it from `import * as kit`.
+ */
+export declare function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; onPress?: (e?: PressAt) => void }): El;
+/** Where a thread stands, in words: `src/cart.ts · line 40`; `at` is where `threads.find` found it now. */
+export declare function threadPlace(place: Place, at?: Found | null): string;
+/**
+ * A thread's words between the lines of a diff (a `DiffView` annotation), folding to its circle; or, with `onClose`,
+ * a card of 360 points to float beside a line. `at` is what `threads.find` answered (moved, changed, null: not found
+ * now). It never takes words: **Reply** and **Resolve…** call `onOpen`, for `threads.open(of.thread, at)`. Without
+ * `words` (the extension may not read the workspace) it says how many there are. Desktop only.
+ */
+export declare function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: { x: number; y: number }) => void; onClose?: Press }): El;
+/**
+ * Over a file or its diff: "2 comments cannot be found here now", how many of its open threads (`of`) stand on no line
+ * of it, their ids not in `found`. Nothing when each has its line. A press is `threads.open(undefined, at)`.
+ */
+export declare function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: PressAt) => void }): El;
 /**
  * A launcher's chip: its glyph in its colour on a square of that colour; `size` in points (18). `brand` (the launcher's
  * id) draws its real mark on the desktop (`BRAND_PATHS`; `orrery`: the `Logo`); `dim` its dimmed ink; `label` its name.

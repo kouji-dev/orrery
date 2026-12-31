@@ -10,6 +10,7 @@ import { COMMANDS } from "../keys.js";
 import { openFeedback } from "../feedback-dialog.js";
 import { openMigration } from "./migrate.js";
 import { openAs } from "../viewing.js";
+import { openComments, openNextComment } from "../comments.js";
 
 const shut = () => screen.set(null);
 /** The app's entries in the desktop's words: its `new-agent` command opens New session (the id and its key stay). */
@@ -23,6 +24,9 @@ const FEEDBACK: ListEntry = { key: "", title: "Send feedback…", what: "feedbac
 const LOG: ListEntry = { key: "", title: "Open the log file", what: "open-log", leader: false };
 /** The file in front: Text and the viewers it can be shown in, one after the other (decision 0212). */
 const OPEN_AS: ListEntry = { key: "", title: "Show the file in front another way", what: "open-as", leader: false };
+/** The list of every session's comments, and the open one after the last shown (`comments.tsx`); no key of their own. */
+const COMMENTS: ListEntry = { key: "", title: "Comments", what: "comments", leader: false };
+const NEXT_COMMENT: ListEntry = { key: "", title: "Next open comment", what: "next-comment", leader: false };
 const openLog = () =>
   call<{ path: string }>("openLog").then(
     (r) => say(`✓ Opened ${r.path}`),
@@ -61,12 +65,12 @@ function Hint(p: { e: ListEntry }) {
 }
 
 function Commands(props: { run: (what: string) => void }) {
-  const p = { run: (what: string) => (what === "migrate" ? openMigration("old-ade") : what === "migrate-cmux" ? openMigration("cmux") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : what === "open-as" ? (shut(), openAs()) : props.run(what)) };
+  const p = { run: (what: string) => (what === "migrate" ? openMigration("old-ade") : what === "migrate-cmux" ? openMigration("cmux") : what === "feedback" ? openFeedback() : what === "comments" ? (shut(), openComments()) : what === "next-comment" ? (shut(), openNextComment()) : what === "open-log" ? (shut(), openLog()) : what === "open-as" ? (shut(), openAs()) : props.run(what)) };
   const q = signal("");
   const pick = signal(0);
   const shown = () => {
     const words = q().trim().toLowerCase();
-    return [...listEntries("commands").map(desk), ...HISTORY(), OPEN_AS, IMPORT, IMPORT_CMUX, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
+    return [...listEntries("commands").map(desk), ...HISTORY(), COMMENTS, NEXT_COMMENT, OPEN_AS, IMPORT, IMPORT_CMUX, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
   };
   // Enter reaches this twice on some backends (the field's submit and the key binding): the first one runs.
   let ran = false;

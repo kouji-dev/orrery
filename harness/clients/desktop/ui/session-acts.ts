@@ -282,7 +282,8 @@ export function createQuestion(who: string, limit: string, what: Made & { folder
 /**
  * Why a caller's delete asks first, each a sentence of the question: its terminal runs (`run`: its state), it was made
  * with its own worktree, the person's own Undo shows (the caller's line could not, so there would be no way back), its
- * row has a key Orrery does not know (an Undo would lose it), or the host says a limit was passed (`limit`: `limitWords`).
+ * row has a key Orrery does not know (an Undo would lose it), the host says a limit was passed (`limit`: `limitWords`),
+ * or some of its comments were never sent (`unsent`: those words are nowhere else).
  */
 export interface DeleteWhy {
   run?: string | null;
@@ -290,8 +291,11 @@ export interface DeleteWhy {
   undoShown?: boolean;
   odd?: boolean;
   limit?: string;
+  unsent?: number;
 }
-export const deleteAsksFor = (w: DeleteWhy): boolean => !!(w.run || w.worktree || w.undoShown || w.odd || w.limit);
+export const deleteAsksFor = (w: DeleteWhy): boolean => !!(w.run || w.worktree || w.undoShown || w.odd || w.limit || w.unsent);
+/** Said of a session with comments that wait to be sent, whoever deletes it. */
+export const neverSent = (n: number): string => (n === 1 ? "1 of its comments was never sent." : `${n} of its comments were never sent.`);
 export function deleteQuestion(who: string, name: string, w: DeleteWhy): Asking {
   const doing = w.run === "working" ? "its agent is working" : w.run === "needs-you" ? "its agent is waiting for you" : "it is running";
   const parts = [
@@ -300,6 +304,7 @@ export function deleteQuestion(who: string, name: string, w: DeleteWhy): Asking 
     ...(w.run ? [`It stops: ${doing}. Stopping cannot be undone.`] : []),
     ...(w.worktree ? ["It was made with its own worktree, which stays on disk with no session."] : []),
     ...(w.odd ? ["Its row has a key Orrery does not know: an Undo would lose it."] : []),
+    ...(w.unsent ? [neverSent(w.unsent)] : []),
     ...(w.undoShown && !w.run ? ["An Undo is showing, so this delete would have none."] : []),
     "Its files stay.",
   ];

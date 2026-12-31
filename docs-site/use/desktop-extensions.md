@@ -22,7 +22,7 @@ starts before anything is installed. [Launchers](../extend/launchers.md) says wh
 | `files` | Left of the session, and a tab | The session's folder as a tree with each file's git status; new, rename, delete, move, copy a path, show in the file manager; files opened in tabs, edited and saved, with find, go to a line, a file's changes, blame, its history, local history and a Markdown preview | read and write the session's folders, run `git` |
 | `tables` | In the Files pane, in the place of a file's text | A `.csv` or `.tsv` file as rows and columns, each row with its line in the file; **Text** is one press away ([Table and Text](desktop.md#table-and-text)) | read the session's folders |
 | `changes` | A dialog, from the pane's button | Every file changed since the last commit, with its diff; open, rename, delete or discard one | read and write the session's folders, run `git` and `gh` |
-| `review` | A tab | The agent's diff, a comment on any line, queued per agent and sent to each as one message | run `git` |
+| `review` | A tab | The agent's diff, with a comment on any line for the agent to answer | run `git` |
 | `lsp` (its Editor) | A tab | A file of the agent's folder edited and saved, with your language server's diagnostics, hover, go to definition, references, the file's outline and the project's symbols | read and write the agent's folders, run language servers |
 | `git-graph` | A tab | The history of every branch as a graph, with each branch and what it tracks; a commit's details, files and diffs, two commits compared, a filter, and a commit menu (copy, branch, checkout, cherry-pick, revert, reset) | run `git` |
 | `pull-requests` | A tab | The repository's pull requests, filtered, with their checks, review and reviewers; one opened, checked out or created | run `gh` and `git` |
@@ -69,7 +69,7 @@ A view's keys work while its block has the focus; every other key stays the agen
 | `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks: `enter` save, `alt+d` don't save, `esc` cancel), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
 | `tables` | `↑` `↓` `←` `→` move the picked cell, `pgup` `pgdn` by a page, `home` `end` to the row's first and last cell, `ctrl+home` `ctrl+end` to the first and last row, `ctrl+c` copies the cell on one line. A press picks a cell; a second press on it picks its row, copied with tabs between the cells. |
 | `changes` | `↑` `↓` pick the previous and the next file, `t` tree or flat, `r` reads again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
-| `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). In Feedback, `enter` sends each agent its own comments and `esc` closes. |
+| `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
 | `lsp` (Editor) | Type a path and `enter` to open it; `ctrl+s` saves; `ctrl+o` opens another; `escape` goes back from the path. `ctrl+k` then `i` the hover at the caret, `f12` (or ctrl and a click) the definition, `shift+f12` the references, `ctrl+shift+o` the file's outline, `ctrl+t` the project's symbols; in a list a click goes; `esc` closes the hover, then the list. |
 | `git-graph` | `r` reads again, `↑` `↓` (or a press) pick a commit and show its details and files; a press on a file shows its diff; `ctrl` and a press on a second commit compares the two; a right click, or `shift+f10` on the picked commit, opens the commit's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it); `esc` clears the comparison, then closes the details. |
 | `pull-requests` | `↑` `↓` move, `enter` opens one, `escape` back to the list, `r` reads again, `f` filters (all, mine, review requested), `c` a new pull request. In one opened: `o` opens it on GitHub, `k` checks it out (asks where). |
@@ -148,15 +148,16 @@ A view's keys work while its block has the focus; every other key stays the agen
     and move, or click it and move; the page goes the way the pointer is from where you started, faster the
     farther, and a wide table or code block you started on goes sideways too. A small round mark shows where you
     started. Releasing a hold, any press, `esc` or the pointer leaving the preview stops it.
-  - **Comment on a file.** The comment joins Review's list for the session
-    running in the file's folder, and goes with Review's others when you press **Send** there.
+  - **Comment on a file.** The app's box opens where you press; what you write is kept as a comment of the session
+    in the file's folder ([Comments for the agent](#comments-for-the-agent)).
     - In the preview: select text in a block; **Comment** shows at the end of the selection. Press it.
     - In the source: point beside the line numbers and a **+** shows on that line. Press it, drag
       over more lines if you want (they tint as you go), release.
     - From the keyboard: `alt+m` comments on the caret's line or the selected lines, or on the preview's
       selection while it shows.
-    - The dialog is titled "Comment on <file> · line 12" (or `lines 12-14`), shows the selected words quoted, and
-      takes your note. `enter` or **Add** adds it ("Added to Review"); `esc` or **Cancel** drops it.
+    - A line with an open comment has a bar in its writer's colour. Point at it and the comment's circle shows in the
+      **+**'s place; press the circle to read the words beside the line, then **Reply** or **Resolve…**. In the preview
+      the circle is in the block's margin.
   - **Blame** (`alt+b`, or the **Blame** chip): a panel of line ranges, each with who last changed them and when
     (`12–19  Ana  3d · 4f2a9c1`). Picking one puts the caret on its first line and says the commit's message. Lines
     not committed yet are dimmed.
@@ -175,6 +176,10 @@ A view's keys work while its block has the focus; every other key stays the agen
   - **The diff** of the picked file shows beside the list, **Unified** or **Side by side** (remembered in
     `[extensions.changes] diff`). **Open in a tab** opens the file in Files. Drag the border between the list and the
     diff to size the list; the width is kept across restarts.
+  - **Comment on a change:** press the **+** beside a line, or its number; for several lines, drag over their
+    numbers, then press the **+**. The comment shows
+    between the lines, and its circle, with the count, on the file's row
+    ([Comments for the agent](#comments-for-the-agent)).
   - **The menu** (a right click, or `shift+f10` on the picked file): **Open diff**, **Open file**, **Rename…**, **Open
     in default app**, **Show in file manager**, **Discard changes**, **Delete**. The last two ask first. A deleted file
     has only Open diff and Discard changes. The two that leave the app are refused for a session on another machine.
@@ -187,8 +192,10 @@ A view's keys work while its block has the focus; every other key stays the agen
 - **Review** compares the agent's folder with its last commit (`git diff HEAD`): staged and unstaged together.
   A file git does not track yet is reviewed as a new file, against empty (`git diff --no-index`, which writes
   nothing to the index): every line is added and takes a comment like any other. It is listed after
-  the changed files with a **new** mark. Comments wait in a queue, per agent, until you
-  send them ([Review and the feedback queue](#review-and-the-feedback-queue)). Review writes no file.
+  the changed files with a **new** mark. A session in a subfolder sees the whole repository's changes, new files
+  included, named from its top. Press the **+** beside a line, or its number, to comment; for several
+  lines, drag over their numbers, then press the **+**. The comment shows between the lines, and the file's row counts its open ones
+  ([Comments for the agent](#comments-for-the-agent)). Review writes no file.
   The file list is read from git's counts alone, and a file's diff when the file is shown
   ("Reading the file's diff…"), kept until `r`, ↻ or another folder. A read that fails says so with **Try again**.
   **Unified** or **Side by side** is remembered in `[extensions.review] diff` (`unified` or `split`), as Changes
@@ -196,11 +203,11 @@ A view's keys work while its block has the focus; every other key stays the agen
   The header names the session and its folder (`fix-login · C:/p/shop`). The diff reads again by itself when a file
   of the folder changes, about a second after the last change, while the tab is shown (the file shown stays on screen
   while its diff is read again). A file row's menu (a right click, or `shift+f10`) has **Show diff**, **Open file**
-  (in Files) and **Copy path**. An agent reads the changes and queues comments with `review.list` and `review.add`
+  (in Files) and **Copy path**. An agent reads the changes and adds comments with `review.list` and `review.add`
   ([What agents can do in the app](../automate/agents-in-the-app.md)); sending stays yours.
   Limits: only the rows in view are drawn, so a row that scrolls out loses hover and focus (the list scrolls
-  to the shown file when it changes other than by a press); a huge diff is read and drawn whole; "moved" on the Review card shows only for files whose diff was
-  read. Only the first 20 new files are reviewed (one
+  to the shown file when it changes other than by a press); a huge diff is read and drawn whole; a file with a comment is read
+  a second time, every line of it, to find where the comment stands. Only the first 20 new files are reviewed (one
   git call each); the rest are named under the list, so add them (`git add -N`) or review in smaller steps. A new
   file's `+` count is not shown in the list (git's counts skip untracked files), and a new binary file says so only
   once it is shown. Changes and Review keep their layout apart (one key each): switching one leaves the other.
@@ -279,55 +286,34 @@ Each view says what went wrong and what to do, in its own block:
   … yet. Update Orrery, or do it in the agent's terminal."
 - **The machine dropped**: "Check that the machine is connected, then press r."
 
-## Review and the feedback queue
+## Comments for the agent
 
-Review's comments are not sent one by one: they wait in a queue, per agent, until you send them. You can review
-one agent, switch to another and comment there, then send everything at once.
+A comment is written where you read: on a line in Files, Changes or Review, or on a ticket in Backlog. All of them are
+comments of the session, in one list in the app, from which you send them to its agent
+([The app](desktop.md)). The views draw the circles; the app keeps the words.
 
-- **A comment** goes on any line: a press on its number, or the **+** beside it. It keeps the line's text, quoted in
-  the message so the agent finds it.
-- **This agent's comments** are on the Review card, by file, with an optional overall note, **Send review to <agent>**
-  and **Discard**.
-- **Feedback** (its button in Review's header, or **Review queue** in the top bar, which counts the queued comments)
-  lists every agent's comments, each agent with its count. Remove one, discard
-  an agent's, or write an overall note for an agent. An agent that was closed or has exited is marked so.
-- **OK** (`enter`) sends each agent its own comments as one message, one agent after the other. For each, the app
-  first asks you (which extension, which agent, the text): **Send** types it into that agent's terminal and presses
-  enter.
-- **What is kept:** a "no", or an agent that is closed or exited, keeps that agent's comments in the queue, with the
-  reason under its name; the other agents' still go. A failed send says why and keeps them too. Comments written
-  while a send runs stay queued. Sent comments and their note leave the queue.
-
-The message reads:
-
-```text
-Review of your changes. Please address each comment:
-
-src/cart.rs
-- lines 12-19: Handle an empty cart.
-- line 40 (the line moved or changed since): Use the helper here.
-  > let total = cart.items.iter().sum();
-
-Keep the public API as it is.
-```
-
-Comments are grouped by file in the order you wrote them; a quoted line is cut at 200 characters; the overall note
-comes last.
+- **Write one:** press the **+**, the selection's **Comment**, or a ticket's **Comment** button. The box opens there.
+- **Read and answer:** the circle opens the comment's words, or its card. **Reply** and **Resolve…** are in the card.
+- **It follows its line.** The comment keeps the text it was written on: when lines are added above, it moves with its
+  text and says "moved from line 40"; when the text itself changed, it says "changed since".
+- **On a ticket,** open the ticket and press the comment button. The title is the comment's place and the notes are
+  quoted. Its circle is on the ticket's row until the comment is resolved.
 
 ### Limits
 
-- **At most 50 comments per message.** An agent with more gets its first 50; the rest stay queued for the next OK,
-  and Feedback says how many.
-- **The queue lasts while the app runs.** It is never written to a file: closing it loses
-  every comment not sent. **Discard** asks first (Cancel keeps them); a restart does not ask. Send, or copy what you
-  need, before you close the app.
-- **The queue holds an agent by its terminal.** An agent closed and opened again (a saved agent reopened) is a new
-  one: its old comments show as closed and cannot be sent to it. Discard them, or write them again.
-- **The moved-line check compares the quoted text with the line at the same number** in the agent's diff now. A line
-  that moved and was replaced by the same text is not caught. Every queued agent's diff is read when Feedback opens.
-- **One question per agent.** Sending to three agents asks three times ("Always for review" skips the rest until
-  the app closes).
-- **The message is typed into the agent's terminal** as one paste, each comment on one line.
+- **The comments are of a session on this computer,** not in the repository: nobody else sees them, and deleting the
+  session deletes them (Undo brings both back).
+- **A comment never closes because the code changed.** You resolve it.
+- **A comment whose text stands nowhere now, or in two places,** has no circle. Files, Changes and Review say
+  "2 comments cannot be found here now" over the file: press it for the session's list, which still has them. A renamed file loses its circles until it has its old name back.
+- **In Files** the circle shows only on the line under the pointer, on the comment's last line; other lines have the bar.
+  The words float beside the line and do not follow a scroll. Resolved comments are in the app's list only.
+- **In Changes and Review** a comment shows only while its line is on screen: lines far from a change are folded. A
+  resolved comment is folded to its `✓`.
+- **Pressing a ticket's comment in the app's list does not open the ticket** yet: it opens the comment's card.
+- **An agent can add comments** with `review.add`; it cannot send or resolve one.
+- **An Orrery Desktop from before comments** has none of this: there Review keeps its own queue, sent from its
+  **Feedback** button, and Files adds to it. Update the app: comments still queued in Review move into the session's list.
 
 ## Editor and language servers
 
@@ -427,16 +413,12 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   first, name, recently updated, recently added). **Loaded** is a switch: see [Turning one off](#turning-one-off).
   One that comes with Orrery has no Remove. A linked folder's newer build of the same version reads
   **Update (newer build)**.
-- **Sending a review asks you first.** The app shows which extension, which agent and the text, and types
-  nothing until you press Send; "Always for review" holds until you close the app. Cancel keeps your comments, and so
-  does an agent that is asking for a permission: answer it first, then send
-  ([Text an extension sends to an agent](desktop.md#text-an-extension-sends-to-an-agent)).
+- **An extension's text to an agent asks you first.** The app shows which extension, which agent and the text, and types
+  nothing until you press Send ([Text an extension sends to an agent](desktop.md#text-an-extension-sends-to-an-agent)).
 - **Worktrees opens New agent with the folder filled in**; you still press Start.
 - **Browser comes with a pinned folder** from its version 0.2.0, also when you update it. It has only one, so its folder's menu turns the whole of
   Browser off; for the panes without the folder, unpin the folder and close its tab.
 - **A binary file has no lines to show** in Review.
-- **A sent review is typed into the agent's terminal** as one message, each comment on one line: a long review is
-  one long paste. More in [Review and the feedback queue](#review-and-the-feedback-queue).
 - **The Editor is part of `lsp`** (one extension per product): installing it also gives Orrery's own agent hover,
   definitions, references and diagnostics as tools, and it is listed in both groups. It edits files that exist; it
   does not make new ones. More in [Editor and language servers](#editor-and-language-servers).
@@ -540,19 +522,17 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   session's folder opens that file in a tab; a `#` link and any other kind go nowhere.
 - **A Markdown file opens on its preview**, also when it has changes; **Source** and its changes are one press
   away. A file opened at a line (from Search, a diagnostic) opens on its text.
-- **A comment needs a session running in the file's folder:** with none, the dialog does not open and a notice
-  says to start one there. It needs Review installed too: without it **Add** is refused, with the fix. "Added to
-  Review" means delivered; Review says itself if it could not queue the comment.
-- **A preview comment names the whole block's lines**, not the selected words'; the selection stays inside one
-  block, and the quote is one line of at most 160 characters. The selection is not tinted while the dialog is open.
+- **A comment needs a session in the file's folder:** one running there, or a stopped one in the same tab. With none,
+  the box does not open and a notice says to start one there.
+- **A preview comment is on the whole block's lines**, not the selected words'; the selection stays inside one block.
 - **The preview's Comment needs the kit's Markdown to report a selection:** until it does, Comment never shows;
   `alt+m` in the source still works.
 - **The `+`** sits in a narrow column of its own beside the line numbers. The wheel over
   that column does not scroll the text, a drag does not scroll past the view's edge, and a release outside the
   column drops the drag.
-- **No comment card under the lines:** the editor cannot draw between lines. A commented
-  line keeps a bar in the gutter and a commented block a mark in the preview's margin, while the view runs; a
-  restart drops them. Change or drop a comment in Review.
+- **A comment's words are never between the lines in Files:** the editor cannot draw there. They float beside the line.
+- **Where a comment stands is looked for at a save and when the pointer comes beside the numbers,** not at each key: until
+  then its circle in the preview's margin may be off by the lines you typed above it.
 - **A wide table or code block scrolls sideways on its own**, its bar showing whenever it does not fit.
 - **The middle-button autoscroll starts at the first move of a hold**, not at the press (the window reports no
   middle press), and a click starts it at its release; moving no more than 12 points counts as a click. Sideways

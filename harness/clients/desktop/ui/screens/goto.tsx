@@ -61,14 +61,14 @@ function showViewAt(v: ViewInfo, open?: (key: string) => Answer) {
   }
 }
 
-/** `open-file <path> [folder]`, as a view's `run("open-file")` reaches the Files extension. */
+/** `open-file <path> [folder] [line]`, as a view's `run("open-file")` reaches the Files extension. */
 // shortcut: the same checks as wiring.ts `runAsked`'s open-file; call it once Wired exposes it.
-function openFile(path: string, folder: string) {
+export function openFile(path: string, folder: string, line?: number) {
   const opener = extCommands().find((c) => c.name === "open-file");
   if (!opener) return say("✗ No extension here opens files: install Files (Add-ons), then open the file again.");
   if (viewsHidden() || hiddenViews().includes(opener.key))
     return say(`✗ ${opener.ext} is closed, and it is what opens files: show the views again (ctrl+space g), then open the file.`);
-  post("viewCommand", { key: opener.key, name: "open-file", args: [path, folder] });
+  post("viewCommand", { key: opener.key, name: "open-file", args: [path, folder, ...(line ? [String(line)] : [])] });
 }
 
 /** A name with its matched letters in the accent. */

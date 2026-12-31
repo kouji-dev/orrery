@@ -1,7 +1,7 @@
 //! Commenting on a file in the Files extension's File tab (`harness/extensions/views/files/views/comment.tsx`), as the
-//! old ADE took one: the + beside the line numbers (hover, press, drag, release: the dialog), alt+m on the caret's
-//! line, and Comment at a selection in the Markdown preview. A comment goes to Review with
-//! `run("review.comment", [session, path, where, text])`.
+//! old ADE took one: the + beside the line numbers (hover, press, drag, release), alt+m on the caret's line, and
+//! Comment at a selection in the Markdown preview. Each opens the app's box with `threads` (decision 0217), and a
+//! thread's circle shows beside its line. An app with no `threads` is tested in `extensions/views/files/test`.
 //!
 //! What the headless harness cannot drive, and how these tests stand in for it:
 //! - `hover(selector)` puts the mouse at the middle of a view only, and `drag` is a finger (touches, `onPressDown`),
@@ -44,7 +44,36 @@ fn files_dir() -> PathBuf {
 #[derive(Default)]
 struct Disk {
     files: Vec<(String, String)>,
+    /// What `threads.of` lists.
+    marks: Vec<Value>,
     calls: Vec<Value>,
+    /// The session in front is stopped: its tab is a stand-in, and no agent runs.
+    stopped: bool,
+}
+
+/// The session in `ROOT`, running.
+fn tab() -> Value {
+    json!({ "terminal": SESSION, "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" })
+}
+
+/// What the app tells a view (`app.state`).
+fn state(focused: Value, tabs: Value) -> Value {
+    // The session's pane beside the file's, told with it.
+    let panes = if focused.is_null() {
+        json!([])
+    } else {
+        json!([{ "id": "p1", "tab": "t1", "kind": "terminal", "title": "api", "session": "api", "items": [], "focused": false }])
+    };
+    json!({ "focused": focused, "tabs": tabs, "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": panes, "sessions": [{ "id": "api", "sessionId": "s-api", "name": "api", "dir": ROOT, "machine": orrery_app::machines::LOCAL, "running": tabs != json!([]) }] } })
+}
+
+/// The shell says which session is in front: a stopped one, a stand-in with no terminal among the tabs.
+fn stopped_in_front(app: &mut Headless) {
+    let mut front = tab();
+    front["terminal"] = json!("session:api");
+    front["state"] = json!("exited");
+    app.send_host_event("app.state", state(front, json!([])))
+        .unwrap();
 }
 
 /// The view `entry` of Files as the desktop window loads it (`window` and `desktop` set), a session running in
@@ -55,13 +84,22 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": SESSION, "name": "api", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "run": "claude", "branch": "main" });
+    let tab = tab();
     let calls = Arc::clone(&disk);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
-        calls.lock().unwrap().calls.push(json!({ "app": d }));
+        let (marks, stopped) = {
+            let mut disk = calls.lock().unwrap();
+            disk.calls.push(json!({ "app": d }));
+            (disk.marks.clone(), disk.stopped)
+        };
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
+            // The sessions come after the views (`stopped_in_front`), as when the app opens.
+            "state" if stopped => call.resolve(state(Value::Null, json!([]))),
+            "state" => call.resolve(state(tab.clone(), json!([tab]))),
+            "threads" if d["ask"] == "of" => {
+                call.resolve(json!({ "session": d["session"], "marks": marks }))
+            }
             "props" => call.resolve(props.clone()),
             _ => call.resolve(Value::Null),
         }
@@ -100,48 +138,66 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
 
 /// `docs\<name>` holding `text`, open in the File tab.
 fn file_tab(name: &str, text: &str) -> (Arc<Mutex<Disk>>, Headless) {
+    file_tab_with(name, text, Vec::new())
+}
+
+/// The same, the session having the threads `marks`.
+fn file_tab_with(name: &str, text: &str, marks: Vec<Value>) -> (Arc<Mutex<Disk>>, Headless) {
     let path = format!(r"{ROOT}\docs\{name}");
     let disk = Arc::new(Mutex::new(Disk {
         files: vec![(path.clone(), text.to_owned())],
+        marks,
         ..Disk::default()
     }));
-    let app = files_view(
-        "views/file.tsx",
-        Arc::clone(&disk),
-        // The Files pane's own props (`__pane`, decision 0184): its one item is the file, shown.
-        json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": [{ "id": path, "title": name, "props": { "path": path, "root": ROOT, "at": 1 } }], "item": path, "shown": true } }),
-    );
+    let app = files_view("views/file.tsx", Arc::clone(&disk), pane(&path, name));
     (disk, app)
 }
 
-/// The `run` calls the view made: `[name, args]`.
-fn runs(disk: &Arc<Mutex<Disk>>) -> Vec<Value> {
+/// The Files pane's own props (`__pane`, decision 0184): its one item is the file, shown.
+fn pane(path: &str, name: &str) -> Value {
+    json!({ "__pane": { "id": "ed", "tab": "t1", "kind": "files:editor", "title": "Files", "items": [{ "id": path, "title": name, "props": { "path": path, "root": ROOT, "at": 1 } }], "item": path, "shown": true } })
+}
+
+/// One of the person's threads on `docs/<name>`, on the line `quote`.
+fn mark(name: &str, thread: &str, quote: &str) -> Value {
+    let you = json!({ "kind": "person", "label": "You", "face": "YO", "tone": 0 });
+    json!({
+        "thread": thread,
+        "place": { "file": format!("docs/{name}"), "lines": [2, 2], "side": "new", "quote": quote },
+        "state": "open", "comments": 1, "toSend": 1, "by": you,
+        "words": [{ "by": you, "at": 1_700_000_000_000_u64, "text": "Rename it", "sent": false }]
+    })
+}
+
+/// The `threads` calls of one kind (`ask`) the view made.
+fn asks(disk: &Arc<Mutex<Disk>>, ask: &str) -> Vec<Value> {
     disk.lock()
         .unwrap()
         .calls
         .iter()
-        .filter(|c| c["app"]["op"] == "run")
-        .map(|c| json!([c["app"]["name"], c["app"]["args"]]))
+        .map(|c| c["app"].clone())
+        .filter(|a| a["op"] == "threads" && a["ask"] == ask)
         .collect()
 }
 
-/// The `run` calls once one came (or after two seconds).
-fn wait_run(app: &mut Headless, disk: &Arc<Mutex<Disk>>) -> Vec<Value> {
+/// The first such call (or a panic after two seconds): the only one there is.
+fn wait_ask(app: &mut Headless, disk: &Arc<Mutex<Disk>>, ask: &str) -> Value {
     for _ in 0..20 {
-        let r = runs(disk);
-        if !r.is_empty() {
-            return r;
+        let mut all = asks(disk, ask);
+        if !all.is_empty() {
+            assert_eq!(all.len(), 1, "asked once: {all:?}");
+            return all.remove(0);
         }
         app.wait(Duration::from_millis(100)).unwrap();
     }
-    runs(disk)
+    panic!("no `threads` `{ask}`: {:?}", disk.lock().unwrap().calls);
 }
 
 const LINES: &str = "alpha\nbravo\ncharlie\ndelta\necho\n";
 
 /// `notes.md` (`LINES`) shown as its source: the Editor with the column beside it.
-fn source() -> (Arc<Mutex<Disk>>, Headless) {
-    let (disk, mut app) = file_tab("notes.md", LINES);
+fn source(marks: Vec<Value>) -> (Arc<Mutex<Disk>>, Headless) {
+    let (disk, mut app) = file_tab_with("notes.md", LINES, marks);
     // A Markdown file opens on its preview (decision 0168): its source is one press away.
     app.wait_for("text:Source").unwrap();
     app.press("text:Source").unwrap();
@@ -187,7 +243,7 @@ fn mouse(
 /// after the pointer came, with no further move: the bug seen in the window was a + that never came).
 #[test]
 fn hovering_the_column_shows_a_plus_on_the_line() {
-    let (_disk, mut app) = source();
+    let (_disk, mut app) = source(Vec::new());
     assert!(!app.shows("+"), "a + before the pointer came");
     mouse(&mut app, EventKind::MouseEnter, 2, None, None);
     mouse(&mut app, EventKind::MouseMove, 2, None, None);
@@ -204,11 +260,11 @@ fn hovering_the_column_shows_a_plus_on_the_line() {
     app.wait_for_gone("text:+", Duration::from_secs(2)).unwrap();
 }
 
-/// Press on line 2, drag to line 4, release: the dialog for lines 2-4; a note added goes to Review with the session,
-/// the path in the folder, the lines and the note; the lines keep their mark.
+/// Press on line 2, drag to line 4, release: the app's box for lines 2 to 4, where the pointer is, with the lines' own
+/// text and what stands around them, for the session in the file's folder.
 #[test]
-fn a_drag_over_lines_opens_the_dialog_and_add_sends_it_to_review() {
-    let (disk, mut app) = source();
+fn a_drag_over_lines_opens_the_apps_box_on_them() {
+    let (disk, mut app) = source(Vec::new());
     mouse(&mut app, EventKind::MouseEnter, 2, None, None);
     mouse(&mut app, EventKind::MouseMove, 2, None, None);
     app.wait_for_within("text:+", Duration::from_secs(2))
@@ -220,66 +276,134 @@ fn a_drag_over_lines_opens_the_dialog_and_add_sends_it_to_review() {
     let left = Some(MouseButton::Left);
     mouse(&mut app, EventKind::MouseMove, 3, left, None);
     mouse(&mut app, EventKind::MouseMove, 4, left, None);
+    assert!(asks(&disk, "write").is_empty(), "asked before the release");
+    let y4 = line_y(&app, 4);
     mouse(&mut app, EventKind::MouseUp, 4, None, left);
-    app.wait_for("text:Comment on notes.md · lines 2-4")
-        .unwrap();
-    assert!(runs(&disk).is_empty(), "sent before Add");
-    app.type_text("label:Comment on lines 2-4", "Say why")
-        .unwrap();
-    app.press("text:Add").unwrap();
-    let r = wait_run(&mut app, &disk);
+    let w = wait_ask(&mut app, &disk, "write");
+    assert_eq!(w["session"], "s-api");
     assert_eq!(
-        r,
-        vec![json!([
-            "review.comment",
-            [SESSION, "docs/notes.md", "lines 2-4", "Say why"]
-        ])]
+        w["place"],
+        json!({ "file": "docs/notes.md", "lines": [2, 4], "side": "new", "quote": "bravo\ncharlie\ndelta", "before": "alpha", "after": "echo\n" })
     );
-    app.wait_for_gone(
-        "text:Comment on notes.md · lines 2-4",
-        Duration::from_secs(2),
-    )
-    .unwrap();
-    // The mark: the preview's block holding the lines says so (the Editor's gutter bar is a decoration of nsh's,
-    // which the headless screen draws as a plain strip).
-    // The preview is hidden while Source shows alone: Both shows it beside.
-    app.press("text:Both").unwrap();
-    app.wait_for("label:Commented · lines 2-4").unwrap();
+    let y = w["at"]["y"].as_f64().unwrap() as f32;
+    assert!((y - y4).abs() < 1.0, "at the release: {y}, line 4 at {y4}");
+    // No dialog of its own, and nothing for Review's queue.
+    assert!(!app.shows("Add"));
+    assert!(
+        !disk
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|c| c["app"]["op"] == "run")
+    );
 }
 
-/// alt+m comments on the caret's line; esc closes the dialog and sends nothing; enter adds.
+/// alt+m comments on the caret's line.
 #[test]
-fn alt_m_comments_on_the_caret_line_esc_cancels_enter_adds() {
-    let (disk, mut app) = source();
+fn alt_m_comments_on_the_caret_line() {
+    let (disk, mut app) = source(Vec::new());
     // The caret to line 3 the app's own way: ctrl+g, 3, enter.
     app.press_key("ctrl+g").unwrap();
     app.type_text("label:Go to a line", "3").unwrap();
     app.submit("label:Go to a line").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     app.press_key("alt+m").unwrap();
-    app.wait_for("text:Comment on notes.md · line 3").unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_gone("text:Comment on notes.md · line 3", Duration::from_secs(2))
+    let w = wait_ask(&mut app, &disk, "write");
+    assert_eq!(w["place"]["lines"], json!([3, 3]));
+    assert_eq!(w["place"]["quote"], "charlie");
+}
+
+/// A thread's circle shows in the +'s place on its line, found again where the text moved; a press on it floats its
+/// words, and Reply there opens the app's card. Another line still has its +.
+#[test]
+fn a_threads_circle_is_on_its_line_and_opens_its_words() {
+    let you = json!({ "kind": "person", "label": "You", "face": "YO", "tone": 0 });
+    let mark = json!({
+        "thread": "th-1",
+        "place": { "file": "docs/notes.md", "lines": [2, 2], "side": "new", "quote": "charlie", "before": "bravo", "after": "delta" },
+        "state": "open", "comments": 7, "toSend": 1, "by": you,
+        "words": [{ "by": you, "at": 1_700_000_000_000_u64, "text": "Rename it", "sent": false }]
+    });
+    let (disk, mut app) = source(vec![mark]);
+    assert_eq!(asks(&disk, "of").len(), 1, "asked once");
+    mouse(&mut app, EventKind::MouseEnter, 2, None, None);
+    mouse(&mut app, EventKind::MouseMove, 2, None, None);
+    app.wait_for_within("text:+", Duration::from_secs(2))
         .unwrap();
-    app.wait(Duration::from_millis(200)).unwrap();
+    // Written on line 2, its text is on line 3 now.
+    mouse(&mut app, EventKind::MouseMove, 3, None, None);
+    app.wait_for_within("text:7", Duration::from_secs(2))
+        .unwrap();
+    assert!(!app.shows("+"), "the circle is in the +'s place");
+    let c = rect(&app, COLUMN);
+    let y3 = line_y(&app, 3);
+    app.press_at(COLUMN, point(Points(c.w / 2.0), Points(y3 - c.y)))
+        .unwrap();
+    mouse(
+        &mut app,
+        EventKind::MouseUp,
+        3,
+        None,
+        Some(MouseButton::Left),
+    );
+    app.wait_for("text:Rename it").unwrap();
+    assert!(app.shows("moved from line 2"));
     assert!(
-        runs(&disk).is_empty(),
-        "esc sent the comment: {:?}",
-        runs(&disk)
+        asks(&disk, "write").is_empty(),
+        "a press on the circle writes nothing"
     );
-    app.press_key("alt+m").unwrap();
-    app.wait_for("text:Comment on notes.md · line 3").unwrap();
-    app.type_text("label:Comment on line 3", "Rename it")
+    app.press("text:Reply").unwrap();
+    assert_eq!(wait_ask(&mut app, &disk, "open")["thread"], "th-1");
+    app.wait_for_gone("text:Rename it", Duration::from_secs(2))
         .unwrap();
-    app.submit("label:Comment on line 3").unwrap();
-    let r = wait_run(&mut app, &disk);
-    assert_eq!(
-        r,
-        vec![json!([
-            "review.comment",
-            [SESSION, "docs/notes.md", "line 3", "Rename it"]
-        ])]
-    );
+}
+
+/// A thread whose lines are gone is counted over the file; a press asks for the session's list.
+#[test]
+fn a_thread_that_stands_nowhere_now_is_counted_over_the_file() {
+    let (disk, mut app) = source(vec![
+        mark("notes.md", "th-1", "charlie"),
+        mark("notes.md", "th-2", "vanished line"),
+    ]);
+    app.wait_for("text:1 comment cannot be found here now")
+        .unwrap();
+    app.press("text:1 comment cannot be found here now")
+        .unwrap();
+    let open = wait_ask(&mut app, &disk, "open");
+    assert_eq!(open["session"], "s-api");
+    assert!(open["thread"].is_null(), "the list, not a card: {open}");
+}
+
+/// A stopped session in front has no terminal among the agents: its threads show and it takes a comment all the same.
+#[test]
+fn a_stopped_session_in_front_shows_its_threads_and_takes_a_comment() {
+    let path = format!(r"{ROOT}\docs\notes.md");
+    let disk = Arc::new(Mutex::new(Disk {
+        files: vec![(path.clone(), LINES.to_owned())],
+        marks: vec![mark("notes.md", "th-2", "vanished line")],
+        stopped: true,
+        ..Disk::default()
+    }));
+    // As after a restart: the file is restored by its path alone, so its folder is the one of the session in front.
+    let mut props = pane(&path, "notes.md");
+    props["__pane"]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("props");
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), props);
+    app.wait_for("text:Source").unwrap();
+    stopped_in_front(&mut app);
+    app.press("text:Source").unwrap();
+    app.wait_for("text:1 comment cannot be found here now")
+        .unwrap();
+    assert_eq!(asks(&disk, "of")[0]["session"], "s-api");
+    app.press_key("ctrl+g").unwrap();
+    app.type_text("label:Go to a line", "3").unwrap();
+    app.submit("label:Go to a line").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.press_key("alt+m").unwrap();
+    assert_eq!(wait_ask(&mut app, &disk, "write")["session"], "s-api");
 }
 
 /// The views from `id` up to the root, innermost first.
@@ -302,10 +426,9 @@ fn ancestors(app: &Headless, id: NodeId) -> Vec<NodeId> {
     out
 }
 
-/// Text selected in a preview block shows Comment at it; Comment opens the dialog for the block's lines, the
-/// selection quoted; Add sends the quote first, then the note; the block keeps a mark.
+/// Text selected in a preview block shows Comment at it; Comment opens the app's box on the block's lines.
 #[test]
-fn a_selection_in_the_preview_comments_on_its_block_quoting_it() {
+fn a_selection_in_the_preview_comments_on_its_block() {
     let (disk, mut app) = file_tab("plan.md", "# Plan\n\nShip the *parser* first.\n");
     // The preview's paragraph (the source line reads `*parser*`).
     let paragraph = "text:Ship the parser first.";
@@ -331,21 +454,9 @@ fn a_selection_in_the_preview_comments_on_its_block_quoting_it() {
     app.settle();
     app.wait_for("label:Comment on selection").unwrap();
     app.press("label:Comment on selection").unwrap();
-    app.wait_for("text:Comment on plan.md · line 3").unwrap();
-    assert!(
-        app.shows("“parser”"),
-        "the quote is missing: {}",
-        app.screen().texts().join(" | ")
-    );
-    app.type_text("label:Comment on line 3", "Not yet").unwrap();
-    app.press("text:Add").unwrap();
-    let r = wait_run(&mut app, &disk);
+    let w = wait_ask(&mut app, &disk, "write");
     assert_eq!(
-        r,
-        vec![json!([
-            "review.comment",
-            [SESSION, "docs/plan.md", "line 3", "> parser\nNot yet"]
-        ])]
+        w["place"],
+        json!({ "file": "docs/plan.md", "lines": [3, 3], "side": "new", "quote": "Ship the *parser* first.", "before": "# Plan\n" })
     );
-    app.wait_for("label:Commented · line 3").unwrap();
 }

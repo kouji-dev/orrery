@@ -375,6 +375,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0214](decisions/0214-what-the-app-asks-has-a-cost-shown.md) | Proposed. Every question the app asked an agent is recorded without its text and shown in Settings › Cost with the CLI's own tokens and price; the person's sessions are not counted. Amends 0185. |
 | [0215](decisions/0215-an-extension-can-have-a-folder.md) | Proposed. An extension's page may fill a folder of its own (`[app.folder]`, `desk.openFolder`), with no session in it; only the person pins, closes or deletes one. Amends 0184 §5 and 0208. |
 | [0216](decisions/0216-allow-answers-only-a-named-tool.md) | Proposed. Needs you offers Allow and Deny only for a tool the launcher lists, named to the node by `orrery node asking` before the prompt; every other prompt is answered in the conversation. Amends 0173 point 6. |
+| [0217](decisions/0217-comments-are-threads-of-a-session.md) | Proposed. Comments are threads of a session, kept by the app until the person resolves and clears them; the app takes the words in its own box, the host says who wrote, a view reads places, and every send of comments asks. Amends 0153 §1 and 0197 §3. |
 
 ## 6 · Open questions
 

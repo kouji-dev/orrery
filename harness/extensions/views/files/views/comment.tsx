@@ -1,32 +1,36 @@
 // A comment on a file, as the old ADE took one: select text in the preview and press Comment at the selection, or
-// press the + beside a line number and drag over lines, then write it in the dialog (enter adds, esc cancels). It
-// goes into Review's queue for the session running in the file's folder (`run("review.comment", [session, path,
-// where, text])`), a preview's selection quoted first. A line or block commented keeps a mark while the view runs.
+// press the + beside a line number and drag over lines. The app's box takes the words, and keeps them as a thread of the
+// session running in the file's folder (`threads`, decision 0217). A line with a thread has a bar; the pointer over it
+// shows the thread's circle in the +'s place, and a press on that floats its words beside the line. A preview's block
+// has the circle in its margin.
+// In an app with no threads the dialog here takes the words and they go into Review's queue (`run("review.comment",
+// [session, path, where, text])`), a preview's selection quoted first; a line or block commented keeps a mark.
 //
 // Limits:
+// - A thread is looked for again as the pointer comes over the column and at a save, not at each key: until then its
+//   circle in the preview's margin may be off by the lines typed above it (the bars move with the text).
+// - Only open threads show here; resolved ones are in the app's list, and so are those whose text cannot be found,
+//   which a line over the file counts. The + is
+//   not on a thread's last line, where its circle is: answer it there, or drag over the lines around it.
+// - A thread's words stay where they opened: they do not follow a scroll.
 // - The + is in a column of the view's own beside the Editor's numbers, not on them: nsh 0.6.1's Editor reports a
 //   press on a number (`onLineNumberPress`) but no hover, press-down, drag or release there. The column finds the
 //   lines from the Editor's `visibleRange` and `rangeBounds`, read as the pointer comes over it: the wheel over the
 //   column does not scroll the text, and a release outside the column drops the drag.
-// - The marks are kept while the view runs, at the lines they were added at: the Editor carries them through edits
-//   until the next comment sets them anew at those lines; a restart drops them. A comment once added is changed or
-//   dropped in Review, not here.
+// - With no threads, the marks are kept while the view runs, at the lines they were added at: the Editor carries them
+//   through edits until the next comment sets them anew at those lines; a restart drops them. A comment once added is
+//   changed or dropped in Review, not here.
 // - The preview's selection needs the kit's Markdown to pass `onSelectionChange` on (see `Md` in aside.tsx).
 
-import { agents, focused, notify, run, type Result } from "@getorrery/app";
+import { notify } from "@getorrery/app";
+// By namespace: an app before decision 0217 has no `ThreadNote`, and naming it would stop Files from loading there.
+import * as kit from "@getorrery/app/ui";
 import { Button, cleanup, desktop, ds, Field, keymap, Modal, Muted, palette, signal, Text, View } from "@getorrery/app/ui";
-import { baseName, relative, sessionAt } from "./files";
+import { baseName } from "./files";
 import { whereOf } from "./markdown";
-import { lineAtY, markRange, quoteOf, span, withQuote, type LineBox } from "./review";
+import { lineAtY, markRange, queueInReview, quoteOf, session, span, threads, write, type Ask, type LineBox, type Spot } from "./review";
 
-/** A comment asked for: the file, its lines (from 1), and what the preview's selection quotes. */
-export interface Ask {
-  path: string;
-  root: string;
-  start: number;
-  end: number;
-  quote?: string;
-}
+type Point = { x: number; y: number };
 
 /** A comment added while the view runs. */
 export interface Mark {
@@ -43,29 +47,55 @@ export const marks = signal<readonly Mark[]>([]);
 /** Lines being dragged over beside the Editor: tinted in it as the drag goes. */
 export const dragged = signal<{ path: string; start: number; end: number } | null>(null);
 /** The preview's selection: its block's lines and what is selected; `at`, its box in the block. */
-export const picked = signal<{ path: string; root: string; key: string; start: number; end: number; text: string; at?: Box } | null>(null);
+export const picked = signal<{ path: string; root: string; key: string; start: number; end: number; text: string; at?: Box; page?: Box } | null>(null);
 
 export type Box = { origin: { x: number; y: number }; size: { width: number; height: number } };
 type Mouse = { pagePosition?: { x: number; y: number }; position?: { x: number; y: number }; pressedButton?: string | null; button?: string | null };
 
-/** A failed call said as one line: the refusal's why and fix, or the error. */
-const failText = (r: Result<unknown>) => (r.ok ? "" : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
-
-const session = (a: { root: string; path: string }) => sessionAt(a.root, a.path, agents(), focused());
-
-/** Open the dialog on `a` when a session runs in its folder; else say how to have one. */
-export function ask(a: Ask) {
-  if (!session(a)) return notify(`No session runs in ${a.root}: start one there to comment on ${baseName(a.path)}.`);
-  asking.set(a);
+/** Open the app's box on `a`, a file that holds `text`, at the press; with no threads, the dialog. No session in its folder: say how to have one. */
+export function ask(a: Ask, text: string, at?: Point) {
+  const id = session(a);
+  if (!id) return notify(`No session runs in ${a.root}: start one there to comment on ${baseName(a.path)}.`);
+  if (!threads) return asking.set(a);
+  void write(threads, a, text, id, at);
 }
 
-/** Comment on what the preview has selected (Comment at the selection, or alt+m). */
-export function askPicked() {
+/** Comment on what the preview of `text` has selected (Comment at the selection, or alt+m): its block's lines. */
+export function askPicked(text: string) {
   const s = picked();
   if (!s) return false;
   picked.set(null);
-  ask({ path: s.path, root: s.root, start: s.start, end: s.end, quote: quoteOf(s.text) || undefined });
+  const b = s.page;
+  ask({ path: s.path, root: s.root, start: s.start, end: s.end, quote: quoteOf(s.text) || undefined }, text, b && { x: b.origin.x + b.size.width, y: b.origin.y + b.size.height });
   return true;
+}
+
+/** The threads whose words float beside a line, and where (the view's points). */
+export const reading = signal<{ path: string; ids: string[]; at: Point } | null>(null);
+/** Float the words of `of` at the press; with nowhere to, the app's card. */
+export function read(a: { root: string; path: string }, of: Spot[], at?: Point) {
+  if (!of.length) return;
+  if (at) reading.set({ path: a.path, ids: of.map((s) => s.of.thread), at });
+  else void threads?.open(of[0].of.thread, undefined, session(a));
+}
+
+/** The threads being read, beside their line: kept inside the view (`size`), above the line in its lower half. Esc closes. */
+export function Reading(p: { path: string; root: string; spots: () => Spot[]; size: () => { width: number; height: number } }) {
+  const r = reading()!;
+  const close = () => reading.set(null);
+  cleanup(keymap.bind("escape", close, { when: "always" }));
+  const { width, height } = p.size();
+  const low = r.at.y > height / 2;
+  return (
+    <View style={{ position: "absolute", left: Math.max(0, Math.min(r.at.x + 8, width - 368)), ...(low ? { bottom: Math.max(0, height - r.at.y) } : { top: r.at.y }), flexDirection: "column", gap: 8 }}>
+      {p
+        .spots()
+        .filter((s) => r.ids.includes(s.of.thread))
+        .map((s) => (
+          <kit.ThreadNote of={s.of} at={s.at} onClose={close} onOpen={(at) => (close(), void threads?.open(s.of.thread, at, session(p)))} />
+        ))}
+    </View>
+  );
 }
 
 /** The comment dialog, as the old ADE's: the file and its lines as the title, the quote, the note; enter adds, esc cancels. */
@@ -77,16 +107,9 @@ export function CommentDialog() {
   const add = async () => {
     const text = note().trim();
     if (!text) return;
-    const id = session(a);
-    if (!id) {
-      close();
-      return notify(`No session runs in ${a.root} any more: start one there and comment again.`);
-    }
-    const r = await run("review.comment", [id, relative(a.root, a.path).replace(/\\/g, "/"), where, withQuote(text, a.quote)]);
-    if (!r.ok) return notify(`Not added to Review. ${failText(r)}`);
-    marks.update((m) => [...m, { path: a.path, start: a.start, end: a.end, note: text }]);
-    close();
-    notify("Added to Review");
+    const r = await queueInReview(a, text);
+    if (r === "added") marks.update((m) => [...m, { path: a.path, start: a.start, end: a.end, note: text }]);
+    if (r !== "failed") close();
   };
   // The desktop's Modal binds esc itself; a terminal's does not.
   if (!desktop) cleanup(keymap.bind("escape", close, { when: "always" }));
@@ -120,9 +143,12 @@ type Line = LineBox & { row: number };
 
 /**
  * The column beside the Editor's line numbers (the desktop): the pointer over it shows + on its line; pressed and
- * dragged over lines, they tint as it goes; released, the comment dialog for them. `editor()`: the Editor's ref.
+ * dragged over lines, they tint as it goes; released, a comment on them. A thread's last line shows its circle instead,
+ * and a press on it reads the thread. `editor()`: the Editor's ref; `onOver`: the pointer came, the threads are looked for again.
  */
-export function PlusColumn(p: { editor: () => any; path: string; root: string }) {
+export function PlusColumn(p: { editor: () => any; path: string; root: string; text: () => string; spots: () => Spot[]; onOver: () => void }) {
+  /** The threads that end on `line`. */
+  const endingAt = (line: number) => p.spots().filter((s) => s.at.lines[1] === line);
   /**
    * The lines in view, read as the pointer comes over the column (the Editor says nothing as it scrolls). A signal:
    * the Editor answers a turn later, after the pointer's first move has been heard. `row`: the first row's height
@@ -189,7 +215,7 @@ export function PlusColumn(p: { editor: () => any; path: string; root: string })
       accessibilityLabel="Comment on lines: press + beside a line, drag over more, release"
       style={{ width: WIDTH, flexShrink: 0, alignSelf: "stretch", overflow: "hidden", cursor: "pointer" }}
       onMouseEnter={(e: Mouse) => {
-       
+        p.onOver();
         at(e);
         void measure();
       }}
@@ -209,25 +235,27 @@ export function PlusColumn(p: { editor: () => any; path: string; root: string })
       }}
       onPress={() => {}}
       onPressDown={(e: Mouse) => {
-       
         const b = at(e) ?? hover();
         if (!b) return void measure();
         from.set(b.line);
         dragged.set({ path: p.path, start: b.line, end: b.line });
       }}
       onMouseUp={(e: Mouse) => {
-       
         const d = dragged();
         if (e?.button !== "left" || from() === undefined || !d) return;
         drop();
         hover.set(undefined);
-        ask({ path: p.path, root: p.root, start: d.start, end: d.end });
+        const here = d.start === d.end ? endingAt(d.end) : [];
+        if (here.length) return read(p, here, e.pagePosition);
+        ask({ path: p.path, root: p.root, start: d.start, end: d.end }, p.text(), e.pagePosition);
       }}
     >
       {(() => {
         const d = dragged();
         if (d && d.path === p.path) return boxes().filter((b) => b.line >= d.start && b.line <= d.end).map((b) => box(b, <View style={{ width: 3, alignSelf: "stretch", backgroundColor: ds.ind }} />));
         const h = hover();
+        const here = h ? endingAt(h.line) : [];
+        if (h && here.length) return box({ top: h.top, height: h.row }, <kit.ThreadMark of={here[0].of} size={17} on={!!reading()} />);
         return h
           ? box(
               { top: h.top, height: h.row },
@@ -241,10 +269,11 @@ export function PlusColumn(p: { editor: () => any; path: string; root: string })
   );
 }
 
-/** The Editor's decorations for `path`: a bar in the gutter beside each commented line, a tint on the lines dragged over or being commented on. */
-export function decorationsOf(path: string, text: () => string) {
+/** The Editor's decorations for `path`: a bar in the gutter beside each commented line (its writer's colour), a tint on the lines dragged over or being commented on. */
+export function decorationsOf(path: string, text: () => string, spots: Spot[]) {
   const out: unknown[] = [];
   for (const m of marks()) if (m.path === path) out.push({ range: markRange(m.start, m.end, text()), gutter: { style: { backgroundColor: ds.ind } } });
+  for (const { of, at } of spots) out.push({ range: markRange(at.lines[0], at.lines[1], text()), gutter: { style: { backgroundColor: kit.whoTone(of.by.tone) ?? palette.d } } });
   const d = dragged();
   const a = asking();
   const tint = d?.path === path ? d : a?.path === path ? a : null;

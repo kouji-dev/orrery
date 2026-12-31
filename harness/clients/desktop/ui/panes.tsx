@@ -6,9 +6,11 @@ import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette,
 import { call, post } from "app/orrery.js";
 import { current, hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
 import { showInPane, write } from "app/layout.js";
+import { focusExtra } from "app/panels.js";
 import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, popupSize, tabRows } from "./shell.js";
 import { REGIONS, dropAt, draft, isChanges, order, place, rowsOf, shift, shortDir, type Lists, type Region, type Row } from "./arrange.js";
-import { home } from "./sessions.js";
+import { home, sessions } from "./sessions.js";
+import { CommentsButton } from "./comments.js";
 
 // ── Moving the views (the keys `[layout]` has, written as the terminal's layout mode writes them) ─────────────
 
@@ -196,14 +198,19 @@ export function BelowPane() {
 
 /**
  * The popup's frame (decision 0160 §7) over the whole window, its backdrop dimming the rest: its title row here, the
- * view under it. `esc` or a press outside closes it. Changes is titled with its session (`title`), and says where.
+ * view under it. `esc` or a press outside closes it. Changes is titled with its session, and says where.
  */
 /** For Changes, the shown session's directory (`~` for home) and branch, apart; undefined for another view. */
-const shownTerm = (v: ViewInfo) => (isChanges(v) && current() && current()!.kind !== "view" ? current()! : undefined);
+const shownTerm = (v: ViewInfo) => {
+  // As the views are told: a stopped session in front is not `current()`.
+  const t = focusExtra.stopped?.() ?? current();
+  return isChanges(v) && t && t.kind !== "view" ? t : undefined;
+};
+const popupTitle = (v: ViewInfo) => (shownTerm(v) ? `Changes · ${shownTerm(v)!.name}` : v.title);
 const dirNow = (v: ViewInfo) => (shownTerm(v) ? shortDir(dirOf(shownTerm(v)!), home()) : undefined);
 const branchNow = (v: ViewInfo) => (shownTerm(v) ? branchOf(shownTerm(v)!) : "");
 
-export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => string; where: (v: ViewInfo) => string }) {
+export function PopupFrame(p: { onClose: () => void }) {
   const f = () => popupFrame()!;
   // Read once: a handle built again at each size it gives would lose the drag after its first move.
   const sizable = untracked(f).view.place !== "popup";
@@ -220,14 +227,16 @@ export function PopupFrame(p: { onClose: () => void; title: (v: ViewInfo) => str
           <View style={{ width: 24, height: 24, borderRadius: radius.sm, backgroundColor: palette.sel, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <Icon name={isChanges(f().view) ? "commit" : "panel"} size={13} color={palette.ink} />
           </View>
-          <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: fs.body, fontWeight: "600", color: palette.ink }}>{p.title(f().view)}</Text>
-          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, textAlign: "right", fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{dirNow(f().view) ?? p.where(f().view)}</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: fs.body, fontWeight: "600", color: palette.ink }}>{popupTitle(f().view)}</Text>
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, textAlign: "right", fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{dirNow(f().view) ?? ""}</Text>
           {branchNow(f().view) ? (
             <View style={{ height: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.hair, flexShrink: 1, minWidth: 0, maxWidth: 260 }}>
               <Icon name="branch" size={12} tone="d" />
               <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d2 }}>{branchNow(f().view)}</Text>
             </View>
           ) : null}
+          {/* The dialog covers the header's own. */}
+          {isChanges(f().view) ? <CommentsButton session={() => sessions().find((x) => x.name === shownTerm(f().view)?.name)?.id} /> : null}
           <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d }}>Esc</Text>
           <IconButton icon="close" size="sm" title="Close" onPress={p.onClose} />
         </View>

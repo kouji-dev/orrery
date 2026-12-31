@@ -194,6 +194,7 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
     }
     let code = ended.recv().unwrap_or(1);
     crate::agent_ask::end();
+    crate::stored::finish();
     std::process::exit(code)
 }
 
@@ -442,6 +443,65 @@ mod mac {
         std::mem::forget(monitor);
     }
 
+    impl Sys {
+        /// The press gives the keys to a view or to the shell: noted as [`pass::Sys::focus`] does when it gives them, so
+        /// they can go back.
+        fn pressed(&mut self, view: bool) {
+            if view && !self.on_view {
+                self.shell_keys = self.window.firstResponder();
+            }
+            self.on_view = view;
+        }
+    }
+
+    /// Tells the pass which view a press is for, before the view hears it. Kept for the app's life.
+    ///
+    /// shortcut: a press only; keys a view gets from the keyboard are not seen here as they are on Windows.
+    fn watch_presses() {
+        use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventMask};
+        let block =
+            block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+                // SAFETY: AppKit passes a valid event.
+                let e = unsafe { event.as_ref() };
+                RUN.with(|run| {
+                    let Ok(mut run) = run.try_borrow_mut() else {
+                        return;
+                    };
+                    let Some(Run {
+                        core,
+                        live: Some((sys, pass)),
+                        ..
+                    }) = run.as_mut()
+                    else {
+                        return;
+                    };
+                    if e.windowNumber() != sys.window.windowNumber() {
+                        return;
+                    }
+                    // SAFETY: the content's parent lives as long as the window, held here.
+                    let parent = unsafe { sys.content.superview() };
+                    let hit = parent.and_then(|p| {
+                        let at = p.convertPoint_fromView(e.locationInWindow(), None);
+                        sys.content.hitTest(at)
+                    });
+                    let view = hit.and_then(|hit| {
+                        pass.views()
+                            .iter()
+                            .find(|v| hit.isDescendantOf(&v.app.view))
+                            .map(|v| v.key.clone())
+                    });
+                    sys.pressed(view.is_some());
+                    pass.keys_moved(core, view.as_deref());
+                });
+                event.as_ptr()
+            });
+        let presses = NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown;
+        // SAFETY: the block returns the event it got.
+        let monitor =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(presses, &block) };
+        std::mem::forget(monitor);
+    }
+
     /// Called on the main thread, before nsh's runner takes it: a thread asks the main queue for a pass every 50 ms.
     pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
         RUN.with(|run| {
@@ -498,6 +558,7 @@ mod mac {
                     &format!("the window's views: {}", pass.views().len()),
                 );
                 watch_keys(&run.core, &run.config);
+                watch_presses();
                 run.live = Some((sys, pass));
             }
             let Run {
@@ -511,6 +572,7 @@ mod mac {
             {
                 // Quit: sessions live in the node.
                 crate::agent_ask::end();
+                crate::stored::finish();
                 std::process::exit(0);
             }
         });
@@ -531,7 +593,9 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
     match (look.shell)() {
         Ok(bundle) => {
             mac::run_beside(core, config, look);
-            run_app(AppSource::Bundle(bundle), options)
+            let code = run_app(AppSource::Bundle(bundle), options);
+            crate::stored::finish();
+            code
         }
         Err(why) => {
             eprintln!("orrery: the shell does not compile: {why}");
@@ -555,6 +619,7 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
         Ok(bundle) => {
             pass::run_beside(core, config, look);
             let _ = run_app(AppSource::Bundle(bundle), options);
+            crate::stored::finish();
             std::process::ExitCode::SUCCESS
         }
         Err(why) => {
@@ -590,16 +655,17 @@ mod win {
                     SetProcessDpiAwarenessContext,
                 },
                 Input::KeyboardAndMouse::{
-                    GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL, VK_ESCAPE,
-                    VK_SHIFT,
+                    GetFocus, GetKeyState, GetKeyboardState, SetFocus, ToUnicode, VK_CONTROL,
+                    VK_ESCAPE, VK_SHIFT,
                 },
                 WindowsAndMessaging::{
                     DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
                     IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
                     PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
                     SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-                    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN,
-                    WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+                    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN,
+                    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
+                    WM_POINTERDOWN, WM_QUIT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
                 },
             },
         },
@@ -642,6 +708,52 @@ mod win {
     impl Child {
         fn hwnd(&self) -> HWND {
             self.0.hwnd()
+        }
+    }
+
+    /// The view whose window `at` is: its own, or one inside it (a web page).
+    fn view_at(pass: &Pass<Sys<'_>>, at: HWND) -> Option<String> {
+        let view = pass.views().iter().find(|v| {
+            let w = v.app.hwnd();
+            // SAFETY: a plain call on our own windows.
+            w == at || unsafe { IsChild(w, at) }.as_bool()
+        });
+        view.map(|v| v.key.clone())
+    }
+
+    /// The person's press, by mouse, pen or finger.
+    fn is_press(msg: &MSG) -> bool {
+        matches!(
+            msg.message,
+            WM_LBUTTONDOWN
+                | WM_LBUTTONDBLCLK
+                | WM_RBUTTONDOWN
+                | WM_RBUTTONDBLCLK
+                | WM_MBUTTONDOWN
+                | WM_MBUTTONDBLCLK
+                | WM_POINTERDOWN
+        )
+    }
+
+    /// Tells the pass when the system's focus went to another window since `last`.
+    ///
+    /// shortcut: a key gives a view nothing: the shell says which view its own keys went to. A press inside a web page
+    /// is that page's process's to hear, not ours.
+    fn follow_keys(main: HWND, last: &mut HWND, pass: &mut Pass<Sys<'_>>, core: &Core) {
+        // SAFETY: reads this thread's focus.
+        let now = unsafe { GetFocus() };
+        // None while another app is in front: they come back to where they were.
+        if now.is_invalid() || now == *last {
+            return;
+        }
+        *last = now;
+        let holder = view_at(pass, now);
+        if pass.keys_left(core, holder.as_deref()) {
+            // SAFETY: our own window.
+            unsafe {
+                let _ = SetFocus(Some(main));
+                *last = GetFocus();
+            }
         }
     }
 
@@ -948,6 +1060,8 @@ mod win {
             );
         }
         let mut pending_leader = false;
+        // The window that had the keys last.
+        let mut keys = main;
         'run: loop {
             let mut msg = MSG::default();
             // SAFETY: the standard message loop (nsh's thread hook keeps
@@ -1009,14 +1123,21 @@ mod win {
                         pass.frame = None;
                         continue;
                     }
+                    // Before the view hears it: it answers a press with a call that is refused without the keys.
+                    if is_press(&msg) {
+                        let view = view_at(&pass, msg.hwnd);
+                        pass.keys_moved(core, view.as_deref());
+                    }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                    follow_keys(main, &mut keys, &mut pass, core);
                 }
             }
 
             if !pass.tick(&mut sys, core, config, look) {
                 break;
             }
+            follow_keys(main, &mut keys, &mut pass, core);
             // The tabs, cloned only when they moved since the menu was made.
             let tabs = {
                 let s = core.shared.lock();

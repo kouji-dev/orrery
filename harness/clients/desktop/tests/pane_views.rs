@@ -61,6 +61,7 @@ fn views(node: &Node) {
             with("files:tree", "Files", "pane.left", "agent"),
             with("changes:panel", "Changes", "pane.right", "repository"),
             with("review:panel", "Review", "pane.right", "agent"),
+            with("graph:graph", "Git graph", "tab", "repository"),
         ]),
     );
 }
@@ -242,6 +243,37 @@ fn changes_opens_as_the_dialog_and_esc_closes_it() {
     app.wait_for_gone("text:Changes · stripe-retry", GONE)
         .unwrap();
     blocks_when(&node, &mut app, |b| b["popup"].is_null());
+}
+
+/// A view's tab read back from `[[tabs]]` draws its view when it is shown, not an empty page.
+#[test]
+fn a_restored_view_tab_draws_its_view() {
+    let (node, mut app) = open_tabs(
+        json!([{ "name": "alpha", "dir": "C:/p/alpha", "run": "claude" }]),
+        json!([]),
+        Some(json!([{ "panes": ["alpha"], "shown": true }, { "view": "graph:graph" }])),
+    );
+    app.wait_for("text:Git graph").unwrap();
+    app.press("text:Git graph").unwrap();
+    blocks_when(&node, &mut app, |b| block(b, "graph:graph").is_some());
+    // It reads the session that was in front, stopped here, and says so, as one opened from it.
+    app.wait_for("text:Git graph · alpha").unwrap();
+    node.wait_call(&mut app, "focus", |f| f["tab"]["name"] == "alpha");
+    assert_eq!(node.calls("focus").pop().unwrap()["tab"]["name"], "alpha");
+}
+
+/// With nothing running (after a restart), the dialog still says whose changes these are, and where.
+#[test]
+fn changes_of_a_stopped_session_names_it() {
+    let (_node, mut app) = open_tabs(
+        json!([{ "name": "alpha", "dir": "C:/p/alpha", "run": "claude" }]),
+        json!([]),
+        Some(json!([{ "panes": ["alpha"], "shown": true }])),
+    );
+    app.wait_for("label:Changes").unwrap();
+    app.press("label:Changes").unwrap();
+    app.wait_for("text:Changes · alpha").unwrap();
+    app.wait_for("text:C:/p/alpha").unwrap();
 }
 
 /// A Mac's pointer moves by fractions of a point: the dialog's size stays whole points, else the host drops the

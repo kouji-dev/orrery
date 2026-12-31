@@ -3,6 +3,9 @@
 // imports the same names in the app and in a test (where `@getorrery/app/testing` installs a double).
 // The names are the extension API: invariant 10 (stable by rule) applies from their first release.
 
+import { findPlace, placeIn, type FilePlace, type Found, type Place } from "./places";
+export type { FilePlace, Found, OwnPlace, Place } from "./places";
+
 /** Why a machine call did not run, and what to do (invariant 11: a denial is a value, never a throw). */
 export interface Refusal {
   why: string;
@@ -452,6 +455,65 @@ export interface Desk {
   readonly self: DeskSelf;
 }
 
+// ── Threads (decision 0217): comments that stay with a session until the person resolves them ──
+
+/** Who wrote a comment, as the app draws it: `face` two letters or a glyph, `tone` 0 (you: the accent) to 4. */
+export interface MarkBy {
+  kind: "person" | "agent" | "extension";
+  label: string;
+  face: string;
+  tone: 0 | 1 | 2 | 3 | 4;
+}
+/** One comment's words. `at`: milliseconds since 1970; `text` is Markdown. */
+export interface MarkWords {
+  by: MarkBy;
+  at: number;
+  text: string;
+  sent: boolean;
+}
+/**
+ * A thread as a view sees it. `words` is there when the view's extension may read the workspace, or when the place is
+ * its own `at`; any other view gets the places and the counts.
+ */
+export interface Mark {
+  thread: string;
+  place: Place;
+  state: "open" | "resolved";
+  comments: number;
+  /** How many of them the session's agent has not been sent. */
+  toSend: number;
+  /** Who began it: the circle's colour. */
+  by: MarkBy;
+  words?: MarkWords[];
+}
+/** Where a press was, in the view's points: the event of an `onPress` as it is, or a point of your own. */
+export interface PressAt {
+  x?: number;
+  y?: number;
+  pagePosition?: { x: number; y: number };
+}
+
+/**
+ * The comments of a session, from any view. The app draws the box, the list, Resolve and Send, and keeps the words; a
+ * view says where a comment is and draws the circle there (`ThreadMark`, `ThreadNote` of the kit). Nothing here writes
+ * words, resolves or sends: only the person does, in the app's card.
+ *
+ * `session` is a `DeskSession.sessionId` or an `Agent.id`; left out, the session `followed()` names.
+ * An app before decision 0217 has no `threads`: `import * as app from "@getorrery/app"` and look before you call.
+ */
+export interface Threads {
+  /** The session's threads, resolved ones too. Reactive; asked once, then the app says what changed. Empty with no session. */
+  of(session?: string): Mark[];
+  /** Opens the app's box at the press, for the person to write in. `null`: closed with nothing written. */
+  write(place: Place, at?: PressAt, session?: string): Promise<Result<{ thread: string } | null>>;
+  /** Shows a thread's card at the press, where it is read, answered and resolved; with no thread, the session's list. */
+  open(thread?: string, at?: PressAt, session?: string): Promise<Result<void>>;
+  /** Where a place stands in `text` now, or null when it cannot be told: gone, or there twice. Pure. */
+  find(place: Place, text: string): Found | null;
+  /** The place of `lines` (from 1, both ends in) of `file`, whose text is `text`, with what `find` needs later. Pure. */
+  place(file: string, text: string, lines: [number, number], side?: "new" | "old"): FilePlace;
+}
+
 // ── The bridge ──────────────────────────────────────────────────────────────
 
 /** What the app (or the test double) provides. A view never implements it; it calls the functions below. */
@@ -495,6 +557,10 @@ export interface AppBridge {
   status(state: PaneStatus): Promise<Result<void>>;
   closeSelf(): Promise<Result<void>>;
   worktreePath(top: string, branch: string): Promise<Result<string>>;
+  /** The threads of the session with this lasting id. Reactive. */
+  threadsOf(session: string): Mark[];
+  /** One ask of the `threads` op; `args.session` is always there. */
+  threadsAsk(ask: "write" | "open", args: Record<string, unknown>): Promise<Result<unknown>>;
 }
 
 const KEY = Symbol.for("orrery.app.bridge");
@@ -901,4 +967,37 @@ export const desk: Desk = {
   closeItem: (id, item) => ask("closeItem", { pane: id, item }),
   showItem: (id, item) => ask("showItem", { pane: id, item }),
   self,
+};
+
+// ── Threads ─────────────────────────────────────────────────────────────────
+
+const NO_SESSION: Refusal = { why: "no session is open to keep the comment in", fix: "open a session in this folder, then try again" };
+/** The lasting id of `session` (its id or its terminal's), or of the one the view follows. A tab bears its session's name. */
+function lasting(session?: string): string | undefined {
+  // `followed()` too: a stopped session in front is not among the agents.
+  const at = followed();
+  const name = (session === undefined || at?.id === session ? at : agents().find((a) => a.id === session))?.name;
+  return desktop().sessions.find((s) => (session !== undefined && s.sessionId === session) || s.name === name)?.sessionId;
+}
+const pointOf = (at?: PressAt) => ({ x: at?.pagePosition?.x ?? at?.x ?? 0, y: at?.pagePosition?.y ?? at?.y ?? 0 });
+
+export const threads: Threads = {
+  of: (session) => {
+    const id = lasting(session);
+    return id ? bridge().threadsOf(id) : [];
+  },
+  write: (place, at, session) => {
+    const id = lasting(session);
+    if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
+    // The app writes `view` itself: a mark's own place, given back, is taken.
+    const { view: _, ...own } = place as Record<string, unknown>;
+    return bridge().threadsAsk("write", { place: own, at: pointOf(at), session: id }) as Promise<Result<{ thread: string } | null>>;
+  },
+  open: (thread, at, session) => {
+    const id = lasting(session);
+    if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
+    return bridge().threadsAsk("open", { ...(thread ? { thread } : {}), ...(at ? { at: pointOf(at) } : {}), session: id }) as Promise<Result<void>>;
+  },
+  find: findPlace,
+  place: placeIn,
 };

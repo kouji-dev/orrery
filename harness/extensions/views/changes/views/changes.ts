@@ -2,7 +2,7 @@
 // file, open one (the shell's `open-file`, which the Files extension answers), and each row's props for
 // `@getorrery/app/ui`'s Row.
 
-import { exec, listDir, readTextFile, run, writeTextFile, type ExecResult, type Result } from "@getorrery/app";
+import { exec, listDir, readTextFile, run, writeTextFile, type ExecResult, type Found, type Mark, type Result, type Threads } from "@getorrery/app";
 import type { CheckState, GitState, Span, Token } from "@getorrery/app/ui";
 
 export type Kind = "modified" | "added" | "deleted" | "renamed" | "copied" | "type" | "untracked" | "conflict";
@@ -561,6 +561,32 @@ export async function unstage(cwd: string, path: string | string[]): Promise<{ o
 
 /** The two sides of a file's change, `\n` line ends, or why they cannot be shown. */
 export type Sides = { ok: true; old: string; new: string } | { ok: false; why: string; fix: string };
+
+/** A thread and the line (from 0) of the side it hangs under; `at` says whether it moved. */
+export interface Spot {
+  id: string;
+  side: "old" | "new";
+  line: number;
+  at: Found;
+}
+/** Where a file's threads stand in its two texts; one that cannot be found is left out. */
+export function spotsOf(marks: Mark[], texts: { old: string; new: string }, find: Threads["find"]): Spot[] {
+  // A side at a time: `find` keeps one text's lines ready.
+  return (["new", "old"] as const).flatMap((side) =>
+    marks
+      .filter((m) => side === ("side" in m.place && m.place.side === "old" ? "old" : "new"))
+      .flatMap((m) => {
+        const at = find(m.place, texts[side]);
+        return at ? [{ id: m.thread, side, line: at.lines[1] - 1, at }] : [];
+      }),
+  );
+}
+/** A file row's one circle: its open threads counted together, in the colour of who began the first; none when all are resolved. */
+export function rowMark(marks: Mark[] = []): Mark | undefined {
+  const open = marks.filter((m) => m.state === "open");
+  const sum = (of: (m: Mark) => number) => open.reduce((n, m) => n + of(m), 0);
+  return open.length ? { ...open[0], comments: sum((m) => m.comments), toSend: sum((m) => m.toSend) } : undefined;
+}
 
 const lf = (t: string) => t.replace(/\r\n?/g, "\n");
 const binary = (t: string) => t.slice(0, 8000).includes("\0");

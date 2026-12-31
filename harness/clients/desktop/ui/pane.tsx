@@ -22,6 +22,7 @@ import { Mark, openSwitcher, switcherOn } from "./switcher.js";
 import { Stopped } from "./stopped.js";
 import { StatusMark, statusHint } from "./status-mark.js";
 import type { Entry } from "./menus.js";
+import { CommentsButton } from "./comments.js";
 
 /** A view's icon on its button, its tab and the pane switcher (`viewIcon`). */
 export const iconOf = (v: ViewInfo): IconName => viewIcon(v) as IconName;
@@ -201,6 +202,7 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         {/* Another client decided the terminal's size: its grid is drawn as it is, until the person types here. */}
         {sizedElsewhere()[t().id] ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>sized by another client</Text> : null}
       </View>
+      <CommentsButton session={() => sessions().find((x) => x.name === name())?.id} />
       {buttonsOf(t()).map((v) => (
         // A view's state is of the focused pane's session (the view follows it): the others show none.
         <ViewButton view={v} on={panelView(t())?.key === v.key} status={focused()} onPress={() => press(v)} />

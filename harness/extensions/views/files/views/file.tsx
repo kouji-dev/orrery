@@ -18,9 +18,9 @@
 // - Beside the text (`aside.tsx`, read only): a Markdown file's preview (alt+p: source, preview, both), Blame
 //   (alt+b), History (alt+h) and Local history (alt+l); on the desktop, the header's toggle and chips. Restoring a
 //   version asks first, and keeps the tab's text (unsaved edits too) in local history before it writes.
-// - A comment into Review (`comment.tsx`): on the desktop, press the + beside a line number and drag over lines, or
-//   select text in the preview and press Comment at it; alt+m comments on the caret's line or the selected lines
-//   (the preview's selection while it shows). The dialog takes the note: enter adds, esc cancels.
+// - A comment for the session's agent (`comment.tsx`): on the desktop, press the + beside a line number and drag over
+//   lines, or select text in the preview and press Comment at it; alt+m comments on the caret's line or the selected
+//   lines (the preview's selection while it shows). The app's box takes the words and keeps them as a thread.
 //
 // A change on disk reads again by itself while nothing is edited; with edits it is never read over them: a notice
 // asks which to keep (Keep mine saves over it, Use the disk's reloads). A binary file, or one the node will not read,
@@ -104,6 +104,8 @@ import {
   View,
   ViewBar,
 } from "@getorrery/app/ui";
+// By namespace: `ThreadsLost` is not in an older app's kit (`threads` in ./review).
+import * as kit from "@getorrery/app/ui";
 import {
   baseName,
   cannotShow,
@@ -147,8 +149,8 @@ import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdo
 import { autosaveOf, autosaver, mayAutosave } from "./autosave";
 // `commenting`: the comment dialog's question, named apart from the other questions here.
 import { isJson, jsonKeyDecorations } from "./syntax";
-import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn } from "./comment";
-import { selectedLines } from "./review";
+import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn, Reading, reading } from "./comment";
+import { openOn, selectedLines, session as sessionFor, spotsIn, threadFile, threads, threadsAt } from "./review";
 import { fitted, remember, type ViewState } from "./viewstate";
 
 type Mode = "file" | "changes";
@@ -579,13 +581,20 @@ export default function File() {
     if (pane.item !== id) void desk.showItem(pane.id, id);
   }
 
+  /** The folder that holds `p` of a session in this tab, running or not (nothing runs after a restart), else of a running one. */
+  const folderOf = (p: string) => {
+    const tab = me()?.tab;
+    const beside = tab === undefined ? [] : desk.panes(tab).flatMap((x) => desk.sessionOf(x.id) ?? []);
+    return ownerOf(p, beside.map((s) => ({ cwd: s.dir, state: "" })))?.cwd ?? ownerOf(p, agents())?.cwd;
+  };
   // A tab restored after a restart is opened before the sessions are known, so with no folder that holds it: once a
-  // running session's folder does, that is its folder (its crumb, its comments' session).
+  // session's folder does, that is its folder (its crumb, its comments' session).
   effect(() => {
-    const list = agents();
+    // Read here too: with no file yet the loop reads nothing, and the effect would never run again.
+    void [agents(), me(), desk.panes(), desk.sessions()];
     let found = false;
     for (const [p, r] of roots) {
-      const own = r && inside(r, p) ? undefined : ownerOf(p, list)?.cwd;
+      const own = r && inside(r, p) ? undefined : folderOf(p);
       if (own) (roots.set(p, own), (found = true));
     }
     if (found) untracked(() => rootsFound.update((n) => n + 1));
@@ -595,7 +604,7 @@ export default function File() {
     if (!asked()) return;
     const t = untracked(target)!;
     // Sessions already known when the tab is restored: the effect above will not run again for it.
-    roots.set(t.path, t.root && inside(t.root, t.path) ? t.root : (ownerOf(t.path, untracked(agents))?.cwd ?? t.root));
+    roots.set(t.path, t.root && inside(t.root, t.path) ? t.root : (untracked(() => folderOf(t.path)) ?? t.root));
     pendingCaret = t.line ? { line: t.line - 1, column: 0 } : undefined;
     pendingForm = t.form;
     // The file already shown: its caret moves; another: it is shown, then placed.
@@ -830,11 +839,35 @@ export default function File() {
     const p = path();
     if (!p || showing() !== "file" || untracked(doc)?.ok !== true || untracked(commenting)) return;
     const form = isMarkdown(p) ? untracked(md) : "source";
-    if (form !== "source" && untracked(picked)?.path === p && askPicked()) return;
+    if (form !== "source" && untracked(picked)?.path === p && askPicked(untracked(text))) return;
     if (form === "preview") return notify("Select text in the preview, then press Comment at it or alt+m.");
     const s = (await ed?.selections())?.at(-1);
-    if (s) ask({ path: p, root: untracked(root), ...selectedLines(s) });
+    if (!s) return;
+    // Under the caret, as the Editor says where it is.
+    const box = (await ed.rangeBounds({ start: s.head, end: s.head }))?.[0]?.pageBounds;
+    ask({ path: p, root: untracked(root), ...selectedLines(s) }, untracked(text), box && { x: box.origin.x, y: box.origin.y + box.size.height });
   };
+  /** The shown file's threads where they stand now: looked for at a save, and as the pointer comes over the + column. */
+  const over = signal(0);
+  /** The shown file as threads name it: asked of git once the session has a thread. */
+  const named = signal<{ path: string; file: string } | undefined>(undefined);
+  effect(() => {
+    const p = path();
+    if (!p || named()?.path === p) return;
+    const a = { path: p, root: root() };
+    if (threadsAt(a).length) void threadFile(a).then((file) => p === untracked(path) && named.set({ path: p, file }));
+  });
+  const mine = computed(() => {
+    const p = path();
+    const n = named();
+    return p && n?.path === p ? openOn(threadsAt({ path: p, root: root() }), n.file) : [];
+  });
+  const spots = computed(() => {
+    base();
+    over();
+    return mine().length && doc()?.ok ? spotsIn(mine(), named()!.file, () => untracked(text)) : [];
+  });
+  const size = signal({ width: 0, height: 0 });
 
   const key = (keys: string, run: () => void, when: "always" | "notEditing" = "always") => cleanup(keymap.bind(keys, run, { when }));
   key("ctrl+s", () => void save());
@@ -888,8 +921,9 @@ export default function File() {
   // and a ref kept from the other one (the Editor's, the DiffView's) answers nothing.
   const view = computed(body);
   return (
-    <View style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.bg, fontFamily: ds.ui } : {}) }}>
+    <View onLayout={(e: { bounds?: { size?: { width: number; height: number } } }) => e?.bounds?.size && size.set(e.bounds.size)} style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.bg, fontFamily: ds.ui } : {}) }}>
       {view()}
+      {reading() && reading()!.path === path() ? <Reading path={path()!} root={root()} spots={spots} size={size} /> : null}
       {recentShown() ? recentModal() : null}
       {restoring() ? restoreModal() : null}
       {commenting() ? <CommentDialog /> : null}
@@ -1044,7 +1078,7 @@ export default function File() {
     const preview = isMarkdown(t.path) ? (
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, flexDirection: "column", display: form() === "source" ? "none" : "flex" }}>
         {/* The page keys are the preview's only while it shows alone and no find or line row has the keys. */}
-        <Preview text={text} path={t.path} root={t.root} shown={() => form() !== "source"} keys={() => form() === "preview" && !bar()} y={place.y} onY={(y) => (place.y = y)} />
+        <Preview text={text} path={t.path} root={t.root} shown={() => form() !== "source"} keys={() => form() === "preview" && !bar()} y={place.y} onY={(y) => (place.y = y)} spots={spots} />
       </View>
     ) : null;
     // Made once, outside JSX, as the preview is: nsh runs a child expression more than once, each run making
@@ -1052,7 +1086,7 @@ export default function File() {
     const source = (
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", display: form() === "preview" ? "none" : "flex" }}>
         {/* The desktop's + beside the line numbers: press, drag over lines, release to comment (`comment.tsx`). */}
-        {desktop ? <PlusColumn editor={() => ed} path={t.path} root={t.root} /> : null}
+        {desktop ? <PlusColumn editor={() => ed} path={t.path} root={t.root} text={() => untracked(text)} spots={spots} onOver={() => over.update((n) => n + 1)} /> : null}
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <Editor
           // Typed into at once: the tab has the keys when a file opens. nsh drops a focus asked for before the
@@ -1094,7 +1128,7 @@ export default function File() {
           // The commented lines' gutter bars, and the lines dragged over: the text read untracked, so typing does not
           // set them anew (the Editor carries them through edits until they change).
           // A JSON file's keys in the attribute colour (`syntax.ts`): read from the text as it is typed.
-          decorations={isJson(t.path) && !plain() ? [...decorationsOf(t.path, () => untracked(text)), ...jsonKeyDecorations(text())] : decorationsOf(t.path, () => untracked(text))}
+          decorations={isJson(t.path) && !plain() ? [...decorationsOf(t.path, () => untracked(text), spots()), ...jsonKeyDecorations(text())] : decorationsOf(t.path, () => untracked(text), spots())}
           softWrap
         />
         </View>
@@ -1104,6 +1138,7 @@ export default function File() {
       // minHeight 0 down to the preview's Scroll: a flex box's least height is otherwise its content's.
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {rowShown()}
+        {threads ? <kit.ThreadsLost of={mine()} found={spots().map((s) => s.of.thread)} onPress={(e) => void threads?.open(undefined, e, sessionFor(t))} /> : null}
         <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
         {source}
         {preview}

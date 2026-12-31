@@ -2,10 +2,15 @@
 // shows what changed, nothing of git's machinery. Left: "N changes +a −b", the Tree / Flat switch, then every changed
 // file once (staged and unstaged edits of a file are one row) in the kit's tree rows: names in git colours, a folder's
 // count, the file's `+a −b`. Right: the picked file against the last commit (Unified or Side by side) with Open in a
-// tab; a binary file, a large diff and a failure each say so. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first). No
+// tab; a binary file, a large diff and a failure each say so. A comment goes on a line or several (the + beside it, a
+// press on its number, a drag over the numbers): the app's threads (decision 0217), drawn between the lines, their circle on
+// the file's row. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first). No
 // staging, commit or conflict handling: those are the terminal's or the agent's. Opened on a file (from Files: `props().path`), that file is picked once listed.
 
-import { notify, props, setStored, stored } from "@getorrery/app";
+import { notify, props, setStored, stored, type Mark } from "@getorrery/app";
+// By namespace: an app before decision 0217 has no `threads`, and naming it would stop Changes from loading there.
+import * as app from "@getorrery/app";
+import * as kit from "@getorrery/app/ui";
 import {
   Button,
   cleanup,
@@ -58,6 +63,8 @@ import {
   phase,
   renameFile,
   revealFile,
+  rowMark,
+  spotsOf,
   sums,
   tooLarge,
   type FileChange,
@@ -65,6 +72,11 @@ import {
 } from "./changes";
 import { controller, diffLayout, handedChange, listForm } from "./controller";
 import { DiffPane } from "./diffpane";
+
+/** The app's comments; none in an older app: no + and no circle there. */
+const threads = (app as { threads?: typeof app.threads }).threads;
+type Side = "old" | "new";
+type Point = { x: number; y: number };
 
 type Confirm = { title: string; text: string; yes: string; run: () => void };
 type MenuItem = { text: string; icon: string; danger?: boolean; disabled?: boolean; run: () => void };
@@ -146,6 +158,32 @@ export default function DesktopChanges() {
     const dir = cwd();
     if (dir) void readSides(dir);
   }
+  /** The session's threads on files, by the file. */
+  const marks = computed(() => {
+    const m = new Map<string, Mark[]>();
+    for (const t of threads?.of() ?? [])
+      if ("file" in t.place) {
+        const path = String(t.place.file);
+        m.set(path, [...(m.get(path) ?? []), t]);
+      }
+    return m;
+  });
+  const here = () => marks().get(pick() ?? "") ?? [];
+  /** The picked file's threads where they stand now; one that cannot be found is counted over the diff. */
+  const spots = computed(() => {
+    const s = sides();
+    return threads && typeof s === "object" && s.ok ? spotsOf(here(), s, threads.find) : [];
+  });
+  /** Where the pointer is: a press on a line's number does not say. */
+  let pointer: Point | undefined;
+  /** Opens the app's box for lines `start` to `end` (from 0) of the picked file, at the press. */
+  const comment = async (side: Side, start: number, end: number, at?: Point) => {
+    const p = pick();
+    const s = sides();
+    if (!threads || !p || typeof s !== "object" || !s.ok) return;
+    const r = await threads.write(threads.place(p, side === "old" ? s.old : s.new, [Math.min(start, end) + 1, Math.max(start, end) + 1], side), at ?? pointer);
+    if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : `The comment box did not open: ${r.error}`);
+  };
   // A pick is a git path in the folder it was made in: a folder change drops it and what was drawn for it (the
   // handed-file effect below picks the new folder's first file once its list is read).
   effect(() => {
@@ -453,17 +491,25 @@ export default function DesktopChanges() {
   /** A file: name, hint (Flat), git colour and counts; a press picks it, a right click opens its menu. */
   function fileRow(e: () => Of<"file">) {
     const c = () => e().r.change;
+    const mark = () => rowMark(marks().get(c().path));
     return (
-      <View onContextMenu={(ev: any) => openMenu(ev, c())}>
-        <TreeRow
-          label={e().r.name}
-          hint={e().r.hint}
-          depth={e().r.depth}
-          git={{ state: shownAs(c().kind), add: c().added ?? 0, del: c().deleted ?? 0 }}
-          plainName
-          selected={pick() === c().path}
-          onPress={() => void press(c())}
-        />
+      <View onContextMenu={(ev: any) => openMenu(ev, c())} style={{ flexDirection: "row", alignItems: "center", backgroundColor: pick() === c().path ? palette.sel : "transparent" }}>
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
+          <TreeRow
+            label={e().r.name}
+            hint={e().r.hint}
+            depth={e().r.depth}
+            git={{ state: shownAs(c().kind), add: c().added ?? 0, del: c().deleted ?? 0 }}
+            plainName
+            selected={pick() === c().path}
+            onPress={() => void press(c())}
+          />
+        </View>
+        {mark() ? (
+          <View style={{ flexShrink: 0, paddingRight: 6 }}>
+            <kit.ThreadMark of={mark()!} size={17} onPress={() => void press(c())} />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -495,6 +541,7 @@ export default function DesktopChanges() {
           <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink }}>{VCS_LETTER[st]}</Text>
           {addDel({ add: c.added ?? 0, del: c.deleted ?? 0 }, 11)}
           <View style={{ flexGrow: 1 }} />
+          {threads && typeof s === "object" && s.ok ? <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: palette.d }}>Press + beside a line, or drag over several</Text> : null}
           {st === "deleted" ? null : <IconButton icon="external" size="sm" title="Open in a tab" label={`Open ${name} in a tab`} onPress={() => openPicked(c)} />}
           <Seg
             label="Diff layout"
@@ -541,13 +588,26 @@ export default function DesktopChanges() {
           </View>
         ) : (
           <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+            {threads ? <kit.ThreadsLost of={here()} found={spots().map((x) => x.id)} onPress={(e) => void threads.open(undefined, e)} /> : null}
             <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-              <DiffPane old={s.old} new={s.new} name={name} split={layout.form() === "split"} />
+              <DiffPane
+                old={s.old}
+                new={s.new}
+                name={name}
+                split={layout.form() === "split"}
+                notes={threads ? { at: spots(), add: comment, draw: note, over: (at) => void (pointer = at) } : undefined}
+              />
             </View>
           </View>
         )}
       </View>
     );
+  }
+
+  /** A thread under its line. Drawn once and untracked: what changes is looked up inside the props. */
+  function note(id: string) {
+    const m = here().find((x) => x.thread === id);
+    return m ? <kit.ThreadNote of={here().find((x) => x.thread === id) ?? m} at={spots().find((s) => s.id === id)?.at} onOpen={(at) => void threads?.open(m.thread, at)} /> : <View />;
   }
 
   /** The row menu's items for `file`, in order; `"rule"` between groups. */

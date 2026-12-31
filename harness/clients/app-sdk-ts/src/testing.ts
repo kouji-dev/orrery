@@ -18,6 +18,7 @@ import {
   type DirEntry,
   type ExecResult,
   type Machine,
+  type Mark,
   type MenuItem,
   type Processes,
   type Project,
@@ -25,6 +26,7 @@ import {
   type NoticeAction,
   type NotifyOptions,
   type PaneStatus,
+  type Place,
   type Result,
   type SelfPane,
   type Tab,
@@ -70,6 +72,8 @@ export interface DoubleState {
   props: Record<string, unknown>;
   /** The desk; absent, as in the terminal app, unless a test sets it. */
   desk?: DeskState;
+  /** What `threads.of` lists, by the session's `sessionId`. A `threads.write` adds one. */
+  threads: Record<string, Mark[]>;
 }
 
 export interface DoubleOptions {
@@ -84,6 +88,8 @@ export interface DoubleOptions {
    * `updateItem <pane> <item>` answer ok when absent. `menu <name>`: the items `publishMenu(name)` lists (none when
    * absent); running one runs its described action when the double holds it, else answers `run <action>`.
    * `setStored <key>` and `closeSelf` answer ok when absent; `worktreePath <top> <branch>` answers an error.
+   * `threads.write`: `null` when the person closes the box; absent, a comment "Comment" by the person is added to the
+   * session's threads. `threads.open` answers ok when absent. Both need a session in `state.desk`, as in the app.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -152,6 +158,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
     theme: { name: "graphite", dark: true, colour: true },
     settings: {},
     props: {},
+    threads: {},
     ...options.state,
   };
   const calls: RecordedCall[] = [];
@@ -322,6 +329,19 @@ export function createDouble(options: DoubleOptions = {}): Double {
     async worktreePath(top, branch) {
       record("worktreePath", top, branch);
       return answer<string>(`worktreePath ${top} ${branch}`);
+    },
+    threadsOf: (session) => state.threads[session] ?? [],
+    async threadsAsk(ask, args) {
+      record("threadsAsk", ask, args);
+      if (ask === "open") return answer<void>("threads.open", () => undefined);
+      return answer("threads.write", () => {
+        const session = String(args.session);
+        const had = state.threads[session] ?? [];
+        const thread = `thread-${had.length + 1}`;
+        const by = { kind: "person", label: "You", face: "YO", tone: 0 } as const;
+        state.threads = { ...state.threads, [session]: [...had, { thread, place: args.place as Place, state: "open", comments: 1, toSend: 1, by, words: [{ by, at: Date.now(), text: "Comment", sent: false }] }] };
+        return { thread };
+      });
     },
   };
 

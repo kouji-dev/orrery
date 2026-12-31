@@ -1,8 +1,9 @@
 // The desktop dialog's logic: a group's line counts, Tree and Flat, a large diff, and `[extensions.changes] list`
 // read and written. The drawing is checked headless in the desktop's tests.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { threads, type Mark } from "@getorrery/app";
 import { createDouble, type Double } from "@getorrery/app/testing";
-import { deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, listWidth, mergedChanges, nextItem, sums, tooLarge, type FileChange } from "../views/changes";
+import { deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, listWidth, mergedChanges, nextItem, rowMark, spotsOf, sums, tooLarge, type FileChange } from "../views/changes";
 import { diffLayout, listForm } from "../views/controller";
 
 const k = vi.hoisted(() => {
@@ -34,6 +35,22 @@ describe("the list's width", () => {
     expect(listWidth(600, 800)).toBe(480);
     expect(listWidth(600, 500)).toBe(240);
     expect(listWidth(600, 0)).toBe(600);
+  });
+});
+
+describe("a file's threads", () => {
+  const mark = (thread: string, side: "new" | "old", quote: string, more: Partial<Mark> = {}): Mark => ({ thread, place: { file: "a.ts", lines: [2, 2], side, quote }, state: "open", comments: 2, toSend: 1, by: { kind: "person", label: "You", face: "YO", tone: 0 }, ...more });
+  it("hang under their line of their own side; one that cannot be found is left out", () => {
+    const sides = { old: "one();\ntotal(cart);\n", new: "one();\ntwo();\nsum(cart);\n" };
+    expect(spotsOf([mark("n", "new", "sum(cart);"), mark("o", "old", "total(cart);"), mark("gone", "new", "total(cart);")], sides, threads.find)).toEqual([
+      { id: "n", side: "new", line: 2, at: { lines: [3, 3], as: "moved" } },
+      { id: "o", side: "old", line: 1, at: { lines: [2, 2], as: "same" } },
+    ]);
+  });
+  it("are one circle on the file's row: the open ones, counted together", () => {
+    expect(rowMark([mark("r", "new", "x", { state: "resolved" }), mark("a", "new", "x"), mark("b", "new", "x")])).toMatchObject({ thread: "a", comments: 4, toSend: 2 });
+    expect(rowMark([mark("r", "new", "x", { state: "resolved" })])).toBeUndefined();
+    expect(rowMark()).toBeUndefined();
   });
 });
 

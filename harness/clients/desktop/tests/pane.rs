@@ -263,6 +263,50 @@ fn a_stopped_session_is_the_one_its_views_follow() {
     node.never(&mut app, "request:terminal.open", |_| true);
 }
 
+/// The keys in a page or a file beside it: a stopped session stays the one its views follow, as a running one does.
+#[test]
+fn a_stopped_session_stays_followed_from_the_pane_beside_it() {
+    let (node, mut app, _) = three_web(
+        json!([{ "panes": ["terraform", "https://a.test"], "split": "row", "shown": true }, { "panes": ["api server"] }]),
+    );
+    show(&mut app, "infra", "terraform +1");
+    let id = web_pane_id(&node, &mut app);
+    app.send_host_event("view.focus", json!({ "key": format!("browser:page@{id}") }))
+        .unwrap();
+    app.wait(std::time::Duration::from_millis(300)).unwrap();
+    let f = node.calls("focus").pop().unwrap();
+    assert_eq!(f["tab"]["name"], "terraform", "{f}");
+}
+
+/// Each tab remembers its own: back on a tab whose page has the focus, the views are on the session they had there.
+#[test]
+fn each_tab_keeps_the_session_its_views_follow() {
+    let (node, mut app, _) = three_web(json!([
+        { "panes": ["https://a.test", "api server", "terraform"], "split": "row", "shown": true },
+        { "panes": ["shell"] }
+    ]));
+    app.wait_for("label:Pane terraform").unwrap();
+    let id = web_pane_id(&node, &mut app);
+    let step = std::time::Duration::from_millis(200);
+    for _ in 0..2 {
+        app.send_host_event("chord", json!({ "chord": "ctrl+alt+right" }))
+            .unwrap();
+        app.wait(step).unwrap();
+    }
+    let page = json!({ "key": format!("browser:page@{id}") });
+    app.send_host_event("view.focus", page).unwrap();
+    app.wait(step).unwrap();
+    let on = |node: &Node| node.calls("focus").pop().unwrap()["tab"]["name"].clone();
+    assert_eq!(on(&node), "terraform");
+    show(&mut app, "home", "shell");
+    app.wait(step).unwrap();
+    assert_eq!(on(&node), "shell");
+    app.press("id:folder-tab:payments").unwrap();
+    app.wait_for("label:Pane terraform").unwrap();
+    app.wait(step).unwrap();
+    assert_eq!(on(&node), "terraform");
+}
+
 #[test]
 fn the_switcher_lists_by_folder_with_states_filters_and_a_pick_swaps() {
     let (_node, mut app, _) =

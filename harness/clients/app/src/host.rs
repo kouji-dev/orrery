@@ -41,7 +41,8 @@ pub struct Screen {
     /// Where the shell draws an open menu (and its submenu), in its units: cut out of every view's window over it,
     /// so the menu shows over the views while they stay on screen (`orrery.menus`).
     pub menus: Vec<Block>,
-    /// The view block keys go to, or the shell.
+    /// The view block keys go to, or the shell: as the shell says, and as the window saw them move since
+    /// ([`crate::window::pass::Pass::keys_moved`]).
     pub view_focus: Option<String>,
     /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id, place? }]`.
     /// `place`: it fills a folder of its own, so it is beside no session ([`beside_no_session`]).
@@ -135,6 +136,8 @@ pub struct ViewRegistry {
     kv: HashMap<(String, String), Value>,
     /// `stored(key)`, per extension, as last read from or written to its file ([`crate::stored`]).
     stored: HashMap<String, serde_json::Map<String, Value>>,
+    /// The extensions whose file could not be read: their views were given nothing ([`Core::load_stored`]).
+    unread: std::collections::HashSet<String>,
     /// Each view's pane state (`desk.self.status`), checked, by its key: a shell that starts again reads it
     /// (`orrery.viewStatus`). Forgotten with its view ([`Core::forget_views`]).
     pub status: HashMap<String, Value>,
@@ -179,8 +182,18 @@ impl ViewRegistry {
         self.notices.remove(at).map(|(_, key, run)| (key, run))
     }
 
+    /// Sends `event` to every view of extension `ext`.
+    fn tell(&self, ext: &str, event: &str, data: &Value) {
+        let prefix = format!("{ext}:");
+        for (key, channel) in &self.channels {
+            if key.starts_with(&prefix) {
+                let _ = channel.send(event, data.clone());
+            }
+        }
+    }
+
     /// Keeps the view `key`'s ask for the shell's `orrery.answer`, under a new ask id.
-    fn ask(&mut self, key: &str, reply: Reply) -> String {
+    pub(crate) fn ask(&mut self, key: &str, reply: Reply) -> String {
         self.next_ask += 1;
         let id = format!("ask-{}", self.next_ask);
         self.asks.insert(id.clone(), (key.to_owned(), reply));
@@ -242,6 +255,11 @@ pub struct Core {
     links: Arc<std::sync::atomic::AtomicU64>,
     /// The installed extensions as last read ([`Self::installed`]).
     installed: Arc<crate::cache::Cache<(), (), Exts>>,
+    /// The comments of every session (decision 0217): locked on [`crate::stored::later`]'s worker alone, since a write
+    /// syncs the disk.
+    pub(crate) threads: Arc<Mutex<crate::threads::Store>>,
+    /// A test's own Orrery home ([`Self::home`]).
+    pub(crate) home: Option<PathBuf>,
 }
 
 /// The installed extensions as one read of the disk found them ([`Core::installed`]).
@@ -311,7 +329,14 @@ impl Core {
             terms: Arc::default(),
             links: Arc::default(),
             installed: Arc::new(crate::cache::Cache::new(1)),
+            threads: Arc::default(),
+            home: None,
         }
+    }
+
+    /// Where what the app keeps for its views is.
+    pub(crate) fn home(&self) -> Option<PathBuf> {
+        self.home.clone().or_else(orrery_config::layer::user_dir)
     }
 
     fn node(&self) -> Option<Node> {
@@ -427,6 +452,7 @@ impl Core {
         s.refused.retain(|(k, _)| !dead(k));
         s.kv.retain(|(e, _), _| exts.contains(e));
         s.stored.retain(|e, _| exts.contains(e));
+        s.unread.retain(|e| exts.contains(e));
         let unset: Vec<String> = s.status.keys().filter(|k| dead(k)).cloned().collect();
         for k in &unset {
             s.status.remove(k);
@@ -463,6 +489,7 @@ impl Core {
             .to_string()));
         }
         unwatch(dropped);
+        crate::threads::unfollow(self, gone.iter().cloned().collect());
     }
 
     /// The view `key` loads again (Reload, a save, a new look): its old VM's watches end with it, stopped in their
@@ -470,6 +497,7 @@ impl Core {
     pub fn view_reloaded(&self, key: &str) {
         let dropped = self.registry.lock().watches.drop_views(|v| v != key);
         unwatch(dropped);
+        crate::threads::unfollow(self, vec![key.to_owned()]);
     }
 
     /// The node a shell's terminal id streams from (`<machine>/t-01` is another machine's), and its id there.
@@ -1103,6 +1131,7 @@ impl Core {
         crate::surfaces::serve(self);
         crate::saved::serve(self);
         crate::sessions::serve(self);
+        crate::threads::serve(self);
         crate::fsops::serve(self);
         crate::notify::serve(self);
         crate::enabled::serve(self);
@@ -1313,24 +1342,44 @@ impl Core {
             // A view publishes a menu, or runs an item added to it (decision 0190 §5).
             "menu" => crate::menus::view_menu(self, e, &d, reply),
             "state" => {
+                let (core, ext) = (self.clone(), e.to_owned());
                 // The extension's own part, in this answer only: the `app.state` broadcast is the same for every view.
-                let settings = settings(e);
-                let stored = self.stored_of(e);
-                let s = self.shared.lock();
-                let mut state = app_state(&s);
-                state["settings"] = settings;
-                state["shared"] = self
-                    .registry
-                    .lock()
-                    .kv
-                    .iter()
-                    .filter(|((ext, _), _)| ext == e)
-                    .map(|((_, name), v)| (name.clone(), v.clone()))
-                    .collect::<serde_json::Map<_, _>>()
-                    .into();
-                state["stored"] = stored.into();
-                reply(Ok(state));
+                let answer = move |reply: Reply, stored: serde_json::Map<String, Value>| {
+                    let settings = settings(&ext);
+                    let s = core.shared.lock();
+                    let mut state = app_state(&s);
+                    state["settings"] = settings;
+                    state["shared"] = core
+                        .registry
+                        .lock()
+                        .kv
+                        .iter()
+                        .filter(|((e, _), _)| *e == ext)
+                        .map(|((_, name), v)| (name.clone(), v.clone()))
+                        .collect::<serde_json::Map<_, _>>()
+                        .into();
+                    drop(s);
+                    state["stored"] = stored.into();
+                    reply(Ok(state));
+                };
+                let kept = self.registry.lock().stored.get(e).cloned();
+                match kept {
+                    Some(stored) => answer(reply, stored),
+                    None => {
+                        let turn = match crate::stored::turn(e) {
+                            Ok(turn) => turn,
+                            Err(why) => return reply(Err(why)),
+                        };
+                        let (core, e) = (self.clone(), e.to_owned());
+                        crate::stored::later(move || {
+                            answer(reply, core.load_stored(&e).unwrap_or_default());
+                            drop(turn);
+                        });
+                    }
+                }
             }
+            // The comments of a session (decision 0217).
+            "threads" => crate::threads::view(self, k, e, d, reply),
             // The shell carries them out and answers (`orrery.answer`); a link only once its extension may and its scheme is one that opens.
             op @ ("run" | "openTab" | "openUrl") => {
                 if op == "openUrl" {
@@ -1355,11 +1404,7 @@ impl Core {
                             return reply(Err(why));
                         }
                     }
-                    let title = self
-                        .manifest_of(e)
-                        .ok()
-                        .and_then(|m| m.listing.title)
-                        .unwrap_or_else(|| crate::extensions::title_case(e));
+                    let title = self.ext_title(e);
                     let caller = json!({ "kind": "extension", "ext": e, "title": title });
                     return self.run_action(name, d["input"].clone(), caller, reply);
                 }
@@ -1473,47 +1518,25 @@ impl Core {
             }
             "setShared" => {
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
-                let mut s = self.registry.lock();
-                s.kv.insert((e.to_owned(), name.clone()), d["value"].clone());
-                // The shell hears it too (`view.shared`): a count a bar shows, like Review's queued comments.
-                let _ = shell.send(
-                    "view.shared",
-                    json!({ "ext": e, "key": name, "value": d["value"] }),
-                );
-                // Every view of the extension hears it.
-                let prefix = format!("{e}:");
-                for (key, channel) in &s.channels {
-                    if key.starts_with(&prefix) {
-                        let _ = channel.send("shared", json!({ "key": name, "value": d["value"] }));
-                    }
-                }
+                self.set_shared(e, &name, |_| Some(d["value"].clone()));
                 reply(Ok(Value::Null));
+                crate::threads::queue_shared(self, e, &name);
             }
             // Kept across restarts, the extension's own file only, capped (`crate::stored`); every view of it hears it.
             "setStored" => {
-                let Some(home) = orrery_config::layer::user_dir() else {
-                    return reply(Err(refusal(
-                        "No Orrery home was found".to_owned(),
-                        "Set ORRERY_HOME, or HOME / USERPROFILE".to_owned(),
-                    )));
+                let turn = match crate::stored::turn(e) {
+                    Ok(turn) => turn,
+                    Err(why) => return reply(Err(why)),
                 };
+                let (core, e) = (self.clone(), e.to_owned());
                 let name = d["key"].as_str().unwrap_or_default().to_owned();
                 let value = d["value"].clone();
-                let mut s = self.registry.lock();
-                let values = s
-                    .stored
-                    .entry(e.to_owned())
-                    .or_insert_with(|| crate::stored::load(&home, e));
-                if let Err(why) = crate::stored::set(&home, e, values, &name, value.clone()) {
-                    return reply(Err(why));
-                }
-                let prefix = format!("{e}:");
-                for (key, channel) in &s.channels {
-                    if key.starts_with(&prefix) {
-                        let _ = channel.send("stored", json!({ "key": name, "value": value }));
-                    }
-                }
-                reply(Ok(Value::Null));
+                crate::stored::later(move || {
+                    let kept = core.change_stored(&e, |v| crate::stored::put(v, &name, value));
+                    reply(kept.map(|()| Value::Null));
+                    crate::threads::queue_stored(&core, &e, &name);
+                    drop(turn);
+                });
             }
             // A popup view closes itself, as Esc does: refused unless it is the popup open now.
             "closeSelf" => {
@@ -1562,16 +1585,127 @@ impl Core {
         }
     }
 
-    /// What extension `e` stored ([`crate::stored`]), read from its file the first time only; empty without a home.
-    fn stored_of(&self, e: &str) -> serde_json::Map<String, Value> {
-        let Some(home) = orrery_config::layer::user_dir() else {
-            return serde_json::Map::new();
-        };
+    /// What extension `e` stored ([`crate::stored`]), read from its file the first time only; on that module's worker.
+    /// A read that failed is never kept: the next one reads again, and the views then hear what they were not given.
+    pub(crate) fn load_stored(&self, e: &str) -> Result<serde_json::Map<String, Value>, String> {
+        if let Some(kept) = self.registry.lock().stored.get(e) {
+            return Ok(kept.clone());
+        }
+        match crate::stored::read(&self.stored_home()?, e) {
+            Ok(stored) => {
+                let values = stored.values.clone();
+                self.keep_stored(e, stored);
+                Ok(values)
+            }
+            Err(why) => {
+                crate::log::warn("host", &format!("what `{e}` stored: {why}"));
+                self.registry.lock().unread.insert(e.to_owned());
+                Err(why)
+            }
+        }
+    }
+
+    /// Changes what `e` stored, on the file as it is now, and tells its views what changed; on the worker.
+    pub(crate) fn change_stored(
+        &self,
+        e: &str,
+        f: impl FnOnce(&mut serde_json::Map<String, Value>),
+    ) -> Result<(), String> {
+        let late = self.registry.lock().unread.contains(e);
+        self.load_stored(e)?;
+        // The view made this value without the ones that were there: saved, it could replace them.
+        if late {
+            return Err(refusal(
+                format!("what `{e}` had stored could not be read until now"),
+                "It is back: try again".to_owned(),
+            ));
+        }
+        let stored = crate::stored::change(&self.stored_home()?, e, f)?;
+        self.keep_stored(e, stored);
+        Ok(())
+    }
+
+    fn stored_home(&self) -> Result<PathBuf, String> {
+        self.home().ok_or_else(|| {
+            refusal(
+                "No Orrery home was found".to_owned(),
+                "Set ORRERY_HOME, or HOME / USERPROFILE".to_owned(),
+            )
+        })
+    }
+
+    /// Keeps what was read or written, and tells every view of `e` the keys that differ from what it was given.
+    fn keep_stored(&self, e: &str, stored: crate::stored::Stored) {
+        if let Some(aside) = &stored.aside {
+            let title = self.ext_title(e);
+            self.notice_from(
+                e,
+                &format!(
+                    "What {title} had saved was damaged, so it starts empty. The old file is kept: {}",
+                    aside.display()
+                ),
+            );
+        }
+        let now = stored.values;
         let mut s = self.registry.lock();
-        s.stored
-            .entry(e.to_owned())
-            .or_insert_with(|| crate::stored::load(&home, e))
-            .clone()
+        let was = s.stored.insert(e.to_owned(), now.clone());
+        let late = s.unread.remove(e);
+        // The first read is answered to who asked for it.
+        let Some(was) = was.or_else(|| late.then(serde_json::Map::new)) else {
+            return;
+        };
+        let changed = now
+            .iter()
+            .filter(|(k, v)| was.get(*k) != Some(*v))
+            .map(|(k, v)| (k, v.clone()));
+        let gone = was
+            .keys()
+            .filter(|k| !now.contains_key(*k))
+            .map(|k| (k, Value::Null));
+        for (name, value) in changed.chain(gone) {
+            s.tell(e, "stored", &json!({ "key": name, "value": value }));
+        }
+    }
+
+    /// Sets the value `e`'s views share under `name` to what `f` makes of the present one; `None` leaves it.
+    pub(crate) fn set_shared(
+        &self,
+        e: &str,
+        name: &str,
+        f: impl FnOnce(Option<&Value>) -> Option<Value>,
+    ) {
+        let mut s = self.registry.lock();
+        let at = (e.to_owned(), name.to_owned());
+        let Some(value) = f(s.kv.get(&at)) else {
+            return;
+        };
+        s.kv.insert(at, value.clone());
+        // The shell hears it too (`view.shared`): a count a bar shows, like Review's queued comments.
+        let _ = self.shell.send(
+            "view.shared",
+            json!({ "ext": e, "key": name, "value": value }),
+        );
+        s.tell(e, "shared", &json!({ "key": name, "value": value }));
+    }
+
+    /// The value `e`'s views share under `name`.
+    pub(crate) fn shared_value(&self, e: &str, name: &str) -> Option<Value> {
+        let at = (e.to_owned(), name.to_owned());
+        self.registry.lock().kv.get(&at).cloned()
+    }
+
+    /// A notice in `e`'s name, by the app itself.
+    pub(crate) fn notice_from(&self, e: &str, text: &str) {
+        let ask = json!({ "op": "notify", "text": text });
+        let _ = self.shell.send("view.ask", json!({ "ext": e, "ask": ask }));
+    }
+
+    /// What a person calls the extension `e`.
+    pub(crate) fn ext_title(&self, e: &str) -> String {
+        self.manifest_of(e)
+            .ok()
+            .and_then(|m| m.listing.title)
+            .unwrap_or_else(|| crate::extensions::title_case(e))
     }
 
     /// A view's `processes()` (decision 0160 §8, §9): refused unless its extension declares
@@ -1862,7 +1996,10 @@ impl Core {
     }
 
     /// The manifest of `ext`, an extension with views; else the error a view's call answers.
-    fn manifest_of(&self, ext: &str) -> Result<orrery_ext_api::ExtensionManifest, String> {
+    pub(crate) fn manifest_of(
+        &self,
+        ext: &str,
+    ) -> Result<orrery_ext_api::ExtensionManifest, String> {
         self.installed()
             .views
             .iter()

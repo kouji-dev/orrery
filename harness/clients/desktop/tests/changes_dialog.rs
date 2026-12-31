@@ -28,6 +28,8 @@ struct Repo {
     props: Value,
     /// HEAD's version of a file (`git show HEAD:<path>`); a file not listed here answers from `texts`.
     head: Vec<(String, String)>,
+    /// What `threads.of` lists for the session, which the app has only then.
+    marks: Vec<Value>,
 }
 
 const ROOT: &str = "C:/p/pay";
@@ -43,13 +45,20 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
     let calls = Arc::clone(&repo);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
-        let props = {
+        let (props, marks) = {
             let mut r = calls.lock().unwrap();
             r.calls.push(json!({ "app": d }));
-            if r.props.is_null() { json!({}) } else { r.props.clone() }
+            (if r.props.is_null() { json!({}) } else { r.props.clone() }, r.marks.clone())
         };
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {} })),
+            "state" => {
+                let mut state = json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {} });
+                if !marks.is_empty() {
+                    state["desk"] = json!({ "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "pay", "sessionId": "s-pay", "name": "pay", "dir": ROOT, "machine": "this computer", "running": true }] });
+                }
+                call.resolve(state)
+            }
+            "threads" if d["ask"] == "of" => call.resolve(json!({ "session": d["session"], "marks": marks })),
             "props" => call.resolve(props),
             _ => call.resolve(Value::Null),
         }
@@ -368,6 +377,87 @@ fn a_file_both_staged_and_unstaged_shows_its_change_against_head() {
                 && c["path"].as_str().is_some_and(|p| p.ends_with("src/q.ts"))),
         "the new side is read from disk"
     );
+}
+
+/// One of the person's threads on `src/q.ts`, on the line `quote`, with `words`: its text and whether it was sent.
+fn mark(thread: &str, quote: &str, state: &str, words: &[(&str, bool)]) -> Value {
+    let you = json!({ "kind": "person", "label": "You", "face": "YO", "tone": 0 });
+    let said: Vec<Value> = words
+        .iter()
+        .map(|(text, sent)| json!({ "by": you, "at": 1_700_000_000_000_u64, "text": text, "sent": sent }))
+        .collect();
+    json!({
+        "thread": thread,
+        "place": { "file": "src/q.ts", "lines": [3, 3], "side": "new", "quote": quote },
+        "state": state, "comments": words.len(), "toSend": words.iter().filter(|w| !w.1).count(), "by": you,
+        "words": said
+    })
+}
+
+fn changed(app: &mut Headless, mark: Value) {
+    app.send_host_event(
+        "app.threads",
+        json!({ "session": "s-pay", "marks": [mark], "gone": [] }),
+    )
+    .unwrap();
+}
+
+/// nsh draws an annotation once: what changes in its thread after that still shows, an answer, sent, resolved.
+#[test]
+fn a_thread_drawn_between_the_lines_shows_what_changes_in_it() {
+    let repo = repo();
+    repo.lock().unwrap().marks = vec![mark("th-1", "added line", "open", &[("Say why", false)])];
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:4 changes").unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:Say why").unwrap();
+    assert!(app.shows("to send"));
+    changed(
+        &mut app,
+        mark(
+            "th-1",
+            "added line",
+            "open",
+            &[("Say why", true), ("Because it retries", true)],
+        ),
+    );
+    app.wait_for("text:Because it retries").unwrap();
+    app.wait_for_gone("text:to send", Duration::from_secs(2))
+        .unwrap();
+    changed(
+        &mut app,
+        mark("th-1", "added line", "resolved", &[("Say why", true)]),
+    );
+    app.wait_for("text:✓").unwrap();
+    assert!(!app.shows("Say why"), "a resolved thread folds");
+}
+
+/// A thread whose lines are gone is counted over the diff; a press asks for the session's list.
+#[test]
+fn a_thread_that_stands_nowhere_now_is_counted_over_the_diff() {
+    let repo = repo();
+    repo.lock().unwrap().marks = vec![
+        mark("th-1", "added line", "open", &[("Say why", false)]),
+        mark("th-2", "vanished(now);", "open", &[("Lost", false)]),
+    ];
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:4 changes").unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:1 comment cannot be found here now")
+        .unwrap();
+    app.press("text:1 comment cannot be found here now")
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let asks: Vec<Value> = repo
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .map(|c| c["app"].clone())
+        .filter(|a| a["op"] == "threads" && a["ask"] == "open")
+        .collect();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0]["thread"].is_null(), "the list, not a card");
 }
 
 #[test]

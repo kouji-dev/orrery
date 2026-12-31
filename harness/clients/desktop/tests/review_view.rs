@@ -1,6 +1,7 @@
 //! Review's desktop view (`extensions/views/review/views/desktop.tsx`, chosen by `panel.tsx` when `desktop` is set),
 //! headless with the desktop's params: the list from `git diff HEAD -M --numstat -z`, a file's patch read only when it
-//! is shown, cached per path and dropped on `r`. git's answers come from a fake repository.
+//! is shown, cached per path and dropped on `r`. git's answers come from a fake repository. Its comments are the app's
+//! threads (decision 0217), drawn between the lines.
 
 use std::{
     path::PathBuf,
@@ -20,6 +21,11 @@ struct Repo {
     untracked: String,
     fail_once: Vec<String>,
     execs: Vec<Vec<String>>,
+    /// What `threads.of` lists, and every `threads` call.
+    marks: Vec<Value>,
+    threads: Vec<Value>,
+    /// Pictures the view asked its node for.
+    images: usize,
 }
 
 const ROOT: &str = "C:/p/pay";
@@ -45,10 +51,18 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
     let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "branch": "main" });
+    let app = Arc::clone(&repo);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
+        if d["op"] == "threads" {
+            let mut repo = app.lock().unwrap();
+            repo.threads.push(d.clone());
+            let answer = if d["ask"] == "of" { json!({ "session": d["session"], "marks": repo.marks }) } else { json!({}) };
+            drop(repo);
+            return call.resolve(answer);
+        }
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {} })),
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "pay", "sessionId": "s-pay", "name": "pay", "dir": ROOT, "machine": orrery_app::machines::LOCAL, "running": true }] } })),
             "props" => call.resolve(json!({})),
             _ => call.resolve(Value::Null),
         }
@@ -76,6 +90,10 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
                 } else {
                     ok("")
                 }
+            }
+            "view.image" => {
+                repo.lock().unwrap().images += 1;
+                Value::Null
             }
             "view.list" => json!({ "entries": [] }),
             "view.watch" => json!({ "watch": "w-1" }),
@@ -253,6 +271,153 @@ fn many_changed_files_draw_fast_read_one_patch_and_make_nothing_while_idle() {
         "views made while idle: {before} -> {after}"
     );
     assert!(app.shows("file0.ts"), "the view stopped");
+}
+
+/// A thread shows between the lines, under the line its text is on now, from one more read of git: the file whole.
+/// Another file, with no thread, reads its patch only. Reply opens the app's card; Review has no list of its own.
+#[test]
+fn a_thread_is_drawn_between_the_lines_and_only_its_file_is_read_whole() {
+    let you = json!({ "kind": "person", "label": "You", "face": "YO", "tone": 0 });
+    let repo = repo(THREE);
+    repo.lock().unwrap().marks = vec![json!({
+        "thread": "th-1",
+        "place": { "file": "src/a.ts", "lines": [9, 9], "side": "new", "quote": "changed_a", "before": "keep" },
+        "state": "open", "comments": 1, "toSend": 1, "by": you,
+        "words": [{ "by": you, "at": 1_700_000_000_000_u64, "text": "Say why", "sent": false }]
+    })];
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:Say why").unwrap();
+    assert!(app.shows("moved from line 9"));
+    assert!(!app.shows("Feedback"));
+    let whole = |repo: &Arc<Mutex<Repo>>| {
+        repo.lock()
+            .unwrap()
+            .execs
+            .iter()
+            .filter(|a| a.iter().any(|x| x == "-U1000000"))
+            .count()
+    };
+    assert_eq!(whole(&repo), 1);
+    app.press("text:Reply").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let asks = repo.lock().unwrap().threads.clone();
+    assert_eq!(
+        asks.iter().map(|a| &a["ask"]).collect::<Vec<_>>(),
+        vec!["of", "open"],
+        "asked once, then opened"
+    );
+    assert_eq!(asks[1]["thread"], "th-1");
+    assert_eq!(asks[1]["session"], "s-pay");
+
+    app.press("text:b.ts").unwrap();
+    wait_containing(&mut app, "changed_b");
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(whole(&repo), 1, "no thread on b.ts: not read whole");
+}
+
+/// One of the person's threads on `src/a.ts`, on the line `quote`, with `words`: its text and whether it was sent.
+fn mark(thread: &str, quote: &str, state: &str, words: &[(&str, bool)]) -> Value {
+    let you = json!({ "kind": "person", "label": "You", "face": "YO", "tone": 0 });
+    let said: Vec<Value> = words
+        .iter()
+        .map(|(text, sent)| json!({ "by": you, "at": 1_700_000_000_000_u64, "text": text, "sent": sent }))
+        .collect();
+    json!({
+        "thread": thread,
+        "place": { "file": "src/a.ts", "lines": [2, 2], "side": "new", "quote": quote },
+        "state": state, "comments": words.len(), "toSend": words.iter().filter(|w| !w.1).count(), "by": you,
+        "words": said
+    })
+}
+
+fn changed(app: &mut Headless, mark: Value) {
+    app.send_host_event(
+        "app.threads",
+        json!({ "session": "s-pay", "marks": [mark], "gone": [] }),
+    )
+    .unwrap();
+}
+
+/// nsh draws an annotation once: what changes in its thread after that still shows, an answer, sent, resolved.
+#[test]
+fn a_thread_drawn_between_the_lines_shows_what_changes_in_it() {
+    let repo = repo(THREE);
+    repo.lock().unwrap().marks = vec![mark("th-1", "changed_a", "open", &[("Say why", false)])];
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:Say why").unwrap();
+    assert!(app.shows("to send"));
+    changed(
+        &mut app,
+        mark(
+            "th-1",
+            "changed_a",
+            "open",
+            &[("Say why", true), ("Because it retries", true)],
+        ),
+    );
+    app.wait_for("text:Because it retries").unwrap();
+    app.wait_for_gone("text:to send", Duration::from_secs(2))
+        .unwrap();
+    changed(
+        &mut app,
+        mark("th-1", "changed_a", "resolved", &[("Say why", true)]),
+    );
+    app.wait_for("text:✓").unwrap();
+    assert!(!app.shows("Say why"), "a resolved thread folds");
+}
+
+/// Threads whose lines are gone are counted over the diff, open ones only; a press asks for the session's list.
+#[test]
+fn threads_that_stand_nowhere_now_are_counted_over_the_diff() {
+    let repo = repo(THREE);
+    repo.lock().unwrap().marks = vec![
+        mark("th-1", "changed_a", "open", &[("Say why", false)]),
+        mark("th-2", "vanished(now);", "open", &[("Lost one", false)]),
+        mark("th-3", "nowhere(now);", "open", &[("Lost two", false)]),
+        mark("th-4", "nothing(now);", "resolved", &[("Done", true)]),
+    ];
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:2 comments cannot be found here now")
+        .unwrap();
+    app.press("text:2 comments cannot be found here now")
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let asks = repo.lock().unwrap().threads.clone();
+    let open = asks.last().unwrap();
+    assert_eq!(
+        (&open["ask"], &open["session"]),
+        (&json!("open"), &json!("s-pay"))
+    );
+    assert!(open["thread"].is_null(), "the list, not a card: {open}");
+    // Found again: nothing is said.
+    for id in ["th-2", "th-3"] {
+        changed(&mut app, mark(id, "changed_a", "open", &[("Here", false)]));
+    }
+    app.wait_for_gone(
+        "text:2 comments cannot be found here now",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("cannot be found"))
+    );
+}
+
+/// A comment's words can come from an agent: a picture in them is its words, asked of nobody.
+#[test]
+fn a_picture_in_a_comment_asks_for_nothing() {
+    let repo = repo(THREE);
+    let text = "![the shot](https://example.invalid/a.png)\n\n![the file](C:/p/pay/a.png)";
+    repo.lock().unwrap().marks = vec![mark("th-1", "changed_a", "open", &[(text, false)])];
+    let mut app = start(Arc::clone(&repo));
+    // A picture that is drawn has no text of its own: its name shows only in its place.
+    app.wait_for("text:the shot").unwrap();
+    app.wait_for("text:the file").unwrap();
+    assert_eq!(app.screen().count("id:md-image").unwrap(), 0);
+    assert_eq!(repo.lock().unwrap().images, 0);
 }
 
 #[test]

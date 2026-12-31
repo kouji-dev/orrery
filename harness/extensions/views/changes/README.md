@@ -29,8 +29,13 @@ Discard changes are off for a deleted file; the two that leave the app work on t
 the file back as the last commit has it, staged edits too (a new file is deleted). The list is 360 wide, at most 40 %
 of the dialog, until the border between it and the diff is dragged: that width is kept across restarts. The dialog reads again by itself when the folder changes. The Changes button on a pane shows the file count (`desk.self.status`): a ring while git reads past 300 ms, the count in the error colour when the read failed (why, as its tooltip).
 
+A comment goes on a line or several of the diff (the + beside it, a press on its number, a drag over the numbers): the
+app's threads (`threads`, decision 0217), drawn between the lines, one circle on the file's row for its open ones. Those whose text stands nowhere now are counted in a line over the diff;
+a press on it opens the app's list.
+
 **Limits** of the desktop dialog:
 
+- **An app from before `threads`** has no comment here. A thread in a folded or large diff shows once its line does.
 - **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused, and in a repository with no commit yet git refuses it (there is no last commit).
 - **The list's width** goes from 240 points to what leaves the diff 320, and shrinks with the dialog (the width dragged comes back with the room). It is kept in the app's state (`state/views/changes.json`, `listWidth`), not in `config.toml`: a view may write only listed words there. The border is dragged with the pointer only.
 - **Refresh only reads.** It runs git again and never changes a file.

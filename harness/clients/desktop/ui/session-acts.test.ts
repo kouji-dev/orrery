@@ -136,6 +136,13 @@ test("the_questions_say_who_asks_and_what_for", () => {
   eq(deleteQuestion(who, "docs", { limit: limitWords("deleted", { n: 3, per: "10 minutes" }), odd: true }).text, "Session “checkout-fix” asks to delete it. Agents and extensions have deleted 3 sessions in 10 minutes. Its row has a key Orrery does not know: an Undo would lose it. Its files stay.", "over the limit, and a key Orrery does not know");
 });
 
+test("a_delete_asks_when_a_comment_was_never_sent", () => {
+  const who = "Session “checkout-fix”";
+  eq([deleteAsksFor({ unsent: 0 }), deleteAsksFor({ unsent: 2 })], [false, true], "none waits, two wait");
+  eq(deleteQuestion(who, "docs", { unsent: 2 }).text, "Session “checkout-fix” asks to delete it. 2 of its comments were never sent. Its files stay.", "how many");
+  eq(deleteQuestion(who, "docs", { unsent: 1 }).text.includes("1 of its comments was never sent."), true, "one");
+});
+
 test("a_callers_delete_asks_for_a_live_terminal_a_worktree_the_persons_undo_an_odd_key_or_a_limit", () => {
   eq(deleteAsksFor({ run: null, worktree: false, undoShown: false, odd: false }), false, "a stopped session goes at once, with Undo");
   eq([{ run: "running" }, { run: "working" }, { run: "needs-you" }, { worktree: true }, { undoShown: true }, { odd: true }, { limit: "a limit" }].map(deleteAsksFor), [true, true, true, true, true, true, true], "each of these asks");

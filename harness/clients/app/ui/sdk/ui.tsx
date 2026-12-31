@@ -14,8 +14,10 @@
 import * as nshAll from "nsh";
 import { Canvas, cleanup, computed, effect, host, Image, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { fileIconDrawing, fileIconId } from "./file-icons.js";
-import { keyText as keyTextOn } from "./text.js";
-export { cutMiddle } from "./text.js";
+import { clockText, keyText as keyTextOn } from "./text.js";
+// Types only: the compiler drops the line, as in `app.ts`.
+import type { Found, Mark as ThreadInfo, MarkBy, Place } from "../../../app-sdk-ts/src/index";
+export { clockText, cutMiddle } from "./text.js";
 import { ContextMenu as NshContextMenu, DataTable, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
@@ -2430,6 +2432,184 @@ export function Splitter(p: { vertical?: boolean; onDrag?: (dx: number, dy: numb
       <Text style={{ ...clamp(p.vertical ? undefined : 1), color: drag() ? tone("ac") : tone("dd") }}>
         {p.vertical ? "│\n".repeat(200) : "─".repeat(400)}
       </Text>
+    </View>
+  );
+}
+
+// ── Threads (decision 0217) ─────────────────────────────────────────────────
+
+/** Who wrote: you in the accent, agents and extensions in one of four (`--lane-2` to `-5`, the same in both themes). */
+const WHO = ["#5e8fb8", "#67a888", "#c09a54", "#b8798f"];
+/** The colour of a comment's writer (`MarkBy.tone`), or `undefined` without colour. */
+export const whoTone = (t: number): string | undefined => (colourOn() ? (WHO[t - 1] ?? palette.pri) : undefined);
+const comments = (n: number) => (n === 1 ? "1 comment" : `${n} comments`);
+
+/**
+ * A thread's circle (`.th-pin`): how many comments it has, in the colour of who began it; `✓` on a quiet ground once
+ * resolved. `size` is its width (24); `on` rings it, its card open. A terminal draws `(3)`.
+ */
+export function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; onPress?: (e?: any) => void }) {
+  const done = () => p.of.state === "resolved";
+  const text = () => (done() ? "✓" : countText(p.of.comments));
+  const said = () => `${comments(p.of.comments)}, begun by ${p.of.by.label}${done() ? ", resolved" : p.of.toSend ? `, ${p.of.toSend} to send` : ""}`;
+  const who = () => (done() ? undefined : whoTone(p.of.by.tone));
+  if (!desktop) return <Text onPress={p.onPress} style={{ color: who() ?? tone("d") }}>{`(${text()})`}</Text>;
+  const z = () => p.size ?? 24;
+  return (
+    <View
+      onPress={p.onPress}
+      accessibilityLabel={said()}
+      tooltip={tip(said())}
+      focusVisibleStyle={focusRing()}
+      style={{
+        width: z(),
+        height: z(),
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: radius.pill,
+        backgroundColor: who() ?? palette.chip,
+        boxShadow: `0 0 0 2px ${ds.panel}${p.on ? `, 0 0 0 4px ${who() ?? ds.ring}` : ""}, 0 2px 8px #00000066`,
+        cursor: p.onPress ? "pointer" : "default",
+      }}
+    >
+      <Text style={{ fontFamily: ds.ui, fontSize: Math.round(z() / 2), fontWeight: "600", color: done() ? palette.d : who() ? "#ffffff" : palette.ink }}>{text()}</Text>
+    </View>
+  );
+}
+
+/** Where a thread stands, in words: `src/cart.ts · line 40`; `at` is where `threads.find` found it now. */
+export function threadPlace(place: Place, at?: Found | null): string {
+  if (!("file" in place)) return String((place as { label?: string }).label ?? "The whole work");
+  const l = at?.lines ?? place.lines;
+  const where = !l ? place.label : `${place.side === "old" ? "deleted " : ""}${l[0] === l[1] ? `line ${l[0]}` : `lines ${l[0]} to ${l[1]}`}`;
+  return where ? `${place.file} · ${where}` : String(place.file);
+}
+
+const Face = (p: { of: MarkBy }) => (
+  <View style={{ width: 24, height: 24, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, borderWidth: 1.5, borderColor: whoTone(p.of.tone) ?? palette.d, backgroundColor: `${whoTone(p.of.tone) ?? palette.d}38` }}>
+    <Text style={{ fontSize: fs.tag, fontWeight: "600", color: palette.ink }}>{p.of.face}</Text>
+  </View>
+);
+
+/** A long thread between the lines shows its newest; the card has them all. */
+const NOTE_SHOWN = 5;
+/**
+ * A thread's words (`.th`), between the lines of a diff (a `DiffView` annotation), or floating beside a line when
+ * `onClose` is given: who, when, the words, what is still to send. Between the lines it folds to its circle, and a
+ * resolved one starts folded. It never takes words: **Reply** and **Resolve…** call `onOpen` with where they stand, for
+ * `threads.open(of.thread, at)`. `at` is what `threads.find` answered: a place that moved or changed says so.
+ * Desktop only; a terminal draws the circle and the place.
+ */
+export function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: { x: number; y: number }) => void; onClose?: () => void }) {
+  const unfolded = signal<boolean | undefined>(undefined);
+  const shown = () => !!p.onClose || (unfolded() ?? p.of.state === "open");
+  const where = () => threadPlace(p.of.place, p.at);
+  if (!desktop) return <Text>{`(${p.of.comments}) ${where()}`}</Text>;
+  const words = () => p.of.words ?? [];
+  const said = () => {
+    const from = "file" in p.of.place && p.of.place.lines ? p.of.place.lines[0] : 0;
+    return !from || p.at === undefined ? "" : p.at === null ? "cannot find it now" : p.at.as === "moved" ? `moved from line ${from}` : p.at.as === "changed" ? "changed since" : "";
+  };
+  let foot: any;
+  // Under the buttons: a press from the keyboard has no place of its own.
+  const open = () =>
+    void Promise.resolve(foot?.measure?.()).then(
+      (m: any) => p.onOpen({ x: m?.pagePosition?.x ?? 0, y: (m?.pagePosition?.y ?? 0) + (m?.bounds?.size?.height ?? 0) }),
+      () => p.onOpen({ x: 0, y: 0 }),
+    );
+  const say = (w: NonNullable<ThreadInfo["words"]>[number], first: boolean) => (
+    <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: first ? 0 : 1, borderColor: ds.hair }}>
+      <Face of={w.by} />
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", gap: 4 }}>
+        <View style={{ ...line(24), gap: 8 }}>
+          <Text style={{ ...clamp(1), flexShrink: 1, minWidth: 0, fontWeight: "600", color: palette.ink }}>{w.by.label}</Text>
+          {w.by.kind === "person" ? null : <Badge text={w.by.kind} tint="d" />}
+          <View style={{ flexGrow: 1 }} />
+          <Text style={{ flexShrink: 0, fontSize: fs.badge, color: palette.d }}>{clockText(w.at, Date.now())}</Text>
+        </View>
+        {/* No picture is loaded: a comment is words. */}
+        <Markdown markdown={w.text} selectable loadImage={() => Promise.resolve(undefined)} />
+        {w.sent ? null : <View style={{ flexDirection: "row" }}>{p.of.state === "resolved" ? <Text style={{ fontSize: fs.badge, color: palette.d }}>not sent</Text> : <Badge text="to send" tint="at" />}</View>}
+      </View>
+    </View>
+  );
+  const list = () => {
+    const all = words();
+    const some = p.onClose ? all : all.slice(-NOTE_SHOWN);
+    return (
+      <View style={{ flexDirection: "column" }}>
+        {all.length ? null : <Text style={{ padding: 12, color: palette.d }}>{`${comments(p.of.comments)}: open the thread to read ${p.of.comments === 1 ? "it" : "them"}.`}</Text>}
+        {all.length > some.length ? <Text style={{ paddingTop: 10, paddingHorizontal: 12, fontSize: fs.badge, color: palette.d }}>{`${all.length - some.length} earlier: open the thread to read them`}</Text> : null}
+        {some.map((w, i) => say(w, i === 0))}
+      </View>
+    );
+  };
+  const box = () => (
+    <View
+      style={{
+        flexDirection: "column",
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: ds.hair2,
+        borderRadius: 10,
+        backgroundColor: ds.elev,
+        fontFamily: ds.ui,
+        fontSize: fs.meta,
+        ...(p.onClose ? { width: 360, maxHeight: 520, boxShadow: ds.shadow } : { maxWidth: 460, marginTop: 6, marginRight: 14, marginBottom: 8, marginLeft: 92 }),
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 8, minHeight: 40, paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderColor: ds.hair }}>
+        <ThreadMark of={p.of} />
+        <View tooltip={tip(where())} style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
+          <Text style={{ ...clamp(1), fontWeight: "600", color: palette.ink }}>{where()}</Text>
+          {said() ? <Text style={{ ...clamp(1), fontSize: fs.badge, color: palette.d }}>{said()}</Text> : null}
+        </View>
+        {p.onClose ? <Close onPress={p.onClose} /> : <IconButton icon="minus" size="sm" title="Fold" label="Fold the thread" onPress={() => unfolded.set(false)} />}
+      </View>
+      {p.onClose ? <Scroll style={{ flexShrink: 1 }}>{list()}</Scroll> : list()}
+      <View ref={(v: any) => void (foot = v)} style={{ flexDirection: "row", flexShrink: 0, justifyContent: "flex-end", gap: 8, padding: 8, borderTopWidth: 1, borderColor: ds.hair }}>
+        <Button size="sm" text={p.of.state === "open" ? "Reply" : "Open…"} onPress={open} />
+        {p.of.state === "open" ? <Button size="sm" icon="check" text="Resolve…" onPress={open} /> : null}
+      </View>
+    </View>
+  );
+  return (
+    <View style={{ flexDirection: "column" }}>
+      {shown() ? (
+        box()
+      ) : (
+        <View style={{ flexDirection: "row", marginVertical: 4, marginLeft: 92 }}>
+          <ThreadMark of={p.of} onPress={() => unfolded.set(true)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Over a file or its diff: how many of its open threads (`of`) stand on no line of it now, their ids not in `found`.
+ * Nothing when each has its line, or was never on one. A press is `threads.open(undefined, at)`, the session's list.
+ */
+export function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: any) => void }) {
+  const n = () => p.of.filter((m) => m.state === "open" && "file" in m.place && m.place.lines && !p.found.includes(m.thread)).length;
+  const said = () => `${comments(n())} cannot be found here now`;
+  return (
+    <View style={{ flexDirection: "column", flexShrink: 0 }}>
+      {!n() ? null : !desktop ? (
+        <Text onPress={p.onPress} style={{ color: tone("d") }}>{said()}</Text>
+      ) : (
+        <View
+          onPress={p.onPress}
+          tooltip={tip("Show the session's comments")}
+          focusVisibleStyle={focusRing()}
+          hoverStyle={{ backgroundColor: ds.hover }}
+          style={{ ...line(28), gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
+        >
+          <Icon name="feedback" size={14} color={palette.d} />
+          <Text style={{ ...clamp(1), minWidth: 0, fontSize: fs.meta, color: palette.d2 }}>{said()}</Text>
+        </View>
+      )}
     </View>
   );
 }

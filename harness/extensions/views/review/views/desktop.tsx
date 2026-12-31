@@ -1,9 +1,10 @@
-// The Review tab on the desktop: the changed files (new ones against empty), the picked file's diff with a comment under any line (a press
-// on its number, or the + beside it), the focused agent's queued comments with an overall note (the board's
-// Review card), and Feedback: every agent's queued comments, each agent sent its own as one message. A file row's menu
+// The Review tab on the desktop: the changed files (new ones against empty), the picked file's diff with a comment on any
+// line or lines (a press on a number, the + beside it, a drag over several). The comments are the app's threads (decision
+// 0217): drawn between the lines, written, answered, resolved and sent in the app's card. A file row's menu
 // (a right click, or shift+F10; the arrows, enter and esc walk it) shows its diff, opens it in Files or copies its path.
-// The list reads again when a file changes while the tab is shown. Same diff,
-// comments, queue and message as the terminal's (`./review`).
+// The list reads again when a file changes while the tab is shown.
+// In an app with no threads, Review keeps its own: a queue per agent with an overall note (the board's Review card) and
+// Feedback, every agent's queue, each sent its own as one message, as the terminal's (`./review`).
 
 import { agents, desk, followed, live, notify, run, sessionLabel } from "@getorrery/app";
 import {
@@ -42,13 +43,17 @@ import {
   ViewBar,
   tip,
 } from "@getorrery/app/ui";
+// By namespace: `ThreadNote` is not in an older app's kit (`threads` in ./review).
+import * as kit from "@getorrery/app/ui";
 import {
   commentCounts,
   discardQuestion,
   filePatch,
   lineOfComment,
+  lineText,
   loadList,
   loadCommented,
+  loadWhole,
   moved,
   NEW_MAX,
   nextItem,
@@ -61,6 +66,9 @@ import {
   saveQueue,
   sendQueue,
   setLineComment,
+  sideText,
+  spotsOf,
+  threads,
   type Comment,
   type FilePatch,
   type Listing,
@@ -126,7 +134,36 @@ export default function DesktopReview() {
   const mine = () => readQueue()[agent()?.id ?? ""];
   const comments = () => mine()?.comments ?? [];
   const note = () => mine()?.note ?? "";
-  const perFile = computed(() => commentCounts(comments()));
+  /** The threads on lines of a changed file, by the file. */
+  const marks = () => (threads?.of() ?? []).flatMap((m) => ("file" in m.place ? [{ path: String(m.place.file), n: m.comments, m }] : []));
+  const perFile = computed(() => commentCounts(threads ? marks().filter((x) => x.m.state === "open") : comments()));
+  const here = computed(() => marks().filter((x) => x.path === shown()).map((x) => x.m));
+  // The shown file whole, both its sides: what its threads are looked for in. Read once for a listing, and only when the
+  // file has a thread or a comment begins; the one before stays while it is read again.
+  const whole = signal<FilePatch | undefined>(undefined);
+  let asked: { list: Listing; path: string; file: Promise<FilePatch | undefined> } | undefined;
+  const readWhole = (f: ListFile): Promise<FilePatch | undefined> => {
+    const l = list();
+    const dir = cwd();
+    if (!l || !dir || f.binary) return Promise.resolve(undefined);
+    if (asked?.list !== l || asked.path !== f.path) {
+      const read = { list: l, path: f.path, file: loadWhole(dir, f) };
+      asked = read;
+      void read.file.then((w) => asked === read && whole.set(w));
+    }
+    return asked!.file;
+  };
+  effect(() => {
+    list();
+    const f = file();
+    if (f && here().length) untracked(() => void readWhole(f));
+  });
+  /** Where each thread of the shown file stands now; one that cannot be found is counted over the diff. */
+  const spots = computed(() => {
+    const w = whole();
+    if (!threads || !w || w.path !== shown()) return [];
+    return spotsOf(here(), (side) => sideText(w, side), threads.find);
+  });
   const total = computed(() => files().reduce((t, f) => ({ added: t.added + f.added, deleted: t.deleted + f.deleted }), { added: 0, deleted: 0 }));
   const phase = computed(() => {
     if (!agent()) return "none";
@@ -170,6 +207,21 @@ export default function DesktopReview() {
     const f = patchOf();
     if (d && f) setMine(setLineComment(comments(), f, d.side, d.line, d.text));
     draft.set(undefined);
+  };
+  /** Where the pointer is: a press on a line's number does not say. */
+  let pointer: { x: number; y: number } | undefined;
+  /** Opens the app's box for lines `start` to `end` (from 0) of the shown file, at the press. */
+  const comment = async (t: NonNullable<typeof threads>, side: Side, start: number, end: number, e?: { pagePosition?: { x: number; y: number } }) => {
+    const f = file();
+    const p = patchOf();
+    if (!f || !p) return;
+    const at = e?.pagePosition ?? pointer;
+    const lines: [number, number] = [Math.min(start, end) + 1, Math.max(start, end) + 1];
+    const w = await readWhole(f);
+    // Not read whole: the lines' own words, without what stands around them.
+    const quote = Array.from({ length: lines[1] - lines[0] + 1 }, (_, i) => lineText(p, side, lines[0] - 1 + i) ?? "").join("\n");
+    const r = await t.write(w ? t.place(f.path, sideText(w, side), lines, side) : { file: f.path, lines, side, quote }, at);
+    if (!r.ok) notify("refused" in r ? said(r.refused) : `The comment box did not open: ${r.error}`);
   };
   const begin = (side: Side, line: number) => {
     const f = patchOf();
@@ -311,7 +363,7 @@ export default function DesktopReview() {
     <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.bg }}>
       {header()}
       <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row", minHeight: 0 }}>{body()}</View>
-      {queue()}
+      {threads ? null : queue()}
       {rowMenu()}
       {feedback() ? dialog() : null}
       {discarding() ? confirmDiscard() : null}
@@ -367,10 +419,12 @@ export default function DesktopReview() {
             onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
           />
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <IconButton icon="feedback" size="sm" title="Feedback · queued review comments" active={feedback()} onPress={() => void openFeedback()} />
-          {n ? <Badge text={String(n)} tint="ac" /> : null}
-        </View>
+        {threads ? null : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <IconButton icon="feedback" size="sm" title="Feedback · queued review comments" active={feedback()} onPress={() => void openFeedback()} />
+            {n ? <Badge text={String(n)} tint="ac" /> : null}
+          </View>
+        )}
         <IconButton icon="refresh" size="sm" title="Read the diff again (r)" onPress={() => void load()} />
       </ViewBar>
     );
@@ -446,7 +500,7 @@ export default function DesktopReview() {
             {shownPath(f)}
           </Text>
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>Click a line number to comment</Text>
+          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>{threads ? "Press + beside a line, or drag over several" : "Click a line number to comment"}</Text>
         </View>
         {f.binary ? quiet("file", "Binary file: no lines to show.", f.path) : patchPane(f)}
       </View>
@@ -538,6 +592,40 @@ export default function DesktopReview() {
   }
 
   function fileDiff(f: FilePatch) {
+    return threads ? threadDiff(f, threads) : queueDiff(f);
+  }
+
+  /** The file's diff with its threads between the lines. */
+  function threadDiff(f: FilePatch, t: NonNullable<typeof threads>) {
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        {whole()?.path === shown() ? <kit.ThreadsLost of={here()} found={spots().map((x) => x.id)} onPress={(e) => void t.open(undefined, e)} /> : null}
+        <View onMouseMove={(e: { pagePosition?: { x: number; y: number } }) => void (pointer = e?.pagePosition)} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+        <DiffView
+          style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+          patch={filePatch(f)}
+          layout={layout.form()}
+          fontFamily={ds.mono}
+          annotations={spots().map(({ id, side, line }) => ({ id, side, line }))}
+          onLineNumberPress={({ line }: { line: { side: Side; line: number } }) => void comment(t, line.side, line.line, line.line)}
+          renderAddAnnotation={(r: { side: Side; start: number; end: number }) => (
+            <View accessibilityLabel="Comment on these lines" onPress={(e: any) => void comment(t, r.side, r.start, r.end, e)} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
+              <Text style={{ fontSize: 12, fontWeight: "700", color: palette.onPri }}>+</Text>
+            </View>
+          )}
+          // Called once and untracked: what changes is looked up inside the props.
+          renderAnnotation={(a: { id: string }) => {
+            const m = here().find((x) => x.thread === a.id);
+            return m ? <kit.ThreadNote of={here().find((x) => x.thread === a.id) ?? m} at={spots().find((s) => s.id === a.id)?.at} onOpen={(at) => void t.open(m.thread, at)} /> : <View />;
+          }}
+        />
+        </View>
+      </View>
+    );
+  }
+
+  /** The same with Review's own queue: an app with no threads. */
+  function queueDiff(f: FilePatch) {
     const notes = comments()
       .filter((c) => c.path === f.path)
       .flatMap((c) => {

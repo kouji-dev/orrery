@@ -182,6 +182,18 @@ pub fn serve(core: &Core) {
                             .then(|| id_of(&file, call.data()["name"].as_str()?))
                             .flatten();
                         let r = answer_with(&file, &core.workspace, name, call.data(), &places);
+                        // The threads of a deleted session go with it, and Undo brings both back (decision 0217).
+                        if r.is_ok() {
+                            let row = &call.data()["session"];
+                            if let Some(id) = &id {
+                                crate::threads::session_removed(&core, id);
+                            } else if *name == "sessionSave"
+                                && call.data()["was"].is_null()
+                                && let Some(id) = row["id"].as_str()
+                            {
+                                crate::threads::session_back(&core, id);
+                            }
+                        }
                         r.map(|v| with_lines(v, name, call.data(), id.as_deref()))
                     }
                     None => {
@@ -416,8 +428,15 @@ fn fits(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// FNV-1a 64: the same for the same text at every start, and no secret.
+pub(crate) fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// The low 40 bits of `n`, as 8 of `a-z2-7`.
-fn base32(n: u64) -> String {
+pub(crate) fn base32(n: u64) -> String {
     (0..8)
         .map(|i| char::from(b"abcdefghijklmnopqrstuvwxyz234567"[(n >> (i * 5)) as usize & 31]))
         .collect()
@@ -429,10 +448,7 @@ fn derived(name: &str, seen: &mut HashSet<String>) -> String {
     let mut key = name.to_owned();
     let mut n = 0_u32;
     loop {
-        let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
-        let id = format!("n-{}", base32(hash));
+        let id = format!("n-{}", base32(fnv(&key)));
         if seen.insert(id.clone()) {
             return id;
         }
@@ -2024,6 +2040,74 @@ pub fn saved(file: Option<&Path>, workspace: &Path) -> Saved {
     }
 }
 
+/// A session as the threads know it (decision 0217).
+#[derive(Clone, Debug)]
+pub(crate) struct Row {
+    /// The one [`list`] answers.
+    pub id: String,
+    pub name: String,
+    /// The home folder when unset.
+    pub dir: Option<String>,
+    /// This computer when unset.
+    pub machine: Option<String>,
+    /// Names its file of threads: the id, and for a repository's row the repository too, since two repositories can
+    /// each have a session "api".
+    pub key: String,
+}
+
+/// The sessions [`list`] answers.
+///
+/// # Errors
+///
+/// The person's file does not read, and no good copy of it is kept.
+pub(crate) fn rows_of(file: &Path, workspace: &Path) -> Result<Vec<Row>, String> {
+    let l = layers(&ade::text_in_force(file).0, file, workspace)?;
+    let theirs = l.sessions_theirs;
+    let repository = base32(fnv(&workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_owned())
+        .to_string_lossy()));
+    let mut seen = HashSet::new();
+    let row = |s: ade::Session| {
+        let id = listed_id(&s, theirs, &mut seen);
+        Row {
+            key: if theirs {
+                format!("{id}-{repository}")
+            } else {
+                id.clone()
+            },
+            id,
+            name: s.name,
+            dir: s.dir,
+            machine: s.machine.filter(|m| m != crate::machines::LOCAL),
+        }
+    };
+    Ok(l.c.sessions.into_iter().map(row).collect())
+}
+
+/// The keys of the person's own sessions, which a repository's list hides.
+///
+/// # Errors
+///
+/// As [`rows_of`].
+pub(crate) fn own_keys(file: &Path) -> Result<HashSet<String>, String> {
+    let c = ade::AdeConfig::default().over(person(&ade::text_in_force(file).0, file)?);
+    let mut seen = HashSet::new();
+    Ok(c.sessions
+        .iter()
+        .map(|s| listed_id(s, false, &mut seen))
+        .collect())
+}
+
+/// The id `s` is listed under: its own (as [`give_ids`] keeps it), or one made from its name. A repository's row
+/// (`theirs`) is not believed.
+fn listed_id(s: &ade::Session, theirs: bool, seen: &mut HashSet<String>) -> String {
+    match &s.id {
+        Some(id) if !theirs && fits(id) && seen.insert(id.clone()) => id.clone(),
+        _ => derived(&s.name, seen),
+    }
+}
+
 /// [`list`] of what the file holds now.
 fn list_file(file: &Path, workspace: &Path) -> Result<Value, String> {
     list(&ade::text_in_force(file).0, file, workspace)
@@ -2083,25 +2167,17 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         .iter()
         .map(|s| json!({ "name": s.name, "command": s.command, "args": s.args }))
         .collect();
-    // The same rule as `give_ids`, for the rows nothing was written for.
     let mut seen = HashSet::new();
     let sessions: Vec<Value> = c
         .sessions
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
-            // A repository's row: its `id` is not believed, and no action may start what it defines.
+            // A repository's row: no action may start what it defines.
             if theirs {
                 v["workspace"] = json!(true);
             }
-            if theirs
-                || !s
-                    .id
-                    .as_deref()
-                    .is_some_and(|i| fits(i) && seen.insert(i.to_owned()))
-            {
-                v["id"] = json!(derived(&s.name, &mut seen));
-            }
+            v["id"] = json!(listed_id(s, theirs, &mut seen));
             if !theirs
                 && let Some(line) = v["id"]
                     .as_str()

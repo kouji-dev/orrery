@@ -14,6 +14,117 @@ comments", "it should take the color of the person who created it", "the name of
 **The words.** A **thread** is a place and a list of **comments**. The app says "Comments" on its buttons; code, actions
 and the SDK say `threads`. Never "feedback": that is the bug report.
 
+## For the review: look here first
+
+1. In a dev build, open **Changes** on a session, press **+** beside a line, write, `Ctrl+Enter`. Do the same in
+   **Files**. **Comments** in the top bar lists both; **Send** shows the whole message, then types it after your press.
+2. Close the app and open it again: they are still there, on their lines. Change a line: the circle follows its text.
+3. To decide: decision 0217 (proposed), and that agents cannot read or answer comments until the next run.
+
+**Files of each item.** `Fmy5otal4gl`: `clients/app/src/{stored,host}.rs`, `extend/views.md`. `Fmya34uiz8m1s`: the host
+`clients/app/src/threads.rs`; the shell `clients/desktop/ui/{threads.ts,thread-store.ts,comments.tsx}`; the SDK
+`{app-sdk-ts/src,clients/app/ui/sdk}/places.ts` and `app.threads`; the views Changes, Files, Review and Backlog; everything else in the commit.
+
+**To take it out:** revert the commit. What was written stays in `state/threads/` and nothing reads it; Review does not
+get back the comments that were moved from it.
+
+## 0. What run 28 builds: this section holds over everything below
+
+Two items: `Fmya34uiz8m1s` (comments that stay, one list) and `Fmy5otal4gl` (what a view stored survives a damaged
+file). The second was forgotten in the design below; the bucket refused the run without it, rightly: moving Review's
+comments reads that very file.
+
+### Settled, where the text below says otherwise
+
+| # | Settled | Why |
+|---|---|---|
+| 1 | A place is a file's lines, **or** `{ at, label, quote? }`: an extension's own item. Proved in Backlog, on a ticket | The user: "the same SDK can be used in multiple places" |
+| 2 | **No action in this run.** `orrery.thread.list`, `add` and `reply` come together in the next one | An agent that can write but not answer is half a feature. `review.comment`, `review.add` and `review.list` stay as they are; what they queue is moved into threads |
+| 3 | Changes and Review draw the thread **between the lines** (`DiffView` `annotations`, as Review does today). Files' editor has nothing between its lines: the thread floats beside the line | The approved card |
+| 4 | So a view gets the words too, when it may read the workspace, or when the place is its own `at`. Any other view gets places and counts | Between the lines the view draws them. Who can read the files the comments are about learns little more |
+| 5 | The view draws words, never a field. **Reply** and **Resolve…** open the app's card at the press. Writing, editing, deleting, Resolve and Send exist in the app's card and lists only, and no call of the SDK does them | "You" stays true, and nothing but a person closes a thread |
+| 6 | A place holds when its text is found once, or when it is found several times and a neighbour matches exactly one of them. Its own line number alone never decides. Else "cannot find it now" | A block repeated above moved the circle to the wrong one |
+| 7 | The file's name is marked as the quote is, in the message | It is somebody else's text |
+| 8 | A thread's file is named after the session's id. For a row of a repository's list the key also holds a short hash of the repository's path | Two repositories with a session "api" |
+| 9 | A deleted session's threads are marked, and their file goes at the first start **a day later** | A second window could still undo |
+| 10 | An agent's or extension's delete of a session with a comment not sent asks the person (one more reason in `DeleteWhy`). The person's own delete asks too, then | Unsent words are nowhere else |
+| 11 | Changes covers the Comments button: a button in its title row too | It is a dialog |
+| 12 | Decision **0217**, proposed | 0216 is taken |
+
+### The wire between the parts: these names are fixed
+
+```ts
+type Place =
+  | { file: string; lines?: [number, number]; side?: "new" | "old"; quote?: string; before?: string; after?: string }
+  | { view: string; at: string; label: string; quote?: string }   // `view` is written by the host, refused as input
+  | Record<string, never>;                                         // about the whole work
+type By = { kind: "person" } | { kind: "agent"; session: string; name: string; agent: string }
+  | { kind: "extension"; ext: string; title: string };
+interface Comment { id: string; by: By; via?: string; at: number; text: string; moved?: true; sent: { to: string; at: number }[] }
+interface Thread { id: string; place: Place; state: "open" | "resolved"; at: number; resolvedAt?: number; comments: Comment[] }
+```
+
+| Channel | Call | Answer |
+|---|---|---|
+| Shell to host, `orrery.threads` | `{ op: "list" }` | `{ sessions: [{ session, name, listed, open, toSend, newest, threads: Thread[] }], problems: [{ path, why, fix }], left: [{ name, comments }] }` |
+| | `{ op: "write", session, text, place?, thread?, via? }`, `edit`/`delete` `{ session, thread, comment, text? }`, `resolve` `{ session, thread, open }`, `clear` `{ session }`, `forget` `{ left: name }` | `{ thread, comment }`, `{}`, `{ state }`, `{ gone }`, `{}` |
+| | `{ op: "compose", session }` | `{ text, comments: string[], threads, left }` |
+| | `{ op: "sent", session, comments, to }` | `{}` |
+| Host to shell | event `threads.changed { session, threads: Thread[], gone: string[] }`: what changed only | |
+| Host to shell | `view.ask` with `ask: "threads"`, `what: "write" \| "open"`, `args: { session?, place?, thread?, at: { x, y } }`, `id` when an answer is wanted | through the present reply, `{ thread }` or `null` |
+| View to host, `orrery.app` | `{ op: "threads", ask: "of", session? }` | `{ session, marks: Mark[] }`, then this view hears `app.threads { session, marks, gone: string[] }` |
+| | `{ op: "threads", ask: "write", place, at: { x, y }, session? }`, `{ op: "threads", ask: "open", thread?, at?, session? }` | `{ thread } \| null`, `{}` |
+
+A refusal is `{ refused: { why, fix } }`, as everywhere. `Mark` (what the SDK gives) is `{ thread, place, state, comments:
+number, toSend: number, by: { kind, label, face, tone }, words?: { by: …the same, at, text, sent: boolean }[] }`; `words`
+only as row 4 says.
+
+### The SDK, whole
+
+`threads.of(session?)`, `threads.write(place, at, session?)`, `threads.open(thread?, at?, session?)`,
+`threads.find(place, text)` in `@getorrery/app`; `ThreadMark` (the circle) and `ThreadNote` (the words between the lines,
+with **Reply** and **Resolve…**) in `@getorrery/app/ui`. §6.10 shows it on a ticket. The manifest table `[threads] show`
+is **not** in this run: a ticket's thread pressed in the list opens its card, and does not open the ticket. Written in
+Limits.
+
+### What a view stored survives a damaged file
+
+`clients/app/src/stored.rs`, today: any file that does not read counts as empty, and the next save writes over it.
+
+| The file | Then |
+|---|---|
+| Missing | Empty |
+| Read, and is an object | Its values |
+| Read, and is damaged | Renamed to `<id>.json.damaged` (the newest one kept), the values are empty, and the person is told once, with the path |
+| Cannot be read (rights, a lock) | `setStored` is refused with the path and the fix. Nothing is written over |
+
+Writes go through `orrery_config::atomic` and its lock, and read the file again under it, changing one key: two app
+processes keep each other's keys, not each other's changes to one key. The write happens off the registry's lock, which
+every view waits for. One worker for each home, in order; the answer to `setStored` comes after the write, as today.
+
+### The attack on this section (2026-12-31): settled, and it holds over the rows above
+
+| # | Found | Settled | Part |
+|---|---|---|---|
+| a | A stored file locked for a moment counts as empty, is kept in memory so, and the next save replaces the whole queue | A failed read is never kept. `setStored` is refused until a read succeeds and the views have been given the values. Load, rename and write happen under the lock. A rename that fails refuses the save | A |
+| b | A second window still holds Review's old queue and saves it again: comments already sent come back as "to send" | A comment moved once is known for good: the same words, place and session from Review's queue are skipped, whatever their state | A |
+| c | Moved comments break the limits of an extension, and a file place has nowhere for Review's free words about the place | The move is free of the 20 threads and the 4,000 characters. `label?: string` on a file place | A, C |
+| d | With a damaged file, or comments of no session, and no open thread, no button shows, so nobody is told | `threads.changed` also carries `problems` and `left` when they change. The button shows while either has something | A, B |
+| e | A second window never hears of the first thread, and both can send the same comments | The shell asks `list` again when its window comes to the front. Right before typing it asks `compose` again: other ids, and the question shows the new text instead of sending. A moment remains between the two: in Limits | A, B |
+| f | The host adds `view` to a place and then refuses it when the shell sends that place back; the ask names no view | `view` is refused from views only. `view.ask` carries `key` and `ext`, as `tabs` does | A, B |
+| g | A label can be somebody else's text (a ticket's title) and reached the agent unmarked | One plain line, marked as the quote is | A |
+| h | A removal can overtake an older answer of `of`; the host cannot know the session a view falls back to | Subscribing, reading and telling happen in order on the one worker. The SDK always sends the session's id | A, C |
+
+### Who builds what: three parts, no file shared
+
+| Part | Files, and only these |
+|---|---|
+| **A. Host** | new `clients/app/src/threads.rs`; `clients/app/src/{lib,host,sessions,stored}.rs`; `docs/decisions/0217-comments-are-threads-of-a-session.md`; the row in `docs/vision.md`; `product/patterns.md` |
+| **B. Shell** | new `clients/desktop/ui/threads.ts`, `threads.test.ts`, `threads.tsx`; `clients/desktop/ui/{topbar,pane,main,switcher}.tsx`, `lifecycle.ts`, `screens/{palette,confirm}.tsx`, `keybind.ts`, `session-*.ts`; `clients/app/ui/{panels.tsx,wiring.ts,catalog/desktop.tsx}`; new `clients/desktop/tests/threads.rs`; `design/desktop/desktop.dc.html`, `design/design-system/`; `docs-site/use/desktop.md`; `clients/desktop/CHANGELOG.md`; `docs/plans/20-videos-pipeline.md` |
+| **C. SDK and views** | `clients/app-sdk-ts/{src,test}`; `clients/app/ui/sdk/{app.ts,ui.tsx}`, new `places.ts`, `places.test.ts` there; `extensions/views/{review,changes,files,backlog}/`; `clients/desktop/tests/{review_view,file_comments,files_changes,changes_dialog}.rs`; `docs-site/extend/{views,components}.md`, `docs-site/use/desktop-extensions.md` |
+
+`§6.1`, `§6.3` (with row 6), `§6.5`, `§6.6`, `§6.7`, `§6.8`, `§6.9` and the tests of §9 hold, less what is about actions.
+
 ## 1. Problem
 
 | Who | Today | Done means |
@@ -528,3 +639,44 @@ By the author: a subagent starts none (CLAUDE.md). A fresh reader should attack 
 **Before run 2:** a key for each terminal, made by the node and checked there, so a program cannot write in another session's name; Orrery's own agent, which has no terminal, gets its way in.
 
 **Its questions:** only the person resolves. Deleting a session deletes its threads, with Undo. Run 2 comes before run 3. "You" is enough for a name.
+
+## Reviews of the code (2026-12-31)
+
+Two agents that did not write it read it: the host (security, lost data, speed) and the shell with the SDK and views.
+Fifteen findings, all sent back to be fixed with a test: a path is checked before it is opened; a view is in use only
+after a press or key of its own; threads come back however their session does; quitting waits for what is being written;
+waiting writes have a limit; every name from outside is marked in the message; a full file can still be cleared; a
+thread between the lines follows its changes; a stopped session takes comments in Files and Backlog; a send that failed
+stays "to send"; no picture is loaded; the views say when a place is not found; Edit is not offered on a resolved
+thread; words typed during a write stay; one Send at a time for a session.
+
+## Trial in the real window (2026-12-31)
+
+The built app with a home of its own, a repository of three files and a program that writes down what it is sent. Fixed,
+each with a test:
+
+| Found | Now |
+|---|---|
+| The box closed when another app came in front | It stays; menus still close (`menu.close {away}`) |
+| A send that was refused said so only at the bottom, cut short | The list says why, until the next send |
+| A row opens the file, whose editor took the keys: a reply was typed into the source | The keys wait for the card to close (`keys_left`, `viewFocus`) |
+| Beside a stopped session, the views went to another running one | `focusExtra.stopped` remembers the session of the tab |
+| After a restart Files showed no comments until a session ran | A restored file takes the folder of the session in its own tab, stopped or not (`folderOf`) |
+| Changes did not name a stopped session, and its Comments button was gone | The title row reads the session as the views do (`shownTerm`) |
+| A restored tab of Review or Backlog was empty (older than this run) | It opens its view when it is shown (`watchFocus`) |
+| A file's row counted threads in Review, comments in Changes | Comments in both |
+
+Seen working: a comment from Changes, Files and Backlog, and one shown in Review; a line that moved ("moved from line 2",
+"Was line 2" in the message) and one that is gone; Resolve, Open again, Delete asked first, with the half-typed reply
+kept; quitting right after the press; a restart; 700 points wide; three comments from two views in one message, received
+once and whole.
+
+Found and left for later: a press inside a view leaves the frame on the pane beside it (`Fmyb3p8s6zqxb`, older).
+Not tried: macOS, Linux, two windows at once, a real agent.
+
+**Read by an agent that did not write them.** Seven findings, all fixed: keys never go back to a view that lost them while
+the comments were open (typed words would have gone into a hidden file); a press beside the list gives them back; a
+restored file takes the folder of its own tab's session, not of whichever is in front; a restored view's tab reads, and
+names, the session it was shown from; only a view placed `tab` is opened there; each tab remembers the session its views
+follow; a new session with a deleted one's name has its own folder. The last one and the view's place have no test of
+their own.

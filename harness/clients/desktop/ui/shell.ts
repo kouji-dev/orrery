@@ -7,7 +7,7 @@ import { copyOnSelect } from "app/terminal.js";
 import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
 import { buttonsFor, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
-import { deskTabs, extOff, focusPane, focusedPane, inPlace, itemed, openSession, openViewTab, paneToNewTab, placeOf, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { deskTabs, extOff, focusPane, focusedPane, inPlace, itemed, openSession, onSession, openViewTab, paneToNewTab, placeOf, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { drawKey } from "./viewing.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
@@ -240,9 +240,10 @@ export function sessionTab(session: string): Tab {
   const mine = tabs().filter((t) => t.kind !== "view" && t.name === session);
   const live = mine.find((t) => alive(t.status())) ?? mine[0];
   if (live) return live;
+  const s = sessions().find((x) => x.name === session);
   let t = standIns.get(session);
-  if (!t) {
-    const s = sessions().find((x) => x.name === session);
+  // Another session of the same name, made after the first was deleted, has its own folder and machine.
+  if (!t || (s && (t.cwd !== (s.dir ?? "") || t.machine !== (s.machine ?? LOCAL)))) {
     t = { id: `session:${session}`, terminal: "", kind: "agent", name: session, command: "", cwd: s?.dir ?? "", machine: s?.machine ?? LOCAL, status: signal("exited"), gen: signal(0) } as Tab;
     standIns.set(session, t);
   }
@@ -522,14 +523,20 @@ export function watchFocus() {
   effect(() => {
     MOTION = motion();
   });
+  /** The session last in front: a restored view's tab reads it, as one opened from it would (UX A23). */
+  let before: string | undefined;
   effect(() => {
     const d = shownDesk();
     const all = tabs();
     let i = -1;
     const k = viewKeyOf(d);
-    if (k) i = all.findIndex((t) => t.kind === "view" && t.viewKey === k);
-    else {
+    if (k) {
+      i = all.findIndex((t) => t.kind === "view" && t.viewKey === k);
+      // Restored from `[[tabs]]`, its view was never opened: opened once the host has named it.
+      if (i < 0 && views().some((v) => v.key === k && v.place === "tab")) return void untracked(() => (onSession(d!.id, before), viewOpen.open?.(k)));
+    } else {
       const p = d?.panes.find((x) => x.id === focusedPane());
+      if (p?.session) before = p.session;
       const t = p && termOf(p.session);
       i = t ? all.indexOf(t) : -1;
     }

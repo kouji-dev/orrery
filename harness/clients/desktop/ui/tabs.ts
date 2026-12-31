@@ -390,6 +390,13 @@ export function focusToward(side: Edge) {
 /** A view tab's session (UX A23): the one in front when it was opened, named in its title. Forgets closed tabs. */
 const viewFor = new Map<string, string>();
 export const viewSessionOf = (tab: string) => viewFor.get(tab);
+/** A view's tab read back from `[[tabs]]`, shown for the first time: on `session`, the one in front until then. */
+export function onSession(tab: string, session: string | undefined) {
+  if (!session) return;
+  viewFor.set(tab, session);
+  const l = now();
+  apply({ ...l, tabs: l.tabs.map((t) => (t.id === tab && t.view ? { ...t, view: { ...t.view, title: `${t.view.title} · ${session}` } } : t)) });
+}
 /** A view's tab (a view placed `tab`), on the session in front; shows the one already open, moved to that session. */
 export function openViewTab(key: string, title: string) {
   const l = now();

@@ -2,11 +2,16 @@
 // them. Pressing a ticket (or enter) opens its page in place: title, state, tags, notes as Markdown, dates, Send to
 // <session> (the ticket typed into the view's session), Start in a new session, Copy prompt and Delete (asked first);
 // Back or escape returns to the board. Add ticket and e open a dialog. The board reads the file again when it changes.
+// Comment, on a ticket's page, opens the app's box on that ticket (`threads`, decision 0217): the thread belongs to the view's
+// session, and its circle is on the ticket's row and page until it is resolved. An app with no threads has no Comment.
 // Same logic and keys as the terminal's (`./state`, `./backlog`).
 
 import { sessionLabel } from "@getorrery/app";
+// By namespace: an app before decision 0217 has no `ThreadMark`, and naming it would stop Backlog from loading there.
+import * as kit from "@getorrery/app/ui";
 import { Button, Chip, cleanup, computed, ds, Empty, Field, focusRing, Icon, IconButton, keymap, Loading, Markdown, Modal, Muted, Notice, palette, Scroll, signal, Tab, Tabs, Text, Toggle, View, ViewBar } from "@getorrery/app/ui";
 import { fileOf, ICON, sendLabel, STATES, step, takeTags, type State, type Ticket } from "./backlog";
+import { commentOn, threads, threadsOn } from "./comment";
 import { useBacklog } from "./state";
 
 const titleOf = (s: State) => STATES.find((x) => x.state === s)!.title;
@@ -73,6 +78,10 @@ export default function DesktopBacklog() {
     const t = list()[Math.max(0, Math.min(list().length - 1, i + d))];
     if (t) selected.set(t.id);
   };
+
+  /** The circles of a ticket's open threads: a press opens its card. */
+  const circles = (t: Ticket) =>
+    threadsOn(t, b.agent()?.id).map((m) => <kit.ThreadMark of={m} size={17} onPress={(e) => void threads!.open(m.thread, e, b.agent()?.id)} />);
 
   cleanup(
     keymap.bind(
@@ -259,6 +268,7 @@ export default function DesktopBacklog() {
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 14, fontWeight: "500", color: sel ? palette.ink : palette.d2 }}>{t.title}</Text>
+          <View style={{ flexDirection: "row", flexShrink: 0, gap: 4 }}>{circles(t)}</View>
           <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{date(t.updated)}</Text>
         </View>
         {t.notes ? <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{t.notes.split("\n")[0]}</Text> : null}
@@ -284,6 +294,8 @@ export default function DesktopBacklog() {
           <View style={{ flexGrow: 1 }} />
           <View>{t().state !== "done" ? <Button kind="primary" size="sm" icon="play" text={sendLabel(b.agent())} disabled={b.busy()} onPress={() => void b.start(t())} /> : null}</View>
           <View>{t().state !== "done" ? <Button kind="ghost" size="sm" icon="plus" text="Start in a new session" disabled={b.busy()} onPress={() => void b.startNewSession(t())} /> : null}</View>
+          <View style={{ flexDirection: "row", flexShrink: 0, gap: 4 }}>{circles(t())}</View>
+          {threads ? <IconButton icon="feedback" size="sm" title="Comment on this ticket" label="Comment on this ticket" onPress={(e) => void commentOn(t(), e, b.agent()?.id)} /> : null}
           <Button kind="ghost" size="sm" icon="copy" text="Copy prompt" onPress={() => void b.copy(t())} />
           <Button kind="ghost" size="sm" icon="trash" text="Delete" onPress={() => asking.set(t().id)} />
         </View>

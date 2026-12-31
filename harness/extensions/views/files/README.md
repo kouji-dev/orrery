@@ -31,17 +31,21 @@ as its changes, or, for an image on the desktop, shown as the picture. How to us
 
 ## Commenting (`views/comment.tsx`, `views/review.ts`)
 
-As the old ADE did, a comment goes into Review's queue for the session running in the file's folder:
+A comment is a thread of the session running in the file's folder, kept by the app (`threads`, decision 0217): the app's
+box takes the words. The file is named from the repository's top (`git rev-parse --show-prefix`), as Review and Changes
+name it. In an older app, with no `threads`, it goes into Review's queue instead, through the dialog here:
 `run("review.comment", [session, path, "line 12" | "lines 12-14", text])` (`[requires] ui = ["run:review.comment"]`).
 
 - Source, on the desktop: the pointer over the narrow column beside the line numbers shows + on its line. Press,
-  drag over lines (they tint as it goes), release: the comment dialog for those lines.
-- Preview: select text in a block; Comment shows at the selection's end. Press it: the dialog for the block's lines,
-  the selection quoted (one line, at most 160 characters, sent as a `> ` line before the note).
+  drag over lines (they tint as it goes), release: the box for those lines.
+- Preview: select text in a block; Comment shows at the selection's end. Press it: the box for the block's lines.
 - Keys: alt+m comments on the caret's line or the selected lines, or on the preview's selection while it shows.
-- The dialog: "Comment on <file> · <lines>", the quote, the note; enter or Add adds ("Added to Review"), esc or
+- A line with an open thread has a bar in its writer's colour; on the thread's last line the pointer shows its circle in
+  the +'s place, and a press floats its words beside the line. A preview's block has the circle in its margin.
+- "1 comment cannot be found here now", over the file: its text stands nowhere in it. A press opens the app's list.
+- Older app, the dialog: "Comment on <file> · <lines>", the quote, the note; enter or Add adds ("Added to Review"), esc or
   Cancel drops it. With no session in the folder nothing opens: a notice says to start one.
-- After: a commented line keeps a bar in the Editor's gutter, a commented block a mark in the preview's margin (its
+- Older app, after: a commented line keeps a bar in the Editor's gutter, a commented block a mark in the preview's margin (its
   notes on hover), while the view runs.
 
 ## The file menu (`files.file`)

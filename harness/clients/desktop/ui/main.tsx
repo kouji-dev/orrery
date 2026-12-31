@@ -18,9 +18,9 @@ import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
 import { sidebarBlocks } from "./sidebar.js";
 import { Strip } from "./strip.js";
-import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored, whereOf } from "./session.js";
+import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
-import { isChanges, paneKind } from "./arrange.js";
+import { paneKind, type Pane } from "./arrange.js";
 import { openWebPage, watchExtPanes } from "./ext-pane.js";
 import { StatusBar, offerContinue, watchNotices, watchTrust } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
@@ -33,6 +33,8 @@ import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
 import { watchWritten } from "./session-menu.js";
+import { ThreadsHost } from "./comments.js";
+import { watchThreads } from "./thread-store.js";
 import { viewKeyOf } from "./arrange.js";
 import { askBeforeQuit, closePane, closeTab as closeDeskTab, focusPane, focusedPane, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
@@ -61,14 +63,6 @@ const webFocused = () => {
 const agentKeys = () => {
   const t = renaming();
   return !t || !tabs().some((x) => x.id === t.id);
-};
-
-/** The Changes dialog is titled with its session, and says where it is. */
-const popupTitle = (v: ViewInfo) => (isChanges(v) && current() ? `Changes · ${current()!.name}` : v.title);
-const popupWhere = (v: ViewInfo) => {
-  const t = current();
-  if (!isChanges(v) || !t || t.kind === "view") return "";
-  return [whereOf(t), branchOf(t)].filter(Boolean).join(" · ");
 };
 
 /** The agents' terminals: 13-point mono, 17 points a row (`--desk-term-lh`). */
@@ -120,6 +114,9 @@ function App() {
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
   focusExtra.shell = (t) => (sessionOf(t) ? runOf(t) === null : isShell(t.command));
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
+  const terminalIn = (p: Pane | undefined) => (p?.session && paneKind(p) === "terminal" ? p.session : undefined);
+  /** Each tab's pane whose session the views follow (its id: a rename keeps it). */
+  const had = new Map<string, string>();
   focusExtra.stopped = () => {
     const d = shownDesk();
     // A view's tab reads the session it was opened on, running or not (UX A23): never another one's data.
@@ -127,8 +124,11 @@ function App() {
     if (on) return sessionTab(on);
     const ps = d?.panes ?? [];
     const p = ps.find((x) => x.id === focusedPane()) ?? ps[0];
-    // A web or an extension pane is no session: the views keep the one they had.
-    const t = p?.session && paneKind(p) === "terminal" ? sessionTab(p.session) : undefined;
+    // A web or an extension pane is no session: the views keep the one they had in this tab, stopped or not.
+    const of = (terminalIn(p) && p) || ps.find((x) => terminalIn(x) && x.id === had.get(d!.id)) || ps.find(terminalIn);
+    for (const id of had.keys()) if (!liveTabs().some((x) => x.id === id)) had.delete(id);
+    if (of) had.set(d!.id, of.id);
+    const t = of ? sessionTab(of.session) : undefined;
     return t && !tabs().includes(t) ? t : undefined;
   };
   // Before `wire`: its focus post carries `desk` from the start, and a view's tabs call finds the desktop's panes.
@@ -145,6 +145,7 @@ function App() {
   watchNotices();
   watchWritten();
   watchTrust();
+  watchThreads();
   watchScreens();
   watchUpdates();
   watchConfig();
@@ -361,7 +362,7 @@ function App() {
           style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
         />
       ) : null}
-      {popupShown() ? <PopupFrame onClose={closePopup} title={popupTitle} where={popupWhere} /> : null}
+      {popupShown() ? <PopupFrame onClose={closePopup} /> : null}
     </>
   );
   return (
@@ -399,8 +400,9 @@ function App() {
         )}
       </Each>
       {look() >= 0 ? <Over /> : null}
-      {/* Over the terminals: the open switcher and a drag's drop zones. */}
+      {/* Over the terminals: the open switcher and a drag's drop zones, then Comments, over a view's dialog too. */}
       <PaneLayers />
+      <ThreadsHost />
     </View>
   );
 }

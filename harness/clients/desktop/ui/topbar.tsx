@@ -20,6 +20,7 @@ import { strongest } from "./spawn.js";
 import { overflowMenu } from "./menus.js";
 import { olderWaits, restartNow } from "./heal.js";
 import { olderChip } from "./heal-lines.js";
+import { CommentsButton } from "./comments.js";
 
 /** A square icon button of the bar (`.o-btn--ghost.o-btn--icon`). */
 function BarIcon(p: { name: IconName; tip: string; label?: string; onPress?: () => void; disabled?: boolean; tone?: "ac" | "d" | "er" | "at"; w?: number; h?: number }) {
@@ -242,7 +243,7 @@ function toggleTheme() {
   call("setting", { key: ["look", "theme"], value: next }).catch((e) => say(`✗ The theme is shown but not saved: ${explain(e)}. Set it again in Settings.`));
 }
 
-/** Review's queued comments, as its view says (`setShared("queued", n)`; the host tells the shell). */
+/** What a Review from before Comments still holds (`setShared("queued", n)`; the host tells the shell). */
 const queued = signal(0);
 on("view.shared", (s) => {
   if (s?.ext === "review" && s?.key === "queued") queued.set(Number(s.value) || 0);
@@ -341,11 +342,12 @@ export function TopBar(p: { run: (command: string) => void; close: (i: number) =
           </View>
         ) : null}
         <ModeSeg />
-        {/* Review's queue (the board's Feedback, renamed: the footer's Send feedback is the bug report): shown while
-            comments wait to be sent; a press opens Review. */}
+        {/* Every session's comments, while one is open. */}
+        <CommentsButton bar />
+        {/* An older Review keeps its own list: its button stays while that holds something; a press opens Review. */}
         {queued() ? (
           <View
-            tooltip={tip(`Review queue: ${plural(queued(), "comment")} queued for your agents`)}
+            tooltip={tip(`Review holds ${queued()} more: open Review`)}
             accessibilityLabel="Review queue"
             onPress={() => p.open("review:review")}
             hoverStyle={{ borderColor: ds.hair2 }}

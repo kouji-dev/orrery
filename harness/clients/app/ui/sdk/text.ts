@@ -14,6 +14,15 @@ export function cutMiddle(text: string, max: number): string {
   return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`;
 }
 
+/** `14:32` today, else `2026-12-27 14:32`, in the person's own time; both in milliseconds since 1970. */
+export function clockText(at: number, now: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const d = new Date(at);
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return day(d) === day(new Date(now)) ? time : `${day(d)} ${time}`;
+}
+
 const NAMED: Record<string, string> = {
   ctrl: "Ctrl", control: "Ctrl", alt: "Alt", option: "Alt", shift: "Shift", meta: "Meta", cmd: "Cmd", super: "Super", win: "Win",
   enter: "Enter", return: "Enter", esc: "Esc", escape: "Esc", space: "Space", tab: "Tab", backspace: "Backspace", delete: "Del", del: "Del",

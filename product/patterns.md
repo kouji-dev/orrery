@@ -218,7 +218,7 @@ Each shared pattern, when to use it, and where it is used.
 - **What:** each `[[sessions]]` row has an `id` that stays through a rename, a restart and a stopped terminal. The app writes it once; a row it cannot write (a repository's file, a file that does not read) gets one made from its name, starting `n-`.
 - **When:** anything that points at a session from outside the shell: an action, a call, something stored.
 - **How:** `give_ids` in `clients/app/src/sessions.rs`; `sessionOfId` and `resolve` in `clients/desktop/ui`. The id is tried first; a name is only answered with "its id is …".
-- **Used by:** `orrery.session.list`, `open`, `focus`, `rename`; `desk.sessions()[].sessionId`. Not yet: `[[tabs]] panes`, `desk.sessions()[].id`, the match of a terminal to its session.
+- **Used by:** `orrery.session.list`, `open`, `focus`, `rename`; `desk.sessions()[].sessionId`; the threads of a session (`state/threads/<id>.json`). Not yet: `[[tabs]] panes`, `desk.sessions()[].id`, the match of a terminal to its session.
 - **Limit:** an older app does not start a row that has `id`.
 
 ## A line nobody pressed for never replaces the person's own offer
@@ -340,3 +340,27 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `keepPlaces` in `clients/desktop/ui/arrange.ts` runs on every change of the tabs; a list a session can go to is `sessionFolders()`, what is drawn is `drawnFolders()`, and `folders()` is the file's. In the host, `place_of` in `clients/app/src/sessions.rs`.
 - **Used by:** the sidebar, the top bar, New session, Move to folder, `orrery.session.create`, `desk.folders()`.
 - **Limit:** while a repository's list of folders is shown there are no such folders.
+
+## The person's words are typed in the app
+
+- **What:** words that count as the person's are taken by the app's own box. A view asks for it and learns only that it closed.
+- **When:** a view wants the person to write something that is kept, or sent to an agent, in their name.
+- **How:** `app.threads.write` in `@getorrery/app`; `view` in `clients/app/src/threads.rs` checks that the view has the keys (`view_focus`, from the window's own events), then asks the shell (`view.ask`). The writer is set by the host from the caller.
+- **Used by:** threads.
+- **Limit:** a view cannot fill in the words. On Linux the window does not say which view was pressed.
+
+## A place is found by its text, and never guessed
+
+- **What:** a place in a file keeps its lines and a few around them. It is looked for by them, and is either found once or said not found.
+- **When:** something points at a line and outlives the next edit.
+- **How:** `placeIn` and `findPlace` in `clients/app/ui/sdk/places.ts`. The host only asks whether the lines still stand (`Files::stands`), and writes "Was line 40" when not.
+- **Used by:** marks, the list of comments, the message to an agent.
+- **Limit:** the same lines twice in a file are not found.
+
+## A kept file that does not read is never written over
+
+- **What:** a file of the app's that cannot be read is no empty one. A read that fails for now is tried again, a damaged file is kept beside or left in place, and the person is told its path.
+- **When:** any file the app reads, changes and writes back.
+- **How:** `read` and `change` in `clients/app/src/stored.rs` (damaged: set aside as `.damaged`), `Store::change` in `clients/app/src/threads.rs` (damaged or newer: writes refused). Both read again under a lock, then write whole.
+- **Used by:** what an extension stores, the threads of a session.
+- **Limit:** until it reads, nothing new is kept there.

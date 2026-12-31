@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { cutMiddle, keyText } from "./text.ts";
+import { clockText, cutMiddle, keyText } from "./text.ts";
+
+test("a time is the hour today, with its day before", () => {
+  const at = (day: number) => new Date(2026, 11, day, 9, 5).getTime();
+  assert.equal(clockText(at(31), at(31) + 60_000), "09:05");
+  assert.equal(clockText(at(27), at(31)), "2026-12-27 09:05");
+});
 
 test("a path is cut in the middle: its distinctive end shows", () => {
   const p = "C:/Users/someone/projects/shop/src/main.ts";

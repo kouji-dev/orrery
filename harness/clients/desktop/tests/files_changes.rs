@@ -122,7 +122,7 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
             disk.settings.clone()
         };
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": {} })),
+            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "api", "sessionId": "s-api", "name": "api", "dir": ROOT, "machine": orrery_app::machines::LOCAL, "running": true }] } })),
             "props" => call.resolve(props.clone()),
             _ => call.resolve(Value::Null),
         }
@@ -483,6 +483,7 @@ fn a_markdown_files_outline_lists_its_headings_and_opens_under_the_pointer() {
 /// A tab restored after a restart is opened with its path only (`[[tabs]] file`): it takes the folder of the running
 /// session that holds it (decision 0168). Seen through a comment, which needs a session running in the file's
 /// folder: with the file's own folder taken instead, alt+m would only say that no session runs there.
+/// The box is the app's (`threads`, decision 0217).
 #[test]
 fn a_restored_file_tab_takes_its_sessions_folder() {
     let disk = shop();
@@ -497,7 +498,13 @@ fn a_restored_file_tab_takes_its_sessions_folder() {
     app.wait_for("text:/Title/").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     app.press_key("alt+m").unwrap();
-    app.wait_for("text:Comment on readme.md · line 1").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let wrote = asked(&disk, "threads")
+        .into_iter()
+        .find(|a| a["ask"] == "write")
+        .expect("the box was asked for");
+    assert_eq!(wrote["session"], "s-api");
+    assert_eq!(wrote["place"]["quote"], "# Title");
 }
 
 /// The File tab colours each common language (nsh's Editor picks it from the file's name, `language="retry.ts"`):

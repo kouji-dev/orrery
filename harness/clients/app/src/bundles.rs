@@ -39,16 +39,19 @@ pub fn dev_ui(dir: std::path::PathBuf) {
 const FILE_ICONS: &str = "@getorrery/app/file-icons";
 /// The kit's text helpers (`sdk/text.ts`), a module of its own beside the kit, as the file icons.
 const KIT_TEXT: &str = "@getorrery/app/text";
+/// Where a comment stands in a text (`sdk/places.ts`), a module of its own beside the bridge, which imports it.
+const PLACES: &str = "@getorrery/app/places";
 
-/// `@getorrery/app`, `@getorrery/app/ui` and the kit's file icons as a view gets them: the checkout's with `--dev`
-/// (the built-in ones when it does not compile), else the built-in ones.
-fn sdk_modules() -> (String, String, String, String) {
+/// `@getorrery/app`, `@getorrery/app/ui`, the kit's file icons and text, and the places, as a view gets them: the
+/// checkout's with `--dev` (the built-in ones when it does not compile), else the built-in ones.
+fn sdk_modules() -> (String, String, String, String, String) {
     let built = || {
         (
             shell_module("sdk/app.ts").to_owned(),
             ui_module().to_owned(),
             shell_module("sdk/file-icons.ts").to_owned(),
             shell_module("sdk/text.ts").to_owned(),
+            shell_module("sdk/places.ts").to_owned(),
         )
     };
     let Some(dir) = DEV_UI.get() else {
@@ -64,8 +67,11 @@ fn sdk_modules() -> (String, String, String, String) {
         pick("sdk/ui.tsx"),
         pick("sdk/file-icons.ts"),
         pick("sdk/text.ts"),
+        pick("sdk/places.ts"),
     ) {
-        (Some(app), Some(ui), Some(icons), Some(text)) => (app, ui, icons, text),
+        (Some(app), Some(ui), Some(icons), Some(text), Some(places)) => {
+            (app, ui, icons, text, places)
+        }
         _ => built(),
     }
 }
@@ -120,9 +126,12 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
         chunks.push(Chunk::source(stem(rel).to_owned(), code.clone()));
         chunks.push(Chunk::source(chunk_id(rel), code.clone()));
     }
-    let (sdk, kit, icons, text) = sdk_modules();
-    chunks.push(Chunk::source("@getorrery/app", sdk));
-    // The kit imports its file icons by a relative path (the shell's layout); a view has them under a name.
+    let (sdk, kit, icons, text, places) = sdk_modules();
+    // Both import modules of the kit by a relative path (the shell's layout); a view has them under a name.
+    chunks.push(Chunk::source(
+        "@getorrery/app",
+        sdk.replace("\"./places.js\"", &format!("{PLACES:?}")),
+    ));
     chunks.push(Chunk::source(
         "@getorrery/app/ui",
         kit.replace("\"./file-icons.js\"", &format!("{FILE_ICONS:?}"))
@@ -130,6 +139,7 @@ pub fn view(dir: &Path, entry: &str) -> Result<Bundle, String> {
     ));
     chunks.push(Chunk::source(FILE_ICONS, icons));
     chunks.push(Chunk::source(KIT_TEXT, text));
+    chunks.push(Chunk::source(PLACES, places));
     let main = format!(
         // `rooted`: in a window a view's text takes the window's colour and font, as the shell's.
         "import * as view from {:?};\nimport {{ mount }} from \"nsh\";\nimport {{ rooted }} from \"@getorrery/app/ui\";\nif (typeof view.default === \"function\") mount(rooted(view.default));\n",

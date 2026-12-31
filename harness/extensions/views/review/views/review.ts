@@ -1,7 +1,15 @@
 // What the Review view knows, apart from drawing: read the agent's diff, split it into files and hunks, keep a
 // comment per hunk, and write the comments as one message for the agent.
 
-import { agents, exec, notify, run, setShared, setStored, shared, stored, type ExecResult, type LiveOptions, type Result, command } from "@getorrery/app";
+import { agents, exec, notify, run, setShared, setStored, shared, stored, type ExecResult, type Found, type LiveOptions, type Mark, type Result, type Threads, command } from "@getorrery/app";
+// By namespace: an app before decision 0217 has no `threads`, and naming it would stop Review from loading there.
+import * as app from "@getorrery/app";
+
+/**
+ * The app's comments (decision 0217). With them Review keeps none of its own: what `review.comment` and `review.add`
+ * queue is moved into threads by the app. Without them (an older app) the queue below is Review's, sent from Feedback.
+ */
+export const threads = (app as { threads?: typeof app.threads }).threads;
 
 export interface Hunk {
   /** `@@ -12,6 +12,8 @@ fn main`. */
@@ -33,6 +41,8 @@ export interface Comment {
   text: string;
   /** The line's text, for a comment on a line: shown beside the comment. */
   quote?: string;
+  /** When it was written (ms): tells the app the same words written again from the same comment saved again. */
+  at?: number;
 }
 
 export type Diff = { ok: true; files: FilePatch[]; untracked: string[] } | { ok: false; why: string; fix: string };
@@ -131,7 +141,7 @@ export function flatten(files: FilePatch[]): { file: FilePatch; hunk: Hunk }[] {
 export function setComment(comments: Comment[], file: FilePatch, hunk: Hunk, text: string): Comment[] {
   const rest = comments.filter((c) => !(c.path === file.path && c.header === hunk.header));
   const t = text.trim();
-  return t ? [...rest, { path: file.path, header: hunk.header, where: where(hunk), text: t }] : rest;
+  return t ? [...rest, { path: file.path, header: hunk.header, where: where(hunk), text: t, at: Date.now() }] : rest;
 }
 
 export function commentOn(comments: Comment[], file: FilePatch, hunk: Hunk): Comment | undefined {
@@ -202,7 +212,7 @@ export function setLineComment(comments: Comment[], file: FilePatch, side: Side,
   if (!t) return rest;
   const quote = lineText(file, side, line)?.trim();
   const where = `${side === "old" ? "deleted line" : "line"} ${line + 1}`;
-  return [...rest, { path: file.path, header, where, text: t, ...(quote ? { quote } : {}) }];
+  return [...rest, { path: file.path, header, where, text: t, at: Date.now(), ...(quote ? { quote } : {}) }];
 }
 
 /** A line comment whose quoted text is no longer at its line in `files` (the agent's diff now). */
@@ -239,6 +249,8 @@ export type Patches = { ok: true; files: FilePatch[] } | { ok: false; why: strin
 /** The same range as `DIFF_ARGS`; `-M` so the list and a file's patch agree on renames whatever the git config. */
 export const LIST_ARGS = [...DIFF_ARGS, "-M", "--numstat", "-z"];
 export const patchArgs = (paths: string[]) => [...DIFF_ARGS, "-M", "--", ...paths];
+/** The same with every line of the file around the changes: both its sides whole, from one read (`sideText`). */
+export const wholeArgs = (paths: string[]) => [...DIFF_ARGS, "-M", "-U1000000", "--", ...paths];
 
 /**
  * `--numstat -z`: `added\tdeleted\tpath\0` per file, `-\t-` for a binary, and for a rename an empty path then
@@ -261,10 +273,10 @@ export function parseNumstat(text: string): ListFile[] {
   return out;
 }
 
-/** Comments per path, counted once for every row to read. */
-export function commentCounts(comments: Comment[]): Map<string, number> {
+/** Comments per path (a thread holds `n`), counted once for every row to read. */
+export function commentCounts(comments: { path: string; n?: number }[]): Map<string, number> {
   const m = new Map<string, number>();
-  for (const c of comments) m.set(c.path, (m.get(c.path) ?? 0) + 1);
+  for (const c of comments) m.set(c.path, (m.get(c.path) ?? 0) + (c.n ?? 1));
   return m;
 }
 
@@ -273,9 +285,26 @@ export const NEW_MAX = 20;
 /** A new file against empty: git maps `/dev/null` itself on every system, and exits 1 when the two differ. */
 export const newFileArgs = (path: string) => ["-c", "core.quotePath=false", "diff", "--no-index", "--no-color", "--no-ext-diff", "--", "/dev/null", path];
 
+const roots = new Map<string, string>();
+/**
+ * Git run from the repository's top, asked once per folder: its diff names files from there whatever the folder, while
+ * the paths given to it and the files `ls-files` names are from where it runs. No repository: the folder itself.
+ */
+// shortcut: a copy of Changes' `repoRoot`; one in the SDK would serve both.
+export async function repoRoot(cwd: string): Promise<string> {
+  const known = roots.get(cwd);
+  if (known !== undefined) return known;
+  const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
+  const root = r.ok && r.value.code === 0 ? r.value.stdout.trim() : "";
+  if (!root) return cwd;
+  roots.set(cwd, root);
+  return root;
+}
+const git = async (cwd: string, args: string[]) => exec("git", args, { cwd: await repoRoot(cwd) });
+
 /** A file git does not track yet, as the patch that adds it. */
 export async function loadNewPatch(cwd: string, path: string): Promise<Patches> {
-  const d = await exec("git", newFileArgs(path), { cwd });
+  const d = await git(cwd, newFileArgs(path));
   if (!d.ok || (d.value.code !== 0 && d.value.code !== 1)) return { ok: false, ...failure(d) };
   return { ok: true, files: parsePatch(d.value.stdout) };
 }
@@ -284,9 +313,9 @@ const untrackedOf = (u: Result<ExecResult>) => (u.ok && u.value.code === 0 ? u.v
 
 /** The changed files with their counts, then the first `NEW_MAX` untracked ones (`isNew`): no patch text. */
 export async function loadList(cwd: string): Promise<Listing> {
-  const d = await exec("git", LIST_ARGS, { cwd });
+  const d = await git(cwd, LIST_ARGS);
   if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
-  const untracked = untrackedOf(await exec("git", UNTRACKED_ARGS, { cwd }));
+  const untracked = untrackedOf(await git(cwd, UNTRACKED_ARGS));
   const fresh = untracked.slice(0, NEW_MAX).map((path): ListFile => ({ path, added: 0, deleted: 0, binary: false, isNew: true }));
   return { ok: true, files: [...parseNumstat(d.value.stdout), ...fresh], untracked: untracked.slice(NEW_MAX) };
 }
@@ -300,7 +329,7 @@ export async function loadCommented(cwd: string, paths: string[]): Promise<FileP
   if (!r.ok) return undefined;
   const missing = paths.filter((p) => !r.files.some((f) => f.path === p));
   if (!missing.length) return r.files;
-  const fresh = untrackedOf(await exec("git", [...UNTRACKED_ARGS, "--", ...missing], { cwd })).slice(0, NEW_MAX);
+  const fresh = untrackedOf(await git(cwd, [...UNTRACKED_ARGS, "--", ...missing])).slice(0, NEW_MAX);
   const more = await Promise.all(fresh.map((p) => loadNewPatch(cwd, p)));
   return [...r.files, ...more.flatMap((m) => (m.ok ? m.files : []))];
 }
@@ -308,9 +337,49 @@ export async function loadCommented(cwd: string, paths: string[]): Promise<FileP
 /** The patches of `paths` only (a rename needs both its paths); none asked, no git call. */
 export async function loadPatches(cwd: string, paths: string[]): Promise<Patches> {
   if (!paths.length) return { ok: true, files: [] };
-  const d = await exec("git", patchArgs(paths), { cwd });
+  const d = await git(cwd, patchArgs(paths));
   if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
   return { ok: true, files: parsePatch(d.value.stdout) };
+}
+
+/** One file with every line of it, or nothing when it cannot be read whole (past the 4 MiB of an `exec`). */
+export async function loadWhole(cwd: string, f: ListFile): Promise<FilePatch | undefined> {
+  if (f.isNew) {
+    const r = await loadNewPatch(cwd, f.path);
+    return r.ok ? r.files[0] : undefined;
+  }
+  const d = await git(cwd, wholeArgs(f.from ? [f.from, f.path] : [f.path]));
+  return d.ok && d.value.code === 0 && !d.value.truncated ? parsePatch(d.value.stdout).find((x) => x.path === f.path) : undefined;
+}
+
+/** The text of one side of a file read whole (`loadWhole`): what a comment's place is looked for in. */
+export function sideText(whole: FilePatch, side: Side): string {
+  const own = side === "old" ? "-" : "+";
+  return whole.hunks
+    .flatMap((h) => h.lines)
+    .filter((l) => l[0] === " " || l[0] === own)
+    .map((l) => l.slice(1))
+    .join("\n");
+}
+
+/** A thread and the line (from 0) of the side it hangs under; `at` says whether it moved. */
+export interface Spot {
+  id: string;
+  side: Side;
+  line: number;
+  at: Found;
+}
+/** Where a file's threads stand in its two texts now; one that cannot be found is left out. A side with none is not read. */
+export function spotsOf(marks: Mark[], textOf: (side: Side) => string, find: Threads["find"]): Spot[] {
+  const sideOf = (m: Mark) => ("side" in m.place && m.place.side === "old" ? "old" : "new");
+  return (["new", "old"] as const).flatMap((side) => {
+    const own = marks.filter((m) => sideOf(m) === side);
+    const text = own.length ? textOf(side) : "";
+    return own.flatMap((m) => {
+      const at = find(m.place, text);
+      return at ? [{ id: m.thread, side, line: at.lines[1] - 1, at }] : [];
+    });
+  });
 }
 
 /**
@@ -373,9 +442,9 @@ function failure(r: Result<ExecResult>): { why: string; fix: string } {
  * yet, each against empty; `untracked` names the new files past them, and any whose patch could not be read.
  */
 export async function loadDiff(cwd: string): Promise<Diff> {
-  const d = await exec("git", DIFF_ARGS, { cwd });
+  const d = await git(cwd, DIFF_ARGS);
   if (!d.ok || d.value.code !== 0) return { ok: false, ...failure(d) };
-  const untracked = untrackedOf(await exec("git", UNTRACKED_ARGS, { cwd }));
+  const untracked = untrackedOf(await git(cwd, UNTRACKED_ARGS));
   const first = untracked.slice(0, NEW_MAX);
   const fresh = await Promise.all(first.map((p) => loadNewPatch(cwd, p)));
   const unread = first.filter((_, i) => !fresh[i].ok);
@@ -461,9 +530,9 @@ export function serveDiscard(): () => void {
 /** A comment's key when it comes from another view (`review.comment`): never `@@` (a hunk) nor `L:` (a line). */
 export const placeKey = (where: string) => `P:${where}`;
 
-/** A comment on a file's place from another view; the same path, place and text twice is kept once. */
+/** A comment on a file's place from another view; one still queued with the same path, place and text is kept once. */
 export function addPlaceComment(comments: Comment[], path: string, where: string, text: string): Comment[] {
-  const c: Comment = { path, header: placeKey(where.trim()), where: where.trim(), text: text.trim() };
+  const c: Comment = { path, header: placeKey(where.trim()), where: where.trim(), text: text.trim(), at: Date.now() };
   return comments.some((x) => x.path === c.path && x.header === c.header && x.text === c.text) ? comments : [...comments, c];
 }
 
@@ -498,8 +567,15 @@ export const readQueue = (): Queue => shared<Queue>(QUEUE) ?? stored<Queue>(QUEU
 /** How long the queue waits before it is kept on disk: typing a note writes once, not per key. */
 export const KEEP_MS = 400;
 let keeping: ReturnType<typeof setTimeout> | undefined;
+/** Something was queued since the start: the app takes it from what is kept, and this copy follows (`restoreQueue`). */
+let queued = false;
 export function saveQueue(q: Queue): void {
   setShared(QUEUE, q);
+  if (threads) {
+    queued = true;
+    // At once: the app moves it into threads as it is kept.
+    return void keepQueue(q);
+  }
   setShared(QUEUED, queuedCount(q));
   if (keeping !== undefined) clearTimeout(keeping);
   keeping = setTimeout(() => {
@@ -516,9 +592,19 @@ export async function keepQueue(q: Queue): Promise<boolean> {
 /**
  * After a restart: the queue kept on disk is published again, once, so the feedback count and every view see it.
  * Call from an effect: `stored` arrives after the module loads. True when it published.
+ * With the app's comments it asks for them when something is kept (the app moves it then), and this copy follows what
+ * is left, so a comment moved is never saved again.
  */
 export function restoreQueue(): boolean {
   const kept = stored<Queue>(QUEUE);
+  if (threads) {
+    const n = queuedCount(kept ?? {});
+    if (n) threads.of();
+    if (!n && !queued) return false;
+    queued = n > 0;
+    setShared(QUEUE, kept ?? {});
+    return true;
+  }
   if (shared(QUEUE) !== undefined || !kept) return false;
   setShared(QUEUE, kept);
   setShared(QUEUED, queuedCount(kept));
@@ -562,13 +648,11 @@ export function nextItem(disabled: (boolean | null)[], at: number, by: 1 | -1): 
 }
 
 /**
- * Open a changed file in the Files extension (`open-file`): git's paths are from the repository's top, so the top is
- * asked first. A refusal or a failure, said; nothing when it opened.
+ * Open a changed file in the Files extension (`open-file`), its path being from the repository's top. A refusal or a
+ * failure, said; nothing when it opened.
  */
 export async function openInFiles(cwd: string, path: string): Promise<string | undefined> {
-  const t = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
-  const top = t.ok && t.value.code === 0 ? t.value.stdout.trim() : cwd;
-  const r = await run("open-file", [`${top.replace(/[\\/]+$/, "")}/${path}`, cwd]);
+  const r = await run("open-file", [`${(await repoRoot(cwd)).replace(/[\\/]+$/, "")}/${path}`, cwd]);
   if (r.ok) return undefined;
   return "refused" in r ? `${r.refused.why} ${r.refused.fix}` : r.error;
 }

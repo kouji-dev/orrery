@@ -5,6 +5,13 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- Comments stay. What you write beside a line in Changes, Files or Review, or on a ticket in Backlog, is kept with its session until you resolve it, sent or not. **Comments** in the top bar lists every session's; the button in a session's header lists that session's. Update **Changes**, **Files**, **Review** and **Backlog** from **Extensions** to have it in each of them.
+- Send shows the whole message for one session and types it after your press. The comments then read **sent** and stay, to answer, resolve or open again.
+- What Review still held is in the same list, under **Moved from Review**. Before going back to an older version: it does not show these comments, and what was moved is not in its Review any more.
+- What an extension keeps between two starts (a draft, a queue) is no longer lost when its file is damaged or two windows save at once: the damaged file is set aside and you are told.
+- A tab of **Review**, **Backlog** or another view shows its page again after a restart; before, it was empty until you opened it a second time.
+- **Changes** names its session, folder and branch when the session is stopped, and the views beside a stopped session stay on it.
+- Deleting a session deletes its comments, and asks first when some were never sent. **Undo** brings both back.
 - **Allow** and **Deny** in Needs you show for commands, file edits and web fetches. Plans, questions and other prompts are answered in the conversation: press the row to open it. A machine whose Orrery is older shows no buttons until it is updated.
 - Pin a folder: right-click it and press **Pin**. Its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
 - Before going back to an older version: it can close or delete a pinned folder, and it refuses `config-ade.toml` if you bound a key to `pin-folder`.

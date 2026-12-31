@@ -119,6 +119,8 @@ pub struct Pass<S: Sys> {
     /// A menu is open in the shell (as of the last pass), and it has not been asked to close yet.
     pub menus_open: bool,
     pub menu_asked: bool,
+    /// The shell was told that another app is in front of the menu open now.
+    menu_away: bool,
     shell_stamp: Option<std::time::SystemTime>,
 }
 
@@ -140,12 +142,39 @@ impl<S: Sys> Pass<S> {
             raised: None,
             menus_open: false,
             menu_asked: false,
+            menu_away: false,
             shell_stamp: look.stamp.as_ref().and_then(|stamp| stamp()),
         }
     }
 
     pub fn views(&self) -> &[View<S::Surface>] {
         &self.views
+    }
+
+    /// The person pressed in this view (none: in the shell), as the system says. Kept as if the shell had said so, and not given again: that would take them from a page inside the view. A change only: the shell is not
+    /// told, since a `null` there has the terminal ask for the keys.
+    pub fn keys_moved(&mut self, core: &Core, view: Option<&str>) {
+        if self.focus.as_deref() == view {
+            return;
+        }
+        self.focus = view.map(str::to_owned);
+        core.shared
+            .lock()
+            .screen_mut()
+            .view_focus
+            .clone_from(&self.focus);
+    }
+
+    /// The system's focus is now in this view's window (none: in the shell's). It only takes the keys away from the view
+    /// that had them: a view can focus itself, and that is no press. True when the shell must have them back: it has a
+    /// menu or a box open, and what is typed for it would go into the view (an editor that focuses itself as it loads).
+    #[must_use]
+    pub fn keys_left(&mut self, core: &Core, holder: Option<&str>) -> bool {
+        if self.focus.as_deref() == holder {
+            return false;
+        }
+        self.keys_moved(core, None);
+        holder.is_some() && self.menus_open
     }
 
     /// One pass, every 50 ms or sooner: false when the app was asked to quit.
@@ -178,13 +207,17 @@ impl<S: Sys> Pass<S> {
         } = &*screen;
         if menus.is_empty() {
             self.menu_asked = false;
+            self.menu_away = false;
         }
         self.menus_open = !menus.is_empty() && !self.menu_asked;
-        // The window lost the focus (another app, a click on the desktop): the menu closes, as the system's does.
-        if self.menus_open && !sys.in_front() {
-            let _ = core.shell.send("menu.close", json!({}));
-            self.menus_open = false;
-            self.menu_asked = true;
+        // The window lost the focus (another app, a click on the desktop): a menu closes, as the system's does. A box
+        // someone writes in stays, so it still counts as open and a press on a view closes it.
+        if self.menus_open {
+            let away = !sys.in_front();
+            if away && !self.menu_away {
+                let _ = core.shell.send("menu.close", json!({ "away": true }));
+            }
+            self.menu_away = away;
         }
         if rescan_asked || (laid_out && *panes != self.panes) {
             self.kinds = rescan(&mut self.views, sys, core, config, panes, rescan_asked);
@@ -417,6 +450,7 @@ pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         crate::agent_ask::end();
+        crate::stored::finish();
         std::process::exit(0);
     });
 }
@@ -477,6 +511,125 @@ mod tests {
         assert!(!pass.tick(&mut sys, &core, &config, &look));
     }
 
+    /// Decision 0217: only the view the person pressed may open a box. The window says where the keys went, and a pass
+    /// after it gives them to nobody again; the shell can still take them.
+    #[test]
+    fn the_view_that_was_pressed_has_the_keys_until_the_shell_is() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        orrery_config::ade::trust_in_process(home.path());
+        let mut core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        core.home = Some(home.path().to_path_buf());
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
+        let look = look();
+        let given = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut sys = Keys(given.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        // Whether a view's `threads.write` is refused for want of the keys, before anything else is looked at.
+        let refused = |key: &str| {
+            let got = Arc::new(parking_lot::Mutex::new(None));
+            let keep = Arc::clone(&got);
+            let d = json!({ "op": "threads", "ask": "write", "session": "none" });
+            let reply = Box::new(move |r: Result<Value, String>| *keep.lock() = r.err());
+            core.view_app(key, "fx", d, reply);
+            crate::stored::settle();
+            let why = got.lock().take().unwrap_or_default();
+            why.contains("does not have the keys")
+        };
+        assert!(refused("fx:panel"), "never pressed");
+        assert!(!pass.keys_left(&core, Some("fx:panel")));
+        assert!(refused("fx:panel"), "it focused itself");
+        pass.menus_open = true;
+        assert!(
+            pass.keys_left(&core, Some("fx:panel")),
+            "under an open box: the shell takes them back"
+        );
+        assert!(!pass.keys_left(&core, None), "the shell has them");
+        pass.keys_moved(&core, Some("fx:panel"));
+        assert!(!pass.keys_left(&core, Some("fx:panel")), "it was pressed");
+        pass.menus_open = false;
+        assert!(!refused("fx:panel"));
+        assert!(refused("fx:other"), "another view was pressed");
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(given.get(), 0, "the view has them already");
+        pass.keys_moved(&core, None);
+        assert!(refused("fx:panel"), "the shell was pressed");
+        pass.keys_moved(&core, Some("fx:panel"));
+        assert!(!pass.keys_left(&core, Some("fx:other")));
+        assert!(refused("fx:panel"), "another window has the focus");
+        assert!(refused("fx:other"), "and was not pressed");
+        // The shell takes them for a box of its own: given to it, once.
+        pass.keys_moved(&core, Some("fx:panel"));
+        core.shared.lock().screen_mut().view_focus = None;
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!(given.get(), 1);
+        assert!(refused("fx:panel"));
+    }
+
+    /// Another app in front closes a menu, and leaves what the shell keeps open to a press on a view.
+    #[test]
+    fn another_app_in_front_is_told_once_and_leaves_it_open() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
+        let look = look();
+        let front = std::rc::Rc::new(std::cell::Cell::new(true));
+        let mut sys = Seen(front.clone());
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        let block = crate::host::Block {
+            key: "comments".into(),
+            x: 0,
+            y: 0,
+            w: 20,
+            h: 10,
+        };
+        core.shared.lock().screen_mut().menus = vec![block];
+        for (in_front, told) in [(true, false), (false, true), (false, true), (true, false)] {
+            front.set(in_front);
+            assert!(pass.tick(&mut sys, &core, &config, &look));
+            assert_eq!((pass.menus_open, pass.menu_away), (true, told));
+        }
+        front.set(false);
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        core.shared.lock().screen_mut().menus.clear();
+        assert!(pass.tick(&mut sys, &core, &config, &look));
+        assert_eq!((pass.menus_open, pass.menu_away), (false, false));
+    }
+
+    /// A window that counts how often the keys are given.
+    struct Keys(std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl Sys for Keys {
+        type Surface = Counted;
+        fn surface(&mut self, _channel: &HostChannel) -> Result<Counted, String> {
+            Ok(Counted(std::rc::Rc::default()))
+        }
+        fn reload_shell(&mut self, _shell: Bundle) {}
+        fn scale(&self) -> u32 {
+            96
+        }
+        fn in_front(&self) -> bool {
+            true
+        }
+        fn focus(&mut self, _view: Option<&Counted>) {
+            self.0.set(self.0.get() + 1);
+        }
+        fn seen(&self) -> bool {
+            true
+        }
+    }
+
     /// A window that counts each view's loads.
     struct Counting(std::rc::Rc<std::cell::Cell<usize>>);
     struct Counted(std::rc::Rc<std::cell::Cell<usize>>);
@@ -512,7 +665,7 @@ mod tests {
             96
         }
         fn in_front(&self) -> bool {
-            true
+            self.0.get()
         }
         fn focus(&mut self, _view: Option<&Counted>) {}
         fn seen(&self) -> bool {
