@@ -3,8 +3,9 @@
 // A machine is a label on a tab; its agents sit in the same tab bar.
 import { cleanup, keymap, signal } from "nsh";
 import { ask, call, explain } from "./orrery.js";
-import { active, clip, machineLabel, machines, say, screen, tabs, where, type MachineInfo, type Tab } from "./state.js";
-import { addTab } from "./panels.js";
+import { sameTerminal } from "./machine.js";
+import { active, alive, clip, desktopCommands, machineLabel, machines, say, screen, tabs, where, type MachineInfo, type Tab } from "./state.js";
+import { addTab, drop } from "./panels.js";
 
 export function clock(ms?: number | null): string {
   if (!ms) return "";
@@ -13,31 +14,49 @@ export function clock(ms?: number | null): string {
   return `since ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
-/** Every terminal a machine's node holds comes back as a tab; one already here attaches again. */
+/**
+ * Every terminal a machine's node holds comes back as a tab; one already here attaches again, and one the node no longer
+ * has (it was started again) leaves the window. Nothing is asked to close: on an older node its id may be another's.
+ */
 function restore(name: string) {
+  // Those there now: one opened while the list is on its way may not be in it.
+  const before = agentsOn(name).map((t) => t.id);
   ask<{ terminals?: any[] }>(name, { t: "terminal.list" }).then(
     (answer) => {
-      for (const t of answer?.terminals ?? []) {
-        const known = tabs().find((x) => x.machine === name && x.terminal === t.terminal);
-        if (known) known.gen.update((n) => n + 1);
-        else addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask, machine: name });
+      const rows = answer?.terminals;
+      if (!Array.isArray(rows)) return;
+      const stopped: string[] = [];
+      for (const t of agentsOn(name).filter((x) => before.includes(x.id))) {
+        if (rows.some((r) => sameTerminal(t, r))) {
+          t.gen.update((n) => n + 1);
+          continue;
+        }
+        if (alive(t.status()) && !rows.some((r) => r.name === t.name)) stopped.push(t.name);
+        drop(t);
       }
+      // A moment later: a row can have the id of a tab dropped just now, and that tab's terminal has to go first.
+      setTimeout(() => {
+        for (const r of rows)
+          if (!agentsOn(name).some((t) => t.terminal === r.terminal)) addTab({ terminal: r.terminal, name: r.name, command: r.command, cwd: r.cwd, state: r.state, ask: r.ask, machine: name, started: r.started });
+      });
+      if (stopped.length) desktopCommands.away?.(name, stopped);
     },
     (e) => say(`✗ ${name}: ${explain(e)}`),
   );
 }
 
+/** The host's list, whoever asked for it: a machine it says is connected, and was not, has its agents back. */
+function heard(list: MachineInfo[] | null) {
+  if (!Array.isArray(list) || !list.length) return;
+  const was = machines();
+  machines.set(list);
+  // An unused SSH row shares its name with the relayed one, and is never connected.
+  for (const m of list) if (!m.local && m.state === "connected" && !was.some((x) => x.name === m.name && x.state === "connected")) restore(m.name);
+}
+
 /** The list from the host, then its changes as they happen. */
 export function trackMachines(on: (event: string, cb: (payload: any) => void) => void) {
-  call<MachineInfo[]>("machines").then(
-    (list) => {
-      if (!Array.isArray(list) || !list.length) return;
-      machines.set(list);
-      // Connected before the shell asked: their agents come back now.
-      for (const m of list) if (!m.local && m.state === "connected") restore(m.name);
-    },
-    () => {},
-  );
+  call<MachineInfo[]>("machines").then(heard, () => {});
   on("machine.state", (m: MachineInfo) => {
     if (!m?.name) return;
     const was = machines().find((x) => x.name === m.name)?.state;
@@ -80,7 +99,7 @@ export function open(m: MachineInfo) {
 export function pollMachines() {
   let timer: number | undefined;
   const poll = () => {
-    call<MachineInfo[]>("machines").then((l) => Array.isArray(l) && l.length && machines.set(l), () => {});
+    call<MachineInfo[]>("machines").then(heard, () => {});
     timer = setTimeout(poll, 30_000);
   };
   poll();

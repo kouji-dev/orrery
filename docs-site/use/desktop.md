@@ -1589,6 +1589,10 @@ config). It uses your own SSH setup and stores no password:
 New session then has a **Machine** field while another machine is connected. An agent runs on its machine, not in the
 app: a lost connection does not stop it, and the app tries again after 1, 2, 5, 10, then 30 seconds.
 
+When it is back, every session that still runs there goes on in its tab; the others show as stopped. When the machine
+or its Orrery restarted meanwhile, the bottom line says which stopped: *alpha and beta stopped while devbox was away:
+press Start to open them again.*
+
 **Remove** deletes `[machines.<name>]`. A relayed machine has no Remove here: run `orrery node leave` on that machine.
 
 **Limits:**
@@ -1603,6 +1607,9 @@ app: a lost connection does not stop it, and the app tries again after 1, 2, 5, 
 - **A machine joined to a relay is not added over SSH:** it is refused with the two ways out (sign in here, or
   `orrery node leave` there). One that is in both lists shows once, as relayed; its SSH entry reads `unused`, with
   the command that removes it.
+- **While a machine is away** its sessions keep their last screen and still read as running; what you type is not kept.
+  The dot beside the machines in the bottom strip turns amber. What a stopped session had on its screen is gone. A
+  session renamed from elsewhere meanwhile shows its new name at the next start of the app.
 - **Remove is refused while that machine has running agents:** close their tabs first.
 - **Launchers are looked for on this computer.** For another machine, New session offers every launcher, found or
   not, and you type the folder there.

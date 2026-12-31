@@ -5,6 +5,8 @@ person updating: what they see, can do, or must change now. The desktop app has 
 
 ## 0.6.2
 
+- `terminal.open` answers when the terminal started, as `terminal.list` does.
+- A terminal's id has a part made at each start of the node (`t-5f0c9a1e-01`): one kept from before a restart names no terminal.
 - Launchers name the tools their Allow and Deny keys answer: `orrery node asking --tools`. A launcher that declares
   `answers` needs this hook to keep its buttons.
 

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { LOCAL, machineLabel } from "./machine.ts";
+import { LOCAL, machineLabel, sameTerminal, stoppedAway } from "./machine.ts";
 
 // @ts-ignore node's own global
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -25,4 +25,18 @@ test("the id is what the host sends and the SDK maps: a change to it migrates ev
 test("the label: this computer for the local id, a machine's name otherwise", () => {
   assert.equal(machineLabel(LOCAL), "this computer");
   assert.equal(machineLabel("devbox"), "devbox");
+});
+
+test("a terminal is the same one by its id and when it started; not known is no", () => {
+  const row = { terminal: "t-01", started: 5 };
+  assert.equal(sameTerminal({ terminal: "t-01", started: 5 }, row), true);
+  assert.equal(sameTerminal({ terminal: "t-01", started: 6 }, row), false, "the id given again after a restart");
+  assert.equal(sameTerminal({ terminal: "t-02", started: 5 }, row), false);
+  assert.equal(sameTerminal({ terminal: "t-01" }, { terminal: "t-01" }), false);
+});
+
+test("what stopped is named, and counted past three", () => {
+  assert.equal(stoppedAway("devbox", ["alpha"]), "alpha stopped while devbox was away: press Start to open it again.");
+  assert.equal(stoppedAway("devbox", ["a", "b", "c"]), "a, b and c stopped while devbox was away: press Start to open them again.");
+  assert.equal(stoppedAway("devbox", ["a", "b", "c", "d"]), "4 sessions stopped while devbox was away: press Start to open them again.");
 });

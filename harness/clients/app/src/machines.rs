@@ -480,6 +480,11 @@ async fn keep(core: Core, route: Route, name: String, wake: Arc<Notify>) {
             Ok(node) => {
                 failures = 0;
                 was_connected = true;
+                // Before the shell hears of it and attaches again; never for an entry that took this one's place.
+                if !update(&core, &name, &wake, |_| {}) {
+                    return;
+                }
+                core.forget_streams(&name);
                 if !update(&core, &name, &wake, |m| {
                     m.node = Some(node);
                     m.state = "connected";

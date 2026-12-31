@@ -364,3 +364,11 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `read` and `change` in `clients/app/src/stored.rs` (damaged: set aside as `.damaged`), `Store::change` in `clients/app/src/threads.rs` (damaged or newer: writes refused). Both read again under a lock, then write whole.
 - **Used by:** what an extension stores, the threads of a session.
 - **Limit:** until it reads, nothing new is kept there.
+
+## A name that dies with its process never comes back
+
+- **What:** the id of something held in memory has a part made at each start, so one kept from before names nothing. Across versions, a second fact is compared with it: when it started. Not known is no.
+- **When:** a client keeps an id over a cut link, or a process counts its things from 1.
+- **How:** the `tag` of `Registry` in `orrery-node/src/terminal/registry.rs`; `sameTerminal` in `clients/app/ui/machine.ts`; `forget_streams` in `clients/app/src/host.rs` drops what a new link does not know.
+- **Used by:** the terminals of a node, their streams, the tabs of another machine.
+- **Limit:** ids of an older node repeat; there `started` decides, to the millisecond.

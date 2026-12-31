@@ -7,6 +7,7 @@ import { Icon, Kbd, cutMiddle, ds, focusRing, palette, tip } from "@getorrery/ap
 import { StateMark } from "app/catalog/state-mark.js";
 import { ask, call, explain, params, refusal } from "app/orrery.js";
 import { LOCAL, current, desktopCommands, leaderPending, machines, notice, say } from "app/state.js";
+import { stoppedAway } from "app/machine.js";
 import { afterStop, type StopLeft } from "app/panels.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
 import { loadSessions, popup } from "./bits.js";
@@ -120,6 +121,10 @@ function tellLeft(stops: StopLeft[]) {
 export function watchNotices() {
   desktopCommands.offer = (text, label, act) => void callerOffer(text, label, act);
   afterStop.left = tellLeft;
+  desktopCommands.away = (machine, names) => {
+    const mine = names.filter((n) => untracked(sessions).some((s) => s.name === n && s.machine === machine));
+    if (mine.length) say(stoppedAway(machine, mine));
+  };
   effect(() => {
     const l = leftOffer();
     if (l && !undoOffer()) setTimeout(() => untracked(leftOffer) === l && !untracked(undoOffer) && leftOffer.set(null), UNDO_MS);

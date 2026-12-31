@@ -1851,3 +1851,28 @@ mod stops {
         assert_eq!(Os::born(pid).unwrap(), None);
     }
 }
+
+/// A client that kept an id tells by it whether that terminal is still the one it opened.
+#[tokio::test]
+async fn open_answers_when_it_started_as_the_list_says() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let answer = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "cols": 80, "rows": 24 }),
+            None,
+        )
+        .expect("opened");
+    let list = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap();
+    assert!(answer["started"].as_u64().is_some_and(|ms| ms > 0));
+    assert_eq!(answer["started"], list["terminals"][0]["started"]);
+    table
+        .answer(
+            &json!({ "t": "terminal.close", "terminal": answer["terminal"] }),
+            None,
+        )
+        .unwrap();
+}

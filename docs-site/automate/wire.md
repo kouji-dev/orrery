@@ -103,7 +103,7 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 
 | `t` | Takes | Answers |
 |---|---|---|
-| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`), `env?` (variables of its process; `PATH`, `ORRERY_*` and a value with a NUL are left out) | `{ terminal }` |
+| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`), `env?` (variables of its process; `PATH`, `ORRERY_*` and a value with a NUL are left out) | `{ terminal, started }`: its id, and when it started (Unix ms), as in `terminal.list` |
 | `terminal.attach` | `terminal` | `{ terminal, seq, state }`, the last 256 KiB again as one `terminal.output`, then its frames on this connection |
 | `terminal.attach` with `"v": 2` | `terminal`, `v` | `{ terminal, sub, seq, state, size: { cols, rows }, snapshot }`, then its frames, each with `sub` (below) |
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
@@ -120,7 +120,7 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.left` | `terminal`, `end` (must be `true`) | `{ left }`, or the code `left_unknown` (below) |
 | `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, ask?, exit? }] }` |
 
-A terminal's id is given by `terminal.open` and holds a part made at each start of the node (`t-5f0c9a1e-01`; shortened to `t-01` in the examples). An id kept from before a restart names no terminal.
+A terminal's id is given by `terminal.open` and holds a part made at each start of the node (`t-5f0c9a1e-01`; shortened to `t-01` in the examples). An id kept from before a restart names no terminal. A node of 0.6.1 or older counts from `t-01` again at each start and answers no `started` here: compare `started` in `terminal.list` with the one you kept.
 
 An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal.state` (`running`, `working`, `done`, `needs-you`, `exited`), `terminal.renamed` (`name`) and `terminal.exit` (`code`). A rename reaches every connection attached to that terminal, so two clients showing it agree.
 

@@ -94,6 +94,8 @@ export const desktopCommands: {
   close?: () => void;
   /** A tab key after the leader (`1`-`9`, `n`, `p`): the desktop's tabs are its own. */
   tab?: (k: string) => void;
+  /** The terminals gone when `machine` is back, by name: the desktop says which of its sessions stopped. */
+  away?: (machine: string, names: string[]) => void;
   /** A pressed notification's terminal (`terminal.show`): the desktop shows its session, in its folder. */
   showTerminal?: (t: Tab) => void;
   /** `open-file <path>`: the desktop's file tab (shown when open already). */

@@ -570,6 +570,13 @@ impl Core {
         }
     }
 
+    /// `machine` has a new link: the subscriptions of the last one ended with it. Their numbers start again on a node
+    /// started again, where an acknowledgement or a detach with an old one would reach another window's.
+    pub(crate) fn forget_streams(&self, machine: &str) {
+        let prefix = format!("{machine}/");
+        self.terms.lock().retain(|key, _| !key.starts_with(&prefix));
+    }
+
     /// What `takes` say, done for the shell's terminal `key`; the agent states sent, for
     /// [`Self::agent_states`] once the lock is let go.
     fn deliver(&self, key: &str, term: &mut Term, takes: Vec<crate::attach::Take>) -> Vec<String> {
@@ -3688,6 +3695,24 @@ export default function Panel() {{
         listen(json!({ "t": "terminal.output", "terminal": "t-9", "data": "aGk=", "seq": 1 }));
         listen(json!({ "t": "terminal.exit", "terminal": "t-9" }));
         assert!(core.terms.lock().is_empty());
+    }
+
+    /// A node started again numbers its subscriptions from 1: an old number would end another window's.
+    #[test]
+    fn a_new_link_forgets_that_machines_streams_only() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        for key in ["devbox/t-1", "devbox2/t-1", "t-1"] {
+            core.terms
+                .lock()
+                .insert(key.to_owned(), super::Term::default());
+        }
+        core.forget_streams("devbox");
+        let mut left: Vec<String> = core.terms.lock().keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["devbox2/t-1", "t-1"]);
     }
 
     /// Audit 2026-12-17 A10 + P7: every `openUrl`, `tabs`, run and refusal read every manifest from disk. Now the

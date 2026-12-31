@@ -837,3 +837,160 @@ fn a_delete_while_its_stop_goes_on_is_one_close_and_one_notice() {
     app.wait_for("id:menu >> label:far is stopped. Still running: postgres (pid 9).")
         .unwrap();
 }
+
+/// `with_devbox`, whose terminals are what `rows` holds when it is asked, and every request it gets, in order.
+fn back_devbox(node: &Node) -> (Store, Headless, Arc<Mutex<Value>>, Arc<Mutex<Vec<Value>>>) {
+    let (store, app, _) = with_devbox(node, unknown);
+    let rows = Arc::new(Mutex::new(far("t-07", "far", 7)));
+    let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let (r, a) = (Arc::clone(&rows), Arc::clone(&asked));
+    node.channel.handle("orrery.machineRequest", move |call| {
+        let q = call.data()["request"].clone();
+        a.lock().unwrap().push(q.clone());
+        call.resolve(match q["t"].as_str() {
+            Some("terminal.list") => r.lock().unwrap().clone(),
+            Some("terminal.attach") => json!({ "terminal": q["terminal"], "sub": 1, "seq": 0 }),
+            // An older node's: it does not say when it started.
+            Some("terminal.open") => json!({ "terminal": "t-02" }),
+            _ => json!({}),
+        });
+    });
+    (store, app, rows, asked)
+}
+
+/// devbox's list: one running terminal.
+fn far(id: &str, name: &str, started: u64) -> Value {
+    let mut row = kept("running", id, name, "/home/me/far");
+    row["started"] = json!(started);
+    json!({ "terminals": [row] })
+}
+
+/// devbox is lost, then back.
+fn cut(app: &mut Headless) {
+    for state in ["lost", "connected"] {
+        app.send_host_event(
+            "machine.state",
+            json!({ "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "unused": false, "local": false, "state": state }),
+        )
+        .unwrap();
+        app.wait(GONE / 4).unwrap();
+    }
+}
+
+fn count(asked: &Mutex<Vec<Value>>, t: &str) -> usize {
+    asked.lock().unwrap().iter().filter(|q| q["t"] == t).count()
+}
+
+/// An older node numbers its terminals from 1 at each start: after a restart, the id a tab holds can be another's.
+#[test]
+fn a_machine_started_again_never_shows_another_agent_in_a_tab() {
+    let node = Node::new();
+    let (_store, mut app, rows, asked) = back_devbox(&node);
+    // Once more as it was, so the tab knows when its terminal started.
+    cut(&mut app);
+    asked.lock().unwrap().clear();
+    *rows.lock().unwrap() = far("t-07", "someone", 99);
+    cut(&mut app);
+    app.wait_for("text:far stopped while devbox was away: press Start to open it again.")
+        .unwrap();
+    assert_eq!(
+        count(&asked, "terminal.close"),
+        0,
+        "that id is another's now"
+    );
+    assert_eq!(count(&asked, "terminal.input"), 0);
+    // Start opens it again, in a terminal of its own.
+    act(&mut app, "far", "Start session");
+    app.wait(GONE / 2).unwrap();
+    assert_eq!(count(&asked, "terminal.open"), 1);
+    assert_eq!(count(&asked, "terminal.close"), 0);
+}
+
+#[test]
+fn a_cut_link_attaches_the_same_terminal_again() {
+    let node = Node::new();
+    let (_store, mut app, rows, asked) = back_devbox(&node);
+    // Stopped there meanwhile, then started here: this node says when only in its list.
+    *rows.lock().unwrap() = json!({ "terminals": [] });
+    cut(&mut app);
+    *rows.lock().unwrap() = far("t-02", "far", 42);
+    act(&mut app, "far", "Start session");
+    app.wait(GONE / 2).unwrap();
+    assert_eq!(count(&asked, "terminal.open"), 1);
+    asked.lock().unwrap().clear();
+    cut(&mut app);
+    assert_eq!(
+        count(&asked, "terminal.attach"),
+        1,
+        "the same view attaches once"
+    );
+    assert_eq!(
+        count(&asked, "terminal.detach"),
+        0,
+        "and was never taken down"
+    );
+    assert_eq!(
+        app.screen().count("id:tabstrip >> label:running").unwrap(),
+        2,
+        "far and near still run"
+    );
+}
+
+/// The Machines screen reads the list too: when that is what says "connected" first, the agents come back all the same.
+#[test]
+fn a_machine_found_connected_by_the_machines_screen_has_its_agents_back() {
+    let node = Node::new();
+    let (_store, mut app, _rows, asked) = back_devbox(&node);
+    app.send_host_event(
+        "machine.state",
+        json!({ "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "unused": false, "local": false, "state": "lost" }),
+    )
+    .unwrap();
+    app.wait(GONE / 4).unwrap();
+    asked.lock().unwrap().clear();
+    app.send_host_event("dev.run", json!({ "line": "machines" }))
+        .unwrap();
+    app.wait(GONE / 2).unwrap();
+    assert_eq!(count(&asked, "terminal.list"), 1);
+}
+
+/// The session in front stays in front, with its Start: what is typed next never goes to the one beside it.
+#[test]
+fn the_session_in_front_stays_in_front_when_its_machine_started_again() {
+    let node = Node::new();
+    let (_store, mut app, rows, asked) = back_devbox(&node);
+    app.press("label:Tab far").unwrap();
+    app.wait(GONE / 4).unwrap();
+    cut(&mut app);
+    *rows.lock().unwrap() = far("t-07", "someone", 99);
+    cut(&mut app);
+    app.wait_for("text:/^Start session$/").unwrap();
+    app.wait(GONE / 2).unwrap();
+    app.wait_for("text:/^Start session$/").unwrap();
+    app.press("text:/^Start session$/").unwrap();
+    app.wait(GONE / 2).unwrap();
+    assert_eq!(count(&asked, "terminal.open"), 1);
+}
+
+/// "Send to far?" is open when its machine starts again and gives its id to another terminal: the text goes nowhere.
+#[test]
+fn a_text_asked_about_before_a_restart_never_reaches_who_has_the_id_now() {
+    let node = Node::new();
+    let (_store, mut app, rows, asked) = back_devbox(&node);
+    cut(&mut app);
+    app.send_host_event(
+        "view.ask",
+        json!({ "key": "review:panel", "ext": "review", "id": "1",
+                "ask": { "op": "run", "name": "agent.send", "args": ["devbox/t-07", "run it"] } }),
+    )
+    .unwrap();
+    app.wait_for("text:/^Send to far/").unwrap();
+    *rows.lock().unwrap() = far("t-07", "someone", 99);
+    cut(&mut app);
+    asked.lock().unwrap().clear();
+    app.wait(std::time::Duration::from_secs(1)).unwrap();
+    app.press("text:/^Send$/").unwrap();
+    let said = node.wait_call(&mut app, "answer", |d| d["id"] == "1");
+    assert!(said.to_string().contains("far has stopped"), "{said}");
+    node.never(&mut app, "terminalSend", |_| true);
+}

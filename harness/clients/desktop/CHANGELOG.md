@@ -9,6 +9,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - Send shows the whole message for one session and types it after your press. The comments then read **sent** and stay, to answer, resolve or open again.
 - What Review still held is in the same list, under **Moved from Review**. Before going back to an older version: it does not show these comments, and what was moved is not in its Review any more.
 - What an extension keeps between two starts (a draft, a queue) is no longer lost when its file is damaged or two windows save at once: the damaged file is set aside and you are told.
+- When a machine you reach over SSH or the relay restarts, its sessions show as stopped and **Start** opens them again; before, they read as running with nothing behind them.
 - A tab of **Review**, **Backlog** or another view shows its page again after a restart; before, it was empty until you opened it a second time.
 - **Changes** names its session, folder and branch when the session is stopped, and the views beside a stopped session stay on it.
 - Deleting a session deletes its comments, and asks first when some were never sent. **Undo** brings both back.

@@ -513,6 +513,8 @@ export const fileLayout = signal<Lists>({});
 
 /** Set once: terminals started before this window opened (the node kept them) never open a tab by themselves. */
 const BOOT = Date.now();
+/** Whether the node kept `t` from before this window. Another machine's clock is not this one's: its terminals count as new. */
+const keptFrom = (t: Tab) => t.machine === LOCAL && (t.started ?? Date.now()) < BOOT;
 /**
  * Starts, once: the focused pane's terminal (a view's tab: the view) becomes the app's shown tab, so views
  * follow it and it has the keys; a terminal shown by anything else (New session, a view) takes its pane's focus,
@@ -599,9 +601,9 @@ export function watchFocus() {
       const first = !seen.has(c.id);
       seen.add(c.id);
       // A terminal the node kept, seen first at start: the tab `[[tabs]]` says is shown stays shown.
-      if (w && first && (c.started ?? Date.now()) < BOOT) return;
+      if (w && first && keptFrom(c)) return;
       if (w) return void (w.pane !== focusedPane() && focusPane(w.pane));
-      if (first && (c.started ?? Date.now()) >= BOOT) openSession(c.name);
+      if (first && !keptFrom(c)) openSession(c.name);
     });
   });
   // A view refused because no running session's folder held its file (`detail.outside`, host.rs): tried again, once,

@@ -688,7 +688,14 @@ impl Terminals for TerminalTable {
                     session.as_deref(),
                     &env,
                 )?;
-                Ok(json!({ "terminal": id }))
+                let started = self
+                    .terminals
+                    .get(&id)?
+                    .listing
+                    .lock()
+                    .expect("terminal")
+                    .started;
+                Ok(json!({ "terminal": id, "started": started }))
             }
             Ask::Answer {
                 terminal,

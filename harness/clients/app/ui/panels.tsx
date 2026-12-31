@@ -1,7 +1,7 @@
 // The panels over the tabs: Start an agent (first run and New agent), Stop and
 // Quit, Commands and Keys (decision 0146: first-run, new-agent, close,
 // quit, commands, keys).
-import { effect, signal } from "nsh";
+import { batch, effect, signal } from "nsh";
 import { lookName } from "./sdk/ui.js";
 import { ask, call, explain, params, post, refusal } from "./orrery.js";
 import { asText } from "./sgr.js";
@@ -86,8 +86,17 @@ export function openAgent(o: {
   if (o.launcher?.state) open.state = o.launcher.state;
   if (Object.keys(o.launcher?.env ?? {}).length) open.env = o.launcher!.env;
   if (o.resume) Object.assign(open, { saved: o.resume.saved, resume: o.resume.template });
-  return ask<{ terminal: string }>(o.machine, open).then((r) => {
-    addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine });
+  return ask<{ terminal: string; started?: number }>(o.machine, open).then((r) => {
+    const { id } = addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine, started: r.started });
+    // Another machine's older node says it in its list only: known, a cut link keeps the tab (`sameTerminal`).
+    if (r.started === undefined && o.machine !== LOCAL)
+      ask<{ terminals?: { terminal: string; started?: number }[] }>(o.machine, { t: "terminal.list" }).then(
+        (l) => {
+          const tab = tabs().find((t) => t.id === id);
+          if (tab) tab.started = l?.terminals?.find((t) => t.terminal === r.terminal)?.started;
+        },
+        () => undefined,
+      );
     if (o.model) tabs()[tabs().length - 1].model = o.model;
     if (o.effort) tabs()[tabs().length - 1].effort = o.effort;
     return tabs().length - 1;
@@ -255,12 +264,16 @@ function end(t: Tab, tree = alive(t.status())): Promise<unknown> {
   return ending.get(t.id)!;
 }
 
-const drop = (t: Tab) => {
+/** Takes `t` out of the window and asks its node nothing. */
+export const drop = (t: Tab) => {
   // By id: a rename meanwhile made the tab anew.
   const at = tabs().findIndex((x) => x.id === t.id);
-  tabs.update((list) => list.filter((x) => x.id !== t.id));
-  // The tab shown stays shown: a tab before it moves it left by one; closing the last one shows the one before.
-  if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
+  // At once: between the two, another tab would look like the one the person went to, and take the front.
+  batch(() => {
+    tabs.update((list) => list.filter((x) => x.id !== t.id));
+    // The tab shown stays shown: a tab before it moves it left by one; closing the last one shows the one before.
+    if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
+  });
 };
 
 /** Ends what `t` runs, then its tab goes; one that could not be ended keeps its tab, to try again, and rejects. `tree`: `end`'s. */
@@ -408,7 +421,8 @@ export function sendText(ext: string, t: Tab, raw: string, done: (r: Sent) => vo
   const lines = text.includes("\r");
   const turn = turns.get(t.id);
   const paste = () => !!turn || !!t.takesPaste?.();
-  const gone = () => t.status() === "exited" || !tabs().some((x) => x.id === t.id);
+  // By its state, which a rename keeps: on an older node another terminal can have the id of one that is gone.
+  const gone = () => t.status() === "exited" || !tabs().some((x) => x.status === t.status);
   /** Why it cannot be sent now, said; what the tab shows is checked too, for a node that does not know the guard. */
   const cannot = () => {
     if (o.stopped?.()) no(`${t.name} was taken back`, "nothing to do");
