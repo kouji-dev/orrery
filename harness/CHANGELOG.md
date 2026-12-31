@@ -3,6 +3,11 @@
 Each `## X.Y.Z` section is that version's release page. A harness release refuses to start without its section. Write for the
 person updating: what they see, can do, or must change now. The desktop app has its own: `clients/desktop/CHANGELOG.md`.
 
+## 0.6.2
+
+- Launchers name the tools their Allow and Deny keys answer: `orrery node asking --tools`. A launcher that declares
+  `answers` needs this hook to keep its buttons.
+
 ## 0.6.1
 
 - The first release of 0.6: 0.6.0 was tagged but its binaries were never published. Everything under 0.6.0 below is new here.

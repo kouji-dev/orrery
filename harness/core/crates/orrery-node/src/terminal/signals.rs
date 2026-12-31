@@ -1,7 +1,8 @@
 //! What a terminal is doing, read from its output and its CLI's hooks
 //! (decisions 0151, 0205): the bell, OSC 9;4 progress, OSC 9 and 777
 //! notifications, and OSC 7501, a program's own status record
-//! (<https://www.superlogical.com/rex/docs/build/program-status>).
+//! (<https://www.superlogical.com/rex/docs/build/program-status>). A permission
+//! is one only when the CLI's hook named a tool its launcher lists (decision 0216).
 //!
 //! Knows nothing of streams, screens or the wire: it is fed bytes and told of
 //! input, and answers an [`Activity`].
@@ -38,7 +39,7 @@ pub enum Route {
 /// What a needs-you asks (decision 0173).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum AskKind {
-    /// A permission prompt: Needs you may answer it.
+    /// A permission prompt for a listed tool: Needs you may answer it.
     Permission,
     /// One only the conversation answers (decision 0205).
     Question,
@@ -51,6 +52,25 @@ pub struct Asked {
     pub id: u64,
     pub kind: AskKind,
     pub text: Option<String>,
+    /// What a permission is asked for: a tool on its launcher's list (decision 0216). A question has none.
+    pub tool: Option<String>,
+}
+
+/// What its CLI's prompts are for, as its own hook said (decision 0216).
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Prompt {
+    /// No hook said.
+    #[default]
+    Unknown,
+    /// A tool on its launcher's list: the next permission is this one's.
+    Listed(String),
+    /// Another tool; `""` when the hook gave no name, or for several.
+    Unlisted {
+        tool: String,
+        /// The person has typed since it, or since the last question: without that, what finishes next is another
+        /// agent's.
+        typed: bool,
+    },
 }
 
 /// A terminal's signals so far (decisions 0151, 0173, 0205). Its CLI's hooks win over its own status record, the record
@@ -73,6 +93,8 @@ pub struct Signals {
     /// A question was open and nothing said its turn ended: typing and a `working` (another tool of the same agent may
     /// have finished) both leave it open for all we know.
     unsure: bool,
+    /// What it is about to ask, or asks, a permission for.
+    prompt: Prompt,
     /// Its program sends status records (OSC 7501): the bell and the other OSC say nothing more.
     records: bool,
 }
@@ -98,9 +120,53 @@ impl Signals {
         }
     }
 
+    /// Its CLI is about to ask a permission for `tool`, which its launcher lists or not (decision 0216). It changes no
+    /// state: the CLI may still settle it without the person. A tool that is not listed holds until [`Self::hook`] ends
+    /// it, whatever is asked beside it, and takes an open Allow away.
+    pub fn asking(&mut self, tool: String, listed: bool) {
+        let held = matches!(self.prompt, Prompt::Unlisted { .. });
+        if !listed {
+            self.prompt = Prompt::Unlisted {
+                tool: if held { String::new() } else { tool },
+                typed: false,
+            };
+        } else if !held {
+            self.prompt = Prompt::Listed(tool);
+        }
+        if !listed {
+            self.only_there();
+        }
+    }
+
+    /// Its CLI's hook says `said`: about `tool` when that one finished, `prompted` when the person sent a new prompt.
+    /// Only a hook ends an unlisted prompt, never what a program prints, and only after the person typed: agents that
+    /// share the terminal finish tools of the same name, and turns, while one of them still waits.
+    pub fn hook(&mut self, said: Activity, tool: Option<&str>, prompted: bool) {
+        if let Prompt::Unlisted {
+            tool: held,
+            typed: true,
+        } = &self.prompt
+            && (said == Activity::Done || prompted || tool == Some(held))
+        {
+            self.prompt = Prompt::Unknown;
+            // As after a question: another agent's may still be open. `say` drops it when the turn ends.
+            self.unsure = true;
+        }
+        self.say(said);
+    }
+
+    /// A listed prompt may be answered, or no longer the one on the screen: nothing is known of the next permission.
+    fn forget_listed(&mut self) {
+        if matches!(self.prompt, Prompt::Listed(_)) {
+            self.prompt = Prompt::Unknown;
+            self.unsure = true;
+        }
+    }
+
     /// Take `said` as what the terminal is doing. A question stays beside a `working`: a tool or a sub-agent of the same
     /// agent ended while the prompt waits. Nobody can tell any more, so its Allow goes.
     pub fn say(&mut self, said: Activity) {
+        self.forget_listed();
         if said == Activity::Working && self.question {
             self.reported = Some(said);
             self.stale = true;
@@ -130,25 +196,38 @@ impl Signals {
     }
 
     /// A question, under a new id. Beside one still open nobody knows which is on the screen: only the conversation
-    /// answers it.
+    /// answers it. A permission is one only over a listed tool, and uses that up.
     pub fn ask(&mut self, kind: AskKind, text: Option<String>) {
-        let kind = if self.question {
-            AskKind::Question
-        } else {
-            kind
-        };
+        if let Prompt::Unlisted { typed, .. } = &mut self.prompt {
+            // What was typed until now answered a question before this one.
+            *typed = false;
+        }
+        let tool = match std::mem::take(&mut self.prompt) {
+            Prompt::Listed(tool) => Some(tool),
+            held => {
+                self.prompt = held;
+                None
+            }
+        }
+        .filter(|_| kind == AskKind::Permission && !self.question);
         self.say(Activity::NeedsYou);
         self.question = true;
         self.last_ask += 1;
         self.asked = Some(Asked {
             id: self.last_ask,
-            kind,
+            kind: if tool.is_some() {
+                AskKind::Permission
+            } else {
+                AskKind::Question
+            },
             text,
+            tool,
         });
     }
 
     /// Its reply failed: it needs the person and asks nothing. A question open beside it (another agent's) stays.
     pub fn failed(&mut self) {
+        self.forget_listed();
         if !self.question {
             self.settle();
             self.reported = None;
@@ -167,7 +246,9 @@ impl Signals {
     pub fn refuses(&self, guard: InputGuard) -> Option<&'static str> {
         if self.asked.is_some() && !self.stale {
             Some(ASKING_MESSAGE)
-        } else if guard == InputGuard::Asking && (self.needs_you || self.unsure) {
+        } else if guard == InputGuard::Asking
+            && (self.needs_you || self.unsure || self.prompt != Prompt::Unknown)
+        {
             Some(MAY_BE_ASKING_MESSAGE)
         } else {
             None
@@ -178,6 +259,10 @@ impl Signals {
     /// sends records says itself when its question is over; its Allow goes all the same, since the choice may have moved.
     /// Ctrl+C ends that one too: the program may be dead, and what it said before with it.
     pub fn typed(&mut self, data: &[u8]) {
+        self.forget_listed();
+        if let Prompt::Unlisted { typed, .. } = &mut self.prompt {
+            *typed |= !only_moves(data);
+        }
         let stopped = matches!(data, b"\x03" | b"\x1b[99;5u");
         if self.question && (only_moves(data) || (self.records && !stopped)) {
             self.only_there();
@@ -211,6 +296,7 @@ impl Signals {
     fn only_there(&mut self) {
         if let Some(asked) = &mut self.asked {
             asked.kind = AskKind::Question;
+            asked.tool = None;
         }
     }
 
@@ -264,6 +350,7 @@ impl Signals {
     /// Its program's own word: it replaces all it said before.
     fn recorded(&mut self, record: Record) {
         self.records = !matches!(record, Record::Clear);
+        self.forget_listed();
         match record {
             // The same question told again (its progress moved) is the same question.
             Record::Blocked(text)
@@ -545,6 +632,16 @@ fn osc_state(body: &str) -> Option<Activity> {
 mod tests {
     use super::*;
 
+    /// A permission for a tool its launcher lists: the CLI's two hooks, in their order.
+    fn permit(s: &mut Signals, text: Option<&str>) {
+        s.asking("Bash".into(), true);
+        s.ask(AskKind::Permission, text.map(str::to_owned));
+    }
+
+    fn kind(s: &Signals) -> Option<AskKind> {
+        s.asked().map(|a| a.kind)
+    }
+
     fn scan(chunks: &[&[u8]]) -> Vec<Signal> {
         let (mut scan, mut out) = (Scan::default(), Vec::new());
         for c in chunks {
@@ -621,7 +718,8 @@ mod tests {
             "a bell alone is a needs-you that asks nothing"
         );
         assert_eq!(s.activity(false), Activity::NeedsYou);
-        s.ask(AskKind::Permission, None);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Permission));
         s.say(Activity::Working);
         assert_eq!(
             s.asked().map(|a| (a.id, a.kind)),
@@ -685,7 +783,8 @@ mod tests {
     fn a_question_stays_until_it_is_answered() {
         let mut s = Signals::new(Route::Hooks);
         s.say(Activity::Working);
-        s.ask(AskKind::Permission, Some("Allow?".into()));
+        permit(&mut s, Some("Allow?"));
+        assert_eq!(kind(&s), Some(AskKind::Permission));
         s.say(Activity::Working);
         s.read(b"\x07");
         assert_eq!(s.activity(false), Activity::NeedsYou);
@@ -701,9 +800,9 @@ mod tests {
         s.say(Activity::Done);
         assert_eq!(s.activity(false), Activity::Done);
         // A second permission beside an open one: which is on the screen is not known.
-        s.ask(AskKind::Permission, None);
-        s.ask(AskKind::Permission, None);
-        assert_eq!(s.asked().unwrap().kind, AskKind::Question);
+        permit(&mut s, None);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question));
         // A bell alone is a needs-you that a `working` ends, as before.
         let mut rang = Signals::new(Route::Hooks);
         rang.read(b"\x07");
@@ -713,8 +812,6 @@ mod tests {
 
     #[test]
     fn keys_that_only_move_answer_nothing() {
-        let mut s = Signals::new(Route::Hooks);
-        s.ask(AskKind::Permission, None);
         for keys in [
             "\x1b[A",
             "\x1b[B",
@@ -725,9 +822,11 @@ mod tests {
             "\x1b[Z",
             "\x1b[H\x1b[F",
         ] {
+            let mut s = Signals::new(Route::Hooks);
+            permit(&mut s, None);
             s.typed(keys.as_bytes());
             assert_eq!(
-                s.asked().map(|a| a.kind),
+                kind(&s),
                 Some(AskKind::Question),
                 "it stays, and an Allow could land on another choice: {keys:?}"
             );
@@ -742,8 +841,8 @@ mod tests {
             "\x1b[200~x\x1b[201~",
             " ",
         ] {
-            s.say(Activity::Done);
-            s.ask(AskKind::Permission, None);
+            let mut s = Signals::new(Route::Hooks);
+            permit(&mut s, None);
             s.typed(keys.as_bytes());
             assert!(s.asked().is_none(), "{keys:?}");
         }
@@ -763,7 +862,7 @@ mod tests {
         assert_eq!(s.activity(false), Activity::Running);
         // Deny from Needs you is the same key.
         s.say(Activity::Working);
-        s.ask(AskKind::Permission, None);
+        permit(&mut s, None);
         assert!(s.answered(1, b"\x1b"));
         assert_eq!(s.activity(false), Activity::Running);
         s.say(Activity::Done);
@@ -867,10 +966,10 @@ mod tests {
         for keys in ["x", "\t"] {
             let mut s = Signals::new(Route::Osc);
             sent(&mut s, "state=working");
-            s.ask(AskKind::Permission, None);
+            permit(&mut s, None);
             assert!(s.answered(1, keys.as_bytes()));
             assert!(!s.answered(1, keys.as_bytes()), "{keys:?}");
-            s.ask(AskKind::Permission, None);
+            permit(&mut s, None);
             s.typed(keys.as_bytes());
             assert!(!s.answered(2, b"1"), "typed at: {keys:?}");
         }
@@ -964,9 +1063,225 @@ mod tests {
         for route in [Route::Osc, Route::Hooks, Route::Bell] {
             let mut s = Signals::new(route);
             for _ in 0..35_000 {
+                s.asking("Bash".into(), true);
                 s.read(bits[next(bits.len())].as_bytes());
-                assert!(s.asked().is_none_or(|a| a.kind == AskKind::Question));
+                assert_ne!(kind(&s), Some(AskKind::Permission));
             }
+            // Nor does it end an unlisted prompt.
+            let mut s = Signals::new(route);
+            s.asking("ExitPlanMode".into(), false);
+            for _ in 0..5_000 {
+                s.read(bits[next(bits.len())].as_bytes());
+            }
+            permit(&mut s, None);
+            assert_eq!(kind(&s), Some(AskKind::Question));
+        }
+    }
+
+    /// Decision 0216: over a tool that is not on the launcher's list, or one its hook could not name.
+    #[test]
+    fn a_plan_or_a_question_never_gets_an_allow() {
+        for tool in ["ExitPlanMode", "AskUserQuestion", "mcp__shop__refund", ""] {
+            let mut s = Signals::new(Route::Hooks);
+            s.asking(tool.into(), false);
+            s.ask(AskKind::Permission, Some("Allow?".into()));
+            let asked = s.asked().unwrap().clone();
+            assert_eq!((asked.kind, asked.tool), (AskKind::Question, None));
+            assert_eq!(asked.text.as_deref(), Some("Allow?"), "its words stay");
+            assert!(!s.answered(1, b"1"), "{tool:?}");
+        }
+    }
+
+    #[test]
+    fn a_permission_with_no_named_tool_gets_no_allow() {
+        let mut s = Signals::new(Route::Hooks);
+        s.ask(AskKind::Permission, None);
+        assert_eq!(kind(&s), Some(AskKind::Question));
+        s.say(Activity::Done);
+        permit(&mut s, None);
+        assert_eq!(s.asked().unwrap().tool.as_deref(), Some("Bash"));
+        assert!(s.answered(2, b"1"));
+        // One name is good for one permission, and only until something else goes on.
+        s.ask(AskKind::Permission, None);
+        assert_eq!(kind(&s), Some(AskKind::Question));
+        let between: [fn(&mut Signals); 5] = [
+            |s| s.typed(b"x"),
+            |s| s.typed(b"\x1b[B"),
+            |s| s.hook(Activity::Working, Some("Read"), false),
+            |s| s.hook(Activity::Done, None, false),
+            Signals::failed,
+        ];
+        for (i, goes_on) in between.into_iter().enumerate() {
+            let mut s = Signals::new(Route::Hooks);
+            s.asking("Bash".into(), true);
+            goes_on(&mut s);
+            s.ask(AskKind::Permission, None);
+            assert_eq!(kind(&s), Some(AskKind::Question), "{i}");
+        }
+        let mut s = Signals::new(Route::Hooks);
+        s.asking("Bash".into(), true);
+        s.asking("Edit".into(), true);
+        s.ask(AskKind::Permission, None);
+        assert_eq!(s.asked().unwrap().tool.as_deref(), Some("Edit"));
+    }
+
+    #[test]
+    fn a_plan_takes_an_open_allow_away() {
+        let mut s = Signals::new(Route::Hooks);
+        permit(&mut s, Some("Allow Bash?"));
+        s.asking("Edit".into(), true);
+        assert_eq!(kind(&s), Some(AskKind::Permission), "both are listed");
+        s.asking("ExitPlanMode".into(), false);
+        let asked = s.asked().unwrap().clone();
+        assert_eq!(
+            (asked.id, asked.kind, asked.tool),
+            (1, AskKind::Question, None),
+            "the same row, without its Allow"
+        );
+        assert!(!s.answered(1, b"1"));
+    }
+
+    #[test]
+    fn a_plan_wins_over_a_tool_asked_after_it() {
+        let mut s = Signals::new(Route::Hooks);
+        s.asking("ExitPlanMode".into(), false);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question));
+        s.hook(Activity::Done, None, false);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question), "another agent's turn");
+        s.typed(b"\x1b[B");
+        s.hook(Activity::Done, None, false);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question), "it only moved");
+        s.typed(b"\r");
+        s.hook(Activity::Done, None, false);
+        permit(&mut s, None);
+        assert_eq!(
+            kind(&s),
+            Some(AskKind::Permission),
+            "answered, and its turn ended"
+        );
+    }
+
+    #[test]
+    fn typing_at_a_plan_does_not_clear_it() {
+        for keys in ["no, smaller steps", "\r", "\x1b", "\x1b[B"] {
+            let mut s = Signals::new(Route::Hooks);
+            s.asking("ExitPlanMode".into(), false);
+            s.typed(keys.as_bytes());
+            permit(&mut s, None);
+            assert_eq!(kind(&s), Some(AskKind::Question), "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn its_own_tool_finished_clears_it() {
+        let after = |asked: &[&str], keys: &str, finished: Option<&str>| {
+            let mut s = Signals::new(Route::Hooks);
+            for tool in asked {
+                s.asking((*tool).into(), false);
+            }
+            s.typed(keys.as_bytes());
+            s.hook(Activity::Working, finished, false);
+            permit(&mut s, None);
+            kind(&s).unwrap()
+        };
+        let plan = "ExitPlanMode";
+        assert_eq!(after(&[plan], "\r", Some(plan)), AskKind::Permission);
+        // Nobody answered it here: that was another agent's call of the same tool.
+        assert_eq!(
+            after(&["WebSearch"], "", Some("WebSearch")),
+            AskKind::Question
+        );
+        for (asked, finished) in [
+            (&[plan][..], Some("Read")),
+            (&[plan], None),
+            (&[""], None),
+            (&[plan, "AskUserQuestion"], Some(plan)),
+            (&[plan, plan], Some(plan)),
+        ] {
+            assert_eq!(
+                after(asked, "\r", finished),
+                AskKind::Question,
+                "{asked:?} {finished:?}"
+            );
+        }
+    }
+
+    /// A plan asked behind a command: the key for the command says nothing about the plan.
+    #[test]
+    fn a_key_for_the_prompt_before_it_does_not_end_it() {
+        let mut s = Signals::new(Route::Hooks);
+        permit(&mut s, None);
+        s.asking("ExitPlanMode".into(), false);
+        s.typed(b"1");
+        s.ask(AskKind::Permission, None);
+        s.hook(Activity::Done, None, false);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question));
+        s.typed(b"1");
+        s.hook(Activity::Done, None, false);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Permission));
+    }
+
+    /// Esc on a plan reports nothing: the prompt the person sends next says that it is over.
+    #[test]
+    fn a_new_prompt_ends_a_refused_one() {
+        let mut s = Signals::new(Route::Hooks);
+        s.asking("ExitPlanMode".into(), false);
+        s.ask(AskKind::Permission, None);
+        s.hook(Activity::Working, None, true);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Question), "nobody typed here");
+        s.typed(b"\x1b");
+        s.hook(Activity::Working, None, true);
+        permit(&mut s, None);
+        assert_eq!(kind(&s), Some(AskKind::Permission));
+    }
+
+    #[test]
+    fn asking_never_changes_the_state() {
+        let states: [fn(&mut Signals); 5] = [
+            |_| {},
+            |s| s.say(Activity::Working),
+            |s| s.say(Activity::Done),
+            |s| s.say(Activity::NeedsYou),
+            |s| permit(s, None),
+        ];
+        for (i, start) in states.into_iter().enumerate() {
+            for listed in [true, false] {
+                let mut s = Signals::new(Route::Hooks);
+                start(&mut s);
+                let was = (s.activity(false), s.asked().map(|a| a.id));
+                s.asking("Read".into(), listed);
+                assert_eq!((s.activity(false), s.asked().map(|a| a.id)), was, "{i}");
+            }
+        }
+    }
+
+    /// Text plus Enter waits from the moment a prompt is named, not from its needs-you.
+    #[test]
+    fn text_waits_while_a_prompt_is_recorded() {
+        for listed in [true, false] {
+            let mut s = Signals::new(Route::Hooks);
+            s.say(Activity::Working);
+            assert_eq!(s.refuses(InputGuard::Asking), None);
+            s.asking("Bash".into(), listed);
+            let steps: [fn(&mut Signals); 4] = [
+                |_| {},
+                |s| s.typed(b"\x1b[B"),
+                |s| s.typed(b"1"),
+                |s| s.hook(Activity::Working, Some("Bash"), false),
+            ];
+            for step in steps {
+                step(&mut s);
+                assert_eq!(s.refuses(InputGuard::Asking), Some(MAY_BE_ASKING_MESSAGE));
+                assert_eq!(s.refuses(InputGuard::Asked), None, "on purpose");
+            }
+            s.hook(Activity::Done, None, false);
+            assert_eq!(s.refuses(InputGuard::Asking), None);
         }
     }
 }

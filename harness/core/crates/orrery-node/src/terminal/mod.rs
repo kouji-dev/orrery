@@ -45,8 +45,9 @@
 //! gets the terminal's id in `ORRERY_TERMINAL`.
 //!
 //! A `terminal.notify` with `ask` (decision 0173) is a needs-you that says
-//! what it asks: the terminal keeps `{ id, kind, text }` while that needs-you
-//! holds, and `terminal.state` frames, `terminal.list` rows and a v2 attach's
+//! what it asks: the terminal keeps `{ id, kind, text, tool }` while that needs-you
+//! holds, a permission only over a tool its launcher lists, as `terminal.asking`
+//! (`orrery node asking`, decision 0216) said before it; and `terminal.state` frames, `terminal.list` rows and a v2 attach's
 //! reply carry it. `terminal.answer` types its keys only while that `id` is
 //! still asked; then it is an input.
 //!
@@ -811,18 +812,33 @@ impl Terminals for TerminalTable {
                 said,
                 asked,
                 failed,
+                tool,
                 words,
             } => {
                 let term = self.terminals.get(&terminal)?;
                 term.shared.change(|live| {
                     if live.exit.is_none() {
+                        let prompted = words.prompt.is_some();
                         live.said.prompt = live.said.prompt.take().or(words.prompt);
                         live.said.answer = words.answer.or(live.said.answer.take());
                         match asked {
                             Some((kind, text)) => live.signals.ask(kind, text),
                             None if failed => live.signals.failed(),
-                            None => live.signals.say(said),
+                            None => live.signals.hook(said, tool.as_deref(), prompted),
                         }
+                    }
+                });
+                Ok(json!({}))
+            }
+            Ask::Asking {
+                terminal,
+                tool,
+                listed,
+            } => {
+                let term = self.terminals.get(&terminal)?;
+                term.shared.change(|live| {
+                    if live.exit.is_none() {
+                        live.signals.asking(tool, listed);
                     }
                 });
                 Ok(json!({}))

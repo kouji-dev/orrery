@@ -1028,7 +1028,8 @@ is open. A question stays until you answer it, also while other tools or sub-age
 its prompt with the arrows is no answer. A reply that failed is listed too. A row that is done says what its session is
 for ([its line](#a-line-for-a-folder-and-for-a-session)), or **Ready for you to look at** when it has none.
 
-When an agent asks a permission and its CLI says so (Claude Code, through its hook), its row reads **"needs your
+When an agent asks a permission for a tool its launcher lists (Claude Code: a command, a file edit or a web fetch,
+told through its hooks), its row reads **"needs your
 permission"** with the prompt's words under the name, and offers **Allow** and **Deny** on the right. A button
 answers without opening the session: Orrery types the keys the CLI's prompt takes, which its launcher declares
 ([`answers`](../extend/launchers.md)). The rest of the row opens the session, as before. While an answer is on its
@@ -1037,10 +1038,20 @@ answered in its terminal, or the agent moved on), the bottom strip says **"The q
 the agent moved on."** and nothing is typed. Any other failure says what failed, and to answer in the conversation.
 The prompt's own dialog stays in the terminal and still takes its keys there.
 
+A plan, a question, a tool of an MCP server or any other tool has no buttons: the row reads **"needs you"**, and a press
+opens the session. When a plan comes while a permission's row is open, its buttons go and the row stays.
+
 **Limits**
 
 - **Claude Code only, for now.** Another CLI gets the buttons once its launcher declares `answers` and a hook of
-  its says the wait is a permission; every other CLI keeps "answer in the conversation".
+  its says the wait is a permission and another names the tool; every other CLI keeps "answer in the conversation".
+- **Only listed tools.** Claude Code's are `Bash`, `PowerShell`, `Edit`, `Write`, `NotebookEdit` and `WebFetch`; a new
+  tool has no buttons until an update of the extension adds it.
+- **After a prompt with no buttons**, that session shows none until you have answered it there and its tool finishes, you
+  send the next prompt, or the turn is done.
+- **Agents working in parallel in one session** often leave a row without buttons, and a row shows one prompt of several:
+  open the session before you allow. A sandboxed command's network request names no tool of its own.
+- **A machine with an older Orrery shows no buttons** until it is updated.
 - **Allow and Deny go once another tool of that agent finishes, or once you moved in its prompt**: the question may have been answered elsewhere. The row stays;
   open it to answer.
 - **The keys are the CLI's own, observed, not documented** (Claude Code: `1` allows, `esc` denies). A new version

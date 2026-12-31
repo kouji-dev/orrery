@@ -11,7 +11,7 @@ use orrery_proto::terminal::{
     LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute, TERMINAL_ANSWER_MAX,
     TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX,
     TerminalAsk, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState, Words, plain_line,
-    plain_text,
+    plain_text, tool_name,
 };
 use serde_json::{Value, json};
 
@@ -64,7 +64,15 @@ pub enum Ask {
         said: Activity,
         asked: Option<(AskKind, Option<String>)>,
         failed: bool,
+        /// The tool that finished.
+        tool: Option<String>,
         words: TerminalSaid,
+    },
+    /// The tool its CLI is about to ask a permission for: `""` when its hook named none.
+    Asking {
+        terminal: String,
+        tool: String,
+        listed: bool,
     },
     /// What was said in it.
     Said { terminal: String },
@@ -166,10 +174,14 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             ask,
             failed,
             text,
+            tool,
             prompt,
             answer,
         } => Ask::Notify {
             terminal,
+            tool: tool
+                .filter(|_| state == TerminalState::Working)
+                .and_then(|t| tool_name(&t)),
             words: TerminalSaid {
                 prompt: prompt
                     .filter(|_| state == TerminalState::Working)
@@ -196,6 +208,18 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                 Some(_) => return Err("terminal.notify: `ask` takes `permission`".to_owned()),
             },
         },
+        TerminalRequest::Asking {
+            terminal,
+            tool,
+            answerable,
+        } => {
+            let tool = tool_name(&tool);
+            Ask::Asking {
+                terminal,
+                listed: answerable && tool.is_some(),
+                tool: tool.unwrap_or_default(),
+            }
+        }
         TerminalRequest::Said { terminal } => Ask::Said { terminal },
         TerminalRequest::Answer {
             terminal,
@@ -308,6 +332,7 @@ fn ask(a: &Asked) -> TerminalAsk {
             AskKind::Question => WireAskKind::Question,
         },
         text: a.text.clone(),
+        tool: a.tool.clone(),
     }
 }
 
@@ -588,6 +613,35 @@ mod tests {
         assert!(matches!(answer(b"1").unwrap(), Ask::Answer { ask: 1, .. }));
         let long = answer(&[b'1'; 65]).unwrap_err();
         assert!(long.contains("1 to 64 bytes"), "{long}");
+    }
+
+    /// Decision 0216: only a whole name counts, and a finished tool only with `working`.
+    #[test]
+    fn a_tool_is_read_whole_or_not_at_all() {
+        let asking = |tool: &str| {
+            let read = read(
+                &json!({ "t": "terminal.asking", "terminal": "t", "tool": tool, "answerable": true }),
+            );
+            let Ask::Asking { tool, listed, .. } = read.unwrap() else {
+                panic!("an asking")
+            };
+            (tool, listed)
+        };
+        assert_eq!(asking("Bash"), ("Bash".to_owned(), true));
+        for bad in ["", "Bash\n", &"a".repeat(129)] {
+            assert_eq!(asking(bad), (String::new(), false), "{bad:?}");
+        }
+        let finished = |state: &str| {
+            let read = read(
+                &json!({ "t": "terminal.notify", "terminal": "t", "state": state, "tool": "Bash" }),
+            );
+            let Ask::Notify { tool, .. } = read.unwrap() else {
+                panic!("a notify")
+            };
+            tool
+        };
+        assert_eq!(finished("working").as_deref(), Some("Bash"));
+        assert_eq!(finished("done"), None);
     }
 
     #[test]

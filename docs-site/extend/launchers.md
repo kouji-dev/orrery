@@ -102,8 +102,8 @@ hook needs no id. Outside a node's terminal (the same CLI started by hand) `noti
 programs also get `ORRERY_SESSION` and `ORRERY_NODE_ID` ([Environment](../reference/environment.md#set-by-orrery-for-what-it-starts)).
 
 Claude Code's launcher uses `hooks`: it passes `--settings` with hooks for that run only, which say working on
-`UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, done on
-`Stop`, and failed on `StopFailure` (needs you, and asks nothing):
+`UserPromptSubmit` and `PostToolUse`, needs you on a `Notification` for a permission or a question, which tool asks on
+`PermissionRequest` ([Answers](#answers)), done on `Stop`, and failed on `StopFailure` (needs you, and asks nothing):
 
 ```toml
 [[provides.launchers]]
@@ -114,7 +114,7 @@ args    = ["--settings", '{"hooks":{"Stop":[{"hooks":[{"type":"command","command
 state   = "hooks"
 ```
 
-(Trimmed to one hook here; the shipped one has six.) A client of the node sees the state in `terminal.list` and in
+(Trimmed to one hook here; the shipped one has seven.) A client of the node sees the state in `terminal.list` and in
 `{"t":"terminal.state","terminal":"t-01","state":"working"}` frames on an attached connection.
 
 With `hooks`, a question stays while other tools of the same agent report working, and Esc or Ctrl+C typed in the tab ends
@@ -162,9 +162,22 @@ orrery node notify --state needs-you --ask permission --stdin
 ```
 
 `--stdin` reads the hook's JSON and takes its `message` as the question the list shows (`--text "<words>"` gives it
-instead). Claude Code's launcher runs this on its `permission_prompt` notification; its `elicitation_dialog` (a
-question) stays a plain needs you, answered in the conversation. Every other launcher has no `answers`: its needs you
-is answered in the conversation.
+instead).
+
+Allow and Deny show only for the tools you list. Add a hook that runs this when your CLI is about to ask, and list the
+tools whose prompt you have tried with your `allow` key:
+
+```sh
+orrery node asking --tools Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch
+```
+
+It reads `tool_name` from the hook's JSON on stdin, prints nothing and exits 0, so it decides nothing for the CLI. Names
+are compared whole. A permission with no listed tool named for it has no buttons and is answered in the conversation: a
+plan, a question, an MCP server's tool, or a hook that is missing, late or off.
+
+Claude Code's launcher runs `asking` on `PermissionRequest`, in the background, with the list above, and `notify` on its
+`permission_prompt` notification. Its `elicitation_dialog` (a question) stays a plain needs you, answered in the
+conversation. Every other launcher has no `answers`: its needs you is answered in the conversation.
 
 Answered keys are typed only while that question is still the one asked: if the person typed in the tab, the CLI
 asked something else, or the agent moved on, nothing is typed and the list says the question is gone.
@@ -381,6 +394,14 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   Allow, which then answers the prompt on the screen: look at the tab first when you typed in it.
 - **Allow and Deny go when another tool of the agent reports**, when you press a key that moves in the prompt, or when a second permission arrives beside an open one: nobody
   can tell then which question is on the screen. The row stays, and opens the session.
+- **Buttons need `asking`.** A launcher with `answers` and `--ask permission` alone gets none.
+- **The list is kept by hand:** a new tool of the CLI has no buttons until you try it and add it.
+- **The node takes the word of what runs in the terminal,** as with `notify`. A person still presses Allow.
+- **A hook that is lost** leaves the tool named before it standing.
+- **One more short process** runs for each permission request.
+- **`asking` needs the Orrery release that has it:** an older `orrery` exits 2. Run it only from a hook that does not
+  block on exit 2, such as Claude Code's `PermissionRequest` in the background. Never add it to `UserPromptSubmit` or
+  `PreToolUse`.
 - **A CLI with no hook for its prompt cannot say what it asks**: its needs you comes from the bell or OSC and offers
   no Allow or Deny. A bell after the hook keeps the question standing.
 - **`answers` and `--ask` need the Orrery release that has them**: an older one refuses the manifest for an unknown

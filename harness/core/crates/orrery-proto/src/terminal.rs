@@ -13,11 +13,12 @@
 //! {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 //! ```
 //!
-//! A needs-you that asks a permission (decision 0173), and its answer:
+//! A needs-you that asks a permission for a tool its launcher lists (decisions 0173, 0216), and its answer:
 //!
 //! ```json
+//! {"t":"terminal.asking","id":"r6","terminal":"t-01","tool":"Bash","answerable":true}
 //! {"t":"terminal.notify","id":"r7","terminal":"t-01","state":"needs-you","ask":"permission","text":"Claude needs your permission to use Bash"}
-//! {"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":1,"kind":"permission","text":"Claude needs your permission to use Bash"}}
+//! {"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":1,"kind":"permission","text":"Claude needs your permission to use Bash","tool":"Bash"}}
 //! {"t":"terminal.answer","id":"r8","terminal":"t-01","ask":1,"input":"MQ=="}
 //! ```
 //!
@@ -155,6 +156,9 @@ pub enum TerminalRequest {
         /// control characters dropped.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// With `working` only: the tool that finished, as [`Asking`](Self::Asking) named it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
         /// With `working` only: what the person asked. The terminal keeps the first one it is given
         /// ([`TerminalSaid`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +166,19 @@ pub enum TerminalRequest {
         /// With `done` only: what the agent answered. The terminal keeps the last one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answer: Option<Words>,
+    },
+    /// Which tool a terminal's CLI is about to ask a permission for (`orrery node asking`, from its hook; decision
+    /// 0216). It changes no state. Answers `{}`.
+    #[serde(rename = "terminal.asking")]
+    Asking {
+        /// Which terminal: its `ORRERY_TERMINAL`.
+        terminal: String,
+        /// The tool, a [`tool_name`]; anything else is a tool nobody named.
+        #[serde(default)]
+        tool: String,
+        /// The launcher lists it: its `answers.permission` keys answer its prompt.
+        #[serde(default)]
+        answerable: bool,
     },
     /// What was said in a terminal. Answers a [`TerminalSaid`], `{}` when nothing is known.
     #[serde(rename = "terminal.said")]
@@ -309,6 +326,16 @@ pub enum LeftWhy {
 /// The tag of [`TerminalRequest::Ack`]: a post, never answered.
 pub const TERMINAL_ACK: &str = "terminal.ack";
 
+/// The longest name of a tool, in characters.
+pub const TERMINAL_TOOL_MAX: usize = 128;
+
+/// `given` when it is a tool's name: one [`plain_line`] of at most [`TERMINAL_TOOL_MAX`] characters. Never a part of a
+/// longer one: names are compared whole.
+#[must_use]
+pub fn tool_name(given: &str) -> Option<String> {
+    plain_line(given, TERMINAL_TOOL_MAX).filter(|name| name == given)
+}
+
 /// The longest question text a terminal keeps, in characters.
 pub const TERMINAL_ASK_TEXT_MAX: usize = 300;
 
@@ -446,10 +473,11 @@ pub fn refusal_code(why: &str) -> Option<&'static str> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AskKind {
-    /// A permission prompt: the launcher's `answers.permission` answers it.
+    /// A permission prompt for a tool the launcher lists: its `answers.permission` answers it.
     Permission,
-    /// A question only its conversation answers (decision 0205): one a program's own status record says, or a
-    /// permission after something else of that agent went on. `terminal.notify` does not take it.
+    /// A question only its conversation answers (decision 0205): one a program's own status record says, a
+    /// permission for a tool that is not listed or that no hook named (decision 0216), or one after something else of
+    /// that agent went on. `terminal.notify` does not take it.
     Question,
 }
 
@@ -463,6 +491,10 @@ pub struct TerminalAsk {
     /// Its words, when the hook gave them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The listed tool a permission is asked for. None on a question, and from a node that does not check it: such a
+    /// permission is answered in the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
 }
 
 /// Columns and rows of a terminal, on the wire.
@@ -827,6 +859,7 @@ mod tests {
                 id: 3,
                 kind: AskKind::Permission,
                 text: Some("Allow Bash?".into()),
+                tool: None,
             }),
         };
         assert_eq!(
@@ -845,6 +878,54 @@ mod tests {
             exit: None,
         };
         assert!(serde_json::to_value(&row).unwrap().get("ask").is_none());
+    }
+
+    /// Decision 0216: the tool of an ask, and what an older node or hook leaves out.
+    #[test]
+    fn an_ask_names_its_tool() {
+        let wire = r#"{"id":3,"kind":"permission","text":"Allow Bash?","tool":"Bash"}"#;
+        let ask: TerminalAsk = serde_json::from_str(wire).unwrap();
+        assert_eq!(ask.tool.as_deref(), Some("Bash"));
+        assert_eq!(serde_json::to_string(&ask).unwrap(), wire);
+        let older = r#"{"id":3,"kind":"permission"}"#;
+        let ask: TerminalAsk = serde_json::from_str(older).unwrap();
+        assert_eq!(ask.tool, None);
+        assert_eq!(serde_json::to_string(&ask).unwrap(), older);
+
+        let read = |text: &str| serde_json::from_str::<TerminalRequest>(text).unwrap();
+        let asking = |tool: &str, answerable| TerminalRequest::Asking {
+            terminal: "t-01".into(),
+            tool: tool.into(),
+            answerable,
+        };
+        assert_eq!(
+            read(
+                r#"{"t":"terminal.asking","id":"r6","terminal":"t-01","tool":"Bash","answerable":true}"#
+            ),
+            asking("Bash", true)
+        );
+        assert_eq!(
+            read(r#"{"t":"terminal.asking","terminal":"t-01"}"#),
+            asking("", false),
+            "nothing said is nothing listed"
+        );
+        let worked =
+            read(r#"{"t":"terminal.notify","terminal":"t-01","state":"working","tool":"Bash"}"#);
+        assert!(
+            matches!(&worked, TerminalRequest::Notify { tool: Some(t), .. } if t == "Bash"),
+            "{worked:?}"
+        );
+    }
+
+    #[test]
+    fn a_tool_name_is_whole_or_none() {
+        let long = "a".repeat(TERMINAL_TOOL_MAX);
+        for name in ["Bash", "mcp__shop__refund", &long] {
+            assert_eq!(tool_name(name).as_deref(), Some(name));
+        }
+        for bad in ["", " Bash", "Bash\n", "Ba\u{200B}sh", &format!("{long}a")] {
+            assert_eq!(tool_name(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

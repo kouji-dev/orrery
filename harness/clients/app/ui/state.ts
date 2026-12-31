@@ -24,11 +24,13 @@ export interface Ask {
   id: number;
   kind: string;
   text?: string;
+  /** The tool of a permission the node checked against the launcher's list (decision 0216); none from an older node. */
+  tool?: string;
 }
 /** The node's `ask` read, or `null` when it sent none (or not one the shell can read). */
 export function askFrom(a: any): Ask | null {
   return a && typeof a.id === "number" && typeof a.kind === "string"
-    ? { id: a.id, kind: a.kind, text: typeof a.text === "string" && a.text ? a.text : undefined }
+    ? { id: a.id, kind: a.kind, text: typeof a.text === "string" && a.text ? a.text : undefined, tool: typeof a.tool === "string" && a.tool ? a.tool : undefined }
     : null;
 }
 /** Its process still runs. */

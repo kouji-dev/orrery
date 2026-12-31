@@ -1,6 +1,6 @@
 // The Needs-you queue (board: `design/ade/ade.dc.html#needs-you`): every agent that waits for the person, the
 // longest wait last, under the top bar's bell. A press goes to that agent: the answer is given in its own tab. A
-// permission its launcher can answer gets Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`).
+// permission for a tool its launcher lists gets Allow and Deny (decisions 0173, 0216, board `desktop.dc.html#session-needs-you`).
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Icon, IconButton, Scroll, ds, focusRing, palette, tip, radius } from "@getorrery/app/ui";
 import { call, explain, refusal } from "app/orrery.js";
@@ -75,10 +75,10 @@ const askedBy = (t: Tab) => (t.status() === "needs-you" && t.ask?.()?.text) || "
 /** What an agent that waits last told the person, beside the bell of its pane's header; "" while it works. A question's own words come after `Asks: `: they never read as the app's. */
 export const noteOf = (t: Tab) => (askedBy(t) ? `Asks: ${askedBy(t)}` : t.status() === "needs-you" ? "A permission, a question or a reply that failed" : t.status() === "done" ? "Ready for you to look at" : "");
 
-/** The permission `t` asks that its session's launcher can answer (its `answers`), or null: no Allow, no Deny. */
+/** The permission `t` asks that its session's launcher can answer (its `answers`, over a `tool` the node checked), or null: no Allow, no Deny. */
 export function answerable(t: Tab): Ask | null {
   const a = t.status() === "needs-you" ? (t.ask?.() ?? null) : null;
-  if (a?.kind !== "permission") return null;
+  if (a?.kind !== "permission" || !a.tool) return null;
   const run = sessions().find((s) => s.name === t.name)?.run;
   return run && launchers().find((l) => l.id === run)?.answers?.permission ? a : null;
 }

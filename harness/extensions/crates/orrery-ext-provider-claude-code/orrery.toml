@@ -14,15 +14,17 @@ providers = ["claude-code"]
 # end of a reply: done; one that failed: failed, decision 0205). Not `Interrupt`: a Claude Code
 # before 2.1.335 does not know it, and stops every start with a warning; the node reads its key.
 # A permission also says what it asks (decision 0173): `--ask permission
-# --stdin` takes the hook's `message` as the question, so the desktop app's Needs you can answer it with
-# `answers` below. `--stdin` on a prompt and at the end of a reply gives the node the two texts a session's
+# --stdin` takes the hook's `message` as the question. `orrery node asking` names its tool before that (decision 0216):
+# for the tools of `--tools`, and no other, the desktop app's Needs you can answer it with `answers` below. It is
+# `async`, prints nothing and exits 0, so it decides nothing. `--stdin` after a tool tells the node which one finished.
+# `--stdin` on a prompt and at the end of a reply gives the node the two texts a session's
 # line is written from (decision 0213); an `orrery` from before that takes the flag and reads nothing. The
 # node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does nothing. No `|`, `&`, `<`, `>` or `^` in the JSON: on Windows `claude.cmd` passes it through cmd.exe.
 [[provides.launchers]]
 id      = "claude"
 title   = "Claude Code"
 command = "claude"
-args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working --stdin","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you --ask permission --stdin","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done --stdin","timeout":5}]}],"StopFailure":[{"hooks":[{"type":"command","command":"orrery node notify --state failed","timeout":5}]}]}}']
+args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working --stdin","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working --stdin","timeout":5}]}],"PermissionRequest":[{"hooks":[{"type":"command","command":"orrery node asking --tools Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch","async":true,"timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you --ask permission --stdin","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done --stdin","timeout":5}]}],"StopFailure":[{"hooks":[{"type":"command","command":"orrery node notify --state failed","timeout":5}]}]}}']
 detect  = ["claude", "--version"]
 install = "https://code.claude.com/docs/en/setup"
 state   = "hooks"
@@ -39,8 +41,8 @@ models  = ["fable", "opus", "sonnet", "haiku"]
 model   = ["--model", "{model}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]
 effort  = ["--effort", "{effort}"]
-# The keys Allow and Deny type into its permission dialog (decision 0173): `1` picks "Yes", Esc
-# declines. Observed in the CLI's dialog today, not in its docs: a new version can change them.
+# The keys Allow and Deny type into the permission dialog of a tool listed in `--tools` above (decisions 0173, 0216):
+# `1` picks "Yes", Esc declines. Try both before you add a tool there. Observed in the CLI's dialog today, not in its docs: a new version can change them.
 answers = { permission = { allow = "1", deny = "\u001b" } }
 
 # One question of the app (decision 0213): text in, text out. No tool, no MCP server, no hook, no settings file, no saved

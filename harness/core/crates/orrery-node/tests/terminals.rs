@@ -334,6 +334,105 @@ async fn next_state_frame(rx: &mut mpsc::Receiver<Value>) -> Value {
     }
 }
 
+/// What a CLI's hook sends before it asks a permission (decision 0216).
+fn asking(table: &TerminalTable, id: &str, tool: &str, answerable: bool) {
+    let answer = table
+        .answer(
+            &json!({ "t": "terminal.asking", "terminal": id, "tool": tool, "answerable": answerable }),
+            None,
+        )
+        .expect("taken");
+    assert_eq!(answer, json!({}));
+}
+
+/// Decision 0216: through the requests its hooks and a client send.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_listed_tool_is_answered() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let opened = table
+        .answer(
+            &json!({ "t": "terminal.open", "command": command, "args": args,
+                     "cwd": std::env::temp_dir(), "state": "hooks" }),
+            None,
+        )
+        .expect("opened");
+    let id = opened["terminal"].as_str().unwrap().to_owned();
+    let tell = |mut hook: Value| {
+        hook["t"] = json!("terminal.notify");
+        hook["terminal"] = json!(id);
+        table.answer(&hook, None).expect("taken");
+    };
+    let needs_you = || tell(json!({ "state": "needs-you", "ask": "permission", "text": "Allow?" }));
+    let answer = |n: u64| {
+        table.answer(
+            &json!({ "t": "terminal.answer", "terminal": id, "ask": n, "input": B64.encode("1") }),
+            None,
+        )
+    };
+    let row = || {
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()["terminals"][0]
+            .clone()
+    };
+
+    // A plan: a question, and nothing is typed.
+    tell(json!({ "state": "working" }));
+    asking(&table, &id, "ExitPlanMode", false);
+    assert_eq!(row()["state"], "working", "asking changes no state");
+    needs_you();
+    assert_eq!(
+        row()["ask"],
+        json!({ "id": 1, "kind": "question", "text": "Allow?" })
+    );
+    assert_eq!(
+        answer(1).unwrap_err(),
+        orrery_proto::terminal::NOT_ASKING_MESSAGE
+    );
+    // The plan is over, and its question typed at: the next listed tool is answered.
+    input(&table, &id, None, "x");
+    tell(json!({ "state": "working", "tool": "ExitPlanMode" }));
+    asking(&table, &id, "Bash", true);
+    needs_you();
+    assert_eq!(
+        row()["ask"],
+        json!({ "id": 2, "kind": "permission", "text": "Allow?", "tool": "Bash" })
+    );
+
+    // A plan beside it: whoever attaches, before or after, sees no permission.
+    let mut rx = attach(&table, &id);
+    assert_eq!(next_state_frame(&mut rx).await["ask"]["tool"], "Bash");
+    asking(&table, &id, "ExitPlanMode", false);
+    let question = json!({ "id": 2, "kind": "question", "text": "Allow?" });
+    assert_eq!(next_state_frame(&mut rx).await["ask"], question);
+    let (push, _rx) = connection();
+    assert_eq!(attach_v2(&table, &id, &push)["ask"], question);
+    assert!(answer(2).is_err());
+
+    // A turn that ends with nobody at the plan may be another agent's.
+    tell(json!({ "state": "done" }));
+    asking(&table, &id, "Edit", true);
+    needs_you();
+    assert!(answer(3).is_err());
+    input(&table, &id, None, "\r");
+    tell(json!({ "state": "working", "prompt": "go on" }));
+    asking(&table, &id, "Edit", true);
+    needs_you();
+    assert_eq!(answer(4).expect("answered"), json!({}));
+
+    let unknown = table
+        .answer(
+            &json!({ "t": "terminal.asking", "terminal": "t-99", "tool": "Bash", "answerable": true }),
+            None,
+        )
+        .unwrap_err();
+    assert!(unknown.contains("terminal.list"), "{unknown}");
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
 /// Decision 0173: a needs-you that asks a permission, answered only while it stands.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_is_typed_only_while_its_question_stands() {
@@ -348,6 +447,7 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
         .expect("opened");
     let id = opened["terminal"].as_str().unwrap().to_owned();
     let ask = |text: &str| {
+        asking(&table, &id, "Bash", true);
         table
             .answer(
                 &json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you",
@@ -377,7 +477,7 @@ async fn an_answer_is_typed_only_while_its_question_stands() {
     ask("Allow Bash?\n\x1b[1mnow\x1b[0m");
     assert_eq!(
         row()["ask"],
-        json!({ "id": 1, "kind": "permission", "text": "Allow Bash? [1mnow[0m" })
+        json!({ "id": 1, "kind": "permission", "text": "Allow Bash? [1mnow[0m", "tool": "Bash" })
     );
     let mut rx = attach(&table, &id);
     let first = next_state_frame(&mut rx).await;
@@ -504,6 +604,7 @@ async fn a_guarded_input_never_answers_a_question() {
     let notify = |state: &str, ask: bool| {
         let mut n = json!({ "t": "terminal.notify", "terminal": id, "state": state });
         if ask {
+            asking(&table, &id, "Bash", true);
             n["ask"] = json!("permission");
         }
         table.answer(&n, None).expect("taken");
@@ -695,6 +796,7 @@ async fn a_bell_keeps_a_standing_ask() {
         )
         .expect("opened");
     let id = opened["terminal"].as_str().unwrap().to_owned();
+    asking(&table, &id, "Bash", true);
     table
         .answer(
             &json!({ "t": "terminal.notify", "terminal": id, "state": "needs-you", "ask": "permission" }),

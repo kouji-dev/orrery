@@ -1,6 +1,7 @@
 //! Plan 53 wave 3 (decisions 0146 §5, 0151), on the real binary in a home of
 //! its own: `orrery node --stdio` starts a node when none runs, `orrery node
-//! notify` sets a terminal's state, and `orrery machine add|list|remove`
+//! notify` sets a terminal's state, `orrery node asking` names the tool of a
+//! permission without a word (decision 0216), and `orrery machine add|list|remove`
 //! writes `config-ade.toml`. No SSH connection is made: the check is skipped
 //! with `--no-check`, or pointed at a port nothing listens on.
 
@@ -162,6 +163,51 @@ fn stdio_starts_a_node_and_notify_sets_a_terminals_state() {
         json!({ "prompt": "Rework refunds", "answer": "Fixed" })
     );
 
+    // The tool a permission is asked for: its hook's name, in the launcher's list or not (decision 0216).
+    for (n, tool, kind) in [(1, "Bash", "permission"), (2, "ExitPlanMode", "question")] {
+        let hook = json!({ "hook_event_name": "PermissionRequest", "tool_name": tool });
+        asking(
+            dir.path(),
+            home.path(),
+            &["--terminal", &id],
+            &hook.to_string(),
+        );
+        let asked = [
+            "--state",
+            "needs-you",
+            "--ask",
+            "permission",
+            "--text",
+            "Allow?",
+        ];
+        assert!(
+            notify(&[&["--terminal", &id], &asked[..]].concat())
+                .status
+                .success()
+        );
+        let l = format!("asked{n}");
+        send(json!({ "t": "terminal.list", "id": l }));
+        let ask = reply(&lines, &l)["value"]["terminals"][0]["ask"].clone();
+        assert_eq!(
+            (&ask["id"], &ask["kind"]),
+            (&json!(n), &json!(kind)),
+            "{ask}"
+        );
+        assert_eq!(ask["tool"].as_str(), (kind == "permission").then_some(tool));
+        assert!(
+            notify(&["--terminal", &id, "--state", "done"])
+                .status
+                .success()
+        );
+    }
+
+    asking(
+        dir.path(),
+        home.path(),
+        &["--terminal", "t-99"],
+        "{not json",
+    );
+
     // Outside a node's terminal (no ORRERY_TERMINAL), it does nothing.
     let outside = notify(&["--state", "done"]);
     assert!(
@@ -185,6 +231,39 @@ fn stdio_starts_a_node_and_notify_sets_a_terminals_state() {
     reply(&lines, "c1");
     drop(stdin); // EOF: `node --stdio` ends with its input
     let _ = child.wait();
+}
+
+/// Runs `orrery node asking` for `terminal` with `hook` on its stdin: not a word, and exit 0.
+fn asking(dir: &Path, home: &Path, terminal: &[&str], hook: &str) {
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .arg("--workspace")
+        .arg(dir)
+        .args(["node", "asking", "--tools", "Bash,Edit"])
+        .args(terminal)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the orrery binary runs");
+    // Outside a terminal it leaves without reading.
+    let _ = child.stdin.take().unwrap().write_all(hook.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        (out.status.code(), said(&out).as_str()),
+        (Some(0), ""),
+        "{terminal:?} {hook}"
+    );
+}
+
+/// Decision 0216: with no node to tell, a permission's hook still decides nothing. With one: the test above.
+#[test]
+fn asking_prints_nothing_and_exits_zero() {
+    let (dir, home) = (workspace(), home_with(""));
+    for terminal in [&[][..], &["--terminal", ""], &["--terminal", "t-99"]] {
+        for hook in [r#"{"tool_name":"Bash"}"#, "{not json", ""] {
+            asking(dir.path(), home.path(), terminal, hook);
+        }
+    }
 }
 
 #[test]

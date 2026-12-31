@@ -182,6 +182,7 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
             text,
             stdin,
         } => notify(terminal.as_deref(), *state, *ask, text.as_deref(), *stdin),
+        NodeCommand::Asking { terminal, tools } => asking(terminal.as_deref(), tools),
         #[cfg(not(feature = "cloud"))]
         NodeCommand::Join { .. } => orrery_cli_core::cmd::no_cloud("orrery node join"),
         #[cfg(not(feature = "cloud"))]
@@ -2545,21 +2546,22 @@ fn post_control(base: &str, body: &serde_json::Value) -> std::io::Result<String>
         .unwrap_or_default())
 }
 
-/// The most of a hook's stdin `orrery node notify --stdin` reads.
-const NOTIFY_STDIN_MAX: u64 = 64 * 1024;
+/// The most of a hook's stdin that is read: a permission's JSON holds the whole file an agent wants to write, and a
+/// finished tool's its whole answer.
+const HOOK_STDIN_MAX: u64 = 1024 * 1024;
 
 /// How long it waits for that stdin before the state goes without its words. A CLI writes it as it starts the hook.
 const NOTIFY_STDIN_WAIT: Duration = Duration::from_millis(500);
 
 /// The JSON of a hook's stdin, read to its last brace and not to the end of the stream: a CLI may leave stdin open.
-/// Broken, cut at [`NOTIFY_STDIN_MAX`] or later than `wait`: none, never an error.
+/// Broken, cut at [`HOOK_STDIN_MAX`] or later than `wait`: none, never an error.
 fn hook_json(
     stdin: impl std::io::Read + Send + 'static,
     wait: Duration,
 ) -> Option<serde_json::Value> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let read = serde_json::Deserializer::from_reader(stdin.take(NOTIFY_STDIN_MAX))
+        let read = serde_json::Deserializer::from_reader(stdin.take(HOOK_STDIN_MAX))
             .into_iter()
             .next();
         let _ = tx.send(read);
@@ -2569,8 +2571,8 @@ fn hook_json(
 
 /// The `terminal.notify` body (decisions 0151, 0173). `hook` is the hook's JSON
 /// when `--stdin` was given: its `message` is the text when `text` is not, its
-/// `prompt` goes with `working` and its `last_assistant_message` with `done`,
-/// each cut here to what the node keeps, so a long answer is not posted whole.
+/// `prompt` and its `tool_name` go with `working` and its
+/// `last_assistant_message` with `done`, each text cut here to what the node keeps, so a long answer is not posted whole.
 fn notify_body(
     terminal: &str,
     state: orrery_cli_core::args::AgentState,
@@ -2579,7 +2581,9 @@ fn notify_body(
     hook: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     use orrery_cli_core::args::{AgentState, AskKind};
-    use orrery_proto::terminal::{TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, plain_text};
+    use orrery_proto::terminal::{
+        TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, plain_text, tool_name,
+    };
     let mut body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
     let given = |key: &str| hook?.get(key)?.as_str();
     match state {
@@ -2587,6 +2591,9 @@ fn notify_body(
         AgentState::Working => {
             if let Some(prompt) = given("prompt").and_then(|p| plain_text(p, TERMINAL_PROMPT_MAX)) {
                 body["prompt"] = prompt.into();
+            }
+            if let Some(tool) = given("tool_name").and_then(tool_name) {
+                body["tool"] = tool.into();
             }
         }
         AgentState::Done => {
@@ -2665,6 +2672,38 @@ fn notify(
             node.http
         )),
     }
+}
+
+/// The `terminal.asking` body (decision 0216): the hook's `tool_name`, answerable when it is one of `tools`. JSON that
+/// did not read, or a name that is none, is a tool nobody named.
+fn asking_body(
+    terminal: &str,
+    tools: &[String],
+    hook: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let tool = hook
+        .and_then(|h| h.get("tool_name")?.as_str())
+        .and_then(orrery_proto::terminal::tool_name)
+        .unwrap_or_default();
+    serde_json::json!({
+        "t": "terminal.asking",
+        "terminal": terminal,
+        "answerable": !tool.is_empty() && tools.contains(&tool),
+        "tool": tool,
+    })
+}
+
+/// `orrery node asking`: what an agent CLI's hook runs before its permission prompt. It never prints and always exits
+/// 0: a word or another code could be read as the answer. What fails here leaves the prompt without Allow and Deny.
+fn asking(terminal: Option<&str>, tools: &[String]) -> ! {
+    let from_env = std::env::var(crate::terminal::TERMINAL_ENV).ok();
+    if let Some(terminal) = terminal.or(from_env.as_deref()).filter(|t| !t.is_empty())
+        && let Some(node) = running(&node_dir())
+    {
+        let hook = hook_json(std::io::stdin(), NOTIFY_STDIN_WAIT);
+        let _ = post_control(&node.http, &asking_body(terminal, tools, hook.as_ref()));
+    }
+    std::process::exit(0)
 }
 
 /// What `status --json` prints.
@@ -3470,7 +3509,7 @@ mod tests {
             serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "done" });
         let huge = format!(
             r#"{{"last_assistant_message":"{}"}}"#,
-            "x".repeat(NOTIFY_STDIN_MAX as usize)
+            "x".repeat(HOOK_STDIN_MAX as usize)
         );
         for hook in [
             None,
@@ -3483,6 +3522,75 @@ mod tests {
             assert_eq!(body(Done, hook), plain);
         }
         assert!(body(Failed, Some(stop)).get("answer").is_none());
+    }
+
+    /// Claude Code's `PermissionRequest` (decision 0216).
+    fn asked(hook: &str) -> serde_json::Value {
+        let hook = hook_json(
+            std::io::Cursor::new(hook.to_owned()),
+            Duration::from_secs(10),
+        );
+        asking_body("t-1", &s(&["Bash", "Write"]), hook.as_ref())
+    }
+
+    #[test]
+    fn asking_reads_the_tool_and_never_the_message() {
+        let body = |tool: &str, answerable: bool| serde_json::json!({ "t": "terminal.asking", "terminal": "t-1", "tool": tool, "answerable": answerable });
+        for (tool, answerable) in [
+            ("Bash", true),
+            ("ExitPlanMode", false),
+            ("bash", false),
+            ("Bash,Write", false),
+        ] {
+            let hook = serde_json::json!({
+                "hook_event_name": "PermissionRequest", "tool_name": tool,
+                "message": "Claude needs your permission to use Bash",
+                "tool_input": { "tool_name": "Bash" },
+            });
+            assert_eq!(asked(&hook.to_string()), body(tool, answerable));
+        }
+        // A whole file to write is read past what a notify takes.
+        let write = serde_json::json!({ "tool_name": "Write", "tool_input": { "content": "x".repeat(200_000) } });
+        assert_eq!(asked(&write.to_string()), body("Write", true));
+        // What `PostToolUse` gives a `notify`: the tool that finished.
+        let hook = serde_json::json!({ "hook_event_name": "PostToolUse", "tool_name": "ExitPlanMode", "tool_response": "x".repeat(200_000) });
+        let hook = hook_json(
+            std::io::Cursor::new(hook.to_string()),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        use orrery_cli_core::args::AgentState::{Done, Working};
+        let notified = |state| notify_body("t-1", state, None, None, Some(&hook)).unwrap();
+        assert_eq!(notified(Working)["tool"], "ExitPlanMode");
+        assert!(notified(Done).get("tool").is_none());
+    }
+
+    #[test]
+    fn asking_with_unreadable_json_is_not_answerable() {
+        let long = serde_json::json!({ "tool_name": "a".repeat(200) }).to_string();
+        let huge = format!(
+            r#"{{"tool_name":"Bash","tool_input":"{}"}}"#,
+            "x".repeat(HOOK_STDIN_MAX as usize)
+        );
+        for hook in [
+            "",
+            "{not json",
+            "[]",
+            "{}",
+            r#"{"tool_name":null}"#,
+            r#"{"tool_name":["Bash"]}"#,
+            r#"{"tool_name":""}"#,
+            r#"{"tool_name":"Bash "}"#,
+            &long,
+            &huge,
+        ] {
+            assert_eq!(
+                asked(hook),
+                serde_json::json!({ "t": "terminal.asking", "terminal": "t-1", "tool": "", "answerable": false }),
+                "{hook:.40}"
+            );
+        }
+        assert_eq!(asking_body("t-1", &s(&[""]), None)["answerable"], false);
     }
 
     /// A stdin that gives `text`, then stays open.

@@ -1,5 +1,5 @@
 //! Needs you's Allow and Deny (decision 0173, board `desktop.dc.html#session-needs-you`), against the fake node
-//! (`common`): the buttons only on a permission whose launcher declares `answers`; a press sends
+//! (`common`): the buttons only on a permission with a checked `tool` (decision 0216) whose launcher declares `answers`; a press sends
 //! `orrery.terminalAnswer` once, with the question's id, and opens nothing; a refusal is said and the row follows the
 //! next state. The list itself and a press on a row: `chrome.rs`.
 
@@ -54,7 +54,7 @@ fn launchers(node: &Node, answers: bool) {
 /// A terminal that needs you and asks permission `id`.
 fn asking(id: &str, name: &str, cwd: &str, ask: u64) -> Value {
     let mut t = agent(id, name, cwd, "needs-you");
-    t["ask"] = json!({ "id": ask, "kind": "permission", "text": ASKED });
+    t["ask"] = json!({ "id": ask, "kind": "permission", "text": ASKED, "tool": "Bash" });
     t
 }
 
@@ -147,7 +147,7 @@ fn a_refusal_is_said_and_the_row_follows_the_next_state() {
         .unwrap();
     // A new question comes with its own id and words: the row shows it, and Deny answers that one.
     node.channel
-        .send("terminal.state", json!({ "terminal": "t-02", "state": "needs-you", "ask": { "id": 4, "kind": "permission", "text": "Claude needs your permission to use Write" } }))
+        .send("terminal.state", json!({ "terminal": "t-02", "state": "needs-you", "ask": { "id": 4, "kind": "permission", "text": "Claude needs your permission to use Write", "tool": "Write" } }))
         .unwrap();
     app.wait_for("text:Claude needs your permission to use Write")
         .unwrap();
@@ -206,6 +206,59 @@ fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
     app.wait_for("label:Pane claude · beta").unwrap();
     assert!(sent.lock().unwrap().is_empty());
+}
+
+/// The row of beta with its words and no button; a press on it opens the session.
+fn answered_in_the_conversation(app: &mut nsh_testing::Headless, words: &str) {
+    app.wait_for(&format!("text:{words}")).unwrap();
+    app.wait_for("text:/beta needs you/").unwrap();
+    for button in ["text:Allow", "text:Deny"] {
+        assert!(app.screen().id(button).is_err(), "{button}: {words}");
+    }
+    app.press(&format!("text:{words}")).unwrap();
+    app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
+    app.wait_for("label:Pane claude · beta").unwrap();
+}
+
+/// Decision 0216: a question, and a permission from a node that checks no tool.
+#[test]
+fn no_buttons_without_a_checked_tool() {
+    let plan = "Claude Code needs your approval for the plan";
+    for ask in [
+        json!({ "id": 3, "kind": "permission", "text": ASKED }),
+        json!({ "id": 3, "kind": "permission", "text": ASKED, "tool": "" }),
+        json!({ "id": 3, "kind": "question", "text": plan }),
+    ] {
+        let node = Node::new();
+        sessions(&node, &["claude · alpha", "claude · beta"]);
+        let words = ask["text"].as_str().unwrap().to_owned();
+        let mut beta = agent("t-02", "claude · beta", "C:/p/beta", "needs-you");
+        beta["ask"] = ask;
+        node.terminals(json!([
+            agent("t-01", "claude · alpha", "C:/p/alpha", "running"),
+            beta
+        ]));
+        launchers(&node, true);
+        let sent = answers(&node, |_| Ok(json!({})));
+        let mut app = opened(&node);
+        answered_in_the_conversation(&mut app, &words);
+        assert!(sent.lock().unwrap().is_empty());
+    }
+}
+
+/// The node turns the open permission into a question when a plan is asked beside it: same row, same words.
+#[test]
+fn the_buttons_go_when_a_plan_arrives() {
+    let node = Node::new();
+    two_with_ask(&node);
+    launchers(&node, true);
+    let mut app = opened(&node);
+    app.wait_for("text:Allow").unwrap();
+    node.channel
+        .send("terminal.state", json!({ "terminal": "t-02", "state": "needs-you", "ask": { "id": 3, "kind": "question", "text": ASKED } }))
+        .unwrap();
+    app.wait_for_gone("text:Allow", GONE).unwrap();
+    answered_in_the_conversation(&mut app, ASKED);
 }
 
 /// A title set by the terminal `id`'s program, as it comes in its output.

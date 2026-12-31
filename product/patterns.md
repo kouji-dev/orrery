@@ -94,6 +94,16 @@ Each shared pattern, when to use it, and where it is used.
   `consent.component.ts`. Still to do: lists of choices an extension opens (`Fmy5zweqr2q`).
 - **Limit:** the first letter of a message begun at an open question still answers it.
 
+## An answer typed into another program's prompt needs to know the prompt
+
+- **What:** keys are typed into another program's prompt only when the program said which prompt it is, and that one is on a
+  list of prompts whose keys are known. No record, no button.
+- **When:** anything that answers, confirms or picks in a program Orrery does not own, from outside its terminal.
+- **How:** the launcher names them (`orrery node asking --tools`), the node checks (`orrery-node/src/terminal/signals.rs`), the
+  window only draws what the ask carries.
+- **Limit:** the list is kept by hand, and the keys are observed rather than documented.
+- **Used by:** Allow and Deny in Needs you.
+
 ## A yes counts only for what was shown to its end
 
 - **What:** a question wraps the whole request. One that does not fit is paged; allowing does nothing until every row was drawn,

@@ -109,7 +109,8 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
 | `terminal.detach` | `sub` | `{}` (also for a subscription already ended) |
 | `terminal.input` | `terminal`, `data` (base64), `guard?` (`asking`, `asked`) | `{}`, or the code `asking` or `may_be_asking` (below) |
-| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?`, `failed?` (its reply failed: `needs-you` that asks nothing), `prompt?` (with `working`), `answer?` (with `done`) | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?`, `tool?`, `failed?` (its reply failed: `needs-you` that asks nothing), `prompt?` (with `working`), `answer?` (with `done`) | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.asking` | `terminal`, `tool`, `answerable` | `{}`: what `orrery node asking` sends from a CLI's hook ([below](#answer-what-it-asks)) |
 | `terminal.said` | `terminal` | `{ prompt?, answer? }`: the first prompt and the last answer (below) |
 | `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
@@ -155,12 +156,14 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 
 ### Answer what it asks
 
-A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "needs-you"`, `ask: "permission"` and the question's `text`. While that needs-you holds, the terminal keeps `ask: { id, kind, text? }`: `terminal.state` frames, `terminal.list` rows and a v2 attach's reply carry it, and have no `ask` key otherwise. `id` is new for every notify that asks. `kind` is `permission`, or `question`: only the conversation answers that one.
+A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "needs-you"`, `ask: "permission"` and the question's `text`. While that needs-you holds, the terminal keeps `ask: { id, kind, text?, tool? }`: `terminal.state` frames, `terminal.list` rows and a v2 attach's reply carry it, and have no `ask` key otherwise. `id` is new for every notify that asks. `kind` is `permission`, or `question`: only the conversation answers that one.
+
+A `permission` needs a named tool. Before it, `terminal.asking` says which `tool` the CLI is about to ask for, and `answerable`: whether the launcher lists that tool. The ask is a `permission`, with `tool`, only over a listed one; with no tool named, or an unlisted one, it is a `question`. Of several listed tools the last named goes with the next ask, and the one after it is a `question`. An unlisted tool named while a permission is open makes it a `question` at once, and every ask after it is one too, until somebody has typed in the terminal and then that tool finishes, a new prompt is sent or the turn is `done`. `asking` never changes the terminal's state. A `terminal.notify`'s `tool` is the hook's `tool_name`: with `working`, it says that tool finished.
 
 `terminal.answer` types `input` (the launcher's `answers` keys, see [Launchers](../extend/launchers.md)) only if the terminal still asks that `id`; then it is an input, and the needs-you ends. Otherwise nothing is typed and the reply is `ok: false` with `code: "not_asking"` and the error "the question is gone: it was answered or the agent moved on".
 
 ```json
-{"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":3,"kind":"permission","text":"Claude needs your permission to use Bash"}}
+{"t":"terminal.state","terminal":"t-01","state":"needs-you","ask":{"id":3,"kind":"permission","text":"Claude needs your permission to use Bash","tool":"Bash"}}
 {"t":"terminal.answer","id":"r9","terminal":"t-01","ask":3,"input":"MQ=="}
 {"t":"reply","reqId":"r9","ok":true,"value":{}}
 ```
@@ -186,7 +189,7 @@ A CLI's hooks can tell the node the conversation's own words: `terminal.notify` 
 - The two texts are in the node's memory only, until the terminal is closed or the node stops. No frame, listing or log holds them.
 - `prompt` is cut to 1,000 characters and `answer` to 2,000. Line breaks stay (each as `\n`), a tab becomes a space, and control characters and characters with no width are dropped.
 - The first prompt stays the first: after `/clear` or a resumed conversation in the same terminal it is still the old one. An `answer` stays until a later `done` brings another.
-- `--stdin` reads at most 64 KiB, and waits half a second for the JSON. Longer, broken or later than that, the state is sent without words.
+- `--stdin` reads at most 1 MiB, and waits half a second for the JSON. Longer, broken or later than that, the state is sent without words.
 - With another state than its own, `prompt` or `answer` is ignored.
 - An older node ignores `prompt` and `answer` and refuses `terminal.said` (`node.info` lists what a node has). An older `orrery node notify` takes `--stdin` with these states and reads nothing.
 
@@ -195,7 +198,7 @@ A CLI's hooks can tell the node the conversation's own words: `terminal.notify` 
 `terminal.input` writes keys, always. For text plus Enter, add `guard`: the node writes it only when it answers nothing the agent asks, checked as it is written. The reply is else `ok: false`, with nothing written:
 
 - `code: "asking"`: a question is open (it has an `ask`). Both guards refuse it.
-- `code: "may_be_asking"`: a needs-you without an `ask` (a bell, a notification), an open question beside which another tool reported `working`, or a question that ended with anything but `done`: somebody typed at it, or another tool of the same agent reported `working`. `guard: "asking"` refuses it; send again with `guard: "asked"` once the person has looked.
+- `code: "may_be_asking"`: a needs-you without an `ask` (a bell, a notification), an open question beside which another tool reported `working`, or a question that ended with anything but `done`: somebody typed at it, or another tool of the same agent reported `working`; or a tool named by `terminal.asking`, until the turn is `done`, and for an unlisted one until somebody has also typed at it. `guard: "asking"` refuses it; send again with `guard: "asked"` once the person has looked.
 
 ```json
 {"t":"terminal.input","id":"r10","terminal":"t-01","data":"Zml4IGl0DQ==","guard":"asking"}

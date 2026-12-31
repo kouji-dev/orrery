@@ -5,6 +5,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- **Allow** and **Deny** in Needs you show for commands, file edits and web fetches. Plans, questions and other prompts are answered in the conversation: press the row to open it. A machine whose Orrery is older shows no buttons until it is updated.
 - Pin a folder: right-click it and press **Pin**. Its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
 - Before going back to an older version: it can close or delete a pinned folder, and it refuses `config-ade.toml` if you bound a key to `pin-folder`.
 - Each folder in the sidebar can say what it is: right-click it, **Description…**. Then every row has two lines; a folder you did not describe shows the folder its sessions share. Without a description the list looks as before.

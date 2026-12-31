@@ -1206,6 +1206,50 @@ fn a_launcher_names_the_keys_that_answer_a_permission() {
     );
 }
 
+/// Decision 0216: Allow and Deny are for the tools the shipped launcher lists, and its hook decides nothing.
+#[test]
+fn claude_code_lists_no_plan_and_no_question() {
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml");
+    let m = ExtensionManifest::from_path(&shipped).unwrap();
+    let l = &m.launchers()[0];
+    let settings: serde_json::Value = serde_json::from_str(&l.args[1]).unwrap();
+    let asked = &settings["hooks"]["PermissionRequest"];
+    assert_eq!(asked.as_array().unwrap().len(), 1);
+    assert!(asked[0].get("matcher").is_none(), "every tool is named");
+    let hook = &asked[0]["hooks"][0];
+    assert_eq!(hook["async"], true, "the CLI never waits for it");
+    let tools: Vec<&str> = hook["command"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("orrery node asking --tools ")
+        .unwrap()
+        .split(',')
+        .collect();
+    assert_eq!(
+        tools,
+        [
+            "Bash",
+            "PowerShell",
+            "Edit",
+            "Write",
+            "NotebookEdit",
+            "WebFetch"
+        ]
+    );
+    for tool in ["ExitPlanMode", "AskUserQuestion"] {
+        assert!(!tools.contains(&tool), "{tool}");
+    }
+    assert_eq!(
+        settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"],
+        "orrery node notify --state working --stdin",
+        "the node learns which tool finished"
+    );
+    for arg in &l.args {
+        assert!(!arg.contains(['|', '&', '<', '>', '^']), "{arg}");
+    }
+}
+
 /// `[settings]`: the keys an extension keeps in `[extensions.<id>]`, with their values.
 #[test]
 fn settings_name_each_key_and_its_values() {

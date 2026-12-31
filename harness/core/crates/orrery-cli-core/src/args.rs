@@ -232,11 +232,26 @@ pub enum NodeCommand {
         /// The question's words (the node keeps 300 characters).
         #[arg(long, value_name = "TEXT")]
         text: Option<String>,
-        /// Read the hook's JSON from stdin (at most 64 KiB, half a second) and
+        /// Read the hook's JSON from stdin (at most 1 MiB, half a second) and
         /// take its words: `message` for `--ask` when `--text` is not given,
-        /// `prompt` with `working`, `last_assistant_message` with `done`.
+        /// `prompt` and `tool_name` with `working`, `last_assistant_message`
+        /// with `done`.
         #[arg(long)]
         stdin: bool,
+    },
+    /// Tell the node which tool the agent in one of its terminals is about to
+    /// ask a permission for: what an agent CLI's hook runs before its prompt
+    /// (decision 0216). Reads `tool_name` from the hook's JSON on stdin (at
+    /// most 1 MiB, half a second). Prints nothing and exits 0, so it decides
+    /// nothing for the CLI; outside a node's terminal it does nothing.
+    Asking {
+        /// The terminal: `$ORRERY_TERMINAL` when unset.
+        #[arg(long, value_name = "ID")]
+        terminal: Option<String>,
+        /// The tools whose prompt the launcher's `answers.permission` keys
+        /// answer, compared whole. Only those get Allow and Deny.
+        #[arg(long, value_name = "NAMES", value_delimiter = ',', required = true)]
+        tools: Vec<String>,
     },
 }
 
