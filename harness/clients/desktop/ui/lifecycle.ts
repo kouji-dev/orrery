@@ -94,7 +94,7 @@ async function launch(s: Session, extra: Picks): Promise<number> {
   // the window brings it back as a second tab of that name, with its old screen.
   const ended = (t: Tab) => t.kind !== "view" && t.name === s.name && !alive(t.status());
   // Orrery's own agent whose open failed may still run on the node: a second one starts only once it is over.
-  await Promise.all(tabs().filter((t) => t.kind === "orrery" && ended(t)).map(endTab));
+  await Promise.all(tabs().filter((t) => t.kind === "orrery" && ended(t)).map((t) => endTab(t)));
   for (const t of tabs().filter(ended)) if (t.terminal) void ask(t.machine, { t: "terminal.close", terminal: t.terminal }).catch(() => undefined);
   tabs.update((l) => l.filter((t) => !ended(t)));
   if (s.run)
@@ -174,14 +174,18 @@ async function close(name: string): Promise<void> {
 
 /**
  * As `close`, for a caller that goes on to something its agent must not see (its folder removed, a second agent):
- * rejects when one could not be ended, whose tab stays.
+ * rejects when one could not be ended, whose tab stays. `gone`: `endAll`'s.
  */
-export const closeForGood = (name: string): Promise<void> => endAll(tabs().filter((t) => t.kind !== "view" && t.name === name));
-/** Ends what each of these tabs runs, and resolves once all are over; rejects when one could not be ended, whose tab stays. */
-export async function endAll(mine: Tab[]): Promise<void> {
+export const closeForGood = (name: string, gone = false): Promise<void> => endAll(tabs().filter((t) => t.kind !== "view" && t.name === name), gone);
+/**
+ * Ends what each of these tabs runs, and resolves once all are over; rejects when one could not be ended, whose tab
+ * stays. `gone`: their session is deleted, so what a program that ended by itself left running is named too: nothing
+ * else in the window would say it any more.
+ */
+export async function endAll(mine: Tab[], gone = false): Promise<void> {
   // An ended terminal has nothing left to run; Orrery's own agent is asked of the host, which knows.
   const over = (t: Tab) => t.kind !== "orrery" && !alive(t.status());
-  await Promise.all(mine.map((t) => (over(t) ? closeTab(tabs().indexOf(t), false) : endTab(t))));
+  await Promise.all(mine.map((t) => (over(t) ? closeTab(tabs().indexOf(t), false, gone) : endTab(t))));
 }
 
 /** Every confirm question goes through here: one asked while another shows waits its turn (`asking.ts`). */
@@ -306,7 +310,7 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
     // Started since it was read as stopped: ending it is not what the person said yes to, and has no Undo.
     if (!was && running()) kept(CHANGED);
     const before = nextInFolder(sessions(), session);
-    await endAll(tabsOf(s)).catch((e) => (say(`✗ ${notStopped(session)}: ${explain(e)}`), kept({ why: notStopped(session), fix: LOOK })));
+    await endAll(tabsOf(s), true).catch((e) => (say(`✗ ${notStopped(session)}: ${explain(e)}`), kept({ why: notStopped(session), fix: LOOK })));
     await removeSession(session).catch((e) => (say(`✗ ${by.who} could not delete “${session}”: ${explain(e)}`), kept({ why: NOT_SAVED, fix: LOOK })));
     // What ran cannot come back, and an Undo would lose a key Orrery does not know: no Undo for those, nor where its line could not show.
     if (!was && !why.odd && by.undoFree()) by.offer(session, () => putBack(s, before));
@@ -328,7 +332,7 @@ export function remove(session: string, by?: Asker, id?: string): Promise<void |
   const why = saveRefusal();
   if (why) return (say(`✗ ${session} is kept: ${why}`), Promise.resolve());
   const s = sessionOf(session);
-  const over = () => closeForGood(session).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
+  const over = () => closeForGood(session, true).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
   // One with a key Orrery does not know asks: Undo would bring it back without the key.
   if (s && !s.worktree && !odd().sessions?.[session] && deleteAsks(!!liveTab(session)) === "undo") {
     const before = nextInFolder(sessions(), session);

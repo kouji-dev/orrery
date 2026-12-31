@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { buttonsFor, deskOf, draft, dropAt, followIn, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
+import { buttonsFor, copiesOf, deskOf, draft, dropAt, followIn, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -121,4 +121,11 @@ test("a_row_whose_id_is_made_from_its_name_still_follows_one_rename", () => {
 test("desk_sessions_gain_the_id_that_stays_and_keep_the_name_as_id", () => {
   const d = deskOf({ lay: lay(["a"]), folders: ["f"], folderOf: {}, front: "f", sessions: [{ id: "s-1", name: "a", folder: "f", running: false, agent: null }, { name: "b", folder: "f", running: false, agent: null }], local: "local" });
   eq(d.sessions.map((s) => [s.id, (s as { sessionId?: string }).sessionId ?? null]), [["a", "s-1"], ["b", null]], "id is the name; sessionId is the row's id");
+});
+
+test("Panes: a viewer has one copy for all the files it draws, and none when all are Text", () => {
+  const tabs = [{ id: "t", split: "row" as const, panes: [{ id: "ed", session: "pane:ed", kind: "files:editor", items: ["a.csv", "b.csv", "c.csv"].map((id) => ({ id, title: id })), item: "a.csv" }] }];
+  const files = { key: "files:editor@ed", ext: "files", pane: "editor", id: "ed" };
+  eq(copiesOf(tabs, () => ["tables:table"]), [files, { key: "tables:table@ed", ext: "tables", pane: "table", id: "ed" }], "Files' own, then the viewer's");
+  eq(copiesOf(tabs, () => []), [files], "Files' own alone");
 });

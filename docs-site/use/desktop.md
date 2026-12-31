@@ -38,8 +38,8 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 |---|---|
 | Top bar | The mode (**Agent** or **IDE**), previous and next session, **Review queue** while review comments wait, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). A [pinned folder](#pin-a-folder) comes first, with a pin where the ✕ is. |
 | Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
-| Rail (left) | Your folders, one line each: its initial, the strongest state of its sessions, its name, how many sessions it holds. A press shows the folder (and puts its tab back in the top bar when it was closed). A pinned folder has a small pin before its count. `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
-| Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, what a waiting agent asked for, and a button for each view that applies to it. |
+| Rail (left) | Your folders, one row each: its initial, the strongest state of its sessions, its name, how many sessions it holds, and [its line](#a-line-for-a-folder-and-for-a-session). A press shows the folder (and puts its tab back in the top bar when it was closed). A pinned folder has a small pin before its count. `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
+| Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, [its line](#a-line-for-a-folder-and-for-a-session), what a waiting agent asked for, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
 | Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
 | Bottom strip | One line: what runs, what needs you, folders and sessions, the machines, the directory and `keys` on the left (a message takes the directory's place for the few seconds it shows); footer views take the rest, ending at the right. Performance there reads `cpu 4%  memory 1.3 GB  6 processes  frame 6 ms  details ›` in the same type; **details** (or a press on the figures) opens its processes in a dialog: the totals, then every process in a table you sort by pressing a column's header. |
@@ -270,7 +270,7 @@ Organizing:
 - **Delete folder** (not a [pinned one](#pin-a-folder): unpin it first): its sessions move to the folder `home`. **Undo** shows in the footer for 8 seconds, with the
   sidebar hidden too.
 - **Delete session…** (a session tab's menu): a stopped session goes at once, with **Undo** in the footer for 8
-  seconds, which puts it back where it was in its folder. A running one asks first, since stopping it cannot be undone.
+  seconds, which puts it back where it was in its folder, with its line. A running one asks first, since stopping it cannot be undone.
   A session New session made a worktree for (`worktree = true` in its `[[sessions]]` row) always asks, with the tick
   **Also remove its worktree and branch** (off). Ticked, the app runs `git worktree remove <dir>`, then
   `git branch -d <branch>`, in the repository's own folder, before the session goes.
@@ -363,6 +363,56 @@ of sessions and `pinned` in its tooltip.
 - The pin is a rule of the app, not a lock: a program that can write your files can remove it.
 - Orrery Desktop 0.30.21 ignores `pinned` and can close or delete the folder; a version before it does not start
   with the key. 0.30.21 and earlier also refuse the whole file when `pin-folder` is in `[keys.bind]`.
+
+### A line for a folder and for a session
+
+A folder's row says what the folder is, and a session's header says what the session is for. Write the line yourself, or
+leave it to what the app already knows. No agent and no model is asked for it.
+
+| | Its line, the first there is | Where it shows |
+|---|---|---|
+| Folder | What you wrote · the folder its sessions share (`~/code/payments`; on another machine `mac-mini · /home/me/code`) · **In 3 folders** · **No sessions yet** | Under its name in the sidebar, in its tooltip, in Go to |
+| Session | What you wrote · the title its agent gave its window | In its pane's header, in its tab's tooltip, in Go to, and in Needs you once it is done |
+
+- **Write a folder's:** right-click its row or its tab, **Description…**, and type it under the name.
+- **Write a session's:** right-click its tab, **Line…**, and type it in the header.
+- `enter` saves, `esc` leaves it as it was, and an empty line goes back to what the app knows.
+- **By hand:** `description` on the folder's `[[folders]]` row, and `[layout.lines]` with the session's `id`.
+
+```toml
+[[folders]]
+name = "payments"
+description = "Card payments and refunds"
+
+[layout.lines]
+s-7f3a = "Rework refunds"
+```
+
+While no folder has a description, rows are 28 points high and the folder's line is in the tooltip. Once one has, every
+row has two lines and is 44 high.
+
+A session that waits for you shows its question in the header, beside the bell: **Asks:**, then the agent's own words
+when it gave them (**Asks: Claude needs your permission to use Bash**). Your line may stand beside it. The agent's title does not: any text a program prints can set a title, and it would stand next to the
+answer.
+
+**Limits:**
+
+- Two-line rows fit 17 folders in 800 points instead of 27. No setting keeps the old height once a folder is described.
+- Your line is 120 characters at most. A longer one written by hand in the file is cut at 300.
+- The narrowest sidebar shows about 24 characters; the tooltip has the rest.
+- The sidebar has no line for its sessions, and its filter does not look at folders' lines. Go to does.
+- A title is the program's: it can be wrong or old, and not every agent sets one. One that only repeats a path, the
+  agent's name, the session's or the folder's is not shown.
+- The title is read when the session's state changes, so it can be behind the one in the terminal.
+- A shell and Orrery's own agent have only the line you write. So does a stopped session.
+- A session in a worktree of its own does not count for the folder its sessions share.
+- **Description…** needs the full sidebar: with icons only, or in a window too narrow for it, the footer says what to do.
+- What a repository's `config-ade.toml` sets is not changed here: the items read **set by the repository**. Its
+  folders' descriptions show; a `[layout.lines]` in it is ignored.
+- A line you change in the file by hand shows at the next start.
+- The lines are in `config-ade.toml`: whoever you share that file with reads them.
+- Orrery Desktop 0.30.21 names both keys in a notice, ignores them and keeps them in the file. A version before it does
+  not start with them.
 
 ### A folder's own setup
 
@@ -512,8 +562,9 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 
 A session runs whether a tab shows it or not.
 
-- **Stop** (the red square: a pane's header, a session tab's menu) ends its terminal, or Orrery's own agent and what
-  it runs, and keeps the session. It asks first while an agent works or waits for you (a permission, a question): both end what
+- **Stop** (the red square: a pane's header, a session tab's menu) ends its program and what runs under it, or
+  Orrery's own agent and what it runs, and keeps the session. What detached itself goes on and is named
+  ([What a Stop leaves running](#what-a-stop-leaves-running)). It asks first while an agent works or waits for you (a permission, a question): both end what
   it was doing. It does not ask for a shell or an agent sitting idle. A stopped pane shows **Stopped**, its directory and
   **Start**: its screen is gone.
 - **Start** (the play button) starts it again, fresh.
@@ -527,11 +578,56 @@ strongest state of its sessions.
 It is all in `config-ade.toml` (`[[folders]]`, `[[sessions]]`), and writing the file by hand does the same
 ([Configuration keys](../reference/config-keys.md)).
 
+### What a Stop leaves running
+
+**Stop** and **Delete session…** end the session's program, and every program under it: a dev server your agent started
+goes with it, and its port is free again. A program that detached itself from the session is not ended. Neither is one
+with a window of its own, such as an editor. The footer names them for 8 seconds:
+
+`payments is stopped. Still running: node, postgres.` **End them**
+
+**End them** ends those programs too. It asks one with a window to close, so an editor can still ask you to save. The
+footer then says what ended, or what still runs. The footer's notices keep the names, their process ids and the button,
+until all of it has ended.
+
+| You want | Do |
+|---|---|
+| A server gone with its session | **Stop**, then **End them** if it is named |
+| A server that outlives its session | Leave the program in the terminal (`exit`) instead of pressing **Stop**, or start it detached (`setsid my-server &` on Linux) |
+| A detached program that is not named | Start it without the variable `ORRERY_TERMINAL_RUN`, which says which session it comes from |
+
+**Limits:**
+
+- What ended does not come back: **Undo** of a delete brings the session back, not its programs.
+- Programs in WSL and in Docker are not seen: neither ended nor named. The same goes for services and scheduled tasks.
+- A detached program without `ORRERY_TERMINAL_RUN` (you or it removed it) is not named.
+- A session that ends by itself, by `exit` or a crash, ends and names nothing. Deleting it before you
+  start it again names what it left.
+- A tool several sessions use (tmux, a Gradle daemon) is named by the session that started it first. **End them** ends it
+  for all of them.
+- An `orrery node` started in a session is neither ended nor named: it has sessions of its own.
+- Windows ends a program at once. Linux and macOS give it 2 seconds to finish first.
+- Windows: a console window opened from the session (`start powershell`) does not count as a window of its own. What
+  runs in it is under the session, so it ends with it and is not named.
+- Linux and macOS do not say which program has a window: one still under the session's program ends with it.
+- A program with more rights than Orrery's service is named with no **End them**: end it with those rights. On
+  Windows one that runs as another account is not named.
+- On another machine, an older service there ends the program alone and names nothing.
+- When the service cannot read the machine's programs, it ends the session's program alone, and the footer says so:
+  `What it started may still run: Orrery could not read the list of programs.`
+- At most 50 programs of a session are named; the rest are a number (`and 12 more`), and **End them** ends those too.
+- Several sessions stopped together share one line. One that takes more than 5 seconds is told after the others.
+- Once a machine's service has started again, or after 32 later stops there, it no longer knows what a stop left: **End
+  them** then ends nothing, says so and goes. End those programs yourself.
+- While the machine is not connected, **End them** says so and stays in the notices: connect the machine, then press it
+  again.
+- **Stop all and quit** ends the same programs, and nothing is named: the window is gone.
+
 ### The compact sidebar
 
 The rail button of the top bar, or `ctrl+b` (anywhere but a session's terminal, which keeps it), narrows the rail to icons: one for each folder (its initial, a dot
-for the strongest state of its sessions; its name and count in the tooltip). A press shows the folder. The choice
-is kept: `[layout] rail = "icons"` in `config-ade.toml`. The filter and renaming need the full rail.
+for the strongest state of its sessions; its name, its line and its count in the tooltip). A press shows the folder. The choice
+is kept: `[layout] rail = "icons"` in `config-ade.toml`. The filter, renaming and **Description…** need the full rail.
 
 Above the icons the top bar keeps the Orrery logo. Point at it (or reach it with `tab`) and the open-sidebar button
 takes its place; press it, or `ctrl+b`, and the rail slides open from the left while the logo stays where it is.
@@ -563,7 +659,7 @@ An extension's view can sit in the sidebar, in a section over the folders (`side
 
 - **A press on the header folds it** to the header alone, and opens it again. The fold is kept (`[layout] folded`).
 - **Each section has a set height,** a share of the sidebar (`30%`) or pixels (`240px`), 25% when the extension gives none. Set another in `[layout.height]`. The view scrolls inside its section, if it draws a scroll area; a view that does not loses what is past its height.
-- **The folders and sessions stay in the middle** and fill what the sections leave. They always keep their header and three rows. When the sections ask for more than the rest, each is cut by the same share.
+- **The folders and sessions stay in the middle** and fill what the sections leave. They always keep their header and three rows (of 28 points, or of 44 once a folder is [described](#a-line-for-a-folder-and-for-a-session)). When the sections ask for more than the rest, each is cut by the same share.
 - **Several sections stack** at each end, in the order of `[layout] sidebar-top` and `sidebar-bottom`.
 
 ```toml
@@ -602,7 +698,8 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
   already open is shown, not opened twice. The file is editable; `ctrl+s` saves it and `ctrl+shift+s` saves every
   open file. `ctrl+w` closes the shown file, and the pane when it was the last. Closing a file with unsaved changes
   asks first (**Discard** or keep it). The pane comes from the Files extension ([Panes](../extend/views.md#panes)); a
-  tab saved by an older version with a file of its own opens as a Files pane with that file.
+  tab saved by an older version with a file of its own opens as a Files pane with that file. Some files can show as
+  more than text: [Table and Text](#table-and-text).
 - **A Markdown file's outline.** A Markdown file opens on its preview; `alt+p` cycles Source, Preview and Both. Its
   headings are a column of ticks at the left of the text: point at them and the list opens; press a name and the text
   scrolls to it. From the keyboard, `ctrl+shift+o` opens the list with the keys: `↑` and `↓` move, typing narrows it
@@ -618,6 +715,55 @@ Review), a shell or an agent. A plain shell in your home folder shows none.
   `[extensions.changes] list`) with each file's diff beside it. It only shows the changes: staging, commits and
   pushes are the terminal's or the agent's. A row's right-click menu has **Discard changes**, which asks first.
 - Each pane of a group has its own buttons and panel.
+
+### Table and Text
+
+Install **Tables** from **Extensions**, and a `.csv` or `.tsv` file opens in the Files pane as rows and columns, with
+the line each row has in the file. An extension that shows a kind of file is a **viewer**, and
+[you can write one](../extend/views.md#show-a-kind-of-file).
+
+At the end of the strip of files, the switch says how the file is shown:
+
+| You see | Press |
+|---|---|
+| `Table` `Text` | One of them: this file changes at once, and every file with its ending opens that way from now on. The footer says so. |
+| `Table` `Text` **▾** | ▾ for the list, when several viewers open this kind of file. None opens by itself until you press one. |
+| **this folder's Grid**, on the switch and in the list | A viewer that comes with a repository. It never opens by itself, and a press shows that one file with it. |
+
+**Show the file in front another way**, in Commands, goes to the next one. The first time in a run that a file opens in
+a viewer you did not choose, the footer names it and offers **Text**.
+
+By hand, it is a line for each ending in your `config-ade.toml`, taken as soon as you save:
+
+```toml
+[layout.open]
+csv = "tables:table"   # <extension>:<pane>
+tsv = "text"
+```
+
+In a table, the arrows, `page up`, `page down`, `home` and `end` move the picked cell, with `ctrl` `home` and `end` go to
+the first and last row, and `ctrl+c` copies the cell on one line, its line
+breaks as spaces (**Text** has the exact words). A match opened from Search is picked. A file opens again where you left it,
+as a table and as text.
+
+**Limits:**
+
+- **Viewers only show.** To edit, press **Text**. A file with unsaved changes is text, and one you edited stays text
+  after it is saved, until you press.
+- **A viewer that goes wrong while it runs is not noticed.** Press **Text**: the switch is the app's and always answers.
+  One that cannot start gives you Text by itself, with the reason in the footer; press its name to try again.
+- **A viewer you turn off or remove** takes its switch along, and the file is text. Your choice stays for when it is back.
+- **Size:** a viewer reads text up to 4 MiB and a picture up to 5 MiB. Text stops at the same 4 MiB.
+- **By the last ending alone:** `plan.drawio.svg` is `svg`, and `Makefile` has none. No folders, no patterns.
+- **A changed CSV opens as a table,** not on its changes: press **Text**, or use Changes.
+- **Files' own keys** (find, go to a line) work while the file is text. `ctrl+w` closes it either way.
+- **A table** takes the first line as its titles, guesses the separator from the first 10 lines and shows 200 columns at
+  most. It does not sort or filter.
+- **A repository cannot choose for you:** `[layout.open]` in its `config-ade.toml` is not read.
+- **An agent** that opens a file opens it as you would see it. It cannot change your choice.
+- **Memory:** a viewer is one more running view in each Files pane that has such a file, 256 MB at most each.
+- **Orrery Desktop 0.30.21** names `layout.open` in a notice, ignores it and shows text; a version before it does not
+  start with it.
 
 ### With the window closed
 
@@ -646,11 +792,11 @@ the list: **Open Orrery**, then **Quit Orrery**. A press on the icon opens the w
 
 ### Menus
 
-A right press opens a menu on: a session's tab (Close tab, Close others, Close to the right, then Rename,
+A right press opens a menu on: a session's tab (Close tab, Close others, Close to the right, then Rename, Line…,
 Edit session…, Move to folder, Start / Continue / Stop, Delete session…), a group's tab (Rename group and the
 Close items), a pane's … (Split right, Split down, Swap with…, Move
 to a new tab, Open view ›, Reveal in file manager, Copy path, Start / Continue / Stop, Close pane), a folder
-(New session here, Rename, Delete folder: on its row in the sidebar or its tab in the top bar), a
+(New session here, Rename, Description…, Pin, Remove duplicate sessions, Delete folder: on its row in the sidebar or its tab in the top bar), a
 pane's view tab (Hide this view, Reload). A button's … (a pane's, a Needs-you row's) and the caret beside
 **New session** open theirs under the button.
 
@@ -729,7 +875,8 @@ The bell lists every agent that waits for you, the latest first: one that asks a
 that is done. A press goes to that agent, as Next session that needs you does: its pane comes in front, opened when
 no tab shows it; you answer in its own tab. The dot on the bell is amber while a question
 is open. A question stays until you answer it, also while other tools or sub-agents of the same agent go on; moving in
-its prompt with the arrows is no answer. A reply that failed is listed too.
+its prompt with the arrows is no answer. A reply that failed is listed too. A row that is done says what its session is
+for ([its line](#a-line-for-a-folder-and-for-a-session)), or **Ready for you to look at** when it has none.
 
 When an agent asks a permission and its CLI says so (Claude Code, through its hook), its row reads **"needs your
 permission"** with the prompt's words under the name, and offers **Allow** and **Deny** on the right. A button
@@ -969,6 +1116,8 @@ folders. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it t
 
 - Each session's row ends with its state: its mark and a word (**running**, **working**, **needs you**, **stopped**).
   Typing the word finds the sessions in that state (`needs you`).
+- A session is found by [its line](#a-line-for-a-folder-and-for-a-session), its folder and its directory too, and a
+  folder by its description.
 - Picking a folder shows it, as a press on it in the sidebar does; **New session** in it is on its strip and its menu.
 - **Limits:** the button gives way to the folder tabs when the top bar is crowded (as previous and next do): the key
   and Commands still open it. The state is the session's as the window knows it; a session on a machine that is not

@@ -514,7 +514,7 @@ fn pinning_a_folder_puts_its_tab_first_and_leaves_its_row_in_place() {
         rows,
         "no row of the sidebar moved"
     );
-    app.wait_for("id:rail >> label:Folder beta, pinned")
+    app.wait_for("id:rail >> label:Folder beta, ~, 1 session, pinned")
         .unwrap();
     // alpha is still in front, and the session that names no folder is still under it: the list's first folder.
     app.press("id:strip-more").unwrap();

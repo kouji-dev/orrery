@@ -6,7 +6,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import assert from "node:assert/strict";
 // @ts-ignore node resolves the .ts file itself
-import { ANSI_DARK, asText, copyAtRelease, isKey, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, findMatches, pathOfUri, quotePath, textBetween, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
+import { ANSI_DARK, asText, copyAtRelease, isKey, caretShape, caretStyle, cellAt, gridFontSize,clipboardWrites, colourReplies, colourState, oscRgb, fromBase64, findMatches, pathOfUri, quotePath, textBetween, titles, trackModes, urlAt, dragStep, fittedFontSize, type Caret, type DragState, windowColours, type Modes } from "./sgr.ts";
 
 const DARK = { ansi: ANSI_DARK, fg: "#dee0e2", bg: "#121315" };
 const run = (...chunks: string[]) => {
@@ -354,6 +354,23 @@ test("dragStep: a move with no button is the program's hover, and a release with
   assert.deepEqual(mouse([{ kind: "move", cell: [1, 1], held: true }]).heard, ["drag"]);
 });
 
+test("titles_ended_by_bel_or_st", () => {
+  assert.deepEqual(titles("a\x1b]0;one\x07b\x1b]2;two; three\x1b\\c"), ["one", "two; three"]);
+  // Cleared by its program; the icon's name (OSC 1) and the clipboard (52) are not titles.
+  assert.deepEqual(titles("\x1b]0;\x07"), [""]);
+  assert.deepEqual(titles("\x1b]1;icon\x07\x1b]52;c;aGk=\x07"), []);
+  assert.equal(titles(`\x1b]0;${"x".repeat(5000)}\x07`)[0].length, 1000);
+});
+
+test("an_open_title_is_not_one", () => {
+  assert.deepEqual(titles("\x1b]0;cut across two chunks"), []);
+  assert.deepEqual(titles("\x1b]0;open\x1b[2J\x07"), []);
+});
+
+test("titles_of_plain_output_is_empty", () => {
+  assert.deepEqual(titles("]0;no escape\x07 \x1b[1mbold\x1b[0m"), []);
+});
+
 /** How many regex runs and `lastIndexOf` scans `fn` makes: every regex method goes through `RegExp.prototype.exec`. */
 function scans(fn: () => void): number {
   const [exec, lastIndexOf] = [RegExp.prototype.exec, String.prototype.lastIndexOf];
@@ -380,10 +397,10 @@ test("output: a chunk with none of the sequences is not scanned for them, and co
   const st = colourState();
   let out: unknown[] = [];
   const n = scans(() => {
-    out = [trackModes(m, plain), caretShape(plain, "bar"), clipboardWrites(plain), colourReplies(plain, DARK), windowColours(st, plain, DARK)];
+    out = [trackModes(m, plain), caretShape(plain, "bar"), clipboardWrites(plain), titles(plain), colourReplies(plain, DARK), windowColours(st, plain, DARK)];
   });
   assert.equal(n, 0);
-  assert.deepEqual(out, [false, "bar", [], [], plain]);
+  assert.deepEqual(out, [false, "bar", [], [], [], plain]);
   assert.deepEqual([m.mouse, m.motion, st], [false, 0, colourState()]);
 });
 

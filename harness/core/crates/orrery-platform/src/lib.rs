@@ -224,6 +224,17 @@ pub struct Limits {
     pub console: Console,
 }
 
+/// Where a process comes from and when it started, read in one go: a parent and a start of two different processes never
+/// mix, whatever ends in between.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Born {
+    /// Its parent's id.
+    pub parent: u32,
+    /// The system's own value (Windows: a `FILETIME`; Linux: clock ticks since the boot; macOS: microseconds). Only
+    /// compared with another one of this machine.
+    pub started: u64,
+}
+
 /// Spawning, containing and ending processes.
 pub trait Processes {
     /// Whether the kernel enforces a memory ceiling here.
@@ -231,6 +242,9 @@ pub trait Processes {
     /// Whether a detached start needs a hop through the shell (Windows, whose
     /// child inherits the handles of a pipe a script reads to its end).
     const DETACH_NEEDS_HOP: bool = false;
+    /// Whether a process whose parent ended is given another one (Unix), so that a parent's id is always the parent's.
+    /// Windows keeps the id of the one that ended, which another process may have by now.
+    const ORPHANS_ARE_ADOPTED: bool = false;
     /// The `PATH` a terminal the person opens has, when a started app does not get it: one opened from the Finder
     /// or a desktop launcher has the system's bare `PATH`, without Homebrew, nvm or `~/.local/bin`, so `claude`
     /// is "not found" in it and in everything it starts. `None` where an app already has the person's `PATH`
@@ -268,6 +282,37 @@ pub trait Processes {
     }
     /// Start it so it outlives this process and this terminal.
     fn detach(cmd: &mut Command, breakaway: bool);
+    /// Where process `pid` comes from; `None` when it runs no more (a zombie included).
+    ///
+    /// # Errors
+    ///
+    /// The system does not say: another account's process.
+    fn born(pid: u32) -> io::Result<Option<Born>>;
+    /// End one process, and only the one that started at `started` ([`Born::started`]): an id used again is left alone.
+    /// Asked first (`SIGTERM`); `now` does not ask (`SIGKILL`). Windows never asks. Already gone is `Ok`.
+    ///
+    /// # Errors
+    ///
+    /// `PermissionDenied`: the system does not let this user end it.
+    fn end_process(pid: u32, started: u64, now: bool) -> io::Result<()>;
+    /// The processes with a window a person can see. A console's window is not its program's. Empty where the system
+    /// does not say (Linux, macOS).
+    ///
+    /// # Errors
+    ///
+    /// The windows cannot be listed.
+    fn windows() -> io::Result<Vec<u32>> {
+        Ok(Vec::new())
+    }
+    /// Ask the windows of that one process to close, as their close button does. Nothing where [`Self::windows`] is empty.
+    ///
+    /// # Errors
+    ///
+    /// `PermissionDenied`: the program has more rights than this one.
+    fn ask_close(pid: u32, started: u64) -> io::Result<()> {
+        let _ = (pid, started);
+        Ok(())
+    }
     /// Whether this process runs as root.
     fn is_root() -> bool {
         false

@@ -6,9 +6,10 @@
 
 use base64::Engine as _;
 use orrery_proto::terminal::{
-    AskKind as WireAskKind, AttachReply, InputGuard, NODE_PROCESSES, NOT_ASKING_MESSAGE,
-    StateRoute, TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk,
-    TerminalFrame, TerminalInfo, TerminalRequest, TerminalState,
+    AskKind as WireAskKind, AttachReply, InputGuard, LEFT_MAX, LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE,
+    LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute, TERMINAL_ANSWER_MAX,
+    TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk, TerminalFrame, TerminalInfo,
+    TerminalRequest, TerminalState, plain_line,
 };
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ use super::log::ChunkSeq;
 use super::signals::{Activity, AskKind, Asked, Route};
 use super::size::TerminalSize;
 use super::stream::SubId;
+use super::tree::{Found, Why};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
@@ -50,8 +52,10 @@ pub enum Ask {
         terminal: String,
         size: TerminalSize,
     },
-    /// Stop and forget.
-    Close { terminal: String },
+    /// Stop and forget; with `tree`, what it started too.
+    Close { terminal: String, tree: bool },
+    /// End what a close with `tree` named.
+    EndLeft { terminal: String },
     /// What its hooks say it is doing, and what a needs-you asks.
     Notify {
         terminal: String,
@@ -140,7 +144,17 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             terminal,
             size: TerminalSize::new(cols, rows),
         },
-        TerminalRequest::Close { terminal } => Ask::Close { terminal },
+        TerminalRequest::Close { terminal, tree } => Ask::Close { terminal, tree },
+        TerminalRequest::Left {
+            terminal,
+            end: true,
+        } => Ask::EndLeft { terminal },
+        TerminalRequest::Left { .. } => {
+            return Err(
+                "terminal.left ends what `terminal.close` named: send `end: true`; to only see it, read that close's `left`"
+                    .to_owned(),
+            );
+        }
         TerminalRequest::Notify {
             terminal,
             state,
@@ -214,33 +228,42 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
     })
 }
 
-/// A question's words as a terminal keeps them: control characters dropped
-/// (line breaks and tabs become spaces), and the marks that turn text around
-/// or have no width; trimmed, at most [`TERMINAL_ASK_TEXT_MAX`] characters;
-/// nothing left is no text.
+/// A question's words as a terminal keeps them: [`plain_line`], at most [`TERMINAL_ASK_TEXT_MAX`] characters.
 pub(super) fn clean(text: &str) -> Option<String> {
-    let text: String = text
-        .chars()
-        .filter_map(|c| match c {
-            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
-            c if c.is_control() => None,
-            '\u{AD}'
-            | '\u{61C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-            | '\u{E0100}'..='\u{E01EF}' => None,
-            c => Some(c),
+    plain_line(text, TERMINAL_ASK_TEXT_MAX)
+}
+
+/// Say in `answer` what still runs: `left`, at most [`LEFT_MAX`] of them with `more` for the others, or `null` when
+/// that is not known. A name is a program's own word: one plain line.
+pub fn left(answer: &mut Value, found: Option<&[Found]>) {
+    let Some(found) = found else {
+        answer["left"] = Value::Null;
+        return;
+    };
+    if found.len() > LEFT_MAX {
+        answer["more"] = json!(found.len() - LEFT_MAX);
+    }
+    let named: Vec<LeftProgram> = found
+        .iter()
+        .take(LEFT_MAX)
+        .map(|p| LeftProgram {
+            pid: p.pid,
+            name: plain_line(&p.name, LEFT_NAME_MAX).unwrap_or_else(|| "a program".to_owned()),
+            why: match p.why {
+                Why::Running => LeftWhy::Running,
+                Why::Window => LeftWhy::Window,
+                Why::Refused => LeftWhy::Refused,
+                Why::Stayed => LeftWhy::Stayed,
+            },
         })
         .collect();
-    let text: String = text.trim().chars().take(TERMINAL_ASK_TEXT_MAX).collect();
-    (!text.is_empty()).then_some(text)
+    answer["left"] = json!(named);
+}
+
+/// `terminal.left` for a terminal whose left programs are not known.
+#[must_use]
+pub fn left_unknown() -> String {
+    LEFT_UNKNOWN_MESSAGE.to_owned()
 }
 
 /// `terminal.answer` to a question no longer asked.
@@ -444,6 +467,27 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn what_still_runs_is_bounded_and_null_when_not_known() {
+        let mut answer = json!({});
+        left(&mut answer, None);
+        assert_eq!(answer, json!({ "left": null }));
+        let found: Vec<Found> = (0..LEFT_MAX as u32 + 2)
+            .map(|pid| Found {
+                pid,
+                started: None,
+                name: "node".into(),
+                why: Why::Running,
+            })
+            .collect();
+        for (given, more) in [(LEFT_MAX, None), (LEFT_MAX + 2, Some(2))] {
+            let mut answer = json!({});
+            left(&mut answer, Some(&found[..given]));
+            assert_eq!(answer["left"].as_array().unwrap().len(), LEFT_MAX);
+            assert_eq!(answer["more"].as_u64(), more);
+        }
+    }
+
+    #[test]
     fn requests_read_into_asks() {
         let attach = read(&json!({ "t": "terminal.attach", "terminal": "t-01", "v": 2 })).unwrap();
         assert!(matches!(attach, Ask::Attach { v2: true, .. }));
@@ -465,6 +509,8 @@ mod tests {
         let notify = read(&json!({ "t": "terminal.notify", "terminal": "t", "state": "exited" }))
             .unwrap_err();
         assert!(notify.contains("working"), "{notify}");
+        let left = read(&json!({ "t": "terminal.left", "terminal": "t" })).unwrap_err();
+        assert!(left.contains("`end: true`"), "{left}");
         let app = read(&json!({ "t": "node.processes", "app": "me" })).unwrap_err();
         assert!(app.contains("a process id or null"), "{app}");
     }

@@ -3,6 +3,7 @@
 import { batch, computed, signal, untracked } from "nsh";
 import { call } from "app/orrery.js";
 import { groupByFolder, pinnedStays } from "./pins.js";
+import { folderLines } from "./raildata.js";
 import { saveRefusal } from "./trouble.js";
 
 /** `[[sessions]]`: a terminal the person keeps. Unset `dir` is the home folder; unset `run` is a shell. */
@@ -31,6 +32,11 @@ export interface Session {
    * never starts it (`session-acts.ts` `workspaceRefusal`). Read only: never written to the file.
    */
   workspace?: boolean;
+  /**
+   * The line the person wrote for it (`[layout.lines]`, by its id; the host cleans it). `saveLine` alone changes it: a
+   * save of a new row (an Undo) writes it back, any other save leaves the one there is.
+   */
+  line?: string;
 }
 /** `[[shells]]`. */
 export interface Shell {
@@ -68,6 +74,7 @@ interface All {
  * save; `pinned` one that stays open and first in the top bar (the host answers it `open` too). `pinned` is read
  * only from the host's answer, never set here. `workspace`: the host's mark on a folder a repository's own
  * config-ade.toml sets, not the person's (as on a session's row): the window cannot change it, so it is never pinned.
+ * `description`: what the folder is, one line the host cleans; `saveLine` alone changes it.
  */
 export interface Folder {
   name: string;
@@ -75,6 +82,7 @@ export interface Folder {
   shown?: boolean;
   pinned?: boolean;
   workspace?: boolean;
+  description?: string;
 }
 export const folders = signal<Folder[]>([]);
 export const sessions = signal<Session[]>([]);
@@ -128,7 +136,8 @@ export const saveSession = (session: Session, was?: string, also?: () => void) =
 export const removeSession = (name: string) => ask("sessionRemove", { name });
 /** Into `folder` (null: no folder), above the session `before` (null: last). */
 export const moveSession = (name: string, folder: string | null, before: string | null) => ask("sessionMove", { name, folder, before });
-export const saveFolder = (name: string, was?: string) => ask("folderSave", { was, name });
+/** `description`: a new folder's only (the Undo of a delete), as long as the one listed; `saveLine` changes one. */
+export const saveFolder = (name: string, was?: string, description?: string) => ask("folderSave", { was, name, description });
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
 export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });
@@ -146,6 +155,8 @@ export const setFolderOpen = (name: string, open: boolean): Promise<unknown> => 
 };
 /** Pinned or not (`orrery.folderPin`): nothing changes here before the host's answer, so a refusal has nothing to take back. */
 export const setFolderPinned = (name: string, pinned: boolean) => ask("folderPin", { name, pinned });
+/** The person's line for a folder (by name) or a session (by id), `""` to clear it. The host refuses one over 120 characters. */
+export const saveLine = (at: { folder: string } | { session: string | undefined }, text: string) => ask("lineSave", { ...at, text });
 /** One pass over the lists each time one changes: every reader below looks up, none filters every session. */
 const grouped = computed(() => groupByFolder(folders(), sessions()));
 /** The folder a session is in: its own, or the first one when it names none that exists (a session of a workspace's file). */
@@ -153,6 +164,9 @@ export const folderOf = (session: string): string => grouped().of.get(session) ?
 const NO_SESSIONS: readonly Session[] = [];
 /** The sessions `folderOf` puts in `folder`, in the list's order. Not to be changed: it is the kept list. */
 export const sessionsIn = (folder: string): readonly Session[] => grouped().rows.get(folder) ?? NO_SESSIONS;
+const lines = computed(() => folderLines(folders(), grouped().rows, home()));
+/** What a folder says of itself: its description, else where its sessions are (`folderLines`). */
+export const folderLine = (folder: string): string => lines().get(folder) ?? "";
 export const saveShell = (shell: Shell, was?: string) => ask("shellSave", { was, shell });
 export const removeShell = (name: string) => ask("shellRemove", { name });
 export const setDefaultShell = (name: string | null) => ask("shellDefault", { name });

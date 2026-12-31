@@ -3,6 +3,7 @@
 import { Text, View } from "nsh";
 import { Badge, Muted, ds, palette, fs, radius } from "@getorrery/app/ui";
 import { AGENT, WORKSPACE, type Row as Ext } from "app/extensions.js";
+import { endingsText } from "../viewers.js";
 import { GroupLine, Grants } from "./addons-run.js";
 
 /** One line of the facts: a dim label, then its value in mono; left out when the value is empty. */
@@ -48,6 +49,7 @@ export function Details(p: { r: Ext }) {
       <View style={{ gap: 4 }}>
         <Fact k="author" v={r.builtin && !r.author ? "Orrery" : r.author} />
         <Fact k="runtime" v={r.runtime} />
+        <Fact k="opens" v={r.opens?.length ? `${endingsText(r.opens)} files` : ""} />
         <Fact k="source" v={r.source} />
         <Fact k="kinds" v={r.kinds.join(", ")} />
         <Fact k="tags" v={r.keywords.join(", ")} />

@@ -1270,3 +1270,446 @@ async fn a_name_not_on_the_path_is_refused() {
     );
     assert!(why.contains("not on the PATH"), "{why}");
 }
+
+/// What a Stop ends and what it names. The programs are this one, started again as [`acts_as_a_sessions_program`]: each
+/// writes its pid and its port in the test's folder, and ends by itself when the file `quit` is there or after a minute.
+/// The node under test may end only the pids found there ([`TerminalTable::ending_only`]).
+mod stops {
+    use std::collections::HashSet;
+    use std::net::{TcpListener, TcpStream};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    use orrery_platform::{Os, Processes as _};
+    use orrery_proto::terminal::LEFT_UNKNOWN_MESSAGE;
+
+    use super::*;
+
+    const ACTS: &str = "stops::acts_as_a_sessions_program";
+    /// `<file its pid goes in> <what it does>`, comma separated.
+    const ROLE: &str = "STOPS_TEST_ROLE";
+    const FOLDER: &str = "STOPS_TEST_FOLDER";
+    /// Longer than any test here, so a test that fails leaves nothing behind for long.
+    const LIFE: Duration = Duration::from_secs(60);
+
+    fn helper(program: &Path, role: &str) -> Command {
+        let mut cmd = Command::new(program);
+        // `node` as an argument: what makes a program called `orrery` a node. It filters no other test in.
+        cmd.args([ACTS, "node", "--exact", "--ignored", "--nocapture"])
+            .env(ROLE, role)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // Off the terminal's console: only the node's own ending ends it.
+        Os::detach(&mut cmd, false);
+        cmd
+    }
+
+    /// Not a test: a program of a session, for the tests below.
+    ///
+    /// | Its work | |
+    /// |---|---|
+    /// | `serve:<name>` | start a program that listens on a free port, and stay its parent |
+    /// | `detach:<name>` | the same, through a launcher that ends: it is nobody's child |
+    /// | `node:<name>` | the same as `serve`, named `orrery` |
+    /// | `exit` | end now |
+    #[test]
+    #[ignore = "started by the tests of this module, as the program of a terminal"]
+    fn acts_as_a_sessions_program() {
+        let (Ok(role), Some(folder)) = (std::env::var(ROLE), std::env::var_os(FOLDER)) else {
+            return;
+        };
+        let folder = PathBuf::from(folder);
+        let own = std::env::current_exe().unwrap();
+        let (name, work) = role.split_once(' ').unwrap_or((&role, ""));
+        let mut stays = true;
+        for step in work.split(',').filter(|s| !s.is_empty()) {
+            match step.split_once(':').unwrap_or((step, "")) {
+                ("serve", server) => drop(helper(&own, server).spawn().unwrap()),
+                ("node", server) => {
+                    let orrery = folder.join(if cfg!(windows) {
+                        "orrery.exe"
+                    } else {
+                        "orrery"
+                    });
+                    drop(helper(&orrery, server).spawn().unwrap());
+                }
+                ("detach", server) => {
+                    let mut launcher = helper(&own, &format!("launcher serve:{server},exit"));
+                    launcher.spawn().unwrap().wait().unwrap();
+                }
+                ("exit", _) => stays = false,
+                other => panic!("no such step: {other:?}"),
+            }
+        }
+        let port = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let said = format!(
+            "{} {}",
+            std::process::id(),
+            port.local_addr().unwrap().port()
+        );
+        // Whole or not there at all.
+        std::fs::write(folder.join(format!("{name}.part")), said).unwrap();
+        std::fs::rename(folder.join(format!("{name}.part")), folder.join(name)).unwrap();
+        let until = Instant::now() + LIFE;
+        while stays && Instant::now() < until && !folder.join("quit").exists() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// A node that may end only what this test started.
+    struct Bench {
+        table: Arc<TerminalTable>,
+        may: Arc<Mutex<HashSet<u32>>>,
+        started: Mutex<Vec<(u32, u64)>>,
+        folder: tempfile::TempDir,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let may = Arc::new(Mutex::new(HashSet::new()));
+            let allowed = Arc::clone(&may);
+            let bench = Self {
+                table: Arc::new(
+                    TerminalTable::new()
+                        .ending_only(move |pid| allowed.lock().unwrap().contains(&pid)),
+                ),
+                may,
+                started: Mutex::default(),
+                // On the volume of the test programs, so that one can be there under another name at no cost.
+                folder: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
+            };
+            let orrery = if cfg!(windows) {
+                "orrery.exe"
+            } else {
+                "orrery"
+            };
+            std::fs::hard_link(
+                std::env::current_exe().unwrap(),
+                bench.folder.path().join(orrery),
+            )
+            .unwrap();
+            bench
+        }
+
+        /// A terminal whose program does `work`; it is known as `name`.
+        fn open(&self, name: &str, work: &str) -> String {
+            let opened = self
+                .table
+                .answer(
+                    &json!({ "t": "terminal.open", "command": std::env::current_exe().unwrap(),
+                             "args": [ACTS, "--exact", "--ignored", "--nocapture"],
+                             "cwd": self.folder.path(),
+                             "env": { ROLE: format!("{name} {work}"), FOLDER: self.folder.path() } }),
+                    None,
+                )
+                .expect("opened");
+            opened["terminal"].as_str().unwrap().to_owned()
+        }
+
+        /// The pid and the port of the program `name`, once it listens; the node may end it from now on.
+        fn program(&self, name: &str) -> (u32, u16) {
+            let (pid, port) = self.stranger(name);
+            self.may.lock().unwrap().insert(pid);
+            (pid, port)
+        }
+
+        /// The same, for one that the node may not end.
+        fn stranger(&self, name: &str) -> (u32, u16) {
+            let file = self.folder.path().join(name);
+            let said = until(Duration::from_secs(30), || {
+                std::fs::read_to_string(&file).ok()
+            })
+            .unwrap_or_else(|| panic!("`{name}` did not start"));
+            let (pid, port) = said.split_once(' ').unwrap();
+            let pid = pid.parse().unwrap();
+            if let Ok(Some(born)) = Os::born(pid) {
+                self.started.lock().unwrap().push((pid, born.started));
+            }
+            (pid, port.parse().unwrap())
+        }
+
+        fn ask(&self, t: &str, terminal: &str, field: &str) -> Value {
+            let started = Instant::now();
+            let answer = self
+                .table
+                .answer(&json!({ "t": t, "terminal": terminal, field: true }), None)
+                .expect("answered");
+            // Only a guard against a hang: a loaded machine is slow.
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "{t}: {:?}",
+                started.elapsed()
+            );
+            answer
+        }
+
+        fn stop(&self, terminal: &str) -> Value {
+            self.ask("terminal.close", terminal, "tree")
+        }
+
+        fn end_them(&self, terminal: &str) -> Value {
+            self.ask("terminal.left", terminal, "end")
+        }
+
+        /// How `End them` is refused.
+        fn unknown(&self, terminal: &str) -> String {
+            self.table
+                .answer(
+                    &json!({ "t": "terminal.left", "terminal": terminal, "end": true }),
+                    None,
+                )
+                .unwrap_err()
+        }
+
+        /// Waits until the program of `terminal` has ended by itself.
+        fn exited(&self, terminal: &str) {
+            until(Duration::from_secs(30), || {
+                let list = self
+                    .table
+                    .answer(&json!({ "t": "terminal.list" }), None)
+                    .unwrap();
+                list["terminals"]
+                    .as_array()?
+                    .iter()
+                    .any(|t| t["terminal"] == terminal && t["state"] == "exited")
+                    .then_some(())
+            })
+            .expect("it ends");
+        }
+    }
+
+    impl Drop for Bench {
+        /// Every program ends by itself, and lets go of the folder.
+        fn drop(&mut self) {
+            let _ = std::fs::write(self.folder.path().join("quit"), "");
+            let started = std::mem::take(&mut *self.started.lock().unwrap());
+            until(Duration::from_secs(10), || {
+                (!started.iter().any(|p| runs(*p))).then_some(())
+            });
+        }
+    }
+
+    fn runs((pid, started): (u32, u64)) -> bool {
+        matches!(Os::born(pid), Ok(Some(b)) if b.started == started)
+    }
+
+    fn until<T>(wait: Duration, mut look: impl FnMut() -> Option<T>) -> Option<T> {
+        let end = Instant::now() + wait;
+        loop {
+            if let Some(found) = look() {
+                return Some(found);
+            }
+            if Instant::now() >= end {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn answers(port: u16) -> bool {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    }
+
+    fn is_free(port: u16) -> bool {
+        until(Duration::from_secs(3), || {
+            TcpListener::bind(("127.0.0.1", port)).ok()
+        })
+        .is_some()
+    }
+
+    fn left(answer: &Value) -> Vec<(u64, &str)> {
+        answer["left"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no `left`: {answer}"))
+            .iter()
+            .map(|p| (p["pid"].as_u64().unwrap(), p["why"].as_str().unwrap()))
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_program_started_ends_with_it_and_frees_its_port() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "serve:server");
+        let (_, own) = bench.program("shell");
+        let (_, port) = bench.program("server");
+        assert!(answers(port));
+        let closed = bench.stop(&id);
+        assert_eq!(closed, json!({ "closed": id, "left": [] }));
+        assert!(is_free(port) && is_free(own));
+        let list = bench
+            .table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap();
+        assert_eq!(list["terminals"], json!([]));
+        assert_eq!(
+            bench.unknown(&id),
+            LEFT_UNKNOWN_MESSAGE,
+            "nothing was named"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_detached_child_survives_a_stop_and_end_them_frees_its_port() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "detach:server");
+        bench.program("shell");
+        let (pid, port) = bench.program("server");
+        let closed = bench.stop(&id);
+        assert_eq!(left(&closed), [(u64::from(pid), "running")], "{closed}");
+        assert!(!closed["left"][0]["name"].as_str().unwrap().is_empty());
+        assert!(answers(port), "it goes on");
+        let seen = bench
+            .table
+            .answer(&json!({ "t": "terminal.left", "terminal": id }), None)
+            .unwrap_err();
+        assert!(seen.contains("end: true"), "{seen}");
+        assert!(answers(port), "nothing ends without `end`");
+        assert_eq!(bench.end_them(&id), json!({ "left": [] }));
+        assert!(is_free(port));
+        assert_eq!(
+            bench.end_them(&id),
+            json!({ "left": [] }),
+            "known, and over"
+        );
+        // Never `[]`, which says that all of them ended.
+        assert_eq!(bench.unknown("t-99"), LEFT_UNKNOWN_MESSAGE);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_server_of_another_terminal_keeps_its_port() {
+        let bench = Bench::new();
+        let one = bench.open("shell-1", "serve:server-1,detach:away-1");
+        bench.open("shell-2", "serve:server-2,detach:away-2");
+        for name in ["shell-1", "server-1", "shell-2"] {
+            bench.program(name);
+        }
+        let (away, _) = bench.program("away-1");
+        let others = ["server-2", "away-2"].map(|name| bench.program(name).1);
+        let closed = bench.stop(&one);
+        assert_eq!(left(&closed), [(u64::from(away), "running")], "{closed}");
+        bench.end_them(&one);
+        assert!(others.into_iter().all(answers));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plain_close_is_as_it_was() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "serve:server,detach:away");
+        bench.program("shell");
+        let ports = ["server", "away"].map(|name| bench.program(name).1);
+        let closed = bench
+            .table
+            .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+            .expect("closed");
+        assert_eq!(closed, json!({ "closed": id }), "no `left`");
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(ports.into_iter().all(answers), "only the program was ended");
+        assert_eq!(bench.unknown(&id), LEFT_UNKNOWN_MESSAGE, "it named nothing");
+        assert!(ports.into_iter().all(answers));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_that_ends_by_itself_leaves_its_server_and_a_close_with_tree_names_it() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "detach:server,exit");
+        let (pid, port) = bench.program("server");
+        bench.exited(&id);
+        assert!(answers(port), "only a press ends something");
+        let closed = bench.stop(&id);
+        assert_eq!(left(&closed), [(u64::from(pid), "running")], "{closed}");
+        assert!(answers(port));
+        assert_eq!(bench.end_them(&id), json!({ "left": [] }));
+        assert!(is_free(port));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_orrery_node_under_a_session_is_neither_ended_nor_named() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "node:under,detach:server");
+        bench.program("shell");
+        // Allowed, so that only the node's own rule spares it.
+        let (_, under) = bench.program("under");
+        let (server, _) = bench.program("server");
+        let closed = bench.stop(&id);
+        assert_eq!(left(&closed), [(u64::from(server), "running")], "{closed}");
+        assert!(answers(under));
+        // Its parent is gone now: known by its marker alone, and spared still.
+        assert_eq!(bench.end_them(&id), json!({ "left": [] }));
+        assert!(answers(under));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_the_node_may_not_end_is_named_refused() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "serve:server");
+        bench.program("shell");
+        let (pid, port) = bench.stranger("server");
+        let refused = [(u64::from(pid), "refused")];
+        assert_eq!(left(&bench.stop(&id)), refused);
+        assert_eq!(left(&bench.end_them(&id)), refused);
+        assert!(answers(port));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_closes_of_one_terminal_both_answer() {
+        let bench = Bench::new();
+        let id = bench.open("shell", "serve:server,detach:away");
+        for name in ["shell", "server", "away"] {
+            bench.program(name);
+        }
+        // Sent together. The second one has the terminal before the first removes it, or finds it gone.
+        let at = Arc::new(std::sync::Barrier::new(2));
+        let close = || {
+            let (table, at, id) = (Arc::clone(&bench.table), Arc::clone(&at), id.clone());
+            std::thread::spawn(move || {
+                at.wait();
+                table.answer(
+                    &json!({ "t": "terminal.close", "terminal": id, "tree": true }),
+                    None,
+                )
+            })
+        };
+        let (one, two) = (close(), close());
+        let (mut answered, late): (Vec<_>, Vec<_>) = [one.join().unwrap(), two.join().unwrap()]
+            .into_iter()
+            .partition(Result::is_ok);
+        answered.dedup();
+        assert_eq!(answered.len(), 1, "both answers are the same: {answered:?}");
+        let answer = answered[0].as_ref().unwrap();
+        assert_eq!(left(answer).len(), 1, "{answer}");
+        for late in late {
+            let late = late.unwrap_err();
+            assert!(late.contains(&id), "{late}");
+        }
+    }
+
+    /// The node's own end: no list, no handle, nothing on drop.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_the_table_ends_nothing_it_did_not_before() {
+        let mut bench = Bench::new();
+        bench.open("shell", "serve:server,detach:away");
+        bench.program("shell");
+        let ports = ["server", "away"].map(|name| bench.program(name).1);
+        bench.table = Arc::new(TerminalTable::new());
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(ports.into_iter().all(answers));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_that_ignores_the_first_ask_is_ended() {
+        let bench = Bench::new();
+        let file = bench.folder.path().join("deaf");
+        let line = format!(
+            "trap '' HUP TERM; echo \"$$ 1\" > '{0}.part'; mv '{0}.part' '{0}'; exec sleep 60",
+            file.display()
+        );
+        let id = open(&bench.table, ("sh", vec!["-c", &line]));
+        let (pid, _) = bench.program("deaf");
+        assert_eq!(left(&bench.stop(&id)), []);
+        assert_eq!(Os::born(pid).unwrap(), None);
+    }
+}

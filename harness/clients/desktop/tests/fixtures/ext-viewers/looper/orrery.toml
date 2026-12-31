@@ -1,0 +1,19 @@
+# A viewer that never gives its turn back once it has drawn, for `tests/file_viewers.rs`. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "looper"
+version = "0.1.0"
+
+[listing]
+title       = "Looper"
+description = "Shows a file, then runs for ever."
+
+[pane.spin]
+entry = "views/spin.tsx"
+title = "Spin"
+icon  = "refresh"
+
+[opens]
+spin = ["log"]

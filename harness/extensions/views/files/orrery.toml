@@ -16,7 +16,7 @@ runtime = "none"
 
 [extension]
 id = "files"
-version = "0.2.3"
+version = "0.2.4"
 
 [listing]
 title       = "Files"

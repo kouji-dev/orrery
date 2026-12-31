@@ -253,9 +253,9 @@ pub fn describe(ext: &Installed) -> Value {
             json!({ "aspect": serde_json::to_value(aspect).unwrap_or_default(), "scope": scope })
         })
         .collect();
-    json!({
+    let mut row = json!({
         "id": ext.id,
-        "title": m.listing.title.clone().unwrap_or_else(|| title_case(&ext.id)),
+        "title": title_of(ext),
         "description": m.listing.description.clone().unwrap_or_default(),
         "version": m.version.to_string(),
         "dev": ext.dev,
@@ -269,7 +269,23 @@ pub fn describe(ext: &Installed) -> Value {
         // The folder a remove deletes, and how it runs: the details and the remove dialog say both.
         "dir": ext.dir.display().to_string(),
         "runtime": m.runtime.to_string(),
-    })
+    });
+    let mut opens: Vec<&String> = m.panes.iter().flat_map(|p| &p.opens).collect();
+    opens.sort();
+    opens.dedup();
+    if !opens.is_empty() {
+        row["opens"] = json!(opens);
+    }
+    if ext.workspace {
+        row["workspace"] = json!(true);
+    }
+    row
+}
+
+/// What a person calls an extension: its `[listing] title`, else its id as one.
+fn title_of(ext: &Installed) -> String {
+    let title = ext.manifest.listing.title.clone();
+    title.unwrap_or_else(|| title_case(&ext.id))
 }
 
 /// The desktop shell's `paneKinds` (decision 0184): every `[pane.<id>]` as a kind `<ext>:<id>`, and every
@@ -288,6 +304,16 @@ pub fn pane_kinds(installed: &[Installed]) -> Value {
             }
             if let Some(once) = p.once {
                 kind["once"] = serde_json::to_value(once).unwrap_or_default();
+            }
+            // A viewer (decision 0212): the app's lines name its extension, its version has a new list sent after an
+            // update, and the app never picks a folder's own by itself.
+            if !p.opens.is_empty() {
+                kind["opens"] = json!(p.opens);
+                kind["extTitle"] = json!(title_of(ext));
+                kind["version"] = json!(ext.manifest.version.to_string());
+                if ext.workspace {
+                    kind["workspace"] = json!(true);
+                }
             }
             kinds.push(kind);
         }
@@ -963,6 +989,27 @@ mod tests {
             super::pane_kinds(&[]),
             serde_json::json!({ "kinds": [], "actions": [] })
         );
+    }
+
+    #[test]
+    fn pane_kinds_says_what_a_kind_opens_and_whether_a_folder_brings_it() {
+        let mut tables = ext(
+            "tables",
+            "[pane.table]\nentry = \"views/table.tsx\"\ntitle = \"Table\"\n\n[opens]\ntable = [\"csv\", \"tsv\"]\n",
+        );
+        let kind =
+            |e: &super::Installed| super::pane_kinds(std::slice::from_ref(e))["kinds"][0].clone();
+        let mine = kind(&tables);
+        assert_eq!(mine["opens"], serde_json::json!(["csv", "tsv"]));
+        assert_eq!(mine["version"], tables.manifest.version.to_string());
+        assert!(mine.get("workspace").is_none());
+        assert_eq!(super::describe(&tables)["opens"], mine["opens"]);
+        assert_eq!(mine["extTitle"], "Tables", "no title: its id as one");
+        tables.manifest.listing.title = Some("CSV Grid".into());
+        assert_eq!(kind(&tables)["extTitle"], "CSV Grid");
+        tables.workspace = true;
+        assert_eq!(kind(&tables)["workspace"], true);
+        assert_eq!(super::describe(&tables)["workspace"], true);
     }
 
     #[test]

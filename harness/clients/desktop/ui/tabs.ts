@@ -12,7 +12,6 @@ import { held, saveRefusal } from "./trouble.js";
 import { unsavedIn, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
-  copyKey,
   findPanesIn,
   movePaneIn,
   openItemIn,
@@ -112,7 +111,7 @@ function apply(next: Lay | string) {
   untracked(() => {
     // The shown tab closed: the folder stays in front, on the tab it showed before or on none. Never a jump to another folder.
     const front = tabs.find((t) => t.id === shown);
-    if (here !== null && was.shown !== shown && !tabs.some((t) => t.id === was.shown) && (!front || tabFolder(front) !== here)) {
+    if (here !== null && was.shown !== null && was.shown !== shown && !tabs.some((t) => t.id === was.shown) && (!front || tabFolder(front) !== here)) {
       const mine = tabs.filter((t) => tabFolder(t) === here);
       const t = mine.find((x) => x.id === lastIn()[here]) ?? mine[0];
       shown = t?.id ?? null;
@@ -295,6 +294,11 @@ export interface PaneKind {
   icon?: string;
   items: boolean;
   once?: "tab" | "folder";
+  /** The endings of the files it shows (`[opens]`, decision 0212), and with them the extension's version and whose it is. */
+  opens?: string[];
+  version?: string;
+  /** A folder's own extension brings it. */
+  workspace?: true;
 }
 /** A header button an extension declares (`[action.<id>]`): `run` is a command, run on that extension's behalf. */
 export interface PaneAction {
@@ -322,11 +326,11 @@ on("paneKinds", takeKinds);
 // A shell loaded again (`--dev`) after the host sent them: asked once; a host that has no such call stays silent.
 call("paneKinds").then(takeKinds, () => undefined);
 export const kindOf = (kind: string | undefined) => paneKinds().find((k) => k.kind === kind);
-/** An extension pane that draws nothing of its own: its kind is not installed, or its copy does not run (stopped, refused, asking for more). */
-export function extOff(p: Pane): "missing" | ViewInfo | null {
+/** An extension pane that draws nothing of its own: its kind is not installed, or the copy that draws it (`key`, `viewing.ts`' `drawKey`) does not run (stopped, refused, asking for more). */
+export function extOff(p: Pane, key: string): "missing" | ViewInfo | null {
   if (p.kind === undefined) return null;
   if (kindsKnown() && !kindOf(p.kind)) return "missing";
-  const v = views().find((x) => x.key === copyKey(p));
+  const v = views().find((x) => x.key === key);
   return v && !["ready", "stale", "building"].includes(v.state ?? "ready") ? v : null;
 }
 /** What `openPane` was given as `props`, by pane: sent with what the copy reads of itself (`viewProps` replaces). Not saved. */

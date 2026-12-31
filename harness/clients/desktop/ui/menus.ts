@@ -110,16 +110,22 @@ export function addedGroup(...menus: [MenuName | string, Subject][]): Entry[] {
   return items.length ? ["sep", ...items] : [];
 }
 
+/** Why an item is off on what a repository's file sets, in the item's dim text. */
+export const REPO_OFF = "set by the repository";
+const theirs = (workspace?: boolean) => (workspace ? { disabled: true, keys: REPO_OFF } : {});
+
 /**
  * A session's row (the rail, a folder's popover): `folder` is the one it is in, `folders` every folder; `stopped` its
- * terminal does not run; `canContinue` its launcher picks up its last conversation (an agent session only).
+ * terminal does not run; `canContinue` its launcher picks up its last conversation (an agent session only);
+ * `workspace`: a session a repository's config-ade.toml sets, whose line the window cannot write.
  */
-export function sessionMenu(s: { folder?: string; folders: string[]; stopped: boolean; canContinue?: boolean }): Entry[] {
+export function sessionMenu(s: { folder?: string; folders: string[]; stopped: boolean; canContinue?: boolean; workspace?: boolean }): Entry[] {
   return [
     { id: "open", label: "Open in a new tab", icon: "plus" },
     { id: "beside", label: "Open beside the current one", icon: "columns" },
     "sep",
     { id: "rename", label: "Rename", icon: "edit", keys: "F2" },
+    { id: "line", label: "Line…", icon: "chat", ...theirs(s.workspace) },
     { id: "edit", label: "Edit session…", icon: "settings" },
     {
       id: "move",
@@ -139,22 +145,20 @@ export function sessionMenu(s: { folder?: string; folders: string[]; stopped: bo
   ];
 }
 
-/** Why Pin is off on a folder a repository's file sets, in the item's dim text. */
-export const PIN_OFF = "set by the repository";
-
 /**
  * `app.folder`: a folder's row. Deleting it leaves its sessions, in no folder. Given the folder's name, what
  * extensions add follows (without it, the owner's items alone). A pinned folder unpins here, and is not deleted
  * until it is: Delete says so in its dim text. `workspace`: a folder a repository's config-ade.toml sets, which the
- * window cannot change: Pin is off and says so (the host never answers such a folder pinned).
+ * window cannot change: Pin and Description… are off and say so (the host never answers such a folder pinned).
  */
 export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean } = {}): Entry[] {
   const pinned = !!f.pinned;
   return [
     { id: "new-here", label: "New session here…", icon: "plus" },
     { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
+    { id: "describe", label: "Description…", icon: "chat", ...theirs(f.workspace) },
     // The app's icons have no crossed pin: Unpin keeps the pin (its words tell them apart).
-    pinned ? { id: "unpin", label: "Unpin", icon: "pin" } : { id: "pin", label: "Pin", icon: "pin", ...(f.workspace ? { disabled: true, keys: PIN_OFF } : {}) },
+    pinned ? { id: "unpin", label: "Unpin", icon: "pin" } : { id: "pin", label: "Pin", icon: "pin", ...theirs(f.workspace) },
     { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" },
     "sep",
     { id: "delete", label: "Delete folder", icon: "trash", danger: true, ...(pinned ? { disabled: true, keys: "unpin first" } : {}) },

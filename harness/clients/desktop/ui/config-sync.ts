@@ -14,6 +14,7 @@ import { syncFolded } from "./sidebar.js";
 import { loadAbout } from "./screens/settings.js";
 import { readAgain } from "./tabs.js";
 import { held, trouble, troubleHidden } from "./trouble.js";
+import { takeOpen } from "./viewing.js";
 
 /** The file was in trouble since the sessions and tabs were last read: they are read again before a tab is saved. */
 let stale = false;
@@ -59,7 +60,8 @@ function sync() {
   void syncRail();
   void loadAbout();
   // `system` follows the computer and is resolved by the host at start: only a named theme is taken here.
-  void call<{ look?: { theme?: string } }>("about").then((a) => {
+  void call<{ look?: { theme?: string }; layout?: { open?: unknown } }>("about").then((a) => {
+    takeOpen(a?.layout?.open);
     const t = a?.look?.theme;
     if ((t === "dark" || t === "light") && t !== lookName()) setLook(t);
   }, () => undefined);

@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { MENUS, PIN_OFF, agents, caretMenu, closeAsks, closeSet, folderMenu, move, overflowMenu, paneTabMenu, sessionMenu, sessionsWord, setAdded, tabAdded, tabMenu, type Added, type Entry, type Item } from "./menus.ts";
+import { MENUS, REPO_OFF, agents, caretMenu, closeAsks, closeSet, folderMenu, move, overflowMenu, paneTabMenu, sessionMenu, sessionsWord, setAdded, tabAdded, tabMenu, type Added, type Entry, type Item } from "./menus.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -15,17 +15,20 @@ const shell = () => sessionMenu({ folder: "pay", folders: ["pay", "infra"], stop
 
 test("menus: every item leads with an icon and a label, a submenu's too", () => {
   const s = shell();
-  for (const l of [s, items(s)[4].sub!, folderMenu(), caretMenu(), tabMenu(0, 1), paneTabMenu()])
+  for (const l of [s, items(s)[5].sub!, folderMenu(), caretMenu(), tabMenu(0, 1), paneTabMenu()])
     for (const e of items(l)) if (!e.icon || !e.label) throw new Error(`no icon or label: ${e.id}`);
 });
 
 test("menus: a session's items by its state; the folder it is in checked", () => {
   const s = shell();
-  eq(items(items(s)[4].sub!).map((e) => [e.id, !!e.checked]), [["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
-  eq(ids(s), ["open", "beside", "rename", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
-  eq(ids(sessionMenu({ folders: [], stopped: true, canContinue: true })).slice(5), ["start", "continue", "delete"], "a stopped agent that can continue");
-  eq(ids(sessionMenu({ folders: [], stopped: false, canContinue: true })).slice(5), ["stop", "delete"], "a running one: Stop");
+  eq(items(items(s)[5].sub!).map((e) => [e.id, !!e.checked]), [["move:pay", true], ["move:infra", false], ["move-new", false]], "the folder it is in, checked");
+  eq(ids(s), ["open", "beside", "rename", "line", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
+  eq(ids(sessionMenu({ folders: [], stopped: true, canContinue: true })).slice(6), ["start", "continue", "delete"], "a stopped agent that can continue");
+  eq(ids(sessionMenu({ folders: [], stopped: false, canContinue: true })).slice(6), ["stop", "delete"], "a running one: Stop");
   eq([items(s).at(-1)!.label, items(s).at(-1)!.danger, items(folderMenu()).at(-1)!.danger, items(s)[2].keys], ["Delete session…", true, true, "F2"], "the removing items in the error colour; Rename's key");
+  eq([off(s), items(s)[3].label, items(s)[3].icon], [[], "Line…", "chat"], "a session of the person's own: its line can be written");
+  const repos = items(sessionMenu({ folders: [], stopped: true, workspace: true }));
+  eq([off(repos), repos[3].keys], [["line"], REPO_OFF], "a repository's session: Line… off, with the reason");
 });
 
 test("menus: the overflow lists every tab, its icon, the shown one checked", () => {
@@ -36,19 +39,20 @@ test("menus: the overflow lists every tab, its icon, the shown one checked", () 
 });
 
 test("menus: a folder's items, pinned or not; Delete off with `unpin first` while it is pinned", () => {
-  eq(ids(folderMenu("pay")), ["new-here", "rename", "pin", "dedupe", "delete"], "not pinned: Pin");
+  eq(ids(folderMenu("pay")), ["new-here", "rename", "describe", "pin", "dedupe", "delete"], "not pinned: Pin");
   const pinned = folderMenu("pay", { pinned: true });
   eq(ids(folderMenu("pay", { pinned: false })), ids(folderMenu("pay")), "pinned false is not pinned");
-  eq(ids(pinned), ["new-here", "rename", "unpin", "dedupe", "delete"], "pinned: Unpin in Pin's place, and no item that closes");
+  eq(ids(pinned), ["new-here", "rename", "describe", "unpin", "dedupe", "delete"], "pinned: Unpin in Pin's place, and no item that closes");
   const find = (l: Entry[], id: string) => items(l).find((e) => e.id === id)!;
   eq([find(folderMenu("pay"), "pin").label, find(folderMenu("pay"), "pin").icon, find(pinned, "unpin").label, find(pinned, "unpin").icon], ["Pin", "pin", "Unpin", "pin"], "their words and icons");
   eq(off(folderMenu("pay")), [], "not pinned: every item can be chosen");
   eq(off(pinned), ["delete"], "pinned: Delete folder is off");
   eq([find(pinned, "delete").keys, find(pinned, "delete").danger, find(folderMenu("pay"), "delete").keys], ["unpin first", true, undefined], "and says why at its right");
   for (const e of items(pinned)) if (!e.icon || !e.label) throw new Error(`no icon or label: ${e.id}`);
-  // A folder a repository's file sets: the window cannot change that list, so Pin is off and says why.
+  // A folder a repository's file sets: the window cannot change that list, so Pin and Description… are off and say why.
   const theirs = folderMenu("pay", { workspace: true });
-  eq([off(theirs), find(theirs, "pin").keys, PIN_OFF], [["pin"], "set by the repository", "set by the repository"], "a repository's folder: Pin off, with the reason");
+  eq([off(theirs), find(theirs, "pin").keys, find(theirs, "describe").keys, REPO_OFF], [["describe", "pin"], "set by the repository", "set by the repository", "set by the repository"], "a repository's folder: Pin and Description… off, with the reason");
+  eq([find(folderMenu("pay"), "describe").label, find(folderMenu("pay"), "describe").icon], ["Description…", "chat"], "its words and icon");
   eq(find(folderMenu("pay"), "pin").keys, undefined, "a folder of the person's own: no dim text on Pin");
 });
 
@@ -84,7 +88,7 @@ test("menus: named menus, the added group last under one rule, input from the su
     eq(ids(f).slice(-2), ["added:0", "added:1"], "the added items last");
     eq(f[f.length - 3], "sep", "under one rule");
     eq(items(f).slice(-2).map((e) => [e.label, e.icon, e.run!.input]), [["Open its pull requests", "git", { folder: "infra" }], ["About", "puzzle", {}]], "icon then text; a missing icon is a generic one; input from the subject");
-    eq(ids(folderMenu()), ["new-here", "rename", "pin", "dedupe", "delete"], "no folder given: the owner's items alone");
+    eq(ids(folderMenu()), ["new-here", "rename", "describe", "pin", "dedupe", "delete"], "no folder given: the owner's items alone");
     eq(ids(folderMenu("infra", { pinned: true })).slice(-3), ["delete", "added:0", "added:1"], "a pinned folder keeps what extensions add");
     eq(ids(caretMenu()), ["shell", "folder", "added:0"], "the caret's");
     eq(ids(paneTabMenu()), ["hide", "reload"], "nothing added: no rule");

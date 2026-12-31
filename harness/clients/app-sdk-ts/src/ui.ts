@@ -320,9 +320,30 @@ export interface TableColumn {
   width?: number;
   align?: "left" | "right";
   mono?: boolean;
+  /** With `scroll`: it stays at the left while the others scroll under it. */
+  fixed?: boolean;
 }
-/** A table (nsh keeps `Table`): a header, then a row per item; `sortable`: pressing a header sorts by it. */
-export declare function TableView(p: { columns: TableColumn[]; rows: Record<string, any>[]; sortable?: boolean; onPress?: (row: Record<string, any>, index: number) => void; empty?: string }): El;
+/** The rows of a `TableView` that scrolls (`scroll`): how many there are, and those of a range (`to` left out), asked as they come in view. */
+export interface TableScroll {
+  count: number;
+  rows(from: number, to: number): Record<string, any>[];
+  /** The row to bring into view and select, from 0; a new number moves there again. */
+  show?: number;
+  /** The row to put first in view, from 0, nothing selected: where it was left (`onFirst`); a new number moves there again. */
+  first?: number;
+  /** The first row in view, each time it is another. */
+  onFirst?(row: number): void;
+}
+/**
+ * A table (nsh keeps `Table`): a header, then a row per item; `sortable`: pressing a header sorts by it.
+ *
+ * `scroll` in place of `rows` is for thousands of rows, on the desktop only (a terminal draws no row of it): it fills
+ * its box, keeps its titles in view, scrolls both ways and asks for the rows in view and 50 around them. Its cells are
+ * text, on one line (a line end reads `⏎`, 1,000 letters at most); a column with no `width` is 120 points. The arrows,
+ * Page Up and Down, Home and End (with ctrl: the first and last row) move the picked cell and ctrl+c copies all of it,
+ * a line end or a tab as a space, so one a view; `sortable` and `onPress` do nothing there.
+ */
+export declare function TableView(p: { columns: TableColumn[]; rows?: Record<string, any>[]; scroll?: TableScroll; sortable?: boolean; onPress?: (row: Record<string, any>, index: number) => void; empty?: string }): El;
 /** `rows` ordered by `sort` (numbers as numbers, the rest as text); a copy. */
 export declare function sortRows<R extends Record<string, any>>(rows: R[], sort: { key: string; desc?: boolean } | null | undefined): R[];
 /** An empty state: an icon, one line, an optional dim `body`, at most one `action` (a Button); `tone="error"` draws a failure (red well, `x-circle`). */

@@ -6,13 +6,15 @@ export interface Notice {
   /** A failure (`✗ …`): it stays in the footer until dismissed. */
   error: boolean;
   at: number;
+  /** End them, for what stops left running; none once it is done. */
+  end?: () => void;
 }
 /** The most notices kept: older ones go. */
 export const KEEP = 20;
 
 /** `text` added after `list`, the oldest dropped past `KEEP`. */
-export function keep(list: Notice[], text: string, at: number): Notice[] {
-  return [...list, { text, error: text.startsWith("✗"), at }].slice(-KEEP);
+export function keep(list: Notice[], text: string, at: number, end?: () => void): Notice[] {
+  return [...list, { text, error: text.startsWith("✗"), at, ...(end ? { end } : {}) }].slice(-KEEP);
 }
 
 /** How long an Undo stays in the footer (UX A17). */

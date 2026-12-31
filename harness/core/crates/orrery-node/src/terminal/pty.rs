@@ -9,13 +9,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use orrery_platform::{Env as _, Os, Shell as _};
+use orrery_platform::{Env as _, Os, Processes as _, Shell as _};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 
 use super::size::TerminalSize;
 
 /// The environment variable a terminal's process finds its id in.
 pub const TERMINAL_ENV: &str = "ORRERY_TERMINAL";
+
+/// The variable that says which run of which terminal a program comes from: a value never used twice.
+/// It names what detached from the terminal's program, once that is gone from the chain of
+/// parents; a program can change it, so nothing is ended for it.
+pub const TERMINAL_RUN_ENV: &str = "ORRERY_TERMINAL_RUN";
 
 pub use orrery_proto::terminal::{NODE_ID_ENV, SESSION_ENV};
 
@@ -31,6 +36,8 @@ pub struct Spec<'a> {
     pub size: TerminalSize,
     /// The terminal's id, put in [`TERMINAL_ENV`].
     pub id: &'a str,
+    /// This run of it, put in [`TERMINAL_RUN_ENV`].
+    pub run: &'a str,
     /// Its session, put in [`SESSION_ENV`].
     pub session: &'a str,
     /// The node starting it, put in [`NODE_ID_ENV`]; `None`: the variable is removed.
@@ -45,6 +52,8 @@ pub struct Pty {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     /// Its process, when the platform said.
     pid: Option<u32>,
+    /// When that process started ([`orrery_platform::Born`]), read while its id could be nobody else's.
+    started: Option<u64>,
 }
 
 /// The folder `cwd` names, or the node's own; refused when it is not a folder.
@@ -103,6 +112,7 @@ impl Pty {
         }
         // What its hooks name it by (`orrery node notify`, decision 0151).
         cmd.env(TERMINAL_ENV, spec.id);
+        cmd.env(TERMINAL_RUN_ENV, spec.run);
         // Which session and node its programs act for (`orrery command`, decision 0187).
         cmd.env(SESSION_ENV, spec.session);
         match spec.node {
@@ -154,8 +164,12 @@ impl Pty {
             .master
             .take_writer()
             .map_err(|e| format!("could not write to the terminal: {e}"))?;
+        let pid = child.process_id();
         let pty = Self {
-            pid: child.process_id(),
+            pid,
+            started: pid
+                .and_then(|pid| Os::born(pid).ok().flatten())
+                .map(|b| b.started),
             master: Arc::new(Mutex::new(Some(pair.master))),
             writer: Mutex::new(writer),
             killer: Mutex::new(child.clone_killer()),
@@ -197,6 +211,12 @@ impl Pty {
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
         self.pid
+    }
+
+    /// Its process id and when it started: what names it, and nothing that takes its id later.
+    #[must_use]
+    pub fn program(&self) -> Option<(u32, u64)> {
+        self.pid.zip(self.started)
     }
 
     /// Keys to the program.

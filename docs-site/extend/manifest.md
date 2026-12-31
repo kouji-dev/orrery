@@ -175,6 +175,49 @@ A mistake is refused at load with the fix:
 | An empty `title` | Needs a non-empty `title`. |
 | `once = "page"` | Names the two values, or remove the key for no limit. |
 
+## `[opens]`
+
+The files your panes can show. A pane named here is a **viewer**: when a person opens such a file, the
+[desktop app](../use/desktop.md#table-and-text) draws your pane in the place of the file's text
+([Views: Show a kind of file](views.md#show-a-kind-of-file)).
+
+```toml
+api     = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id      = "tables"
+version = "0.1.0"
+
+[listing]
+title       = "Tables"
+description = "CSV and TSV files as rows and columns in the Files pane, with their line numbers."
+
+[requires]
+read = ["workspace"]
+
+[pane.table]
+entry = "views/table.tsx"
+title = "Table"          # the word on the switch, beside Text
+icon  = "grid"           # the switch in a narrow pane
+
+[opens]
+table = ["csv", "tsv"]
+```
+
+- Each key is a `[pane.<id>]` of this manifest; its value is 1 to 32 endings.
+- An ending is 1 to 32 small letters, digits, `-`, `_` or `+`, with no dot. A file's name is matched by its last ending,
+  in any case: `Sales.CSV` is `csv`, `plan.drawio.svg` is `svg`, `.env` is `env`, and `Makefile` has none.
+- `read = ["workspace"]` is yours to ask for: opening a kind of file gives no right to read it.
+
+A mistake is refused at load with the fix:
+
+| You wrote | It says |
+|---|---|
+| `grid = ["csv"]` with no `[pane.grid]` | This manifest declares no `[pane.grid]`: use one of the panes it has. |
+| `table = [".CSV"]`, `["*.csv"]` or `["drawio.svg"]` | Write an ending in small letters without dots, like `"csv"`. |
+| An empty list, or more than 32 endings | How many it lists: name 1 to 32. |
+
 ## `[action.<id>]`
 
 One table, two uses, told apart by their keys.
@@ -405,6 +448,7 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - A mod file is read once, at session start. A change to it shows in the next session.
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
 - A pane, a button or a menu item is Orrery Desktop's. An app from before panes ignores both tables and shows nothing.
+- `[opens]` is ignored by Orrery 0.30.21 and older, with a warning: the extension loads and opens no file. A manifest cannot say which app it needs.
 - A pane's `entry` is JSX only for now; Rust and `.wasm` panes are refused. Each open pane runs its own copy of the view: memory grows with the panes open.
 - A button's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
 - On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.

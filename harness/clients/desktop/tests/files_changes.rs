@@ -91,7 +91,7 @@ fn entries(list: &[(&str, bool)]) -> Value {
 }
 
 /// What the fake node holds: folders (path -> entries), files (path -> text), images (path -> png base64), git's
-/// status and file list (`-z`), the extension's settings, and every call.
+/// status and file list (`-z`), what the last commit holds (file name -> text), the extension's settings, and every call.
 #[derive(Default)]
 struct Disk {
     dirs: Vec<(String, Value)>,
@@ -99,6 +99,7 @@ struct Disk {
     images: Vec<(String, String)>,
     status: String,
     all: String,
+    committed: Vec<(String, String)>,
     settings: Value,
     calls: Vec<Value>,
 }
@@ -142,6 +143,10 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
                 Ok(match args.as_slice() {
                     ["rev-parse", "--show-prefix"] => json!({ "code": 0, "stdout": "\n", "stderr": "", "truncated": false }),
                     [.., "status", "--ignored", "--porcelain=v1", "-z"] => json!({ "code": 0, "stdout": disk.status, "stderr": "", "truncated": false }),
+                    [_, "show", at] if disk.committed.iter().any(|(n, _)| at.strip_prefix("HEAD:./") == Some(n)) => {
+                        let text = disk.committed.iter().find(|(n, _)| at.ends_with(n.as_str())).map(|(_, t)| t.clone());
+                        json!({ "code": 0, "stdout": text, "stderr": "", "truncated": false })
+                    }
                     [_, "ls-files", ..] => json!({ "code": 0, "stdout": disk.all, "stderr": "", "truncated": false }),
                     _ => json!({ "code": 1, "stdout": "", "stderr": "", "truncated": false }),
                 })
@@ -732,4 +737,253 @@ fn a_long_folder_scrolls_in_the_pane() {
         app.wait(std::time::Duration::from_millis(30)).unwrap();
     }
     app.wait_for("text:file-079.ts").unwrap();
+}
+
+/// A file a viewer draws (decision 0212: `drawnBy` in the pane's own props) stays an item here, and costs nothing here:
+/// no read, no watch, no git, and a save asked of it answers that there was nothing to write. Text pressed: it is read
+/// and shown.
+#[test]
+fn files_neither_reads_nor_watches_a_file_another_copy_draws() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\prices.csv");
+    disk.lock()
+        .unwrap()
+        .files
+        .push((path.clone(), "sku,price\nSH-1,4\n".to_owned()));
+    let mut drawn = pane_props(&path, Some(ROOT));
+    drawn["__pane"]["drawnBy"] = json!("tables:table");
+    drawn["__pane"]["shown"] = json!(false);
+    let mut app = files_view("views/file.tsx", Arc::clone(&disk), drawn.clone());
+    let node_calls = || {
+        let disk = disk.lock().unwrap();
+        disk.calls
+            .iter()
+            .filter(|c| c["t"].is_string())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    app.wait(Duration::from_millis(500)).unwrap();
+    app.send_host_event(
+        "command",
+        json!({ "name": "files.pane-save", "call": 7, "input": { "path": path }, "caller": { "kind": "extension" } }),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let answers = asked(&disk, "answer");
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(answers[0]["ok"], true, "{answers:?}");
+    assert_eq!(answers[0]["value"], json!({ "path": path, "saved": false }));
+    assert!(node_calls().is_empty(), "{:?}", node_calls());
+
+    // Text pressed, then the viewer again.
+    app.send_host_event("tab.props", pane_props(&path, Some(ROOT)))
+        .unwrap();
+    app.wait_for("text:/SH-1,4/").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.send_host_event("tab.props", drawn).unwrap();
+    app.wait_for_gone("text:/SH-1,4/", Duration::from_secs(2))
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let read = node_calls()
+        .iter()
+        .filter(|c| c["t"] == "view.read")
+        .count();
+    app.send_host_event(
+        "view.changed",
+        json!({ "watch": "w-1", "path": "C:/p/shop/prices.csv" }),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let after = node_calls();
+    assert_eq!(
+        after.iter().filter(|c| c["t"] == "view.read").count(),
+        read,
+        "read for a change while the viewer draws it"
+    );
+    assert_eq!(
+        after.iter().filter(|c| c["t"] == "view.unwatch").count(),
+        1,
+        "its watch ended"
+    );
+}
+
+/// The Files pane's own props with `paths` open and `shown` in front, drawn by Tables when `drawn`.
+fn open_props(paths: &[&str], shown: &str, drawn: bool) -> Value {
+    let mut props = pane_props(shown, Some(ROOT));
+    let items: Vec<Value> = paths
+        .iter()
+        .map(|p| pane_props(p, Some(ROOT))["__pane"]["items"][0].clone())
+        .collect();
+    props["__pane"]["items"] = json!(items);
+    if drawn {
+        props["__pane"]["drawnBy"] = json!("tables:table");
+        props["__pane"]["shown"] = json!(false);
+    }
+    props
+}
+
+/// From a table to a text file and back, the table's file costs nothing here; its Text then opens as itself, not in
+/// the form (Changes) of the file that was in front before it.
+#[test]
+fn a_move_between_a_table_and_a_text_file_reads_the_text_file_only() {
+    let disk = shop();
+    let (code, table) = (format!(r"{ROOT}\src\a.ts"), format!(r"{ROOT}\prices.csv"));
+    let csv = "sku,price\nSH-1,4\n".to_owned();
+    {
+        let mut d = disk.lock().unwrap();
+        d.files = vec![
+            (code.clone(), "let a = 2;\n".to_owned()),
+            (table.clone(), csv.clone()),
+        ];
+        d.committed = vec![
+            ("a.ts".to_owned(), "let a = 1;\n".to_owned()),
+            ("prices.csv".to_owned(), csv),
+        ];
+    }
+    let both = [code.as_str(), table.as_str()];
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        open_props(&both, &code, false),
+    );
+    let on_changes = |app: &mut Headless| {
+        app.wait_for("text:/let a = 1/").unwrap();
+        app.wait(Duration::from_millis(400)).unwrap();
+        assert!(!app.screen().matches("label:Text of a.ts").unwrap());
+    };
+    on_changes(&mut app);
+    for _ in 0..2 {
+        app.send_host_event("tab.props", open_props(&both, &table, true))
+            .unwrap();
+        app.wait_for_gone("text:/let a = 1/", Duration::from_secs(2))
+            .unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        app.send_host_event("tab.props", open_props(&both, &code, false))
+            .unwrap();
+        on_changes(&mut app);
+    }
+    let of_table: Vec<Value> = {
+        let d = disk.lock().unwrap();
+        d.calls
+            .iter()
+            .filter(|c| c["t"].is_string() && c.to_string().contains("prices.csv"))
+            .cloned()
+            .collect()
+    };
+    assert!(of_table.is_empty(), "{of_table:?}");
+
+    app.send_host_event("tab.props", open_props(&both, &table, true))
+        .unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    app.send_host_event("tab.props", open_props(&both, &table, false))
+        .unwrap();
+    app.wait_for("label:Text of prices.csv").unwrap();
+    app.wait_for("text:/SH-1,4/").unwrap();
+}
+
+/// Text left on a line, Table, Text again: the same row at the same height (`file_scroll.rs` says why that stands for
+/// the scroll).
+#[test]
+fn text_after_the_table_is_where_it_was_left() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\prices.csv");
+    let rows: String = (1..=300).map(|i| format!("row {i:03}\n")).collect();
+    disk.lock().unwrap().files.push((path.clone(), rows));
+    let only = [path.as_str()];
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        open_props(&only, &path, false),
+    );
+    app.wait_for("text:row 001").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.press_key("ctrl+g").unwrap();
+    app.type_text("label:Go to a line", "150").unwrap();
+    app.submit("label:Go to a line").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.wheel(
+        "text:row 150",
+        nsh_core::geometry::point(Points(0.0), Points(100.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    let left = rect(&app, "text:row 150").y;
+
+    app.send_host_event("tab.props", open_props(&only, &path, true))
+        .unwrap();
+    app.wait_for_gone("text:row 150", Duration::from_secs(2))
+        .unwrap();
+    app.send_host_event("tab.props", open_props(&only, &path, false))
+        .unwrap();
+    app.wait_for("text:row 150").unwrap();
+    // The place is set again after the Editor's next layouts.
+    app.wait(Duration::from_millis(400)).unwrap();
+    let back = rect(&app, "text:row 150").y;
+    assert!(
+        (back - left).abs() < 1.0,
+        "row 150 was at {left}, is at {back}"
+    );
+}
+
+/// `files.save` answered by a pane with nothing to save, while a second Files pane holds the unsaved edits: refused,
+/// with the tab they are in, whether this pane's file is a table or a text read here. Both clean: nothing was unsaved.
+#[test]
+fn a_save_says_where_the_unsaved_edits_are_when_another_pane_holds_them() {
+    let disk = shop();
+    let path = format!(r"{ROOT}\prices.csv");
+    disk.lock()
+        .unwrap()
+        .files
+        .push((path.clone(), "sku,price\nSH-1,4\n".to_owned()));
+    let only = [path.as_str()];
+    let mut app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        open_props(&only, &path, true),
+    );
+    let two_panes = |dirty: bool| {
+        let pane = |id: &str, tab: &str, dirty: bool| json!({ "id": id, "tab": tab, "kind": "files:editor", "title": "Files", "items": [{ "id": path, "title": "prices.csv", "dirty": dirty }], "item": path, "focused": false });
+        let tab = |id: &str, title: &str, pane: &str| json!({ "id": id, "folder": "shop", "title": title, "layout": "one", "panes": [pane], "active": id == "t1" });
+        json!({ "focused": null, "tabs": [], "theme": { "colour": true, "look": "dark" }, "desk": {
+            "folders": [{ "id": "shop", "name": "shop", "dir": ROOT, "machine": "local", "tabs": ["t1", "t2"] }],
+            "tabs": [tab("t1", "api", "ed"), tab("t2", "web", "ed2")],
+            "panes": [pane("ed", "t1", false), pane("ed2", "t2", dirty)],
+            "sessions": [], "folder": "shop", "tab": "t1",
+        } })
+    };
+    let save = |app: &mut Headless, call: u32| {
+        app.send_host_event(
+            "command",
+            json!({ "name": "files.pane-save", "call": call, "input": { "path": path }, "caller": { "kind": "extension" } }),
+        )
+        .unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        let answers = asked(&disk, "answer");
+        answers
+            .into_iter()
+            .find(|a| a["call"] == call)
+            .unwrap_or_else(|| panic!("call {call} has no answer"))
+    };
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.send_host_event("app.state", two_panes(true)).unwrap();
+    let table = save(&mut app, 7);
+    app.send_host_event("tab.props", open_props(&only, &path, false))
+        .unwrap();
+    app.wait_for("text:/SH-1,4/").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let text = save(&mut app, 8);
+    for a in [table, text] {
+        assert_eq!(a["ok"], false, "{a}");
+        let why = a["error"].as_str().unwrap_or_default();
+        assert!(
+            why.contains("the tab \"web\" of the folder shop") && why.contains("ctrl+s"),
+            "{why}"
+        );
+    }
+
+    app.send_host_event("app.state", two_panes(false)).unwrap();
+    let clean = save(&mut app, 9);
+    assert_eq!(clean["value"], json!({ "path": path, "saved": false }));
+    let node = disk.lock().unwrap();
+    assert!(node.calls.iter().all(|c| c["t"] != "view.write"));
 }

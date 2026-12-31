@@ -17,7 +17,7 @@ import { copyKey, isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { ticker } from "./raildata.js";
 import { iconOf } from "./pane.js";
 import { StatusMark } from "./status-mark.js";
-import { renameSession, renamingSession, sessionAct, sessionEntries, sessionSubject } from "./session-menu.js";
+import { renameSession, renamingSession, sessionAct, sessionEntries, sessionLine, sessionSubject } from "./session-menu.js";
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
 const TAB_MIN = 96;
@@ -229,7 +229,7 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : tabName(t()))}
+              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : [tabName(t()), sole() && sessionLine(sole()!)].filter(Boolean).join("\n"))}
               hoverStyle={deskTab(on()).hoverStyle}
               focusVisibleStyle={focusRing()}
               {...drag(t)}

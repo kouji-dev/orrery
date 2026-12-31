@@ -79,6 +79,7 @@ const CALLS: &[&str] = &[
     "folderPin",
     "folderRemove",
     "folderSave",
+    "lineSave",
     "shellDefault",
     "tabs",
     "tabsSave",
@@ -359,8 +360,8 @@ impl Node {
             "tabs" => json!({ "tabs": [], "dropped": [] }),
             "tabsSave" => json!({ "tabs": d["tabs"], "dropped": [] }),
             "sessions" | "sessionSave" | "sessionRemove" | "sessionMove" | "folderSave"
-            | "folderRemove" | "folderMove" | "folderOpen" | "shellSave" | "shellRemove"
-            | "shellDefault" | "newSessionDefaults" => {
+            | "folderRemove" | "folderMove" | "folderOpen" | "lineSave" | "shellSave"
+            | "shellRemove" | "shellDefault" | "newSessionDefaults" => {
                 json!({ "folders": [], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] })
             }
             // `sessions.rs`: no old ADE on this computer; an import adds nothing.

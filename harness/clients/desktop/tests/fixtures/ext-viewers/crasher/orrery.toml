@@ -1,0 +1,19 @@
+# A viewer that throws while it runs, for `tests/file_viewers.rs`: the host goes on listing it as ready. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "crasher"
+version = "0.1.0"
+
+[listing]
+title       = "Crasher"
+description = "Shows a file, then throws."
+
+[pane.crash]
+entry = "views/crash.tsx"
+title = "Crash"
+icon  = "alert"
+
+[opens]
+crash = ["dat"]

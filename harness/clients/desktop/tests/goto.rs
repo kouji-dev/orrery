@@ -65,6 +65,48 @@ fn a_session_is_found_by_its_folder() {
     app.wait_for("text:/^payments · ~/").unwrap();
 }
 
+/// Go to over folders and sessions that have lines, opened on nothing typed.
+fn lined() -> (Node, nsh_testing::Headless) {
+    let node = Node::new();
+    Store::new(
+        &node,
+        json!([{ "name": "home", "open": true, "shown": true }, { "name": "payments", "description": "Card work and refunds" }]),
+        json!([
+            { "name": "shell", "folder": "home" },
+            { "name": "api", "folder": "payments", "dir": "C:/Users/me/code/pay", "run": "claude", "line": "Rework partial captures" },
+        ]),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> text:payments").unwrap();
+    app.send_host_event("leader", json!({ "key": null }))
+        .unwrap();
+    app.send_host_event("leader", json!({ "key": "f" }))
+        .unwrap();
+    app.wait_for(GOTO).unwrap();
+    (node, app)
+}
+
+#[test]
+fn a_session_is_found_by_its_line() {
+    let (_node, mut app) = lined();
+    app.type_text(GOTO, "partial capt").unwrap();
+    app.wait_for("text:Sessions").unwrap();
+    app.wait_for("text:Rework partial captures · payments · ~/code/pay")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("label:Pane api").unwrap();
+}
+
+#[test]
+fn a_folder_is_found_by_its_description() {
+    let (_node, mut app) = lined();
+    app.type_text(GOTO, "card work").unwrap();
+    app.wait_for("text:Folders").unwrap();
+    app.wait_for("text:Card work and refunds · 1 session")
+        .unwrap();
+    app.wait_for_gone("text:Sessions", GONE).unwrap();
+}
+
 #[test]
 fn the_at_prefix_lists_sessions_only() {
     let (_node, mut app) = opened();

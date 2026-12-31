@@ -26,11 +26,16 @@
 // asks which to keep (Keep mine saves over it, Use the disk's reloads). A binary file, or one the node will not read,
 // shows why instead; a text over 2 MB opens read only, with a notice.
 //
+// A file a viewer draws (Tables, for a CSV) is an item here all the same: the app shows the viewer in this view's place
+// (`desk.pane().drawnBy`), and Text, in the file strip, shows it here, where it was left.
+//
 // On the desktop an image (png, jpg, jpeg, gif, webp, svg) shows as itself, fitted and never drawn larger than its
 // pixels, with its pixel and file size in the header; no editor. Autosave (`[extensions.files] autosave`): off, focus
 // (the text or its tab loses the focus) or delay (a second after the last edit); quiet when it works.
 //
 // Limits:
+// - ctrl+pagedown (or alt+←→, ctrl+e) onto a file a viewer draws asks for its text once: the app says who draws it
+//   only after. That text is dropped.
 // - No undo across a reload, a switch of tab, nor a switch to Changes and back: the text is kept, its edit history
 //   is not.
 // - A file shown again (its tab, alt+←→, ctrl+e, f8 back to File, a reload) opens where it was left: scroll and
@@ -102,6 +107,7 @@ import {
 import {
   baseName,
   cannotShow,
+  EDITOR,
   foundText,
   isDeleted,
   isImage,
@@ -122,6 +128,7 @@ import {
   readChange,
   relative,
   revealPath,
+  samePath,
   saveText,
   serialByKey,
   sizeText,
@@ -192,6 +199,10 @@ export default function File() {
   let previewAt: { path: string; y: number } | undefined;
 
   const path = computed(() => session().active);
+  /** A viewer (`[opens]`, decision 0212) draws the file shown, in this view's place: it is neither read nor watched here. */
+  const drawn = computed(() => !!me()?.drawnBy);
+  /** `p` is the file in the Editor; any other's text, a viewer's file too, is in `kept`. */
+  const inEditor = (p: string) => p === path() && !drawn();
   /** Bumped when a file's folder is found late (below): the shown file's crumb and comments follow. */
   const rootsFound = signal(0);
   const root = () => (rootsFound(), roots.get(path() ?? "") || parentOf(path() ?? ""));
@@ -246,7 +257,7 @@ export default function File() {
 
   const modified = () => doc()?.ok === true && isModified(text(), base());
   const dirty = (p: string) => {
-    if (p === path()) return modified();
+    if (inEditor(p)) return modified();
     const k = kept.get(p);
     return !!k && k.doc?.ok === true && isModified(k.text, k.base);
   };
@@ -341,17 +352,17 @@ export default function File() {
       changes = [];
     }
     const [d] = await Promise.all([img ? loadImage(p) : loadFile(p), img ? undefined : compare(p)]);
-    if (path() !== p) return; // a file picked meanwhile wins
+    if (!inEditor(p)) return; // a file picked meanwhile wins, and a viewer's is not held here
     // A pane restored while the node restarts (after an update) reads too early: try again, up to 5 times.
     if (!d.ok && /not connected/.test(d.why) && tries < 5) {
       await new Promise((r) => setTimeout(r, 2000));
-      return path() === p ? load(p, opened, tries + 1) : undefined;
+      return inEditor(p) ? load(p, opened, tries + 1) : undefined;
     }
     const was = untracked(committed);
     const deleted = !d.ok && was !== undefined && (await isDeleted(p));
     // Read again (ctrl+r, Use the disk's): the Editor is made anew, where it was.
     if (!opened) await keepView();
-    if (path() !== p) return;
+    if (!inEditor(p)) return;
     batch(() => {
       gone.set(deleted);
       show(d);
@@ -413,7 +424,7 @@ export default function File() {
    * meanwhile is never written over (the shown tab says so, as for a change seen by its watch).
    */
   const autoSave = async (p: string) => {
-    if (p === untracked(path)) {
+    if (untracked(() => inEditor(p))) {
       const d = untracked(doc);
       const ok = d?.ok === true;
       if (!mayAutosave({ ok, lossy: untracked(lossy), large: untracked(large), image: ok && !!d.image, stale: untracked(stale), modified: untracked(modified) })) return;
@@ -464,7 +475,7 @@ export default function File() {
 
   /** Save a tab, shown or not; false when it failed (the shown tab says why, another notifies it). */
   const saveOne = async (p: string): Promise<boolean> => {
-    if (p === path()) {
+    if (inEditor(p)) {
       await save();
       return !untracked(failed) && !untracked(modified);
     }
@@ -488,13 +499,27 @@ export default function File() {
     if (list.length > 1) notify(`Saved ${ok} of ${list.length} files`);
   };
 
+  /** Another Files pane with unsaved edits of `p`, as the person finds it: each pane holds its own text of a file. */
+  const unsavedElsewhere = (p: string) =>
+    untracked(() => {
+      const pane = desk.findPanes({ kind: EDITOR }).find((q) => q.id !== me()?.id && q.items.some((i) => i.dirty && samePath(openOf(i).path, p)));
+      if (!pane) return undefined;
+      const folder = desk.folderOf(pane.id)?.name;
+      return `the tab "${desk.tabOf(pane.id)?.title ?? pane.title}"${folder ? ` of the folder ${folder}` : ""}`;
+    });
+
   // `files.save` (views/actions.ts) asks this pane to write a file's text: only the pane holds it. The guards are the
-  // autosave's: never a file read lossy, too large or an image, nor one changed on disk since it was read.
+  // autosave's: never a file read lossy, too large or an image, nor one changed on disk since it was read. With nothing
+  // to save here, edits held by another pane are said: `saved: false` would read as none.
   cleanup(
     command<{ path: string }, { path: string; saved: boolean }>(PANE_SAVE, async ({ path: p }) => {
-      const shown = p === untracked(path);
+      const where = untracked(() => dirty(p)) ? undefined : unsavedElsewhere(p);
+      if (where) throw new Error(`The unsaved edits of ${nameOf(p)} are in the Files pane of ${where}: nothing was written. Show that tab and press ctrl+s in the file.`);
+      const shown = untracked(() => inEditor(p));
       const k = shown ? undefined : kept.get(p);
       const d = shown ? untracked(doc) : k?.doc;
+      // Not read here (a viewer draws it, or it was never in front): nothing is unsaved.
+      if (!d && itemOf(p) !== undefined) return { path: p, saved: false };
       if (!d) throw new Error(`This pane does not hold ${nameOf(p)}. Open it with files.open, then save it.`);
       if (d.ok !== true) throw new Error(`${nameOf(p)} could not be read, so there is nothing to save. Open it again with files.open.`);
       if (d.image || d.lossy || d.text.length > LARGE)
@@ -582,8 +607,28 @@ export default function File() {
     void keepView().then(() => session.update((s) => openIn(s, t.path)));
   });
 
+  /** The file whose text is up here. */
+  let up: string | undefined;
+  /** A viewer drew the item in front when the effect last ran. */
+  let viewed = false;
   effect(() => {
     const p = path();
+    const byViewer = drawn();
+    // To a viewer's file or from one, `drawn` changes before `path`, which waits for the place left (`asked`): the file
+    // `path` still names is not to be read here for that moment.
+    if ((byViewer || viewed) && untracked(target)?.path !== p) return void (viewed = true);
+    viewed = byViewer;
+    if (byViewer) {
+      const same = up === p;
+      up = undefined;
+      // Its place is read off the Editor before that goes; another file's was, on the way here.
+      const place = same ? keepView() : undefined;
+      ed = dv = undefined;
+      // Cleared, so the file left is not shown for the next one; what it held is in `kept`.
+      if (!place) return doc.set(undefined);
+      return void place.then(() => untracked(() => path() === p && drawn()) && doc.set(undefined));
+    }
+    up = p;
     if (!p) return;
     // Another file: its changes are placed on their first one again (the last file's scroll is past a shorter one's end).
     placed = false;
@@ -592,7 +637,8 @@ export default function File() {
     if (k) {
       kept.delete(p);
       batch(() => {
-        doc.set(k.doc);
+        // A new object: the Editor is made again, although a viewer had this file for a moment only.
+        doc.set(k.doc && { ...k.doc });
         base.set(k.base);
         text.set(k.text);
         stale.set(k.stale);
@@ -623,8 +669,9 @@ export default function File() {
     cleanup(() => {
       over = true;
       unwatch?.();
-      // Still a tab: what it holds is kept for when it is shown again.
-      if (!untracked(session).open.includes(p)) return;
+      // Still a tab: what it holds is kept for when it is shown again. One not read yet holds nothing: it opens anew
+      // then, not in the form the file before it had.
+      if (!untracked(session).open.includes(p) || !untracked(doc)) return;
       kept.set(p, {
         doc: untracked(doc),
         base: untracked(base),

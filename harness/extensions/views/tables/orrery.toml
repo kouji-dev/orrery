@@ -1,0 +1,23 @@
+# Tables (decision 0212): a viewer of the Files pane. A CSV or TSV file as rows and columns, read only; Files keeps the
+# file, its Text and its edits.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "tables"
+version = "0.1.0"
+
+[listing]
+title       = "Tables"
+description = "CSV and TSV files as rows and columns in the Files pane, with their line numbers."
+
+[requires]
+read = ["workspace"]
+
+[pane.table]
+entry = "views/table.tsx"
+title = "Table"
+icon  = "grid"
+
+[opens]
+table = ["csv", "tsv"]

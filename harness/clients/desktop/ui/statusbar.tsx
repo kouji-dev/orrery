@@ -5,8 +5,9 @@
 import { effect, signal, untracked, Text, View } from "nsh";
 import { Icon, Kbd, cutMiddle, ds, focusRing, palette, tip } from "@getorrery/app/ui";
 import { StateMark } from "app/catalog/state-mark.js";
-import { call, explain, params } from "app/orrery.js";
+import { ask, call, explain, params, refusal } from "app/orrery.js";
 import { LOCAL, current, desktopCommands, leaderPending, machines, notice, say } from "app/state.js";
+import { afterStop, type StopLeft } from "app/panels.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
 import { loadSessions, popup } from "./bits.js";
 import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer, type Also } from "./lifecycle.js";
@@ -20,7 +21,8 @@ import { bootMinMs } from "./boot.js";
 import { healChecked } from "./heal.js";
 import { checkConfig } from "./config-sync.js";
 import type { By } from "./session-acts.js";
-import { dirsIn, keep, stoppedByRestart, troubleLine, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
+import { endable, endedLine, leftLine, readLeft, stillOpen, type Answer } from "./left.js";
+import { UNDO_MS, dirsIn, keep, stoppedByRestart, troubleLine, trustGranted, trustOffer, type Notice, type TrustState } from "./notices.js";
 import { openFile, trouble, troubleHidden, useKept } from "./trouble.js";
 
 // ── What was said (UX A5): the last 20 behind the footer's mark; a failure stays until dismissed ────────────────────
@@ -75,9 +77,53 @@ export function callerOffer(text: string, label: string, act: () => void, dismis
   return offerUndo(text, act, label, dismiss, by, also);
 }
 
+// ── What stops left running (`terminal.close` with `tree`) ──────────────────────────────────────────────────────────
+/** The line after the stops of one moment, with End them. Under an Undo while one shows: it waits, and has its 8 s after. */
+const leftOffer = signal<{ text: string; end?: () => void } | null>(null);
+
+/** One line for the stops of one moment: in the footer, and in the notices, where End them stays until it is done. */
+function tellLeft(stops: StopLeft[]) {
+  const named = stops.map((s) => ({ session: s.tab.name, tab: s.tab, ...readLeft(s) }));
+  const text = leftLine(named);
+  if (!text) return;
+  let open = endable(named);
+  let busy = false;
+  const end = async () => {
+    if (busy) return;
+    busy = true;
+    if (untracked(leftOffer)?.end === end) leftOffer.set(null);
+    const asked = open;
+    const answers = await Promise.all(
+      asked.map(({ tab }) =>
+        ask<{ left?: unknown; more?: unknown } | null>(tab.machine, { t: "terminal.left", terminal: tab.terminal, end: true }).then(
+          // An answer without its list never reads as all ended.
+          (r): Answer => (Array.isArray(r?.left) ? readLeft(r) : { failed: "Its service did not say what still runs" }),
+          // `left_unknown`: the service started again since that stop (its ids are never used twice), so no press will do.
+          (e): Answer => ({ failed: explain(e), gone: refusal(e).code === "left_unknown" }),
+        ),
+      ),
+    );
+    busy = false;
+    // Done, or never to be: the button goes. Else it stays, to press again for the rest (a machine that is not connected).
+    open = stillOpen(asked, answers);
+    if (!open.length) said.update((l) => l.map((n) => (n.end === end ? { ...n, end: undefined } : n)));
+    // It names the person's programs: a "mistake" is never sent in an error report.
+    say(endedLine(asked, answers), "mistake");
+  };
+  const press = open.length ? end : undefined;
+  said.set(keep(untracked(said), leftLine(named, true), Date.now(), press));
+  // A delete's Undo comes just after its stop: it shows first, with no flash of this line before it.
+  setTimeout(() => leftOffer.set({ text, end: press }), 300);
+}
+
 /** Keeps every notice the app says, once: `main.tsx` calls it at start. A view's notice with an action takes the Undo's line. */
 export function watchNotices() {
   desktopCommands.offer = (text, label, act) => void callerOffer(text, label, act);
+  afterStop.left = tellLeft;
+  effect(() => {
+    const l = leftOffer();
+    if (l && !undoOffer()) setTimeout(() => untracked(leftOffer) === l && !untracked(undoOffer) && leftOffer.set(null), UNDO_MS);
+  });
   effect(() => {
     const n = notice();
     if (!n) return;
@@ -128,15 +174,16 @@ export function offerContinue(running: number, tabsRead: Promise<void>) {
   });
 }
 
-/** The notices, newest first; a pick shows that one in the footer again, until dismissed. */
+/** The notices, newest first; a pick shows that one in the footer again, until dismissed. End them is under its own line. */
 function noticeList(e: any) {
   const list = untracked(said).slice().reverse();
   popup(
     list.length
-      ? [...list.map((n, i) => ({ id: String(i), label: n.text, icon: n.error ? "alert" : "info" })), "sep" as const, { id: "clear", label: "Clear the list", icon: "trash" }]
+      ? [...list.flatMap((n, i) => [{ id: String(i), label: n.text, icon: n.error ? "alert" : "info" }, ...(n.end ? [{ id: `end:${i}`, label: "End them", icon: "stop", danger: true }] : [])]), "sep" as const, { id: "clear", label: "Clear the list", icon: "trash" }]
       : [{ id: "none", label: "Nothing said yet", icon: "info", disabled: true }],
     (id) => {
       if (id === "clear") return (said.set([]), pinned.set(null));
+      if (id.startsWith("end:")) return list[Number(id.slice(4))]?.end?.();
       const n = list[Number(id)];
       if (n) pinned.set(n.text);
     },
@@ -196,10 +243,12 @@ export function StatusBar(p: { run: (command: string) => void }) {
   // The last thing said (its six seconds), else the failure kept until dismissed.
   const shown = () => notice() ?? pinned();
   const kept = () => !notice() && !!pinned();
-  // A delete's Undo (UX A17) while it lasts, then a file that does not read, then the restart's offer.
+  // A delete's Undo (UX A17) while it lasts, then what stops left running, then a file that does not read, then the restart's offer.
   const shownOffer = (): Line | null => {
     const u = undoOffer();
     if (u) return { text: u.text, buttons: [...(u.also ? [u.also] : []), u], dismissTip: u.dismiss, dismiss: () => undoOffer.set(null) };
+    const l = leftOffer();
+    if (l) return { text: l.text, buttons: l.end ? [{ label: "End them", act: l.end }] : [], dismissTip: "Dismiss · it stays in the notices", dismiss: () => leftOffer.set(null) };
     const o = offer();
     return troubleOffer() ?? (o && { text: o.text, buttons: [o], dismissTip: o.dismiss ?? "Dismiss · nothing starts", dismiss: () => offer.set(null) });
   };

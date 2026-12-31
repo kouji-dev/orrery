@@ -29,7 +29,7 @@ fn put(list: &mut Vec<Value>, v: Value, before: &Value) {
 }
 
 impl Store {
-    /// Answers the seven calls on `node`'s channel over `folders` and `sessions`.
+    /// Answers these calls on `node`'s channel over `folders` and `sessions`.
     pub fn new(node: &Node, folders: Value, sessions: Value) -> Self {
         let store = Store {
             state: Arc::new(Mutex::new((
@@ -47,6 +47,7 @@ impl Store {
             "folderRemove",
             "folderMove",
             "folderOpen",
+            "lineSave",
         ] {
             let me = store.clone();
             node.channel.handle(format!("orrery.{name}"), move |call| {
@@ -106,7 +107,13 @@ impl Store {
                             s["folder"] = json!(new);
                         }
                     }
-                    None => folders.push(json!({ "name": new })),
+                    None => {
+                        let mut f = json!({ "name": new });
+                        if d["description"].is_string() {
+                            f["description"] = d["description"].clone();
+                        }
+                        folders.push(f);
+                    }
                 }
             }
             "folderRemove" => {
@@ -123,6 +130,21 @@ impl Store {
                         Some(true) => f["open"] = json!(true),
                         _ => drop(f.as_object_mut().unwrap().remove("open")),
                     }
+                }
+            }
+            // A folder's line by its name, a session's by its id; an empty one goes.
+            "lineSave" => {
+                let (row, key) = match d["folder"].as_str() {
+                    Some(f) => (folders.iter_mut().find(|x| x["name"] == f), "description"),
+                    None => (
+                        sessions.iter_mut().find(|x| x["id"] == d["session"]),
+                        "line",
+                    ),
+                };
+                let row = row.ok_or("no such folder or session")?;
+                match d["text"].as_str().map(str::trim).unwrap_or_default() {
+                    "" => drop(row.as_object_mut().unwrap().remove(key)),
+                    text => row[key] = json!(text),
                 }
             }
             "folderMove" => {
@@ -241,6 +263,7 @@ impl HostFile {
             "folderMove",
             "folderOpen",
             "folderPin",
+            "lineSave",
         ] {
             let (file, workspace) = (file.clone(), workspace.clone());
             node.on(name, move |d| {

@@ -139,7 +139,7 @@ height = "30%"
 
 - **One section per view.** Several views at one end stack in the layout's order; there is no limit on how many. The person moves, hides or reorders them in `[layout]` (`sidebar-top`, `sidebar-bottom`), folds one by its header (`folded`) and sets another height in `[layout.height]` ([Config keys](../reference/config-keys.md#config-adetoml)).
 - **The height is the view's to fill.** The section never grows past it, and the sidebar as a whole does not scroll. Scrolling inside is the view's own: draw a scroll container (`Scroll`) around what can be long. A view that does not scroll loses what is past its height.
-- **The folders and sessions stay in the middle** and take what the sections leave. They always keep their header and three rows (116 points). When the sections ask for more than the rest, each is cut by the same share, and the view scrolls what no longer fits.
+- **The folders and sessions stay in the middle** and take what the sections leave. They always keep their header and three rows (116 points, or 164 once a folder has [a description](../use/desktop.md#a-line-for-a-folder-and-for-a-session)). When the sections ask for more than the rest, each is cut by the same share, and the view scrolls what no longer fits.
 - **A folded section is its header only**, whatever its height.
 - **A view is as narrow as the sidebar.** It does not know its width, as everywhere.
 - **The person's `[layout]` wins.** `height` applies wherever the view sits in the sidebar, the manifest's place or the person's layout.
@@ -709,7 +709,7 @@ view names them with `el`.
 | `Pick` | A dropdown: `options` (strings, or `{ value, label, icon }`), `value`, `onChange`, `placeholder`, `width`, `disabled`, `label` (what a screen reader says). On the desktop it opens a menu under it, the chosen option checked, a filter field past ten options. A terminal draws ` value ▾ ` and a press moves to the next option |
 | `OnOff` | A switch: `on`, `label`, `onChange`, `disabled`. A terminal draws `[on]` or `[off]` |
 | `Check` | A checkbox: `checked`, `mixed`, `label`, `onChange`, `disabled` |
-| `TableView` | `columns` (`{ key, title, width, align, mono }`), `rows`, `sortable` (a press on a header sorts), `onPress(row, i)`, `empty` |
+| `TableView` | `columns` (`{ key, title, width, align, mono }`), `rows`, `sortable` (a press on a header sorts), `onPress(row, i)`, `empty`. For thousands of rows, `scroll` in place of `rows`: `{ count, rows(from, to), show?, first?, onFirst? }`. The table then fills its box, keeps its titles in view, scrolls both ways and asks `rows` only for those in view and 50 around them; `show` is a row to bring into view and pick, from 0, `first` one to put at the top with nothing picked, and `onFirst(row)` says which is at the top, so a file can open again where it was left; and a column's `fixed` keeps it at the left. Its cells are text on one line; the arrows, Page Up and Down, Home and End move the picked cell and `ctrl+c` copies it, its line breaks as spaces, so draw one a view. `scroll` is for the desktop only, and `sortable` and `onPress` do nothing with it |
 | `Empty` | An empty state: `text`, `icon`, `body` (dim), `action` (one `Button`) |
 | `Loading` | `text` (what is being read), `rows` (bars as tall as the rows that replace them) |
 | `SearchField` | nsh's `Input` after a search icon; every `Input` prop |
@@ -865,7 +865,7 @@ refused with the fix: declare the view under `[pane.<id>]`.
 
 | Call | Does |
 |---|---|
-| `desk.pane()` | This pane: what `desk.panes()` gives, and `state` (what it last saved), `shown` (false while it is not drawn), and each item's `props`. |
+| `desk.pane()` | This pane: what `desk.panes()` gives, and `state` (what it last saved), `shown` (false while it is not drawn), and each item's `props`. In a viewer it is [the Files pane](#show-a-kind-of-file). |
 | `desk.self.setTitle(title)` · `setIcon(icon)` · `setBadge(text)` | The header's title, its kit icon, its badge (`undefined` clears it). |
 | `desk.self.updateItem(id, { title?, icon?, dirty? })` | Changes one item. `dirty: true` puts the dot on it and makes closing it ask. |
 | `desk.self.save(text)` · `saved()` | One string the app keeps in `[[tabs]]` with the pane and hands back when it comes back (`saved()`, reactive). |
@@ -971,6 +971,126 @@ if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.erro
 
 An extension opens only its own kinds, so another extension's views do this through the Files command, not by naming
 `files:editor` themselves ([Another extension's command](#another-extensions-command)).
+
+### Show a kind of file
+
+A viewer is a pane that shows a kind of file in the place of its text: a CSV as a table, a log as rows. The file stays
+an item of the Files pane, and every way to open one leads there (the tree, Search, an agent). The app draws the strip and
+the [switch](../use/desktop.md#table-and-text) with your pane's title beside **Text**; your view draws the rest.
+
+Two files are enough. The manifest says which files with [`[opens]`](manifest.md#opens):
+
+```toml
+api     = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id      = "json-lines"
+version = "0.1.0"
+
+[listing]
+title       = "JSON Lines"
+description = "A JSON Lines file as numbered rows in the Files pane."
+
+[requires]
+read = ["workspace"]
+
+[pane.rows]
+entry = "views/rows.tsx"
+title = "Rows"
+icon  = "layers"
+
+[opens]
+rows = ["jsonl", "ndjson"]
+```
+
+The view reads the file it is given:
+
+```tsx
+// views/rows.tsx: the file shown, one line a row, read again when it changes.
+import { desk, props, readTextFile, watch, type ViewedFile } from "@getorrery/app";
+import { cleanup, computed, effect, Empty, Loading, signal, TableView, View } from "@getorrery/app/ui";
+
+export default function Rows() {
+  const file = () => props().file as ViewedFile | undefined;
+  const path = computed(() => file()?.path);
+  const read = signal<{ path: string; lines: string[]; problem: string } | undefined>(undefined);
+  // The copy goes on when another file is shown: what was read of the last one is not this one's.
+  const got = () => (read()?.path === path() ? read() : undefined);
+
+  effect(() => {
+    const p = path();
+    if (!p || !desk.self.shown()) return;
+    let gone = false;
+    let unwatch: (() => void) | undefined;
+    const load = async () => {
+      const r = await readTextFile(p);
+      if (gone) return;
+      const problem = r.ok ? "" : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error;
+      const text = r.ok ? r.value.trimEnd() : "";
+      read.set({ path: p, lines: text ? text.split("\n") : [], problem });
+    };
+    void load();
+    void watch(p, () => void load()).then((r) => {
+      if (!r.ok) return;
+      if (gone) r.value();
+      else unwatch = r.value;
+    });
+    cleanup(() => ((gone = true), unwatch?.()));
+  });
+
+  const rows = (from: number, to: number) => (got()?.lines ?? []).slice(from, to).map((text, i) => ({ line: from + i + 1, text }));
+  const show = () => (file()?.line === undefined ? undefined : file()!.line! - 1);
+  return (
+    <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+      {!got() ? (
+        <Loading rows={6} />
+      ) : got()!.problem ? (
+        <Empty text={got()!.problem} tone="error" />
+      ) : (
+        <TableView
+          columns={[{ key: "line", title: "Line", width: 8, align: "right", fixed: true }, { key: "text", title: "Record", width: 80 }]}
+          scroll={{ count: got()!.lines.length, rows, show: show() }}
+          empty="The file is empty."
+        />
+      )}
+    </View>
+  );
+}
+```
+
+Link it with `orrery ext dev ./json-lines` and open a `.jsonl` file from Files. While it is linked, a view that fails
+keeps its place and says why, with **Reload**.
+
+| You read | It is |
+|---|---|
+| `props().file` | The file (`ViewedFile`): `path`, `root` (the folder its name is shown inside), `line` (to bring into view, from 1) and `at` (when it was asked: the same line asked again has a new one). Reactive: the same copy is given the next file. |
+| `desk.self.shown()` | False while Text, another viewer or another tab is drawn. Stop reading and watching. |
+| `desk.pane()` | The Files pane, with its items' ids and titles and not their `props`. |
+
+The app picks who draws, in this order:
+
+1. Text, for a file with unsaved changes, or one opened on its changes, blame or history.
+2. What the person pressed for that file.
+3. Their choice for its ending (`[layout.open]`).
+4. The one viewer that opens the ending. With two, Text.
+
+A viewer that a repository brings is drawn only by a press, for that file. Worked example:
+`harness/extensions/views/tables`.
+
+**Limits:**
+
+- **Read only.** The pane is Files', so `setTitle`, `setIcon`, `setBadge`, `updateItem`, `closeItem` and `save` are refused. A viewer
+  that writes the file has no unsaved dot and no question before the file closes.
+- **Your rights are your own.** Being the viewer gives none: without `read` the file is refused.
+- **Text and pictures only:** `readTextFile` up to 4 MiB, `readImage` up to 5 MiB. Another file needs an extension with a
+  process.
+- **An error thrown while the view runs is not noticed,** and what it drew stays until the person presses Text. Show your own
+  failure. A view that cannot start is replaced by Text, with the reason in the footer.
+- **One copy for each Files pane** with such a file, whatever their number, 256 MB at most. It ends with the last one.
+- **Your `[action]` buttons** on the pane are not drawn while it shows a file in the Files pane.
+- **Files must be on.** Without it no file opens.
+- **An app older than 0.30.22** ignores `[opens]`: the extension loads and opens nothing.
 
 ### Limits
 

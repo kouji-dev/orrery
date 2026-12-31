@@ -7,7 +7,11 @@ mod common;
 #[path = "common/sessions.rs"]
 mod store;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use common::*;
+use nsh_engine::HostCall;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
 use store::*;
@@ -66,7 +70,7 @@ fn opened(node: &Node, icons: bool) -> (Store, Headless) {
     });
     let mut app = start_desktop(node);
     app.wait_for(if icons {
-        "id:rail >> label:Folder work"
+        "id:rail >> label:/^Folder work,/"
     } else {
         "id:rail >> text:work"
     })
@@ -307,7 +311,7 @@ fn icons_only_draws_a_folders_strongest_state() {
     let node = Node::new();
     let (_store, mut app) = opened(&node, true);
     // `work` takes its strongest: needs you (over working and running); `home`'s four are stopped.
-    let folder = "id:rail >> label:Folder work";
+    let folder = "id:rail >> label:/^Folder work,/";
     app.wait_for("id:rail >> label:needs you").unwrap();
     on_row(&app, "id:rail >> label:needs you", folder);
     assert_eq!(
@@ -341,9 +345,11 @@ fn starting_again_closes_the_ended_terminal_in_the_node() {
     let mut app = start_desktop(&node);
     app.wait_for("label:Tab ag").unwrap();
     act(&mut app, "ag", "Start session");
-    node.wait_call(&mut app, "request:terminal.close", |d| {
+    let close = node.wait_call(&mut app, "request:terminal.close", |d| {
         d["terminal"] == "t-09"
     });
+    // No stop: its program ended by itself, and what it left running goes on, unnamed.
+    assert!(close["tree"].is_null(), "{close}");
     node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
 }
 
@@ -425,4 +431,409 @@ fn a_session_whose_row_has_a_key_no_one_knows_does_not_start() {
     act(&mut app, "ag", "Start session");
     let open = node.wait_call(&mut app, "request:terminal.open", |d| d["name"] == "ag");
     assert_eq!(open["cwd"], "C:/p/fixed");
+}
+
+// ── What a Stop leaves running (`terminal.close` with `tree`, `ui/left.ts`) ─────────────────────────────────────────────
+
+/// The node names `programs` (`{ pid, name, why }`) as what a stop of `terminal` left, when the stop asks for the tree,
+/// and nothing for any other terminal; End them ends them all.
+fn leaves(node: &Node, terminal: &'static str, programs: Value) {
+    node.on("request:terminal.close", move |d| {
+        if d["tree"] != true {
+            return Ok(json!({ "closed": d["terminal"] }));
+        }
+        let left = if d["terminal"] == terminal {
+            programs.clone()
+        } else {
+            json!([])
+        };
+        Ok(json!({ "closed": d["terminal"], "left": left }))
+    });
+    node.answer("request:terminal.left", json!({ "left": [] }));
+}
+
+fn shown(app: &Headless, words: &str) -> bool {
+    app.screen().texts().iter().any(|t| t.contains(words))
+}
+
+#[test]
+fn stop_with_none_asks_nothing() {
+    let node = Node::new();
+    leaves(&node, "none", json!([]));
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    let close = node.wait_call(&mut app, "request:terminal.close", |d| {
+        d["terminal"] == "t-02"
+    });
+    assert_eq!(close["tree"], true, "{close}");
+    app.wait(GONE / 2).unwrap();
+    assert!(app.screen().id("text:Stop rn?").is_err(), "it asked");
+    assert!(
+        !shown(&app, "is stopped"),
+        "nothing left, nothing said: {:?}",
+        app.screen().texts()
+    );
+    node.never(&mut app, "request:terminal.left", |_| true);
+}
+
+#[test]
+fn what_stays_is_named_with_end_them() {
+    let node = Node::new();
+    leaves(
+        &node,
+        "t-02",
+        json!([{ "pid": 812, "name": "node", "why": "running" }, { "pid": 813, "name": "postgres", "why": "running" }]),
+    );
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    app.wait_for("text:rn is stopped. Still running: node, postgres.")
+        .unwrap();
+    // Named, never ended without the press.
+    node.never(&mut app, "request:terminal.left", |_| true);
+    app.press("label:End them").unwrap();
+    let left = node.wait_call(&mut app, "request:terminal.left", |_| true);
+    assert_eq!(
+        (left["terminal"].as_str(), left["end"].as_bool()),
+        (Some("t-02"), Some(true))
+    );
+    assert!(left["pid"].is_null(), "no pid is ever sent: {left}");
+    app.wait_for("text:✓ Ended: node, postgres.").unwrap();
+    app.wait_for_gone("label:End them", GONE).unwrap();
+    // Done: the notices keep the words, with no button.
+    app.press("label:Notices").unwrap();
+    app.wait_for(
+        "id:menu >> label:rn is stopped. Still running: node (pid 812), postgres (pid 813).",
+    )
+    .unwrap();
+    assert!(app.screen().id("id:menu >> label:End them").is_err());
+}
+
+#[test]
+fn end_them_still_works_from_the_notices() {
+    let node = Node::new();
+    let code = json!([{ "pid": 9312, "name": "Code", "why": "window" }]);
+    leaves(&node, "t-02", code.clone());
+    // Its window asks whether to save: it still runs after the first press.
+    node.answer("request:terminal.left", json!({ "left": code }));
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    app.wait_for("text:rn is stopped. Code is still open: it has a window of its own.")
+        .unwrap();
+    app.press("label:Dismiss").unwrap();
+    app.wait_for_gone("label:End them", GONE).unwrap();
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:End them").unwrap();
+    app.press("id:menu >> label:End them").unwrap();
+    app.wait_for(
+        "text:✗ Still running: Code (pid 9312). It may be asking something in its window.",
+    )
+    .unwrap();
+    // Not done: the button is still there, and the second press ends it.
+    node.answer("request:terminal.left", json!({ "left": [] }));
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:End them").unwrap();
+    app.press("id:menu >> label:End them").unwrap();
+    app.wait_for("text:✓ Ended: Code.").unwrap();
+    assert_eq!(node.calls("request:terminal.left").len(), 2);
+}
+
+#[test]
+fn what_the_system_refuses_has_no_button() {
+    let node = Node::new();
+    leaves(
+        &node,
+        "t-02",
+        json!([{ "pid": 812, "name": "sudo", "why": "refused" }]),
+    );
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    app.wait_for("text:rn is stopped. Orrery may not end sudo (pid 812): end it with the rights it was started with.")
+        .unwrap();
+    assert!(app.screen().id("label:End them").is_err());
+}
+
+#[test]
+fn several_stops_of_one_moment_are_one_line() {
+    let node = Node::new();
+    node.on("request:terminal.close", |d| {
+        let left = match d["terminal"].as_str() {
+            Some("t-01") => json!([{ "pid": 5, "name": "postgres", "why": "running" }]),
+            Some("t-02") => json!([{ "pid": 6, "name": "node", "why": "running" }]),
+            _ => json!([]),
+        };
+        Ok(json!({ "closed": d["terminal"], "left": left }))
+    });
+    node.answer("request:terminal.left", json!({ "left": [] }));
+    let (_store, mut app) = opened(&node, false);
+    app.send_host_event("dev.run", json!({ "line": "pause" }))
+        .unwrap();
+    app.wait_for("text:Stop 3 agents?").unwrap();
+    app.press("text:/^Stop all$/").unwrap();
+    app.wait_for("text:3 sessions are stopped. Still running: postgres (wk), node (rn).")
+        .unwrap();
+    app.press("label:End them").unwrap();
+    app.wait_for("text:✓ Ended: postgres (wk), node (rn).")
+        .unwrap();
+    // The one that left nothing is not asked again.
+    let asked: Vec<Value> = node
+        .calls("request:terminal.left")
+        .iter()
+        .map(|d| d["terminal"].clone())
+        .collect();
+    assert_eq!(asked, [json!("t-01"), json!("t-02")]);
+}
+
+#[test]
+fn an_older_node_stops_as_before() {
+    let node = Node::new();
+    // It takes no notice of `tree`, and its answer has no `left`.
+    node.answer("request:terminal.close", json!({ "closed": "t-02" }));
+    let (store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    node.wait_call(&mut app, "request:terminal.close", |d| {
+        d["terminal"] == "t-02"
+    });
+    app.wait(GONE / 2).unwrap();
+    assert!(!shown(&app, "is stopped"), "{:?}", app.screen().texts());
+    store.never(&mut app, "sessionRemove");
+    offers(&mut app, "rn", &["Start session"], &["Stop session"]);
+}
+
+#[test]
+fn a_deletes_undo_shows_first_and_end_them_after() {
+    let node = Node::new();
+    node.answer("launchers", launchers());
+    node.terminals(json!([
+        kept("running", "t-01", "zz", "C:/p/zz"),
+        kept("exited", "t-09", "ag", "C:/p/ag")
+    ]));
+    leaves(
+        &node,
+        "t-09",
+        json!([{ "pid": 812, "name": "node", "why": "running" }]),
+    );
+    let (folders, sessions) = homed(
+        json!([{ "name": "zz", "dir": "C:/p/zz", "run": "claude" }, { "name": "ag", "dir": "C:/p/ag", "run": "claude" }]),
+    );
+    let store = Store::new(&node, folders, sessions);
+    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["zz"], "shown": true }, { "panes": ["ag"] }], "dropped": [] })));
+    let mut app = start_desktop(&node);
+    app.wait_for("label:Tab ag").unwrap();
+    act(&mut app, "ag", "Delete session…");
+    // Its program had ended by itself: deleted at once, with Undo, which nothing takes away.
+    app.wait_for("text:Deleted session ag").unwrap();
+    app.wait(GONE / 2).unwrap();
+    app.wait_for("label:Undo").unwrap();
+    assert!(app.screen().id("label:End them").is_err());
+    store.wait(&mut app, "sessionRemove", |d| *d == json!({ "name": "ag" }));
+    // The Undo's line gone, the other has its turn.
+    app.press("label:Dismiss").unwrap();
+    app.wait_for("text:ag is stopped. Still running: node.")
+        .unwrap();
+    app.press("label:End them").unwrap();
+    node.wait_call(&mut app, "request:terminal.left", |d| {
+        d["terminal"] == "t-09"
+    });
+}
+
+/// What `terminal.left` answers for a stop this service does not know: it started again since.
+fn unknown() -> Result<Value, String> {
+    Err(json!({ "error": "this node does not know what that terminal left: it started again since. End them yourself", "code": "left_unknown" }).to_string())
+}
+
+#[test]
+fn a_service_started_again_says_it_no_longer_knows_and_the_button_goes() {
+    let node = Node::new();
+    leaves(
+        &node,
+        "t-02",
+        json!([{ "pid": 812, "name": "node", "why": "running" }]),
+    );
+    node.on("request:terminal.left", |_| unknown());
+    let (_store, mut app) = opened(&node, false);
+    folder(&mut app, "work");
+    act(&mut app, "rn", "Stop session");
+    app.wait_for("text:rn is stopped. Still running: node.")
+        .unwrap();
+    app.press("label:End them").unwrap();
+    app.wait_for("text:✗ Not ended: node (pid 812). This node does not know what that terminal left: it started again since. End them yourself.")
+        .unwrap();
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:rn is stopped. Still running: node (pid 812).")
+        .unwrap();
+    assert!(app.screen().id("id:menu >> label:End them").is_err());
+}
+
+#[test]
+fn programs_that_could_not_be_read_or_named_are_said() {
+    let node = Node::new();
+    node.on("request:terminal.close", |d| {
+        Ok(match d["terminal"].as_str() {
+            Some("t-01") => json!({ "closed": "t-01", "left": null }),
+            Some("t-02") => json!({ "closed": "t-02", "left": [{ "pid": 6, "name": "node", "why": "running" }], "more": 50 }),
+            _ => json!({ "closed": d["terminal"], "left": [] }),
+        })
+    });
+    let (_store, mut app) = opened(&node, false);
+    app.send_host_event("dev.run", json!({ "line": "pause" }))
+        .unwrap();
+    app.wait_for("text:Stop 3 agents?").unwrap();
+    app.press("text:/^Stop all$/").unwrap();
+    app.wait_for("text:3 sessions are stopped. Still running: node (rn) and 50 more. What wk started may still run: Orrery could not read the list of programs.")
+        .unwrap();
+}
+
+/// `far` runs on devbox and `near` here, both in `home`. devbox's closes wait in `held` until the test answers them,
+/// and its `terminal.left` answers what `left` gives.
+fn with_devbox(
+    node: &Node,
+    left: impl Fn() -> Result<Value, String> + Send + Sync + 'static,
+) -> (Store, Headless, Arc<Mutex<Vec<HostCall>>>) {
+    node.answer("launchers", launchers());
+    node.answer("machines", json!([
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "detail": null, "unused": false, "local": false, "state": "connected" },
+    ]));
+    let held: Arc<Mutex<Vec<HostCall>>> = Arc::default();
+    let h = Arc::clone(&held);
+    node.channel.handle("orrery.machineRequest", move |call| {
+        let r = call.data()["request"].clone();
+        match r["t"].as_str() {
+            Some("terminal.list") => call
+                .resolve(json!({ "terminals": [kept("running", "t-07", "far", "/home/me/far")] })),
+            Some("terminal.attach") => {
+                call.resolve(json!({ "terminal": r["terminal"], "sub": 1, "seq": 0 }))
+            }
+            Some("terminal.close") => h.lock().unwrap().push(call),
+            Some("terminal.left") => call.reply(left()),
+            _ => call.resolve(json!({})),
+        }
+    });
+    node.terminals(json!([kept("running", "t-01", "near", "C:/p/near")]));
+    let (folders, sessions) = homed(json!([
+        { "name": "near", "dir": "C:/p/near", "run": "claude" },
+        { "name": "far", "dir": "/home/me/far", "machine": "devbox", "run": "claude" },
+    ]));
+    let store = Store::new(node, folders, sessions);
+    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["near"], "shown": true }, { "panes": ["far"] }], "dropped": [] })));
+    let mut app = start_desktop(node);
+    // Both read as running: devbox's terminals are listed after this computer's.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.screen().count("id:tabstrip >> label:running").unwrap() < 2 {
+        assert!(std::time::Instant::now() < end, "far never ran");
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+    }
+    (store, app, held)
+}
+
+/// Answers the close devbox holds with what it left: postgres.
+fn far_stops(app: &mut Headless, held: &Mutex<Vec<HostCall>>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let call = loop {
+        if let Some(c) = held.lock().unwrap().pop() {
+            break c;
+        }
+        assert!(std::time::Instant::now() < end, "devbox was never asked");
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+    };
+    call.resolve(
+        json!({ "closed": "t-07", "left": [{ "pid": 9, "name": "postgres", "why": "running" }] }),
+    );
+}
+
+#[test]
+fn a_machine_away_keeps_its_button_and_the_next_press_ends_them() {
+    let node = Node::new();
+    let away = Arc::new(AtomicBool::new(true));
+    let a = Arc::clone(&away);
+    let (_store, mut app, held) = with_devbox(&node, move || {
+        if a.load(Ordering::SeqCst) {
+            Err(json!({ "error": "devbox is not connected: Reconnect it on the Machines screen (ctrl+space m)" }).to_string())
+        } else {
+            Ok(json!({ "left": [] }))
+        }
+    });
+    act(&mut app, "far", "Stop session");
+    far_stops(&mut app, &held);
+    app.wait_for("text:far is stopped. Still running: postgres.")
+        .unwrap();
+    app.press("label:End them").unwrap();
+    app.wait_for("text:✗ Not ended: postgres (pid 9). devbox is not connected: Reconnect it on the Machines screen (ctrl+space m).")
+        .unwrap();
+    // Connected again, its connection a new one: the same button works.
+    away.store(false, Ordering::SeqCst);
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:End them").unwrap();
+    app.press("id:menu >> label:End them").unwrap();
+    app.wait_for("text:✓ Ended: postgres.").unwrap();
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:✓ Ended: postgres.").unwrap();
+    assert!(app.screen().id("id:menu >> label:End them").is_err());
+}
+
+#[test]
+fn another_machine_started_again_is_said_and_its_button_goes() {
+    let node = Node::new();
+    let (_store, mut app, held) = with_devbox(&node, unknown);
+    act(&mut app, "far", "Stop session");
+    far_stops(&mut app, &held);
+    app.wait_for("text:far is stopped. Still running: postgres.")
+        .unwrap();
+    app.press("label:End them").unwrap();
+    app.wait_for("text:/✗ Not ended: postgres .pid 9.. This node does not know/")
+        .unwrap();
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:far is stopped. Still running: postgres (pid 9).")
+        .unwrap();
+    assert!(app.screen().id("id:menu >> label:End them").is_err());
+}
+
+#[test]
+fn a_stop_that_is_over_does_not_wait_for_a_slow_one() {
+    let node = Node::new();
+    leaves(
+        &node,
+        "t-01",
+        json!([{ "pid": 812, "name": "node", "why": "running" }]),
+    );
+    let (_store, mut app, held) = with_devbox(&node, || Ok(json!({ "left": [] })));
+    app.send_host_event("dev.run", json!({ "line": "pause" }))
+        .unwrap();
+    app.wait_for("text:Stop 2 agents?").unwrap();
+    app.press("text:/^Stop all$/").unwrap();
+    // devbox has not answered: near is told alone after 5 s.
+    app.wait(std::time::Duration::from_secs(5)).unwrap();
+    app.wait_for("text:near is stopped. Still running: node.")
+        .unwrap();
+    far_stops(&mut app, &held);
+    app.wait_for("text:far is stopped. Still running: postgres.")
+        .unwrap();
+}
+
+#[test]
+fn a_delete_while_its_stop_goes_on_is_one_close_and_one_notice() {
+    let node = Node::new();
+    let (store, mut app, held) = with_devbox(&node, || Ok(json!({ "left": [] })));
+    act(&mut app, "far", "Stop session");
+    act(&mut app, "far", "Delete session…");
+    app.wait_for("text:Delete session far?").unwrap();
+    app.press("text:/^Delete$/").unwrap();
+    app.wait(GONE / 2).unwrap();
+    store.never(&mut app, "sessionRemove");
+    assert_eq!(held.lock().unwrap().len(), 1, "one close for both");
+    far_stops(&mut app, &held);
+    store.wait(&mut app, "sessionRemove", |d| {
+        *d == json!({ "name": "far" })
+    });
+    app.wait_for("text:far is stopped. Still running: postgres.")
+        .unwrap();
+    assert!(held.lock().unwrap().is_empty(), "closed again");
+    app.press("label:Notices").unwrap();
+    app.wait_for("id:menu >> label:far is stopped. Still running: postgres (pid 9).")
+        .unwrap();
 }

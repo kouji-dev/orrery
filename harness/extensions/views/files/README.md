@@ -87,7 +87,8 @@ Limits:
 - A file opens in the Files pane of the tab in front, not of the asking session's tab.
 - `files.save` needs the file open in a pane. It refuses a file read lossy (not UTF-8), over 2 MB or an image, and one
   changed on disk since it was read (nothing is written; pick a version in its tab). With Files panes in two tabs,
-  the pane that registered the command last answers: it says when the file is not its own.
+  the pane that registered the command last answers: it says when the file is not its own, and refuses, naming the
+  tab, when the unsaved edits are in another pane (nothing is written).
 - `files.reveal-in-tree` works only while the tree shows the session's folder (it follows the focused session).
 - `files.show-changes`, `show-blame` and `show-history` refuse a file no commit holds; `show-preview` a file that is
   not Markdown. They need the pane to open the file, so the form shows a moment after the call answers.
@@ -113,6 +114,10 @@ Limits:
   mouse drag and no text selection: those events are dispatched to the views as the window's backend sends them.
 
 ## Limits
+
+- A file a viewer draws (`[opens]` in another extension's `orrery.toml`; Tables for a CSV) stays an item of the pane,
+  but this view neither reads nor watches it until Text is pressed. `files.save` then answers `saved: false`, unless
+  another Files pane has unsaved edits of it. Its place in the text is kept.
 
 - A file tab restored after a restart takes the folder of the running session that holds the file (the deepest one);
   when that session is not running, the tab has no folder: its crumb is the absolute path and the preview has no Comment.

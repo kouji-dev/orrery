@@ -83,8 +83,11 @@ fn the_list_shows_only_the_folders_in_order() {
         .map(|s| rect(&app, &format!("id:rail >> text:{s}")).y)
         .collect();
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "out of order: {ys:?}");
-    // One line each, 28 apart.
-    assert!((ys[1] - ys[0] - 28.0).abs() < 1.0, "rows 28 apart: {ys:?}");
+    // No folder is described: one line each, 28 apart.
+    assert!(
+        ys.windows(2).all(|w| (w[1] - w[0] - 28.0).abs() < 1.0),
+        "rows 28 apart: {ys:?}"
+    );
     // No session row, no directory under a name, no branch.
     for session in ["shell", "docs", "api", "tf"] {
         assert!(
@@ -111,6 +114,48 @@ fn the_list_shows_only_the_folders_in_order() {
     }
     // The status bar counts the folders and sessions.
     app.wait_for("text:3 folders · 4 sessions").unwrap();
+}
+
+/// Once one folder has a description every row has two lines, 44 apart, whatever its own second line is; the name and
+/// the number are on the first, and the rows go back to one line when the last description is cleared.
+#[test]
+fn rows_are_44_apart_with_or_without_a_line() {
+    let node = Node::new();
+    let store = Store::new(
+        &node,
+        json!([{ "name": "home", "open": true }, { "name": "payments", "open": true, "description": "Card payments" }, { "name": "infra" }]),
+        json!([{ "name": "shell", "folder": "home" }, { "name": "api", "folder": "payments", "dir": "D:/pay", "run": "claude" }]),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> text:Card payments").unwrap();
+    let ys = |app: &Headless| {
+        ["home", "payments", "infra"].map(|s| rect(app, &format!("id:rail >> text:{s}")).y)
+    };
+    let tall = ys(&app);
+    assert!(
+        tall.windows(2).all(|w| (w[1] - w[0] - 44.0).abs() < 1.0),
+        "rows 44 apart: {tall:?}"
+    );
+    // home's own line is its sessions' folder, infra's that it has none.
+    app.wait_for("id:rail >> text:~").unwrap();
+    app.wait_for("id:rail >> text:No sessions yet").unwrap();
+    app.right_click("id:rail >> text:payments").unwrap();
+    app.press("id:menu >> label:Description…").unwrap();
+    let field = "label:The folder's description";
+    app.wait_for(field).unwrap();
+    app.clear(field).unwrap();
+    app.submit(field).unwrap();
+    assert_eq!(
+        store.wait(&mut app, "lineSave", |_| true),
+        json!({ "folder": "payments", "text": "" })
+    );
+    app.wait_for_gone("id:rail >> text:No sessions yet", GONE)
+        .unwrap();
+    let short = ys(&app);
+    assert!(
+        short.windows(2).all(|w| (w[1] - w[0] - 28.0).abs() < 1.0),
+        "rows 28 apart again: {short:?}"
+    );
 }
 
 /// A press on a folder brings it in front instead of folding it: its name takes the colour of the one in front, and
@@ -482,7 +527,7 @@ fn icons(node: &Node) -> (Store, Headless) {
     node.answer("about", a);
     let store = homed(node);
     let mut app = start_desktop(node);
-    app.wait_for("id:rail >> label:Folder infra").unwrap();
+    app.wait_for("id:rail >> label:/^Folder infra,/").unwrap();
     (store, app)
 }
 
@@ -491,8 +536,9 @@ fn icons(node: &Node) -> (Store, Headless) {
 fn icons_only_lists_the_folders_48_wide() {
     let node = Node::new();
     let (_store, mut app) = icons(&node);
-    app.wait_for("id:rail >> label:Folder home").unwrap();
-    app.wait_for("id:rail >> label:Folder payments").unwrap();
+    app.wait_for("id:rail >> label:/^Folder home,/").unwrap();
+    app.wait_for("id:rail >> label:/^Folder payments,/")
+        .unwrap();
     // No session, no popover, no header text, filter or caret.
     for gone in [
         "text:api",
@@ -508,8 +554,8 @@ fn icons_only_lists_the_folders_48_wide() {
     }
     app.wait_for("id:rail >> label:New session").unwrap();
     assert!(
-        rect(&app, "id:rail >> label:Folder payments").x
-            + rect(&app, "id:rail >> label:Folder payments").w
+        rect(&app, "id:rail >> label:/^Folder payments,/").x
+            + rect(&app, "id:rail >> label:/^Folder payments,/").w
             <= 48.0
     );
     // Nothing is written back: the form is the file's.
@@ -526,21 +572,21 @@ fn a_press_on_a_plate_brings_the_folder_in_front() {
     app.wait_for("label:2 more sessions").unwrap();
     assert!(
         app.screen()
-            .accessibility_state("id:rail >> label:Folder home")
+            .accessibility_state("id:rail >> label:/^Folder home,/")
             .unwrap()
             .selected
     );
-    app.press("id:rail >> label:Folder payments").unwrap();
+    app.press("id:rail >> label:/^Folder payments,/").unwrap();
     app.wait_for("label:1 more sessions").unwrap();
     assert!(
         app.screen()
-            .accessibility_state("id:rail >> label:Folder payments")
+            .accessibility_state("id:rail >> label:/^Folder payments,/")
             .unwrap()
             .selected
     );
     assert!(
         !app.screen()
-            .accessibility_state("id:rail >> label:Folder home")
+            .accessibility_state("id:rail >> label:/^Folder home,/")
             .unwrap()
             .selected
     );
@@ -558,7 +604,8 @@ fn the_rails_form_is_saved_when_it_changes_and_read_at_start() {
     node.wait_call(&mut app, "setting", |d| {
         d["key"] == json!(["layout", "rail"]) && d["value"] == "icons"
     });
-    app.wait_for("id:rail >> label:Folder payments").unwrap();
+    app.wait_for("id:rail >> label:/^Folder payments,/")
+        .unwrap();
     app.press("label:Open the sidebar").unwrap();
     node.wait_call(&mut app, "setting", |d| {
         d["key"] == json!(["layout", "rail"]) && d["value"] == "full"

@@ -419,6 +419,12 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   lists and renames a session, the footer says who with Undo, and Show is offered while the person types.
 - `desktop-pin-folder` (use/desktop.md, Pin a folder): not recordable yet (the desktop app): a folder pinned from its
   menu moving first in the top bar while another is opened and closed.
+- `desktop-lines` (use/desktop.md, A line for a folder and for a session): not recordable yet (the desktop app): a folder
+  described from its menu, the rows taking their second line, then a session's line typed in its header.
+- `desktop-stop-leaves` (use/desktop.md, What a Stop leaves running): not recordable yet (the desktop app): a dev server
+  ending with its session, and a detached one named in the footer, then ended with End them.
+- `desktop-table-text` (use/desktop.md, Table and Text): not recordable yet (the desktop app): a CSV opened as a table,
+  Text pressed, then a second CSV opening as text.
 - `desktop-session-create-remove` (automate/agents-in-the-app.md, Create a session): not recordable yet (the desktop
   app): an agent creates a session that starts to work behind, the footer offers Open and Undo, then it removes one.
 - `desktop-extension-panes` (use/desktop.md, the Files pane; extend/views.md, Panes): not recordable yet (the

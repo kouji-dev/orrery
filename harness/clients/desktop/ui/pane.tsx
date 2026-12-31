@@ -9,10 +9,11 @@ import { LOCAL, active, popup as popupKey, say, tabs, viewFocus, type Tab, type 
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
 import { Actions } from "./ext-pane.js";
 import { isChanges, shortDir, viewIcon } from "./arrange.js";
-import { copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
+import { NameField, copyPath, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
+import { liningSession, sessionLine, typeLine } from "./session-menu.js";
 import { openFind, sizedElsewhere } from "app/terminal.js";
 import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
 import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
@@ -143,7 +144,7 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
   popup(items, (id) => (id.startsWith("view:") ? openView(id.slice(5)) : acts[id]?.()), e, { w: 24, h: 24 });
 }
 
-/** A pane's header: the switcher, where, the note; the views; Start / Continue / Stop; …; ✕. */
+/** A pane's header: the switcher, where, its line, the note; the views; Start / Continue / Stop; …; ✕. */
 function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void }) {
   const t = p.t;
   const name = () => p.pane().session;
@@ -157,6 +158,13 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
   const where = () => {
     const b = branchOf(t());
     return b ? `${whereOf(t())} · ${b}` : whereOf(t());
+  };
+  // The session's line, or the field it is typed in (the session menu's Line…): both take the room before where it is.
+  const line = () => sessionLine(name());
+  const lining = () => liningSession() === name();
+  const typed = (text: string) => {
+    const s = sessions().find((x) => x.name === name());
+    return typeLine({ session: s?.id }, s?.line ?? "", text);
   };
   // What runs in it: its agent by its launcher's title, then the model and effort it was started with, when the app
   // picked them (this start only: a restart forgets both, and the agent then stands alone). A shell: nothing.
@@ -176,11 +184,16 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       {/* The name and where it is give way first: the buttons never sit over them in a narrow pane. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0, overflow: "hidden" }}>
         <SwitchButton pane={p.pane} open={() => switcherOn(p.pane().id)} onPress={p.openSw} />
-        <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
-        {/* Cut first in a narrow pane (it shrinks a thousand times sooner than where): the whole of it is its tooltip. */}
+        <Text style={{ numberOfLines: 1, flexShrink: line() || lining() ? 100 : 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() && !line() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
+        {lining() ? (
+          <NameField name={sessions().find((x) => x.name === name())?.line ?? ""} label="The session's line" save={typed} done={() => liningSession.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 80 }} />
+        ) : line() ? (
+          <Text tooltip={tip(line())} style={{ numberOfLines: 1, flexShrink: 10, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{line()}</Text>
+        ) : null}
+        {/* Cut first in a narrow pane, then where it is, its line, and last the note and the name: each says the whole of itself in its tooltip. */}
         {runs() ? <Text tooltip={tip(runs())} style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{runs()}</Text> : null}
         {noteOf(t()) ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
+          <View tooltip={tip(noteOf(t()))} style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
             <Icon name="bell" size={12} tone="ac" />
             <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.ac }}>{noteOf(t())}</Text>
           </View>

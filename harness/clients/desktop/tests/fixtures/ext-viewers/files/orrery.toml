@@ -1,0 +1,18 @@
+# A stand-in for Files, for `tests/file_viewers.rs` (decision 0212): the pane kind every file opens in. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "files"
+version = "0.1.0"
+
+[listing]
+title       = "Files"
+description = "Shows each file opened as its own text, one sub-tab per file."
+
+[pane.editor]
+entry = "views/editor.tsx"
+title = "Files"
+icon  = "file"
+items = true
+once  = "tab"

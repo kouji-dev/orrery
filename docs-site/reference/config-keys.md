@@ -357,6 +357,8 @@ For the node and the sessions it runs.
 | `layout.sidebar-top` · `layout.sidebar-bottom` | The views in the sidebar's sections, over and under the folders, in order, each `"<extension>:<surface>"`. A view whose manifest says `place = "sidebar.top"` or `"sidebar.bottom"` is there until you name it elsewhere. The Layout dialog cannot move a view into the sidebar: edit this. A hand edit takes a restart. Default: empty. |
 | `layout.folded` | Sidebar sections shown as their header only, each `"<extension>:<surface>"`. Default: empty. |
 | `layout.height."<extension>:<surface>"` | A sidebar section's height over the view's own `height`: `"30%"` of the sidebar (1% to 100%) or `"240px"` (1px to 10000px). A wrong value is dropped with a notice, and the default applies. Default: the view's `height`, else `"25%"`. |
+| `layout.lines."<session id>"` | The line you wrote for a session, by its `[[sessions]] id` ([where it shows](../use/desktop.md#a-line-for-a-folder-and-for-a-session)). **Line…** in the session's menu writes it, 120 characters at most; a longer one written by hand is cut at 300, and line breaks and hidden characters are taken out. Read from your file only. A line whose session is gone is removed the next time the app saves one. Default: none. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
+| `layout.open.<ending>` | How files with that ending open in the Files pane: `"text"`, or a viewer as `"<extension>:<pane>"`, like `csv = "tables:table"` ([Table and Text](../use/desktop.md#table-and-text)). The ending is in small letters, with no dot. A press on the switch over the file writes it. Default: none, so the one viewer that opens the ending shows it, and with two it is text. A viewer that is not installed counts as none. Taken as soon as you save. Read from your file only. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
 | `layout.hidden` | Views hidden in layout mode, each `"<extension>:<surface>"`: drawn nowhere, whatever `place` or a block says, until shown again. Layout mode writes it; a workspace's list replaces yours. Default: empty. |
 | `layout.rail` | `"full"` (default) shows each folder as a row; `"icons"` shows a 48-point rail of the folders, each its initial and its strongest state (its name and count in the tooltip). The top bar's Sidebar button writes it. A wrong word fails with the two it takes. |
 | `layout.mode` | The mode it opens in. `"ide"` (default) puts the sessions as tabs in the top bar and docks the panes; `"agent"` shows one session, large. The top bar's Agent / IDE switch writes it. A wrong word fails with the two it takes. |
@@ -387,6 +389,7 @@ For the node and the sessions it runs.
 | `terminal.shell` | The default shell, a `[[shells]]` `name` in the same file. Default: unset, the system's shell. Settings › Terminals writes it. |
 | `[[shells]]` `name` · `command` · `args` | A shell a session can run. `name` unique in the file and not empty; `command` the program (`pwsh.exe`), not empty; `args` optional, default `[]`. |
 | `[[folders]]` `name` | A group of sessions in the rail, no directory. `name` unique in the file and not empty. The file's order is the sidebar's; in the top bar pinned folders come first. `open = true`: the folder has a tab in the top bar (unset: closed; a new folder is written open). `shown = true`: the folder in front, on one folder at most. `pinned = true`: open in every start, first in the top bar, and not closed or deleted until unpinned ([Pin a folder](../use/desktop.md#pin-a-folder)); unset by default, ignored in a repository's file; written by the folder's menu, taken at the next start when written by hand. Orrery Desktop 0.30.21 ignores it; a version before it does not start with it. |
+| `[[folders]]` `description` | What the folder is, in one line, shown under its name ([A line for a folder](../use/desktop.md#a-line-for-a-folder-and-for-a-session)). **Description…** in the folder's menu writes it, 120 characters at most; a longer one written by hand is cut at 300, and line breaks and hidden characters are taken out. Unset: the row shows the folder its sessions share. With one described folder every row has two lines. A repository's file may set it for its own folders. Taken at the next start when written by hand. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
 | `[[sessions]]` `name` | A terminal you keep. `name` unique in the file and not empty; its terminal has the same name. The file's order is the rail's, within its folder. |
 | `[[sessions]]` `id` | What a session is known by through a rename, an edit or a move. The desktop app writes one (`s-` and 8 characters) for a row that has none; you may write your own: 1 to 32 of `a-z 0-9 -`, a letter or digit first, not starting with `n-`. Of two rows with one id, the first keeps it and the other gets a new one; so does an id that does not fit. The log says so. |
 | `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: it goes to a `home` folder, added first when missing); the directory it starts in (unset: your home folder); the branch, shown. |
@@ -472,14 +475,22 @@ args = ["-NoLogo"]
 
 [[folders]]
 name = "payments"
+description = "Card payments and refunds"
 pinned = true
 
 [[sessions]]
+id = "s-7f3a"
 name = "stripe-retry"
 folder = "payments"
 dir = "/home/me/code/payments"
 branch = "agent/stripe-retry"
 run = "claude"
+
+[layout.lines]
+s-7f3a = "Retry Stripe webhooks with a backoff"
+
+[layout.open]
+csv = "tables:table"          # or "text"
 
 [new-session]
 run = "claude"
@@ -506,9 +517,9 @@ effort = "high"
   wins over what Settings wrote.
 - **Editing the file while the desktop app is open:** a saved edit is taken within about a second, with no restart
   and no view loaded again. Taken live: `keys.preset`, `keys.bind`, `keys.terminal`, `layout.mode`, `layout.motion`,
-  `layout.rail`, `layout.folded`, `look.theme` (`dark` or `light`) and what Settings shows.
+  `layout.rail`, `layout.folded`, `layout.open`, `look.theme` (`dark` or `light`) and what Settings shows.
   - Needs a restart still: `keys.leader`, `look.theme = "system"`, where views are placed (`layout.left`, `right`,
-    `below`, `hidden`, the sidebar sections), `[[sessions]]`, `[[folders]]`, `[[tabs]]` and `[machines]`.
+    `below`, `hidden`, the sidebar sections), `layout.lines`, `[[sessions]]`, `[[folders]]`, `[[tabs]]` and `[machines]`.
   - A file that does not read changes nothing: the footer says the file, the line and why, and the setup before
     stays until you fix it and save again. Then `[[sessions]]`, `[[folders]]` and `[[tabs]]` are read again too.
   - A workspace file made after the app started, in a `.orrery` folder that did not exist yet, is seen at the next

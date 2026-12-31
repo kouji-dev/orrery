@@ -1,19 +1,21 @@
 // Go to (the old ADE's Search Everywhere): a session, a folder, a view, a command or a file, by part of its name
-// (a session by its folder or directory too). The palette's box (board: `.o-palette`); the logic is `../goto.ts`.
+// (a session by its line, folder or directory too, a folder by its description). The palette's box (board: `.o-palette`); the logic is `../goto.ts`.
 import { cleanup, computed, List, signal, Text, View } from "nsh";
 import { Icon, Input, ds, keyText, keymap, palette, fs } from "@getorrery/app/ui";
 import { listEntries } from "app/panels.js";
 import { call, explain, params, post } from "app/orrery.js";
 import { showInPane, showView } from "app/layout.js";
 import { type Answer } from "app/wiring.js";
-import { LOCAL, active, base, current, extCommands, hiddenViews, say, screen, tabs, views, viewsHidden, type ViewInfo } from "app/state.js";
+import { LOCAL, active, alive, base, current, extCommands, hiddenViews, say, screen, tabs, views, viewsHidden, type ViewInfo } from "app/state.js";
 import { belowOpen, railOpen, railTab, setMode, sideOpen } from "../shell.js";
 import { loadSessions, openSession } from "../bits.js";
 import { short } from "../raildata.js";
-import { folders, home, sessions } from "../sessions.js";
-import { PREFIXES, first, parse, inFolder, isHead, move, remember, search, segments, sessionItem, stateWord, type Item, type Kind, type Row } from "../goto.js";
+import { folderLine, folders, home, sessions, sessionsIn } from "../sessions.js";
+import { sessionsWord } from "../menus.js";
+import { lineWith } from "../session-menu.js";
+import { PREFIXES, first, parse, inFolder, folderItem, isHead, move, remember, search, segments, sessionItem, sessionItems, stateWord, type Item, type Kind, type Row } from "../goto.js";
 import { StateMark } from "app/catalog/state-mark.js";
-import { stateOf } from "../lifecycle.js";
+import { runOf } from "../spawn.js";
 import { showFolder } from "../tabs.js";
 
 const shut = () => screen.set(null);
@@ -99,13 +101,16 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
     return f.state === "ready" ? f.paths.map((path) => ({ kind: "file" as const, id: `file:${path}`, title: path })) : [];
   });
   const items = computed<Item[]>(() => [
-    ...sessions().map((s) => sessionItem(s, short(s.dir, home()), stateOf(s.name))),
+    ...sessionItems(sessions(), tabs(), (t) => alive(t.status()), (s, t) => {
+      const state = t && alive(t.status()) ? runOf(t.status()) : "stopped";
+      return sessionItem(s, short(s.dir, home()), state, lineWith(s.name, s, t, state));
+    }),
     ...views()
       .filter((v) => v.kind !== "json")
       .map((v) => ({ kind: "view" as const, id: `view:${v.key}`, title: v.title, sub: v.ext })),
     ...listEntries("commands").map((e) => ({ kind: "command" as const, id: `cmd:${e.what}`, title: e.title, sub: e.leader ? `${params.leader} ${e.key}` : e.key })),
     ...fileItems(),
-    ...folders().map((f) => ({ kind: "folder" as const, id: `folder:${f.name}`, title: f.name, sub: `folder · ${sessions().filter((s) => s.folder === f.name).length} sessions` })),
+    ...folders().map((f) => folderItem(f, folderLine(f.name), sessionsIn(f.name).length ? sessionsWord(sessionsIn(f.name).length) : "")),
   ]);
   const rows = computed<Row[]>(() => search(items(), q(), recent));
   // The pick follows the rows: the first one, unless it still points at a row.

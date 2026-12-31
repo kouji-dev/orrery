@@ -1553,3 +1553,34 @@ fn listing_text_follows_the_conventions() {
     .unwrap();
     assert_eq!(m.listing.title.as_deref(), Some("Build graph"));
 }
+
+const VIEWER: &str = "api = \"orrery-ext/2\"\nruntime = \"none\"\n[extension]\nid = \"tables\"\nversion = \"0.1.0\"\n[pane.table]\nentry = \"views/table.tsx\"\ntitle = \"Table\"\n";
+
+#[test]
+fn opens_gives_a_declared_pane_its_endings() {
+    let src = format!("{VIEWER}[opens]\ntable = [\"csv\", \"tsv\"]\n");
+    let m = ExtensionManifest::from_toml_str(&src, "orrery.toml").expect("loads");
+    assert_eq!(m.panes[0].opens, ["csv", "tsv"]);
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+}
+
+#[test]
+fn opens_refuses_an_unknown_pane_a_bad_ending_and_an_empty_list_with_the_fix() {
+    let err = |opens: &str| {
+        ExtensionManifest::from_toml_str(&format!("{VIEWER}[opens]\n{opens}\n"), "orrery.toml")
+            .unwrap_err()
+            .to_string()
+    };
+    let e = err("grid = [\"csv\"]");
+    assert!(
+        e.contains("declares no `[pane.grid]`: use one of table"),
+        "{e}"
+    );
+    for bad in [".csv", "CSV", "*.csv", "", "drawio.svg"] {
+        let e = err(&format!("table = [\"{bad}\"]"));
+        assert!(e.contains("without dots, like \"csv\""), "{e}");
+    }
+    assert!(err("table = []").contains("lists 0 endings: name 1 to 32"));
+    let many = vec!["\"a\""; 33].join(",");
+    assert!(err(&format!("table = [{many}]")).contains("lists 33 endings: name 1 to 32"));
+}

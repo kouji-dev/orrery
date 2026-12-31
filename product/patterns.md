@@ -39,7 +39,7 @@ Each shared pattern, when to use it, and where it is used.
 
 - **What:** an end is answered once nothing of the session runs: its turn, its processes, its servers. After it, no client can give it work.
 - **When:** anything that stops, deletes, moves or restarts a session, or removes the folder it works in.
-- **How:** node side `sessions.end` (`end_and_wait`, then `stop`), each part with a time limit. App side `end` in `app/ui/panels.tsx`;
+- **How:** node side `sessions.end` (`end_and_wait`, then `stop`), each part with a time limit; for a terminal `terminal.close` with `tree`, about 4 s at most. App side `end` in `app/ui/panels.tsx`;
   `closeForGood` when what follows cannot be undone: it fails when the end fails, and the caller keeps the session and its folder.
 - **Used by:** Stop, Delete, Edit's restart, Stop all and quit, containers, Cloud's stop and handoff.
 
@@ -250,3 +250,43 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `Recent` (the last N instants in a window) and `Limits` in `clients/desktop/src/session_actions.rs`: checked and counted under one lock; the shell gets `ask: { n, per }`, writes no number of its own, and answers `declined` on a no.
 - **Used by:** `orrery.session.create`, `orrery.session.remove`.
 - **Limit:** in memory, so a restart forgets; "who" is not proven, so one caller can use up everyone's count.
+
+## A line beside an answer is the question's own words, or ours
+
+- **What:** where the person answers a question (Needs you, the pane's header), the text shown is the question's own words, or a fixed sentence of the app. A window title never stands there while the session waits: any text a program prints can set one.
+- **When:** anything drawn beside Allow, Deny or a waiting agent.
+- **How:** `noteOf` in `clients/desktop/ui/needs.tsx` for the words; `lineOf` in `clients/desktop/ui/lines.ts` gives no title in `needs-you`.
+- **Used by:** Needs you, the pane's header, the tab's tooltip, Go to.
+- **Limit:** the line the person wrote may stand in the header, beside the question.
+
+## A text from outside is one plain line
+
+- **What:** a text the app did not write is drawn after one cleaner: breaks become spaces, control characters and those that hide or turn text are dropped, and it is cut to a length.
+- **When:** a title, a description, a program's name, a question: anything from a program, a repository's file or the wire.
+- **How:** `plain_line(text, max)` in `orrery-proto/src/terminal.rs`; `plainLine` in `clients/desktop/ui/lines.ts` for what only the window sees. The two hold the same list of characters: change both.
+- **Used by:** a terminal's question, folders' descriptions, sessions' lines, titles, the programs a Stop names.
+- **Limit:** it takes the joining characters of emoji and of Persian out, so it is not for text sent to a program.
+
+## Living parents end, the marker only names
+
+- **What:** a Stop ends the session's program and what is under it by parents that still run. What detached itself carries a marker in its environment: it is named, and ended only when the person asks. Never by a name or a port.
+- **When:** anything that ends, lists or counts what a session started.
+- **How:** `Trees` in `orrery-node/src/terminal/tree.rs`; the marker is `ORRERY_TERMINAL_RUN`. A pid and its start are checked together before anything is ended, no pid comes from the wire, and an `orrery node` is neither ended nor named.
+- **Used by:** `terminal.close` with `tree`, `terminal.left`.
+- **Limit:** a program that drops the marker is not named; WSL and Docker are not seen.
+
+## A file opens through Files, and the app picks who draws it
+
+- **What:** a file is opened as an item of the Files pane, and one function says whether Files or a viewer draws it. Nobody who opens a file picks the viewer.
+- **When:** anything a person, an agent or a view opens as a file.
+- **How:** `run("open-file", [path, root, line])` from another extension, `desk.openItem("files:editor")` inside Files. `drawnBy` in `clients/desktop/ui/viewers.ts` answers; the layout, the focus, the switch and the posts all ask it through `viewing.ts`. Nothing is stored on the item.
+- **Used by:** the Files tree, Search, Changes, Review, Go to, a language server's "go to", an agent's `files.open`.
+- **Limit:** Files must be on. A path in a terminal does not open yet.
+
+## What a repository brings does not act by itself
+
+- **What:** what comes with a folder is offered and named as the folder's, never the default, and its use is not remembered. It does not inherit a choice made for an installed thing of the same id.
+- **When:** a repository's extension or file could take over something the person did not press.
+- **How:** Rust says whose it is (`Installed.workspace`, sent as `workspace` on the kind); the window reads that, never a path. A choice of the person is read with `in_force(None)`, their file alone.
+- **Used by:** viewers and `[layout.open]`; agents a repository's extension declares; `[layout.lines]`.
+- **Limit:** it does not replace trust: a repository's extension runs only once its folder is trusted.

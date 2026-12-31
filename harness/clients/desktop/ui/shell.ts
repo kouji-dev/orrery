@@ -5,9 +5,10 @@ import { computed, effect, signal, untracked, windowSize, type Signal } from "ns
 import { call, explain, on, post } from "app/orrery.js";
 import { copyOnSelect } from "app/terminal.js";
 import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
-import { buttonsFor, copyKey, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
+import { buttonsFor, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
 import { deskTabs, extOff, focusPane, focusedPane, openSession, openViewTab, paneToNewTab, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { drawKey } from "./viewing.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
 import { home as homeDir, sessions, type Session } from "./sessions.js";
@@ -456,9 +457,9 @@ export const viewBlocks = computed<Block[]>(() => {
   const shownView = viewKeyOf(shownDesk());
   if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab) });
   // A stopped session's panel too: its stand-in has its pane's box (a view's own tab has no session panes).
-  // The shown tab's extension panes: each copy in its pane, unless the shell draws why it does not (`ExtPane`).
+  // The shown tab's extension panes: the copy that draws in its pane, unless the shell draws why it does not (`ExtPane`).
   // A hidden tab's have no block: the host hides them, and they keep running.
-  if (!shownView) for (const p of shownPanes()) if (isExt(p) && !extOff(p)) out.push({ key: copyKey(p), ...extContent(p) });
+  if (!shownView) for (const p of shownPanes()) if (isExt(p) && !extOff(p, drawKey(p))) out.push({ key: drawKey(p), ...extContent(p) });
   for (const t of shownView ? panes() : shownPanes().filter((p) => paneKind(p) === "terminal").map((p) => sessionTab(p.session))) {
     const v = panelShownIn(t);
     if (!v) continue;
@@ -536,7 +537,7 @@ export function watchFocus() {
   let copyHad: string | null = null;
   effect(() => {
     const p = shownPanes().find((x) => x.id === focusedPane());
-    const key = p && isExt(p) ? copyKey(p) : null;
+    const key = p && isExt(p) ? drawKey(p) : null;
     untracked(() => {
       if (key && viewFocus() !== key) (viewFocus.set(key), post("viewFocus", { key }));
       else if (!key && copyHad && viewFocus() === copyHad) (viewFocus.set(null), post("viewFocus", { key: null }));
@@ -548,7 +549,7 @@ export function watchFocus() {
     const id = k?.includes("@") ? k.slice(k.lastIndexOf("@") + 1) : null;
     if (!id || id === untracked(focusedPane)) return;
     const p = untracked(deskTabs).flatMap((t) => t.panes).find((x) => x.id === id);
-    if (p && isExt(p) && copyKey(p) === k) untracked(() => focusPane(id));
+    if (p && isExt(p) && untracked(() => drawKey(p)) === k) untracked(() => focusPane(id));
   });
   // A view's desk tab closed (its ✕, Close others, ctrl+w): the app's tab of it goes too, so nothing is left behind.
   let viewKeys: string[] = [];

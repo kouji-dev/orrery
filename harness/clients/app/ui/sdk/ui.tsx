@@ -12,11 +12,11 @@
 // Imports nothing but nsh: the same source runs in the shell, a view and a
 // Rust view's block, which share no other module.
 import * as nshAll from "nsh";
-import { Canvas, cleanup, host, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { Canvas, cleanup, computed, effect, host, Image, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { fileIconDrawing, fileIconId } from "./file-icons.js";
 import { keyText as keyTextOn } from "./text.js";
 export { cutMiddle } from "./text.js";
-import { ContextMenu as NshContextMenu, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
+import { ContextMenu as NshContextMenu, DataTable, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
 export * from "nsh/base";
@@ -1921,13 +1921,186 @@ export interface TableColumn {
   width?: number;
   align?: "left" | "right";
   mono?: boolean;
+  /** With `scroll`: it stays at the left while the others scroll under it. */
+  fixed?: boolean;
+}
+/** The rows of a `TableView` that scrolls (`scroll`): how many there are, and those of a range (`to` left out), asked as they come in view. */
+export interface TableScroll {
+  count: number;
+  rows(from: number, to: number): Record<string, any>[];
+  /** The row to bring into view and select, from 0; a new number moves there again. */
+  show?: number;
+  /** The row to put first in view, from 0, nothing selected: where it was left (`onFirst`); a new number moves there again. */
+  first?: number;
+  /** The first row in view, each time it is another. */
+  onFirst?(row: number): void;
+}
+type TableProps = { columns: TableColumn[]; rows?: Record<string, any>[]; scroll?: TableScroll; sortable?: boolean; onPress?: (row: Record<string, any>, index: number) => void; empty?: string };
+/** A cell on its one line: a line end is `⏎`, and 1,000 letters at most (no column is that wide). */
+const cellText = (v: any) => (v == null ? "" : String(v).slice(0, 1000).replace(/\r\n?|\n/g, "⏎"));
+/** A cell as it is copied: whole, its line ends, tabs and other control signs a space, so a paste in a terminal runs nothing. */
+const cellCopy = (v: any) => String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ");
+/** Rows held above and below those in view: a turn of the wheel shows rows, not gaps. */
+const ROWS_AROUND = 50;
+
+/** `TableView` with `scroll` on the desktop, over nsh's `DataTable`, which makes only the cells in view. */
+function ScrollTable(p: TableProps) {
+  const columns = () => p.columns ?? [];
+  const count = () => p.scroll?.count ?? 0;
+  const table = signal<any>(undefined);
+  const laid = signal(false);
+  const held = signal({ from: 0, to: 2 * ROWS_AROUND });
+  const data = computed(() => {
+    const { from, to } = held();
+    const keys = columns().map((c) => c.key);
+    return (p.scroll?.rows(from, Math.min(to, count())) ?? []).map((r) => Object.fromEntries(keys.map((k) => [k, cellText(r[k])])));
+  });
+  let inView = { start: 0, end: 0 };
+  const seen = (r: { start: number; end: number }) => {
+    const moved = r.start !== inView.start;
+    inView = r;
+    if (r.end <= r.start) return;
+    laid.set(true);
+    if (moved) untracked(() => p.scroll?.onFirst?.(r.start));
+    const { from, to } = untracked(held);
+    const near = ROWS_AROUND / 2;
+    if ((r.start < from + near && from > 0) || (r.end > to - near && to < untracked(count))) held.set({ from: Math.max(0, r.start - ROWS_AROUND), to: r.end + ROWS_AROUND });
+  };
+
+  // The keys are ours, not the DataTable's, so its focus is given back at once: its copy takes a cell as it is drawn
+  // (`⏎`, cut) and empties the clipboard for a cell scrolled away. Ours takes the text from `rows` (`cellCopy`).
+  const keepKeys = () => void untracked(table)?.blur();
+  let picked: { row: number; column?: number } | null = null;
+  const pick = (row: number, column?: number) => {
+    picked = column === undefined ? { row } : { row, column };
+    void untracked(table)?.select(picked);
+  };
+  const move = (rows: number, cols: number) =>
+    untracked(() => {
+      const last = count() - 1;
+      const at = picked ?? { row: inView.start, column: 0 };
+      // Nothing picked yet: an arrow picks the first cell in view, a page or an end moves from there.
+      const by = (n: number) => (picked || Math.abs(n) > 1 ? n : 0);
+      const clip = (n: number, max: number) => Math.max(0, Math.min(max, n));
+      if (last < 0) return;
+      const column = at.column === undefined && !cols ? undefined : clip((at.column ?? 0) + by(cols), columns().length - 1);
+      pick(clip(at.row + by(rows), last), column);
+    });
+  const page = () => Math.max(2, inView.end - inView.start - 1);
+  const copy = () => {
+    if (!picked) return;
+    const { row, column } = picked;
+    const r = untracked(() => p.scroll?.rows(row, row + 1)[0]);
+    const cells = untracked(columns).filter((_, i) => column === undefined || i === column);
+    const text = r ? cells.map((c) => cellCopy(r[c.key])).join("\t") : "";
+    // An empty cell leaves the clipboard as it is.
+    if (text) host.call("orrery.app", { op: "run", name: "clipboard", args: [text] }).then(null, () => {});
+  };
+  cleanup(
+    keymap.bind(
+      {
+        up: () => move(-1, 0),
+        down: () => move(1, 0),
+        left: () => move(0, -1),
+        right: () => move(0, 1),
+        pageup: () => move(-page(), 0),
+        pagedown: () => move(page(), 0),
+        home: () => move(0, -Infinity),
+        end: () => move(0, Infinity),
+        "mod+home": () => move(-Infinity, 0),
+        "mod+end": () => move(Infinity, 0),
+      },
+      { when: "notEditing", repeat: true },
+    ),
+  );
+  cleanup(keymap.bind("mod+c", copy, { when: "notEditing" }));
+
+  let shown: number | undefined;
+  let first: number | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  // nsh cuts a scroll short on rows it has not laid out yet: each is said once more, a no-op when the row is there.
+  effect(() => {
+    const row = p.scroll?.show;
+    if (!table() || !laid() || row === shown) return;
+    shown = row;
+    clearTimeout(again);
+    if (row === undefined) return;
+    pick(row);
+    again = setTimeout(() => picked?.row === row && pick(row, picked.column), 100);
+  });
+  effect(() => {
+    const row = p.scroll?.first;
+    if (!table() || !laid() || row === first) return;
+    first = row;
+    clearTimeout(again);
+    if (row === undefined) return;
+    const go = () => void untracked(table)?.scrollToRow(row);
+    go();
+    again = setTimeout(() => inView.start === row || go(), 100);
+  });
+  cleanup(() => clearTimeout(again));
+
+  // `look()`: the colours are read again when the theme changes.
+  const styles = () => (
+    look(),
+    {
+      root: { backgroundColor: ds.panel },
+      header: { borderBottomWidth: 1, borderColor: ds.hair2 },
+      headerCell: { paddingHorizontal: 12, fontWeight: "500", color: palette.d },
+      row: { borderBottomWidth: 1, borderColor: ds.hair },
+      rowHover: { backgroundColor: palette.chip },
+      rowSelected: { backgroundColor: palette.selP },
+      cell: { paddingHorizontal: 12, color: palette.d2 },
+      cellSelected: { backgroundColor: palette.selP, color: palette.ink },
+      fixedEdge: { width: 1, backgroundColor: ds.hair2 },
+      resizeHandle: { backgroundColor: ds.hair },
+    }
+  );
+  return (
+    <DataTable
+      ref={(r: any) => {
+        // Of the tables nsh made, only the one it kept answers.
+        void r?.visibleRows?.().then((v: { start: number; end: number }) => (table.set(r), seen(v)), () => {});
+      }}
+      style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, minWidth: 0 }}
+      styles={styles()}
+      fontFamily={ds.ui}
+      fontSize={fs.meta}
+      rowHeight={28}
+      headerHeight={32}
+      columns={columns().map((c) => ({ key: c.key, title: cellText(c.title), align: c.align === "right" ? "end" : "start", fixed: !!c.fixed, ...(c.width ? { width: c.width * CW } : {}) }))}
+      rowCount={count()}
+      dataStart={held().from}
+      data={data()}
+      cellSelectable
+      columnSelectable={false}
+      rowHeader={false}
+      movableColumns={false}
+      empty={p.empty ? <Text style={{ paddingVertical: 8, paddingHorizontal: 12, fontSize: fs.meta, color: palette.d }}>{p.empty}</Text> : undefined}
+      onVisibleRowsChange={(e: { range: { start: number; end: number } }) => seen(e.range)}
+      onSelectionChange={(e: { selection?: { row?: number; column?: number } | null }) => {
+        const s = e.selection;
+        picked = typeof s?.row === "number" ? { row: s.row, ...(typeof s.column === "number" ? { column: s.column } : {}) } : null;
+        keepKeys();
+      }}
+      onContextMenu={keepKeys}
+      onRowPress={keepKeys}
+    />
+  );
 }
 /**
  * A table (`.o-table`; nsh keeps `Table`): a header, then a row per item; a cell is the row's value at the
  * column's key (text, a number, or an element). `sortable`: pressing a header sorts by it, again reverses it.
  * `onPress` hears a row; `empty` is the line shown with no rows.
+ *
+ * `scroll` in place of `rows` is for thousands of rows, on the desktop only (a terminal draws no row of it): it fills
+ * its box, keeps its titles in view, scrolls both ways and asks for the rows in view and 50 around them. Its cells are
+ * text, on one line. The arrows, Page Up and Down, Home and End (with ctrl: the first and last row) move the picked
+ * cell and ctrl+c copies all of it, a line end or a tab as a space, so one a view; `sortable` and `onPress` do nothing
+ * there.
  */
-export function TableView(p: { columns: TableColumn[]; rows: Record<string, any>[]; sortable?: boolean; onPress?: (row: Record<string, any>, index: number) => void; empty?: string }) {
+export function TableView(p: TableProps) {
+  if (desktop && p.scroll) return ScrollTable(p);
   const sort = signal<{ key: string; desc: boolean } | null>(null);
   const press = (key: string) => {
     if (!p.sortable) return;

@@ -258,8 +258,9 @@ fn icons_only_a_folders_right_press_opens_its_menu() {
     node.answer("about", a);
     let store = homed(&node);
     let mut app = start_desktop(&node);
-    app.wait_for("id:rail >> label:Folder infra").unwrap();
-    app.right_click("id:rail >> label:Folder infra").unwrap();
+    app.wait_for("id:rail >> label:/^Folder infra,/").unwrap();
+    app.right_click("id:rail >> label:/^Folder infra,/")
+        .unwrap();
     in_order(&mut app, &["New session here…", "Rename", "Delete folder"]);
     app.press(&item("Delete folder")).unwrap();
     store.wait(&mut app, "folderRemove", |d| {

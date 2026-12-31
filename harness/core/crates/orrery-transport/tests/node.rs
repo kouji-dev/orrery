@@ -788,6 +788,7 @@ async fn a_terminals_refusals_carry_their_code() {
         (t::NOT_ASKING_MESSAGE, Some("not_asking")),
         (t::ASKING_MESSAGE, Some("asking")),
         (t::MAY_BE_ASKING_MESSAGE, Some("may_be_asking")),
+        (t::LEFT_UNKNOWN_MESSAGE, Some("left_unknown")),
         ("`t-1` takes no input", None),
     ] {
         let table = Sessions::new().with_terminals(Arc::new(Says(says)));

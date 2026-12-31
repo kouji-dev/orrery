@@ -25,6 +25,9 @@
 //! [layout.height]
 //! "backlog:list" = "30%"      # a sidebar section's height: a share of the sidebar, or "240px"
 //!
+//! [layout.open]               # how a kind of file opens in the desktop app, by its ending
+//! csv = "tables:table"        # a viewer as "<extension>:<pane>", or "text"
+//!
 //! [keys]
 //! leader = "ctrl+space"
 //! preset = "vscode"             # or "intellij", "mac" (VS Code's with ⌘); "orrery" (the default): the leader only
@@ -377,6 +380,9 @@ pub struct Folder {
     /// The person keeps it open and first in the top bar: closing and deleting it are refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The person's line under the folder's name; the app cleans and cuts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// `[[sessions]]`: a terminal the person keeps.
@@ -512,6 +518,13 @@ pub struct Layout {
     /// values (it knows a view's heights); this file checks the keys.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub height: BTreeMap<String, String>,
+    /// `[layout.lines]`: the person's line for a session, by its `id`. The app reads the person's file only.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lines: BTreeMap<String, String>,
+    /// `[layout.open]`: a file ending -> `"text"` or a viewer `"<extension>:<pane>"` (decision 0212). A name that is
+    /// no viewer is kept: the app says so and shows text. The app reads the person's file only.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub open: BTreeMap<String, String>,
     /// The desktop's rail: its rows, or only its icons; `full` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rail: Option<Rail>,
@@ -1104,6 +1117,8 @@ impl AdeConfig {
             sidebar_bottom,
             folded,
             height,
+            lines,
+            open,
             rail,
             mode,
             motion,
@@ -1118,6 +1133,8 @@ impl AdeConfig {
         key(&mut l.sidebar_bottom, sidebar_bottom);
         key(&mut l.folded, folded);
         l.height.extend(height);
+        l.lines.extend(lines);
+        l.open.extend(open);
         key(&mut l.rail, rail);
         key(&mut l.mode, mode);
         key(&mut l.motion, motion);
@@ -1749,12 +1766,13 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
     };
     let value = value.into();
     edit(path, |doc| {
-        let mut at: &mut toml_edit::Table = doc.as_table_mut();
+        // `TableLike`: a table written inline (`open = { csv = "text" }`) is written into as well.
+        let mut at: &mut dyn toml_edit::TableLike = doc.as_table_mut();
         for t in tables {
             at = at
                 .entry(t)
                 .or_insert(toml_edit::table())
-                .as_table_mut()
+                .as_table_like_mut()
                 .ok_or_else(|| format!("`{t}` is not a table: fix the file, then try again"))?;
         }
         // `Item::None` takes the key out (a Settings row's Reset).
@@ -2401,6 +2419,8 @@ trace = \"yes\"
                 sidebar_bottom: views("bottom"),
                 folded: views("folded"),
                 height: BTreeMap::from([("a:b".to_owned(), format!("{n}%"))]),
+                lines: BTreeMap::from([("s-a".to_owned(), format!("line{n}"))]),
+                open: BTreeMap::from([("csv".to_owned(), format!("x{n}:table"))]),
                 rail: Some(if first { Rail::Icons } else { Rail::Full }),
                 mode: Some(if first { Mode::Agent } else { Mode::Ide }),
                 motion: Some(if first { Motion::On } else { Motion::Off }),
@@ -2512,6 +2532,7 @@ trace = \"yes\"
                 open: Some(true),
                 shown: true,
                 pinned: true,
+                description: s("about"),
             }],
             sessions: vec![Session {
                 name: format!("s{n}"),
@@ -2550,6 +2571,31 @@ trace = \"yes\"
         assert_eq!(read(&[ws.clone(), third]), every_key(3), "a third set");
         assert_eq!(read(&[user.clone(), ws]), every_key(2), "the closer wins");
         assert_eq!(read(&[user, empty]), every_key(1), "an unset key stays");
+    }
+
+    #[test]
+    fn a_folders_description_and_a_sessions_line_parse_and_merge() {
+        let parse = |t: &str| AdeConfig::parse(t, "t").unwrap();
+        let mine = parse(
+            "[[folders]]\nname = \"a\"\ndescription = \"Cards\"\n[layout.lines]\ns-1 = \"one\"\ns-2 = \"two\"\n",
+        );
+        assert_eq!(mine.folders[0].description.as_deref(), Some("Cards"));
+        assert_eq!(mine.layout.lines["s-1"], "one");
+        let both = mine.over(parse("[layout.lines]\ns-2 = \"closer\"\n"));
+        assert_eq!(both.layout.lines["s-1"], "one");
+        assert_eq!(both.layout.lines["s-2"], "closer");
+        assert_eq!(both.folders[0].description.as_deref(), Some("Cards"));
+    }
+
+    /// An app from before `[layout.lines]` reads it as an unknown table of `layout`: it stops nothing.
+    #[test]
+    fn an_unknown_layout_table_leaves_updates_on() {
+        let now = crate::kept::InForce {
+            unknown: unknown("[layout.later]\ns-1 = \"x\"\n"),
+            ..Default::default()
+        };
+        assert_eq!(now.unknown, ["layout.later"]);
+        assert_eq!(now.slip("updates", &["mode", "channel"]), None);
     }
 
     #[test]

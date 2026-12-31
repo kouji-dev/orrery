@@ -1,0 +1,19 @@
+# A viewer, for `tests/file_viewers.rs` (decision 0212): it says which file it was given. Never published.
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "grid"
+version = "0.1.0"
+
+[listing]
+title       = "Grid"
+description = "Shows a file of values by its name alone."
+
+[pane.grid]
+entry = "views/grid.tsx"
+title = "Grid"
+icon  = "grid"
+
+[opens]
+grid = ["csv", "tsv"]

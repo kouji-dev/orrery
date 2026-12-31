@@ -316,6 +316,7 @@ pub use here::{Hold, StdinReplies, Tree, owner_only_pipe, pipe_server_is_mine};
 #[cfg(windows)]
 mod here {
     use std::io;
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
     use std::os::windows::process::CommandExt as _;
     use std::path::Path;
     use std::process::Command;
@@ -323,7 +324,8 @@ mod here {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND,
+        INVALID_HANDLE_VALUE, LPARAM, LocalFree, STILL_ACTIVE, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, DACL_SECURITY_INFORMATION,
@@ -346,13 +348,18 @@ mod here {
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, WaitForSingleObject,
+        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME,
+        PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+        WM_CLOSE,
     };
 
     use super::Windows;
     use crate::{
-        Channels, Console, Files, Lead, Limits, PrivateChannel, Processes, Stats, Terminal,
+        Born, Channels, Console, Files, Lead, Limits, PrivateChannel, Processes, Stats, Terminal,
     };
 
     const CREATE_SUSPENDED: u32 = 0x0000_0004;
@@ -433,6 +440,98 @@ mod here {
                 result
             }
         }
+    }
+
+    /// `ProcessBasicInformation`'s answer; only the parent is read.
+    #[repr(C)]
+    struct Basic {
+        exit_status: i32,
+        peb: *mut core::ffi::c_void,
+        affinity: usize,
+        priority: i32,
+        pid: usize,
+        parent: usize,
+    }
+
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    // SAFETY: the signature is ntdll's own; class 0 fills a `PROCESS_BASIC_INFORMATION`.
+    unsafe extern "system" {
+        fn NtQueryInformationProcess(
+            process: HANDLE,
+            class: i32,
+            into: *mut core::ffi::c_void,
+            bytes: u32,
+            wrote: *mut u32,
+        ) -> i32;
+    }
+
+    /// That process, held open: its id is nobody else's until the handle goes. `None` when there is none.
+    fn process(pid: u32, rights: u32) -> io::Result<Option<OwnedHandle>> {
+        // SAFETY: the handle, when there is one, is owned from here and closed once.
+        unsafe {
+            let handle = OpenProcess(rights, 0, pid);
+            if !handle.is_null() {
+                return Ok(Some(OwnedHandle::from_raw_handle(handle)));
+            }
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            Ok(None)
+        } else {
+            Err(e)
+        }
+    }
+
+    /// When a process started; `None` once it ended, though a handle still holds it.
+    fn started(process: &OwnedHandle) -> io::Result<Option<u64>> {
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut code, mut at, mut unused) = (0u32, zero, [zero; 3]);
+        let [exit, kernel, user] = &mut unused;
+        // SAFETY: a live handle and live out-parameters.
+        unsafe {
+            if GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
+                || GetProcessTimes(process.as_raw_handle(), &mut at, exit, kernel, user) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok((code == STILL_ACTIVE as u32)
+            .then_some(u64::from(at.dwHighDateTime) << 32 | u64::from(at.dwLowDateTime)))
+    }
+
+    /// Every visible window that is a program's own, with its process.
+    fn visible_windows() -> io::Result<Vec<(HWND, u32)>> {
+        unsafe extern "system" fn each(window: HWND, into: LPARAM) -> i32 {
+            let mut class = [0u16; 64];
+            // SAFETY: `into` is the list below, alive during the call; the rest are plain queries.
+            unsafe {
+                if IsWindowVisible(window) == 0 {
+                    return 1;
+                }
+                let n = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
+                let class = String::from_utf16_lossy(&class[..usize::try_from(n).unwrap_or(0)]);
+                // The system says a console's window is the window of the program that runs in it.
+                if !matches!(class.as_str(), "ConsoleWindowClass" | "PseudoConsoleWindow") {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(window, &mut pid);
+                    (*(into as *mut Vec<(HWND, u32)>)).push((window, pid));
+                }
+            }
+            1
+        }
+        let mut all: Vec<(HWND, u32)> = Vec::new();
+        // SAFETY: the callback has the signature asked for and gets a list that outlives the call.
+        if unsafe { EnumWindows(Some(each), std::ptr::from_mut(&mut all) as LPARAM) } == 0 {
+            let e = io::Error::last_os_error();
+            // 0: a desktop with no window at all.
+            if e.raw_os_error() != Some(0) {
+                return Err(e);
+            }
+        }
+        Ok(all)
     }
 
     // Resumes every thread of a process: std keeps the main thread's handle to
@@ -536,6 +635,79 @@ mod here {
                 return Err(io::Error::last_os_error());
             }
             let _ = SELF_JOB.set(job);
+            Ok(())
+        }
+
+        fn born(pid: u32) -> io::Result<Option<Born>> {
+            let Some(process) = process(pid, PROCESS_QUERY_LIMITED_INFORMATION)? else {
+                return Ok(None);
+            };
+            let Some(started) = started(&process)? else {
+                return Ok(None);
+            };
+            // SAFETY: an all-zero struct of integers and a pointer is a valid one.
+            let mut basic: Basic = unsafe { std::mem::zeroed() };
+            // SAFETY: a live handle, and a live struct of the class asked for with its own size.
+            let status = unsafe {
+                NtQueryInformationProcess(
+                    process.as_raw_handle(),
+                    0,
+                    std::ptr::from_mut(&mut basic).cast(),
+                    std::mem::size_of::<Basic>() as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            if status < 0 {
+                return Err(io::Error::other("the process does not say its parent"));
+            }
+            Ok(Some(Born {
+                parent: u32::try_from(basic.parent).unwrap_or(0),
+                started,
+            }))
+        }
+
+        fn end_process(pid: u32, started_at: u64, _now: bool) -> io::Result<()> {
+            let Some(process) =
+                process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)?
+            else {
+                return Ok(());
+            };
+            // On the handle that ends it: its id cannot become another process's in between.
+            if started(&process)? != Some(started_at) {
+                return Ok(());
+            }
+            // SAFETY: a live handle opened with the right to end it.
+            if unsafe { TerminateProcess(process.as_raw_handle(), 1) } == 0 {
+                let e = io::Error::last_os_error();
+                // The right was given with the handle: refused now means that it is ending already.
+                if e.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32) {
+                    return Err(e);
+                }
+            }
+            Ok(())
+        }
+
+        fn windows() -> io::Result<Vec<u32>> {
+            Ok(visible_windows()?.into_iter().map(|(_, pid)| pid).collect())
+        }
+
+        fn ask_close(pid: u32, started_at: u64) -> io::Result<()> {
+            // Held until the messages are sent, for the same reason.
+            let Some(process) = process(pid, PROCESS_QUERY_LIMITED_INFORMATION)? else {
+                return Ok(());
+            };
+            if started(&process)? != Some(started_at) {
+                return Ok(());
+            }
+            for (window, _) in visible_windows()?.into_iter().filter(|(_, p)| *p == pid) {
+                // SAFETY: a posted message; a window gone since is an error, not a fault.
+                if unsafe { PostMessageW(window, WM_CLOSE, 0, 0) } == 0 {
+                    let e = io::Error::last_os_error();
+                    if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+                        return Err(e);
+                    }
+                }
+            }
             Ok(())
         }
 
@@ -1086,6 +1258,78 @@ mod tests {
         );
         let (control, _) = sd.control_and_revision().unwrap();
         assert_ne!(control & windows_sys::Win32::Security::SE_DACL_PROTECTED, 0);
+    }
+
+    /// An id used again must never be ended: same pid, another start, and the process goes on.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_with_another_start_is_not_ended() {
+        use crate::Processes as _;
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "20", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let born = Windows::born(child.id()).unwrap().expect("it runs");
+        assert_eq!(born.parent, std::process::id());
+        Windows::end_process(child.id(), born.started + 1, true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let went_on = child.try_wait().unwrap().is_none();
+        // Its own child, with its own start.
+        Windows::end_process(child.id(), born.started, true).unwrap();
+        child.wait().unwrap();
+        assert!(went_on, "ended with a start that is not its own");
+        // `child` still holds it open: ended is ended, whatever holds it.
+        assert_eq!(Windows::born(child.id()).unwrap(), None);
+    }
+
+    /// The only window asked to close is this test's own, off the screen.
+    #[cfg(windows)]
+    #[test]
+    fn a_window_is_seen_and_asked_to_close() {
+        use crate::Processes as _;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, MSG, PM_REMOVE, PeekMessageW, WM_CLOSE,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+        };
+        let me = std::process::id();
+        let born = Windows::born(me).unwrap().expect("it runs");
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a system class, no parent, no menu; the window is destroyed below by the thread that made it.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                class.as_ptr(),
+                class.as_ptr(),
+                WS_POPUP | WS_VISIBLE,
+                -32000,
+                -32000,
+                1,
+                1,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        let asked = || {
+            // SAFETY: a live out-parameter and a window of this thread.
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                PeekMessageW(&mut msg, window, WM_CLOSE, WM_CLOSE, PM_REMOVE) != 0
+            }
+        };
+        let seen = Windows::windows().unwrap().contains(&me);
+        Windows::ask_close(me, born.started + 1).unwrap();
+        let another = asked();
+        Windows::ask_close(me, born.started).unwrap();
+        let own = asked();
+        // SAFETY: made above, by this thread.
+        unsafe { DestroyWindow(window) };
+        assert!(seen, "listed with its process");
+        assert!(!another, "asked with a start that is not its own");
+        assert!(own, "asked to close");
     }
 
     #[test]

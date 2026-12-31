@@ -173,6 +173,22 @@ fn a_short_window_cuts_each_section_by_the_same_share_and_keeps_three_rows() {
 }
 
 #[test]
+fn a_described_folder_keeps_three_rows_of_two_lines() {
+    let node = Node::new();
+    node.answer("views", two());
+    node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true, "description": "Notes" }], "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+    let mut app = start_with(&node, |c| {
+        c.viewport = Size::new(Points(1280.0), Points(400.0))
+    });
+    app.wait_for("id:rail >> text:Notes").unwrap();
+    // 400 tall, as above, with rows of 44: 346 - 164 - 2 * 29 = 124 for the 227 asked.
+    let b = blocks_when(&node, &mut app, |b| {
+        block(b, "prs:list").is_some_and(|r| r["h"] == 76)
+    });
+    assert_eq!(rect_of(&b, "backlog:list").3, 47, "87 by 124 / 227");
+}
+
+#[test]
 fn a_folded_away_sidebar_hides_the_sections() {
     let (node, mut app) = open(two(), &[], 800.0);
     blocks_when(&node, &mut app, |b| block(b, "backlog:list").is_some());

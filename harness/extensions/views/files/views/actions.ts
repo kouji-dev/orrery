@@ -10,7 +10,7 @@
 // Limits:
 // - A file opens in the Files pane of the tab in front, not of the asking session's tab.
 // - `files.save` asks the Files pane that holds the file; with two tabs each holding a Files pane, the one that
-//   registered its command last answers, and says so when the file is not its own.
+//   registered its command last answers, and says so when the file is not its own or its edits are in the other.
 // - `files.reveal-in-tree` selects the row in the tree, which follows the focused session: for another session it is refused.
 
 import { agents, desk, focused, listDir, run, type Action, type Agent, type Caller, command } from "@getorrery/app";

@@ -2403,13 +2403,15 @@ fn spawn_detached_env(
     command(true).or_else(|_| command(false))
 }
 
-/// The command that starts the node. Never with the variable that keeps `cmd`
+/// The command that starts the node. Never with the variable that says which session's terminal started it: it is no part
+/// of that session, and what it starts neither. Never with the variable that keeps `cmd`
 /// from looking for programs in its folder, whoever starts it: the node's
 /// terminals would inherit it, and a person's own `cmd` is left as it is.
 fn detached(exe: &Path, args: &[String], vars: &[(&str, &str)]) -> std::process::Command {
     let mut cmd = orrery_ext_api::proc::command(exe);
     cmd.args(args)
         .env_remove(HOP_ENV)
+        .env_remove(crate::terminal::TERMINAL_RUN_ENV)
         .envs(vars.iter().copied());
     if let Some((name, _)) = <Os as orrery_platform::Env>::NO_CURRENT_DIR_LOOKUP {
         cmd.env_remove(name);
@@ -3142,6 +3144,16 @@ mod tests {
         assert!(
             cmd.get_envs()
                 .any(|(k, v)| k == "NoDefaultCurrentDirectoryInExePath" && v.is_none())
+        );
+    }
+
+    /// `orrery node up` typed in a session: the node is not named among what that session left.
+    #[test]
+    fn a_node_started_from_a_session_is_not_of_it() {
+        let cmd = detached(Path::new("orrery"), &[], &[]);
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == crate::terminal::TERMINAL_RUN_ENV && v.is_none())
         );
     }
 

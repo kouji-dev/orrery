@@ -7,6 +7,13 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 - Pin a folder: right-click it and press **Pin**. Its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
 - Before going back to an older version: it can close or delete a pinned folder, and it refuses `config-ade.toml` if you bound a key to `pin-folder`.
+- Each folder in the sidebar can say what it is: right-click it, **Description…**. Then every row has two lines; a folder you did not describe shows the folder its sessions share. Without a description the list looks as before.
+- A session says what it is for in its pane's header, its tab's tooltip and Go to: the line you write (right-click its tab, **Line…**), or the title its agent gives it. In Needs you a finished session shows it too.
+- The header of a session that waits shows its question, after **Asks:**, not only that there is one.
+- Stop and Delete end everything still running under the session's program, such as a dev server your agent started, so its port is free again. Programs that detached themselves, or that have a window of their own, are named at the bottom of the window with **End them**. A console window your agent opened (`start powershell`) ends with the session.
+- To keep a server after its session, leave the program with `exit` instead of pressing **Stop**.
+- A CSV or TSV file opens as rows and columns: install **Tables** from **Extensions**. **Table** and **Text**, over the file, switch it with one press, and Orrery remembers it for every file of that kind. To edit, press **Text**.
+- Any extension can show a kind of file this way: once it is installed, its details say what it **opens**. One that comes with a repository waits for your press.
 - Agents and extensions can list, open, show and rename your sessions: `orrery command list` shows `orrery.session.list`, `open`, `focus` and `rename`. A rename says who did it at the bottom of the window, with Undo for 8 seconds.
 - Agents and extensions can create and remove sessions: `orrery.session.create` and `orrery.session.remove`. A new session starts behind the tab in front; the bottom of the window says who made it, with **Open** and **Undo**. Its first prompt is sent with no press only where the same agent already runs in that folder and has worked; else you press **Send**. **Undo** stops a prompt not yet sent.
 - You are asked when it gets to be many (more than 5 new sessions in 10 minutes or 20 in a day, 3 deletes in 10 minutes or 20 in a day), and before a caller deletes a running session or one with a worktree. A yes to such a question counts from half a second after it shows.
@@ -16,6 +23,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - A running session renamed in its tab keeps running under the new name. It showed as stopped.
 - Each session has an `id` in `config-ade.toml`, written once by the app. Before going back to an older version, remove the `id` lines of `[[sessions]]`: it does not start a session that has one.
 - Enter says no to a question that shows over a terminal, as it does everywhere else. It did nothing there before.
+- A session opened from a folder that shows no tab comes to the front when it is in another folder. It started and stayed out of sight.
 
 ## 0.30.21
 

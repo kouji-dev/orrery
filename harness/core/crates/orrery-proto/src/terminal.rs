@@ -21,6 +21,15 @@
 //! {"t":"terminal.answer","id":"r8","terminal":"t-01","ask":1,"input":"MQ=="}
 //! ```
 //!
+//! A Stop that ends what the program started, and what it left running (named, never ended by the Stop):
+//!
+//! ```json
+//! {"t":"terminal.close","id":"r9","terminal":"t-01","tree":true}
+//! {"t":"reply","reqId":"r9","ok":true,"value":{"closed":"t-01","left":[{"pid":4120,"name":"node","why":"running"}]}}
+//! {"t":"terminal.left","id":"r10","terminal":"t-01","end":true}
+//! {"t":"reply","reqId":"r10","ok":true,"value":{"left":[]}}
+//! ```
+//!
 //! Version 2 of `terminal.attach` (decision 0166) answers a snapshot of the
 //! screen instead of replaying output, and opens a subscription (`sub`) the
 //! client acknowledges what it has taken on:
@@ -173,11 +182,27 @@ pub enum TerminalRequest {
         /// Rows.
         rows: u16,
     },
-    /// Stop its process and forget it. Answers `{ closed }`.
+    /// Stop its process and forget it. Answers `{ closed }`; with `tree`, `{ closed, left }`, `left` being
+    /// at most [`LEFT_MAX`] [`LeftProgram`]s, with `more`, how many others, when there are more; `null` when the
+    /// machine's processes could not be read (its process alone was ended then).
     #[serde(rename = "terminal.close")]
     Close {
         /// Which terminal.
         terminal: String,
+        /// End what its process started too, as far as a chain of running parents says it did. What it detached, and
+        /// what stays, is named and not ended.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tree: bool,
+    },
+    /// End what a `terminal.close` with `tree` named; a program with a window is asked to close it. Answers
+    /// `{ left: [LeftProgram], more? }`, what still runs, bounded as `terminal.close`'s; else the code [`LEFT_UNKNOWN`]. Never takes a process id: the node ends only what it named itself.
+    #[serde(rename = "terminal.left")]
+    Left {
+        /// The terminal that was closed.
+        terminal: String,
+        /// Must be true.
+        #[serde(default)]
+        end: bool,
     },
     /// Every terminal. Answers `{ terminals: [TerminalInfo] }`.
     #[serde(rename = "terminal.list")]
@@ -222,11 +247,77 @@ pub enum TerminalRequest {
     },
 }
 
+/// The tag of [`TerminalRequest::Close`].
+pub const TERMINAL_CLOSE: &str = "terminal.close";
+
+/// The tag of [`TerminalRequest::Left`].
+pub const TERMINAL_LEFT: &str = "terminal.left";
+
+/// The most [`LeftProgram`]s one reply carries; `more` counts the others.
+pub const LEFT_MAX: usize = 50;
+
+/// The longest name of a [`LeftProgram`], in characters.
+pub const LEFT_NAME_MAX: usize = 60;
+
+/// A program a session started that still runs after its Stop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftProgram {
+    /// Its process, to show; no request takes it.
+    pub pid: u32,
+    /// Its name as one [`plain_line`], at most [`LEFT_NAME_MAX`] characters.
+    pub name: String,
+    /// Why it still runs.
+    pub why: LeftWhy,
+}
+
+/// Why a [`LeftProgram`] still runs.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeftWhy {
+    /// It was detached from the program: a Stop does not end it.
+    Running,
+    /// It has a window of its own (Windows).
+    Window,
+    /// The system does not let the node end it.
+    Refused,
+    /// It was ended, and it is still there.
+    Stayed,
+}
+
 /// The tag of [`TerminalRequest::Ack`]: a post, never answered.
 pub const TERMINAL_ACK: &str = "terminal.ack";
 
 /// The longest question text a terminal keeps, in characters.
 pub const TERMINAL_ASK_TEXT_MAX: usize = 300;
+
+/// A text from outside as one plain line: line breaks and tabs become spaces; control characters and the marks that turn
+/// text around or have no width are dropped; trimmed, at most `max` characters; nothing left is no line.
+#[must_use]
+pub fn plain_line(text: &str, max: usize) -> Option<String> {
+    let text: String = text
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
+            c if c.is_control() => None,
+            '\u{AD}'
+            | '\u{61C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}' => None,
+            c => Some(c),
+        })
+        .collect();
+    let text: String = text.trim().chars().take(max).collect();
+    (!text.is_empty()).then_some(text)
+}
 
 /// The most bytes `terminal.answer` types.
 pub const TERMINAL_ANSWER_MAX: usize = 64;
@@ -236,6 +327,13 @@ pub const NOT_ASKING: &str = "not_asking";
 
 /// What a `terminal.answer` whose question is no longer asked says.
 pub const NOT_ASKING_MESSAGE: &str = "the question is gone: it was answered or the agent moved on";
+
+/// The code of a `terminal.left` for a terminal whose left programs this node does not know: never an empty answer, which
+/// says that all of them ended.
+pub const LEFT_UNKNOWN: &str = "left_unknown";
+
+/// What it says.
+pub const LEFT_UNKNOWN_MESSAGE: &str = "this node does not know what that terminal left: it started again since, or 32 others that left something were closed after it. End them yourself";
 
 /// What refuses a `terminal.input` that is text and not keys.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +365,7 @@ pub fn refusal_code(why: &str) -> Option<&'static str> {
         NOT_ASKING_MESSAGE => Some(NOT_ASKING),
         ASKING_MESSAGE => Some(ASKING),
         MAY_BE_ASKING_MESSAGE => Some(MAY_BE_ASKING),
+        LEFT_UNKNOWN_MESSAGE => Some(LEFT_UNKNOWN),
         _ => None,
     }
 }
@@ -461,6 +560,49 @@ pub enum TerminalFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_line_has_no_hidden_character_and_no_break() {
+        assert_eq!(
+            plain_line(" a\r\nb\tc\u{2028}\x1b[31m\u{202E}\u{200B}d\u{E0041} ", 300).as_deref(),
+            Some("a  b c [31md")
+        );
+        assert_eq!(plain_line("\u{200B}\x07 \n", 300), None);
+        assert_eq!(plain_line(&"é".repeat(9), 4).as_deref(), Some("éééé"));
+    }
+
+    /// An older app sends no `tree` and gets the close it always had.
+    #[test]
+    fn a_close_without_tree_reads_as_before() {
+        let read = |text: &str| serde_json::from_str::<TerminalRequest>(text).unwrap();
+        let old = r#"{"t":"terminal.close","terminal":"t-01"}"#;
+        let close = |tree| TerminalRequest::Close {
+            terminal: "t-01".into(),
+            tree,
+        };
+        assert_eq!(read(old), close(false));
+        assert_eq!(serde_json::to_string(&close(false)).unwrap(), old);
+        assert_eq!(
+            read(r#"{"t":"terminal.close","id":"r9","terminal":"t-01","tree":true}"#),
+            close(true)
+        );
+        assert_eq!(
+            read(r#"{"t":"terminal.left","id":"r10","terminal":"t-01","end":true}"#),
+            TerminalRequest::Left {
+                terminal: "t-01".into(),
+                end: true
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&LeftProgram {
+                pid: 4120,
+                name: "node".into(),
+                why: LeftWhy::Running
+            })
+            .unwrap(),
+            r#"{"pid":4120,"name":"node","why":"running"}"#
+        );
+    }
 
     #[test]
     fn the_wire_reads_as_the_plan_writes_it() {

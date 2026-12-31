@@ -20,6 +20,7 @@ starts before anything is installed. [Launchers](../extend/launchers.md) says wh
 | Extension | Where | What you get | Asks for |
 |---|---|---|---|
 | `files` | Left of the session, and a tab | The session's folder as a tree with each file's git status; new, rename, delete, move, copy a path, show in the file manager; files opened in tabs, edited and saved, with find, go to a line, a file's changes, blame, its history, local history and a Markdown preview | read and write the session's folders, run `git` |
+| `tables` | In the Files pane, in the place of a file's text | A `.csv` or `.tsv` file as rows and columns, each row with its line in the file; **Text** is one press away ([Table and Text](desktop.md#table-and-text)) | read the session's folders |
 | `changes` | A dialog, from the pane's button | Every file changed since the last commit, with its diff; open, rename, delete or discard one | read and write the session's folders, run `git` and `gh` |
 | `review` | A tab | The agent's diff, a comment on any line, queued per agent and sent to each as one message | run `git` |
 | `lsp` (its Editor) | A tab | A file of the agent's folder edited and saved, with your language server's diagnostics, hover, go to definition, references, the file's outline and the project's symbols | read and write the agent's folders, run language servers |
@@ -66,6 +67,7 @@ A view's keys work while its block has the focus; every other key stays the agen
 |---|---|
 | `files` (tree) | `↑` `↓` move, `→` `←` open and close a folder, `enter` opens a file in the File tab, `r` reads every open folder and git's status again. On the selected row: `n` a new file, `shift+n` a new folder (in the selected folder, or beside the selected file), `f2` renames, `delete` deletes (asks first), `y` copies its path, `o` shows it in the file manager, `c` closes every folder. Typing a name: `enter` saves it, `esc` cancels. A right click opens the same as a menu. |
 | `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks: `enter` save, `alt+d` don't save, `esc` cancel), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
+| `tables` | `↑` `↓` `←` `→` move the picked cell, `pgup` `pgdn` by a page, `home` `end` to the row's first and last cell, `ctrl+home` `ctrl+end` to the first and last row, `ctrl+c` copies the cell on one line. A press picks a cell; a second press on it picks its row, copied with tabs between the cells. |
 | `changes` | `↑` `↓` pick the previous and the next file, `t` tree or flat, `r` reads again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
 | `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). In Feedback, `enter` sends each agent its own comments and `esc` closes. |
 | `lsp` (Editor) | Type a path and `enter` to open it; `ctrl+s` saves; `ctrl+o` opens another; `escape` goes back from the path. `ctrl+k` then `i` the hover at the caret, `f12` (or ctrl and a click) the definition, `shift+f12` the references, `ctrl+shift+o` the file's outline, `ctrl+t` the project's symbols; in a list a click goes; `esc` closes the hover, then the list. |
@@ -556,7 +558,10 @@ asks first.
 - **Raw HTML in the Markdown shows as text** (`<b>bold</b>` as written); nothing in it runs.
 - **The page keys move the preview only while it shows alone** and no find or line row is open. In **Both** they
   are Source's: use the wheel or the scroll bar on the preview.
-- **Tables have no striped rows.**
+- **Tables in the preview have no striped rows.**
+- **`tables` only shows**, up to 4 MiB: no sort, no filter, no edit. A cell is on one line and cut at 1,000 letters;
+  copied, it has all of them, its line breaks as spaces. Its other limits: [Table and Text](desktop.md#table-and-text). Its details in **Extensions** say
+  which files it opens once it is installed: before that, only its description does.
 - **Changes draws no diff** for a file over 1 MB or a binary one: open it in a tab.
 - **Changes compares with the last commit only:** staged and unstaged edits are not told apart, and a line edited
   twice counts twice. A repository with no commit yet shows every file as new.

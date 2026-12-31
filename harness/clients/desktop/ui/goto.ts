@@ -2,7 +2,7 @@
 // fuzzy score, the groups in their order, the rows the list draws.
 
 export type Kind = "session" | "view" | "command" | "file" | "folder";
-/** One thing Go to can reach: `title` is what is matched and drawn, `sub` a dim note after it; `also` matched too (a session's folder, its directory). */
+/** One thing Go to can reach: `title` is what is matched and drawn, `sub` a dim note after it; `also` matched too (a session's line, folder and directory; a folder's description). */
 export interface Item {
   kind: Kind;
   id: string;
@@ -13,10 +13,27 @@ export interface Item {
   state?: string;
 }
 
-/** A session's row (UX A26): its name, its folder and directory, its state; the state's word is matched too. */
-export function sessionItem(s: { name: string; folder?: string }, dir: string, state: string): Item {
-  return { kind: "session", id: `session:${s.name}`, title: s.name, sub: s.folder ? `${s.folder} · ${dir}` : dir, also: [s.folder ?? "", dir, stateWord(state)], state };
+/** A session's row (UX A26): its name, its line, its folder and directory, its state; all of them are matched, the state by its word. */
+export function sessionItem(s: { name: string; folder?: string }, dir: string, state: string, line = ""): Item {
+  return { kind: "session", id: `session:${s.name}`, title: s.name, sub: [line, s.folder, dir].filter(Boolean).join(" · "), also: [line, s.folder ?? "", dir, stateWord(state)], state };
 }
+/**
+ * Every session's row, `row` given its terminal as `shell.ts`' `termOf` finds one: the running one of its name, else the
+ * last. One pass over the tabs, kept by name: 1,000 sessions that each search 1,000 tabs are a million reads.
+ */
+export function sessionItems<S extends { name: string }, T extends { kind: string; name: string }>(sessions: readonly S[], tabs: readonly T[], runs: (t: T) => boolean, row: (s: S, term: T | undefined) => Item): Item[] {
+  const terms = new Map<string, { t: T; live: boolean }>();
+  for (const t of tabs) {
+    if (t.kind === "view") continue;
+    const { name } = t;
+    if (!terms.get(name)?.live) terms.set(name, { t, live: runs(t) });
+  }
+  return sessions.map((s) => row(s, terms.get(s.name)?.t));
+}
+/** A folder's row: its line as the sidebar has it (a description is matched too), and its sessions in words, `""` for none (the line says it). */
+export const folderItem = (f: { name: string; description?: string }, line: string, count: string): Item => ({
+  kind: "folder", id: `folder:${f.name}`, title: f.name, sub: [line, count].filter(Boolean).join(" · "), also: [f.description ?? ""],
+});
 /** What a state is called in words. */
 export const stateWord = (state: string) => (state === "needs-you" ? "needs you" : state);
 export interface Hit {

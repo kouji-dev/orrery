@@ -113,8 +113,12 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
 | `terminal.rename` | `terminal`, `name` | `{ terminal, name }` |
-| `terminal.close` | `terminal` | `{ closed }` |
+| `terminal.close` | `terminal` | `{ closed }`: its program alone is ended |
+| `terminal.close` with `"tree": true` | `terminal`, `tree` | `{ closed, left }`: what its program started ends too, and what still runs is named (below) |
+| `terminal.left` | `terminal`, `end` (must be `true`) | `{ left }`, or the code `left_unknown` (below) |
 | `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, ask?, exit? }] }` |
+
+A terminal's id is given by `terminal.open` and holds a part made at each start of the node (`t-5f0c9a1e-01`; shortened to `t-01` in the examples). An id kept from before a restart names no terminal.
 
 An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal.state` (`running`, `working`, `done`, `needs-you`, `exited`), `terminal.renamed` (`name`) and `terminal.exit` (`code`). A rename reaches every connection attached to that terminal, so two clients showing it agree.
 
@@ -122,6 +126,31 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 {"t":"terminal.rename","id":"r4","terminal":"t-01","name":"review · shop"}
 {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 ```
+
+### End what it started
+
+`terminal.close` with `"tree": true` is what Stop and Delete send in Orrery Desktop. The node ends the program and what is under it, each one while its parent still runs. A program that detached, so that whatever started it has ended (a server an agent left in the background), goes on: the reply names it in `left`, and `terminal.left` ends it.
+
+```json
+{"t":"terminal.close","id":"r11","terminal":"t-01","tree":true}
+{"t":"reply","reqId":"r11","ok":true,"value":{"closed":"t-01","left":[{"pid":4120,"name":"node","why":"running"}]}}
+{"t":"terminal.left","id":"r12","terminal":"t-01","end":true}
+{"t":"reply","reqId":"r12","ok":true,"value":{"left":[]}}
+```
+
+`why` is `running` (it detached), `window` (Windows: it has a window of its own; `terminal.left` asks it to close, as its close button does), `refused` (the system does not let the node end it) or `stayed` (it was ended and is still there). `left` is `[]` when nothing still runs, and `null` when the node could not read the machine's processes: it then ended the program alone. A reply names at most 50 programs; with more, `more` says how many others there are, and `terminal.left` ends those too.
+
+- Both answer when it is over, about 4 seconds at most, and hold back no other request of the connection. `POST /control` waits for it.
+- Unix asks first (`SIGHUP` to the program, `SIGTERM` to the others) and ends after 2 seconds what is still there. Windows ends at once.
+- A terminal whose program has ended by itself: nothing is ended, and what it left is named.
+- `terminal.left` takes no pid: it ends only what that close named, and what is under it. The node keeps the last 32 closes that left something, until it stops. For another terminal it ends nothing and answers `ok: false` with `code: "left_unknown"`.
+- An `orrery node …` started in a terminal is neither ended nor named, nor its sessions.
+- Windows closes the terminal's console with its program, as a plain close does: a program that still uses that console (`start /b`) ends with it.
+- Not named: a program started with an emptied environment or without [`ORRERY_TERMINAL_RUN`](../reference/environment.md), and on Windows one run as another account.
+- Not seen: what runs in WSL, a container, a service or a scheduled task.
+- Linux and macOS do not say which program has a window: an editor or a browser under the program ends with it.
+- A helper that several sessions share (a build server, tmux) is named by the session that started it first.
+- An older node takes `tree` for a plain close and answers no `left`; it does not have `terminal.left` (`node.info` lists what a node has).
 
 ### Answer what it asks
 

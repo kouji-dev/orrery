@@ -1,5 +1,6 @@
 // The rail's data with no drawing and no imports (node runs it as it is, `raildata.test.ts`): a session's directory
-// as the rail writes it, the folders the filter keeps, the j / k walk, and where a folder drag lands.
+// as the rail writes it, the line each folder shows, the folders the filter keeps, the j / k walk, and where a folder
+// drag lands.
 
 /** What the rail reads of a session (`sessions.ts` `Session`). */
 export interface Row {
@@ -15,6 +16,51 @@ export function short(dir: string | undefined, home: string): string {
   if (!h) return d;
   if (d.toLowerCase() === h.toLowerCase()) return "~";
   return d.toLowerCase().startsWith(h.toLowerCase() + "/") ? "~" + d.slice(h.length) : d;
+}
+
+/** What a folder's line reads of a session. */
+export interface Place {
+  dir?: string;
+  machine?: string;
+  worktree?: boolean;
+}
+
+/** Windows' paths are the same whatever their case; `~` is one when the home folder is. */
+const windowsPath = (p: string, home: string) => /^(?:[a-z]:|\/\/)/i.test(p.startsWith("~") ? home : p);
+/** The parts of a path that say nothing by themselves: the home folder, a drive, `/`, a network share. */
+const rootOf = (parts: string[]) => (parts[0] === "" && parts[1] === "" ? 4 : 1);
+
+/**
+ * The folder `places` share, as the rail writes it (`mac-mini · /home/me/code` on another machine), or how many there
+ * are when they share nothing below the home folder or a drive. From the text alone: no disk is asked. A session in a
+ * worktree of its own does not count while another one does: worktrees sit beside the repository, not in it.
+ */
+function shared(places: readonly Place[], home: string): string {
+  const own = places.filter((p) => !p.worktree);
+  const all = new Map<string, { machine: string; parts: string[]; fold: boolean }>();
+  for (const { dir, machine = "" } of own.length ? own : places) {
+    const path = short(dir, machine ? "" : home) || "/";
+    const fold = windowsPath(path, home);
+    const key = `${machine}\n${fold ? path.toLowerCase() : path}`;
+    if (!all.has(key)) all.set(key, { machine, parts: path === "/" ? [""] : path.split("/"), fold });
+  }
+  const [first, ...rest] = all.values();
+  let n = first.parts.length;
+  for (const p of rest) {
+    if (p.machine !== first.machine) n = 0;
+    const same = (a: string, b: string | undefined) => a === b || (first.fold && a.toLowerCase() === b?.toLowerCase());
+    n = Math.min(n, p.parts.length);
+    for (let i = 0; i < n; i++) if (!same(first.parts[i], p.parts[i])) n = i;
+  }
+  if (rest.length && n <= rootOf(first.parts)) return `In ${all.size} folders`;
+  const path = first.parts.slice(0, n).join("/");
+  // A drive or `/` alone keeps its slash: `D:` is no folder's name.
+  return `${first.machine ? `${first.machine} · ` : ""}${/^(?:[a-z]:)?$/i.test(path) ? `${path}/` : path}`;
+}
+
+/** Each folder's line: its description, else the folder its sessions share, else `No sessions yet`. One pass over them. */
+export function folderLines(folders: readonly { name: string; description?: string }[], rows: ReadonlyMap<string, readonly Place[]>, home: string): Map<string, string> {
+  return new Map(folders.map((f) => [f.name, f.description || (rows.get(f.name)?.length ? shared(rows.get(f.name)!, home) : "No sessions yet")]));
 }
 
 /** The search holds: empty, or any of the texts has it (case aside). */

@@ -561,3 +561,14 @@ A fresh agent attacked it. Where a section above says otherwise, this one holds.
 **Known now:** a helper that ends a process tree exists (`orrery-broker/src/contain.rs:103-140`); Rust quotes `.cmd` arguments itself; the shell's `setting` call takes a closed list (`layout.rs:170-316`, so `layout.rs` is one more file); the prompt on stdin and `--tools ""` are documented; the next decision is 0210.
 
 **Not settled, and not for the loop to settle: Anthropic's terms.** Claude Code's legal page speaks against routing requests through a person's plan sign-in on their behalf, and has a section that allows Claude Code inside products; the consumer terms (section 3) bar automated access except by an API key or with permission; the support page counts `-p` against the plan. So it is built **off**, does nothing before a yes in the first-use dialog, and is not switched on by default in a release until the user has an answer.
+
+## What the Cost panel needs from the record, from its first line (2026-12-31)
+
+From [cost-panel.md](cost-panel.md) section 6.1. The service writes it from day one, so the panel changes nothing here:
+
+- `at`: local time with its offset. `pay`: `plan`, `key` or `other`. The model that ran, not the one asked for.
+- `in`, `cached` and `written` do not overlap. A number the CLI did not report is left out, never 0.
+- The price the CLI named that day stays with the line.
+- Totals of a day carry `n`, `failed`, `silent`, `about`, `unpriced`, and a `folded` mark. Today and yesterday are never folded.
+- A line cut by a crash is closed with a line break before the next one is written.
+- The event `ask.recorded` says that a line was added.

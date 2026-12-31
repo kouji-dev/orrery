@@ -257,7 +257,8 @@ export interface DeskPane {
   focused: boolean;
 }
 
-/** A sub-tab of a pane (decision 0184 §3): the app draws its strip, the view draws the item shown. */
+/** A sub-tab of a pane (decision 0184 §3): the app draws its strip, the view draws the item shown (a file of the
+ *  Files pane may be drawn by a viewer instead: `SelfPane.drawnBy`). */
 export interface PaneItem {
   id: string;
   title: string;
@@ -302,8 +303,22 @@ export interface NotifyOptions {
   action?: NoticeAction;
 }
 
-/** This view's own pane (`desk.pane()`): `state` is what it last saved, `shown` is false while the pane is not drawn. */
-export type SelfPane = DeskPane & { state?: string; shown: boolean };
+/**
+ * This view's own pane (`desk.pane()`): `state` is what it last saved, `shown` is false while the pane is not drawn.
+ * `drawnBy` is the viewer (`<extension>:<pane>`) that draws the item shown in this view's place: do no work for it.
+ */
+export type SelfPane = DeskPane & { state?: string; shown: boolean; drawnBy?: string };
+
+/** The file a viewer shows (`[opens]` in its `orrery.toml`), as `props().file`: another file, or `at`, is a new ask. */
+export interface ViewedFile {
+  path: string;
+  /** The folder its name is shown inside. */
+  root?: string;
+  /** The line to bring into view, from 1. */
+  line?: number;
+  /** When it was asked: the same file and line asked again are shown again. */
+  at?: number;
+}
 
 /** The desk as the shell posts it. `folder` and `tab` are the ids in front (null: none). Absent in the terminal app. */
 export interface DeskState {
@@ -506,7 +521,8 @@ export const savedAgents = (): SavedAgent[] => bridge().savedAgents();
 export const theme = (): Theme => bridge().theme();
 /** This extension's settings, `[extensions.<id>]` in `config.toml`. */
 export const settings = (): Readonly<Record<string, unknown>> => bridge().settings();
-/** What `openTab(surface, props)` gave the tab that shows this view; `{}` for a view in its place. Reactive. */
+/** What `openTab(surface, props)` gave the tab that shows this view; `{}` for a view in its place. A viewer's file is
+ *  `props().file` (`ViewedFile`). Reactive. */
 export const props = (): Readonly<Record<string, unknown>> => bridge().props();
 
 // ── Commands ────────────────────────────────────────────────────────────────

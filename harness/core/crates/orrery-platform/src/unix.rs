@@ -97,6 +97,34 @@ pub(crate) fn isolate(cmd: &mut Command, lead: Lead, limits: Limits) {
     }
 }
 
+/// See [`crate::Processes::end_process`].
+/// shortcut: Unix ends by id, so one used again between the look and the signal would get it; `pidfd_send_signal`
+/// (Linux 5.3) closes that when it matters.
+pub(crate) fn end_process<P: crate::Processes>(
+    pid: u32,
+    started: u64,
+    now: bool,
+) -> io::Result<()> {
+    if P::born(pid)?.is_none_or(|b| b.started != started) {
+        return Ok(());
+    }
+    // 0, 1 and what is negative as a pid name a group, init or everything.
+    let Some(id) = i32::try_from(pid).ok().filter(|p| *p > 1) else {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    };
+    let signal = if now { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: `kill` has no memory-safety contract, and `id` names one process.
+    if unsafe { libc::kill(id, signal) } == 0 {
+        return Ok(());
+    }
+    let e = io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::ESRCH) {
+        Ok(())
+    } else {
+        Err(e)
+    }
+}
+
 pub(crate) fn detach(cmd: &mut Command) {
     // Its own process group: a terminal's hangup is not its.
     cmd.process_group(0);

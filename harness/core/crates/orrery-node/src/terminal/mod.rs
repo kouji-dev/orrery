@@ -11,6 +11,7 @@
 //! | [`stream`] | A v2 client's subscription: its queue, its acknowledgements, its resync. |
 //! | [`size`] | Which client decides the size. |
 //! | [`signals`] | What the terminal is doing, read from its output and its hooks. |
+//! | [`tree`] | What its program started: ended with it, or named when it stays. |
 //! | [`registry`] | The terminals held: ids, names, lifetime. |
 //! | [`wire`] | The protocol, v1 and v2. |
 //!
@@ -52,6 +53,9 @@
 //! `terminal.rename` changes the name `terminal.list` shows; every connection
 //! attached to it hears `terminal.renamed`.
 //!
+//! `terminal.close` with `tree` (a person's Stop) ends the program and what it started, as far as living parents say it
+//! did; what detached is named in the answer, and `terminal.left` ends it. Without `tree`: the program alone. See [`tree`].
+//!
 //! # Limits
 //!
 //! - v1: output older than the last 256 KiB is gone after a reattach.
@@ -80,6 +84,7 @@ pub mod screen;
 mod signals;
 mod size;
 mod stream;
+mod tree;
 mod wire;
 
 use std::collections::HashMap;
@@ -91,7 +96,7 @@ use orrery_transport::node::{Push, Terminals};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, broadcast};
 
-pub use pty::{NODE_ID_ENV, SESSION_ENV, TERMINAL_ENV};
+pub use pty::{NODE_ID_ENV, SESSION_ENV, TERMINAL_ENV, TERMINAL_RUN_ENV};
 
 use log::{ChunkSeq, Log, Utf8Carry};
 use pty::Pty;
@@ -294,8 +299,12 @@ struct Listing {
 
 struct Term {
     id: String,
+    /// What its programs carry in [`TERMINAL_RUN_ENV`].
+    run: String,
     listing: Mutex<Listing>,
     pty: Pty,
+    /// The answer of a close with `tree`, once it is over: a second one waits here and gets the same.
+    closed: Mutex<Option<Value>>,
     shared: Arc<Shared>,
 }
 
@@ -323,6 +332,7 @@ pub struct TerminalTable {
     next_sub: AtomicU64,
     /// The machine's processes between two `node.processes`.
     sampler: Mutex<crate::processes::Sampler>,
+    trees: tree::Trees,
     /// This node's id, put in every terminal's `ORRERY_NODE_ID` (decision 0187).
     node: Option<String>,
 }
@@ -347,6 +357,26 @@ impl TerminalTable {
     pub fn with_node(mut self, node: impl Into<String>) -> Self {
         self.node = Some(node.into());
         self
+    }
+
+    /// For the tests that stop a session: a process `may` does not take is refused, whatever a fault in the search of
+    /// what a session started would find.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn ending_only(mut self, may: impl Fn(u32) -> bool + Send + Sync + 'static) -> Self {
+        self.trees = tree::Trees::ending_only(may);
+        self
+    }
+
+    /// What is never of a terminal's tree: this node and the programs of its terminals but `terminal`.
+    fn apart(&self, terminal: &str) -> Vec<u32> {
+        self.terminals
+            .all()
+            .iter()
+            .filter(|t| t.id != terminal)
+            .filter_map(|t| t.pty.pid().filter(|_| t.shared.lock().exit.is_none()))
+            .chain([std::process::id()])
+            .collect()
     }
 
     /// `session` absent: the terminal is its own session (its id in `ORRERY_SESSION`).
@@ -376,6 +406,7 @@ impl TerminalTable {
             }),
             events: broadcast::channel(1024).0,
         });
+        let run = format!("{id}.{}.{}", std::process::id(), registry::unix_ms());
         let (reading, waiting) = (Arc::clone(&shared), Arc::clone(&shared));
         let spec = pty::Spec {
             command,
@@ -383,6 +414,7 @@ impl TerminalTable {
             env,
             size,
             id: &id,
+            run: &run,
             session: session.filter(|s| !s.is_empty()).unwrap_or(&id),
             node: self.node.as_deref(),
         };
@@ -394,6 +426,7 @@ impl TerminalTable {
         )?;
         let term = Arc::new(Term {
             id: id.clone(),
+            run,
             listing: Mutex::new(Listing {
                 name: name.map_or_else(|| command.to_owned(), str::to_owned),
                 command: command.to_owned(),
@@ -401,6 +434,7 @@ impl TerminalTable {
                 started: registry::unix_ms(),
             }),
             pty,
+            closed: Mutex::new(None),
             shared,
         });
         self.terminals.insert(id.clone(), term);
@@ -719,7 +753,46 @@ impl Terminals for TerminalTable {
                 }
                 Ok(json!({}))
             }
-            Ask::Close { terminal } => {
+            Ask::Close {
+                terminal,
+                tree: true,
+            } => {
+                let term = self.terminals.get(&terminal)?;
+                let mut closed = term.closed.lock().expect("terminal");
+                if let Some(answer) = &*closed {
+                    return Ok(answer.clone());
+                }
+                let running = term.shared.lock().exit.is_none();
+                let left = self.trees.stop(
+                    &terminal,
+                    &term.run,
+                    term.pty.program().filter(|_| running),
+                    &self.apart(&terminal),
+                    || {
+                        if running {
+                            term.pty.kill();
+                        }
+                    },
+                );
+                self.terminals.remove(&terminal);
+                let mut answer = json!({ "closed": terminal });
+                wire::left(&mut answer, left.as_deref());
+                *closed = Some(answer.clone());
+                Ok(answer)
+            }
+            Ask::EndLeft { terminal } => {
+                let left = self
+                    .trees
+                    .end_left(&terminal, &self.apart(&terminal))
+                    .ok_or_else(wire::left_unknown)?;
+                let mut answer = json!({});
+                wire::left(&mut answer, Some(&left));
+                Ok(answer)
+            }
+            Ask::Close {
+                terminal,
+                tree: false,
+            } => {
                 let term = self.terminals.get(&terminal)?;
                 if term.shared.lock().exit.is_none() {
                     term.pty.kill();

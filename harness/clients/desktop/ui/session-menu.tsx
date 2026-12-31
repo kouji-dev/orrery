@@ -1,15 +1,50 @@
 // What the sidebar's session row offered, now on a session's tab (decision 0179): its menu items, what they do, and
-// the name typed in the tab. The items are `menus.ts`'s `sessionMenu`; a tab is already open, so Open items go.
+// the name typed in the tab; and a session's line. The items are `menus.ts`'s `sessionMenu`; a tab is already open, so Open items go.
 import { signal } from "nsh";
 import { ask, explain, refusal } from "app/orrery.js";
 import { say, screen, tabs, type Tab } from "app/state.js";
 import { nameProblem, named } from "app/panels.js";
+import { titleSays } from "app/terminal.js";
+import { launchers } from "./bits.js";
+import { lineOf, titleLine } from "./lines.js";
 import { sessionMenu, type Entry, type Subject } from "./menus.js";
-import { draft, folderOf, folders, moveSession, saveSession, sessions } from "./sessions.js";
+import { draft, folderOf, folders, moveSession, saveLine, saveSession, sessions, type Session } from "./sessions.js";
 import { canContinue, continueLast, remove, settled, start, stateOf, stop } from "./lifecycle.js";
+import { termOf } from "./shell.js";
+import { showSession } from "./tabs.js";
 
 /** The session whose name is being typed in its tab. */
 export const renamingSession = signal<string | null>(null);
+/** The session whose line is being typed in its pane's header. */
+export const liningSession = signal<string | null>(null);
+
+/** What a title of `name`'s program may only repeat: its agent, its own name, its folder's, its directory's. */
+function namesOf(name: string, s: Session | undefined): (string | undefined)[] {
+  const l = launchers().find((x) => x.id === s?.run);
+  const last = (path?: string) => path?.split(/[\\/]/).filter(Boolean).pop();
+  return [name, s?.folder, last(s?.dir), s?.run, l?.title, l?.command, last(l?.command), l?.glyph ?? undefined];
+}
+const rowOf = (name: string) => sessions().find((x) => x.name === name);
+titleSays.of = (tab, title) => titleLine(title, namesOf(tab.name, rowOf(tab.name))) !== "";
+
+/** What `name` is for (`lineOf`): the person's line, else its agent's title; `""`: nothing to say. Reactive. */
+export const sessionLine = (name: string): string => lineWith(name, rowOf(name), termOf(name), stateOf(name));
+/** `sessionLine` for whoever has the session, its terminal and its state: it searches no list of sessions or tabs (Go to asks for every session). */
+export const lineWith = (name: string, s: Session | undefined, term: Tab | undefined, state: string): string =>
+  lineOf({ line: s?.line, run: s?.run, state, title: term?.title?.() ?? "", names: namesOf(name, s) });
+
+/** Saves a line typed in place over `was` (empty clears it): null once saved, or why not (said, and the field stays). */
+export function typeLine(at: Parameters<typeof saveLine>[0], was: string, typed: string): Promise<string | null> {
+  if (typed.trim() === was) return Promise.resolve(null);
+  return saveLine(at, typed).then(
+    () => null,
+    (e) => {
+      const why = explain(e);
+      say(`✗ ${why}`);
+      return why;
+    },
+  );
+}
 
 const fail = (e: unknown) => say(`✗ ${explain(e)}`);
 
@@ -74,7 +109,7 @@ export function renameSession(was: string, typed: string): Promise<string | null
 
 /** The session's items for its tab's menu: no Open items, and no New folder… (the sidebar's field makes one). */
 export function sessionEntries(name: string): Entry[] {
-  return sessionMenu({ folder: folderOf(name), folders: folders().map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name) })
+  return sessionMenu({ folder: folderOf(name), folders: folders().map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name), workspace: sessions().some((s) => s.name === name && s.workspace) })
     .slice(3)
     .map((e) => (e !== "sep" && e.sub ? { ...e, sub: e.sub.filter((x) => x !== "sep" && x.id !== "move-new") } : e));
 }
@@ -92,6 +127,11 @@ export function sessionAct(name: string, id: string) {
   else if (id === "stop") void stop(name);
   else if (id === "delete") void remove(name);
   else if (id === "rename") renamingSession.set(name);
+  else if (id === "line") {
+    // Typed in its pane's header: its tab comes in front first.
+    showSession(name);
+    liningSession.set(name);
+  }
   else if (id === "edit") {
     draft.set({ edit: name });
     screen.set("new-agent");

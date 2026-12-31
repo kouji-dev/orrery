@@ -25,6 +25,8 @@ test("Sidebar sections: heights open, folded, none, and the equal cut over the t
   eq(short, [53, 92], "a short window: the same share each (board 04)");
   eq(short[0] + short[1] <= 146 && 320 - short[0] - short[1] - 58 >= KEEP, true, "the folders keep three rows");
   eq(heights(100, [top], KEEP), [0], "no room at all: nothing, never below zero");
+  const tall = heights(320, [top, bottom], 28 + 4 + 3 * 44);
+  eq([tall, 320 - tall[0] - tall[1] - 58 >= 164], [[35, 62], true], "a described folder: two-line rows, three of them kept");
 });
 
 test("Sidebar sections: where each view goes", () => {

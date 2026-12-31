@@ -237,6 +237,23 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         ["layout", "mode"] => Err(format!("`{value}` is not a mode: ide or agent")),
         ["layout", "motion"] if ["system", "on", "off"].contains(&value) => text(),
         ["layout", "motion"] => Err(format!("`{value}` is not a motion: system, on or off")),
+        // How an ending opens (decision 0212); empty takes the line out.
+        ["layout", "open", ending] => {
+            orrery_ext_api::file_ending(ending)
+                .map_err(|why| format!("`layout.open.{ending}`: {why}"))?;
+            let viewer = value
+                .split_once(':')
+                .is_some_and(|(e, p)| !e.is_empty() && !p.is_empty() && !p.contains(':'));
+            if value.is_empty() {
+                Ok(toml_edit::Item::None)
+            } else if value == "text" || viewer {
+                text()
+            } else {
+                Err(format!(
+                    "`{value}` is not how a file opens: \"text\", or a viewer as <extension>:<pane>, like tables:table"
+                ))
+            }
+        }
         ["welcome", "seen"] => match value {
             "true" => Ok(toml_edit::value(true)),
             "false" => Ok(toml_edit::value(false)),
@@ -323,6 +340,8 @@ fn about(c: &crate::host::Core) -> serde_json::Value {
     // A file that does not read is not a first start: Welcome could not even record that it was seen.
     let seen = now.trouble.is_some() || now.config.welcome.seen == Some(true);
     let file = now.config;
+    // The person's alone: what a folder brings never says how a file opens.
+    let open = ade::in_force(None).config.layout.open;
     serde_json::json!({
         "version": crate::version(),
         "home": orrery_config::layer::user_dir().map(|d| d.display().to_string()),
@@ -344,6 +363,7 @@ fn about(c: &crate::host::Core) -> serde_json::Value {
             "rail": file.layout.rail.unwrap_or_default(),
             "mode": file.layout.mode.unwrap_or_default(),
             "motion": file.layout.motion.unwrap_or_default(),
+            "open": open,
         },
         "terminal": { "copyOnSelect": file.terminal.copy_on_select.unwrap_or(true) },
         "updates": {
@@ -604,6 +624,53 @@ mod tests {
         let slip = said("[updates]\nextension = 1\n");
         assert_eq!(slip.1, false, "it may be a no with a slip in it");
         assert_eq!(said(""), both(true));
+    }
+
+    #[test]
+    fn an_open_choice_is_written_and_taken_back_and_the_file_alone_does_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ade::FILE);
+        let write = |value: &str| {
+            let key = ["layout", "open", "csv"];
+            ade::set(&path, &key, setting(&key, value).unwrap()).unwrap();
+            ade::AdeConfig::read(&path).unwrap().layout.open
+        };
+        assert_eq!(write("tables:table")["csv"], "tables:table");
+        assert_eq!(write("text")["csv"], "text");
+        assert!(write("").is_empty());
+        // By hand, inline: read the same, and a press writes into it.
+        std::fs::write(&path, "[layout]\nopen = { csv = \"tables:table\" }\n").unwrap();
+        assert_eq!(
+            ade::AdeConfig::read(&path).unwrap().layout.open["csv"],
+            "tables:table"
+        );
+        assert_eq!(write("text")["csv"], "text");
+    }
+
+    #[test]
+    fn an_open_choice_refuses_a_bad_ending_and_a_bad_viewer() {
+        for ending in ["CSV", ".csv", "drawio.svg", ""] {
+            let e = setting(&["layout", "open", ending], "text").unwrap_err();
+            assert!(e.contains("like \"csv\""), "{e}");
+        }
+        for value in ["tables", "Text", ":table", "a:b:c"] {
+            let e = setting(&["layout", "open", "csv"], value).unwrap_err();
+            assert!(e.contains("like tables:table"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_folders_open_table_is_not_the_persons_choice() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        ade::trust_in_process(ws.path());
+        let core = crate::host::Core::new(rt.handle().clone(), ws.path().to_path_buf());
+        let path = ade::workspace_path(ws.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "[layout.open]\nzzfolder = \"tables:table\"\n").unwrap();
+        assert!(about(&core)["layout"]["open"].get("zzfolder").is_none());
     }
 
     #[test]

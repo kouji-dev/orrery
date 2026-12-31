@@ -119,6 +119,21 @@ impl Desktop for Linux {
     const PICK_MISSING: &'static str = "install zenity, or type the path";
 }
 
+/// `/proc/<pid>/stat`: the parent (field 4) and the start (field 22). `None` for a zombie, which runs no more, and for a
+/// line that is not one.
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+fn stat_born(stat: &str) -> Option<crate::Born> {
+    // The name is between parentheses and may hold some, and spaces: read after the last.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    if matches!(fields.next()?, "Z" | "X" | "x") {
+        return None;
+    }
+    Some(crate::Born {
+        parent: fields.next()?.parse().ok()?,
+        started: fields.nth(17)?.parse().ok()?,
+    })
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 mod here {
     use std::io;
@@ -133,6 +148,7 @@ mod here {
 
     impl Processes for Linux {
         const ENFORCES_MEMORY: bool = true;
+        const ORPHANS_ARE_ADOPTED: bool = true;
         fn login_path() -> Option<std::ffi::OsString> {
             unix::login_path()
         }
@@ -144,6 +160,22 @@ mod here {
         }
         fn detach(cmd: &mut std::process::Command, _breakaway: bool) {
             unix::detach(cmd);
+        }
+        fn born(pid: u32) -> io::Result<Option<crate::Born>> {
+            match std::fs::read(format!("/proc/{pid}/stat")) {
+                Ok(stat) => Ok(super::stat_born(&String::from_utf8_lossy(&stat))),
+                // It ended before the file was opened, or while it was read.
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        || e.raw_os_error() == Some(libc::ESRCH) =>
+                {
+                    Ok(None)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        fn end_process(pid: u32, started: u64, now: bool) -> io::Result<()> {
+            unix::end_process::<Self>(pid, started, now)
         }
         fn is_root() -> bool {
             // SAFETY: `geteuid` takes nothing and cannot fail.
@@ -227,6 +259,24 @@ mod tests {
         assert!(file.ends_with(".config/systemd/user/orrery-node.service"));
         let xdg = Linux::file(Path::new("/h"), Some(Path::new("/x")), "n").unwrap();
         assert!(xdg.starts_with("/x"));
+    }
+
+    #[test]
+    fn a_stat_line_says_the_parent_and_the_start_and_a_zombie_is_gone() {
+        let line = |state: &str| {
+            format!(
+                "812 (a) (b c) {state} 400 812 812 0 -1 4194560 1 0 0 0 5 2 0 0 20 0 1 0 99123 1 2 3"
+            )
+        };
+        assert_eq!(
+            stat_born(&line("S")),
+            Some(crate::Born {
+                parent: 400,
+                started: 99123
+            })
+        );
+        assert_eq!(stat_born(&line("Z")), None);
+        assert_eq!(stat_born("812 (a"), None);
     }
 
     #[test]

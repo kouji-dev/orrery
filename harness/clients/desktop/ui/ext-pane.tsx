@@ -1,7 +1,8 @@
 // An extension's pane (decision 0184, plan 63 step 2; board `design/desktop/desktop.dc.html#tabs-api`, "01b · The
 // Files pane"): the shell draws its card, its header (the kind's icon, the title, a badge, the kind's actions, close)
 // and the strip of its items (a file icon, the name, the unsaved dot, ✕); the host draws the extension's copy under
-// them (its block, `shell.ts`). When the kind is not installed or the copy does not run, the shell says why there.
+// them (its block, `shell.ts`). A file another extension can show has a switch at the strip's end (decision 0212,
+// `viewing.ts`): the strip is the shell's, so it answers whatever the viewer does. When the kind is not installed or the copy does not run, the shell says why there.
 //
 // Also the wire to the host: `panes` (every open extension pane, so the host keeps a copy of each), each copy's own
 // `viewProps.__pane`, a view's `tabs` asks (`desktopCommands.tabs`), and `desk` in the `focus` post (`focusExtra.desk`).
@@ -9,16 +10,19 @@
 // Limits: a middle press closes an item only where nsh reports the pressed button on `onPress`; the strip scrolls a
 // whole item a wheel notch, never by points; `openPane`'s `side` is not honoured (a pane opens right of `of`).
 import { effect, signal, untracked, Text, View } from "nsh";
-import { Button, Empty, FileIcon, ICONS, Icon, IconButton, deskTab, deskTabLine, ds, focusRing, palette, tip, fs } from "@getorrery/app/ui";
+import { Button, Empty, FileIcon, ICONS, Icon, IconButton, Loading, Seg, deskTab, deskTabLine, ds, focusRing, palette, tip, fs } from "@getorrery/app/ui";
 import { explain, post } from "app/orrery.js";
-import { LOCAL, desktopCommands, say, screen } from "app/state.js";
+import { LOCAL, desktopCommands, say, screen, views } from "app/state.js";
 import { focusExtra } from "app/panels.js";
-import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, isExt, selfOf, type Facts, type Item, type PaneOpts } from "./arrange.js";
-import { EDGE, ITEM_STRIP, PANE_HEAD, shownDesk } from "./shell.js";
+import { popup } from "./bits.js";
+import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, FILES_PANE, isExt, selfOf, type Facts, type Item, type PaneOpts } from "./arrange.js";
+import { EDGE, ITEM_STRIP, PANE_HEAD, paneRect, shownDesk } from "./shell.js";
 import { headerDrag } from "./groups.js";
 import { Note } from "./panes.js";
 import { folderOf, folders, sessions } from "./sessions.js";
 import { stateOf } from "./lifecycle.js";
+import { TEXT, pathOf, viewerKey, viewersOf, wayLabel } from "./viewers.js";
+import { drawKey, showAs, viewerOf, viewersFor, watchViewing } from "./viewing.js";
 import {
   closeExtItem,
   closeExtPane,
@@ -34,6 +38,7 @@ import {
   openedProps,
   paneActions,
   paneHooks,
+  paneKinds,
   setExtPane,
   showExtItem,
   shownFolder,
@@ -108,7 +113,55 @@ function ItemTab(p: { pane: () => Pane; item: () => Item }) {
   );
 }
 
-/** The strip of items (32 high), scrolled sideways a whole item a wheel notch; the shown one is kept in view from the left. */
+/** Under this width the switch is icons. */
+const NARROW_PANE = 360;
+
+/**
+ * How the file shown is drawn: the viewer that draws it (else the first by name) and Text; with two viewers or a
+ * folder's own, ▾ lists them all. Nothing for a file only Files shows.
+ */
+function ViewerSwitch(p: { pane: () => Pane }) {
+  const item = () => p.pane().items?.find((i) => i.id === p.pane().item);
+  const all = () => (p.pane().kind === FILES_PANE && item() ? viewersOf(item()!, paneKinds()) : []);
+  const now = () => viewerOf(p.pane()) ?? TEXT;
+  const one = () => all().find((k) => k.kind === now()) ?? all()[0];
+  const narrow = () => paneRect(p.pane().id).w < NARROW_PANE;
+  const whole = () => wayLabel(one()!, true);
+  const label = () => (narrow() ? whole() : wayLabel(one()!));
+  const show = (way: string) => (focusPane(p.pane().id), showAs(p.pane(), item()!, way));
+  const list = (e: any) =>
+    popup(
+      [
+        ...all().map((k) => ({ id: k.kind, label: k.title, icon: k.icon ?? "panel", keys: k.workspace ? "this folder's" : k.ext, checked: k.kind === now() })),
+        { id: TEXT, label: "Text", icon: "file", keys: "files", checked: now() === TEXT },
+      ],
+      show,
+      e,
+      { w: 24, h: 24 },
+    );
+  return (
+    <>
+      {all().length ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0, paddingHorizontal: 2 }}>
+          <View tooltip={label() === whole() ? undefined : tip(whole())}>
+            <Seg
+              label={`Show ${item()!.title} as`}
+              options={[
+                { value: one()!.kind, label: label(), ...(narrow() ? { icon: one()!.icon ?? "panel" } : {}) },
+                { value: TEXT, label: "Text", ...(narrow() ? { icon: "file" } : {}) },
+              ]}
+              value={now()}
+              onChange={show}
+            />
+          </View>
+          {all().length > 1 || all()[0].workspace ? <IconButton icon="chevron-down" size="sm" title="Other ways to show it" label={`Other ways to show ${item()!.title}`} onPress={list} /> : null}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+/** The strip of items (32 high), scrolled sideways a whole item a wheel notch; the shown one is kept in view from the left. The switch at its end never scrolls. */
 function ItemStrip(p: { pane: () => Pane }) {
   const first = signal(0);
   const items = () => p.pane().items ?? [];
@@ -126,17 +179,26 @@ function ItemStrip(p: { pane: () => Pane }) {
   };
   return (
     <View onWheel={onWheel} style={{ height: ITEM_STRIP, flexDirection: "row", alignItems: "center", backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair, overflow: "hidden", flexShrink: 0 }}>
-      <Each of={items().slice(Math.min(first(), Math.max(0, items().length - 1)))} key={(x: Item) => x.id}>
-        {(x: () => Item) => <ItemTab pane={p.pane} item={x} />}
-      </Each>
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", overflow: "hidden" }}>
+        <Each of={items().slice(Math.min(first(), Math.max(0, items().length - 1)))} key={(x: Item) => x.id}>
+          {(x: () => Item) => <ItemTab pane={p.pane} item={x} />}
+        </Each>
+      </View>
+      <ViewerSwitch pane={p.pane} />
     </View>
   );
 }
 
-/** The content's place when the copy draws nothing: its kind not installed, or why the copy does not run. */
+/** The content's place when the copy draws nothing: its kind not installed, why the copy does not run, or a viewer on its way. */
 function Off(p: { pane: () => Pane }) {
-  const off = () => extOff(p.pane());
+  const off = () => extOff(p.pane(), drawKey(p.pane()));
   const ext = () => p.pane().kind?.split(":")[0] ?? "";
+  // The host lists a copy once it is made; its window then covers this.
+  const opening = () => {
+    const viewer = viewerOf(p.pane());
+    const v = viewer && views().find((x) => x.key === viewerKey(viewer, p.pane().id));
+    return viewer && (!v || v.state === "building") ? kindOf(viewer)?.title : undefined;
+  };
   return (
     <>
       {off() === "missing" ? (
@@ -145,6 +207,10 @@ function Off(p: { pane: () => Pane }) {
         </View>
       ) : off() ? (
         <Note view={() => (typeof off() === "object" ? (off() as any) : undefined)} />
+      ) : opening() ? (
+        <View style={{ paddingVertical: 6, paddingHorizontal: 14 }}>
+          <Loading text={`Opening ${opening()}…`} rows={3} />
+        </View>
       ) : null}
     </>
   );
@@ -265,7 +331,7 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
 export function watchExtPanes() {
   let sent = "";
   effect(() => {
-    const list = copiesOf(deskTabs());
+    const list = copiesOf(deskTabs(), viewersFor);
     const json = JSON.stringify(list);
     if (json === sent) return;
     sent = json;
@@ -273,6 +339,14 @@ export function watchExtPanes() {
   });
   // `viewProps` replaces what a copy was given: `openPane`'s props go with it each time. Sent only when it changed.
   const selves = new Map<string, string>();
+  const send = (key: string, props: unknown) => {
+    const json = JSON.stringify(props);
+    if (selves.get(key) === json) return;
+    selves.set(key, json);
+    post("viewProps", { key, props });
+  };
+  /** The item each viewer's copy last showed: it keeps that file while another is in front. */
+  const lastShown = new Map<string, string>();
   effect(() => {
     const front = shownDesk()?.id;
     const keys = new Set<string>();
@@ -282,14 +356,23 @@ export function watchExtPanes() {
         const key = copyKey(p);
         keys.add(key);
         // Shown: in the tab in front, drawing (not missing, not stopped), no screen over the body.
-        const props = { ...(openedProps.get(p.id) ?? {}), __pane: selfOf(p, t.id, t.id === front && !extOff(p) && !screen()) };
-        const json = JSON.stringify(props);
-        if (selves.get(key) === json) continue;
-        selves.set(key, json);
-        post("viewProps", { key, props });
+        const viewer = viewerOf(p);
+        const shown = t.id === front && !extOff(p, drawKey(p)) && !screen();
+        send(key, { ...(openedProps.get(p.id) ?? {}), __pane: { ...selfOf(p, t.id, shown && !viewer), ...(viewer ? { drawnBy: viewer } : {}) } });
+        // A viewer reads its file and what the pane holds by name: another item's props and the pane's state are Files'.
+        for (const kind of viewersFor(p)) {
+          const k = viewerKey(kind, p.id);
+          keys.add(k);
+          const mine = p.items!.filter((i) => viewerOf(p, i) === kind);
+          const file = mine.find((i) => i.id === p.item) ?? mine.find((i) => i.id === lastShown.get(k)) ?? mine[0];
+          lastShown.set(k, file.id);
+          const { root, line, at } = file.props ?? {};
+          send(k, { file: { path: pathOf(file), root, line, at }, __pane: { ...selfOf(p, t.id, shown && viewer === kind), state: null, items: p.items!.map(({ props: _, ...i }) => i) } });
+        }
       }
-    for (const k of [...selves.keys()]) if (!keys.has(k)) selves.delete(k);
+    for (const k of [...selves.keys()]) if (!keys.has(k)) (selves.delete(k), lastShown.delete(k));
   });
+  watchViewing();
   desktopCommands.tabs = (what, args) => tabsAsked(what, args);
   focusExtra.desk = deskNow;
 }

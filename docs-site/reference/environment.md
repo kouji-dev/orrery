@@ -63,6 +63,7 @@ Read these in a client or extension; do not set them yourself.
 | `ORRERY_TERMINAL` | In every program the node runs in a terminal (a session in Orrery Desktop): that terminal's id, which `orrery node notify` reads. See [Launchers](../extend/launchers.md#state). |
 | `ORRERY_SESSION` | In the same programs: the session's id (today the terminal's id). Child processes inherit it, so an agent you start by hand in a session's shell has it. `orrery command run` acts for it; `--session` overrides. Absent outside Orrery. |
 | `ORRERY_NODE_ID` | Beside `ORRERY_SESSION`: the id of the node that started the terminal (its key's fingerprint, as `orrery node list` shows it). `orrery command` and the node commands reach that node; `--node` overrides. Limits: a terminal that outlives its node keeps a stale id, and its calls are refused with the fix until it is started again. Any program in the terminal can change both variables: they choose a target, they prove nothing. |
+| `ORRERY_TERMINAL_RUN` | In the same programs: which run of which terminal they come from. A session's Stop names by it what detached and still runs ([End what it started](../automate/wire.md#end-what-it-started)); nothing is ended for it alone. Start a program without it and it is not named (`env -u ORRERY_TERMINAL_RUN setsid my-server &`; in PowerShell, `Remove-Item Env:ORRERY_TERMINAL_RUN` before `Start-Process`). While the program that started it runs, it still ends with the session. |
 
 ## Orrery Desktop
 

@@ -9,6 +9,7 @@ import { NO_LEADER, chordOf, chords } from "../keybind.js";
 import { COMMANDS } from "../keys.js";
 import { openFeedback } from "../feedback-dialog.js";
 import { openMigration } from "./migrate.js";
+import { openAs } from "../viewing.js";
 
 const shut = () => screen.set(null);
 /** The app's entries in the desktop's words: its `new-agent` command opens New session (the id and its key stay). */
@@ -20,6 +21,8 @@ const IMPORT_CMUX: ListEntry = { key: "", title: "Import from cmux…", what: "m
 const FEEDBACK: ListEntry = { key: "", title: "Send feedback…", what: "feedback", leader: false };
 /** The desktop's log file (`<home>/logs/desktop.log`), in the system's app for it. */
 const LOG: ListEntry = { key: "", title: "Open the log file", what: "open-log", leader: false };
+/** The file in front: Text and the viewers it can be shown in, one after the other (decision 0212). */
+const OPEN_AS: ListEntry = { key: "", title: "Show the file in front another way", what: "open-as", leader: false };
 const openLog = () =>
   call<{ path: string }>("openLog").then(
     (r) => say(`✓ Opened ${r.path}`),
@@ -58,12 +61,12 @@ function Hint(p: { e: ListEntry }) {
 }
 
 function Commands(props: { run: (what: string) => void }) {
-  const p = { run: (what: string) => (what === "migrate" ? openMigration("old-ade") : what === "migrate-cmux" ? openMigration("cmux") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : props.run(what)) };
+  const p = { run: (what: string) => (what === "migrate" ? openMigration("old-ade") : what === "migrate-cmux" ? openMigration("cmux") : what === "feedback" ? openFeedback() : what === "open-log" ? (shut(), openLog()) : what === "open-as" ? (shut(), openAs()) : props.run(what)) };
   const q = signal("");
   const pick = signal(0);
   const shown = () => {
     const words = q().trim().toLowerCase();
-    return [...listEntries("commands").map(desk), ...HISTORY(), IMPORT, IMPORT_CMUX, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
+    return [...listEntries("commands").map(desk), ...HISTORY(), OPEN_AS, IMPORT, IMPORT_CMUX, FEEDBACK, LOG].filter((e) => !words || `${e.title} ${e.key}`.toLowerCase().includes(words));
   };
   // Enter reaches this twice on some backends (the field's submit and the key binding): the first one runs.
   let ran = false;

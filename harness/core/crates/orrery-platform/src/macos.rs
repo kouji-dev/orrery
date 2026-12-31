@@ -178,6 +178,7 @@ mod here {
         // `RLIMIT_AS` on macOS does not bound resident memory the way it does on
         // Linux, so a ceiling there is sampling, not enforcement.
         const ENFORCES_MEMORY: bool = false;
+        const ORPHANS_ARE_ADOPTED: bool = true;
         fn login_path() -> Option<std::ffi::OsString> {
             unix::login_path()
         }
@@ -189,6 +190,40 @@ mod here {
         }
         fn detach(cmd: &mut std::process::Command, _breakaway: bool) {
             unix::detach(cmd);
+        }
+        #[allow(unsafe_code, reason = "there is no safe proc_pidinfo")]
+        fn born(pid: u32) -> io::Result<Option<crate::Born>> {
+            let Ok(pid) = i32::try_from(pid) else {
+                return Ok(None);
+            };
+            // SAFETY: an all-zero struct of integers is a valid one.
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            // SAFETY: `info` is a live struct of the kind asked for, and `size` is its own.
+            let got = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    std::ptr::from_mut(&mut info).cast(),
+                    size,
+                )
+            };
+            if got == size {
+                return Ok((info.pbi_status != libc::SZOMB).then_some(crate::Born {
+                    parent: info.pbi_ppid,
+                    started: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
+                }));
+            }
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() == Some(libc::ESRCH) {
+                Ok(None)
+            } else {
+                Err(e)
+            }
+        }
+        fn end_process(pid: u32, started: u64, now: bool) -> io::Result<()> {
+            unix::end_process::<Self>(pid, started, now)
         }
     }
 

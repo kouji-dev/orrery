@@ -46,7 +46,7 @@ export function addTab(t: { terminal: string; name: string; command: string; cwd
   const machine = t.machine ?? LOCAL;
   // Another machine's frames reach the shell as `<machine>/<terminal>` (machines.rs).
   const id = machine === LOCAL ? t.terminal : `${machine}/${t.terminal}`;
-  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), takesPaste: signal(false), gen: signal(0) }
+  const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), takesPaste: signal(false), title: signal(""), gen: signal(0) }
   // Before the tab is listed: what follows the list reads it at once (a kept terminal must not take the front).
   if (typeof t.started === "number") tab.started = t.started;
   tabs.update((list) => [...list, tab]);
@@ -204,13 +204,54 @@ export function startModel(p: { size: () => { cols: number; rows: number }; open
   return { launchers, failed, pick, other, on, saved, remote, folder, goTo, step, look, choices, missing, own, resumes, problem, start, ready, model, effort, models, efforts, picked };
 }
 
-/** The sessions of Orrery's own agent being ended, by tab: a second close waits for the first's answer. */
+/** What is being ended, by tab: a second close (a Delete while its Stop goes on) waits for the first's answer. */
 const ending = new Map<string, Promise<unknown>>();
 
-/** Ends what a tab runs, its terminal or its session of Orrery's own agent, and resolves once it is over. */
-function end(t: Tab): Promise<unknown> {
-  if (t.kind !== "orrery") return ask(t.machine, { t: "terminal.close", terminal: t.terminal });
-  if (!ending.has(t.id)) ending.set(t.id, call("session.close", { key: t.id, end: true }).finally(() => ending.delete(t.id)));
+/** A program a stop left running, as the node names it (`terminal.close` with `tree`): `why` is `running`, `window`, `refused` or `stayed`. */
+export interface Left {
+  pid: number;
+  name: string;
+  why: string;
+}
+/** The answer to a close with `tree`, as it came: `left` is null when the node could not read the programs, absent from an older node; `more`: how many it did not name. */
+type Closed = { left?: Left[] | null; more?: number } | null;
+export type StopLeft = { tab: Tab; left: Left[] | null; more?: number };
+/** What the stops of one moment left, those that left nothing too (Stop all is told once): the desktop says it. An older node names nothing, and its stop is not in the list. */
+export const afterStop: { left?: (stops: StopLeft[]) => void } = {};
+/** The longest a stop that is over waits for the others of its moment. */
+const TOGETHER_MS = 5000;
+let moment: { stops: Promise<void>[]; over: StopLeft[] } | null = null;
+/** Adds a stop to those asked in the same turn of the loop, and tells them together: once all are over, or those that are every `TOGETHER_MS`. */
+function together(tab: Tab, closed: Promise<Closed>) {
+  if (!moment) {
+    const { stops, over } = (moment = { stops: [], over: [] });
+    const tell = () => over.length && afterStop.left?.(over.splice(0));
+    void Promise.resolve().then(async () => {
+      moment = null;
+      let all = false;
+      const tick = () => setTimeout(() => all || (tell(), tick()), TOGETHER_MS);
+      tick();
+      await Promise.all(stops);
+      all = true;
+      tell();
+    });
+  }
+  const { stops, over } = moment;
+  stops.push(closed.then((r) => void (r && (r.left === null || Array.isArray(r.left)) && over.push({ tab, left: r.left, more: r.more })), () => undefined));
+}
+
+/**
+ * Ends what a tab runs, its terminal or its session of Orrery's own agent, and resolves once it is over. `tree`: what
+ * the program started ends with it, and what still runs is named (`afterStop`). That is a stop, so it holds while the
+ * program runs; for one that ended by itself only a delete asks for it.
+ */
+function end(t: Tab, tree = alive(t.status())): Promise<unknown> {
+  if (!ending.has(t.id)) {
+    const close = () => ask<Closed>(t.machine, { t: "terminal.close", terminal: t.terminal, ...(tree ? { tree } : {}) });
+    const closed = t.kind === "orrery" ? call<Closed>("session.close", { key: t.id, end: true }) : close();
+    if (tree && t.kind !== "orrery") together(t, closed);
+    ending.set(t.id, closed.finally(() => ending.delete(t.id)));
+  }
   return ending.get(t.id)!;
 }
 
@@ -222,25 +263,25 @@ const drop = (t: Tab) => {
   if (at >= 0 && (at < active() || active() >= tabs().length)) active.set(Math.max(0, active() - 1));
 };
 
-/** Ends what `t` runs, then its tab goes; one that could not be ended keeps its tab, to try again, and rejects. */
-export async function endTab(t: Tab): Promise<void> {
-  await end(t);
+/** Ends what `t` runs, then its tab goes; one that could not be ended keeps its tab, to try again, and rejects. `tree`: `end`'s. */
+export async function endTab(t: Tab, tree?: boolean): Promise<void> {
+  await end(t, tree);
   drop(t);
 }
 
 /**
  * Closing a tab stops its agent: one that is working, or whose state is not known, asks first (decision 0146 §4).
  * Resolves once the agent is over and its tab gone. A failure is said: a terminal's tab goes all the same, the tab of
- * Orrery's own agent stays, as the only way left to stop it.
+ * Orrery's own agent stays, as the only way left to stop it. `tree`: `end`'s.
  */
-export async function closeTab(i: number, confirm: boolean): Promise<void> {
+export async function closeTab(i: number, confirm: boolean, tree?: boolean): Promise<void> {
   const t = tabs()[i];
   if (!t) return;
   // `confirm`, not `ask`: `ask` is the node call used below. `running` is a CLI that reports no state: it may be
   // working. A finished (`done`) or idle one closes at once, as the board says.
   if (confirm && t.kind !== "view" && ["running", "working", "needs-you"].includes(t.status())) return screen.set("close");
   if (t.kind === "view") return drop(t);
-  await endTab(t).catch((e) => {
+  await endTab(t, tree).catch((e) => {
     say(`✗ ${t.name} did not stop: ${explain(e)}`);
     if (t.kind !== "orrery") drop(t);
   });
@@ -466,7 +507,7 @@ export async function stopAllAndQuit() {
   notStopped.set([]);
   // A tab of Orrery's own agent whose start failed too: the node may still be building it.
   const all = tabs().filter((t) => t.kind === "orrery" || (t.kind !== "view" && alive(t.status())));
-  const ends = await Promise.allSettled(all.map(end));
+  const ends = await Promise.allSettled(all.map((t) => end(t)));
   if (ends.every((e) => e.status === "fulfilled")) return post("quit");
   ends.forEach((e, i) => e.status === "fulfilled" && drop(all[i]));
   notStopped.set(ends.flatMap((e, i) => (e.status === "rejected" ? [`${all[i].name} did not stop: ${explain(e.reason)}`] : [])));

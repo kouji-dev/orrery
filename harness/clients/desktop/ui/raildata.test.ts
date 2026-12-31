@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { mock, test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { dropFolder, keep, matches, short, step, ticker, type Row, type Spot } from "./raildata.ts";
+import { dropFolder, folderLines, keep, matches, short, step, ticker, type Place, type Row, type Spot } from "./raildata.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -11,6 +11,37 @@ const eq = (a: unknown, b: unknown, what: string) => {
 
 test("Rail: a session's directory against home", () => {
   eq([short(undefined, "C:/Users/me"), short("C:\\Users\\me", "C:/Users/me"), short("c:/users/me/code/pay", "C:\\Users\\me\\"), short("D:/x/", "C:/Users/me"), short("C:/Users/mex", "C:/Users/me")], ["~", "~", "~/code/pay", "D:/x", "C:/Users/mex"], "short");
+});
+
+/** The line of one folder holding a session in each of `places` (a directory, or a whole place). */
+const lineOf = (places: (string | Place)[], home = "C:/Users/me") => folderLines([{ name: "f" }], new Map([["f", places.map((p) => (typeof p === "string" ? { dir: p } : p))]]), home).get("f");
+
+test("the_folder_its_sessions_share", () => {
+  const nas = "\\\\nas\\work";
+  eq([lineOf([]), lineOf([{}]), lineOf(["C:\\Users\\me\\code\\pay", "c:/users/ME/code/PAY/"])], ["No sessions yet", "~", "~/code/pay"], "none, the home folder, one folder written two ways");
+  eq([lineOf(["C:/Users/me/code/a", "C:/Users/me/code/b/c"]), lineOf(["D:/x/a", "D:/x/b"]), lineOf([`${nas}\\a\\1`, `${nas}\\a\\2`])], ["~/code", "D:/x", "//nas/work/a"], "the folder above them");
+  eq([lineOf(["D:/"]), lineOf(["/"], "/home/me")], ["D:/", "/"], "a drive's own folder, the root");
+  eq([lineOf(["C:/Users/me/a", "C:/Users/me/b"]), lineOf(["D:/a", "D:/b"]), lineOf(["D:/a", "C:/Users/me/a", "D:/a"]), lineOf(["/srv/a", "/opt/b"], "/home/me"), lineOf([`${nas}\\a`, `${nas}\\b`])], ["In 2 folders", "In 2 folders", "In 2 folders", "In 2 folders", "In 2 folders"], "nothing shared that says something: how many");
+  eq([lineOf(["/srv/x/A", "/srv/x/a"], "/home/me"), lineOf(["/home/me/A/x", "/home/me/a/x"], "/home/me")], ["/srv/x", "In 2 folders"], "case tells two folders apart off Windows");
+  const mac = (dir: string): Place => ({ dir, machine: "mac-mini" });
+  eq([lineOf([mac("/home/me/code/a"), mac("/home/me/code/b")]), lineOf([mac("/home/me/code"), "/home/me/code"], "/home/me")], ["mac-mini · /home/me/code", "In 2 folders"], "another machine is named; two machines share nothing");
+  const tree = (dir: string): Place => ({ dir, worktree: true });
+  eq([lineOf(["C:/Users/me/code/pay", tree("C:/wt/pay/fix")]), lineOf([tree("C:/wt/pay/fix"), tree("C:/wt/pay/new")])], ["~/code/pay", "C:/wt/pay"], "a worktree does not count beside the repository");
+  eq([...folderLines([{ name: "pay", description: "Card payments" }, { name: "ops" }], new Map([["pay", [{ dir: "D:/x" }]]]), "")], [["pay", "Card payments"], ["ops", "No sessions yet"]], "a description first");
+});
+
+test("folder_lines_of_a_long_list_are_one_pass", () => {
+  let reads = 0;
+  const place = (i: number): Place => ({
+    get dir() {
+      reads++;
+      return `C:/Users/me/code/f${i % 200}/s${i}`;
+    },
+  });
+  const F = Array.from({ length: 200 }, (_, i) => ({ name: `f${i}` }));
+  const rows = new Map(F.map((f, i) => [f.name, Array.from({ length: 5 }, (_, k) => place(i + 200 * k))]));
+  const lines = folderLines(F, rows, "C:/Users/me");
+  eq([lines.get("f0"), lines.get("f199"), reads], ["~/code/f0", "~/code/f199", 1000], "200 folders, 1000 sessions: each read once");
 });
 
 test("Rail: the filter matches and the j / k walk", () => {

@@ -1308,3 +1308,74 @@ fn a_no_after_20_s_is_held_and_refuses_the_next_question_as_declined() {
     // What needs no question still goes.
     assert_eq!(a.act("create", json!({ "agent": "codex" }))["name"], "shop");
 }
+
+#[test]
+fn an_agents_delete_names_what_still_runs_and_keeps_its_undo() {
+    let node = Node::new();
+    node.on("request:terminal.close", |d| {
+        Ok(if d["tree"] == true {
+            json!({ "closed": d["terminal"], "left": [{ "pid": 812, "name": "node", "why": "running" }] })
+        } else {
+            json!({ "closed": d["terminal"] })
+        })
+    });
+    let mut a = App::start(
+        node,
+        Some(FILE),
+        json!([
+            agent("t-01", "api", "C:/p/shop", "running"),
+            agent("t-02", "scratch", "C:/p/shop", "exited")
+        ]),
+        true,
+    );
+    // Its program ended by itself and left a server: no question more than today's.
+    let done = a.act("remove", json!({ "id": "s-scratch0" }));
+    assert_eq!(done["removed"], true, "{done}");
+    // The caller is told nothing of what runs on this computer.
+    assert!(!done.to_string().contains("node"), "{done}");
+    a.app.run_for(Duration::from_millis(500)).unwrap();
+    assert!(
+        a.shown("Session “api” deleted “scratch”"),
+        "{:?}",
+        a.app.screen().texts()
+    );
+    assert!(a.app.screen().id("label:Undo").is_ok());
+    assert!(a.app.screen().id("label:End them").is_err());
+    // The Undo's 8 s over, the person is told what still runs, for 8 s of its own.
+    a.app.run_for(Duration::from_secs(8)).unwrap();
+    assert!(a.app.screen().id("label:Undo").is_err());
+    assert!(
+        a.shown("scratch is stopped. Still running: node."),
+        "{:?}",
+        a.app.screen().texts()
+    );
+    assert!(a.app.screen().id("label:End them").is_ok());
+    a.app.run_for(Duration::from_secs(9)).unwrap();
+    assert!(a.app.screen().id("label:End them").is_err());
+}
+
+#[test]
+fn undo_of_a_create_ends_the_tree_and_names_what_still_runs() {
+    let node = Node::new();
+    node.answer(
+        "request:terminal.close",
+        json!({ "closed": "t-11", "left": [{ "pid": 812, "name": "node", "why": "running" }] }),
+    );
+    let mut a = App::start(
+        node,
+        Some(FILE),
+        json!([agent("t-01", "api", "C:/p/shop", "running")]),
+        false,
+    );
+    a.act("create", json!({ "agent": "codex" }));
+    a.app.wait_for("label:Undo").unwrap();
+    a.app.press("label:Undo").unwrap();
+    let close = a
+        .node
+        .wait_call(&mut a.app, "request:terminal.close", |_| true);
+    assert_eq!(close["tree"], true, "{close}");
+    a.app
+        .wait_for("text:shop is stopped. Still running: node.")
+        .unwrap();
+    a.app.wait_for("label:End them").unwrap();
+}

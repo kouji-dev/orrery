@@ -66,6 +66,12 @@ export interface Tab {
   /** `paste` for whoever holds a renamed copy of the tab: the terminal writes `paste` on the one it opened with. */
   takesPaste?: Signal<boolean>;
   appCursor?: boolean;
+  /**
+   * The title its program gave its window, as it came (`titles`): never drawn uncleaned (the desktop's `lines.ts`).
+   * Read when its state changes, and at once while none says anything (`titleSays`), so a title that moves all day
+   * does not move the screen. Agents' tabs only.
+   */
+  title?: Signal<string>;
   /** It asked for mouse reports (`?1000`, `?1002` or `?1003`), in SGR (`?1006`). */
   mouse?: boolean;
   sgr?: boolean;

@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { first, fuzzy, inFolder, isHead, move, parse, remember, search, segments, sessionItem, type Hit, type Item } from "./goto.ts";
+import { first, folderItem, fuzzy, inFolder, isHead, move, parse, remember, search, segments, sessionItem, sessionItems, type Hit, type Item } from "./goto.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -70,4 +70,27 @@ test("Go to: a session's row carries its state, and its word matches", () => {
   const hit = search([it], "needs you").filter((r) => !isHead(r)) as Hit[];
   eq(hit.map((h) => h.item.id), ["session:api"], "found by its state's word");
   eq(sessionItem({ name: "sh" }, "~", "stopped").sub, "~", "no folder: the directory alone");
+});
+
+test("Go to: a session's terminal is the running one of its name, else the last, and each tab is read once", () => {
+  const terms = (tabs: { kind: string; name: string; run?: boolean; n: number }[]) =>
+    sessionItems([{ name: "api" }, { name: "web" }], tabs, (t: { run?: boolean }) => !!t.run, (s: { name: string }, t?: { n: number }) => ({ kind: "session", id: s.name, title: `${t?.n}` })).map((i: Item) => i.title);
+  eq(
+    [terms([{ kind: "agent", name: "api", n: 1 }, { kind: "agent", name: "api", run: true, n: 2 }, { kind: "agent", name: "api", n: 3 }, { kind: "view", name: "web", run: true, n: 4 }]), terms([{ kind: "agent", name: "web", n: 1 }, { kind: "agent", name: "web", n: 2 }])],
+    [["2", "undefined"], ["undefined", "2"]],
+    "running, no view, last",
+  );
+  let reads = 0;
+  const many = Array.from({ length: 1000 }, (_, i) => ({ kind: "agent", get name() { return (reads++, `s${i}`); } }));
+  eq(sessionItems(many, many, () => true, (s: { name: string }, t?: { name: string }) => ({ kind: "session", id: "", title: "", sub: t === s ? "" : "another's" })).filter((i: Item) => i.sub).length, 0, "each its own");
+  if (reads > 2000) throw new Error(`${reads} names read for 1,000 sessions and 1,000 tabs`);
+});
+
+test("Go to: a session is found by its line, a folder by its description", () => {
+  const s = sessionItem({ name: "api", folder: "shop" }, "~/code/shop", "working", "Rework refunds");
+  eq(s.sub, "Rework refunds · shop · ~/code/shop", "the line first");
+  const f = folderItem({ name: "shop", description: "Card payments and refunds" }, "Card payments and refunds", "3 sessions");
+  eq([f.sub, folderItem({ name: "misc" }, "No sessions yet", "").sub], ["Card payments and refunds · 3 sessions", "No sessions yet"], "a folder's note");
+  const found = (q: string) => (search([s, f], q).filter((r) => !isHead(r)) as Hit[]).map((h) => h.item.id);
+  eq([found("rework"), found("card pay"), found("refunds")], [["session:api"], ["folder:shop"], ["session:api", "folder:shop"]], "each by its words");
 });

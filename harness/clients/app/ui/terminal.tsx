@@ -10,7 +10,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 export const sizedElsewhere = signal<Record<string, boolean>>({});
 import { alive, CH, CW, askFrom, fromNode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
-import { ANSI_DARK, ANSI_LIGHT, asText, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, isKey, MATCH_CAP, pathOfUri, quotePath, textBetween, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
+import { ANSI_DARK, ANSI_LIGHT, asText, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, isKey, MATCH_CAP, pathOfUri, quotePath, textBetween, titles, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
 
 /** The modes a program sets in its output (`trackModes`); a change of what its mouse reads raises `modesRev`. */
@@ -22,6 +22,8 @@ function modes(tab: Tab, text: string) {
 export const modesRev = signal(0);
 /** `[terminal] copy-on-select` (the desktop reads it: `shell.ts`): a selection let go is copied at once. */
 export const copyOnSelect = signal(true);
+/** Whether a title says more than its program's name (the desktop sets it): until one does, each is read as it comes. */
+export const titleSays: { of: (tab: Tab, title: string) => boolean } = { of: (_, title) => title !== "" };
 
 /** A window's terminal colours now: the old ADE's palette for the look shown, on what the terminal sits on. */
 const windowLook = (): TermColours => ({
@@ -144,8 +146,14 @@ export function AgentTerminal(p: {
   /** The program asked for focus reports (`?1004`): `ESC[I` / `ESC[O` as it gains and loses the keys. */
   const reportsFocus = signal(false);
   // What the CLI is doing (decision 0151), sent on a change and after every attach.
+  /** The last title its program set (`Tab.title`: shown at the next change of state). */
+  let titled = "";
+  /** Whether the title shown says something, asked once for each: its program may set a new one at every turn of its spinner. */
+  let shownSays = { title: "", says: false };
+  const says = (title: string) => (shownSays.title === title ? shownSays : (shownSays = { title, says: titleSays.of(tab, title) })).says;
   const report = (s: unknown, a?: unknown) => {
     const now = fromNode(s);
+    if (tab.status() !== now) tab.title?.set(titled);
     if (tab.status() !== "exited") tab.status.set(now);
     tab.ask?.set(now === "needs-you" ? askFrom(a) : null);
   };
@@ -162,10 +170,16 @@ export function AgentTerminal(p: {
         Object.assign(tab, { paste: undefined, appCursor: undefined, sgr: undefined, mouseModes: {}, focus: undefined });
         reportsFocus.set(false);
         early = [];
+        titled = "";
       },
       output: (raw) => {
         modes(tab, raw);
         for (const t of clipboardWrites(raw)) copy(t);
+        const set = titles(raw);
+        if (set.length) {
+          titled = set[set.length - 1];
+          if (tab.title && !says(tab.title()) && titleSays.of(tab, titled)) tab.title.set(titled);
+        }
         // nsh's emulator answers the cursor and device queries (CSI 6n, 5n, c) itself, not the colour ones.
         for (const r of colourReplies(raw, windowLook())) typeTo(tab.machine, tab.terminal, r);
         reportsFocus.set(!!(tab as Modes).focus);

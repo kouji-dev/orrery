@@ -12,6 +12,7 @@ import { TOP, W, overlay, queueOpen } from "./shell.js";
 import { Dot, copyPath, escCloses, launchers, loadLaunchers, popup, shellActs } from "./bits.js";
 import { type Entry } from "./menus.js";
 import { sessions } from "./sessions.js";
+import { sessionLine } from "./session-menu.js";
 
 /** A row's "more": go to the agent, copy its folder, stop it (Stop asks first: it works or waits for you). */
 const MORE: Entry[] = [
@@ -69,8 +70,10 @@ export function watchQueue() {
   });
 }
 
-/** What an agent that waits last told the person (the pane's header shows it too); "" while it works. */
-export const noteOf = (t: Tab) => (t.status() === "needs-you" ? "A permission, a question or a reply that failed" : t.status() === "done" ? "Ready for you to look at" : "");
+/** The question's own words, when it gave them. */
+const askedBy = (t: Tab) => (t.status() === "needs-you" && t.ask?.()?.text) || "";
+/** What an agent that waits last told the person, beside the bell of its pane's header; "" while it works. A question's own words come after `Asks: `: they never read as the app's. */
+export const noteOf = (t: Tab) => (askedBy(t) ? `Asks: ${askedBy(t)}` : t.status() === "needs-you" ? "A permission, a question or a reply that failed" : t.status() === "done" ? "Ready for you to look at" : "");
 
 /** The permission `t` asks that its session's launcher can answer (its `answers`), or null: no Allow, no Deny. */
 export function answerable(t: Tab): Ask | null {
@@ -163,6 +166,9 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
     const a = asked();
     if (a) answer(tab, a, what);
   };
+  // What it asks, in its own words; else what happened (a finished one: what it was for) and where. A question's row
+  // never shows its line: the agent writes that one too, and it would stand beside Allow.
+  const says = () => askedBy(tab) || `${(tab.status() === "done" && sessionLine(tab.name)) || noteOf(tab)} · ${base(tab.cwd)}`;
   // Made once: the row shows them only while a permission it can answer is asked.
   const allow = <Button text="Allow" kind="primary" size="sm" disabled={busy()} onPress={press("allow")} />;
   const deny = <Button text="Deny" size="sm" disabled={busy()} onPress={press("deny")} />;
@@ -179,9 +185,7 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
           <Text style={{ color: palette.ink, fontWeight: "500" }}>{tab.name}</Text>
           {asked() ? " needs your permission" : tab.status() === "needs-you" ? " needs you" : " is done"}
         </Text>
-        <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>
-          {tab.status() === "needs-you" && tab.ask?.()?.text ? tab.ask!()!.text! : `${noteOf(tab)} · ${base(tab.cwd)}`}
-        </Text>
+        <Text tooltip={tip(says())} style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>{says()}</Text>
       </View>
       {/* The safe answer first, the action last, as every confirm (UX C17). */}
       {asked() ? deny : null}

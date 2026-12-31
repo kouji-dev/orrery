@@ -103,7 +103,7 @@ pub use manifest::{
     ElementDecl, ExtensionListing, ExtensionManifest, Grants, Kinds, LauncherAnswers, LauncherDecl,
     ManifestError, MenuDecl, OLDEST_API_MAJOR, PaneDecl, PaneOnce, PlacementDecl, ProcessSpec,
     Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot, SurfaceDecl, ViewDecl,
-    ViewHeight, ViewLang, ViewPlace, removed_ui_key,
+    ViewHeight, ViewLang, ViewPlace, file_ending, removed_ui_key,
 };
 pub use sink::SurfaceBuilders;
 pub use tool::{NativeExtension, ToolDef};

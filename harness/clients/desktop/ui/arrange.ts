@@ -451,12 +451,15 @@ export interface Copy {
   pane: string;
   id: string;
 }
-export const copiesOf = (tabs: DeskTab[]): Copy[] =>
+/** `viewers`: the other kinds that draw an item of a pane (decision 0212), each a copy more in it, however many files it draws. */
+export const copiesOf = (tabs: DeskTab[], viewers: (p: Pane) => string[] = () => []): Copy[] =>
   tabs.flatMap((t) =>
-    t.panes.filter(isExt).map((p) => {
-      const [ext, pane] = p.kind!.split(":");
-      return { key: copyKey(p), ext, pane, id: p.id };
-    }),
+    t.panes.filter(isExt).flatMap((p) =>
+      [p.kind!, ...viewers(p)].map((kind) => {
+        const [ext, pane] = kind.split(":");
+        return { key: copyKey({ ...p, kind }), ext, pane, id: p.id };
+      }),
+    ),
   );
 /** What `when` reads of a pane: its session runs, an agent runs in it, its folder is a repository. */
 export interface Facts {

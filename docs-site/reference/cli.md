@@ -131,7 +131,7 @@ orrery command run orrery.session.create --input '{"agent":"codex","prompt":"Fix
 orrery command run orrery.session.remove --input '{"id":"s-k3m9x2aa"}'
 ```
 
-`--session` is the terminal that asks (`t-01`); the `id` in the input is the saved session's, from [`orrery.session.list`](../automate/agents-in-the-app.md#sessions).
+`--session` is the terminal that asks (`t-5f0c9a1e-01`); the `id` in the input is the saved session's, from [`orrery.session.list`](../automate/agents-in-the-app.md#sessions).
 
 Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refused by the node or the app (no window open, an unknown or unexposed action, an input that does not fit, no answer in time), `6` the node could not be reached. Every refusal prints the fix on stderr.
 

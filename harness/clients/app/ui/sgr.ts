@@ -378,6 +378,18 @@ export function clipboardWrites(text: string): string[] {
   return out;
 }
 
+/** The most of a title kept: a line is cut far shorter. */
+const TITLE_MAX = 1000;
+/**
+ * The titles a program gave its window in `text` (OSC 0 and 2, `ESC ] 0 ; <title>` ended by BEL or ST), as they came;
+ * `""` where it cleared it. Nobody checked them: any text a program prints can hold one.
+ * shortcut: a sequence cut across two chunks is missed until the next one, as `clipboardWrites`'.
+ */
+export function titles(text: string): string[] {
+  if (!text.includes("\x1b]")) return [];
+  return [...text.matchAll(/\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)/g)].map((m) => m[1].slice(0, TITLE_MAX));
+}
+
 /** `#rrggbb` (or `#rgb`) as xterm answers a colour query, `rgb:rrrr/gggg/bbbb` (each byte twice); null for another form. */
 export function oscRgb(css: string): string | null {
   const h = css.trim().toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, "#$1$1$2$2$3$3");

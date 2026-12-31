@@ -12,6 +12,11 @@
 //! file has neither `[[folders]]` nor `[[sessions]]`; `[welcome] sessions = true` records it (and every change here
 //! sets it), so an empty rail later never imports again.
 //!
+//! `lineSave { folder?, session?, text }` writes the person's line: a folder's (by name) is its row's `description`, a
+//! session's (by id) is in `[layout.lines]`. One plain line of 120 characters at most; empty clears. The list answers
+//! `description` on a folder and `line` on a session, cut to 300. A new row takes them too (`folderSave`'s
+//! `description`, `sessionSave`'s `line`), as long as listed: the Undo of a delete.
+//!
 //! Every session row answered has an `id` that a rename keeps: the file's, written here when a row has none, or one
 //! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row or folder set in
 //! the workspace's file also says `workspace: true` and a row always has the derived id, whatever `id` it writes.
@@ -25,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use orrery_config::ade;
+use orrery_proto::terminal::plain_line;
 use serde_json::{Value, json};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
@@ -41,6 +47,7 @@ const CALLS: &[&str] = &[
     "folderMove",
     "folderOpen",
     "folderPin",
+    "lineSave",
     "shellSave",
     "shellRemove",
     "shellDefault",
@@ -48,6 +55,9 @@ const CALLS: &[&str] = &[
 ];
 /// What the desktop has open (decision 0167): `tabs` reads `[[tabs]]`, `tabsSave { tabs }` writes the whole list.
 const TAB_CALLS: &[&str] = &["tabs", "tabsSave"];
+/// The longest line `lineSave` writes, and the longest one listed (a hand-written one), in characters.
+const LINE_MAX: usize = 120;
+const LINE_LISTED_MAX: usize = 300;
 
 /// The shell's `orrery.sessions` and its calls.
 pub fn serve(core: &Core) {
@@ -258,6 +268,9 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
         unwritten = Some((mended, text));
     } else {
         writable(file)?;
+        if op == "lineSave" {
+            ours(workspace, data)?;
+        }
     }
     // Under the file's lock, on what the file holds then: another writer in between loses nothing.
     let mut out = String::new();
@@ -280,6 +293,26 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
         }
         (Err(why), None) => Err(why),
     }
+}
+
+/// Refuses a line for a row of the repository's file: its list is the one shown, and it is not written here.
+fn ours(workspace: &Path, data: &Value) -> Result<(), String> {
+    let theirs = theirs(workspace);
+    let (what, repo) = if data["folder"].is_string() {
+        (
+            "folder",
+            theirs.as_ref().is_some_and(|w| !w.folders.is_empty()),
+        )
+    } else {
+        ("session", lists_sessions(theirs.as_ref()))
+    };
+    if repo {
+        return Err(format!(
+            "this {what} is set by the repository: edit {}",
+            ade::workspace_path(workspace).display()
+        ));
+    }
+    Ok(())
 }
 
 /// Per file, the text whose mending could not be written: one entry for the person's file.
@@ -323,6 +356,14 @@ fn derived(name: &str, seen: &mut HashSet<String>) -> String {
     }
 }
 
+fn new_id() -> String {
+    // A uuid v7's low bits are random.
+    format!(
+        "s-{}",
+        base32(orrery_proto::ReqId::new().as_uuid().as_u128() as u64)
+    )
+}
+
 /// A new id for every session with none, one that does not fit, or one a row above has. Answers whether it wrote.
 fn give_ids(doc: &mut DocumentMut) -> bool {
     let Some(list) = doc
@@ -346,9 +387,7 @@ fn give_ids(doc: &mut DocumentMut) -> bool {
                 &format!("id `{old}` is on two sessions or does not fit: a new one is given"),
             );
         }
-        // A uuid v7's low bits are random.
-        let new = base32(orrery_proto::ReqId::new().as_uuid().as_u128() as u64);
-        t.insert("id", toml_edit::value(format!("s-{new}")));
+        t.insert("id", toml_edit::value(new_id()));
         given = true;
     }
     given
@@ -694,12 +733,31 @@ fn change(
             if row["worktree"].as_bool().unwrap_or(kept) {
                 t.insert("worktree", toml_edit::value(true));
             }
+            // A new row's line: the Undo of a delete. An edit never writes or clears one (`lineSave` does).
+            let line = row["line"]
+                .as_str()
+                .filter(|_| s("was").is_none())
+                .and_then(|l| plain_line(l, LINE_LISTED_MAX));
+            let id = line.is_some().then(|| {
+                t.entry("id")
+                    .or_insert_with(|| toml_edit::value(new_id()))
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            });
             whole(doc, "sessions", &old)?;
             save(doc, "sessions", "session", s("was").as_deref(), &name, t)?;
+            if let (Some(id), Some(line)) = (id, line) {
+                set_line(doc, &id, Some(&line))?;
+            }
         }
         "sessionRemove" => {
-            take(doc, "sessions", "session", &need("name")?)?;
+            let t = take(doc, "sessions", "session", &need("name")?)?;
+            if let Some(id) = t.get("id").and_then(Item::as_str) {
+                set_line(doc, id, None)?;
+            }
         }
+        "lineSave" => line_save(doc, data)?,
         "sessionMove" => {
             let name = need("name")?;
             let mut t = take(doc, "sessions", "session", &name)?;
@@ -727,6 +785,11 @@ fn change(
             }
             if was.is_none() {
                 t.insert("open", toml_edit::value(true));
+                // The Undo of a delete, as a session's `line`; a rename never writes one (`lineSave` does).
+                let said = data["description"].as_str();
+                if let Some(d) = said.and_then(|d| plain_line(d, LINE_LISTED_MAX)) {
+                    t.insert("description", toml_edit::value(d));
+                }
             }
             save(doc, "folders", "folder", was.as_deref(), &name, t)?;
             if let Some(was) = was.filter(|w| *w != name) {
@@ -848,6 +911,97 @@ fn change(
                 "`{other}` is not a sessions call: use one of {}",
                 CALLS.join(", ")
             ));
+        }
+    }
+    Ok(())
+}
+
+/// The ids `[[sessions]]` rows have.
+fn session_ids(doc: &DocumentMut) -> HashSet<String> {
+    doc.get("sessions")
+        .and_then(Item::as_array_of_tables)
+        .into_iter()
+        .flat_map(|l| l.iter())
+        .filter_map(|t| t.get("id").and_then(Item::as_str).map(str::to_owned))
+        .collect()
+}
+
+/// `lineSave`: a folder's `description` or a session's `[layout.lines]`; the lines of sessions that are gone go too.
+fn line_save(doc: &mut DocumentMut, data: &Value) -> Result<(), String> {
+    let text = data["text"]
+        .as_str()
+        .ok_or("`lineSave` needs `text`: the line, \"\" to clear it")?;
+    let line = plain_line(text, usize::MAX);
+    let n = line.as_deref().map_or(0, |l| l.chars().count());
+    if n > LINE_MAX {
+        return Err(format!(
+            "A line is {LINE_MAX} characters at most, this one has {n}"
+        ));
+    }
+    let ids = session_ids(doc);
+    match (data["folder"].as_str(), data["session"].as_str()) {
+        (Some(folder), None) => {
+            let t = folder_row(doc, folder)?;
+            match &line {
+                Some(l) => t.insert("description", toml_edit::value(l.as_str())),
+                None => t.remove("description"),
+            };
+        }
+        (None, Some(id)) => {
+            if !ids.contains(id) {
+                return Err(gone("session", id));
+            }
+            set_line(doc, id, line.as_deref())?;
+        }
+        _ => return Err("`lineSave` needs `folder` or `session`, one of them".to_owned()),
+    }
+    let left: Vec<String> = doc
+        .get("layout")
+        .and_then(|l| l.get("lines"))
+        .and_then(Item::as_table_like)
+        .into_iter()
+        .flat_map(|t| t.iter())
+        .filter(|(id, _)| !ids.contains(*id))
+        .map(|(id, _)| id.to_owned())
+        .collect();
+    for id in left {
+        set_line(doc, &id, None)?;
+    }
+    Ok(())
+}
+
+/// `[layout.lines] <id>`; none takes it out (and the tables it leaves empty).
+fn set_line(doc: &mut DocumentMut, id: &str, line: Option<&str>) -> Result<(), String> {
+    if line.is_none() && doc.get("layout").and_then(|l| l.get("lines")).is_none() {
+        return Ok(());
+    }
+    let bad = || "`layout.lines` is not a table: fix the file, then try again".to_owned();
+    let layout = doc
+        .entry("layout")
+        .or_insert_with(|| {
+            let mut t = Table::new();
+            t.set_implicit(true);
+            Item::Table(t)
+        })
+        .as_table_like_mut()
+        .ok_or_else(bad)?;
+    let lines = layout
+        .entry("lines")
+        .or_insert(toml_edit::table())
+        .as_table_like_mut()
+        .ok_or_else(bad)?;
+    match line {
+        Some(l) => {
+            lines.insert(id, toml_edit::value(l));
+        }
+        None => {
+            lines.remove(id);
+            if lines.is_empty() {
+                layout.remove("lines");
+                if layout.is_empty() {
+                    doc.remove("layout");
+                }
+            }
         }
     }
     Ok(())
@@ -1554,12 +1708,15 @@ struct Layers {
     /// The sessions, or the folders, are the workspace's: its list replaces the person's when it has one.
     sessions_theirs: bool,
     folders_theirs: bool,
+    /// The person's own `[layout.lines]`: a workspace's are never read.
+    lines: std::collections::BTreeMap<String, String>,
 }
 
 /// [`person`], with the workspace's over it when that one reads (as [`ade::in_force`], which says it when not).
 fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
     let user = ade::AdeConfig::default().over(person(text, file)?);
     let own = user.new_session.clone();
+    let lines = user.layout.lines.clone();
     let theirs = theirs(workspace);
     let sessions_theirs = lists_sessions(theirs.as_ref());
     let folders_theirs = theirs.as_ref().is_some_and(|w| !w.folders.is_empty());
@@ -1571,6 +1728,7 @@ fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
         own,
         sessions_theirs,
         folders_theirs,
+        lines,
     })
 }
 
@@ -1668,6 +1826,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         own,
         sessions_theirs: theirs,
         folders_theirs,
+        lines,
     } = layers(text, file, workspace)?;
     let shells: Vec<Value> = c
         .shells
@@ -1693,6 +1852,14 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
             {
                 v["id"] = json!(derived(&s.name, &mut seen));
             }
+            if !theirs
+                && let Some(line) = v["id"]
+                    .as_str()
+                    .and_then(|id| lines.get(id))
+                    .and_then(|l| plain_line(l, LINE_LISTED_MAX))
+            {
+                v["line"] = json!(line);
+            }
             v
         })
         .collect();
@@ -1708,6 +1875,9 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
     Ok(json!({
         "folders": c.folders.iter().map(|f| {
             let mut v = json!({ "name": f.name });
+            if let Some(d) = f.description.as_deref().and_then(|d| plain_line(d, LINE_LISTED_MAX)) {
+                v["description"] = json!(d);
+            }
             // The window cannot change a workspace's list, so it could never unpin one of its folders.
             let pinned = f.pinned && !folders_theirs;
             if f.open == Some(true) || pinned {
@@ -2033,6 +2203,238 @@ mod tests {
             .iter()
             .map(|r| r["name"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    /// A sandbox with a folder `payments` and a session `a` in it.
+    fn lined() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, ws) = (dir.path().join("config-ade.toml"), dir.path().join("ws"));
+        call(&file, &ws, "folderSave", json!({ "name": "payments" })).unwrap();
+        let a = json!({ "session": { "name": "a", "folder": "payments" } });
+        call(&file, &ws, "sessionSave", a).unwrap();
+        (dir, file, ws)
+    }
+    fn row<'a>(v: &'a Value, key: &str, name: &str) -> &'a Value {
+        let rows = v[key].as_array().unwrap();
+        rows.iter().find(|r| r["name"] == name).unwrap()
+    }
+
+    #[test]
+    fn line_save_writes_clears_and_refuses_past_120() {
+        let (_dir, file, ws) = lined();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        let id = row(&v, "sessions", "a")["id"].clone();
+        let save = |d: Value| call(&file, &ws, "lineSave", d);
+        save(json!({ "folder": "payments", "text": " Cards\nand\u{202E} refunds " })).unwrap();
+        let v = save(json!({ "session": id, "text": "Rework refunds" })).unwrap();
+        assert_eq!(
+            row(&v, "folders", "payments")["description"],
+            "Cards and refunds"
+        );
+        assert_eq!(row(&v, "sessions", "a")["line"], "Rework refunds");
+        let before = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            before.contains("[layout.lines]") && !before.contains("[layout]\n"),
+            "{before}"
+        );
+        let refused = save(json!({ "session": id, "text": "é".repeat(140) })).unwrap_err();
+        assert!(
+            refused.ends_with("A line is 120 characters at most, this one has 140"),
+            "{refused}"
+        );
+        assert!(save(json!({ "session": "s-none", "text": "x" })).is_err());
+        assert!(
+            save(json!({ "text": "x" }))
+                .unwrap_err()
+                .contains("one of them")
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        // A line of a session that is gone goes at the next save.
+        std::fs::write(
+            &file,
+            before.replace("[layout.lines]\n", "[layout.lines]\ns-gone = \"old\"\n"),
+        )
+        .unwrap();
+        save(json!({ "session": id, "text": "é".repeat(120) })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("s-gone"));
+        save(json!({ "session": id, "text": "" })).unwrap();
+        let v = save(json!({ "folder": "payments", "text": " " })).unwrap();
+        assert!(row(&v, "folders", "payments").get("description").is_none());
+        assert!(row(&v, "sessions", "a").get("line").is_none());
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("layout"));
+    }
+
+    #[test]
+    fn a_folders_description_stays_through_a_rename_a_move_and_a_pin() {
+        let (_dir, file, ws) = lined();
+        let save = json!({ "folder": "payments", "text": "Cards" });
+        call(&file, &ws, "lineSave", save).unwrap();
+        call(
+            &file,
+            &ws,
+            "folderSave",
+            json!({ "was": "payments", "name": "pay" }),
+        )
+        .unwrap();
+        call(
+            &file,
+            &ws,
+            "folderMove",
+            json!({ "name": "pay", "before": null }),
+        )
+        .unwrap();
+        let v = call(
+            &file,
+            &ws,
+            "folderPin",
+            json!({ "name": "pay", "pinned": true }),
+        )
+        .unwrap();
+        assert_eq!(row(&v, "folders", "pay")["description"], "Cards");
+    }
+
+    #[test]
+    fn a_removed_folders_description_comes_back_with_undo_even_a_long_one() {
+        let (_dir, file, ws) = lined();
+        // Written by hand: past the 120 `lineSave` takes, within the 300 listed.
+        let long = "é".repeat(300);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let named = "name = \"payments\"\n";
+        std::fs::write(
+            &file,
+            text.replacen(named, &format!("{named}description = \"{long}\"\n"), 1),
+        )
+        .unwrap();
+        let v = call(&file, &ws, "folderRemove", json!({ "name": "payments" })).unwrap();
+        assert!(!v.to_string().contains('é'));
+        let v = call(
+            &file,
+            &ws,
+            "folderSave",
+            json!({ "name": "payments", "description": long }),
+        )
+        .unwrap();
+        assert_eq!(row(&v, "folders", "payments")["description"], long);
+        // A rename neither writes nor loses one.
+        let v = call(
+            &file,
+            &ws,
+            "folderSave",
+            json!({ "was": "payments", "name": "pay", "description": "no" }),
+        )
+        .unwrap();
+        assert_eq!(row(&v, "folders", "pay")["description"], long);
+    }
+
+    #[test]
+    fn a_removed_sessions_line_goes_and_comes_back_with_undo() {
+        let (_dir, file, ws) = lined();
+        let v = call(&file, &ws, "sessions", Value::Null).unwrap();
+        let id = row(&v, "sessions", "a")["id"].clone();
+        let v = call(
+            &file,
+            &ws,
+            "lineSave",
+            json!({ "session": id, "text": "Mine" }),
+        )
+        .unwrap();
+        let listed = row(&v, "sessions", "a").clone();
+        // An edit without a `line`, or with another, leaves the one there is.
+        for session in [json!({ "name": "a" }), json!({ "name": "a", "line": "no" })] {
+            let v = call(
+                &file,
+                &ws,
+                "sessionSave",
+                json!({ "was": "a", "session": session }),
+            )
+            .unwrap();
+            assert_eq!(row(&v, "sessions", "a")["line"], "Mine");
+        }
+        call(&file, &ws, "sessionRemove", json!({ "name": "a" })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("Mine"));
+        let v = call(&file, &ws, "sessionSave", json!({ "session": listed })).unwrap();
+        assert_eq!(row(&v, "sessions", "a")["line"], "Mine");
+        assert_eq!(row(&v, "sessions", "a")["id"], id);
+        // A new row with no id gets one for its line.
+        let v = call(
+            &file,
+            &ws,
+            "sessionSave",
+            json!({ "session": { "name": "b", "line": "Other" } }),
+        )
+        .unwrap();
+        assert_eq!(row(&v, "sessions", "b")["line"], "Other");
+    }
+
+    #[test]
+    fn a_repositorys_description_is_listed_and_not_changed() {
+        let (dir, file, _) = lined();
+        std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
+        ade::trust_in_process(dir.path());
+        std::fs::write(
+            ade::workspace_path(dir.path()),
+            "[[folders]]\nname = \"repo\"\ndescription = \"Theirs\\u200B\"\n",
+        )
+        .unwrap();
+        let v = call(&file, dir.path(), "sessions", Value::Null).unwrap();
+        assert_eq!(row(&v, "folders", "repo")["description"], "Theirs");
+        let why = call(
+            &file,
+            dir.path(),
+            "lineSave",
+            json!({ "folder": "repo", "text": "x" }),
+        )
+        .unwrap_err();
+        assert!(
+            why.starts_with("this folder is set by the repository: edit "),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_repositorys_session_gets_no_line_of_yours() {
+        let (dir, file, _) = lined();
+        std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
+        ade::trust_in_process(dir.path());
+        std::fs::write(
+            ade::workspace_path(dir.path()),
+            "[[sessions]]\nname = \"w\"\n[layout.lines]\ns-w = \"Theirs\"\n",
+        )
+        .unwrap();
+        let v = call(&file, dir.path(), "sessions", Value::Null).unwrap();
+        let id = row(&v, "sessions", "w")["id"].as_str().unwrap().to_owned();
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.push_str(&format!("\n[layout.lines]\n{id} = \"Mine\"\n"));
+        std::fs::write(&file, text).unwrap();
+        let v = call(&file, dir.path(), "sessions", Value::Null).unwrap();
+        assert!(row(&v, "sessions", "w").get("line").is_none());
+        let why = call(
+            &file,
+            dir.path(),
+            "lineSave",
+            json!({ "session": id, "text": "x" }),
+        )
+        .unwrap_err();
+        assert!(
+            why.starts_with("this session is set by the repository"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_line_in_a_broken_file_is_refused() {
+        let (_dir, file, ws) = lined();
+        std::fs::write(&file, "[[folders]\n").unwrap();
+        assert!(
+            call(
+                &file,
+                &ws,
+                "lineSave",
+                json!({ "folder": "payments", "text": "x" })
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[[folders]\n");
     }
 
     #[test]

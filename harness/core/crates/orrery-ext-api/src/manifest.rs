@@ -679,6 +679,24 @@ pub struct PaneDecl {
     /// `once`: most of this kind one tab (or folder) holds. `None` is no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub once: Option<PaneOnce>,
+    /// `[opens] <id>`: the endings of the files this pane can show (decision 0212), each a [`file_ending`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opens: Vec<String>,
+}
+
+/// Whether `ending` is how `[opens]` and `[layout.open]` name a kind of file: 1 to 32 small letters, digits, `-`,
+/// `_` or `+`, with no dot (`csv`).
+///
+/// # Errors
+///
+/// What to write instead.
+pub fn file_ending(ending: &str) -> Result<(), String> {
+    let ok = (1..=32).contains(&ending.len())
+        && ending
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_+".contains(&b));
+    ok.then_some(())
+        .ok_or_else(|| "write an ending in small letters without dots, like \"csv\"".to_owned())
 }
 
 /// `[pane.<id>] once`: `"tab"` (at most one in a tab) or `"folder"` (at most one in a folder).
@@ -2016,6 +2034,9 @@ struct RawManifest {
     surface: BTreeMap<String, RawSurface>,
     #[serde(default)]
     pane: BTreeMap<String, RawPane>,
+    /// `[opens]`: pane id -> the endings it shows; checked by [`validate_opens`].
+    #[serde(default)]
+    opens: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     action: BTreeMap<String, RawAction>,
     /// `[[menu]]`: items added to named menus (decision 0190); checked by [`validate_menus`].
@@ -2315,7 +2336,8 @@ impl RawManifest {
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
         let (surfaces, views) = validate_surfaces(&file, api, self.surface)?;
-        let panes = validate_panes(&file, api, self.pane, &surfaces, &views)?;
+        let mut panes = validate_panes(&file, api, self.pane, &surfaces, &views)?;
+        validate_opens(&file, self.opens, &mut panes)?;
         let (actions, described) = validate_actions(&file, name.as_str(), self.action, &panes)?;
         let menus = validate_menus(&file, name.as_str(), self.menu, &described)?;
         validate_launchers(&file, &self.provides.launchers)?;
@@ -2777,9 +2799,46 @@ fn validate_panes(
             icon: p.icon,
             items: p.items.unwrap_or(false),
             once,
+            opens: Vec::new(),
         });
     }
     Ok(panes)
+}
+
+/// `[opens]`: each key a pane this manifest declares, each value 1 to 32 [`file_ending`]s.
+fn validate_opens(
+    file: &str,
+    raw: BTreeMap<String, Vec<String>>,
+    panes: &mut [PaneDecl],
+) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    for (id, endings) in raw {
+        let declared: Vec<String> = panes.iter().map(|p| p.id.clone()).collect();
+        let Some(pane) = panes.iter_mut().find(|p| p.id == id) else {
+            let fix = if declared.is_empty() {
+                format!("add `[pane.{id}]`, or remove the line")
+            } else {
+                format!("use one of {}", declared.join(", "))
+            };
+            return Err(bad(format!(
+                "`[opens] {id}`: this manifest declares no `[pane.{id}]`: {fix}"
+            )));
+        };
+        if !(1..=32).contains(&endings.len()) {
+            return Err(bad(format!(
+                "`[opens] {id}` lists {} endings: name 1 to 32",
+                endings.len()
+            )));
+        }
+        for e in &endings {
+            file_ending(e).map_err(|why| bad(format!("`[opens] {id}` has \"{e}\": {why}")))?;
+        }
+        pane.opens = endings;
+    }
+    Ok(())
 }
 
 /// `[action.<id>]`, two kinds by their keys. A button (decision 0184 §7: any of `on`, `icon`,
@@ -3424,6 +3483,7 @@ version = "0.1.0"
                 icon: Some("file".into()),
                 items: true,
                 once: Some(PaneOnce::Folder),
+                opens: Vec::new(),
             }]
         );
         assert_eq!(

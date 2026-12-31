@@ -905,8 +905,10 @@ impl Sessions {
 
     /// [`Self::node_request`] on a connection that carries frames: `push`
     /// takes what `terminal.attach` and `view.watch` stream, and the replies
-    /// of `view.*`, which run beside the connection's other requests (a slow
-    /// `view.exec` holds up no keystroke) and answer when they finish.
+    /// of `view.*`, `terminal.left` and a `terminal.close` with `tree`, which
+    /// run beside the connection's other requests (a slow `view.exec`, a
+    /// program that takes its time to end, holds up no keystroke) and answer
+    /// when they finish.
     pub async fn node_request_on(
         &self,
         raw: &serde_json::Value,
@@ -933,19 +935,35 @@ impl Sessions {
             // `terminal.ack` without an `id` is a post: nothing is written back (decision 0166).
             let post =
                 t == orrery_proto::terminal::TERMINAL_ACK && req_id.is_none() && push.is_some();
-            let (raw, push) = (raw.clone(), push.cloned());
-            let answered = tokio::task::spawn_blocking(move || terminals.answer(&raw, push)).await;
-            if post {
+            // Ending what a session started takes seconds when a program does not go at once.
+            let ends = t == orrery_proto::terminal::TERMINAL_LEFT
+                || (t == orrery_proto::terminal::TERMINAL_CLOSE && raw["tree"] == true);
+            let beside = push.filter(|_| ends).cloned();
+            let (t, raw, push) = (t.to_owned(), raw.clone(), push.cloned());
+            let answer = async move {
+                match tokio::task::spawn_blocking(move || terminals.answer(&raw, push)).await {
+                    Ok(Ok(value)) => Reply::ok(req_id, value),
+                    Ok(Err(why)) => match orrery_proto::terminal::refusal_code(&why) {
+                        Some(code) => Reply::failed(req_id, code, why),
+                        None => Reply::err(req_id, why),
+                    },
+                    Err(e) => Reply::err(req_id, format!("{t} stopped before it finished: {e}")),
+                }
+            };
+            if let Some(push) = beside {
+                tokio::spawn(async move {
+                    if let Ok(value) = serde_json::to_value(answer.await) {
+                        let _ = push.send(value).await;
+                    }
+                });
                 return Some(NodeAnswer::Pushed);
             }
-            return Some(NodeAnswer::Reply(match answered {
-                Ok(Ok(value)) => Reply::ok(req_id, value),
-                Ok(Err(why)) => match orrery_proto::terminal::refusal_code(&why) {
-                    Some(code) => Reply::failed(req_id, code, why),
-                    None => Reply::err(req_id, why),
-                },
-                Err(e) => Reply::err(req_id, format!("{t} stopped before it finished: {e}")),
-            }));
+            let reply = answer.await;
+            return Some(if post {
+                NodeAnswer::Pushed
+            } else {
+                NodeAnswer::Reply(reply)
+            });
         }
         if t.starts_with(orrery_proto::view::VIEW_PREFIX) {
             let Some(views) = self.views.clone() else {
@@ -1673,6 +1691,59 @@ mod tests {
         fn cwds(&self) -> Vec<std::path::PathBuf> {
             Vec::new()
         }
+    }
+
+    /// A program that takes seconds to end holds back no key typed in another terminal of the same connection.
+    #[tokio::test]
+    async fn a_slow_close_holds_back_no_other_request() {
+        use std::sync::mpsc;
+        /// Its close with `tree` ends only once something was typed after it.
+        struct Slow(Mutex<mpsc::Receiver<()>>, mpsc::Sender<()>);
+        impl Terminals for Slow {
+            fn answer(
+                &self,
+                raw: &serde_json::Value,
+                _: Option<Push>,
+            ) -> Result<serde_json::Value, String> {
+                if raw["tree"] == true {
+                    let wait = std::time::Duration::from_secs(20);
+                    let typed = self.0.lock().unwrap().recv_timeout(wait);
+                    return Ok(serde_json::json!({ "typed": typed.is_ok() }));
+                }
+                let _ = self.1.send(());
+                Ok(serde_json::json!({}))
+            }
+            fn cwds(&self) -> Vec<std::path::PathBuf> {
+                Vec::new()
+            }
+        }
+        let (typed, waits) = mpsc::channel();
+        let table = Sessions::new().with_terminals(Arc::new(Slow(Mutex::new(waits), typed)));
+        let (push, mut pushed) = tokio::sync::mpsc::channel(PUSH_DEPTH);
+        let close = serde_json::json!({ "t": "terminal.close", "id": "c", "terminal": "t-01", "tree": true });
+        assert!(matches!(
+            table.node_request_on(&close, Some(&push)).await,
+            Some(NodeAnswer::Pushed)
+        ));
+        let key =
+            serde_json::json!({ "t": "terminal.input", "id": "k", "terminal": "t-02", "data": "" });
+        assert!(matches!(
+            table.node_request_on(&key, Some(&push)).await,
+            Some(NodeAnswer::Reply(reply)) if reply.ok
+        ));
+        let closed = pushed.recv().await.expect("the close answers");
+        assert_eq!(
+            (closed["reqId"].as_str(), &closed["value"]["typed"]),
+            (Some("c"), &serde_json::json!(true)),
+            "{closed}"
+        );
+        // Without `tree`, in its turn, as before; so is one with it on a transport that cannot stream.
+        let plain = serde_json::json!({ "t": "terminal.close", "id": "p", "terminal": "t-01" });
+        assert!(matches!(
+            table.node_request_on(&plain, Some(&push)).await,
+            Some(NodeAnswer::Reply(_))
+        ));
+        assert!(table.node_request(&close).await.expect("answered").ok);
     }
 
     /// Decision 0180: `node.info` answers the build and every request, asked the way a client asks.

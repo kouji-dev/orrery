@@ -42,6 +42,8 @@ export interface Row {
   source: string;
   /** The npm package the list names for it, else "": `orrery install npm:<it>`. */
   npm: string;
+  /** The endings of the files it shows (`[opens]`, decision 0212), when installed. */
+  opens?: string[];
   /** The `[requires]` keys the list says it asks for (`net`, `spawn`), when `requires` is not known. */
   capabilities: string[];
 }
@@ -54,7 +56,7 @@ function kinds(k: any): { workspace: boolean; agent: boolean } {
 function fromInstalled(e: any): Row {
   const k = kinds(e.kinds);
   const adds = e.views?.length ? "view" : e.launchers?.length ? "agent" : k.agent ? "agent tools" : "";
-  return { ...k, id: e.id, title: e.title, description: e.description, version: e.version, installed: true, update: false, dev: e.dev, adds, requires: e.requires ?? [], current: e.version, kinds: [], keywords: [], author: "", updated: "", added: "", loaded: null, builtin: false, dir: e.dir ?? "", runtime: e.runtime ?? "", source: "", npm: "", capabilities: [] };
+  return { ...k, id: e.id, title: e.title, description: e.description, version: e.version, installed: true, update: false, dev: e.dev, adds, requires: e.requires ?? [], current: e.version, kinds: [], keywords: [], author: "", updated: "", added: "", loaded: null, builtin: false, dir: e.dir ?? "", runtime: e.runtime ?? "", source: "", npm: "", opens: e.opens, capabilities: [] };
 }
 
 function fromList(e: any): Row {

@@ -149,7 +149,7 @@ The call needs to know who is asking and which node holds the app. Orrery sets b
 
 | Variable | Is |
 |---|---|
-| `ORRERY_SESSION` | The terminal's id (`t-01`), not the session id that `orrery.session.list` gives. Programs it starts inherit it, so an agent you type by hand in a session's shell has it. |
+| `ORRERY_SESSION` | The terminal's id (`t-5f0c9a1e-01`, new at each start), not the session id that `orrery.session.list` gives. Programs it starts inherit it, so an agent you type by hand in a session's shell has it. |
 | `ORRERY_NODE_ID` | The id of the node that started the terminal. |
 
 `--session <id>` overrides the first and `--node <id>` the second. With no `--node` and no `ORRERY_NODE_ID`, the call goes to the **default node**: `node.default` in `config.toml`, which the first node started writes. `orrery node list` shows the nodes and marks the default; `orrery node default <id>` names another.
