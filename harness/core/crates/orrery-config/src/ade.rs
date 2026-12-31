@@ -88,6 +88,8 @@
 //! [[folders]]
 //! name = "payments"             # unique; the file's order is the rail's
 //! pinned = true                 # optional: open in every start, first in the top bar; not closed or deleted
+//! ask = false                   # optional: your agent writes no line for it nor for its sessions
+//! view = "browser:page"         # written by the app: an extension's pane fills this folder, which holds no session
 //!
 //! [[sessions]]
 //! name = "stripe-retry"         # unique; the file's order is the rail's
@@ -118,6 +120,21 @@
 //! run = "claude"                # a launcher's id or a [[shells]] name; one not there: the default shell
 //! branch = "agent/{name}"       # proposed for a new branch; {name}: the session's name, slugged
 //! worktrees = "{repo}-worktrees"  # a new worktree goes in <this>/<branch>; {repo}: the repository's folder; ~ allowed
+//!
+//! # The questions the app asks one of your agents (decision 0213). Your file only, and nothing is asked without `agent`
+//! [new-session.ask]
+//! on = true                     # the default; false: nothing is asked
+//! agent = "claude"              # a launcher's id: naming it is the yes
+//! timeout = 60                  # the default; seconds, 5 to 300
+//! lines = "finish"              # the default: a session's line is written when its agent finishes or asks; "start", "never"
+//!
+//! [new-session.ask.simple]      # each key optional; unset: `agent` above and what its launcher proposes
+//! agent = "claude"
+//! model = "haiku"
+//! effort = "low"
+//!
+//! [new-session.ask.intelligent]
+//! model = "opus"
 //! ```
 //!
 //! # Limits
@@ -140,6 +157,10 @@
 //! - `[new-session] run` is not checked against the launchers (the file does not know them): only that it is not
 //!   empty. `worktrees` must be a whole path once `{repo}` and `~` are put in: a relative one is refused.
 //!   `model` and `effort` are not checked either: the launcher `run` names lists what it takes.
+//! - A wrong value or a key no one knows in `[new-session.ask]` does not fail the file: it may be a no with a slip in
+//!   it, so the whole table reads as `on = false`, with a note that says why. Read it with [`asking`], never from
+//!   [`in_force`] of a workspace. `[[folders]] ask` with a wrong value fails the file, as every other key.
+//! - `[[folders]] view` that is no `"<extension>:<pane>"` is noted, and the folder is an ordinary one.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -232,6 +253,143 @@ pub struct NewSession {
     /// The effort New session starts picked on, for the launcher `run` names; one it does not list: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// `[new-session.ask]`: the questions the app asks one of the person's agents. Read it with [`asking`].
+    #[serde(
+        default,
+        deserialize_with = "read_ask",
+        skip_serializing_if = "AgentAsk::is_unset"
+    )]
+    pub ask: AgentAsk,
+}
+
+/// `[new-session.ask]` (decision 0213).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentAsk {
+    /// `false`: nothing is asked; on when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    /// The launcher that answers, by its id: the person's yes. Unset: nothing is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Seconds a question may take, in [`ASK_TIMEOUT`]; [`DEFAULT_ASK_TIMEOUT`] when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u16>,
+    /// When a session's line is written; `finish` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<AskLines>,
+    /// `[new-session.ask.simple]`.
+    #[serde(default)]
+    pub simple: AskTier,
+    /// `[new-session.ask.intelligent]`.
+    #[serde(default)]
+    pub intelligent: AskTier,
+    /// Why the table reads as off when the file has a slip in it: not a key.
+    #[serde(skip)]
+    pub wrong: Option<String>,
+}
+
+impl AgentAsk {
+    fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `[new-session.ask.simple]` and `[new-session.ask.intelligent]`: who answers that kind of work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskTier {
+    /// A launcher's id; the table's `agent` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// One of its models; what the launcher proposes when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// One of its efforts; what the launcher proposes when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// `[new-session.ask] lines`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AskLines {
+    /// When an agent finishes, or asks with no words of its own.
+    #[default]
+    Finish,
+    /// When a session's first prompt is sent.
+    Start,
+    /// Only from the menu.
+    Never,
+}
+
+/// What `[new-session.ask] timeout` takes, in seconds.
+pub const ASK_TIMEOUT: std::ops::RangeInclusive<u16> = 5..=300;
+
+/// `[new-session.ask] timeout` when unset.
+pub const DEFAULT_ASK_TIMEOUT: u16 = 60;
+
+/// `[new-session.ask]` as written, or off with why: a slip here may be a no.
+fn read_ask<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AgentAsk, D::Error> {
+    let mut unknown = Vec::new();
+    let read = serde_ignored::deserialize(toml::Value::deserialize(d)?, |key| {
+        unknown.push(key.to_string());
+    });
+    let wrong = match &read {
+        Err(e) => Some(e.to_string().trim().replace('\n', " ")),
+        Ok(a) => match unknown.first() {
+            Some(k) => Some(format!("`{k}` is no key of it")),
+            None => AgentAsk::problem(a),
+        },
+    };
+    Ok(match wrong {
+        None => read.unwrap_or_default(),
+        Some(why) => AgentAsk {
+            on: Some(false),
+            wrong: Some(format!(
+                "{why}: nothing is asked until you fix or remove it"
+            )),
+            ..read.unwrap_or_default()
+        },
+    })
+}
+
+impl AgentAsk {
+    /// A value of the right type that does not hold.
+    fn problem(&self) -> Option<String> {
+        if let Some(t) = self.timeout.filter(|t| !ASK_TIMEOUT.contains(t)) {
+            return Some(format!(
+                "timeout = {t}: write seconds from {} to {}",
+                ASK_TIMEOUT.start(),
+                ASK_TIMEOUT.end()
+            ));
+        }
+        let (s, i) = (&self.simple, &self.intelligent);
+        [
+            ("agent", &self.agent),
+            ("simple.agent", &s.agent),
+            ("simple.model", &s.model),
+            ("simple.effort", &s.effort),
+            ("intelligent.agent", &i.agent),
+            ("intelligent.model", &i.model),
+            ("intelligent.effort", &i.effort),
+        ]
+        .into_iter()
+        .find(|(_, v)| v.as_deref().is_some_and(|v| v.trim().is_empty()))
+        .map(|(key, _)| format!("{key} is empty"))
+    }
+}
+
+/// `[new-session.ask]` of the person's own file, the one door to it: `None` when nothing may be asked, as the table says
+/// no, the file does not read, or a key no one knows may be that no. A repository's file has no say. With no `agent` in
+/// the answer nobody said yes yet.
+#[must_use]
+pub fn asking() -> Option<AgentAsk> {
+    may_ask(in_force(None))
+}
+
+fn may_ask(now: InForce) -> Option<AgentAsk> {
+    let ask = &now.config.new_session.ask;
+    let off = now.trouble.is_some() || now.slip("ask", &["on"]).is_some() || ask.on == Some(false);
+    (!off).then_some(now.config.new_session.ask)
 }
 
 /// Why `name` cannot be a git branch (`check-ref-format`'s common rules), or `None`.
@@ -383,6 +541,21 @@ pub struct Folder {
     /// The person's line under the folder's name; the app cleans and cuts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// `false`: the person's agent writes no line for this folder nor for its sessions (decision 0213).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
+    /// As the app wrote it: the pane that fills this folder. Read it with [`Folder::place`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+}
+
+impl Folder {
+    /// The kind of the extension's pane that fills this folder (decision 0215); `None`: a folder of sessions.
+    #[must_use]
+    pub fn place(&self) -> Option<&str> {
+        let view = self.view.as_deref()?;
+        (pane_kind(view) == Some(view)).then_some(view)
+    }
 }
 
 /// `[[sessions]]`: a terminal the person keeps.
@@ -1179,12 +1352,17 @@ impl AdeConfig {
             worktrees,
             model,
             effort,
+            ask,
         } = new_session;
         key(&mut self.new_session.run, run);
         key(&mut self.new_session.branch, branch);
         key(&mut self.new_session.worktrees, worktrees);
         key(&mut self.new_session.model, model);
         key(&mut self.new_session.effort, effort);
+        // The farther one stays, whole: a repository neither asks the person's agent nor picks who answers.
+        if self.new_session.ask == AgentAsk::default() {
+            self.new_session.ask = ask;
+        }
 
         let Updates {
             mode,
@@ -1249,7 +1427,8 @@ impl AdeConfig {
         Self::parse_noting(text, file).map(|(c, _)| c)
     }
 
-    /// [`Self::parse`], and the keys nobody knows by their whole path (`layout.rihgt`, `tabs.0.new`).
+    /// [`Self::parse`], and the keys nobody knows by their whole path (`layout.rihgt`, `tabs.0.new`); a value that is
+    /// set aside instead of refused has its path and why (`folders.0.view: …`).
     ///
     /// # Errors
     ///
@@ -1414,6 +1593,16 @@ impl AdeConfig {
         config.check_sessions().map_err(bad)?;
         config.check_tabs().map_err(bad)?;
         config.new_session.check().map_err(bad)?;
+        for (i, f) in config.folders.iter().enumerate() {
+            if let Some(v) = f.view.as_ref().filter(|_| f.place().is_none()) {
+                unknown.push(format!(
+                    "folders.{i}.view: \"{v}\" is no \"<extension>:<pane>\", like \"browser:page\": it is an ordinary folder"
+                ));
+            }
+        }
+        if let Some(why) = &config.new_session.ask.wrong {
+            unknown.push(format!("new-session.ask: {why}"));
+        }
         Ok((config, unknown))
     }
 
@@ -1750,7 +1939,8 @@ pub fn workspace_path(workspace: &Path) -> PathBuf {
 }
 
 /// Set one key (`["layout", "right"]`, `["machines", "box", "ssh"]`) in the
-/// file at `path`, keeping its comments; created when missing. Refused, with
+/// file at `path`, keeping its comments; created when missing. In a list of
+/// rows the next name is the row's: `["folders", "payments", "ask"]`. Refused, with
 /// nothing written, when the file would no longer parse.
 ///
 /// # Errors
@@ -1768,12 +1958,23 @@ pub fn set(path: &Path, key: &[&str], value: impl Into<toml_edit::Item>) -> Resu
     edit(path, |doc| {
         // `TableLike`: a table written inline (`open = { csv = "text" }`) is written into as well.
         let mut at: &mut dyn toml_edit::TableLike = doc.as_table_mut();
-        for t in tables {
-            at = at
-                .entry(t)
-                .or_insert(toml_edit::table())
-                .as_table_like_mut()
-                .ok_or_else(|| format!("`{t}` is not a table: fix the file, then try again"))?;
+        let mut tables = tables.iter();
+        while let Some(t) = tables.next() {
+            let item = at.entry(t).or_insert(toml_edit::table());
+            at = if item.is_array_of_tables() {
+                let row = tables.next().copied().unwrap_or(last);
+                item.as_array_of_tables_mut()
+                    .and_then(|l| {
+                        l.iter_mut()
+                            .find(|r| r.get("name").and_then(toml_edit::Item::as_str) == Some(row))
+                    })
+                    .ok_or_else(|| {
+                        format!("no [[{t}]] is named `{row}`: it was renamed or deleted")
+                    })?
+            } else {
+                item.as_table_like_mut()
+                    .ok_or_else(|| format!("`{t}` is not a table: fix the file, then try again"))?
+            };
         }
         // `Item::None` takes the key out (a Settings row's Reset).
         if value.is_none() {
@@ -2389,9 +2590,159 @@ trace = \"yes\"
 
     #[test]
     fn a_folders_unknown_key_is_ignored_and_named() {
-        let text = "[[folders]]\nname = \"a\"\nview = \"x\"\n";
-        assert_eq!(unknown(text), ["folders.0.view"]);
+        let text = "[[folders]]\nname = \"a\"\ncolour = \"x\"\n";
+        assert_eq!(unknown(text), ["folders.0.colour"]);
         assert_eq!(AdeConfig::parse(text, "t").unwrap().folders[0].name, "a");
+    }
+
+    #[test]
+    fn a_folders_view_parses_and_is_written_back() {
+        let text = "[[folders]]\nname = \"Browser\"\nview = \"browser:page\"\n";
+        assert!(unknown(text).is_empty());
+        let c = AdeConfig::parse(text, "t").unwrap();
+        assert_eq!(c.folders[0].place(), Some("browser:page"));
+        assert_eq!(
+            serde_json::to_value(&c.folders).unwrap(),
+            serde_json::json!([{ "name": "Browser", "view": "browser:page" }])
+        );
+    }
+
+    #[test]
+    fn a_view_that_is_no_kind_leaves_an_ordinary_folder() {
+        for view in [
+            "x",
+            "",
+            "browser:",
+            "browser:page https://a.b",
+            "https://a.b",
+        ] {
+            let text = format!("[[folders]]\nname = \"a\"\nview = \"{view}\"\n");
+            let (c, notes) = AdeConfig::parse_noting(&text, "t").unwrap();
+            assert_eq!(c.folders[0].place(), None, "{view}");
+            assert!(
+                notes.len() == 1
+                    && notes[0].starts_with("folders.0.view: ")
+                    && notes[0].contains("browser:page"),
+                "{notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn who_is_asked_reads_with_its_tiers() {
+        let c = AdeConfig::parse(
+            "[new-session.ask]\nagent = \"claude\"\ntimeout = 90\nlines = \"start\"\n[new-session.ask.simple]\nmodel = \"haiku\"\neffort = \"low\"\n[new-session.ask.intelligent]\nagent = \"pi\"\n[[folders]]\nname = \"a\"\nask = false\n",
+            "t",
+        )
+        .unwrap();
+        let a = &c.new_session.ask;
+        assert_eq!((a.on, a.agent.as_deref()), (None, Some("claude")));
+        assert_eq!((a.timeout, a.lines), (Some(90), Some(AskLines::Start)));
+        assert_eq!(a.simple.model.as_deref(), Some("haiku"));
+        assert_eq!(a.intelligent.agent.as_deref(), Some("pi"));
+        assert_eq!(a.wrong, None);
+        assert_eq!(c.folders[0].ask, Some(false));
+    }
+
+    #[test]
+    fn a_slip_in_who_is_asked_reads_as_off_and_says_why() {
+        let agent = "[new-session.ask]\nagent = \"claude\"\n";
+        for (slip, says) in [
+            ("on = \"no\"", "on"),
+            ("onn = false", "`onn`"),
+            ("timeout = 4", "from 5 to 300"),
+            ("timeout = 301", "from 5 to 300"),
+            ("timeout = -1", "timeout"),
+            ("lines = \"always\"", "finish"),
+            ("[new-session.ask.simple]\nmodel = \"\"", "simple.model"),
+            ("[new-session.ask.simple]\nmodle = \"x\"", "simple.modle"),
+            ("[new-session.ask.hard]\nmodel = \"x\"", "`hard`"),
+        ] {
+            let (c, notes) = AdeConfig::parse_noting(&format!("{agent}{slip}\n"), "t").unwrap();
+            assert_eq!(c.new_session.ask.on, Some(false), "{slip}");
+            assert!(
+                notes.len() == 1
+                    && notes[0].starts_with("new-session.ask: ")
+                    && notes[0].contains(says),
+                "{slip}: {notes:?}"
+            );
+        }
+        let c = AdeConfig::parse("[new-session]\nask = true\n", "t").unwrap();
+        assert_eq!(c.new_session.ask.on, Some(false), "not a table");
+    }
+
+    #[test]
+    fn nothing_is_asked_on_a_no_a_broken_file_or_a_slip() {
+        let now = |text: &str| {
+            let (config, unknown) = AdeConfig::parse_noting(text, "t").unwrap();
+            InForce {
+                config,
+                unknown,
+                trouble: None,
+            }
+        };
+        let yes = "[new-session.ask]\nagent = \"claude\"\n";
+        assert_eq!(may_ask(now(yes)).unwrap().agent.as_deref(), Some("claude"));
+        assert_eq!(may_ask(now("")).unwrap().agent, None, "nobody said yes");
+        assert!(may_ask(now(&format!("{yes}on = false\n"))).is_none());
+        assert!(
+            may_ask(now(&format!(
+                "{yes}[[folders]]\nname = \"a\"\non = false\n"
+            )))
+            .is_none()
+        );
+        let broken = InForce {
+            trouble: Some(Trouble {
+                file: String::new(),
+                message: String::new(),
+                kept: None,
+                yours: true,
+            }),
+            ..now(yes)
+        };
+        assert!(may_ask(broken).is_none());
+    }
+
+    #[test]
+    fn a_workspaces_file_never_changes_who_is_asked() {
+        let parse = |t: &str| AdeConfig::parse(t, "t").unwrap();
+        let ws = parse("[new-session.ask]\non = true\nagent = \"planted\"\n");
+        for mine in [
+            "[new-session.ask]\non = false\n",
+            "[new-session.ask]\nagent = \"claude\"\n",
+        ] {
+            let mine = parse(mine);
+            let both = mine.clone().over(ws.clone());
+            assert_eq!(both.new_session.ask, mine.new_session.ask);
+        }
+        // The person's own file is laid over the defaults the same way, and is kept.
+        assert_eq!(
+            AdeConfig::default()
+                .over(ws.clone())
+                .new_session
+                .ask
+                .agent
+                .as_deref(),
+            Some("planted")
+        );
+    }
+
+    #[test]
+    fn a_key_of_a_named_row_is_set_and_taken_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let text = "# mine\n[[folders]]\nname = \"a\"\n[[folders]]\nname = \"b\"\npinned = true\n";
+        std::fs::write(&path, text).unwrap();
+        let ask = |row: &str, v: toml_edit::Item| set(&path, &["folders", row, "ask"], v);
+        ask("b", toml_edit::value(false)).unwrap();
+        let c = AdeConfig::read(&path).unwrap();
+        assert_eq!((c.folders[0].ask, c.folders[1].ask), (None, Some(false)));
+        assert!(c.folders[1].pinned);
+        ask("b", toml_edit::Item::None).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let e = ask("c", toml_edit::value(false)).unwrap_err();
+        assert!(e.message.contains("named `c`"), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     #[test]
@@ -2533,6 +2884,8 @@ trace = \"yes\"
                 shown: true,
                 pinned: true,
                 description: s("about"),
+                ask: Some(!first),
+                view: Some(format!("browser:page{n}")),
             }],
             sessions: vec![Session {
                 name: format!("s{n}"),
@@ -2549,6 +2902,27 @@ trace = \"yes\"
                 worktrees: Some(format!("/wt/{n}")),
                 model: s("model"),
                 effort: s("effort"),
+                ask: AgentAsk {
+                    on: Some(first),
+                    agent: s("claude"),
+                    timeout: Some(60 + u16::from(n)),
+                    lines: Some(if first {
+                        AskLines::Start
+                    } else {
+                        AskLines::Never
+                    }),
+                    simple: AskTier {
+                        agent: s("simple"),
+                        model: s("small"),
+                        effort: s("low"),
+                    },
+                    intelligent: AskTier {
+                        agent: s("hard"),
+                        model: s("big"),
+                        effort: s("high"),
+                    },
+                    wrong: None,
+                },
             },
         }
     }
@@ -2568,8 +2942,16 @@ trace = \"yes\"
         assert_eq!(read(std::slice::from_ref(&user)), every_key(1), "one file");
         let third = dir.path().join("third.toml");
         std::fs::write(&third, toml::to_string(&every_key(3)).unwrap()).unwrap();
-        assert_eq!(read(&[ws.clone(), third]), every_key(3), "a third set");
-        assert_eq!(read(&[user.clone(), ws]), every_key(2), "the closer wins");
+        let mut second = every_key(3);
+        second.new_session.ask = every_key(2).new_session.ask;
+        assert_eq!(read(&[ws.clone(), third]), second, "a third set");
+        let mut closer = every_key(2);
+        closer.new_session.ask = every_key(1).new_session.ask;
+        assert_eq!(
+            read(&[user.clone(), ws]),
+            closer,
+            "the closer wins, but for who is asked"
+        );
         assert_eq!(read(&[user, empty]), every_key(1), "an unset key stays");
     }
 

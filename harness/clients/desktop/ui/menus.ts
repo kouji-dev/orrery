@@ -150,19 +150,43 @@ export function sessionMenu(s: { folder?: string; folders: string[]; stopped: bo
  * extensions add follows (without it, the owner's items alone). A pinned folder unpins here, and is not deleted
  * until it is: Delete says so in its dim text. `workspace`: a folder a repository's config-ade.toml sets, which the
  * window cannot change: Pin and Description… are off and say so (the host never answers such a folder pinned).
+ * `lines`, only while the person's agent may write lines (decision 0213): `off` its switch is off for this folder,
+ * `own` the person described it, so a written line would never show.
  */
-export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean } = {}): Entry[] {
+export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean; lines?: { off: boolean; own: boolean } } = {}): Entry[] {
   const pinned = !!f.pinned;
+  const why = f.workspace ? REPO_OFF : f.lines?.off ? "off here" : f.lines?.own ? "you described it" : "";
   return [
     { id: "new-here", label: "New session here…", icon: "plus" },
     { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
     { id: "describe", label: "Description…", icon: "chat", ...theirs(f.workspace) },
-    // The app's icons have no crossed pin: Unpin keeps the pin (its words tell them apart).
-    pinned ? { id: "unpin", label: "Unpin", icon: "pin" } : { id: "pin", label: "Pin", icon: "pin", ...theirs(f.workspace) },
+    ...(f.lines
+      ? [
+          { id: "write", label: "Write it again", icon: "refresh", ...(why ? { disabled: true, keys: why } : {}) },
+          { id: "lines", label: "Lines by your agent", icon: "bot", checked: !f.lines.off, ...theirs(f.workspace) },
+        ]
+      : []),
+    pinItem(f),
     { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" },
     "sep",
-    { id: "delete", label: "Delete folder", icon: "trash", danger: true, ...(pinned ? { disabled: true, keys: "unpin first" } : {}) },
+    deleteItem(pinned),
     ...(folder === undefined ? [] : addedGroup(["app.folder", { folder }])),
+  ];
+}
+// The app's icons have no crossed pin: Unpin keeps the pin (its words tell them apart).
+const pinItem = (f: { pinned?: boolean; workspace?: boolean }): Item => (f.pinned ? { id: "unpin", label: "Unpin", icon: "pin" } : { id: "pin", label: "Pin", icon: "pin", ...theirs(f.workspace) });
+const deleteItem = (pinned?: boolean): Item => ({ id: "delete", label: "Delete folder", icon: "trash", danger: true, ...(pinned ? { disabled: true, keys: "unpin first" } : {}) });
+
+/**
+ * A folder an extension fills (decision 0215): nothing about sessions, and nothing extensions add to `app.folder`. Its
+ * `only` folder would be made again if it were deleted, so the whole extension (`title`) is turned off instead.
+ */
+export function placeMenu(f: { title: string; only: boolean; pinned?: boolean; workspace?: boolean }): Entry[] {
+  return [
+    { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
+    pinItem(f),
+    "sep",
+    f.only ? { id: "turn-off", label: `Turn off ${f.title}`, icon: "x-circle" } : deleteItem(f.pinned),
   ];
 }
 
@@ -175,12 +199,12 @@ export function caretMenu(): Entry[] {
   ];
 }
 
-/** `app.overflow`: a strip's overflow button: every tab, in order, the shown one checked; an entry's id is its tab's. */
-export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" | "folder" | "pinned" }[], shown: string | null): Entry[] {
+/** `app.overflow`: a strip's overflow button: every tab, in order, the shown one checked; an entry's id is its tab's. `icon`: its own, over its kind's. */
+export function overflowMenu(tabs: { id: string; name: string; kind: "file" | "view" | "group" | "session" | "folder" | "pinned"; icon?: string }[], shown: string | null): Entry[] {
   // `pinned`: a pinned folder, in the top bar's Every folder list.
   const icon = { file: "file", view: "panel", group: "columns", session: "terminal", folder: "folder", pinned: "pin" } as const;
   return [
-    ...tabs.map((t) => ({ id: t.id, label: t.name, icon: icon[t.kind], checked: t.id === shown })),
+    ...tabs.map((t) => ({ id: t.id, label: t.name, icon: t.icon ?? icon[t.kind], checked: t.id === shown })),
     ...addedGroup(["app.overflow", { items: tabs.map((t) => t.id), shown: shown ?? undefined }]),
   ];
 }

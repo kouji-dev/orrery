@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { buttonsFor, copiesOf, deskOf, draft, dropAt, followIn, fromSaved, isChanges, order, place, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Region, type SessionFacts } from "./arrange.ts";
+import { besideIn, buttonsFor, closeItemIn, closeOthersIn, closePaneIn, closeTabIn, copiesOf, deskOf, draft, dropAt, dropIn, followFolders, followIn, fromSaved, isChanges, keepPlaces, openIn, openItemIn, openPaneIn, order, place, placeIn, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Lay, type Region, type SessionFacts } from "./arrange.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -119,7 +119,7 @@ test("a_row_whose_id_is_made_from_its_name_still_follows_one_rename", () => {
 });
 
 test("desk_sessions_gain_the_id_that_stays_and_keep_the_name_as_id", () => {
-  const d = deskOf({ lay: lay(["a"]), folders: ["f"], folderOf: {}, front: "f", sessions: [{ id: "s-1", name: "a", folder: "f", running: false, agent: null }, { name: "b", folder: "f", running: false, agent: null }], local: "local" });
+  const d = deskOf({ lay: lay(["a"]), folders: [{ name: "f" }], folderOf: {}, front: "f", sessions: [{ id: "s-1", name: "a", folder: "f", running: false, agent: null }, { name: "b", folder: "f", running: false, agent: null }], local: "local" });
   eq(d.sessions.map((s) => [s.id, (s as { sessionId?: string }).sessionId ?? null]), [["a", "s-1"], ["b", null]], "id is the name; sessionId is the row's id");
 });
 
@@ -128,4 +128,79 @@ test("Panes: a viewer has one copy for all the files it draws, and none when all
   const files = { key: "files:editor@ed", ext: "files", pane: "editor", id: "ed" };
   eq(copiesOf(tabs, () => ["tables:table"]), [files, { key: "tables:table@ed", ext: "tables", pane: "table", id: "ed" }], "Files' own, then the viewer's");
   eq(copiesOf(tabs, () => []), [files], "Files' own alone");
+});
+
+// ── Places: a folder an extension fills ─────────────────────────────────────────────────────────────────────
+
+const PAGE = "web:page";
+const places = new Map([["Web", PAGE]]);
+let made = 0;
+const fresh = () => `n${++made}`;
+/** Session `a` in front, and the place Web with its page `pg` behind it. */
+const withPlace = (): Lay => placeIn(openIn({ tabs: [], shown: null, focus: null }, "a", fresh), "Web", PAGE, { state: "one" }, "pg");
+const inWeb = (l: Lay): Lay => ({ ...l, shown: "pg/tab", focus: "pg" });
+const kept = (was: Lay, next: Lay | string) => {
+  if (typeof next === "string") throw new Error(next);
+  return keepPlaces(was, next, places, "work", fresh);
+};
+/** Each tab as `folder: its panes`. */
+const folded = (l: Lay) => l.tabs.map((t) => `${t.folder ?? "-"}: ${t.panes.map((p) => (p.kind ? p.id : p.session)).join(" ")}`);
+
+test("a place's tab is never dropped", () => {
+  const l = inWeb(withPlace());
+  const moves: [string, Lay | string][] = [
+    ["close tab", closeTabIn(l, "pg/tab")],
+    ["close pane", closePaneIn(l, "pg")],
+    ["close others", closeOthersIn(l, l.tabs[0].id)],
+    ["dropped on another tab", dropIn(l, { tab: "pg/tab" }, l.tabs[0].panes[0].id, "right", fresh)],
+  ];
+  for (const [what, next] of moves) {
+    const r = kept(l, next);
+    eq(folded(r), ["-: a", "Web: pg"], what);
+    eq([r.tabs[1].id, r.tabs[1].panes[0].state], ["pg/tab", "one"], `${what}: the same page, its state kept`);
+  }
+  eq(kept(l, closeTabIn(l, "pg/tab")).shown, "pg/tab", "it was in front: it still is");
+  eq(kept(l, l) === l, true, "nothing to mend: the same layout");
+  const item = openItemIn(l, PAGE, { id: "x", title: "x" }, { once: "tab" }, "no");
+  const empty = closeItemIn(item.lay, "pg", "x", true);
+  eq([item.pane, empty.tabs[1].panes[0].items, empty.tabs[1].panes[0].item], ["pg", [], undefined], "its last item closed leaves it empty");
+});
+
+test("a second pane goes to a tab of its own in a folder of sessions", () => {
+  const l = inWeb(withPlace());
+  const beside = kept(l, openPaneIn(l, "notes:pad", {}, "np").lay);
+  eq(folded(beside), ["-: a", "Web: pg", "work: np"], "a pane opened beside the page");
+  eq([beside.focus, beside.tabs.find((t) => t.id === beside.shown)?.panes[0].id], ["np", "np"], "and it is in front, as the open asked");
+  const session = kept(l, besideIn(l, "b", fresh));
+  eq(folded(session), ["-: a", "Web: pg", "-: b"], "a session: its own folder, which its row names");
+  eq(session.tabs.find((t) => t.id === session.shown)?.panes[0].session, "b", "in front too");
+  // As an older app saved it: a terminal beside the page.
+  const old: Lay = { tabs: [{ id: "t", split: "row", folder: "Web", panes: [{ id: "pg", session: "pane:pg", kind: PAGE }, { id: "p", session: "a" }] }], shown: "t", focus: null };
+  eq(folded(kept(old, old)), ["Web: pg", "-: a"], "a file that broke the rule is mended as it is read");
+});
+
+test("a new tab never lands in a place", () => {
+  const l = inWeb(withPlace());
+  const other: Lay = { ...l, tabs: [...l.tabs, { id: "x", split: "row", folder: "Web", panes: [{ id: "q", session: "pane:q", kind: PAGE }] }], shown: "x", focus: "q" };
+  eq(folded(kept(l, other)), ["-: a", "Web: pg", "work: q"], "a second page of its kind");
+  const never = kept({ tabs: [], shown: null, focus: null }, { tabs: [{ id: "x", split: "row", folder: "Web", panes: [{ id: "q", session: "pane:q", kind: "notes:pad" }] }], shown: "x", focus: "q" });
+  eq(folded(never), ["work: q"], "a place never opened gets no page from another's");
+  const once = openPaneIn(l, PAGE, { once: "folder" }, "np", (t) => t.folder, (t) => t.folder === "Web");
+  eq(once.pane, "np", "`once` does not find a place's page");
+});
+
+test("a folder's rows changed: a rename keeps its tabs, a place that went takes its page", () => {
+  const l = withPlace();
+  const rows = [{ name: "work" }, { name: "Web", view: PAGE }];
+  eq(folded(followFolders(l, rows, [{ name: "work" }, { name: "Docs", view: PAGE }])), ["-: a", "Docs: pg"], "renamed");
+  eq(folded(followFolders(l, rows, [{ name: "work" }])), ["-: a"], "deleted");
+  eq(followFolders(l, rows, [...rows].reverse()) === l, true, "moved in the list: nothing");
+  eq(followFolders(l, rows, [{ name: "work", workspace: true }]) === l, true, "a repository's list over it deletes nothing");
+});
+
+test("a place's copy says so, and desk names what fills it", () => {
+  const l = withPlace();
+  eq(copiesOf(l.tabs, () => [], (t) => t.folder === "Web"), [{ key: "web:page@pg", ext: "web", pane: "page", id: "pg", place: true }], "the panes post");
+  const d = deskOf({ lay: l, folders: [{ name: "work" }, { name: "Web", view: PAGE }], folderOf: { "pg/tab": "Web" }, front: "work", sessions: [], local: "local" });
+  eq(d.folders, [{ id: "work", name: "work", dir: "", machine: "local", tabs: [] }, { id: "Web", name: "Web", dir: "", machine: "local", tabs: ["pg/tab"], view: PAGE }], "view on a place only");
 });

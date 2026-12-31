@@ -3,7 +3,8 @@
 //! documented.
 
 use orrery_ext_api::manifest::{
-    ExtensionManifest, Kinds, ManifestError, Requirement, RuntimeKind, ViewLang, ViewPlace,
+    AskFormat, ExtensionManifest, Kinds, ManifestError, Requirement, RuntimeKind, ViewLang,
+    ViewPlace,
 };
 use orrery_proto::{Aspect, ContributionKind, LoadStage};
 
@@ -963,6 +964,188 @@ fn a_launcher_names_its_clis_variables() {
         .join("../../../extensions/launchers/pi/orrery.toml");
     let m = ExtensionManifest::from_path(&shipped).unwrap();
     assert_eq!(m.launchers()[0].env["PI_PROGRAM_STATUS"], "1");
+}
+
+/// A question to `claude` (decision 0213), with the launcher's lists it needs.
+const ASK: &str = r#"
+models  = ["opus", "haiku"]
+model   = ["--model", "{model}"]
+efforts = ["low", "high"]
+effort  = ["--effort", "{effort}"]
+
+[provides.launchers.ask]
+args     = ["-p", "--tools", ""]
+system   = ["--system-prompt", "{system}"]
+format   = "json"
+text     = "/result"
+error    = "/is_error"
+usage    = { input = "/usage/input_tokens", cost = "/total_cost_usd" }
+ready    = ["auth", "status"]
+sends-to = "Anthropic"
+env      = { CLAUDE_CODE_MAX_RETRIES = "0" }
+tiers    = { simple = { model = "haiku", effort = "low" } }
+
+[requires]"#;
+
+fn ask_of(ask: &str) -> Result<ExtensionManifest, String> {
+    ExtensionManifest::from_toml_str(
+        &LAUNCHER.replacen("[requires]", ask, 1),
+        "claude-code/orrery.toml",
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn ask_refused(from: &str, to: &str) -> String {
+    assert!(ASK.contains(from), "{from}");
+    ask_of(&ASK.replacen(from, to, 1)).expect_err(to)
+}
+
+#[test]
+fn a_launchers_ask_reads() {
+    let none = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(none.launchers()[0].ask.is_none(), "unset: never asked");
+    let m = ask_of(ASK).unwrap();
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+    let a = m.launchers()[0].ask.as_ref().unwrap();
+    assert_eq!(a.args, ["-p", "--tools", ""]);
+    assert_eq!(a.format, AskFormat::Json);
+    assert_eq!(a.text.as_deref(), Some("/result"));
+    assert_eq!(a.usage.cost.as_deref(), Some("/total_cost_usd"));
+    assert_eq!(a.usage.output, None);
+    assert_eq!(a.ready, ["auth", "status"]);
+    assert_eq!(a.sends_to, "Anthropic");
+    assert_eq!(a.tiers.simple.model.as_deref(), Some("haiku"));
+    assert_eq!(a.tiers.intelligent.model, None);
+    // Text alone: no pointer, no `ready`.
+    let text = "[provides.launchers.ask]\nargs = [\"-p\"]\nsends-to = \"Acme\"\n\n[requires]";
+    let m = ask_of(text).unwrap();
+    assert_eq!(
+        m.launchers()[0].ask.as_ref().unwrap().format,
+        AskFormat::Text
+    );
+}
+
+#[test]
+fn an_ask_without_args_is_refused_with_the_fix() {
+    let e = ask_refused("args     = [\"-p\", \"--tools\", \"\"]", "");
+    assert!(
+        e.contains("`ask` without `args`") && e.contains("args = ["),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_ask_pointer_that_is_no_pointer_is_refused() {
+    for bad in ["result", "", "/a~2b", "/a~"] {
+        let e = ask_refused("\"/result\"", &format!("\"{bad}\""));
+        assert!(
+            e.contains("`ask.text") && e.contains("no JSON pointer"),
+            "{e}"
+        );
+    }
+    ask_of(&ASK.replacen("\"/result\"", "\"/a~1b/0/~0\"", 1)).unwrap();
+    let e = ask_refused("cost = \"/total_cost_usd\"", "cost = \"total\"");
+    assert!(e.contains("ask.usage.cost"), "{e}");
+}
+
+#[test]
+fn an_ask_tier_names_a_listed_model_and_effort() {
+    let e = ask_refused("model = \"haiku\"", "model = \"gpt\"");
+    assert!(
+        e.contains("ask.tiers.simple.model = \"gpt\"") && e.contains("opus, haiku"),
+        "{e}"
+    );
+    let e = ask_refused("effort = \"low\"", "effort = \"max\"");
+    assert!(e.contains("low, high"), "{e}");
+}
+
+#[test]
+fn an_ask_refuses_what_cannot_be_asked_and_says_what_to_write() {
+    for (from, to, says) in [
+        ("\"{system}\"", "\"x\"", "`ask.system` without `{system}`"),
+        ("format   = \"json\"", "", "write `format = \"json\"`"),
+        ("format   = \"json\"", "format = \"xml\"", "`json`"),
+        ("text     = \"/result\"", "", "text = \"/result\""),
+        ("error    = \"/is_error\"", "", "error = \"/is_error\""),
+        ("[\"auth\"", "[\"claude\", \"auth\"", "the arguments alone"),
+        ("[\"auth\"", "[\" \"", "the arguments alone"),
+        ("sends-to = \"Anthropic\"", "", "needs `ask.sends-to`"),
+        ("\"Anthropic\"", "\"A\"", "2 to 40 characters"),
+        (
+            "\"Anthropic\"",
+            "\"Anthropic\\nand friends\"",
+            "on one line",
+        ),
+        ("\"Anthropic\"", "\"Anthropic\\u202e\"", "on one line"),
+        (
+            "CLAUDE_CODE_MAX_RETRIES",
+            "ORRERY_HOME",
+            "`ask.env.ORRERY_HOME`",
+        ),
+    ] {
+        let e = ask_refused(from, to);
+        assert!(e.contains(says) && e.contains("claude"), "{to}: {e}");
+    }
+    let long = ask_refused("Anthropic", &"a".repeat(41));
+    assert!(long.contains("2 to 40 characters"), "{long}");
+}
+
+/// A key of a newer Orrery is dropped with a warning (decision 0104 §10): the launcher still loads.
+#[test]
+fn an_unknown_key_of_an_ask_warns() {
+    let m = ask_of(&ASK.replacen("ready ", "order = 3\nready ", 1)).unwrap();
+    assert!(m.launchers()[0].ask.is_some());
+    assert!(m.warnings[0].contains("ask.order"), "{:?}", m.warnings);
+}
+
+/// The launcher the desktop app's tests ask in place of a paid one.
+#[test]
+fn the_fixture_launcher_can_be_asked() {
+    let m = ExtensionManifest::from_path(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../clients/app/tests/fixtures/asker/orrery.toml"),
+    )
+    .unwrap();
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+    assert_eq!(
+        m.launchers()[0].ask.as_ref().unwrap().env["ASKER_MODE"],
+        "ok"
+    );
+}
+
+/// The shipped question has every variable of the provider's own route (decision 0114), so a text with a file's path in
+/// it makes Claude Code read nothing, and its hooks tell the node the prompt and the answer.
+#[test]
+fn claude_codes_ask_keeps_decision_0114() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/crates/orrery-ext-provider-claude-code");
+    let m = ExtensionManifest::from_path(dir.join("orrery.toml")).unwrap();
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+    let l = &m.launchers()[0];
+    let ask = l.ask.as_ref().unwrap();
+    let launch = std::fs::read_to_string(dir.join("src/launch.rs")).unwrap();
+    let set = launch.split("pub const ENV").nth(1).unwrap();
+    let set = &set[..set.find("];").unwrap()];
+    let pairs: Vec<Vec<&str>> = set
+        .lines()
+        .filter(|l| l.trim_start().starts_with("(\""))
+        .map(|l| l.split('"').skip(1).step_by(2).collect())
+        .collect();
+    assert!(pairs.len() > 10, "{pairs:?}");
+    for p in pairs {
+        assert_eq!(ask.env.get(p[0]).map(String::as_str), Some(p[1]), "{p:?}");
+    }
+    assert_eq!(ask.env["CLAUDE_CODE_DISABLE_ATTACHMENTS"], "1");
+    assert_eq!(ask.env["CLAUDE_CODE_MAX_RETRIES"], "0");
+    let tools = ask.args.iter().position(|a| a == "--tools").unwrap();
+    assert_eq!(ask.args[tools + 1], "", "no tool");
+    let hooks: serde_json::Value = serde_json::from_str(&l.args[1]).unwrap();
+    for (hook, state) in [("UserPromptSubmit", "working"), ("Stop", "done")] {
+        assert_eq!(
+            hooks["hooks"][hook][0]["hooks"][0]["command"],
+            format!("orrery node notify --state {state} --stdin")
+        );
+    }
 }
 
 /// Decision 0173: a launcher names the keys that answer its CLI's permission prompt.

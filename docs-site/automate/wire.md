@@ -109,7 +109,8 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
 | `terminal.detach` | `sub` | `{}` (also for a subscription already ended) |
 | `terminal.input` | `terminal`, `data` (base64), `guard?` (`asking`, `asked`) | `{}`, or the code `asking` or `may_be_asking` (below) |
-| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?`, `failed?` (its reply failed: `needs-you` that asks nothing) | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.notify` | `terminal`, `state` (`working`, `needs-you`, `done`), `ask?` (`permission`), `text?`, `failed?` (its reply failed: `needs-you` that asks nothing), `prompt?` (with `working`), `answer?` (with `done`) | `{}`: what `orrery node notify` sends from a CLI's hooks |
+| `terminal.said` | `terminal` | `{ prompt?, answer? }`: the first prompt and the last answer (below) |
 | `terminal.answer` | `terminal`, `ask` (the question's `id`), `input` (base64, 1 to 64 bytes) | `{}`, or the code `not_asking` (below) |
 | `terminal.resize` | `terminal`, `cols`, `rows` | `{}` |
 | `terminal.rename` | `terminal`, `name` | `{ terminal, name }` |
@@ -170,6 +171,24 @@ A CLI's hook can say what its needs-you asks: `terminal.notify` with `state: "ne
 - A bell keeps a standing ask (same `id`, no new frame); a bell with nothing asked is a needs-you that asks nothing.
 - `text` is cut to 300 characters; control characters are dropped (line breaks and tabs become spaces). An `ask` with another state than `needs-you` is ignored; an unknown `ask` is refused with the ones that exist.
 - An unknown or exited terminal answers what `terminal.input` would.
+
+### Read what was said
+
+A CLI's hooks can tell the node the conversation's own words: `terminal.notify` takes `prompt` with `working` and `answer` with `done`. `orrery node notify --stdin` fills them from the hook's JSON, `prompt` from its `prompt` and `answer` from its `last_assistant_message` (Claude Code's `UserPromptSubmit` and `Stop` hooks have them). `terminal.said` gives back the first prompt and the last answer, or `{}` when no hook gave any.
+
+```json
+{"t":"terminal.notify","id":"r13","terminal":"t-01","state":"done","answer":"Refunds now keep the order's currency."}
+{"t":"terminal.said","id":"r14","terminal":"t-01"}
+{"t":"reply","reqId":"r14","ok":true,"value":{"prompt":"Rework refunds","answer":"Refunds now keep the order's currency."}}
+```
+
+- **Who may ask:** whoever may attach to the terminal and read its screen. The node has no narrower right: a program of yours on this machine, a client with the node's token, and through a relay the clients it lets reach the machine.
+- The two texts are in the node's memory only, until the terminal is closed or the node stops. No frame, listing or log holds them.
+- `prompt` is cut to 1,000 characters and `answer` to 2,000. Line breaks stay (each as `\n`), a tab becomes a space, and control characters and characters with no width are dropped.
+- The first prompt stays the first: after `/clear` or a resumed conversation in the same terminal it is still the old one. An `answer` stays until a later `done` brings another.
+- `--stdin` reads at most 64 KiB, and waits half a second for the JSON. Longer, broken or later than that, the state is sent without words.
+- With another state than its own, `prompt` or `answer` is ignored.
+- An older node ignores `prompt` and `answer` and refuses `terminal.said` (`node.info` lists what a node has). An older `orrery node notify` takes `--stdin` with these states and reads nothing.
 
 ### Send text, not keys
 

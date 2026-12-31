@@ -232,8 +232,9 @@ pub enum NodeCommand {
         /// The question's words (the node keeps 300 characters).
         #[arg(long, value_name = "TEXT")]
         text: Option<String>,
-        /// Read the hook's JSON from stdin (at most 64 KiB) and take its
-        /// `message` as the text when `--text` is not given.
+        /// Read the hook's JSON from stdin (at most 64 KiB, half a second) and
+        /// take its words: `message` for `--ask` when `--text` is not given,
+        /// `prompt` with `working`, `last_assistant_message` with `done`.
         #[arg(long)]
         stdin: bool,
     },

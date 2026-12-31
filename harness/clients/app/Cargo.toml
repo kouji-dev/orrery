@@ -39,6 +39,8 @@ base64 = { workspace = true }
 toml = { workspace = true }
 # `orrery_config::ade::set` takes its values (layout mode, machines).
 toml_edit = { workspace = true }
+# The day of a question to the person's agent is their own (`ask_usage.rs`). Already in Cargo.lock, through nsh-core.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 log = "0.4"
 # Views in Rust (decision 0157): wasmtime on orrery-host-wasm's engine.
 orrery-host-wasm = { path = "../../core/crates/orrery-host-wasm" }

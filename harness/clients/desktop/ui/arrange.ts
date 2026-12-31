@@ -374,10 +374,10 @@ const extPane = (id: string, kind: string, o: PaneOpts): Pane => ({
 const paneIn = (l: Lay, pane: string) => l.tabs.flatMap((t) => t.panes).find((p) => p.id === pane);
 const mapPane = (l: Lay, pane: string, f: (p: Pane) => Pane): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.panes.some((p) => p.id === pane) ? { ...t, panes: t.panes.map((p) => (p.id === pane ? f(p) : p)) } : t)) });
 
-/** An extension pane of `kind` (decision 0184 §5): the one already there (`once`), else a new one beside `of` or in its own tab. Returns the pane's id. */
-export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folderOf: (t: DeskTab) => string | undefined = (t) => t.folder): { lay: Lay; pane: string } {
+/** An extension pane of `kind` (decision 0184 §5): the one already there (`once`), else a new one beside `of` or in its own tab. `passed`: a tab `once` does not look in (a place's). Returns the pane's id. */
+export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folderOf: (t: DeskTab) => string | undefined = (t) => t.folder, passed: (t: DeskTab) => boolean = () => false): { lay: Lay; pane: string } {
   const front = l.tabs.find((t) => t.id === l.shown);
-  if (front && o.once === "tab") {
+  if (front && o.once === "tab" && !passed(front)) {
     const had = front.panes.find((p) => paneKind(p) === kind);
     if (had) return { lay: { ...l, focus: had.id }, pane: had.id };
   }
@@ -385,7 +385,7 @@ export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folder
   const f = front ? folderOf(front) : undefined;
   if (front && o.once === "folder" && f !== undefined) {
     for (const t of [front, ...l.tabs]) {
-      const had = folderOf(t) === f ? t.panes.find((p) => paneKind(p) === kind) : undefined;
+      const had = folderOf(t) === f && !passed(t) ? t.panes.find((p) => paneKind(p) === kind) : undefined;
       if (had) return { lay: { ...l, shown: t.id, focus: had.id }, pane: had.id };
     }
   }
@@ -394,8 +394,8 @@ export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folder
   return { lay: rightOf(l, o.of ?? l.focus, p, () => `${id}/tab`), pane: p.id };
 }
 /** A sub-tab opened in an extension pane (decision 0184 §3): the pane is opened if needed; an item it already has is shown, its title, icon and props updated. */
-export function openItemIn(l: Lay, kind: string, item: Item, o: PaneOpts, id: string, folderOf?: (t: DeskTab) => string | undefined): { lay: Lay; pane: string } {
-  const r = openPaneIn(l, kind, { ...o, items: true }, id, folderOf);
+export function openItemIn(l: Lay, kind: string, item: Item, o: PaneOpts, id: string, folderOf?: (t: DeskTab) => string | undefined, passed?: (t: DeskTab) => boolean): { lay: Lay; pane: string } {
+  const r = openPaneIn(l, kind, { ...o, items: true }, id, folderOf, passed);
   const had = paneIn(r.lay, r.pane)?.items?.some((i) => i.id === item.id);
   const lay = had ? updateItemIn(r.lay, r.pane, item.id, { title: item.title, icon: item.icon, props: item.props }) : mapPane(r.lay, r.pane, (p) => ({ ...p, items: [...(p.items ?? []), item] }));
   return { lay: showItemIn(lay, r.pane, item.id), pane: r.pane };
@@ -409,13 +409,13 @@ export function showItemIn(l: Lay, pane: string, item: string): Lay {
 /** The item patched; its id stays. */
 export const updateItemIn = (l: Lay, pane: string, item: string, patch: Partial<Omit<Item, "id">>): Lay =>
   mapPane(l, pane, (p) => ({ ...p, items: p.items?.map((i) => (i.id === item ? { ...i, ...patch } : i)) }));
-/** The item closed. The shown one hands over to its right neighbour, else its left; the last one closed closes the pane (as `closePaneIn`). */
-export function closeItemIn(l: Lay, pane: string, item: string): Lay {
+/** The item closed. The shown one hands over to its right neighbour, else its left; the last one closed closes the pane (as `closePaneIn`), or leaves it empty (`stays`: a place's page). */
+export function closeItemIn(l: Lay, pane: string, item: string, stays = false): Lay {
   const p = paneIn(l, pane);
   const i = p?.items?.findIndex((x) => x.id === item) ?? -1;
   if (!p?.items || i < 0) return l;
   const left = p.items.filter((x) => x.id !== item);
-  if (!left.length) return closePaneIn(l, pane);
+  if (!left.length) return stays ? mapPane(l, pane, (x) => ({ ...x, items: [], item: undefined })) : closePaneIn(l, pane);
   // After the removal the right neighbour sits at `i`; at the end, the last one left is the left neighbour.
   const next = p.item === item ? left[Math.min(i, left.length - 1)].id : p.item;
   return mapPane(l, pane, (x) => ({ ...x, items: left, item: next }));
@@ -440,6 +440,74 @@ export function movePaneIn(l: Lay, pane: string, tab: string): Lay | string {
   return settle({ tabs, shown: to.id, focus: pane }, l);
 }
 
+// ── Places (`[[folders]] view`): a folder an extension fills ─────────────────────────────────────────────────────
+
+/** What the moves read of a `[[folders]]` row. */
+export interface FolderRow {
+  name: string;
+  /** The pane kind that fills it: the folder is a place. */
+  view?: string;
+  workspace?: boolean;
+}
+/** `folder`'s page of `kind`, in a tab of its own: what is in front stays in front. */
+export const placeIn = (l: Lay, folder: string, kind: string, o: PaneOpts, id: string): Lay => ({ ...l, tabs: [...l.tabs, { id: `${id}/tab`, split: "row", panes: [extPane(id, kind, o)], folder }] });
+/**
+ * The rule of a place, on a layout whatever made it: it holds one tab with one pane of its kind. `places`: each place's
+ * kind, by its name. Its page moved, closed or merged elsewhere comes back; what else is in it leaves for a tab of its
+ * own in `home` (a folder of sessions), in front when the move put it there. A place never opened has no tab and gets
+ * none. Nothing to mend: `next` itself.
+ */
+export function keepPlaces(was: Lay, next: Lay, places: ReadonlyMap<string, string>, home: string | null, fresh: () => string): Lay {
+  let { tabs, shown, focus } = next;
+  const away = ({ folder: _, ...t }: DeskTab): DeskTab => (home !== null && t.panes.every(isExt) ? { ...t, folder: home } : t);
+  for (const [name, kind] of places) {
+    const page = (t: DeskTab) => t.panes.find((p) => p.kind === kind);
+    const at = was.tabs.findIndex((t) => t.folder === name && page(t));
+    const old = was.tabs[at];
+    const own = old && page(old)!.id;
+    const mine = tabs.filter((t) => t.folder === name);
+    // Its own page wherever the move put it, else the first of its kind in it (a file read again), else its page as it was.
+    const from = tabs.find((t) => t.panes.some((p) => p.id === own)) ?? mine.find(page);
+    const kept = from?.panes.find((p) => p.id === own) ?? (from && page(from)) ?? (old && page(old));
+    if (!kept) {
+      if (mine.length) tabs = tabs.map((t) => (t.folder === name ? away(t) : t));
+      continue;
+    }
+    if (mine.length === 1 && from === mine[0] && from.panes.length === 1) continue;
+    const inPlace = from?.folder === name;
+    const place: DeskTab = { id: inPlace ? from.id : (old?.id ?? fresh()), split: "row", panes: [kept], folder: name };
+    if (!from && was.shown === place.id) (shown = place.id), (focus = kept.id);
+    tabs = tabs.flatMap((t) => {
+      const rest = t === from ? t.panes.filter((p) => p !== kept) : t.panes;
+      if (t === from && inPlace) return [place, ...(rest.length ? [away({ ...t, id: fresh(), panes: rest })] : [])];
+      if (t === from && !rest.length) return [];
+      return [t.folder === name ? away(t) : t === from ? { ...t, panes: rest } : t];
+    });
+    if (!inPlace) tabs = [...tabs.slice(0, Math.max(0, at)), place, ...tabs.slice(Math.max(0, at))];
+  }
+  if (tabs === next.tabs) return next;
+  // The pane with the keys may have left its tab: the one it is in now is shown.
+  const holder = tabs.find((t) => t.panes.some((p) => p.id === focus));
+  return settle({ tabs, shown: holder?.id ?? shown, focus }, next);
+}
+/** The folder renamed between two lists: the same rows, one name changed. */
+export function renamedIn(before: readonly FolderRow[], after: readonly FolderRow[]): [was: string, now: string] | undefined {
+  const at = before.length === after.length ? before.flatMap((f, i) => (f.name === after[i].name ? [] : [i])) : [];
+  return at.length === 1 && before[at[0]].view === after[at[0]].view ? [before[at[0]].name, after[at[0]].name] : undefined;
+}
+/**
+ * The folders' rows changed: a renamed folder's tabs take its name, and a place's row that went takes its tab along. A
+ * repository's list over the person's, or away again, renamed and deleted nothing. No change: `l` itself.
+ */
+export function followFolders(l: Lay, before: readonly FolderRow[], after: readonly FolderRow[]): Lay {
+  if (before.some((f) => f.workspace) !== after.some((f) => f.workspace)) return l;
+  const moved = renamedIn(before, after);
+  const gone = before.filter((f) => f.view && f.name !== moved?.[0] && !after.some((x) => x.name === f.name)).map((f) => f.name);
+  if (!l.tabs.some((t) => t.folder && (t.folder === moved?.[0] || gone.includes(t.folder)))) return l;
+  const tabs = l.tabs.filter((t) => !t.folder || !gone.includes(t.folder)).map((t) => (moved && t.folder === moved[0] ? { ...t, folder: moved[1] } : t));
+  return settle({ ...l, tabs }, l);
+}
+
 // ── What views read of the desk (decision 0184 §4), the copies the host runs, `[action] when` (§7) ────────────
 
 /** The key of an extension pane's running copy (plan 63's wire): `<ext>:<pane>@<paneId>`. */
@@ -450,14 +518,16 @@ export interface Copy {
   ext: string;
   pane: string;
   id: string;
+  /** Its folder is a place: the host lends it no session's folder and no session's machine. */
+  place?: true;
 }
 /** `viewers`: the other kinds that draw an item of a pane (decision 0212), each a copy more in it, however many files it draws. */
-export const copiesOf = (tabs: DeskTab[], viewers: (p: Pane) => string[] = () => []): Copy[] =>
+export const copiesOf = (tabs: DeskTab[], viewers: (p: Pane) => string[] = () => [], inPlace: (t: DeskTab) => boolean = () => false): Copy[] =>
   tabs.flatMap((t) =>
     t.panes.filter(isExt).flatMap((p) =>
       [p.kind!, ...viewers(p)].map((kind) => {
         const [ext, pane] = kind.split(":");
-        return { key: copyKey({ ...p, kind }), ext, pane, id: p.id };
+        return { key: copyKey({ ...p, kind }), ext, pane, id: p.id, ...(inPlace(t) ? { place: true as const } : {}) };
       }),
     ),
   );
@@ -502,8 +572,9 @@ export interface DeskSession {
  * The `desk` a view reads (decision 0184 §4): folders, tabs, panes, sessions, and the folder and tab in front. Titles,
  * kinds, ids and items only: never a pane's `state` nor an item's `props` (another extension's content).
  * `folderOf`: each tab's folder, by tab id. A folder has no directory of its own here: its first session's is given.
+ * `view`: the pane kind that fills the folder, a place's only.
  */
-export function deskOf(d: { lay: Lay; folders: string[]; folderOf: Record<string, string>; front: string | null; sessions: DeskSession[]; local: string }) {
+export function deskOf(d: { lay: Lay; folders: FolderRow[]; folderOf: Record<string, string>; front: string | null; sessions: DeskSession[]; local: string }) {
   const tabs = d.lay.tabs.map((t) => ({ id: t.id, folder: d.folderOf[t.id] ?? null, title: tabName(t), layout: t.panes.length > 1 ? t.split : "one", panes: t.panes.map((p) => p.id), active: t.id === d.lay.shown }));
   const panes = d.lay.tabs.flatMap((t) =>
     t.panes.map((p) => ({
@@ -519,9 +590,9 @@ export function deskOf(d: { lay: Lay; folders: string[]; folderOf: Record<string
       focused: p.id === d.lay.focus,
     })),
   );
-  const folders = d.folders.map((name) => {
+  const folders = d.folders.map(({ name, view }) => {
     const first = d.sessions.find((s) => s.folder === name);
-    return { id: name, name, dir: first?.dir ?? "", machine: first?.machine ?? d.local, tabs: tabs.filter((t) => t.folder === name).map((t) => t.id) };
+    return { id: name, name, dir: first?.dir ?? "", machine: first?.machine ?? d.local, tabs: tabs.filter((t) => t.folder === name).map((t) => t.id), ...(view ? { view } : {}) };
   });
   // `id` is still the name (views match it to a pane's `session`); `sessionId` is the one that stays.
   const sessions = d.sessions.map((s) => ({ id: s.name, ...(s.id ? { sessionId: s.id } : {}), name: s.name, dir: s.dir ?? "", machine: s.machine ?? d.local, folder: s.folder, running: s.running, agent: s.agent }));

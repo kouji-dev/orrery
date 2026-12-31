@@ -9,6 +9,7 @@ import { loadKeys } from "./keybind.js";
 import { troubleOf, unknownLine, type ConfigState } from "./notices.js";
 import { loadFileLayout } from "./panes.js";
 import { syncRail } from "./rail.js";
+import { takeWrites } from "./session-menu.js";
 import { loadMode } from "./shell.js";
 import { syncFolded } from "./sidebar.js";
 import { loadAbout } from "./screens/settings.js";
@@ -60,8 +61,9 @@ function sync() {
   void syncRail();
   void loadAbout();
   // `system` follows the computer and is resolved by the host at start: only a named theme is taken here.
-  void call<{ look?: { theme?: string }; layout?: { open?: unknown } }>("about").then((a) => {
+  void call<{ look?: { theme?: string }; layout?: { open?: unknown }; writes?: unknown }>("about").then((a) => {
     takeOpen(a?.layout?.open);
+    takeWrites(a?.writes);
     const t = a?.look?.theme;
     if ((t === "dark" || t === "light") && t !== lookName()) setLook(t);
   }, () => undefined);

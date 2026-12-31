@@ -2,16 +2,17 @@
 # Reload, History and Open in your browser drawn by `views/page.tsx`; a file or folder of this computer served on
 # loopback by the app (`orrery.serveLocal`). The globe in a session's header, running or stopped (`[action.open]`) runs `browser.open`,
 # which `views/open.tsx` declares: it is always loaded for that, and as Go to's "Open a web page" it asks for an address.
+# The same page fills a folder of its own (`[app.folder]`, decision 0215): one comes with the extension, the button in the bar makes more.
 api = "orrery-ext/2"
 runtime = "none"
 
 [extension]
 id = "browser"
-version = "0.1.1"
+version = "0.2.0"
 
 [listing]
 title       = "Browser"
-description = "Web pages and files of this computer beside a session, with an address bar, back, forward and history."
+description = "Web pages and files of this computer, beside a session or in a folder of their own, with an address bar and history."
 
 [requires]
 # The page's web view: any http and https address the person types, and files of this computer.
@@ -29,23 +30,29 @@ entry = "views/page.tsx"
 title = "Web page"
 icon  = "globe"
 
+# All of a folder's place, with no session around it; `many`: more than one, 12 at most.
+[app.folder]
+pane = "page"
+many = true
+
 [action.open]
 on    = "pane:terminal"
 icon  = "globe"
 title = "Open a web page beside this session"
 run   = "browser.open"
 
-# What an agent runs with `orrery command run web.<id>`: registered by `views/actions.ts` (loaded by `views/open.tsx`),
+# What an agent runs with `orrery command run browser.<id>`: registered by `views/actions.ts` (loaded by `views/open.tsx`),
 # described the same here, so they are known before any view loads. `test/actions.test.ts` checks the two agree.
 # `[action.open]` above is the globe button; these ids differ from it on purpose.
 
 [action.open-page]
-title       = "Open a web page beside a session"
-description = "Opens a web page, or a file or folder of this computer, in a new pane beside a session, and returns its page id."
+title       = "Open a web page beside a session or in a folder"
+description = "Opens a web page, or a file or folder of this computer, beside a session or in a folder of its own, and returns its page id."
 exposed     = true
 [action.open-page.input]
 url     = { type = "string", description = "An http(s) address, localhost:3000, or an absolute path, ~/path or file:// address." }
 session = { type = "string", optional = true, description = "The session to open beside. Default: the session that runs this." }
+place   = { type = "string", optional = true, description = "pane, beside a session (default), or folder, a folder of its own in the sidebar, which only the person closes." }
 [action.open-page.returns]
 page = "string"
 url  = "string"
@@ -93,7 +100,7 @@ url  = "string"
 
 [action.pages]
 title       = "List open web pages"
-description = "Lists every open web page with its page id, address and title."
+description = "Lists every open web page with its page id, address, title and place: pane, or folder for one in a folder of its own."
 exposed     = true
 [action.pages.returns]
 pages = "array"
@@ -113,7 +120,7 @@ error   = "string"
 
 [action.close]
 title       = "Close a web page"
-description = "Closes an open web page's pane."
+description = "Closes an open web page's pane; refused for a page in a folder of its own, which only the person closes."
 exposed     = true
 [action.close.input]
 page = { type = "string", optional = true, description = "A page id from open-page or pages. Default: the page beside your session." }

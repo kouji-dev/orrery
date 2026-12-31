@@ -18,11 +18,18 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - Agents and extensions can create and remove sessions: `orrery.session.create` and `orrery.session.remove`. A new session starts behind the tab in front; the bottom of the window says who made it, with **Open** and **Undo**. Its first prompt is sent with no press only where the same agent already runs in that folder and has worked; else you press **Send**. **Undo** stops a prompt not yet sent.
 - You are asked when it gets to be many (more than 5 new sessions in 10 minutes or 20 in a day, 3 deletes in 10 minutes or 20 in a day), and before a caller deletes a running session or one with a worktree. A yes to such a question counts from half a second after it shows.
 - No agent and no extension starts an agent that a repository's own extension declares.
+- An extension can have a folder of its own: its page fills the window, with no session around it, and its row has its icon. If you have **Browser**, version 0.2.0 brings its folder, pinned. For one more page, press the folder button in the bar of a web page beside a session. To be rid of the only one, right-click it: **Turn off Browser** turns off its pages beside your sessions too, with Undo.
+- Agents and extensions can make such a folder, never a pinned one: `browser.open-page` takes `place`. The bottom of the window says who made it, with **Open** and **Undo**. Only you pin, close or delete it.
+- Your agent can write the line of a folder and of a session, for those you did not write yourself. It is off. **Settings**, **Your agent** says what is sent, to which company and what pays before you say yes. Only Claude Code can today, and Anthropic's terms for this are not settled: read them first.
+- **Settings**, **Cost** shows what those questions used: tokens, an estimated price and each question, by day, week, month or year. Your own sessions are not in it.
+- Before going back to an older version: 0.30.21 shows an extension's folder as an ordinary one with the page in a tab, and asks your agent nothing.
 - A pane's header shows the agent, and the model and effort it was started with.
 - `focus` never takes you away from what you type: after a key in the last 5 seconds, a line offers **Show** instead.
 - A running session renamed in its tab keeps running under the new name. It showed as stopped.
 - Each session has an `id` in `config-ade.toml`, written once by the app. Before going back to an older version, remove the `id` lines of `[[sessions]]`: it does not start a session that has one.
 - Enter says no to a question that shows over a terminal, as it does everywhere else. It did nothing there before.
+- An extension's pane without items comes back after a restart without the empty bar over its page.
+- The keys `1` to `9` count the tabs of the folder in front, as they stand in the strip. They counted those of every folder.
 - A session opened from a folder that shows no tab comes to the front when it is in another folder. It started and stayed out of sight.
 
 ## 0.30.21

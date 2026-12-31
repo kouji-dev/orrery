@@ -192,7 +192,9 @@ pub fn run_as(core: &Core, config: &AdeConfig, look: Look) -> std::process::Exit
         eprintln!("orrery-desktop: could not start the window's thread: {e}");
         return std::process::ExitCode::FAILURE;
     }
-    std::process::exit(ended.recv().unwrap_or(1))
+    let code = ended.recv().unwrap_or(1);
+    crate::agent_ask::end();
+    std::process::exit(code)
 }
 
 /// macOS: nsh's runner opens the window and owns its loop. Each view is a child `NSView` over the window's content,
@@ -508,6 +510,7 @@ mod mac {
                 && !pass.tick(sys, core, config, look)
             {
                 // Quit: sessions live in the node.
+                crate::agent_ask::end();
                 std::process::exit(0);
             }
         });

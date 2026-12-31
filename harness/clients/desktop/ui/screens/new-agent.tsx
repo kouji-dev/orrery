@@ -8,11 +8,11 @@ import { nameProblem, renameAgent, sendText, startModel, type Launcher } from "a
 import { call, explain } from "app/orrery.js";
 import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } from "app/state.js";
 import { newPrompt } from "app/wiring.js";
-import { act, defaultShell, defaults, draft, folders, home, load, loaded, saveFolder, saveSession, sessions, shells, type Session } from "../sessions.js";
+import { act, defaultShell, defaults, draft, home, load, loaded, saveFolder, saveSession, sessionFolders, sessions, shells, type Session } from "../sessions.js";
 import { closeForGood, refusal, start, startSession } from "../lifecycle.js";
 import { saveRefusal } from "../trouble.js";
 import { FieldButton, PathField } from "../path-field.js";
-import { openSession, shownFolder, splitPane, swapPane } from "../tabs.js";
+import { openSession, sessionFront, splitPane, swapPane } from "../tabs.js";
 import { landIn } from "../switcher.js";
 import {
   BRANCHES,
@@ -125,7 +125,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const name = signal(editing?.name ?? "");
   // Every session is in a folder (decision 0179): the one asked for, else the one in front now (a key, Commands), not
   // the one in front at the last save.
-  const folder = signal(editing ? (editing.folder ?? "") : (wanted.folder ?? untracked(shownFolder) ?? untracked(folders).find((f) => f.shown)?.name ?? untracked(folders)[0]?.name ?? ""));
+  const folder = signal(editing ? (editing.folder ?? "") : (wanted.folder ?? untracked(sessionFront) ?? ""));
   const newFolderName = signal("");
   const dir = signal(editing?.dir ?? preset ?? "");
   // Run: an agent's launcher id, else a shell (`undefined`: the default shell; null: the system's).
@@ -383,7 +383,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const nameField = <Field value={name()} onChange={({ value }: any) => name.set(value)} onSubmit={() => void create()} placeholder={namePh()} autoFocus />;
   const folderPick = (
     <Pick
-      options={[...(folders().length ? [] : [{ value: "", label: "home" }]), ...folders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
+      options={[...(sessionFolders().length ? [] : [{ value: "", label: "home" }]), ...sessionFolders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
       value={folder()}
       onChange={(v) => folder.set(v)}
     />

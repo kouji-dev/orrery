@@ -371,6 +371,9 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0210](decisions/0210-a-folder-says-what-it-is-and-a-session-what-it-is-for.md) | Proposed. A folder's row has a line (a description, else the folder its sessions share) and a session's header one (the person's, else its agent's title); no model is asked; a title never stands beside a question. Amends 0165 and 0179 §2. |
 | [0211](decisions/0211-a-stop-ends-what-runs-under-the-session.md) | Proposed. Stop and Delete end a session's program and what runs under it by living parents; what detached itself is named, with End them, and never ended by the Stop. Amends 0145 §3 and 0187. |
 | [0212](decisions/0212-a-file-opens-in-files-and-a-viewer-may-draw-it.md) | Proposed. A file is always an item of the Files pane; an extension whose manifest `[opens]` its ending may draw it, Text one press away in the app's own switch; the press is kept in `[layout.open]`, and what a folder brings never decides. Amends 0184 §3. |
+| [0213](decisions/0213-the-app-asks-the-persons-own-agent.md) | Proposed. The app asks the person's own agent, text in and text out with no tools, and writes the lines of folders and sessions with it; off until they say yes to what is sent, where and who pays; a repository's file has no say, and views, extensions and agents cannot ask. Amends 0210. |
+| [0214](decisions/0214-what-the-app-asks-has-a-cost-shown.md) | Proposed. Every question the app asked an agent is recorded without its text and shown in Settings › Cost with the CLI's own tokens and price; the person's sessions are not counted. Amends 0185. |
+| [0215](decisions/0215-an-extension-can-have-a-folder.md) | Proposed. An extension's page may fill a folder of its own (`[app.folder]`, `desk.openFolder`), with no session in it; only the person pins, closes or deletes one. Amends 0184 §5 and 0208. |
 
 ## 6 · Open questions
 

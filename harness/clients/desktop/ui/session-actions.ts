@@ -25,7 +25,7 @@
 // and the answer says so.
 // `remove`: never a worktree or a branch; a session's terminal is its name on its machine. A session that starts
 // while the person is asked is kept (`CHANGED`).
-import { untracked } from "nsh";
+import { effect, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { LOCAL, alive, current, say, screen, tabs, viewFocus, type Tab } from "app/state.js";
 import { effortsOf, modelsOf, nameProblem, pendingSend, renaming, sendText, type Launcher } from "app/panels.js";
@@ -35,11 +35,14 @@ import { addWorktree, git, startSaved, type NoWorktree } from "./create.js";
 import { feedbackOpen } from "./feedback-dialog.js";
 import { confirm, endAll, keepFound, liveStates, remove, settled, startSession, stateOf, tabsOf, takenNames, undoOffer } from "./lifecycle.js";
 import { ASK_MS, DECLINED, FAILED, LATE, LOOK, MAX_STARTS, NOT_RENAMED, NOT_SAVED, NOT_SAVED_WORKTREE, NOT_STARTED_NOTE, NO_HOLDS_MS, PROMPT_NOTE, QUESTION_WAITS, RUNS_ELSEWHERE, UNANSWERED, UNDONE_NOTE, WORKSPACE_LIST, createQuestion, createdLine, deletedLine, forCaller, halfRenamed, late, limitWords, listOf, markProblem, nameRefusal, noFolder, notRead, notRemoved, notStarted, ours, promptAsks, removedLine, renamedLine, repositoryAgent, resolve, showLine, showsOver, takenNote, tooLate, typing, undoRefusal, undoneLine, whoOf, workedThere, workspaceRefusal, worktreeRefused, type Asking, type Limit, type Made, type Refused } from "./session-acts.js";
+import type { PaneOpts } from "./arrange.js";
+import { plainLine } from "./lines.js";
+import { sessionsWord } from "./menus.js";
 import { renameRow, renamingSession } from "./session-menu.js";
-import { folderOf, folders, home, load, loaded, ownDefaults, removeSession, saveSession, sessionOfId, sessions, setFolderOpen, type Session } from "./sessions.js";
+import { folderOf, folders, home, load, loaded, ownDefaults, removeFolder, removeSession, savePlace, saveSession, sessionFolders, sessionOfId, sessions, setFolderOpen, setFolderPinned, unasked, type Session } from "./sessions.js";
 import { BRANCHES, HEAD, REMOTES, agentProblem, defaultName, parseBranches, parseHead, parseOrigin, pickProblem, uniqueName, worktreePlan } from "./spawn.js";
 import { callerOffer } from "./statusbar.js";
-import { openBehind, showSession, shownFolder, shownTab, whereOpen } from "./tabs.js";
+import { addPlace, kindOf, openBehind, paneHooks, placeOf, placeWith, sessionFront, showFolder, showSession, shownTab, whereOpen } from "./tabs.js";
 import { saveRefusal } from "./trouble.js";
 
 /** What the host asks. `caller`: an agent's terminal id (`session`), or an extension's id and listing title. `ask`: the limit that was reached, so the person is asked first. */
@@ -305,10 +308,9 @@ async function planCreate(input: Record<string, unknown>, caller: Act["caller"])
 
   // An existing folder of the sidebar: none is made. Left out: an agent's own session's, else the one in front (the
   // person may be in another folder than the agent that asks).
-  const all = folders().map((f) => f.name);
+  const all = sessionFolders().map((f) => f.name);
   if (given("folder") && !all.includes(given("folder"))) refuse(noFolder(given("folder"), all));
-  const front = () => shownFolder() ?? folders().find((f) => f.shown)?.name ?? all[0] ?? "";
-  const folder = given("folder") || (who.session && sessions().some((s) => s.name === who.session) ? folderOf(who.session) : front());
+  const folder = given("folder") || (who.session && sessions().some((s) => s.name === who.session) ? folderOf(who.session) : (sessionFront() ?? ""));
 
   // `path`: the stored folder the host matched. Left out: an agent's own terminal's directory; an extension's: home.
   // Its branch is saved with the row, as New session does. `why`: git could not be asked (an older host, no git).
@@ -342,7 +344,7 @@ async function planCreate(input: Record<string, unknown>, caller: Act["caller"])
 function stillFits(p: Plan) {
   if (sessions().some((s) => s.workspace)) refuse(WORKSPACE_LIST);
   if (saveRefusal()) refuse(notRead("session"));
-  const all = folders().map((f) => f.name);
+  const all = sessionFolders().map((f) => f.name);
   if (p.folder && !all.includes(p.folder)) refuse(noFolder(p.folder, all));
 }
 
@@ -545,6 +547,54 @@ async function removeById(id: string, caller: Act["caller"], limit: Limit | unde
   return { id, name: s.name, removed: true, ...done };
 }
 
+// ── Places (`[[folders]] view`, 0215): a folder made for a view, and what the host did unasked ──────────────────────
+
+/** One at a time: the name is read from the list the one before wrote. */
+const inFolders = turns();
+/**
+ * A folder that `kind` fills, behind what is in front, with a line that opens it or takes it back. Without `many` the one
+ * there is answers. Never pinned: nothing tells a press on a view's button from an agent's call, and only the person pins (0208).
+ */
+async function makeFolder(a: Record<string, unknown>): Promise<{ folder: string; pane: string }> {
+  const kind = typeof a.kind === "string" ? a.kind : "";
+  const k = untracked(() => kindOf(kind));
+  if (!k?.folder) throw new Error(`${kind || "no kind"} fills no folder: pass the pane that [app.folder] of your orrery.toml names`);
+  const rows = untracked(folders);
+  if (rows.some((f) => f.workspace)) throw new Error("no folder made: this window shows the folders of the repository's config-ade.toml. Try again in a window opened elsewhere");
+  const no = saveRefusal();
+  if (no) throw new Error(`no folder made: ${no}`);
+  const o: PaneOpts = typeof a.state === "string" ? { state: a.state } : {};
+  const had = k.folder.many ? undefined : rows.find((f) => f.view === kind);
+  if (had) return { folder: had.name, pane: untracked(() => placeOf(had.name))?.page?.id ?? addPlace(had.name, kind, o) };
+  const label = k.extTitle ?? k.title;
+  const typed = [...plainLine(typeof a.title === "string" ? a.title : "")].slice(0, 64).join("").trimEnd();
+  const name = uniqueName(typed || k.title, rows.map((f) => f.name));
+  await savePlace(name, kind, false);
+  const pane = addPlace(name, kind, o);
+  // By its page, not its name: the person may rename it while the line shows.
+  const now = () => placeWith(pane);
+  const undo = async () => {
+    const at = now();
+    if (at === undefined) return;
+    if (untracked(folders).some((f) => f.name === at && f.pinned)) await setFolderPinned(at, false);
+    await removeFolder(at);
+  };
+  callerOffer(`${label} made the folder “${name}”`, "Undo", () => void undo().catch((e) => say(`✗ ${explain(e)}`)), "Dismiss · the folder stays", "undo", { label: "Open", act: () => now() !== undefined && showFolder(now()!) });
+  return { folder: name, pane };
+}
+/** Says what the host did to the folders unasked: made one for an extension, moved sessions out of one that became an extension's. */
+function watchPlaces() {
+  effect(() => {
+    const { added = [], moved = [] } = unasked();
+    untracked(() => {
+      for (const m of moved) say(`“${m.folder}” is an extension's folder now: its ${sessionsWord(m.sessions)} moved to “${m.to}”`);
+      if (added.length === 1) callerOffer(`${added[0]} has a folder now`, "Open", () => showFolder(added[0]));
+      else if (added.length) say(`${added.length} extensions have a folder now`);
+    });
+  });
+  // An extension installed, removed or switched: the host makes its folder as it answers this.
+  on("extensions.changed", () => void load().catch(() => undefined));
+}
 /** The first read of the sessions, on its way: the calls that come before it ends wait for the one. */
 let reading: Promise<unknown> | undefined;
 
@@ -558,7 +608,7 @@ async function run(a: Act, webFocused: () => boolean): Promise<unknown> {
   if (a.what === "create") return create(a.input ?? {}, a.caller, limit);
   if (a.what === "remove") return removeById(id, a.caller, limit);
   const who = whoIs(a.caller);
-  if (a.what === "list") return listOf(sessions(), liveStates(), folders().map((f) => f.name), who.session);
+  if (a.what === "list") return listOf(sessions(), liveStates(), sessionFolders().map((f) => f.name), who.session);
   if (a.what === "focus") return focus(id, who, webFocused);
   if (a.what === "open") return open(id);
   return refuse({ why: `no session action ${String(a.what)}`, fix: "use list, open, focus, rename, create or remove" });
@@ -579,5 +629,7 @@ export function watchSessionActions(webFocused: () => boolean) {
       (e) => answer({ ok: false, refused: refusedOf(e), ...((e as { declined?: boolean } | null)?.declined ? { declined: true as const } : {}) }),
     );
   });
+  paneHooks.openFolder = (a) => inFolders(() => makeFolder(a));
+  watchPlaces();
   void call("sessionActions", { op: "asker" }).catch(() => undefined);
 }

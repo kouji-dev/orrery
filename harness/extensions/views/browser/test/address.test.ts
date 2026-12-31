@@ -1,6 +1,6 @@
 // The address bar's rules, moved here from the desktop's `arrange.ts` self-check with the web page (decision 0184 §9).
 import { describe, expect, it } from "vitest";
-import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, toUrl, webName } from "../views/address";
+import { ago, bare, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, plainTitle, toUrl, webName } from "../views/address";
 
 describe("an address", () => {
   it("gets its scheme when typed without one", () => {
@@ -27,6 +27,23 @@ describe("an address", () => {
   });
   it("names a page by its file or folder, else its address", () => {
     expect([webName("file:///C:/site/a%20b.html"), webName("file:///C:/site/"), webName("http://localhost:3000/"), webName("")]).toEqual(["a b.html", "site", "localhost:3000", "Web page"]);
+  });
+});
+
+describe("what leaves a folder's page", () => {
+  it("never has the name and password of an address", () => {
+    expect(["https://me:pw@a.b/x?t=1", "https://me@a.b", "https://a.b/@me/x@y", "file:///C:/me@a.html"].map(bare)).toEqual(["https://a.b/x", "https://a.b", "https://a.b/@me/x@y", "file:///C:/me@a.html"]);
+    expect(plainTitle("https://me:pw@a.b/x?t=1", "me:pw@a.b/x?t=1")).toBe("a.b/x");
+    expect(plainTitle("https://me:pw@a.b/x", "Loading https://me:pw@a.b/x")).toBe("Loading https://a.b/x");
+  });
+  it("is the address without query and fragment; a path keeps its #", () => {
+    expect(["https://a.b/x?t=1#z", "https://a.b/#t", "file:///C:/a.html?q", "C:\\C#\\a.html", ""].map(bare)).toEqual(["https://a.b/x", "https://a.b/", "file:///C:/a.html", "C:\\C#\\a.html", ""]);
+  });
+  it("is the page's title, never the query a page without one shows", () => {
+    expect(plainTitle("https://a.b/x?t=1", "What is new? · Issue #12")).toBe("What is new? · Issue #12");
+    expect(plainTitle("https://a.b/x?t=1", "a.b/x?t=1")).toBe("a.b/x");
+    expect(plainTitle("https://a.b/x?next=/y/", webName("https://a.b/x?next=/y/"))).toBe("a.b/x");
+    expect([plainTitle("https://a.b/", ""), plainTitle("~/site/index.html", ""), plainTitle("", "")]).toEqual(["a.b", "index.html", "Web page"]);
   });
 });
 

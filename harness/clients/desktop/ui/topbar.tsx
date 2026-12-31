@@ -12,12 +12,12 @@ import { UpdateChip } from "./update.js";
 import { openChangelog } from "./screens/changelog.js";
 import { WinButtons, barInset } from "./winbuttons.js";
 import { markOf, popup, shellActs, tabOf, watchMenus } from "./bits.js";
-import { folders, sessions, sessionsIn } from "./sessions.js";
-import { closeFolder, cycleTab, folderTabs, openFolders, showFolder, shownFolder } from "./tabs.js";
-import { Plate, folderMenuOf } from "./rail.js";
+import { drawnFolders, sessions, sessionsIn } from "./sessions.js";
+import { closeFolder, cycleTab, folderTabs, openFolders, placeOf, showFolder, shownFolder } from "./tabs.js";
+import { Plate, folderMenuOf, placeIcon, smallTip } from "./rail.js";
 import { MORE_W, PIN_W, TAB_W, pinnedDrawn, stripFit } from "./pins.js";
 import { strongest } from "./spawn.js";
-import { overflowMenu, sessionsWord } from "./menus.js";
+import { overflowMenu } from "./menus.js";
 import { olderWaits, restartNow } from "./heal.js";
 import { olderChip } from "./heal-lines.js";
 
@@ -124,7 +124,7 @@ function FolderStrip() {
   const list = () => openFolders();
   // The bar's order, split once per change: the pinned names, and the two groups in it.
   const parts = computed(() => {
-    const pins = new Set(folders().filter((f) => f.pinned).map((f) => f.name));
+    const pins = new Set(drawnFolders().filter((f) => f.pinned).map((f) => f.name));
     const open = list();
     return { pins, pinned: open.filter((f) => pins.has(f)), rest: open.filter((f) => !pins.has(f)) };
   });
@@ -150,7 +150,7 @@ function FolderStrip() {
     wheel -= n;
     if (n) first.set(Math.max(0, Math.min(fit().start + n, parts().rest.length - fit().rest)));
   };
-  const more = (e: any) => popup(overflowMenu(list().map((f) => ({ id: f, name: f, kind: parts().pins.has(f) ? ("pinned" as const) : ("folder" as const) })), shownFolder()), showFolder, e, { w: MORE_W, h: 24 });
+  const more = (e: any) => popup(overflowMenu(list().map((f) => ({ id: f, name: f, kind: parts().pins.has(f) ? ("pinned" as const) : ("folder" as const), icon: placeIcon(f) })), shownFolder()), showFolder, e, { w: MORE_W, h: 24 });
   return (
     <View
       testID="folderstrip"
@@ -167,7 +167,8 @@ function FolderStrip() {
         {(f: () => string) => {
           const on = () => shownFolder() === f();
           const run = () => folderRun(f());
-          const count = () => sessionsIn(f()).length;
+          // A place's: what its page says of itself (its badge), or nothing.
+          const count = () => (placeIcon(f()) ? (placeOf(f())?.page?.badge ?? "") : String(sessionsIn(f()).length));
           const pin = () => parts().pins.has(f());
           // Pinned in a crowded bar: `PIN_W` wide, the sidebar's plate (its initial, its sessions' state) and the pin.
           const small = () => pin() && crowded();
@@ -177,9 +178,8 @@ function FolderStrip() {
               onPress={() => showFolder(f())}
               onContextMenu={(e: any) => folderMenuOf(f(), e)}
               // A pin is a shape only: said in words for a screen reader.
-              accessibilityLabel={`Folder ${f()}${pin() ? ", pinned" : ""}`}
-              // Small, it shows no name and no count: the tooltip has them.
-              tooltip={tip(small() ? `${f()} · ${sessionsWord(count())} · pinned` : undefined)}
+              accessibilityLabel={`Folder ${f()}${placeIcon(f()) ? ", extension" : ""}${pin() ? ", pinned" : ""}`}
+              tooltip={tip(small() ? smallTip(f()) : undefined)}
               hoverStyle={deskTab(on()).hoverStyle}
               focusVisibleStyle={focusRing()}
               style={{
@@ -196,9 +196,9 @@ function FolderStrip() {
               }}
             >
               {on() ? deskTabLine() : null}
-              {small() ? <Plate name={f()} at={-5} /> : <Icon name="folder" size={13} tone={on() ? "ac" : "d"} />}
+              {small() ? <Plate name={f()} at={-5} /> : <Icon name={placeIcon(f()) ?? "folder"} size={13} tone={on() ? "ac" : "d"} />}
               {small() ? null : <Text tooltip={tip(f())} style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: on() ? palette.ink : palette.d, fontSize: 13, fontWeight: on() ? "500" : "400" }}>{f()}</Text>}
-              {small() ? null : <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{String(count())}</Text>}
+              {small() ? null : <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2, flexShrink: 0 }}>{count()}</Text>}
               {/* The strongest state of its sessions, the window's one mark (UX C7): none while all are stopped. Small, the plate has it. */}
               {small() ? null : <StateMark state={run} />}
               {/* Pinned: the pin where the ✕ is, in the ✕'s 24-point box, so the tab is as wide either way. Not a
@@ -210,7 +210,7 @@ function FolderStrip() {
                   <Icon name="pin" size={12} tone="d" />
                 </View>
               ) : (
-                <IconButton icon="close" size="sm" dim={!on()} title="Close · the folder and its sessions stay" label={`Close folder ${f()}`} onPress={() => closeFolder(f())} />
+                <IconButton icon="close" size="sm" dim={!on()} title={placeIcon(f()) ? "Close · the folder stays" : "Close · the folder and its sessions stay"} label={`Close folder ${f()}`} onPress={() => closeFolder(f())} />
               )}
             </View>
           );

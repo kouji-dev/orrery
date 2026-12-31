@@ -285,6 +285,42 @@ async fn hooks_say_what_it_is_doing_and_attached_clients_hear_it() {
         .expect("closed");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn said_answers_the_first_prompt_and_the_last_answer_cut() {
+    let table = TerminalTable::new();
+    let id = open(&table, long());
+    let ask = |request: Value| table.answer(&request, None);
+    let said = || ask(json!({ "t": "terminal.said", "terminal": id }));
+    assert_eq!(said().expect("answered"), json!({}), "nothing said yet");
+    let mut rx = attach(&table, &id);
+    assert_eq!(next_state_frame(&mut rx).await["state"], "running");
+    for (state, key, words) in [
+        ("working", "prompt", "Rework refunds"),
+        ("done", "answer", "Which ones?"),
+        ("working", "prompt", "All of them"),
+        ("done", "answer", "é".repeat(3000).as_str()),
+        ("working", "x", ""),
+        ("done", "x", ""),
+    ] {
+        ask(json!({ "t": "terminal.notify", "terminal": id, "state": state, key: words }))
+            .expect("taken");
+        assert_eq!(
+            next_state_frame(&mut rx).await,
+            json!({ "t": "terminal.state", "terminal": id, "state": state }),
+            "the words are on no frame"
+        );
+    }
+    assert_eq!(
+        said().expect("answered"),
+        json!({ "prompt": "Rework refunds", "answer": "é".repeat(2000) })
+    );
+    let list = ask(json!({ "t": "terminal.list" })).unwrap().to_string();
+    assert!(!list.contains("refunds"), "{list}");
+    assert!(!format!("{table:?}").contains("refunds"));
+    ask(json!({ "t": "terminal.close", "terminal": id })).expect("closed");
+    assert!(said().unwrap_err().contains("terminal.list"));
+}
+
 /// The next `terminal.state` frame.
 async fn next_state_frame(rx: &mut mpsc::Receiver<Value>) -> Value {
     loop {

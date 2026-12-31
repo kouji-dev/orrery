@@ -1,11 +1,15 @@
 // A web page (decisions 0178, 0181; the Browser extension's `[pane.page]`, 0184 §9; board `design/desktop/desktop.dc.html`
 // › webbrowser-tab, webbrowser-states): a page beside a session. The app draws the pane's card and header (its title,
 // close); this draws the browser's bar under it: Back, Forward, Reload or Stop, the address (a lock for https, a globe
-// for http, a file for this computer), History, Open in your browser. The address is the pane's saved state
-// (`desk.self.save`, kept in `[[tabs]]` as `browser:page <address>`); the page's title names its tab (`desk.self.setTitle`).
+// for http, a file for this computer), History, Give this page a folder, Open in your browser. The address is the pane's
+// saved state (`desk.self.save`, kept in `[[tabs]]` as `browser:page <address>`); the page's title names its tab
+// (`desk.self.setTitle`).
 //
 // Keys, while the pane has the keyboard: Ctrl+L selects the address, Ctrl+R reloads, Ctrl+H opens History, Alt+Left and
 // Alt+Right go back and forward, Esc puts the page's address back, closes History or stops a load.
+//
+// In a folder of its own (`[app.folder]`, decision 0215) the same view has the whole folder: no folder button there, "this page" where
+// a pane says "this pane", and its title never holds the address's query, since every view and agent can read titles.
 //
 // An agent drives the pane through the `browser.*` described actions (`views/actions.ts`, registered by `open.tsx`).
 //
@@ -18,9 +22,9 @@
 import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
 import { desk, notify, openUrl, setShared, shared } from "@getorrery/app";
-import { keys as mail, type Ans, type Cmd, type PageState } from "./actions";
+import { inFolder, KIND, keys as mail, makesFolders, why, type Ans, type Cmd, type PageState } from "./actions";
 import { Button, cutMiddle, Empty, focusRing, fs, Icon, IconButton, Input, ds, palette, tip } from "@getorrery/app/ui";
-import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, toUrl, webName, type Seen } from "./address";
+import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, plainTitle, toUrl, webName, type Seen } from "./address";
 
 /** `orrery.serveLocal`: the app's, reached by this pane because its extension lists `file` under `[requires] web`. */
 const host = (nsh as any).host as { call(name: string, data: unknown): Promise<any> };
@@ -60,6 +64,10 @@ const hist = signal<Seen[]>([]);
 const histOn = signal(false);
 let ref: any = null;
 let input: any = null;
+/** This page is in a folder of its own; true too until the app said where it is. */
+const alone = () => inFolder(desk.pane()?.id ?? "");
+/** What History and the notices call this. */
+const here = () => (alone() ? "this page" : "this pane");
 /** Each served root's loopback base → its `file:///…/`: the web view's moves under it are shown as the disk's. */
 const served: Record<string, string> = {};
 
@@ -69,7 +77,7 @@ function remember(shown: string, title = "") {
     url.set(shown);
     void desk.self.save(shown);
   }
-  void desk.self.setTitle(title || webName(shown));
+  void desk.self.setTitle(untracked(alone) ? plainTitle(shown, title) : title || webName(shown));
 }
 /** Loads `src` in the web view; `shown` is what the bar, History and `[[tabs]]` get. */
 function show(src: string, shown: string) {
@@ -110,7 +118,7 @@ function moved(e: any) {
   hist.update((h) => [{ url: at, title: s.loading ? (h.find((x) => x.url === at)?.title ?? "") : title, at: Date.now() }, ...h.filter((x) => x.url !== at)].slice(0, HIST_MAX));
 }
 function history() {
-  if (!untracked(hist).length) return notify("No page visited in this pane yet");
+  if (!untracked(hist).length) return notify(untracked(alone) ? "No page visited yet" : "No page visited in this pane yet");
   draft.set(null);
   histOn.update((on) => !on);
   // The address takes the keyboard, so Esc reaches the pane and closes History.
@@ -128,8 +136,19 @@ function escape() {
   ref?.stopLoading?.();
 }
 function outside() {
-  if (isLocal(url())) return notify("✗ A file from this computer opens in this pane only: open it from your file manager");
+  if (isLocal(url())) return notify(`✗ A file from this computer opens in ${here()} only: open it from your file manager`);
   if (url()) void openUrl(url()).then((r) => r.ok || notify("✗ Your browser did not open: copy the address from the bar"));
+}
+let making = false;
+/** Copies the page into a folder of its own; only the person pins it, from its menu (0208). The pane stays as it is, and the app says the folder is there. */
+async function giveFolder() {
+  const at = untracked(url);
+  if (!at) return notify("Type an address first, then give the page a folder");
+  if (making) return;
+  making = true;
+  const r = await desk.openFolder(KIND, { title: plainTitle(at, untracked(() => desk.pane()?.title) ?? ""), state: at });
+  making = false;
+  if (!r.ok) notify(`✗ ${why(r)}`);
 }
 
 export default function Page() {
@@ -213,6 +232,7 @@ export default function Page() {
           </View>
         </View>
         <IconButton icon="history" size={24} title="History · Ctrl+H" label="History" active={histOn()} onPress={history} />
+        {makesFolders() && !alone() ? <IconButton icon="folder" size={24} title="Give this page a folder" label="Give this page a folder" tone={url() ? "d" : "dd"} onPress={() => void giveFolder()} /> : null}
         <IconButton icon="external" size={24} title="Open in your browser" label="Open in your browser" tone={url() && !isLocal(url()) ? "d" : "dd"} onPress={outside} />
       </View>
       {loading() ? <View style={{ height: 2, backgroundColor: ds.ind, flexShrink: 0 }} /> : null}
@@ -237,7 +257,7 @@ export default function Page() {
             {isLocal(url()) ? (
               <Empty tone="error" text="Cannot open this file" body={`${failed().replace(/\.+$/, "")}.`} action={<Button text="Try again" onPress={reload} />} />
             ) : url() ? (
-              <Empty tone="error" text={`Cannot reach ${hostOf(url())}`} body={`${failed().replace(/\.+$/, "")}. Start its server in the session, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />
+              <Empty tone="error" text={`Cannot reach ${hostOf(url())}`} body={`${failed().replace(/\.+$/, "")}. Start its server${alone() ? "" : " in the session"}, or check the address, then try again.`} action={<Button text="Try again" onPress={reload} />} />
             ) : (
               <Empty tone="error" text="Cannot open this address" body={`${failed().replace(/\.+$/, "")}. Type another address above.`} />
             )}
@@ -246,8 +266,8 @@ export default function Page() {
         {/* `.ss-webdrop`: History under its button, what is typed matched against it under the address. */}
         {rows().length ? (
           <View style={{ position: "absolute", left: 8, right: 8, top: 4, flexDirection: "row", justifyContent: histOn() ? "flex-end" : "flex-start", paddingLeft: histOn() ? 0 : 78 }}>
-            <View accessibilityLabel={histOn() ? "History of this pane" : "From history"} style={{ width: 460, flexShrink: 1, minWidth: 0, flexDirection: "column", padding: 4, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
-              <Text style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 5, color: palette.d, fontSize: fs.micro, letterSpacing: 1.2 }}>{histOn() ? "HISTORY · THIS PANE" : "FROM HISTORY"}</Text>
+            <View accessibilityLabel={histOn() ? `History of ${here()}` : "From history"} style={{ width: 460, flexShrink: 1, minWidth: 0, flexDirection: "column", padding: 4, borderRadius: 8, borderWidth: 1, borderColor: ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
+              <Text style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 5, color: palette.d, fontSize: fs.micro, letterSpacing: 1.2 }}>{histOn() ? `HISTORY · ${here().toUpperCase()}` : "FROM HISTORY"}</Text>
               {rows().map((h, i) => (
                 <View
                   onPress={() => go(h.url)}
@@ -266,13 +286,13 @@ export default function Page() {
               {histOn() ? (
                 <View
                   onPress={() => (hist.update((h) => h.filter((x) => x.url === untracked(url))), histOn.set(false))}
-                  accessibilityLabel="Clear this pane's history"
+                  accessibilityLabel={`Clear ${here()}'s history`}
                   focusVisibleStyle={focusRing()}
                   hoverStyle={{ backgroundColor: ds.elevHover }}
                   style={{ height: 28, marginTop: 4, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderTopWidth: 1, borderColor: ds.hair, cursor: "pointer" }}
                 >
                   <Icon name="trash" size={12} tone="d" />
-                  <Text style={{ color: palette.ink, fontSize: fs.meta }}>Clear this pane’s history</Text>
+                  <Text style={{ color: palette.ink, fontSize: fs.meta }}>{`Clear ${here()}’s history`}</Text>
                 </View>
               ) : null}
             </View>

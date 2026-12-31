@@ -102,7 +102,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
-- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`: an agent CLI New session in Orrery Desktop offers ([Launchers](launchers.md)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`, `ask`: an agent CLI New session in Orrery Desktop offers ([Launchers](launchers.md)). `[provides.launchers.ask]` says how it answers a question of the app ([Ask](launchers.md#ask)).
 
 And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 
@@ -217,6 +217,35 @@ A mistake is refused at load with the fix:
 | `grid = ["csv"]` with no `[pane.grid]` | This manifest declares no `[pane.grid]`: use one of the panes it has. |
 | `table = [".CSV"]`, `["*.csv"]` or `["drawio.svg"]` | Write an ending in small letters without dots, like `"csv"`. |
 | An empty list, or more than 32 endings | How many it lists: name 1 to 32. |
+
+## `[app.folder]`
+
+A folder of the [desktop app](../use/desktop.md#a-folder-an-extension-fills) that one of your panes fills, with no session and
+no tabs around it. The app makes one, pinned, when the person installs the extension or turns it on.
+
+```toml
+[pane.page]
+entry = "views/page.tsx"
+title = "Web page"
+icon  = "globe"
+
+[app.folder]
+pane = "page"
+many = true
+```
+
+| Key | Required | Values | Default |
+|---|---|---|---|
+| `pane` | Yes | The id of a `[pane.<id>]` of this manifest. The same pane may still open beside a session. | |
+| `many` | No | `true`: your view may make more folders with [`desk.openFolder`](views.md#a-folder-of-your-own), 12 in all. | `false`: one |
+
+The folder is called what `[listing] title` says, and has the pane's `icon`. The number at the end of its row is the pane's
+badge (`desk.self.setBadge`). It needs no line in `[requires]`.
+
+| You wrote | It says |
+|---|---|
+| `[app.folder]` with no `pane` | It names no `pane`: use one of yours. |
+| `pane = "home"` with no `[pane.home]` | It is no pane of this manifest: use one of the panes it has. |
 
 ## `[action.<id>]`
 
@@ -449,6 +478,10 @@ The text rules are under [Publish an extension](publish.md#names-and-description
 - An `orrery-ext/1` key that `/2` removed is refused before unknown keys are dropped, so it never loads silently with nothing shown.
 - A pane, a button or a menu item is Orrery Desktop's. An app from before panes ignores both tables and shows nothing.
 - `[opens]` is ignored by Orrery 0.30.21 and older, with a warning: the extension loads and opens no file. A manifest cannot say which app it needs.
+- `[app.folder]` is ignored by Orrery 0.30.21 and older, with a warning: the pane still opens beside a session.
+- An extension that comes with a repository gets no folder: only one the person installed does.
+- An unknown key in `[app]` or `[app.folder]` is a warning, not an error.
+- A folder made keeps its name when `[listing] title` changes: the person may have renamed it.
 - A pane's `entry` is JSX only for now; Rust and `.wasm` panes are refused. Each open pane runs its own copy of the view: memory grows with the panes open.
 - A button's `run` is not checked at load: a name no command answers fails when the button is pressed, with the reason.
 - On Windows, Orrery's own `process` extensions start with no console, and a program they start through the broker gets no window. An extension that starts a console program itself, outside the broker, would open one.

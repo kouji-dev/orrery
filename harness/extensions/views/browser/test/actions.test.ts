@@ -1,7 +1,7 @@
 // The `browser.*` described actions (views/actions.ts): one test each, a refusal each, and the manifest agreeing with the code.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { setShared, shared } from "@getorrery/app";
+import { desk, setShared, shared } from "@getorrery/app";
 import { createDouble, refuse, type Double } from "@getorrery/app/testing";
 import { actions, keys, registerActions, submitAddress, type Cmd, type PageState } from "../views/actions";
 
@@ -58,6 +58,9 @@ describe("the manifest and the code describe the same actions", () => {
       for (const f of Object.keys(a.input ?? {})) expect(block, `${name}.${f}`).toMatch(new RegExp(`^${f}\\s+=`, "m"));
       for (const f of Object.keys(a.returns ?? {})) expect(block, `${name}.${f}`).toMatch(new RegExp(`^${f}\\s+=`, "m"));
     }
+  });
+  it("its page fills a folder, as many as the person makes", () => {
+    expect(toml).toMatch(/^\[app\.folder\]\r?\npane = "page"\r?\nmany = true/m);
   });
   it("none is named open: that is the globe button", () => {
     expect(actions.some((a) => a.id === "browser.open")).toBe(false);
@@ -119,7 +122,7 @@ describe("reading", () => {
   it("pages lists every open page with its url and title", async () => {
     start();
     page("w1", seen("https://a.b", "A"));
-    expect(ok(await run("pages"))).toEqual({ pages: [{ page: "w1", url: "https://a.b", title: "A" }, { page: "w2", url: "", title: "browser:page" }] });
+    expect(ok(await run("pages"))).toEqual({ pages: [{ page: "w1", url: "https://a.b", title: "A", place: "pane" }, { page: "w2", url: "", title: "browser:page", place: "pane" }] });
   });
   it("current reads url, title, loading and error", async () => {
     start();
@@ -159,6 +162,79 @@ describe("closing and the browser", () => {
     page("w1", seen("file:///C:/site/a.html"));
     expect(((await run("open-in-browser")) as any).error).toContain("cannot open in a browser");
     expect(app.calls.some((c) => c.fn === "openUrl")).toBe(false);
+  });
+});
+
+describe("a page in a folder of its own", () => {
+  const TOKEN = "https://a.b/cb?code=s3cret#top";
+  /** `DESK`, and Browser's folder with its page `w3`, in front. */
+  const withFolder = (panes = DESK.panes) => ({
+    ...DESK,
+    folders: [{ id: "Browser", name: "Browser", dir: "", machine: "local", tabs: ["t3"], view: "browser:page" }],
+    tabs: [...DESK.tabs, { id: "t3", folder: "Browser", title: "Web page", layout: "one" as const, panes: ["w3"], active: true }],
+    panes: [...panes.map((p) => ({ ...p, focused: false })), pane("w3", "t3", "browser:page", { focused: true })],
+  });
+  const begin = (desk = withFolder()) => (start(), app.setState({ desk }));
+  const tabsAsks = () => app.calls.filter((c) => c.fn === "tabsAsk").map((c) => c.args);
+
+  it("open-page with place folder makes a folder", async () => {
+    start({ "openFolder browser:page": { folder: "a.b/cb", pane: "w9" } });
+    expect(ok(await run("open-page", { url: TOKEN, place: "folder" }))).toEqual({ page: "w9", url: TOKEN });
+    // Named without the address's query, and never pinned: that is the person's press alone.
+    expect(tabsAsks()).toEqual([["openFolder", { kind: "browser:page", title: "a.b/cb", state: TOKEN }]]);
+  });
+  it("open-page refuses a session with a folder, another place, and says why no folder was made", async () => {
+    start({ "openFolder browser:page": refuse("12 folders are the most", "delete one first") });
+    expect(((await run("open-page", { url: "a.b", place: "folder", session: "s2" })) as any).error).toContain("leave `session` out");
+    expect(((await run("open-page", { url: "a.b", place: "tab" })) as any).error).toBe("`place` is pane or folder, not `tab`");
+    expect(tabsAsks()).toEqual([]);
+    expect(((await run("open-page", { url: "a.b", place: "folder" })) as any).error).toBe("12 folders are the most: delete one first");
+  });
+  it("an older app is told to update", async () => {
+    start({ "openPane browser:page": { pane: "w9" } });
+    setShared(keys("w9").state, seen("https://a.b"));
+    const now = desk.openFolder;
+    (desk as { openFolder?: unknown }).openFolder = undefined;
+    try {
+      expect(((await run("open-page", { url: "a.b", place: "folder" })) as any).error).toContain("update it, or leave `place` out");
+      expect(ok(await run("open-page", { url: "a.b", place: "pane" })).page).toBe("w9");
+    } finally {
+      (desk as { openFolder?: unknown }).openFolder = now;
+    }
+  });
+  it("no action takes a folder's page unless named", async () => {
+    begin();
+    for (const id of ["w1", "w2", "w3"]) page(id, seen(`https://${id}`));
+    // From a session, and from one that is gone: never `w3`, though it has the keys.
+    expect(ok(await run("go", { url: "x.y" }, "s2")).page).toBe("w2");
+    expect(ok(await run("go", { url: "x.y" }, "gone")).page).toBe("w1");
+    expect(ok(await run("go", { url: "x.y", page: "w3" })).page).toBe("w3");
+    begin(withFolder(DESK.panes.filter((p) => p.kind === "terminal")));
+    expect(((await run("reload")) as any).error).toContain("browser.pages");
+  });
+  it("close refuses a folder's page", async () => {
+    begin();
+    expect(((await run("close", { page: "w3" })) as any).error).toContain("only the person closes a folder");
+    expect(tabsAsks()).toEqual([]);
+  });
+  it("its address is told without query and fragment, and opens whole in the person's browser", async () => {
+    begin();
+    page("w1", seen(TOKEN, "Beside"));
+    page("w3", seen(TOKEN, "a.b/cb?code=s3cret#top"));
+    expect(ok(await run("current", { page: "w3" }))).toMatchObject({ url: "https://a.b/cb", title: "a.b/cb" });
+    expect(ok(await run("reload", { page: "w3" }))).toEqual({ page: "w3", url: "https://a.b/cb" });
+    expect(ok(await run("history", { page: "w3" }))).toEqual({ visits: [{ url: "https://a.b/cb", title: "a.b/cb", at: 1 }] });
+    expect(ok(await run("open-in-browser", { page: "w3" }))).toEqual({ url: "https://a.b/cb" });
+    expect(app.calls.find((c) => c.fn === "openUrl")?.args).toEqual([TOKEN]);
+    expect(ok(await run("pages")).pages).toEqual([
+      { page: "w1", url: TOKEN, title: "Beside", place: "pane" },
+      { page: "w2", url: "", title: "browser:page", place: "pane" },
+      { page: "w3", url: "https://a.b/cb", title: "a.b/cb", place: "folder" },
+    ]);
+  });
+  it("pages leaves out a folder not opened since the start", async () => {
+    begin();
+    expect(ok(await run("pages")).pages.map((p: any) => p.page)).toEqual(["w1", "w2"]);
   });
 });
 

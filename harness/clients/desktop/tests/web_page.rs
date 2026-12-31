@@ -37,13 +37,20 @@ fn page(state: Option<&str>) -> (Headless, Calls) {
     if let Some(s) = state {
         me["state"] = json!(s);
     }
+    // Beside a session, in its folder: a page in no tab counts as a folder's own.
+    let desk = json!({
+        "folders": [{ "name": "shop", "sessions": [], "open": true, "active": true }],
+        "tabs": [{ "id": "t1", "folder": "shop", "title": "Web page", "layout": "one", "panes": ["w1"], "active": true }],
+        "panes": [{ "id": "w1", "tab": "t1", "kind": "browser:page", "title": "Web page", "items": [], "focused": true }],
+        "sessions": [], "folder": "shop", "tab": "t1",
+    });
     let calls: Calls = Arc::default();
     let log = Arc::clone(&calls);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
         log.lock().unwrap().push(json!({ "app": d }));
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": null, "tabs": [], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
+            "state" => call.resolve(json!({ "focused": null, "desk": desk, "tabs": [], "theme": { "colour": true, "look": "dark" }, "settings": {}, "shared": {} })),
             "props" => call.resolve(json!({ "__pane": me })),
             _ => call.resolve(Value::Null),
         }

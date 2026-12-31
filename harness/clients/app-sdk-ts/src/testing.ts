@@ -78,7 +78,8 @@ export interface DoubleOptions {
    * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine or
    * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run`,
    * `openTab` and `openUrl` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
-   * Desk asks: `openPane <kind>` and `openItem <kind>` answer `{ pane: "pane-<kind>" }` when absent; `closePane <pane>`,
+   * Desk asks: `openPane <kind>` and `openItem <kind>` answer `{ pane: "pane-<kind>" }` when absent, `openFolder <kind>`
+   * `{ folder: "folder-<kind>", pane: "pane-<kind>" }`; `closePane <pane>`,
    * `focusPane <pane>`, `movePane <pane>`, `closeItem <pane> <item>`, `showItem <pane> <item>`, `setPane <pane>` and
    * `updateItem <pane> <item>` answer ok when absent. `menu <name>`: the items `publishMenu(name)` lists (none when
    * absent); running one runs its described action when the double holds it, else answers `run <action>`.
@@ -208,9 +209,9 @@ export function createDouble(options: DoubleOptions = {}): Double {
     desk: () => state.desk,
     async tabsAsk(ask, args) {
       record("tabsAsk", ask, args);
-      const opens = ask === "openPane" || ask === "openItem";
+      const opens = ask === "openPane" || ask === "openItem" || ask === "openFolder";
       const key = opens ? `${ask} ${args.kind}` : [ask, args.pane, args.item].filter((x) => x !== undefined).join(" ");
-      return answer(key, () => (opens ? { pane: `pane-${args.kind}` } : {}));
+      return answer(key, () => (opens ? { ...(ask === "openFolder" ? { folder: `folder-${args.kind}` } : {}), pane: `pane-${args.kind}` } : {}));
     },
 
     async run(name, args) {

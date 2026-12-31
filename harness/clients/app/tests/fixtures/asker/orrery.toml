@@ -1,0 +1,48 @@
+# A launcher the app can ask (decision 0213) with nothing to pay: a script that answers as an agent CLI would. Copy this
+# folder, then change `ASKER_MODE` below for another answer. Off Windows also write `asker.sh` for `asker.cmd` and mark it
+# executable. Both scripts say the same: change them together.
+#
+# ASKER_MODE        what it answers
+#   ok              the answer and its tokens, no price
+#   cost            the same, with a price
+#   error           `is_error` is true, exit code 0, and one line on standard error
+#   garbage         text where JSON was declared
+#   big             more than 1 MB
+#   slow            `ok`, after a child of its own waited ASKER_SLOW seconds (120 when unset)
+# ASKER_SIGNED_OUT  set: `ready` says no
+# ASKER_SILENT      set: `ready` says nothing for two minutes
+# ASKER_SEEN        a folder: `args`, `cwd`, `env` and `stdin` are written in it, and `child` by the child of `slow`: on
+#                   Windows it holds that file open while it lives, elsewhere it writes its process id there. Windows
+#                   cuts a line of `stdin` past 8,000 characters
+api = "orrery-ext/2"
+runtime = "none"
+
+[extension]
+id = "asker"
+version = "0.1.0"
+
+[[provides.launchers]]
+id      = "asker"
+title   = "Asker"
+command = "./asker.cmd"
+models  = ["small", "large"]
+model   = ["--model", "{model}"]
+efforts = ["low", "high"]
+effort  = ["--effort", "{effort}"]
+
+[provides.launchers.ask]
+args     = ["-p", "Answer the request on standard input.", "--tools", ""]
+system   = ["--system-prompt", "{system}"]
+format   = "json"
+text     = "/result"
+error    = "/is_error"
+usage    = { input = "/usage/input_tokens", output = "/usage/output_tokens", cached = "/usage/cache_read_input_tokens", written = "/usage/cache_creation_input_tokens", cost = "/total_cost_usd" }
+ready    = ["auth", "status"]
+sends-to = "Nobody"
+tiers    = { simple = { model = "small", effort = "low" }, intelligent = { model = "large", effort = "high" } }
+
+[provides.launchers.ask.env]
+ASKER_MODE = "ok"
+
+[requires]
+spawn = ["./asker.cmd"]

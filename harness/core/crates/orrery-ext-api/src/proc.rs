@@ -10,8 +10,12 @@
 //! On Windows `cmd.exe` also looks for a program in the current folder before
 //! `PATH`: a `git.bat` in a repository would start in Git's place. What starts
 //! here never does ([`no_current_dir_lookup`]).
+//!
+//! A program that must not outlive its answer starts with [`spawn_held`]: on
+//! Windows an npm shim is a `cmd.exe` whose child does the work, so ending the
+//! child alone ends nothing.
 
-use orrery_platform::{Env, Os, Processes};
+use orrery_platform::{Env, Lead, Limits, Os, Processes, Tree};
 
 /// A `std::process::Command` that never opens a console window on Windows.
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
@@ -35,6 +39,70 @@ pub fn tokio_command<S: AsRef<std::ffi::OsStr>>(program: S) -> tokio::process::C
 pub fn no_current_dir_lookup(cmd: &mut std::process::Command) {
     if let Some((name, value)) = <Os as Env>::NO_CURRENT_DIR_LOOKUP {
         cmd.env(name, value);
+    }
+}
+
+/// A child and the hold on everything it starts.
+#[derive(Debug)]
+pub struct Held {
+    child: tokio::process::Child,
+    tree: Tree,
+}
+
+/// Start `cmd` with its whole tree held: dropping the [`Held`] ends the child and everything it started, by the handle
+/// taken here and never by a name or an id. For a caller with no broker; a tool's program goes through the broker.
+///
+/// # Errors
+///
+/// The program does not start, or the system gives no hold on it (it is ended then).
+pub fn spawn_held(mut cmd: tokio::process::Command) -> std::io::Result<Held> {
+    let limits = Limits::default();
+    Os::isolate(cmd.as_std_mut(), Lead::Session, limits);
+    let hold = Os::hold(limits)?;
+    let mut child = cmd.spawn()?;
+    match hold.attach(child.id()) {
+        Ok(tree) => Ok(Held { child, tree }),
+        Err(e) => {
+            // On Windows it waits, suspended, for a hold that never comes.
+            let _ = child.start_kill();
+            Err(e)
+        }
+    }
+}
+
+impl Held {
+    /// The child's pipes, to take: `stdin`, `stdout`, `stderr`.
+    pub fn pipes(
+        &mut self,
+    ) -> (
+        Option<tokio::process::ChildStdin>,
+        Option<tokio::process::ChildStdout>,
+        Option<tokio::process::ChildStderr>,
+    ) {
+        (
+            self.child.stdin.take(),
+            self.child.stdout.take(),
+            self.child.stderr.take(),
+        )
+    }
+
+    /// Wait for the child; what it left running ends with it.
+    ///
+    /// # Errors
+    ///
+    /// The wait itself fails.
+    pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let status = self.child.wait().await?;
+        // A program it left running could hold its pipes open.
+        self.tree.kill();
+        // Its id may be another program's from here on.
+        self.tree.reaped();
+        Ok(status)
+    }
+
+    /// End the child and everything it started, now.
+    pub fn end(&self) {
+        self.tree.kill();
     }
 }
 
@@ -170,6 +238,89 @@ mod guest_env_tests {
 {tty}"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    /// A folder of its own, taken away at the end (this crate has no `tempfile`).
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("orrery-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A shell whose own child runs for `secs` seconds on the shell's standard output, as the program behind an npm shim
+    /// would; then the child writes `late`.
+    fn held(dir: &std::path::Path, secs: u32) -> Held {
+        let mut cmd = if cfg!(windows) {
+            let line = format!(
+                "@cmd /d /c \"ping -n {} 127.0.0.1 & echo x>late\"\r\n",
+                secs + 1
+            );
+            std::fs::write(dir.join("late.cmd"), line).unwrap();
+            tokio_command(dir.join("late.cmd"))
+        } else {
+            let mut sh = tokio_command("sh");
+            let line = format!("sh -c 'echo up; sleep {secs}; echo x > late'; true");
+            sh.args(["-c", line.as_str()]);
+            sh
+        };
+        cmd.current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        spawn_held(cmd).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_held_program_runs_to_its_end() {
+        let dir = Dir::new("held");
+        let mut held = held(&dir.0, 1);
+        // Dropped, the child could not write.
+        let (_, out, _) = held.pipes();
+        assert!(held.wait().await.unwrap().success());
+        assert!(dir.0.join("late").exists());
+        drop(out);
+    }
+
+    #[tokio::test]
+    async fn ending_a_held_program_ends_what_it_started() {
+        use tokio::io::AsyncReadExt as _;
+        for dropped in [false, true] {
+            let dir = Dir::new(if dropped { "dropped" } else { "ended" });
+            let mut held = held(&dir.0, 600);
+            let mut out = held.pipes().1.unwrap();
+            // Its child is up once it writes.
+            assert!(out.read(&mut [0; 64]).await.unwrap() > 0);
+            let ended = if dropped {
+                drop(held);
+                None
+            } else {
+                held.end();
+                Some(held.wait().await.unwrap())
+            };
+            assert!(ended.is_none_or(|s| !s.success()));
+            // The end comes when nobody holds the pipe any more: long before the child would have let it go.
+            let mut nowhere = tokio::io::sink();
+            let rest = tokio::io::copy(&mut out, &mut nowhere);
+            let gone = tokio::time::timeout(Duration::from_secs(120), rest).await;
+            assert!(gone.is_ok(), "its child went on, dropped: {dropped}");
         }
     }
 }

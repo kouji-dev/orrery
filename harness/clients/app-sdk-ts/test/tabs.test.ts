@@ -133,6 +133,23 @@ describe("desk calls", () => {
     });
   });
 
+  it("openFolder sends the kind, the name and the state, and answers the folder and its pane", async () => {
+    const r = await desk.openFolder("board:issues", { title: "Issues", state: "open" });
+    expect(r).toEqual({ ok: true, value: { folder: "folder-board:issues", pane: "pane-board:issues" } });
+    expect(app.calls).toContainEqual({
+      fn: "tabsAsk",
+      args: ["openFolder", { kind: "board:issues", title: "Issues", state: "open" }],
+    });
+    app.answers["openFolder board:issues"] = refuse("12 folders are the most", "delete one first");
+    expect(await desk.openFolder("board:issues")).toEqual({ ok: false, refused: { why: "12 folders are the most", fix: "delete one first" } });
+  });
+
+  it("a folder an extension fills names its pane kind; a folder of sessions has none", () => {
+    app.setState({ desk: { ...DESK, folders: [DESK.folders[0], { ...DESK.folders[1], view: "board:issues" }] } });
+    expect(desk.folders().map((f) => f.view)).toEqual([undefined, "board:issues"]);
+    expect(desk.folderOf("p3")?.view).toBe("board:issues");
+  });
+
   it("pane and item calls send the ids the app keys them by", async () => {
     await desk.closePane("p1");
     await desk.movePane("p1");

@@ -2,12 +2,12 @@
 // column, each pane a session by its NAME; an extension's pane; a view's tab. Knows nothing of terminals' lifetime: `openSession` asks
 // `lifecycle.ts` to start a stopped one, and nothing else crosses. The moves are pure, in `arrange.ts`.
 // `[[tabs]]` of config-ade.toml holds them (host `orrery.tabs` / `orrery.tabsSave`): read at start, written as they change.
-import { batch, effect, signal, untracked } from "nsh";
+import { batch, computed, effect, signal, untracked } from "nsh";
 import { call, explain, on } from "app/orrery.js";
 import { say, views, type ViewInfo } from "app/state.js";
 import { confirm, start, stateOf } from "./lifecycle.js";
 import { pinnedFirst, pinnedStays } from "./pins.js";
-import { folderOf, folders, load, loaded, sessions, setFolderOpen, setFolderPinned } from "./sessions.js";
+import { drawnFolders, folderOf, folders, load, loaded, moveFolder, placeKinds, placesAway, removeFolder, savePlace, sessionFolders, sessions, setFolderOpen, setFolderPinned } from "./sessions.js";
 import { held, saveRefusal } from "./trouble.js";
 import { unsavedIn, viewOnSession } from "./unsaved.js";
 import {
@@ -29,10 +29,15 @@ import {
   closeRightIn,
   closeTabIn,
   dropIn,
+  followFolders,
   followIn,
   fromSaved,
+  isExt,
+  keepPlaces,
   openIn,
+  placeIn,
   renameIn,
+  renamedIn,
   reorderIn,
   rereadIn,
   splitIn,
@@ -44,6 +49,7 @@ import {
   whereIn,
   type DeskTab,
   type Edge,
+  type FolderRow,
   type Lay,
   type SavedTab,
 } from "./arrange.js";
@@ -69,27 +75,104 @@ const now = (): Lay => untracked(() => ({ tabs: deskTabs(), shown: shownTab(), f
 const frontFolder = signal<string | null>(null);
 /** Per folder, the tab it last showed. */
 const lastIn = signal<Record<string, string>>({});
-/** The folder a tab is under: its own, else its first session's. */
+/** The folder of sessions last in front: what opens while a place is in front goes there. */
+const lastOwn = signal<string | null>(null);
+/** The folder a tab is under: its own, else its first session's; "" for a page that is away. */
 export function tabFolder(t: DeskTab): string {
-  const all = folders();
-  if (t.folder && all.some((f) => f.name === t.folder)) return t.folder;
+  if (away(t)) return "";
+  if (t.folder && folders().some((f) => f.name === t.folder)) return t.folder;
   // Only a terminal's session names a folder: an extension pane's `pane:<id>` (a web page's too) is none.
   const s = t.panes.find((p) => paneKind(p) === "terminal")?.session;
-  return s ? folderOf(s) : (all[0]?.name ?? "");
+  return s ? folderOf(s) : (sessionFolders()[0]?.name ?? "");
 }
 /** The folders with a tab in the top bar, as it draws them: the pinned ones first, each group in the sidebar's order. */
-export const openFolders = () => pinnedFirst(folders().filter((f) => f.open)).map((f) => f.name);
+export const openFolders = () => pinnedFirst(drawnFolders().filter((f) => f.open)).map((f) => f.name);
 const isPinned = (name: string) => untracked(folders).some((f) => f.name === name && f.pinned);
-/** The folder in front: the shown tab's, else the one last picked, else the first open one. */
+/** The folder in front: the shown tab's, else the one last picked, else the first open one of sessions. */
 export function shownFolder(): string | null {
   const t = deskTabs().find((x) => x.id === shownTab());
   if (t) return tabFolder(t);
   const open = openFolders();
   const f = frontFolder();
-  return f !== null && open.includes(f) ? f : (open[0] ?? null);
+  return f !== null && open.includes(f) ? f : (open.find((n) => !viewOf(n)) ?? null);
+}
+/** The folder of sessions in front, or the last one that was while a place is: where a session or a pane made now goes. Null: there is none. */
+export function sessionFront(): string | null {
+  const own = sessionFolders();
+  const name = [shownFolder(), lastOwn()].find((n) => own.some((f) => f.name === n));
+  return name ?? (own.find((f) => f.open) ?? own.find((f) => f.shown) ?? own[0])?.name ?? null;
 }
 /** The tabs under `folder`, in their order. */
 export const folderTabs = (folder: string | null) => (folder === null ? [] : deskTabs().filter((t) => tabFolder(t) === folder));
+
+// ── Places (`[[folders]] view`): a folder an extension fills. The rule is `arrange.ts`' `keepPlaces` ───────────────
+
+/** Each place's pane kind, by its name. */
+const kinds = computed(() => new Map(folders().flatMap((f) => (f.view ? [[f.name, f.view] as const] : []))));
+/** The pane kind that fills the folder; undefined: it is one of sessions (or none). */
+const viewOf = (name: string | undefined) => (name === undefined ? undefined : kinds().get(name));
+/**
+ * A place's page while its place is not here: a repository's list of folders is shown (it may have a folder of that
+ * name), or the person's own extension does not bring its kind (off, or a repository's own took its id). Neither drawn,
+ * run nor told to a view: its address is the person's. It stays in the list, so `[[tabs]]` keeps it.
+ */
+const away = (t: DeskTab) => !!t.folder && t.panes.every(isExt) && (placesAway().has(t.folder) || (!!viewOf(t.folder) && placeKinds()?.has(viewOf(t.folder)!) === false));
+/** The tabs the window has: every one but the pages that are away. */
+export const liveTabs = computed(() => deskTabs().filter((t) => !away(t)));
+/** A place, to draw it: its page's kind and icon, and the page itself (its `badge`) once it has one. Null: a folder of sessions. */
+export function placeOf(name: string): { kind: string; icon?: string; page?: Pane } | null {
+  const kind = viewOf(name);
+  return kind ? { kind, icon: kindOf(kind)?.icon, page: deskTabs().find((t) => t.folder === name)?.panes[0] } : null;
+}
+/** The places whose page runs, by tab: shown since the app opened, or just made by `openFolder`, and not closed since. */
+const running = signal<ReadonlySet<string>>(new Set());
+const run = (tab: string) => untracked(running).has(tab) || running.set(new Set([...untracked(running), tab]));
+/** The tabs whose extension panes get a copy: all, but a place not opened yet. Nothing under a folder before the folders are known, nor a place before the kinds are. */
+export const runningTabs = () => liveTabs().filter((t) => !t.folder || (loaded() && (!viewOf(t.folder) || (placeKinds() !== null && running().has(t.id)))));
+export const inPlace = (t: DeskTab) => !!viewOf(t.folder);
+/** The place `pane` is the page of, by name. */
+export const placeWith = (pane: string): string | undefined => untracked(() => deskTabs().find((t) => inPlace(t) && t.panes.some((p) => p.id === pane))?.folder);
+const mended = (next: Lay): Lay =>
+  untracked(() => {
+    const l = keepPlaces(now(), next, kinds(), sessionFront(), fresh);
+    // Close others takes what is drawn: a page that is away stays.
+    const lost = deskTabs().filter((t) => away(t) && !l.tabs.some((x) => x.id === t.id));
+    return lost.length ? { ...l, tabs: [...l.tabs, ...lost] } : l;
+  });
+const unsaved = (p?: Pane) => (p?.items ?? []).filter((i) => i.dirty).map((i) => i.title);
+/** Why the person's close leaves a place there, said. True: it is one. */
+function stays(name: string | undefined): boolean {
+  const view = untracked(() => viewOf(name));
+  if (!view) return false;
+  say(`${name} stays: ${untracked(folders).filter((f) => f.view === view).length > 1 ? "delete the folder" : "turn it off"} from its menu`);
+  return true;
+}
+/** `folder`'s page made, behind what is in front, and started; answers the pane's id. */
+export function addPlace(folder: string, kind: string, o: PaneOpts = {}): string {
+  const id = fresh();
+  const next = placeIn(now(), folder, kind, withKind(kind, o), id);
+  run(next.tabs[next.tabs.length - 1].id);
+  apply(next);
+  return id;
+}
+/**
+ * Deletes a place and its page, unsaved items asked first. Resolves with what puts both back (in its place in the list,
+ * not pinned), or null when it was kept; rejects with the host's words (a pinned one, the last of a running extension).
+ */
+export async function deletePlace(name: string): Promise<(() => Promise<void>) | null> {
+  const list = untracked(folders);
+  const row = list.find((f) => f.name === name);
+  if (!row?.view) return null;
+  const tab = untracked(deskTabs).find((t) => t.folder === name);
+  if (!(await askDiscard(unsaved(tab?.panes[0]), () => undefined))) return null;
+  await removeFolder(name);
+  const next = list[list.indexOf(row) + 1]?.name;
+  return async () => {
+    await savePlace(name, row.view!, false, row.description);
+    if (tab) apply({ ...now(), tabs: [...now().tabs, tab] });
+    if (next !== undefined && untracked(folders).some((f) => f.name === next)) await moveFolder(name, next);
+  };
+}
 
 /** Sets what a move answers; a string is why it cannot be done, said. */
 function apply(next: Lay | string) {
@@ -107,7 +190,8 @@ function apply(next: Lay | string) {
     const f = named(t) ? null : home(t);
     return f ? { ...t, folder: f } : t;
   });
-  let { shown, focus } = next;
+  let shown, focus;
+  ({ tabs, shown, focus } = mended({ tabs, shown: next.shown, focus: next.focus }));
   untracked(() => {
     // The shown tab closed: the folder stays in front, on the tab it showed before or on none. Never a jump to another folder.
     const front = tabs.find((t) => t.id === shown);
@@ -127,19 +211,29 @@ function apply(next: Lay | string) {
       const f = t ? tabFolder(t) : here;
       if (f === null) return;
       frontFolder.set(f);
+      if (!viewOf(f)) lastOwn.set(f);
       if (t && lastIn()[f] !== t.id) lastIn.set({ ...lastIn(), [f]: t.id });
+      wake();
       // A session opened in a closed folder opens the folder.
       if (t && folders().some((x) => x.name === f && !x.open)) void setFolderOpen(f, true).catch(() => undefined);
     });
   });
 }
-/** A folder in front (opened in the top bar when it was closed), on the tab it last showed. */
+/** The place in front runs. Not before the folder in front is the saved one: a start would load another's page. */
+function wake() {
+  const t = untracked(deskTabs).find((x) => x.id === untracked(shownTab));
+  if (t && !restore && untracked(() => inPlace(t))) run(t.id);
+}
+/** A folder in front (opened in the top bar when it was closed), on the tab it last showed; a place never opened gets its page here. */
 export function showFolder(name: string) {
+  const view = untracked(() => viewOf(name));
+  if (view && !untracked(deskTabs).some((t) => t.folder === name)) addPlace(name, view);
   if (untracked(folders).some((f) => f.name === name && !f.open)) void setFolderOpen(name, true).catch((e) => say(`✗ ${explain(e)}`));
   const l = now();
   const mine = untracked(() => l.tabs.filter((t) => tabFolder(t) === name));
   const t = mine.find((x) => x.id === untracked(lastIn)[name]) ?? mine[0];
   frontFolder.set(name);
+  if (!view) lastOwn.set(name);
   if (t) showTab(t.id);
   else
     batch(() => {
@@ -147,23 +241,42 @@ export function showFolder(name: string) {
       focusedPane.set(null);
     });
 }
-/** A folder's tab closed in the top bar: the folder, its sessions and its tabs stay; the sidebar opens it again. */
+/** A folder's tab closed in the top bar: the folder, its sessions and its tabs stay; the sidebar opens it again. A place's page stops: its unsaved items ask first. */
 export function closeFolder(name: string) {
   // A pinned folder stays: said before anything moves (the host refuses it too).
   if (isPinned(name)) return say(`✗ ${pinnedStays(name)}`);
+  const dirty = untracked(() => viewOf(name)) ? untracked(deskTabs).filter((t) => t.folder === name).flatMap((t) => t.panes.flatMap(unsaved)) : [];
+  void askDiscard(dirty, () => {
+    if (dirty.length) deskTabs.update((l) => l.map((t) => (t.folder === name ? { ...t, panes: t.panes.map((p) => ({ ...p, items: p.items?.map((i) => ({ ...i, dirty: false })) })) } : t)));
+    hideFolder(name);
+  });
+}
+function hideFolder(name: string) {
   const open = untracked(openFolders);
   const at = open.indexOf(name);
   const front = untracked(shownFolder) === name;
+  // A closed place has no page: a hidden one could play on, with nothing on the screen that says so.
+  const its = untracked(deskTabs).filter((t) => t.folder === name).map((t) => t.id);
+  running.update((s) => new Set([...s].filter((id) => !its.includes(id))));
   void setFolderOpen(name, false).catch((e) => say(`✗ ${explain(e)}`));
   if (!front) return;
   const rest = open.filter((f) => f !== name);
   const next = rest[Math.min(at, rest.length - 1)];
   if (next !== undefined) return showFolder(next);
+  showNone();
+}
+const showNone = () =>
   batch(() => {
     frontFolder.set(null);
     shownTab.set(null);
     focusedPane.set(null);
   });
+/** An open folder of sessions in front: `name` when it is one, else the first; none open: nothing is. */
+function showSessions(name?: string | null) {
+  const open = untracked(() => openFolders().filter((f) => !viewOf(f)));
+  const to = name && open.includes(name) ? name : open[0];
+  showNone();
+  if (to !== undefined) showFolder(to);
 }
 /**
  * Pins or unpins a folder, and says so. Nothing moves before the host's answer: one move, and none on a refusal. The
@@ -228,10 +341,13 @@ export function splitPane(pane: string, dir: "row" | "column", session?: string)
 /** Swaps with the pane that shows it elsewhere. */
 export const swapPane = (pane: string, session: string) => apply(swapIn(now(), pane, session));
 /** Never stops the session. */
-export const closePane = (pane: string) => apply(closePaneIn(now(), pane));
+export const closePane = (pane: string) => stays(placeWith(pane)) || apply(closePaneIn(now(), pane));
 /** A move that drops tabs: the unsaved items of the panes it drops ask first (as a pane's ✕ does). Resolves whether it went. */
-const dropping = (next: Lay | string) => askDiscard(unsavedIn(now(), next), () => apply(next));
-export const closeTab = (tab: string) => dropping(closeTabIn(now(), tab));
+const dropping = (next: Lay) => askDiscard(unsavedIn(now(), mended(next)), () => apply(next));
+export const closeTab = (tab: string): Promise<boolean> => {
+  const t = now().tabs.find((x) => x.id === tab);
+  return t && untracked(() => inPlace(t)) && stays(t.folder) ? Promise.resolve(false) : dropping(closeTabIn(now(), tab));
+};
 export const closeOthers = (tab: string) => dropping(closeOthersIn(now(), tab));
 export const closeRight = (tab: string) => dropping(closeRightIn(now(), tab));
 /** Quitting: every open pane's unsaved items ask first; `go` runs once answered yes (at once when none). */
@@ -299,6 +415,10 @@ export interface PaneKind {
   version?: string;
   /** A folder's own extension brings it. */
   workspace?: true;
+  /** What its extension is called in the list. */
+  extTitle?: string;
+  /** It may fill a folder (`[app.folder]`), the person's own extension's only; `many`: more than one. */
+  folder?: { many: boolean };
 }
 /** A header button an extension declares (`[action.<id>]`): `run` is a command, run on that extension's behalf. */
 export interface PaneAction {
@@ -318,6 +438,7 @@ const takeKinds = (k: any) => {
   if (!Array.isArray(k?.kinds)) return;
   batch(() => {
     paneKinds.set(k.kinds);
+    placeKinds.set(new Set((k.kinds as PaneKind[]).filter((x) => x.folder).map((x) => x.kind)));
     paneActions.set(Array.isArray(k.actions) ? k.actions : []);
     kindsKnown.set(true);
   });
@@ -326,6 +447,8 @@ on("paneKinds", takeKinds);
 // A shell loaded again (`--dev`) after the host sent them: asked once; a host that has no such call stays silent.
 call("paneKinds").then(takeKinds, () => undefined);
 export const kindOf = (kind: string | undefined) => paneKinds().find((k) => k.kind === kind);
+/** Whether a pane has a strip of items: a restored one holds an empty list whatever its kind, and a kind with no items has none to show. */
+export const itemed = (p: Pane) => !!p.items && (p.items.length > 0 || kindOf(p.kind)?.items !== false);
 /** An extension pane that draws nothing of its own: its kind is not installed, or the copy that draws it (`key`, `viewing.ts`' `drawKey`) does not run (stopped, refused, asking for more). */
 export function extOff(p: Pane, key: string): "missing" | ViewInfo | null {
   if (p.kind === undefined) return null;
@@ -335,8 +458,8 @@ export function extOff(p: Pane, key: string): "missing" | ViewInfo | null {
 }
 /** What `openPane` was given as `props`, by pane: sent with what the copy reads of itself (`viewProps` replaces). Not saved. */
 export const openedProps = new Map<string, Record<string, unknown>>();
-/** Run on behalf of an extension (a header action's `run`): the shell's `runAsked`, set by `main.tsx`. */
-export const paneHooks: { run?: (ext: string, name: string, args: string[], later: (r: { ok: boolean; error?: string; refused?: { why: string; fix: string } }) => void) => { ok: boolean; error?: string; refused?: { why: string; fix: string } } | null } = {};
+/** `run`: on behalf of an extension (a header action's `run`), the shell's `runAsked`, set by `main.tsx`. `openFolder`: a view's `desk.openFolder`, set by `session-actions.ts`. */
+export const paneHooks: { openFolder?: (args: Record<string, unknown>) => Promise<{ folder: string; pane: string }>; run?: (ext: string, name: string, args: string[], later: (r: { ok: boolean; error?: string; refused?: { why: string; fix: string } }) => void) => { ok: boolean; error?: string; refused?: { why: string; fix: string } } | null } = {};
 
 const folderOfTab = (t: DeskTab) => untracked(() => tabFolder(t));
 /** The kind's declared `once`, `items`, title and icon, under what the call says. */
@@ -344,18 +467,20 @@ function withKind(kind: string, o: PaneOpts): PaneOpts {
   const k = untracked(() => kindOf(kind));
   return { ...o, once: o.once ?? k?.once, items: o.items ?? k?.items, title: o.title ?? k?.title, icon: o.icon ?? k?.icon };
 }
+/** No `once` finds a place's page (it would come to the front unasked), but the one in front that names itself (`of`). */
+const passed = (o: PaneOpts) => (t: DeskTab) => untracked(() => away(t) || inPlace(t) && !(t.id === shownTab() && t.panes.some((p) => p.id === o.of)));
 const paneOf = (pane: string): Pane | undefined => tabWith(now(), pane)?.panes.find((p) => p.id === pane);
 
 /** An extension pane of `kind`: the one `once` finds, else a new one beside `of` (or the focused pane) or in a tab of its own. Answers its id. */
 export function openExtPane(kind: string, o: PaneOpts = {}, props?: Record<string, unknown>): string {
-  const r = openPaneIn(now(), kind, withKind(kind, o), fresh(), folderOfTab);
+  const r = openPaneIn(now(), kind, withKind(kind, o), fresh(), folderOfTab, passed(o));
   if (props) openedProps.set(r.pane, props);
   apply(r.lay);
   return r.pane;
 }
 /** `item` shown in the pane of `kind` (opened when there is none); an item open already is shown and updated. Answers the pane's id. */
 export function openExtItem(kind: string, item: Item, o: PaneOpts = {}): string {
-  const r = openItemIn(now(), kind, item, withKind(kind, o), fresh(), folderOfTab);
+  const r = openItemIn(now(), kind, item, withKind(kind, o), fresh(), folderOfTab, passed(o));
   apply(r.lay);
   return r.pane;
 }
@@ -388,12 +513,12 @@ function askDiscard(dirty: string[], go: () => void): Promise<boolean> {
 export function closeExtItem(pane: string, item: string): Promise<boolean> {
   const i = paneOf(pane)?.items?.find((x) => x.id === item);
   if (!i) return Promise.resolve(false);
-  return askDiscard(i.dirty ? [i.title] : [], () => apply(closeItemIn(now(), pane, item)));
+  return askDiscard(i.dirty ? [i.title] : [], () => apply(closeItemIn(now(), pane, item, !!placeWith(pane))));
 }
 /** An extension pane closed; its unsaved items ask first. */
 export function closeExtPane(pane: string): Promise<boolean> {
-  const dirty = (paneOf(pane)?.items ?? []).filter((i) => i.dirty).map((i) => i.title);
-  return askDiscard(dirty, () => {
+  if (stays(placeWith(pane))) return Promise.resolve(false);
+  return askDiscard(unsaved(paneOf(pane)), () => {
     openedProps.delete(pane);
     closePane(pane);
   });
@@ -415,6 +540,10 @@ function restored() {
   const r = restore;
   if (!r) return;
   restore = null;
+  // What the file holds may break a place's rule: an older app saved it, or a folder's `view` was written by hand.
+  const right = mended(now());
+  const asRead = right.tabs === now().tabs;
+  if (!asRead) apply(right);
   const tabs = untracked(deskTabs);
   const seen: Record<string, string> = {};
   for (const id of r.fronts) {
@@ -422,10 +551,13 @@ function restored() {
     if (t) seen[untracked(() => tabFolder(t))] ??= id;
   }
   lastIn.set({ ...seen, ...untracked(lastIn) });
-  const f = untracked(folders).find((x) => x.shown && x.open)?.name;
+  const f = untracked(drawnFolders).find((x) => x.shown && x.open)?.name;
   if (r.front && f !== undefined) showFolder(f);
+  // The first tab of a file that names none in front may be a place's: only the person fronts one.
+  else if (r.front && tabs.some((t) => t.id === untracked(shownTab) && untracked(() => away(t) || inPlace(t)))) showSessions();
+  else wake();
   // What the file holds, as read: not written again.
-  last = JSON.stringify(untracked(saved));
+  if (asRead) last = JSON.stringify(untracked(saved));
 }
 interface TabsRead {
   tabs?: SavedTab[];
@@ -459,10 +591,10 @@ export function loadTabs(): Promise<void> {
       // The session shown before the answer (a press, the one that waits) stays shown, in its saved tab if it has one.
       const had = mine.tabs.flatMap((t) => t.panes).find((p) => p.id === mine.focus)?.session;
       const w = had ? whereIn(l, had) : null;
-      if (kept.length) apply({ tabs: [...l.tabs, ...kept], shown: mine.shown ?? l.shown, focus: mine.focus ?? l.focus });
-      else apply(w ? { ...l, shown: w.tab, focus: w.pane } : l);
       // Each folder's own front tab, and the folder in front, once the folders are known.
       restore = { fronts, front: !kept.length && !w };
+      if (kept.length) apply({ tabs: [...l.tabs, ...kept], shown: mine.shown ?? l.shown, focus: mine.focus ?? l.focus });
+      else apply(w ? { ...l, shown: w.tab, focus: w.pane } : l);
       if (untracked(loaded)) restored();
     },
     (e) => say(`✗ The open tabs could not be read: ${explain(e)}. They are not saved this run: fix [[tabs]] in config-ade.toml, then reopen the window.`),
@@ -502,7 +634,7 @@ export async function readAgain(): Promise<void> {
       for (const [f, id] of Object.entries(lastIn())) if (lay.tabs.some((t) => t.id === id)) front[f] = id;
       lastIn.set(front);
       apply(lay);
-      const f = folders().find((x) => x.shown && x.open)?.name;
+      const f = drawnFolders().find((x) => x.shown && x.open)?.name;
       if (!open.tabs.length && f !== undefined) showFolder(f);
       // Nothing here the file lacks: it is not written again.
       const rows = (l: Lay) => JSON.stringify(toSaved({ ...l, shown: null }));
@@ -529,6 +661,11 @@ export function watchTabs() {
     clearTimeout(timer);
     timer = setTimeout(() => untracked(held) || call("tabsSave", what).catch((e) => say(`✗ The open tabs are not saved: ${explain(e)}. They show until the window closes.`)), 300);
   });
+  // The place in front went away (its extension is off, a repository's folders are shown): the sessions are in front.
+  effect(() => {
+    const t = deskTabs().find((x) => x.id === shownTab());
+    if (t && loaded() && away(t)) untracked(() => restore || showSessions(lastOwn()));
+  });
   let before: { id?: string; name: string }[] | null = null;
   effect(() => {
     if (!loaded()) return;
@@ -543,4 +680,26 @@ export function watchTabs() {
     });
     before = after;
   });
+  let rows: FolderRow[] | null = null;
+  effect(() => {
+    if (!loaded()) return;
+    const after = folders();
+    untracked(() => {
+      if (rows && !again && !restore) follow(rows, after);
+      rows = after;
+    });
+  });
+}
+/** The folders changed: a renamed one keeps its tabs, a place that went takes its page along, and the rule holds for what is one now. */
+function follow(rows: FolderRow[], after: FolderRow[]) {
+  const moved = renamedIn(rows, after);
+  if (moved && lastOwn() === moved[0]) lastOwn.set(moved[1]);
+  const [l, back] = [now(), lastOwn()];
+  const next = followFolders(l, rows, after);
+  if (next === l && mended(l).tabs === l.tabs) return;
+  if (l.shown === null || next.tabs.some((t) => t.id === l.shown)) return apply(next);
+  // It was in front: the folder of sessions last there is again, never one that is closed.
+  showNone();
+  apply({ ...next, shown: null, focus: null });
+  showSessions(back);
 }

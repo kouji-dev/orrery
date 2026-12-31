@@ -28,6 +28,7 @@ test("the_folder_its_sessions_share", () => {
   const tree = (dir: string): Place => ({ dir, worktree: true });
   eq([lineOf(["C:/Users/me/code/pay", tree("C:/wt/pay/fix")]), lineOf([tree("C:/wt/pay/fix"), tree("C:/wt/pay/new")])], ["~/code/pay", "C:/wt/pay"], "a worktree does not count beside the repository");
   eq([...folderLines([{ name: "pay", description: "Card payments" }, { name: "ops" }], new Map([["pay", [{ dir: "D:/x" }]]]), "")], [["pay", "Card payments"], ["ops", "No sessions yet"]], "a description first");
+  eq([...folderLines([{ name: "pay", description: "Card payments", written: "Refunds and retries" }, { name: "ops", written: "Deploys" }], new Map([["ops", [{ dir: "D:/x" }]]]), "")], [["pay", "Card payments"], ["ops", "Deploys"]], "then the written one, before where its sessions are");
 });
 
 test("folder_lines_of_a_long_list_are_one_pass", () => {
@@ -88,4 +89,11 @@ test("Rail: one ticker for the rail's and the strip's marks, stopped while the w
   } finally {
     mock.timers.reset();
   }
+});
+
+test("a place is never the folder of a session: the filter and the lines", () => {
+  const folders = [{ name: "Web", view: "web:page" }, { name: "work" }];
+  eq(keep(folders, [{ name: "lost" }, { name: "odd", folder: "Web" }], "lost"), ["work"], "a session with no folder counts in the first one of sessions");
+  eq(keep(folders, [{ name: "odd", folder: "Web" }], "we"), ["Web"], "a place is found by its name");
+  eq([...folderLines([...folders, { name: "Docs", view: "web:page", description: "Our docs" }], new Map(), "")], [["Web", "extension"], ["work", "No sessions yet"], ["Docs", "Our docs"]], "what a place's line says");
 });

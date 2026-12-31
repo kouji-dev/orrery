@@ -1,14 +1,16 @@
 // What the sidebar's session row offered, now on a session's tab (decision 0179): its menu items, what they do, and
-// the name typed in the tab; and a session's line. The items are `menus.ts`'s `sessionMenu`; a tab is already open, so Open items go.
-import { signal } from "nsh";
-import { ask, explain, refusal } from "app/orrery.js";
-import { say, screen, tabs, type Tab } from "app/state.js";
+// the name typed in the tab; a session's line, and when the person's agent is asked to write one. The items are `menus.ts`'s `sessionMenu`; a tab is already open, so Open items go.
+import * as nsh from "nsh";
+import { effect, signal, untracked } from "nsh";
+import { ask, call, explain, refusal } from "app/orrery.js";
+import { alive, say, screen, tabs, type Tab } from "app/state.js";
 import { nameProblem, named } from "app/panels.js";
 import { titleSays } from "app/terminal.js";
 import { launchers } from "./bits.js";
-import { lineOf, titleLine } from "./lines.js";
+import { answering, type Status } from "./agent-ask.js";
+import { lineOf, moments, titleLine, writerOf, type Writes } from "./lines.js";
 import { sessionMenu, type Entry, type Subject } from "./menus.js";
-import { draft, folderOf, folders, moveSession, saveLine, saveSession, sessions, type Session } from "./sessions.js";
+import { draft, folderOf, folders, load, moveSession, saveLine, saveSession, sessionFolders, sessions, type Session } from "./sessions.js";
 import { canContinue, continueLast, remove, settled, start, stateOf, stop } from "./lifecycle.js";
 import { termOf } from "./shell.js";
 import { showSession } from "./tabs.js";
@@ -27,11 +29,104 @@ function namesOf(name: string, s: Session | undefined): (string | undefined)[] {
 const rowOf = (name: string) => sessions().find((x) => x.name === name);
 titleSays.of = (tab, title) => titleLine(title, namesOf(tab.name, rowOf(tab.name))) !== "";
 
-/** What `name` is for (`lineOf`): the person's line, else its agent's title; `""`: nothing to say. Reactive. */
+/** What `name` is for (`lineOf`): the person's line, else the written one, else its agent's title; `""`: nothing to say. Reactive. */
 export const sessionLine = (name: string): string => lineWith(name, rowOf(name), termOf(name), stateOf(name));
 /** `sessionLine` for whoever has the session, its terminal and its state: it searches no list of sessions or tabs (Go to asks for every session). */
 export const lineWith = (name: string, s: Session | undefined, term: Tab | undefined, state: string): string =>
-  lineOf({ line: s?.line, run: s?.run, state, title: term?.title?.() ?? "", names: namesOf(name, s) });
+  lineOf({ line: s?.line, written: writtenFor(s, term), run: s?.run, state, title: term?.title?.() ?? "", names: namesOf(name, s) });
+
+/** The line its agent wrote, while `term` is the terminal it is about. */
+const writtenFor = (s: Session | undefined, term: Tab | undefined) => (s?.written && s.writtenAt === term?.terminal ? s.written : undefined);
+/** An agent by its launcher's title; one the host already gave by its title stays. */
+export const agentTitle = (by: string | undefined) => launchers().find((l) => l.id === by)?.title ?? by;
+/** `Written by Claude Code` while the line of `name` is one the person's agent wrote, for the end of a tooltip; else `""`. */
+export const sessionWriter = (name: string): string => {
+  const s = rowOf(name);
+  return s?.written ? writerOf({ own: s.line, written: s.written, writtenBy: agentTitle(s.writtenBy) }, sessionLine(name)) : "";
+};
+
+// ── Lines the person's agent writes (decision 0213) ────────────────────────────────────────────────────────────
+// The window says only the moment (`orrery.lineWrite`); what is sent, whether it is, and to whom is the host's.
+
+/** `about.writes`; null: no call is made, and the menu says nothing of lines. */
+export const writes = signal<Writes>(null);
+let known = false;
+/** Turned off, the host lists no written line; turned on, it lists them again. */
+export function takeWrites(v: unknown) {
+  const was = untracked(writes);
+  writes.set(v === "finish" || v === "start" || v === "never" ? v : null);
+  if (known && untracked(writes) !== was) void load().catch(() => undefined);
+  known = true;
+}
+
+/** `why` and `refused` are Orrery's own words, never the agent's. */
+type Wrote = { error?: string; text?: string; by?: string; why?: string; refused?: { code?: string; why: string; fix: string } } | null;
+/** Asks for a line and puts it on its row; the line there was stays when none comes. The host may hold a call for a minute. */
+async function write(at: { folder: string } | { session?: string; terminal?: string; machine: string }, when: "finish" | "start" | "menu"): Promise<Wrote> {
+  const r = await call<Wrote>("lineWrite", { ...at, when });
+  // Turned off meanwhile: the host does not list it either.
+  if (!r?.text || writes() === null) return r;
+  const line = { written: r.text, writtenBy: r.by };
+  if ("folder" in at) folders.update((l) => l.map((f) => (f.name === at.folder ? { ...f, ...line } : f)));
+  else sessions.update((l) => l.map((s) => (s.id === at.session ? { ...s, ...line, writtenAt: at.terminal } : s)));
+  return r;
+}
+
+/** The folders asked for without a press since the window opened: once each, whatever the answer. */
+const asked = new Set<string>();
+/**
+ * Follows the sessions and asks at their moment (`moments`), starting once. While the window is not seen nothing is
+ * asked; shown again, each session that had its moment is asked for once, as it is then, one after the other.
+ */
+export function watchWritten() {
+  call<{ writes?: unknown }>("about").then((a) => takeWrites(a?.writes), () => undefined);
+  const look = moments();
+  const due = new Set<string>();
+  const seen = () => String((nsh as any).lifecycle?.() ?? "active") !== "background";
+  /** One moment's sessions in turn. Another moment meanwhile has its own turn: it must not wait behind a held call. */
+  const send = async () => {
+    const ids = [...due];
+    due.clear();
+    for (const [i, id] of ids.entries()) {
+      if (!seen()) return ids.slice(i).forEach((x) => due.add(x));
+      const when = writes();
+      if (!when || when === "never") return;
+      const t = tabs().find((x) => x.id === id);
+      // A question with words of its own is no moment.
+      if (!t || !alive(t.status()) || (t.status() === "needs-you" && t.ask?.()?.text)) continue;
+      const s = rowOf(t.name);
+      const f = s && folders().find((x) => x.name === folderOf(s.name));
+      if (!s?.run || s.workspace || f?.ask === false) continue;
+      if (!s.line) await write({ session: s.id, terminal: t.terminal, machine: t.machine }, when).catch(() => null);
+      if (!f || f.workspace || f.description || f.written || asked.has(f.name)) continue;
+      // Kept from the start, so no other turn asks too; given back when nothing was asked.
+      asked.add(f.name);
+      const r = await write({ folder: f.name }, when).catch(() => null);
+      if (!r || r.refused?.code === "busy") asked.delete(f.name);
+    }
+  };
+  effect(() => {
+    const now = tabs().filter((t) => t.kind !== "view").map((t) => ({ id: t.id, state: t.status() }));
+    for (const id of look(now, writes())) due.add(id);
+    // Read each time, so that the window shown again comes here. After this turn: a question's words are set just after its state.
+    if (seen() && due.size) void Promise.resolve().then(() => untracked(() => send()));
+  });
+}
+
+/** The folders whose line is being written from their menu. */
+const writing = new Set<string>();
+/** "Write it again": the person asked, so what comes of it is said. */
+export async function writeAgain(name: string) {
+  if (writing.has(name)) return;
+  writing.add(name);
+  // `check: false`: no program is started to say who answers.
+  const s = await call<Status>("ask.status", { check: false }).catch(() => null);
+  const who = s?.candidates?.find((c) => c.id === answering(s))?.title ?? "your agent";
+  say(`Asking ${who} to describe ${name}…`);
+  const r = await write({ folder: name }, "menu").catch((e): Wrote => refusal(e));
+  if (!r?.text) say(`✗ No line for ${name}: ${r?.why ?? explain(r ?? {})}`);
+  writing.delete(name);
+}
 
 /** Saves a line typed in place over `was` (empty clears it): null once saved, or why not (said, and the field stays). */
 export function typeLine(at: Parameters<typeof saveLine>[0], was: string, typed: string): Promise<string | null> {
@@ -109,7 +204,7 @@ export function renameSession(was: string, typed: string): Promise<string | null
 
 /** The session's items for its tab's menu: no Open items, and no New folder… (the sidebar's field makes one). */
 export function sessionEntries(name: string): Entry[] {
-  return sessionMenu({ folder: folderOf(name), folders: folders().map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name), workspace: sessions().some((s) => s.name === name && s.workspace) })
+  return sessionMenu({ folder: folderOf(name), folders: sessionFolders().map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name), workspace: sessions().some((s) => s.name === name && s.workspace) })
     .slice(3)
     .map((e) => (e !== "sep" && e.sub ? { ...e, sub: e.sub.filter((x) => x !== "sep" && x.id !== "move-new") } : e));
 }

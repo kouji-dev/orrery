@@ -444,11 +444,16 @@ const PAIRS: [&str; 8] = [
     "token", "password", "passwd", "secret", "api_key", "apikey", "key", "bearer",
 ];
 /// Token prefixes whose rest is masked, at a word's start (any case).
-const PREFIXES: [&str; 11] = [
+const PREFIXES: [&str; 16] = [
     "sk-",
+    "sk_live_",
+    "sk_test_",
+    "rk_live_",
     "ghp_",
     "gho_",
     "ghs_",
+    "ghu_",
+    "ghr_",
     "github_pat_",
     "glpat-",
     "xoxb-",
@@ -457,9 +462,15 @@ const PREFIXES: [&str; 11] = [
     "xoxr-",
     "xoxs-",
 ];
+/// Prefixes that also start other names (`npm_config_cache`, `HF_HOME`): masked in this case, from 30 characters on.
+const LONG_PREFIXES: [&str; 3] = ["AIza", "npm_", "hf_"];
+/// After `Authorization:`, the word before the secret.
+const SCHEMES: [&str; 3] = ["basic ", "bearer ", "token "];
 
-/// A message as the log and the error report keep it: secrets as `***` and the home folder as `~`. Masked: the value
-/// of [`PAIRS`], the rest of [`PREFIXES`], a URL's `user:pass@`, `AKIA`/`ASIA` keys, JWTs (`eyJ…`, two dots).
+/// A message as the log and the error report keep it, and a question as the person's agent gets it: secrets as `***`
+/// and the home folder as `~`. Masked: the value of [`PAIRS`], the rest of [`PREFIXES`], a URL's `user:pass@`,
+/// `AKIA`/`ASIA` and `AIza` keys, JWTs (`eyJ…`, two dots), a private key from its `BEGIN` line to its `END` line, or to
+/// the end of a text that was cut before it. A value ends with its line.
 ///
 /// shortcut: a shape-based list (no entropy check), so a secret of an unlisted shape still goes through; add its
 /// shape here when one turns up.
@@ -479,7 +490,18 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
     let stop = |c: u8| {
         matches!(
             c,
-            b' ' | b'\t' | b'&' | b'?' | b'"' | b'\'' | b',' | b';' | b'}' | b')' | b'`'
+            b' ' | b'\t'
+                | b'\n'
+                | b'\r'
+                | b'&'
+                | b'?'
+                | b'"'
+                | b'\''
+                | b','
+                | b';'
+                | b'}'
+                | b')'
+                | b'`'
         )
     };
     let word_end = |from: usize| (from..b.len()).find(|&k| stop(b[k])).unwrap_or(b.len());
@@ -488,6 +510,19 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
         if b[i..].starts_with(b"://") {
             let k = (i + 3..b.len()).find(|&k| matches!(b[k], b'/' | b'@') || stop(b[k]))?;
             return (b[k] == b'@' && k > i + 3).then_some((i + 3, k));
+        }
+        if lb[i..].starts_with(b"authorization") {
+            let value = i + "authorization".len();
+            let j = (value..b.len())
+                .find(|&k| !matches!(b[k], b'=' | b':' | b'"' | b'\'' | b' '))
+                .unwrap_or(b.len());
+            if b[value..j].iter().any(|c| b"=:".contains(c))
+                && let Some(s) = SCHEMES.iter().find(|s| lb[j..].starts_with(s.as_bytes()))
+            {
+                let j = j + s.len();
+                let end = word_end(j);
+                return (end > j).then_some((j, end));
+            }
         }
         for key in PAIRS {
             if !lb[i..].starts_with(key.as_bytes()) {
@@ -499,9 +534,26 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
                 .unwrap_or(b.len());
             let needs: &[u8] = if key == "bearer" { b" " } else { b"=:" };
             let end = word_end(j);
-            if b[after..j].iter().any(|c| needs.contains(c)) && end > j {
-                return Some((j, end));
+            if b[after..j].iter().any(|c| needs.contains(c)) {
+                if end > j {
+                    return Some((j, end));
+                }
+                // `password:`, and the next line is one word.
+                let next = msg[j..].strip_prefix('\r').unwrap_or(&msg[j..]);
+                if let Some(next) = next.strip_prefix('\n') {
+                    let from = b.len() - next.trim_start_matches([' ', '\t', '"', '\'']).len();
+                    let line = msg[from..].lines().next().unwrap_or_default();
+                    let end = word_end(from);
+                    if end > from && !line.trim_end().contains([' ', '\t']) {
+                        return Some((from, end));
+                    }
+                }
             }
+        }
+        if b[i..].starts_with(b"-----BEGIN ") {
+            let head = i + msg[i + 5..].find("-----")? + 10;
+            let end = msg[head..].find("-----END").map_or(b.len(), |k| head + k);
+            return (msg[i..head].contains("PRIVATE KEY") && end > head).then_some((head, end));
         }
         if i > 0 && b[i - 1].is_ascii_alphanumeric() {
             return None;
@@ -519,6 +571,12 @@ fn mask_with(msg: &str, home: Option<&str>) -> String {
             && !b.get(i + 20).is_some_and(u8::is_ascii_alphanumeric)
         {
             return Some((i + 4, i + 20));
+        }
+        if let Some(p) = LONG_PREFIXES.iter().find(|p| msg[i..].starts_with(*p)) {
+            let end = (i + p.len()..b.len())
+                .find(|&k| !(b[k].is_ascii_alphanumeric() || matches!(b[k], b'-' | b'_')))
+                .unwrap_or(b.len());
+            return (end - i >= 30).then_some((i + p.len(), end));
         }
         if b[i..].starts_with(b"eyJ") {
             let end = word_end(i);
@@ -765,6 +823,48 @@ mod tests {
         assert!(line(UNIX_EPOCH, "INFO", "host", plain).contains(plain));
     }
 
+    /// The shapes the callers give: a log's line, a line of the error report masked again, a question's text with its
+    /// line breaks, and one that was cut.
+    #[test]
+    fn a_secret_ends_with_its_line_and_a_private_key_goes_whole() {
+        let text =
+            "password: hunter2\r\nport: 80\ntoken:\nfix the queue\nsee http://box\nmail bob@x.io\n";
+        assert_eq!(
+            mask_with(text, None),
+            "password: ***\r\nport: 80\ntoken:\nfix the queue\nsee http://box\nmail bob@x.io\n"
+        );
+        let key = |kind: &str| {
+            format!(
+                "before\n-----BEGIN {kind}-----\nMIIEabc+/=\nQUJD key: x\n-----END {kind}-----\nafter"
+            )
+        };
+        for kind in [
+            "PRIVATE KEY",
+            "RSA PRIVATE KEY",
+            "OPENSSH PRIVATE KEY",
+            "PGP PRIVATE KEY BLOCK",
+        ] {
+            let got = mask_with(&key(kind), None);
+            assert_eq!(
+                got,
+                format!("before\n-----BEGIN {kind}-----***-----END {kind}-----\nafter")
+            );
+            assert_eq!(mask_with(&got, None), got, "masked again in the report");
+        }
+        let cut = key("PRIVATE KEY");
+        let cut = &cut[..cut.find("QUJD").unwrap()];
+        assert_eq!(
+            mask_with(cut, None),
+            "before\n-----BEGIN PRIVATE KEY-----***"
+        );
+        let logged = line(UNIX_EPOCH, "WARN", "node", &key("RSA PRIVATE KEY"));
+        assert!(
+            !logged.contains("MIIE") && !logged.contains("QUJD") && logged.contains("| after"),
+            "{logged}"
+        );
+        assert!(mask_with(&key("PUBLIC KEY"), None).contains("MIIEabc"));
+    }
+
     #[test]
     fn credentials_of_every_known_shape_and_the_home_folder_are_masked() {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
@@ -789,6 +889,20 @@ mod tests {
             ("slack xoxb-123-456-abc", "123-456-abc"),
             ("xoxp-123-abc", "123-abc"),
             (&format!("jwt {jwt} expired"), "c2lnbmF0dXJl"),
+            ("stripe sk_live_abcDEF123 refused", "abcDEF123"),
+            ("rk_live_abcDEF123", "abcDEF123"),
+            ("ghu_abcDEF123", "abcDEF123"),
+            ("ghr_abcDEF123", "abcDEF123"),
+            ("npm_abcDEF123456abcDEF123456abcDEF123456", "abcDEF123456"),
+            ("hf_abcDEF123456abcDEF123456abcDEF1234", "abcDEF123456"),
+            ("Authorization: Basic Ym9iOmh1bnRlcjI=", "Ym9iOmh1bnRlcjI"),
+            ("-H 'authorization: token abc123'", "abc123"),
+            ("password:\nhunter2\nnext", "hunter2"),
+            ("token:\r\n  \"hunter2\"", "hunter2"),
+            (
+                "maps AIzaSyA1234567890abcdefghijklmnopqrstuv: denied",
+                "SyA1234567890",
+            ),
         ] {
             let got = mask_with(msg, None);
             assert!(
@@ -805,7 +919,12 @@ mod tests {
             "see https://github.com/o/r",
             "AKIASHORT",
             "eyJust.one dot",
+            "Ask AIzawa about it",
+            "-----BEGIN CERTIFICATE-----",
             "monkeys left",
+            "npm_config_cache=/tmp and HF_HOME",
+            "basic auth, authorization: none of it",
+            "password:\n\nhunter2",
         ] {
             assert_eq!(mask_with(keep, None), keep);
         }

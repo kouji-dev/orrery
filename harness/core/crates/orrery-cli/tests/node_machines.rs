@@ -136,6 +136,32 @@ fn stdio_starts_a_node_and_notify_sets_a_terminals_state() {
     let list = reply(&lines, "l1");
     assert_eq!(list["value"]["terminals"][0]["state"], "working", "{list}");
 
+    // A hook's JSON on a stdin that then stays open: its words are kept, and the state does not wait.
+    for (state, hook) in [
+        ("working", r#"{"prompt":"Rework refunds"}"#),
+        ("done", r#"{"last_assistant_message":"Fixed"}"#),
+        ("needs-you", ""),
+        ("done", ""),
+    ] {
+        let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+            .arg("--workspace")
+            .arg(dir.path())
+            .args(["node", "notify", "--stdin", "--terminal", &id])
+            .args(["--state", state])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("the orrery binary runs");
+        let mut held = child.stdin.take().unwrap();
+        held.write_all(hook.as_bytes()).unwrap();
+        assert!(child.wait().unwrap().success());
+        drop(held);
+    }
+    send(json!({ "t": "terminal.said", "id": "s1", "terminal": id }));
+    assert_eq!(
+        reply(&lines, "s1")["value"],
+        json!({ "prompt": "Rework refunds", "answer": "Fixed" })
+    );
+
     // Outside a node's terminal (no ORRERY_TERMINAL), it does nothing.
     let outside = notify(&["--state", "done"]);
     assert!(

@@ -1,5 +1,6 @@
-// The line of a session: what it is for, as the person wrote it, else the title its agent gave its window. No drawing
-// and no imports (node runs it as it is, `lines.test.ts`); `session-menu.tsx`'s `sessionLine` reads the window's state.
+// The line of a session: what it is for, as the person wrote it, else as their agent did (decision 0213), else the title
+// its agent gave its window; and when the window asks for a written one. No drawing and no imports (node runs it as it
+// is, `lines.test.ts`); `session-menu.tsx` reads the window's state.
 
 /** As much of a line as is drawn or kept, in characters. */
 const LINE_MAX = 300;
@@ -33,6 +34,8 @@ export function titleLine(title: string, names: readonly (string | undefined)[])
 export interface Said {
   /** The line the person wrote. */
   line?: string;
+  /** The line the person's agent wrote for it. */
+  written?: string;
   /** Its launcher; none: a shell, whose title is a path or a `user@host`. */
   run?: string;
   /** Its state (`stateOf`). */
@@ -42,7 +45,36 @@ export interface Said {
 }
 
 /**
- * The person's line, else its agent's title. No title while it is stopped (the program that set it has ended), and none
- * while it needs the person: any text a program prints can set one, and it would stand beside the question.
+ * The person's line, else the written one, else its agent's title. Only the person's while it is stopped (the run the
+ * others tell of has ended), and while it needs the person: words a program or a model chose would stand beside the question.
  */
-export const lineOf = (s: Said): string => s.line || (s.run && s.state !== "stopped" && s.state !== "needs-you" ? titleLine(s.title, s.names) : "");
+export const lineOf = (s: Said): string => s.line || (s.run && s.state !== "stopped" && s.state !== "needs-you" ? s.written || titleLine(s.title, s.names) : "");
+
+/** A tooltip's last line while `shown` is the written line; `""` over any other. `own`: what the person wrote. */
+export const writerOf = (s: { own?: string; written?: string; writtenBy?: string }, shown: string): string =>
+  !s.own && s.written && s.written === shown ? `Written by ${plainLine(s.writtenBy ?? "") || "your agent"}` : "";
+
+// ── When the window asks for a line ─────────────────────────────────────────────────────────────────────────────
+
+/** `about.writes`: at which moment it asks by itself; `never`: only from a folder's menu; null: nothing is asked. */
+export type Writes = "finish" | "start" | "never" | null;
+
+/**
+ * Follows the terminals: each look answers those whose moment it is. `finish`: one now done or waiting for the person;
+ * `start`: one at work for the first time. A terminal seen for the first time has no moment: it was so before the window.
+ */
+export function moments(): (now: readonly { id: string; state: string }[], when: Writes) => string[] {
+  let was = new Map<string, { state: string; worked: boolean }>();
+  return (now, when) => {
+    const due: string[] = [];
+    const next: typeof was = new Map();
+    for (const { id, state } of now) {
+      const old = was.get(id);
+      next.set(id, { state, worked: old?.worked || state !== "running" });
+      if (!old || old.state === state) continue;
+      if (when === "finish" ? state === "done" || state === "needs-you" : when === "start" && state === "working" && !old.worked) due.push(id);
+    }
+    was = next;
+    return due;
+  };
+}

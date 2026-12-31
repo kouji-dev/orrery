@@ -35,6 +35,15 @@ export const webName = (url: string) => {
   }
   return url.replace(/^https?:\/\//i, "").replace(/\/$/, "") || "Web page";
 };
+/** An address: its scheme, its `name:password@`, its host and path, its query and fragment. A path of the disk is none: a folder may be called `C#`. */
+const PARTS = /^([a-z]+:\/\/)([^/?#]*@)?([^?#]*)(.*)$/is;
+/** An address without what may sign a person in: `name:password@`, and the query and fragment, where a site may put a token. */
+export const bare = (url: string) => url.replace(PARTS, "$1$3");
+/** A page's title, else its name, without what `bare` takes out: a page with no title shows its address as one. */
+export function plainTitle(url: string, title: string): string {
+  const [, , user = "", , tail = ""] = PARTS.exec(url) ?? [];
+  return (title === webName(url) ? "" : title.replaceAll(user, "").replaceAll(tail, "").trim()) || webName(bare(url));
+}
 /** A page visited, as History lists it. */
 export interface Seen {
   url: string;

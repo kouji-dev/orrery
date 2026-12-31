@@ -21,6 +21,14 @@
 //! {"t":"terminal.answer","id":"r8","terminal":"t-01","ask":1,"input":"MQ=="}
 //! ```
 //!
+//! What was said in a terminal, as its hooks gave it: on request only, never in a frame:
+//!
+//! ```json
+//! {"t":"terminal.notify","id":"r11","terminal":"t-01","state":"done","answer":"Refunds now keep the order's currency."}
+//! {"t":"terminal.said","id":"r12","terminal":"t-01"}
+//! {"t":"reply","reqId":"r12","ok":true,"value":{"prompt":"Rework refunds","answer":"Refunds now keep the order's currency."}}
+//! ```
+//!
 //! A Stop that ends what the program started, and what it left running (named, never ended by the Stop):
 //!
 //! ```json
@@ -147,6 +155,19 @@ pub enum TerminalRequest {
         /// control characters dropped.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// With `working` only: what the person asked. The terminal keeps the first one it is given
+        /// ([`TerminalSaid`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<Words>,
+        /// With `done` only: what the agent answered. The terminal keeps the last one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer: Option<Words>,
+    },
+    /// What was said in a terminal. Answers a [`TerminalSaid`], `{}` when nothing is known.
+    #[serde(rename = "terminal.said")]
+    Said {
+        /// Which terminal.
+        terminal: String,
     },
     /// Type `input` (base64, at most [`TERMINAL_ANSWER_MAX`] bytes) only if the
     /// terminal still asks the question `ask` names (decision 0173); then it is
@@ -291,16 +312,39 @@ pub const TERMINAL_ACK: &str = "terminal.ack";
 /// The longest question text a terminal keeps, in characters.
 pub const TERMINAL_ASK_TEXT_MAX: usize = 300;
 
-/// A text from outside as one plain line: line breaks and tabs become spaces; control characters and the marks that turn
-/// text around or have no width are dropped; trimmed, at most `max` characters; nothing left is no line.
-#[must_use]
-pub fn plain_line(text: &str, max: usize) -> Option<String> {
-    let text: String = text
-        .chars()
-        .filter_map(|c| match c {
-            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
-            c if c.is_control() => None,
-            '\u{AD}'
+/// The longest [`TerminalSaid::prompt`], in characters.
+pub const TERMINAL_PROMPT_MAX: usize = 1000;
+
+/// The longest [`TerminalSaid::answer`], in characters.
+pub const TERMINAL_SAID_ANSWER_MAX: usize = 2000;
+
+/// Words of a person's conversation with an agent. `Debug` gives their length alone, so no log holds them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Words(pub String);
+
+impl std::fmt::Debug for Words {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Words({} bytes)", self.0.len())
+    }
+}
+
+/// What was said in a terminal, as its hooks gave it, each a [`plain_text`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSaid {
+    /// The first prompt, at most [`TERMINAL_PROMPT_MAX`] characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<Words>,
+    /// The last answer, at most [`TERMINAL_SAID_ANSWER_MAX`] characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Words>,
+}
+
+/// A mark that turns text around or has no width.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
             | '\u{61C}'
             | '\u{115F}'
             | '\u{1160}'
@@ -311,8 +355,35 @@ pub fn plain_line(text: &str, max: usize) -> Option<String> {
             | '\u{3164}'
             | '\u{FEFF}'
             | '\u{E0000}'..='\u{E007F}'
-            | '\u{E0100}'..='\u{E01EF}' => None,
-            c => Some(c),
+            | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
+/// [`plain_line`] with its line breaks kept, each as `\n`.
+#[must_use]
+pub fn plain_text(text: &str, max: usize) -> Option<String> {
+    let text: String = text
+        .replace("\r\n", "\n")
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\u{2028}' | '\u{2029}' => Some('\n'),
+            '\t' => Some(' '),
+            c => (!c.is_control() && !hidden(c)).then_some(c),
+        })
+        .collect();
+    let text: String = text.trim().chars().take(max).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// A text from outside as one plain line: line breaks and tabs become spaces; control characters and the marks that turn
+/// text around or have no width are dropped; trimmed, at most `max` characters; nothing left is no line.
+#[must_use]
+pub fn plain_line(text: &str, max: usize) -> Option<String> {
+    let text: String = text
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
+            c => (!c.is_control() && !hidden(c)).then_some(c),
         })
         .collect();
     let text: String = text.trim().chars().take(max).collect();
@@ -569,6 +640,51 @@ mod tests {
         );
         assert_eq!(plain_line("\u{200B}\x07 \n", 300), None);
         assert_eq!(plain_line(&"é".repeat(9), 4).as_deref(), Some("éééé"));
+    }
+
+    #[test]
+    fn a_plain_text_keeps_its_line_breaks_and_nothing_hidden() {
+        assert_eq!(
+            plain_text(
+                "\n a\r\nb\rc\u{2028}\n\td\x1b[31m\u{202E}\u{200B}\u{E0041} \r\n",
+                300
+            )
+            .as_deref(),
+            Some("a\nb\nc\n\n d[31m")
+        );
+        assert_eq!(plain_text("\u{200B}\r\n\x07", 300), None);
+        assert_eq!(plain_text(&"é".repeat(9), 4).as_deref(), Some("éééé"));
+    }
+
+    /// An older hook sends neither text, and what was said shows in no `Debug`.
+    #[test]
+    fn what_was_said_reads_and_is_never_printed() {
+        let read = |text: &str| serde_json::from_str::<TerminalRequest>(text).unwrap();
+        let old = r#"{"t":"terminal.notify","terminal":"t-01","state":"done"}"#;
+        assert_eq!(serde_json::to_string(&read(old)).unwrap(), old);
+        let done = read(
+            r#"{"t":"terminal.notify","id":"r1","terminal":"t-01","state":"done","answer":"Fixed the refunds"}"#,
+        );
+        assert!(
+            matches!(&done, TerminalRequest::Notify { answer: Some(a), prompt: None, .. } if a.0 == "Fixed the refunds")
+        );
+        assert_eq!(
+            read(r#"{"t":"terminal.said","id":"r2","terminal":"t-01"}"#),
+            TerminalRequest::Said {
+                terminal: "t-01".into()
+            }
+        );
+        let said = TerminalSaid {
+            prompt: Some(Words("Rework refunds".into())),
+            answer: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&said).unwrap(),
+            r#"{"prompt":"Rework refunds"}"#
+        );
+        for shown in [format!("{done:?}"), format!("{said:?}")] {
+            assert!(!shown.contains("refunds"), "{shown}");
+        }
     }
 
     /// An older app sends no `tree` and gets the close it always had.

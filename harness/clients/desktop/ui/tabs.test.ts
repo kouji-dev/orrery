@@ -220,7 +220,7 @@ test("Desk: what views read: folders, tabs, panes, sessions; never a pane's stat
   const term = l.tabs[0].panes[0].id;
   const desk = deskOf({
     lay: l,
-    folders: ["/r", "/s"],
+    folders: [{ name: "/r" }, { name: "/s" }],
     folderOf: { [l.tabs[0].id]: "/r", "np/tab": "/r" },
     front: "/r",
     sessions: [{ name: "a", dir: "/r/x", folder: "/r", running: true, agent: "claude" }],

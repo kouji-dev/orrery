@@ -13,7 +13,7 @@ import { NameField, copyPath, launchers, loadLaunchers, popup, shellActs } from 
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
-import { liningSession, sessionLine, typeLine } from "./session-menu.js";
+import { liningSession, sessionLine, sessionWriter, typeLine } from "./session-menu.js";
 import { openFind, sizedElsewhere } from "app/terminal.js";
 import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
 import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
@@ -188,7 +188,7 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
         {lining() ? (
           <NameField name={sessions().find((x) => x.name === name())?.line ?? ""} label="The session's line" save={typed} done={() => liningSession.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 80 }} />
         ) : line() ? (
-          <Text tooltip={tip(line())} style={{ numberOfLines: 1, flexShrink: 10, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{line()}</Text>
+          <Text tooltip={tip([line(), sessionWriter(name())].filter(Boolean).join("\n"))} style={{ numberOfLines: 1, flexShrink: 10, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{line()}</Text>
         ) : null}
         {/* Cut first in a narrow pane, then where it is, its line, and last the note and the name: each says the whole of itself in its tooltip. */}
         {runs() ? <Text tooltip={tip(runs())} style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{runs()}</Text> : null}

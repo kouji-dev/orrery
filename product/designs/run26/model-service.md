@@ -178,9 +178,11 @@ from that spike (`launch.rs:95-96`), not from the docs page, which lists `user`,
 | A model or effort the launcher does not list | Refused `not-set-up` with the key and the list, as `[new-session] model` is today (`ade.rs:1004`) |
 | The agent named is gone or signed out | Refused `no-agent` or `signed-out`. Never a silent move to another agent: it would send the text to another company |
 
-`ready` is run as `detect` is (`extensions.rs:547`): 2 s, own child, killed by its handle. Its yes is kept 60 s
-(`DETECT_TTL`, `extensions.rs:504`); `detected` and `remembered` take the key, so the same memory serves both.
-Nothing is probed at start: only when Settings › Your agent opens, and at a call whose memory is older than 60 s.
+`ready` has 20 s. When a launcher has one, `detect` is not run before it: a start that fails already says it is missing.
+Its yes is kept 60 s (`DETECT_TTL`, `extensions.rs:504`).
+No program is run before the person's yes: until an agent is named, and while it is off, Settings › Your agent tells who
+is installed by the program's file alone. `ready` is asked of the agents named when the page opens, of every candidate
+when the person opens the dialog that says yes, and at a question whose memory is older than 60 s. Nothing at start.
 
 ### 6.3 One question
 
@@ -374,7 +376,7 @@ Reads `<home>/usage/ask*.jsonl`. It needs no change to runs 1 and 2. It can come
 | Queue | – | 32 at most; 4 of one extension | `the_fifth_waiting_ask_of_one_extension_is_refused_busy` |
 | End after a cancel or the time limit | – | The whole tree gone within 500 ms | `a_slow_agent_is_ended_at_the_time_limit_with_its_children`, `a_cancelled_ask_ends_its_program` |
 | Memory for one call | – | 32 KB prompt, 1 MB output | `a_prompt_over_32_kb_is_refused_before_anything_starts`, `output_past_1_mb_ends_the_program` |
-| `ready` | – | 2 s at most, once in 60 s for an agent | `ready_is_asked_once_in_a_minute` |
+| `ready` | – | 20 s at most, once in 60 s for an agent | `ready_is_asked_once_in_a_minute` |
 | The record | – | 8 MB at most; no prompt, no answer | `the_record_rolls_at_4_mb_and_keeps_one_old_file`, `a_record_holds_no_prompt_and_no_answer` |
 | A repository cannot turn it on | – | A workspace's `[new-session.ask]` changes nothing; a workspace's launcher is never proposed | `a_workspaces_file_never_turns_asking_on`, `a_workspace_launcher_is_never_proposed` |
 | Config alone | – | `agent` written by hand asks with no dialog | `the_keys_written_by_hand_need_no_dialog` |

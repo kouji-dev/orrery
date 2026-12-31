@@ -30,7 +30,7 @@ starts before anything is installed. [Launchers](../extend/launchers.md) says wh
 | `worktrees` | A tab | The repository's worktrees; a new one for a new branch from a base, lock, prune, and New agent opened in one | run `git` |
 | `performance` | The bottom strip, and a dialog | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process in a table | read the list of Orrery's processes |
 | `backlog` | A tab | The folder's tickets, to do, doing and done, with tags, and an agent started on one ([Backlog](backlog.md)) | read and write the folder's `.orrery/backlog.json` |
-| `browser` | A pane | A web page or a file of this computer beside a session ([A web page beside a session](desktop.md#a-web-page-beside-a-session)) | web pages, files and your browser |
+| `browser` | A pane, and a folder of its own | A web page or a file of this computer, beside a session ([A web page beside a session](desktop.md#a-web-page-beside-a-session)) or alone in [a folder](desktop.md#a-folder-an-extension-fills) | web pages, files and your browser |
 
 Performance comes with the app. The others install from **Extensions**, one by one, or with
 `orrery install <id>`. Each is released on its own, so a view updates when its own version moves, not with Orrery's.
@@ -398,8 +398,11 @@ key stay. Writing the key by hand does the same, and **Refresh** shows it. While
 waits; a refusal is said above the list with its fix. Turning off the only session store or provider that is loaded
 asks first.
 
+An extension with a folder has the same switch in that folder's menu, **Turn off Browser**, while it has only one folder.
+
 ### Limits
 
+- **Turning off an extension that has folders hides them all** and closes its pages. On again, they are back where they were.
 - **`ratatui` cannot be turned off:** it is the terminal client bare `orrery` draws with. Its row keeps a Loaded
   badge. Every other installed extension, Orrery's own included, has the switch.
 - **It is Orrery's agent that reads it.** A running Orrery agent drops a turned-off extension's tools within
@@ -429,6 +432,8 @@ asks first.
   does an agent that is asking for a permission: answer it first, then send
   ([Text an extension sends to an agent](desktop.md#text-an-extension-sends-to-an-agent)).
 - **Worktrees opens New agent with the folder filled in**; you still press Start.
+- **Browser comes with a pinned folder** from its version 0.2.0, also when you update it. It has only one, so its folder's menu turns the whole of
+  Browser off; for the panes without the folder, unpin the folder and close its tab.
 - **A binary file has no lines to show** in Review.
 - **A sent review is typed into the agent's terminal** as one message, each comment on one line: a long review is
   one long paste. More in [Review and the feedback queue](#review-and-the-feedback-queue).

@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ade::{AdeConfig, AdeError, UpdateMode, UpdateService, user_path, workspace_layer};
@@ -114,6 +115,7 @@ pub fn text_in_force(path: &Path) -> (String, Option<Trouble>) {
 }
 
 /// A text that reads, parsed.
+#[derive(Clone)]
 struct Held {
     text: String,
     config: AdeConfig,
@@ -155,13 +157,25 @@ fn read(path: &Path) -> Result<Held, String> {
     parsed(text)
 }
 
+/// Parsed once while the text stays the same: one line of the person's agent looks here several times. By the text and
+/// not by the file's time and size: two writes in one tick with one length would hide a no.
 fn parsed(text: String) -> Result<Held, String> {
+    /// The person's file and a workspace's.
+    static LAST: Mutex<[Option<Held>; 2]> = Mutex::new([None, None]);
+    let last = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(h) = last().iter().flatten().find(|h| h.text == text) {
+        return Ok(h.clone());
+    }
     let (config, unknown) = AdeConfig::parse_noting(&text, "").map_err(|e| e.message)?;
-    Ok(Held {
+    let held = Held {
         text,
         config,
         unknown,
-    })
+    };
+    let mut last = last();
+    last.swap(0, 1);
+    last[0] = Some(held.clone());
+    Ok(held)
 }
 
 /// Nothing in it, the mark some editors put first aside.

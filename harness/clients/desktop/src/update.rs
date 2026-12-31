@@ -780,6 +780,7 @@ impl Updater {
         self.core.shared.lock().quit = true;
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(10));
+            orrery_app::agent_ask::end();
             std::process::exit(0);
         });
     }

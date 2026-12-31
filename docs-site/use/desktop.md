@@ -367,12 +367,13 @@ of sessions and `pinned` in its tooltip.
 ### A line for a folder and for a session
 
 A folder's row says what the folder is, and a session's header says what the session is for. Write the line yourself, or
-leave it to what the app already knows. No agent and no model is asked for it.
+leave it to what the app already knows. No agent and no model is asked for it, unless you turn on
+[Lines your agent writes](#lines-your-agent-writes).
 
 | | Its line, the first there is | Where it shows |
 |---|---|---|
-| Folder | What you wrote · the folder its sessions share (`~/code/payments`; on another machine `mac-mini · /home/me/code`) · **In 3 folders** · **No sessions yet** | Under its name in the sidebar, in its tooltip, in Go to |
-| Session | What you wrote · the title its agent gave its window | In its pane's header, in its tab's tooltip, in Go to, and in Needs you once it is done |
+| Folder | What you wrote · what your agent wrote · the folder its sessions share (`~/code/payments`; on another machine `mac-mini · /home/me/code`) · **In 3 folders** · **No sessions yet** | Under its name in the sidebar, in its tooltip, in Go to |
+| Session | What you wrote · what your agent wrote · the title its agent gave its window | In its pane's header, in its tab's tooltip, in Go to, and in Needs you once it is done |
 
 - **Write a folder's:** right-click its row or its tab, **Description…**, and type it under the name.
 - **Write a session's:** right-click its tab, **Line…**, and type it in the header.
@@ -388,12 +389,12 @@ description = "Card payments and refunds"
 s-7f3a = "Rework refunds"
 ```
 
-While no folder has a description, rows are 28 points high and the folder's line is in the tooltip. Once one has, every
-row has two lines and is 44 high.
+While no folder has a description, rows are 28 points high and the folder's line is in the tooltip. Once one has, yours
+or one your agent wrote, every row has two lines and is 44 high.
 
 A session that waits for you shows its question in the header, beside the bell: **Asks:**, then the agent's own words
-when it gave them (**Asks: Claude needs your permission to use Bash**). Your line may stand beside it. The agent's title does not: any text a program prints can set a title, and it would stand next to the
-answer.
+when it gave them (**Asks: Claude needs your permission to use Bash**). Your line may stand beside it. The agent's title and a line your agent
+wrote do not: a program or a model chose those words, and they would stand next to the answer.
 
 **Limits:**
 
@@ -413,6 +414,151 @@ answer.
 - The lines are in `config-ade.toml`: whoever you share that file with reads them.
 - Orrery Desktop 0.30.21 names both keys in a notice, ignores them and keeps them in the file. A version before it does
   not start with them.
+
+### Lines your agent writes
+
+The agent you already use can write the line of a folder and of a session. It is off until you turn it on, and nothing in
+the app offers it: **Settings › Your agent › Use my agent**. The first press opens a dialog that says what is sent, to
+which company and what pays. **Cancel** sends nothing and writes nothing.
+
+| For | What is sent |
+|---|---|
+| A session's line | Its first prompt (1,000 characters at most) and its last answer (2,000) |
+| A folder's line | The first 4 KB of its `README.md` or `README`, and the first prompts of up to 5 of its running sessions |
+
+Orrery starts your agent's own program, with no tools and in an empty folder, and gives it the text. The program sends it
+to its company on your own sign-in. When a variable makes the program use a key or another service, the dialog and the page
+name it (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`): then that pays, not your plan.
+
+**When it writes,** in the same page:
+
+| Choice | A session's line is asked for |
+|---|---|
+| **When an agent finishes or asks** (default) | Each time it is done, or needs you and gave no words of its own |
+| **When a session starts** | Once, the first time it works |
+| **Never** | Not by itself |
+
+A folder is asked for once by itself, with the first of its sessions. After that, right-click it and press **Write it
+again**. **Lines by your agent**, in the same menu, takes one folder and its sessions out: nothing of them is sent, and the
+lines written before are not shown. A written line's tooltip ends with `Written by Claude Code`. **Description…** and
+**Line…** replace it with yours, which your agent never writes over.
+
+**Which agent for which work** gives an agent, a model and an effort to **Simple work** (these lines) and to **Hard work**
+(nothing uses it yet). *default* is what the agent's extension proposes: `haiku` at `low` for Claude Code's simple work.
+
+By hand, in your `config-ade.toml` ([every key](../reference/config-keys.md#config-adetoml)). Naming the agent is the yes:
+
+```toml
+[new-session.ask]
+agent = "claude"
+lines = "finish"        # or "start", "never"
+
+[[folders]]
+name = "client-x"
+ask = false             # nothing of this folder is sent
+```
+
+What the page says when no line comes:
+
+| It says | Do this |
+|---|---|
+| **No agent can answer yet.** | Install Claude Code: it is the only agent that can today |
+| **Claude Code is signed out.** | Run the command it shows in a terminal and sign in |
+| **did not answer when asked if it is signed in** | Open the page again; it asks each time |
+| **Claude Code cannot answer.** | It is gone from this computer: install it, or turn the switch off and on to pick another |
+| **Stopped asking after 3 failures.** | Read what the agent said (a plan used up, no network), then **Try again**, or wait 10 minutes |
+| A line of `config-ade.toml` | Fix or remove that line: nothing is asked until then |
+
+**Limits:**
+
+- **Anthropic's terms are not settled for this.** A question counts against your Claude plan, and their terms limit what
+  another program may send through a plan's sign-in. Read them before you turn it on.
+- **Only Claude Code** answers, and only its sessions tell Orrery their prompt and answer. A session of another agent gets no line; its
+  folder can.
+- **Text goes to the company of the agent that writes,** also from another agent's session. The text of a session on another
+  machine leaves that machine.
+- **Keys are masked by their shape** (`sk-`, `ghp_`, `AKIA`, a value after `password`), and your home folder reads `~`. A secret
+  in plain words is sent.
+- **A line can be wrong.** It is a model's text, at most 80 characters, and a prompt or a readme can steer it.
+- **While the window is hidden nothing is asked.** Shown again, each session that finished meanwhile is asked for once.
+- **A repository's file has no say:** its `[new-session.ask]` is ignored, and its folders and sessions get no line.
+- **A session's line goes with its terminal:** start the session again and it has none until the next one. The last 400 lines are kept,
+  in `state/lines.json` of the Orrery home; delete the file to forget them.
+- **One question at a time, 60 seconds each** (`timeout`, 5 to 300). Two windows take turns.
+- **One line a minute for a session,** unless you press **Write it again**.
+- **Your yes is for the agent's name in the file.** An extension you install later under the same name takes it over.
+- **Turning it off** stops the questions that wait, not the one that runs. Lines written before are hidden, not deleted.
+- **A readme that is a link out of the folder is not read,** nor one on another machine.
+- **Closing the app** ends the program it asked. After a crash on macOS or Linux it runs to its end.
+- **Your agent's own files may keep what it was asked,** by that program's rules. Orrery asks Claude Code to save no session.
+- **No view, extension or agent can ask your agent this way.**
+- Orrery Desktop 0.30.21 names `[new-session.ask]` and `ask` in a notice and ignores them.
+
+### What Orrery asked your agent
+
+**Settings › Cost** counts the questions Orrery asked for itself: how many, their tokens, their estimated price. It is empty
+until [your agent writes lines](#lines-your-agent-writes).
+
+- **Range:** **Day**, **Week**, **Month** or **Year**, up to now.
+- **Five totals:** Tokens, Input, From the cache, Output, Estimated price. Under the price: `your plan is not billed`, how much
+  of it is on your key, or `no price known`.
+- **The chart:** tokens each hour, day or month, split by **Who asked** or **Model**. Four have a colour, the rest are one part. The
+  arrow keys step through the bars and say each one.
+- **Questions:** 50 a page, the newest first: when, who asked, for what, the model, the tokens, the price, and why one failed.
+  **Who asked** narrows the list.
+
+The record is on this computer, in `usage/ask.jsonl` of the Orrery home: one line a question, never its text, nor the name
+of the session or the folder. To clear it, close the app and delete `ask.jsonl` and `ask-days.jsonl`.
+
+**Limits:**
+
+- **Your own sessions are not counted,** nor an agent that a view starts by itself. Your plan's page has the whole of it.
+- **The price is your agent's own estimate,** as if you paid with a key, on the day of the question. An agent that gives none has no price here.
+- **`≈`** marks tokens the agent did not report: they are counted from the text's length.
+- **An account signed in with a key** that no variable shows is taken for a plan.
+- **Old days lose their list.** Past 4 MB the oldest days are kept as totals only, for 400 days.
+- **Failed questions count too:** they may have been paid for. One that says no usage is counted with no tokens.
+- **No spending limit, no export,** and no week before this one.
+- A question of another window shows when the page reads again.
+- A record over 32 MB is not read, and the page says so: delete the file.
+
+### A folder an extension fills
+
+An extension can have a folder of its own: its row in the sidebar has the extension's icon, and its page fills the window
+with no session and no tabs around it. **Browser** has one, for a page you keep open all day.
+
+The first one comes by itself, open and pinned, when you install the extension or turn it on, or when an update brings it:
+the footer says **Browser has a folder now** with **Open**. A number at the end of its row is the page's own (a count of what is new).
+
+| You want to | Do this |
+|---|---|
+| Name it | Right-click its row, **Rename**. It still knows which extension fills it |
+| Close it | **Unpin**, then the tab's ✕. The page stops; it loads again when you open the folder |
+| Another one | In a web page beside a session, press the folder button of its bar, **Give this page a folder** |
+| Be rid of the only one | **Turn off Browser**: it turns the whole extension off. **Undo** in the footer, or **Loaded** in Extensions, turns it on |
+| Be rid of one of several | **Unpin** if it is pinned, then **Delete folder**. **Undo** brings it back with its page |
+
+An extension can make more folders by itself, behind what you look at. The footer says it, `Browser made the folder
+“Grafana”`, with **Open** and **Undo**.
+
+**Limits:**
+
+- **Turning the only one off turns off all of the extension:** its panes beside sessions close too. The app asks first when it has some
+  open, or a file with unsaved changes.
+- **No session goes in it:** New session and **Move to folder** do not offer it. **New session** pressed there opens for the folder of
+  sessions you were in last.
+- **It cannot be split.** To see a page beside a session, open it as a pane.
+- **It works on this computer only,** and gets no session's folder.
+- **Its page runs from the first time you open it** until its folder is closed, also while you look at something else: it takes memory, and
+  a web page may play sound.
+- **An update of the extension, or a change between light and dark, loads the page again.**
+- **12 folders at most** for one extension.
+- **No agent and no extension can pin, close or delete it.** One you deleted by hand from the file, for an extension that is on, is made again at
+  the next start.
+- **A repository's extension gets none,** and none shows while a repository's `config-ade.toml` sets your folders.
+- **An extension that is off or removed** hides its folder and keeps its name taken; installed again, the folder is back.
+- **Going back to Orrery Desktop 0.30.21** shows it as an ordinary pinned folder with the page as a tab. Sessions you put there move to
+  `home` when the newer version opens again, and the footer says so. A version before 0.30.21 does not start with the key (`view`).
 
 ### A folder's own setup
 
@@ -498,7 +644,11 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 
 - **Open one:** the globe on a session's header (the extension's `browser.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
-- **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Open in your browser, close.
+- **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Give this page a folder, Open in
+  your browser, close.
+- **A folder of its own:** the folder button copies the page's address into a new folder, named by its title. The pane stays
+  where it is. Right-click the folder and press **Pin** to keep it first ([A folder an extension
+  fills](#a-folder-an-extension-fills)).
 - **The address:** type it and press Enter. `localhost:3000` becomes `http://localhost:3000`; any other name gets
   `https://`. A lock marks an `https` page, a globe an `http` one, a warning a page that did not load. While you
   type, the pages this pane already showed that match are listed under the address: press one to go there.
@@ -1130,7 +1280,7 @@ Every command has a key after the leader (`ctrl+space ?` lists them). The main o
 | After `ctrl+space` | Does |
 |---|---|
 | `t` · `w` | New session · close what is shown |
-| `1`-`9` · `n` `p` | Go to that tab · next and previous tab |
+| `1`-`9` · `n` `p` | Go to that tab of the folder in front · next and previous tab |
 | `:` · `?` | Commands · every key |
 | `e` · `m` · `l` | Extensions · Machines · Layout |
 | `g` | Show or hide the views |
@@ -1340,7 +1490,7 @@ Limits:
 | Commands | `ctrl+space :` | Every command, by name. Type to filter; `enter` runs the picked row. |
 | Add-ons | The top bar, `ctrl+space e` | Install, update and remove extensions, in their two groups (Workspace, Orrery agent), one or several at a time. Install shows what it may reach first; **Remove** asks first, closes its views and keeps its settings in `config.toml` unless you tick otherwise. See [Add-ons](#add-ons). |
 | Machines | The top bar, `ctrl+space m` | The computers your agents run on. See [Machines](#machines). |
-| Settings | The top bar | One dialog, its pages in this order: **Keys** (the leader and direct chords, and which a terminal keeps), **Appearance** (theme, motion), **Terminals** (the shells and the default one), **New session** (what it starts on: Run, model, effort, branch template, worktrees folder), **Changes** (the Changes dialog's list, tree or flat; says to install Changes while it is not), **Layout** (pane sizes), **Views** (hidden views, Files' autosave), **Updates**, **Notifications**, **Machines** and **About** (where your setup lives). Each row names its key in `config-ade.toml` (or `config.toml` for an extension's): writing the key by hand does the same. |
+| Settings | The top bar | One dialog, its pages in this order: **Keys** (the leader and direct chords, and which a terminal keeps), **Appearance** (theme, motion), **Terminals** (the shells and the default one), **New session** (what it starts on: Run, model, effort, branch template, worktrees folder), **Changes** (the Changes dialog's list, tree or flat; says to install Changes while it is not), **Layout** (pane sizes), **Views** (hidden views, Files' autosave), **Updates**, **Notifications**, **Your agent** (whether it writes [lines](#lines-your-agent-writes), and with which model), **Cost** ([what those questions used](#what-orrery-asked-your-agent)), **Machines** and **About** (where your setup lives). Each row names its key in `config-ade.toml` (or `config.toml` for an extension's): writing the key by hand does the same. |
 
 ### Machines
 

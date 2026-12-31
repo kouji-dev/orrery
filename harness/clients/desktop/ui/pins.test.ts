@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { groupByFolder, pinnedDrawn, pinnedFirst, pinnedStays, stripFit } from "./pins.ts";
+import { drawnOf, groupByFolder, ofSessions, pinnedDrawn, pinnedFirst, pinnedStays, stripFit } from "./pins.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
@@ -80,4 +80,19 @@ test("pins: each folder's sessions in the list's order, and each session's folde
   const none = groupByFolder([], [s("a", "pay"), s("b")]);
   eq([none.first, [...none.rows.keys()], none.rows.get("")!.length], ["", [""], 2], "no folder at all: every session under no name");
   eq([...groupByFolder(folders, []).rows.keys()], [], "no session: no entry");
+});
+
+const mixed = [{ name: "Web", view: "web:page", pinned: true }, { name: "work" }, { name: "Notes", view: "notes:pad" }];
+
+test("a place is never the folder of a session", () => {
+  const g = groupByFolder(mixed, [{ name: "a", folder: "Web" }, { name: "b" }, { name: "c", folder: "work" }]);
+  eq([g.first, [...g.of], g.rows.get("work")?.length, g.rows.has("Web")], ["work", [["a", "work"], ["b", "work"], ["c", "work"]], 3, false], "a session that names a place, or no folder, is in the first one of sessions");
+  eq(names(ofSessions(mixed)), ["work"], "the folders a session can be in");
+  eq(groupByFolder([mixed[0]], []).first, "", "places alone: no folder of sessions");
+});
+
+test("a hidden place is not listed", () => {
+  eq(names(drawnOf(mixed, new Set(["web:page"]))), ["Web", "work"], "Notes does not run");
+  eq(names(drawnOf(mixed, new Set())), ["work"], "none runs");
+  eq(names(drawnOf(mixed, null)), ["Web", "work", "Notes"], "not known yet: nothing hidden");
 });

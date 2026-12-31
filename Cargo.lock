@@ -6286,6 +6286,7 @@ version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "block2",
+ "chrono",
  "dispatch2",
  "futures-util",
  "log",

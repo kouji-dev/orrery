@@ -1,9 +1,9 @@
 // Settings: the keys of config-ade.toml, each row naming its key, so writing the key by hand does the same.
 // Only what the host can write is editable (layout sizes, hidden views); the rest is shown with where to set it.
 import * as nsh from "nsh";
-import { cleanup, keymap, signal, Text, View } from "nsh";
-import { Badge, Button, Field, Icon, Kbd, Muted, Notice, OnOff, Pick, Scroll, Seg, ds, keyText, palette, setLook, tip, fs, radius } from "@getorrery/app/ui";
-import { call, explain, params } from "app/orrery.js";
+import { cleanup, computed, keymap, signal, Text, View } from "nsh";
+import { Badge, Button, Field, Icon, IconButton, Kbd, Muted, Notice, OnOff, Pick, Ring, Scroll, Seg, ds, keyText, palette, setLook, tip, fs, radius } from "@getorrery/app/ui";
+import { call, explain, on, params } from "app/orrery.js";
 import { hideView, region, save as saveLayout, showView } from "app/layout.js";
 import { hiddenViews, machines, say, screen, sizes, views } from "app/state.js";
 import { copyOnSelect } from "app/terminal.js";
@@ -11,12 +11,18 @@ import { chordFromEvent, COMMANDS, PRESET_LABEL, type Preset } from "../keys.js"
 import { chords, keyConfig, loadKeys } from "../keybind.js";
 import { launchers, loadLaunchers } from "../bits.js";
 import { confirm } from "../lifecycle.js";
-import { motionSetting } from "../shell.js";
+import { H, motionSetting } from "../shell.js";
 import { CUES, playCue } from "app/cue.js";
+import { TIERS, WHEN, askable, cannot, choices, linesWhen, now as askNow, problemOf, tierAgent, tierValue, turnOff, type Now, type Status, type TierId, type Write } from "../agent-ask.js";
+import { lastOnly } from "../cost.js";
 import { openFeedback } from "../feedback-dialog.js";
+import { troubleLine } from "../notices.js";
 import { PathField } from "../path-field.js";
+import { trouble } from "../trouble.js";
 import { checkNow, installLabel, installUpdate, updateState } from "../update.js";
+import { AgentAskFirst, writeAll } from "./agent-ask-first.js";
 import { openChangelog } from "./changelog.js";
+import { Cost, bodyWidth, narrow } from "./cost.js";
 import { openMigration } from "./migrate.js";
 import { SkillStatus, skillHint, skills, skillsOp } from "../skills.js";
 import { defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
@@ -51,7 +57,7 @@ function write(key: string[], value: string, failed: (why: string | null) => voi
 }
 import { Frame, NavItem } from "./addons.js";
 
-type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "machines" | "migrations" | "skill" | "about";
+type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "agent" | "cost" | "machines" | "migrations" | "skill" | "about";
 export const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
   { id: "keys", label: "Keys", icon: "terminal", sub: "The leader key, and the chords that run a command at once" },
   { id: "appearance", label: "Appearance", icon: "sun", sub: "Dark, light, or what the system uses" },
@@ -62,6 +68,8 @@ export const SECTIONS: { id: Section; label: string; icon: string; sub: string }
   { id: "views", label: "Views", icon: "panel-right", sub: "Views kept off screen until you show them" },
   { id: "updates", label: "Updates", icon: "refresh", sub: "When a new version of Orrery is installed" },
   { id: "notifications", label: "Notifications", icon: "bell", sub: "When Orrery tells you an agent needs you or is done" },
+  { id: "agent", label: "Your agent", icon: "bot", sub: "The agent Orrery asks for a line of text" },
+  { id: "cost", label: "Cost", icon: "timeline", sub: "What Orrery asked your agent" },
   { id: "machines", label: "Machines", icon: "server", sub: "Computers your agents run on" },
   { id: "migrations", label: "Migrations", icon: "download", sub: "Folders and sessions from another app" },
   { id: "skill", label: "Skill", icon: "terminal", sub: "Orrery's skill in your agents, so they can use its commands" },
@@ -71,14 +79,15 @@ export const SECTIONS: { id: Section; label: string; icon: string; sub: string }
 /**
  * One setting: label, its config key and a hint on the left; the controls on the right, at the label's line.
  * `.sg-body .o-set-row + .o-set-row`: the rule is above a row that follows another row; `first` (a page's first row,
- * or one after a heading or a note) has none.
+ * or one after a heading or a note) has none. `stack`: on a narrow page the controls go under the words.
  */
-function SetRow(p: { label: string; config?: string; hint?: string; first?: boolean; children?: any }) {
+function SetRow(p: { label: string; config?: string; hint?: string; first?: boolean; stack?: boolean; children?: any }) {
+  const under = () => p.stack && narrow();
   return (
     // `.o-set-row`: 10 above and below, 16 between; `.o-set-row__ctl`: 8 between the controls, 1 lower.
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingVertical: 10, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
+    <View style={{ flexDirection: under() ? "column" : "row", alignItems: "flex-start", gap: under() ? 6 : 16, paddingVertical: 10, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
       {/* minWidth: a long value (a path) beside it must not squeeze the label into one letter a line. */}
-      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 180, gap: 2 }}>
+      <View style={{ flexGrow: 1, flexBasis: under() ? undefined : 0, minWidth: 180, gap: 2 }}>
         <Text style={{ color: palette.ink, fontWeight: "500" }}>{p.label}</Text>
         {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{p.config}</Text> : null}
         {p.hint ? <Text style={{ fontSize: 13, lineHeight: 19, color: palette.d }}>{p.hint}</Text> : null}
@@ -122,26 +131,34 @@ export function Settings() {
   const stop = keymap.bind({ escape: () => screen.set(null) }, { when: "always" });
   cleanup(stop);
   const cur = () => SECTIONS.find((s) => s.id === section())!;
+  /** The first yes (Your agent), over the whole window. */
+  const first = signal<{ status: () => Status; done: () => void } | null>(null);
   return (
+    <>
     <Frame
       icon="settings"
       title="Settings"
       sub="config-ade.toml"
       navWidth={212}
       nav={
-        <View style={{ gap: 2 }}>
-          {SECTIONS.map((s) => (
-            <NavItem icon={s.icon} text={s.label} on={section() === s.id} onPress={() => section.set(s.id)} />
-          ))}
-        </View>
+        // A low window shows fewer entries than there are: the list scrolls under the title (84 with its padding).
+        <Scroll style={{ maxHeight: Math.min(640, H() - 32) - 84 }}>
+          <View style={{ gap: 2 }}>
+            {SECTIONS.map((s) => (
+              <NavItem icon={s.icon} text={s.label} on={section() === s.id} onPress={() => section.set(s.id)} />
+            ))}
+          </View>
+        </Scroll>
       }
       head={cur().label}
       headSub={cur().sub}
     >
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
-        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : section() === "skill" ? <Skill /> : <About />}
+        {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "agent" ? <YourAgent onFirst={(status, done) => first.set({ status, done })} /> : section() === "cost" ? <Cost toAgent={() => section.set("agent")} /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : section() === "skill" ? <Skill /> : <About />}
       </Scroll>
     </Frame>
+    {first() ? <AgentAskFirst status={first()!.status} onClose={() => first.set(null)} onYes={() => (first()!.done(), first.set(null))} /> : null}
+    </>
   );
 }
 
@@ -674,6 +691,169 @@ function ChangesList() {
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <Muted style={{ fontSize: 12, paddingVertical: 10 }}>{`[extensions.changes] list = "${now()}" in config.toml: written when you change it here.`}</Muted>
+    </View>
+  );
+}
+
+/** The status box's mark: its icon, and the token of its colour. */
+const ASK_MARK: Record<Now["kind"], [icon: string, tone: "ok" | "at" | "d"]> = {
+  ready: ["check", "ok"],
+  checking: ["", "d"],
+  off: ["bot", "d"],
+  none: ["bot", "d"],
+  silent: ["alert", "at"],
+  out: ["alert", "at"],
+  gone: ["alert", "at"],
+  paused: ["alert", "at"],
+  trouble: ["alert", "at"],
+};
+
+/** `[new-session.ask]` (decision 0213, board `#settings-agent`): whether Orrery may ask an agent, which one, for what. */
+function YourAgent(p: { onFirst: (status: () => Status, done: () => void) => void }) {
+  // For the first yes, which names another agent of this computer.
+  loadLaunchers();
+  const s = signal<Status | null>(null);
+  /** Why the status did not come, and why the last press wrote nothing. */
+  const unread = signal<string | null>(null);
+  const failed = signal<string | null>(null);
+  const answers = lastOnly<{ s: Status; checked: boolean }>(
+    ({ s: now, checked }) => {
+      unread.set(null);
+      s.set(now);
+      // What is known at once, then again with the sign-in, which may take seconds. Before the yes no program runs.
+      if (!checked && now.on && !now.trouble) ask();
+    },
+    (e) => unread.set(explain(e)),
+  );
+  /** `check`: false runs nothing, true asks every agent (the dialog is open); left out, those that are named. */
+  const ask = (check?: boolean) => answers.ask(call<Status>("ask.status", { check }).then((s) => ({ s, checked: check !== false })));
+  const load = () => ask(false);
+  load();
+  const offs = [on("ask.changed", load), on("config.changed", load)];
+  cleanup(() => (offs.forEach((off) => off()), answers.drop()));
+
+  const put = (writes: Write[]) => writeAll(writes).then(() => (failed.set(null), load()), (e) => (failed.set(explain(e)), load()));
+  const again = () => call("ask.again", {}).then(() => (failed.set(null), load()), (e) => failed.set(explain(e)));
+  const state = computed(() => (s() ? askNow(s()!, trouble() ? troubleLine(trouble()!, Date.now()) : null) : null));
+  const kind = computed(() => state()?.kind);
+  const isOn = () => kind() !== "none" && !!s()?.on;
+  /** What stands below is chosen only while Orrery may ask. */
+  const off = () => kind() === "off" || kind() === "trouble";
+  return (
+    <View>
+      {s() ? (
+        <SetRow first label="Use my agent" config="[new-session.ask] on" hint="Off: nothing is asked, and the lines you wrote yourself stay.">
+          <OnOff on={isOn()} label={isOn() ? "On" : "Off"} disabled={kind() === "none" || kind() === "trouble"} onChange={(to) => (to ? (p.onFirst(() => s()!, load), ask(true)) : put(turnOff()))} />
+        </SetRow>
+      ) : null}
+      {state() ? <AskState now={() => state()!} /> : null}
+      {kind() === "paused" ? (
+        <View style={{ flexDirection: "row", paddingTop: 8 }}>
+          <Button text="Try again" icon="refresh" size="sm" onPress={again} />
+        </View>
+      ) : null}
+      {unread() || failed() ? (
+        <View style={{ paddingTop: 8 }}>
+          <Notice kind="er" text={(unread() ?? failed())!} />
+        </View>
+      ) : null}
+      {kind() === "none" ? <NoAgents status={() => s()!} /> : null}
+      {s() && kind() !== "none" ? (
+        <View>
+          <Group text="Which agent for which work" />
+          <Muted style={{ fontSize: 13, paddingTop: 4, paddingBottom: 6 }}>A line for a session is simple work. A list of risks is hard work.</Muted>
+          {TIERS.map((t, i) => (
+            <AskTier first={i === 0} id={t.id} label={t.label} status={() => s()!} disabled={off()} put={put} />
+          ))}
+          {cannot(s()!) ? <Muted style={{ fontSize: 13, paddingVertical: 4 }}>{cannot(s()!)}</Muted> : null}
+          <Group text="Lines of folders and sessions" />
+          <SetRow first stack label="When it writes the lines" config="[new-session.ask] lines" hint="A line you typed yourself is never written over.">
+            <Pick label="When it writes the lines" options={WHEN} value={s()!.lines ?? "finish"} width={32} disabled={off()} onChange={(v) => put(linesWhen(v))} />
+          </SetRow>
+          <Muted style={{ fontSize: 13, paddingBottom: 6 }}>When your plan is used up, Orrery stops asking and says so here. What was used is in Cost.</Muted>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** What stands now: who would be asked, whose account pays, or what stops it and the way out. */
+function AskState(p: { now: () => Now }) {
+  const n = p.now;
+  const mark = () => ASK_MARK[n().kind];
+  const at = () => mark()[1] === "at";
+  const copy = () => {
+    try {
+      (nsh as any).Clipboard.writeText(n().command);
+      say(`✓ Copied: ${n().command}`);
+    } catch (e) {
+      say(`✗ Not copied (${explain(e)}): type it in a terminal`);
+    }
+  };
+  return (
+    <View style={{ flexDirection: "row", gap: 8, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: at() ? `${palette.at}66` : ds.hair, borderRadius: radius.md, backgroundColor: at() ? `${palette.at}1a` : palette.bar }}>
+      <View style={{ paddingTop: 3, flexShrink: 0 }}>{mark()[0] ? <Icon name={mark()[0]} size={14} color={palette[mark()[1]]} /> : <Ring size={14} />}</View>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
+        <Text style={{ fontSize: 13, lineHeight: 19, color: palette.d2 }}>
+          {n().lead ? <Text style={{ fontWeight: "500", color: at() ? palette.at : palette.ink }}>{`${n().lead} `}</Text> : null}
+          <Text>{n().text}</Text>
+        </Text>
+        {n().command ? (
+          <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 2, height: 26, paddingLeft: 8, borderWidth: 1, borderColor: ds.hair, borderRadius: radius.sm, backgroundColor: ds.well }}>
+            <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{n().command}</Text>
+            <IconButton icon="copy" size="sm" title={`Copy ${n().command}`} onPress={copy} />
+          </View>
+        ) : null}
+        {n().small ? <Text style={{ fontSize: 12, lineHeight: 18, color: at() ? palette.d2 : palette.d }}>{n().small}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+/** One kind of work: its agent, model and effort, side by side, one under the other on a narrow page. */
+function AskTier(p: { id: TierId; label: string; first: boolean; status: () => Status; disabled: boolean; put: (w: Write[]) => void }) {
+  const c = () => choices(p.status(), p.id);
+  // `Pick` counts its width in cells of 8 points.
+  const width = () => Math.floor((narrow() ? bodyWidth() : (bodyWidth() - 20) / 3) / 8);
+  const field = (name: string, of: "agent" | "model" | "effort", onChange: (v: string) => void) => (
+    <View style={{ gap: 4 }}>
+      <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{name.toUpperCase()}</Text>
+      <Pick label={`${p.label}: ${name}`} options={c()[of].options} value={c()[of].value} width={width()} disabled={p.disabled} onChange={onChange} />
+    </View>
+  );
+  return (
+    <View style={{ paddingTop: 8, paddingBottom: 4, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}>
+        <Text style={{ fontWeight: "500", color: palette.ink }}>{p.label}</Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{`[new-session.ask.${p.id}]`}</Text>
+      </View>
+      <View style={{ flexDirection: narrow() ? "column" : "row", gap: narrow() ? 6 : 10, paddingVertical: 8 }}>
+        {field("Agent", "agent", (v) => p.put(tierAgent(p.status(), p.id, v)))}
+        {field("Model", "model", (v) => p.put(tierValue(p.id, "model", v)))}
+        {field("Effort", "effort", (v) => p.put(tierValue(p.id, "effort", v)))}
+      </View>
+      {problemOf(p.status(), p.id) ? <Notice kind="er" text={problemOf(p.status(), p.id)!} /> : null}
+    </View>
+  );
+}
+
+/** Nobody to ask: how to get an agent that can answer, and the names of those that cannot yet. */
+function NoAgents(p: { status: () => Status }) {
+  const open = (url: string) => (nsh as any).openUrl(url).catch((e: unknown) => say(`✗ The browser did not open (${explain(e)}): the page is ${url}`));
+  return (
+    <View>
+      <Group text="Agents" />
+      {askable(p.status()).map((a, i) => (
+        <SetRow first={i === 0} label={a.title} hint="Not installed on this computer.">
+          {a.install?.startsWith("https://") ? <Button text="How to install" icon="external" size="sm" onPress={() => open(a.install!)} /> : null}
+        </SetRow>
+      ))}
+      {p.status().candidates.filter((a) => !a.canAsk).map((a) => (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 32, borderTopWidth: 1, borderColor: ds.hair }}>
+          <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 13, color: palette.d }}>{a.title}</Text>
+          <Text style={{ fontSize: 12, color: palette.d }}>cannot answer without tools yet</Text>
+        </View>
+      ))}
     </View>
   );
 }

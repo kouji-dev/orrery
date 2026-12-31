@@ -15,13 +15,14 @@ providers = ["claude-code"]
 # before 2.1.335 does not know it, and stops every start with a warning; the node reads its key.
 # A permission also says what it asks (decision 0173): `--ask permission
 # --stdin` takes the hook's `message` as the question, so the desktop app's Needs you can answer it with
-# `answers` below. The node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does
-# nothing. No `|`, `&`, `<`, `>` or `^` in the JSON: on Windows `claude.cmd` passes it through cmd.exe.
+# `answers` below. `--stdin` on a prompt and at the end of a reply gives the node the two texts a session's
+# line is written from (decision 0213); an `orrery` from before that takes the flag and reads nothing. The
+# node gives the terminal's id in ORRERY_TERMINAL; outside one, notify does nothing. No `|`, `&`, `<`, `>` or `^` in the JSON: on Windows `claude.cmd` passes it through cmd.exe.
 [[provides.launchers]]
 id      = "claude"
 title   = "Claude Code"
 command = "claude"
-args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you --ask permission --stdin","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done","timeout":5}]}],"StopFailure":[{"hooks":[{"type":"command","command":"orrery node notify --state failed","timeout":5}]}]}}']
+args    = ["--settings", '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"orrery node notify --state working --stdin","timeout":5}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"orrery node notify --state working","timeout":5}]}],"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"orrery node notify --state needs-you --ask permission --stdin","timeout":5}]},{"matcher":"elicitation_dialog","hooks":[{"type":"command","command":"orrery node notify --state needs-you","timeout":5}]}],"Stop":[{"hooks":[{"type":"command","command":"orrery node notify --state done --stdin","timeout":5}]}],"StopFailure":[{"hooks":[{"type":"command","command":"orrery node notify --state failed","timeout":5}]}]}}']
 detect  = ["claude", "--version"]
 install = "https://code.claude.com/docs/en/setup"
 state   = "hooks"
@@ -41,6 +42,46 @@ effort  = ["--effort", "{effort}"]
 # The keys Allow and Deny type into its permission dialog (decision 0173): `1` picks "Yes", Esc
 # declines. Observed in the CLI's dialog today, not in its docs: a new version can change them.
 answers = { permission = { allow = "1", deny = "\u001b" } }
+
+# One question of the app (decision 0213): text in, text out. No tool, no MCP server, no hook, no settings file, no saved
+# session: the text can come from a repository. The arguments are decision 0114's, without Orrery's own tools; its login
+# stays `claude`'s own, and the question goes in on standard input.
+[provides.launchers.ask]
+args     = [
+  "-p", "Answer the request on standard input.", "--output-format", "json",
+  "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config",
+  "--setting-sources", "", "--disable-slash-commands",
+  "--no-session-persistence", "--permission-mode", "dontAsk",
+]
+system   = ["--system-prompt", "{system}"]
+format   = "json"
+text     = "/result"
+error    = "/is_error"
+usage    = { input = "/usage/input_tokens", output = "/usage/output_tokens", cached = "/usage/cache_read_input_tokens", written = "/usage/cache_creation_input_tokens", cost = "/total_cost_usd" }
+ready    = ["auth", "status"]
+sends-to = "Anthropic"
+tiers    = { simple = { model = "haiku", effort = "low" }, intelligent = { model = "opus", effort = "high" } }
+
+# Every variable of `src/launch.rs` (a test holds the two together). Without the first two a text with `@C:/…/id_rsa`
+# in it would make Claude Code read that file by itself, with no tool, and the answer give it back.
+[provides.launchers.ask.env]
+CLAUDE_CODE_DISABLE_ATTACHMENTS   = "1"
+CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1"
+CLAUDE_CODE_DISABLE_CLAUDE_MDS    = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY   = "1"
+CLAUDE_CODE_MAX_RETRIES           = "0"
+CLAUDE_CODE_ENTRYPOINT            = "orrery"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL = "1"
+CLAUDE_CODE_TOTAL_TOKENS_REMINDER = "off"
+DISABLE_AUTOUPDATER      = "1"
+DISABLE_AUTO_COMPACT     = "1"
+DISABLE_COMPACT          = "1"
+DISABLE_ERROR_REPORTING  = "1"
+DISABLE_FEEDBACK_COMMAND = "1"
+DISABLE_TELEMETRY        = "1"
+ENABLE_TOOL_SEARCH       = "false"
+MCP_TOOL_TIMEOUT         = "86400000"
 
 # The `claude` program, shown at install. No `net` and no `creds`: `claude` owns
 # its login and its network; this extension holds neither (decision 0114).

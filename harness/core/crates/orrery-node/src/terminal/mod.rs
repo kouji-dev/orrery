@@ -50,6 +50,9 @@
 //! reply carry it. `terminal.answer` types its keys only while that `id` is
 //! still asked; then it is an input.
 //!
+//! A `terminal.notify` can carry the prompt sent or the answer given: the terminal keeps the first prompt and the
+//! last answer in memory, and only `terminal.said` gives them.
+//!
 //! `terminal.rename` changes the name `terminal.list` shows; every connection
 //! attached to it hears `terminal.renamed`.
 //!
@@ -105,7 +108,7 @@ use screen::{Screen, Vt100Screen};
 use signals::{Activity, AskKind, Asked, Route, Signals};
 use size::{SizeRule, TerminalSize};
 use stream::{Next, SNAPSHOT_TAIL_LINES, SubId, Subscription, UNACKED_LIMIT};
-use wire::Ask;
+use wire::{Ask, TerminalSaid};
 
 /// What a terminal publishes, to v1 connections and v2 subscriptions alike.
 #[derive(Clone, Debug)]
@@ -164,6 +167,8 @@ struct Live {
     size: SizeRule<SubId>,
     exit: Option<i64>,
     subs: Vec<Sub>,
+    /// The first prompt and the last answer: for `terminal.said` alone, never in an [`Event`] or a listing.
+    said: TerminalSaid,
 }
 
 impl Live {
@@ -403,6 +408,7 @@ impl TerminalTable {
                 size: SizeRule::new(size),
                 exit: None,
                 subs: Vec::new(),
+                said: TerminalSaid::default(),
             }),
             events: broadcast::channel(1024).0,
         });
@@ -805,10 +811,13 @@ impl Terminals for TerminalTable {
                 said,
                 asked,
                 failed,
+                words,
             } => {
                 let term = self.terminals.get(&terminal)?;
                 term.shared.change(|live| {
                     if live.exit.is_none() {
+                        live.said.prompt = live.said.prompt.take().or(words.prompt);
+                        live.said.answer = words.answer.or(live.said.answer.take());
                         match asked {
                             Some((kind, text)) => live.signals.ask(kind, text),
                             None if failed => live.signals.failed(),
@@ -817,6 +826,11 @@ impl Terminals for TerminalTable {
                     }
                 });
                 Ok(json!({}))
+            }
+            Ask::Said { terminal } => {
+                let term = self.terminals.get(&terminal)?;
+                let live = term.shared.lock();
+                Ok(wire::said(&live.said))
             }
             Ask::List => Ok(self.list()),
             Ask::Rename { terminal, name } => {

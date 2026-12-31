@@ -2548,20 +2548,55 @@ fn post_control(base: &str, body: &serde_json::Value) -> std::io::Result<String>
 /// The most of a hook's stdin `orrery node notify --stdin` reads.
 const NOTIFY_STDIN_MAX: u64 = 64 * 1024;
 
-/// The `terminal.notify` body (decisions 0151, 0173). `hook` is the hook's
-/// stdin when `--stdin` was given: its `message` is the text when `text` is
-/// not; JSON that does not read is no text, never an error.
+/// How long it waits for that stdin before the state goes without its words. A CLI writes it as it starts the hook.
+const NOTIFY_STDIN_WAIT: Duration = Duration::from_millis(500);
+
+/// The JSON of a hook's stdin, read to its last brace and not to the end of the stream: a CLI may leave stdin open.
+/// Broken, cut at [`NOTIFY_STDIN_MAX`] or later than `wait`: none, never an error.
+fn hook_json(
+    stdin: impl std::io::Read + Send + 'static,
+    wait: Duration,
+) -> Option<serde_json::Value> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let read = serde_json::Deserializer::from_reader(stdin.take(NOTIFY_STDIN_MAX))
+            .into_iter()
+            .next();
+        let _ = tx.send(read);
+    });
+    rx.recv_timeout(wait).ok()??.ok()
+}
+
+/// The `terminal.notify` body (decisions 0151, 0173). `hook` is the hook's JSON
+/// when `--stdin` was given: its `message` is the text when `text` is not, its
+/// `prompt` goes with `working` and its `last_assistant_message` with `done`,
+/// each cut here to what the node keeps, so a long answer is not posted whole.
 fn notify_body(
     terminal: &str,
     state: orrery_cli_core::args::AgentState,
     ask: Option<orrery_cli_core::args::AskKind>,
     text: Option<&str>,
-    hook: Option<&[u8]>,
+    hook: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     use orrery_cli_core::args::{AgentState, AskKind};
+    use orrery_proto::terminal::{TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, plain_text};
     let mut body = serde_json::json!({ "t": "terminal.notify", "terminal": terminal, "state": state.as_str() });
-    if state == AgentState::Failed {
-        body["failed"] = true.into();
+    let given = |key: &str| hook?.get(key)?.as_str();
+    match state {
+        AgentState::Failed => body["failed"] = true.into(),
+        AgentState::Working => {
+            if let Some(prompt) = given("prompt").and_then(|p| plain_text(p, TERMINAL_PROMPT_MAX)) {
+                body["prompt"] = prompt.into();
+            }
+        }
+        AgentState::Done => {
+            if let Some(answer) = given("last_assistant_message")
+                .and_then(|a| plain_text(a, TERMINAL_SAID_ANSWER_MAX))
+            {
+                body["answer"] = answer.into();
+            }
+        }
+        AgentState::NeedsYou => {}
     }
     let Some(ask) = ask else { return Ok(body) };
     if state != AgentState::NeedsYou {
@@ -2576,14 +2611,7 @@ fn notify_body(
     body["ask"] = match ask {
         AskKind::Permission => "permission".into(),
     };
-    let message = || {
-        serde_json::from_slice::<serde_json::Value>(hook?)
-            .ok()?
-            .get("message")?
-            .as_str()
-            .map(str::to_owned)
-    };
-    if let Some(text) = text.map(str::to_owned).or_else(message) {
+    if let Some(text) = text.or_else(|| given("message")) {
         body["text"] = text.into();
     }
     Ok(body)
@@ -2598,7 +2626,7 @@ fn notify(
     text: Option<&str>,
     stdin: bool,
 ) -> ! {
-    use std::io::Read as _;
+    use orrery_cli_core::args::AgentState;
     let quit = |why: String| -> ! {
         eprintln!("orrery node notify: {why}");
         // Even a usage mistake: exit 2 is "block" to a hook.
@@ -2613,20 +2641,19 @@ fn notify(
         // Not in a node's terminal (the CLI started by hand): nothing to tell.
         std::process::exit(0);
     };
-    // The text counts only with `--ask`: without it, stdin is not read.
-    let hook = (stdin && ask.is_some() && text.is_none()).then(|| {
-        let mut read = Vec::new();
-        // Unreadable stdin is no text, as unreadable JSON is.
-        let _ = std::io::stdin()
-            .take(NOTIFY_STDIN_MAX)
-            .read_to_end(&mut read);
-        read
-    });
+    // Read only where the hook's words count.
+    let counts = match state {
+        AgentState::Working | AgentState::Done => true,
+        _ => ask.is_some() && text.is_none(),
+    };
+    let hook = (stdin && counts)
+        .then(|| hook_json(std::io::stdin(), NOTIFY_STDIN_WAIT))
+        .flatten();
     let Some(node) = running(&node_dir()) else {
         quit("no node runs on this machine: the terminal it names has gone with it".into());
     };
     let body =
-        notify_body(terminal, state, ask, text, hook.as_deref()).unwrap_or_else(|why| quit(why));
+        notify_body(terminal, state, ask, text, hook.as_ref()).unwrap_or_else(|why| quit(why));
     match post_control(&node.http, &body) {
         // A refusal is its words as plain text; an answer is JSON (`{}`).
         Ok(answer) if serde_json::from_str::<serde_json::Value>(&answer).is_ok() => {
@@ -3373,18 +3400,18 @@ mod tests {
     #[test]
     fn notify_says_what_a_needs_you_asks() {
         use orrery_cli_core::args::{AgentState, AskKind};
-        let plain = notify_body("t-1", AgentState::NeedsYou, None, None, Some(b"{}")).unwrap();
+        let hook = serde_json::json!({ "hook_event_name": "Notification", "message": "Claude needs your permission to use Bash" });
+        let plain = notify_body("t-1", AgentState::NeedsYou, None, None, Some(&hook)).unwrap();
         assert_eq!(
             plain,
             serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "needs-you" })
         );
-        let hook = br#"{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash"}"#;
         let asked = notify_body(
             "t-1",
             AgentState::NeedsYou,
             Some(AskKind::Permission),
             None,
-            Some(hook),
+            Some(&hook),
         )
         .unwrap();
         assert_eq!(asked["ask"], "permission");
@@ -3394,19 +3421,10 @@ mod tests {
             AgentState::NeedsYou,
             Some(AskKind::Permission),
             Some("mine"),
-            Some(hook),
+            Some(&hook),
         )
         .unwrap();
         assert_eq!(given["text"], "mine", "`--text` wins");
-        let broken = notify_body(
-            "t-1",
-            AgentState::NeedsYou,
-            Some(AskKind::Permission),
-            None,
-            Some(b"{not json"),
-        )
-        .unwrap();
-        assert!(broken.get("text").is_none(), "unreadable JSON is no text");
         let wrong = notify_body(
             "t-1",
             AgentState::Working,
@@ -3418,6 +3436,77 @@ mod tests {
         assert!(
             wrong.contains("--state needs-you --ask permission"),
             "{wrong}"
+        );
+    }
+
+    /// Claude Code's own hooks: what each one's `--stdin` gives.
+    #[test]
+    fn a_stop_hook_gives_its_answer_and_an_older_line_still_reads() {
+        use orrery_cli_core::args::AgentState::{Done, Failed, Working};
+        let body = |state, hook: Option<&str>| {
+            let hook = hook.and_then(|h| {
+                hook_json(std::io::Cursor::new(h.to_owned()), Duration::from_secs(10))
+            });
+            notify_body("t-1", state, None, None, hook.as_ref()).unwrap()
+        };
+        let stop = r#"{"hook_event_name":"Stop","prompt":"no","last_assistant_message":"Refunds are fixed"}"#;
+        assert_eq!(
+            body(Done, Some(stop)),
+            serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "done", "answer": "Refunds are fixed" })
+        );
+        let submit = r#"{"hook_event_name":"UserPromptSubmit","prompt":"Rework refunds"}"#;
+        assert_eq!(
+            body(Working, Some(submit)),
+            serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "working", "prompt": "Rework refunds" })
+        );
+        let long = "é".repeat(5000);
+        let hook = |key: &str| serde_json::json!({ key: long }).to_string();
+        let cut = |body: serde_json::Value, key: &str| body[key].as_str().unwrap().chars().count();
+        let prompt = body(Working, Some(&hook("prompt")));
+        let answer = body(Done, Some(&hook("last_assistant_message")));
+        assert_eq!((cut(prompt, "prompt"), cut(answer, "answer")), (1000, 2000));
+        // Today's line has no `--stdin`; a hook that gives no text, broken text or too much sends its state all the same.
+        let plain =
+            serde_json::json!({ "t": "terminal.notify", "terminal": "t-1", "state": "done" });
+        let huge = format!(
+            r#"{{"last_assistant_message":"{}"}}"#,
+            "x".repeat(NOTIFY_STDIN_MAX as usize)
+        );
+        for hook in [
+            None,
+            Some(""),
+            Some("{not json"),
+            Some("[]"),
+            Some(r#"{"last_assistant_message":null}"#),
+            Some(&huge),
+        ] {
+            assert_eq!(body(Done, hook), plain);
+        }
+        assert!(body(Failed, Some(stop)).get("answer").is_none());
+    }
+
+    /// A stdin that gives `text`, then stays open.
+    struct Open(std::io::Cursor<&'static str>);
+
+    impl std::io::Read for Open {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.read(buf)? {
+                0 => loop {
+                    std::thread::park();
+                },
+                n => Ok(n),
+            }
+        }
+    }
+
+    #[test]
+    fn a_stdin_that_stays_open_is_not_waited_for() {
+        let open = |text| Open(std::io::Cursor::new(text));
+        let whole = hook_json(open(r#"{"prompt":"a"}"#), Duration::from_secs(60));
+        assert_eq!(whole, Some(serde_json::json!({ "prompt": "a" })));
+        assert_eq!(
+            hook_json(open(r#"{"prompt":"#), Duration::from_millis(20)),
+            None
         );
     }
 

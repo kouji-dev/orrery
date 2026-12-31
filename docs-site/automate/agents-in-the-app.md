@@ -77,6 +77,27 @@ repository, the pane beside it), and on the focused one when no session is named
   and sends only on their press. No answer in 20 seconds, no window ready, a second call while one waits, or feedback
   turned off: refused, nothing sent.
 
+## Folders of an extension
+
+A web page can have [a folder of its own](../use/desktop.md#a-folder-an-extension-fills), for the person to keep:
+
+```bash
+orrery command run browser.open-page --input '{"url":"localhost:3000","place":"folder"}'
+```
+
+It comes behind what they look at, named by the address, and the footer says so with **Open** and **Undo**. `place` is `pane` (default, beside a
+session) or `folder`; `browser.pages` gives the `place` of each page.
+
+- **You make it, the person keeps it.** No action pins, renames, closes or deletes a folder, and `browser.close` refuses a page in one.
+- **Name the page to act on it.** `go`, `reload` and the others take a folder's page only by its `page` id; without one they take a page beside
+  a session.
+- **The address of a folder's page comes back without its query, its fragment and a `name:password@`,** where a secret may be.
+- **`session` with `place = "folder"` is refused:** a folder is beside no session.
+- **It answers when the folder is made,** before the page loads: read `browser.current` for that.
+- **`browser.pages` leaves out a folder not opened since the app started.** Its page does not run.
+- **12 folders for one extension,** and none while a repository's file sets the folders.
+- **An app before Orrery Desktop 0.30.22** has no such folder: `place = "folder"` is refused, saying to update.
+
 ## Sessions
 
 Each saved session has an id, `s-k3m9x2aa`, that stays through a rename, a restart and a stopped terminal (`[[sessions]] id`, [config keys](../reference/config-keys.md)). The actions take that id, never the name.
@@ -155,6 +176,12 @@ The call needs to know who is asking and which node holds the app. Orrery sets b
 `--session <id>` overrides the first and `--node <id>` the second. With no `--node` and no `ORRERY_NODE_ID`, the call goes to the **default node**: `node.default` in `config.toml`, which the first node started writes. `orrery node list` shows the nodes and marks the default; `orrery node default <id>` names another.
 
 Outside Orrery neither variable is set: pass `--session` and `--node`, or the call is refused with both ways to give them.
+
+## When Orrery asks an agent itself
+
+Orrery Desktop can have the person's agent [write the line of a folder or a session](../use/desktop.md#lines-your-agent-writes). That agent has
+no tools, no `ORRERY_*` variable and an empty folder. It is not a session: `orrery.session.list` does not show it, and it runs no action. There is no
+action that asks it something, and none that reads what was said in a session.
 
 ## For extension authors: expose an action
 

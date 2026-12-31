@@ -43,22 +43,31 @@ export function pinnedDrawn(pinned: readonly string[], n: number, front: string 
   return out;
 }
 
+/** The folders of sessions: every row but a place's (`[[folders]] view`, a folder an extension fills). */
+export const ofSessions = <F extends { view?: string }>(folders: readonly F[]): F[] => folders.filter((f) => !f.view);
+/**
+ * The folders drawn: those of sessions, and a place while its extension runs. `runs`: the pane kinds that may fill a
+ * folder now (null: not known yet, so nothing is hidden).
+ */
+export const drawnOf = <F extends { view?: string }>(folders: readonly F[], runs: ReadonlySet<string> | null): F[] => folders.filter((f) => !f.view || !runs || runs.has(f.view));
+
 /** Every session's folder and every folder's sessions, from one pass over the lists. */
 export interface Grouped<S> {
   /** A session's folder, by its name. */
   of: Map<string, string>;
   /** A folder's sessions, in the list's order; a folder with none has no entry. */
   rows: Map<string, S[]>;
-  /** The first folder ("" when there is none): where a name that is no session's goes. */
+  /** The first folder of sessions ("" when there is none): where a name that is no session's goes. */
   first: string;
 }
 /**
  * The folder each session is in: its own, or the first one when it names none that exists (a session of a
- * workspace's file). Two sessions of one name go where the first of them does, as a look-up by name finds it.
+ * workspace's file); never a place. Two sessions of one name go where the first of them does, as a look-up by name finds it.
  */
-export function groupByFolder<S extends { name: string; folder?: string }>(folders: readonly { name: string }[], sessions: readonly S[]): Grouped<S> {
-  const known = new Set(folders.map((f) => f.name));
-  const first = folders[0]?.name ?? "";
+export function groupByFolder<S extends { name: string; folder?: string }>(folders: readonly { name: string; view?: string }[], sessions: readonly S[]): Grouped<S> {
+  const own = ofSessions(folders);
+  const known = new Set(own.map((f) => f.name));
+  const first = own[0]?.name ?? "";
   const of = new Map<string, string>();
   const rows = new Map<string, S[]>();
   for (const s of sessions) if (!of.has(s.name)) of.set(s.name, s.folder && known.has(s.folder) ? s.folder : first);

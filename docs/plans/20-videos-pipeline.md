@@ -421,6 +421,12 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   menu moving first in the top bar while another is opened and closed.
 - `desktop-lines` (use/desktop.md, A line for a folder and for a session): not recordable yet (the desktop app): a folder
   described from its menu, the rows taking their second line, then a session's line typed in its header.
+- `desktop-agent-lines` (use/desktop.md, Lines your agent writes): not recordable yet (the desktop app): Use my agent, what
+  its dialog says, then a session finishing and its line appearing in the header.
+- `desktop-cost` (use/desktop.md, What Orrery asked your agent): not recordable yet (the desktop app): the week's chart split
+  by who asked, then by model, and the list of questions.
+- `desktop-extension-folder` (use/desktop.md, A folder an extension fills): not recordable yet (the desktop app): Browser's
+  folder filling the window, a page beside a session given a folder of its own, then Undo.
 - `desktop-stop-leaves` (use/desktop.md, What a Stop leaves running): not recordable yet (the desktop app): a dev server
   ending with its session, and a detached one named in the footer, then ended with End them.
 - `desktop-table-text` (use/desktop.md, Table and Text): not recordable yet (the desktop app): a CSV opened as a table,

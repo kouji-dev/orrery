@@ -684,6 +684,17 @@ pub struct PaneDecl {
     pub opens: Vec<String>,
 }
 
+/// `[app.folder]`: a folder of the desktop app that one of its panes fills, full size (decision 0215). Its name is the
+/// listing's title and its icon the pane's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppFolder {
+    /// The `[pane.<id>]` of this manifest that fills it.
+    pub pane: String,
+    /// More than one folder may be made.
+    #[serde(default)]
+    pub many: bool,
+}
+
 /// Whether `ending` is how `[opens]` and `[layout.open]` name a kind of file: 1 to 32 small letters, digits, `-`,
 /// `_` or `+`, with no dot (`csv`).
 ///
@@ -1026,6 +1037,104 @@ pub struct LauncherDecl {
     /// "1" }`. Never `PATH` nor `ORRERY_*`, which the node sets itself.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub env: std::collections::BTreeMap<String, String>,
+    /// How its CLI answers one question of the app with every tool off (decision 0213). Unset: it is never asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<LauncherAsk>,
+}
+
+/// `[provides.launchers.ask]`: one question, text in and text out. The program is always the launcher's own `command`:
+/// this adds arguments only, and the question itself goes in on standard input, never on the command line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LauncherAsk {
+    /// The arguments of a question, in place of the launcher's own `args` (its hooks must not run). The launcher's
+    /// `model` and `effort` are added after.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Where the app's own fixed instruction goes, `{system}` replaced: `["--system-prompt", "{system}"]`. Empty: it is
+    /// put first on standard input.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub system: Vec<String>,
+    /// What its standard output is.
+    #[serde(default)]
+    pub format: AskFormat,
+    /// With `json`: the JSON pointer (RFC 6901) to the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// With `json`: the pointer to a true or false that says the answer is an error. Read before `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// With `json`: the pointers to what the question used.
+    #[serde(default)]
+    pub usage: AskUsage,
+    /// The arguments that tell whether it is signed in, by exit code 0: `["auth", "status"]`. Empty: taken as signed in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready: Vec<String>,
+    /// The company the text goes to, shown before the first use: `Anthropic`.
+    #[serde(default, rename = "sends-to")]
+    pub sends_to: String,
+    /// Variables for a question only, on top of the app's environment. The launcher's own `env` is not added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    /// The model and the effort proposed for each kind of work.
+    #[serde(default)]
+    pub tiers: AskTiers,
+}
+
+/// `[provides.launchers.ask] format`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AskFormat {
+    /// Standard output is the answer. The default.
+    #[default]
+    Text,
+    /// Standard output is one JSON object, read by the pointers.
+    Json,
+}
+
+/// `[provides.launchers.ask] usage`: JSON pointers to numbers, each optional. The three input counts do not overlap.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskUsage {
+    /// Input tokens read fresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    /// Output tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// Input tokens read from the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached: Option<String>,
+    /// Input tokens written to the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<String>,
+    /// The CLI's own price, in US dollars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
+}
+
+/// `[provides.launchers.ask] tiers`: simple work (a line for a session) and hard work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskTiers {
+    /// Simple work.
+    #[serde(default)]
+    pub simple: AskTier,
+    /// Hard work.
+    #[serde(default)]
+    pub intelligent: AskTier,
+}
+
+/// One tier: one of the launcher's `models` and one of its `efforts`. Unset: the CLI's own default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskTier {
+    /// The model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 /// A launcher's `answers`: by what is asked.
@@ -1391,6 +1500,8 @@ pub struct ExtensionManifest {
     pub views: BTreeMap<String, ViewDecl>,
     /// `[pane.<id>]`: its pane kinds, sorted by id (decision 0184 §2).
     pub panes: Vec<PaneDecl>,
+    /// `[app.folder]`: the pane that fills a folder of its own in the desktop app (decision 0215).
+    pub app_folder: Option<AppFolder>,
     /// `[action.<id>]`: its pane and terminal buttons, sorted by id (decision 0184 §7).
     pub actions: Vec<ActionDecl>,
     /// `[action.<id>]` with no `on`: its described commands, sorted by id, each named `<extension>.<id>` (decision 0186).
@@ -2037,6 +2148,9 @@ struct RawManifest {
     /// `[opens]`: pane id -> the endings it shows; checked by [`validate_opens`].
     #[serde(default)]
     opens: BTreeMap<String, Vec<String>>,
+    /// `[app]`; checked by [`validate_app_folder`].
+    #[serde(default)]
+    app: RawApp,
     #[serde(default)]
     action: BTreeMap<String, RawAction>,
     /// `[[menu]]`: items added to named menus (decision 0190); checked by [`validate_menus`].
@@ -2049,6 +2163,23 @@ struct RawManifest {
     /// `[pack]`: what `orrery ext pack` does with the folder.
     #[serde(default)]
     pack: RawPack,
+}
+
+/// `[app]` as written.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawApp {
+    folder: Option<RawAppFolder>,
+}
+
+/// `[app.folder]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAppFolder {
+    #[serde(default)]
+    pane: String,
+    #[serde(default)]
+    many: bool,
 }
 
 /// `[pack]` as written.
@@ -2338,6 +2469,7 @@ impl RawManifest {
         let (surfaces, views) = validate_surfaces(&file, api, self.surface)?;
         let mut panes = validate_panes(&file, api, self.pane, &surfaces, &views)?;
         validate_opens(&file, self.opens, &mut panes)?;
+        let app_folder = validate_app_folder(&file, self.app.folder, &panes)?;
         let (actions, described) = validate_actions(&file, name.as_str(), self.action, &panes)?;
         let menus = validate_menus(&file, name.as_str(), self.menu, &described)?;
         validate_launchers(&file, &self.provides.launchers)?;
@@ -2395,6 +2527,7 @@ impl RawManifest {
             surfaces,
             views,
             panes,
+            app_folder,
             actions,
             described,
             menus,
@@ -2841,6 +2974,36 @@ fn validate_opens(
     Ok(())
 }
 
+/// `[app.folder]`: `pane` names a pane this manifest declares.
+fn validate_app_folder(
+    file: &str,
+    raw: Option<RawAppFolder>,
+    panes: &[PaneDecl],
+) -> Result<Option<AppFolder>, ManifestError> {
+    let Some(RawAppFolder { pane, many }) = raw else {
+        return Ok(None);
+    };
+    if panes.iter().any(|p| p.id == pane) {
+        return Ok(Some(AppFolder { pane, many }));
+    }
+    let declared: Vec<&str> = panes.iter().map(|p| p.id.as_str()).collect();
+    let fix = if declared.is_empty() {
+        "declare the pane that fills the folder, like `[pane.page]`, and name it, `pane = \"page\"`"
+            .to_owned()
+    } else {
+        format!("use one of {}", declared.join(", "))
+    };
+    let what = if pane.is_empty() {
+        "`[app.folder]` names no `pane`".to_owned()
+    } else {
+        format!("`[app.folder] pane = \"{pane}\"` is no pane of this manifest")
+    };
+    Err(ManifestError::Invalid {
+        file: file.to_owned(),
+        message: format!("{what}: {fix}"),
+    })
+}
+
 /// `[action.<id>]`, two kinds by their keys. A button (decision 0184 §7: any of `on`, `icon`,
 /// `when`, `run`): a kebab id, `on` (`pane:terminal`, or `pane:<id>` of a pane this manifest
 /// declares), `icon`, `title` and `run` (each non-empty), and an optional `when` of four. Else a
@@ -3140,23 +3303,9 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
             "--effort",
         )
         .map_err(bad)?;
-        for (name, value) in &l.env {
-            let upper = name.to_ascii_uppercase();
-            let named = !name.starts_with(|c: char| c.is_ascii_digit())
-                && !name.is_empty()
-                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-            if !named || upper == "PATH" || upper.starts_with("ORRERY_") {
-                return Err(bad(format!(
-                    "launcher `{}` has `env.{name}`: name a variable of its CLI, in letters, digits and `_`; `PATH` and `ORRERY_*` are the node's",
-                    l.id
-                )));
-            }
-            if value.contains('\0') {
-                return Err(bad(format!(
-                    "launcher `{}` has a NUL in `env.{name}`: remove it",
-                    l.id
-                )));
-            }
+        check_env(&l.id, "env", &l.env).map_err(bad)?;
+        if let Some(ask) = &l.ask {
+            check_ask(l, ask).map_err(bad)?;
         }
         if let Some(answers) = &l.answers {
             let Some(keys) = &answers.permission else {
@@ -3177,6 +3326,125 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
         }
     }
     Ok(())
+}
+
+/// Variables a launcher sets (`env`, `ask.env`): its CLI's own, never `PATH` nor the node's.
+fn check_env(id: &str, key: &str, env: &BTreeMap<String, String>) -> Result<(), String> {
+    for (name, value) in env {
+        let upper = name.to_ascii_uppercase();
+        let named = !name.starts_with(|c: char| c.is_ascii_digit())
+            && !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !named || upper == "PATH" || upper.starts_with("ORRERY_") {
+            return Err(format!(
+                "launcher `{id}` has `{key}.{name}`: name a variable of its CLI, in letters, digits and `_`; `PATH` and `ORRERY_*` are the node's"
+            ));
+        }
+        if value.contains('\0') {
+            return Err(format!(
+                "launcher `{id}` has a NUL in `{key}.{name}`: remove it"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `[provides.launchers.ask]` holds, or why not with the fix.
+fn check_ask(l: &LauncherDecl, ask: &LauncherAsk) -> Result<(), String> {
+    let id = &l.id;
+    if ask.args.is_empty() {
+        return Err(format!(
+            "launcher `{id}` has `ask` without `args`: write what makes its CLI answer one question with every tool off, like `args = [\"-p\", \"--no-tools\"]`"
+        ));
+    }
+    if !ask.system.is_empty() && !ask.system.iter().any(|a| a.contains("{system}")) {
+        return Err(format!(
+            "launcher `{id}` has `ask.system` without `{{system}}`: write where the instruction goes, like `system = [\"--system-prompt\", \"{{system}}\"]`, or remove it"
+        ));
+    }
+    let u = &ask.usage;
+    let pointers = [
+        ("text", &ask.text),
+        ("error", &ask.error),
+        ("usage.input", &u.input),
+        ("usage.output", &u.output),
+        ("usage.cached", &u.cached),
+        ("usage.written", &u.written),
+        ("usage.cost", &u.cost),
+    ];
+    for (key, pointer) in pointers {
+        match (pointer.as_deref(), ask.format) {
+            (Some(_), AskFormat::Text) => {
+                return Err(format!(
+                    "launcher `{id}` has `ask.{key}` with `format = \"text\"`, where the whole output is the answer: write `format = \"json\"`, or remove `{key}`"
+                ));
+            }
+            (Some(p), AskFormat::Json) if !is_json_pointer(p) => {
+                return Err(format!(
+                    "launcher `{id}` has `ask.{key} = \"{p}\"`, which is no JSON pointer: write the path from the top, each part after a `/`, like `\"/usage/input_tokens\"`"
+                ));
+            }
+            (None, AskFormat::Json) if matches!(key, "text" | "error") => {
+                return Err(format!(
+                    "launcher `{id}` has `ask.format = \"json\"` without `{key}`: say where {} is, like `{key} = \"{}\"`",
+                    if key == "text" {
+                        "the answer"
+                    } else {
+                        "the true or false that marks an error"
+                    },
+                    if key == "text" {
+                        "/result"
+                    } else {
+                        "/is_error"
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+    if let Some(first) = ask.ready.first()
+        && (first.trim().is_empty() || *first == l.command)
+    {
+        return Err(format!(
+            "launcher `{id}` has `ask.ready` starting with \"{first}\": write the arguments alone, like `ready = [\"auth\", \"status\"]`; the program is always its `command`"
+        ));
+    }
+    let to = ask.sends_to.as_str();
+    if to.chars().count() < 2 || orrery_proto::terminal::plain_line(to, 40).as_deref() != Some(to) {
+        return Err(format!(
+            "launcher `{id}` needs `ask.sends-to`, the company the text goes to, in 2 to 40 characters on one line, like `sends-to = \"Anthropic\"`"
+        ));
+    }
+    check_env(id, "ask.env", &ask.env)?;
+    for (tier, t) in [
+        ("simple", &ask.tiers.simple),
+        ("intelligent", &ask.tiers.intelligent),
+    ] {
+        for (key, value, list_key, list) in [
+            ("model", &t.model, "models", &l.models),
+            ("effort", &t.effort, "efforts", &l.efforts),
+        ] {
+            if let Some(v) = value.as_ref().filter(|v| !list.contains(v)) {
+                let fix = if list.is_empty() {
+                    format!("list it in the launcher's `{list_key}`, or remove the key")
+                } else {
+                    format!("use one of its `{list_key}`: {}", list.join(", "))
+                };
+                return Err(format!(
+                    "launcher `{id}` has `ask.tiers.{tier}.{key} = \"{v}\"`, which its `{list_key}` do not have: {fix}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A JSON pointer (RFC 6901) into an object: not the whole document, and `~` only as `~0` or `~1`.
+fn is_json_pointer(p: &str) -> bool {
+    p.starts_with('/')
+        && p.split('~')
+            .skip(1)
+            .all(|rest| rest.starts_with(['0', '1']))
 }
 
 /// A launcher's pick list (`models`, `efforts`) and the arguments it adds
@@ -3464,6 +3732,69 @@ version = "0.1.0"
         ExtensionManifest::from_toml_str(&format!("{BASE}{extra}"), "files/orrery.toml")
             .expect_err("the manifest must be refused")
             .to_string()
+    }
+
+    #[test]
+    fn an_app_folder_names_a_pane() {
+        let read = |app: &str| {
+            ExtensionManifest::from_toml_str(&format!("{BASE}{PANE}{app}"), "files/orrery.toml")
+                .unwrap()
+        };
+        assert_eq!(read("").app_folder, None);
+        assert_eq!(
+            read("[app.folder]\npane = \"files\"\n").app_folder,
+            Some(AppFolder {
+                pane: "files".into(),
+                many: false,
+            })
+        );
+        assert!(
+            read("[app.folder]\npane = \"files\"\nmany = true\n")
+                .app_folder
+                .unwrap()
+                .many
+        );
+    }
+
+    #[test]
+    fn an_app_folder_of_no_pane_is_refused_with_the_names() {
+        let e = refused(&format!("{PANE}[app.folder]\npane = \"pages\"\n"));
+        assert!(
+            e.contains(
+                "`[app.folder] pane = \"pages\"` is no pane of this manifest: use one of files"
+            ),
+            "{e}"
+        );
+        let e = refused(&format!("{PANE}[app.folder]\nmany = true\n"));
+        assert!(e.contains("names no `pane`: use one of files"), "{e}");
+        let e = refused("[app.folder]\npane = \"page\"\n");
+        assert!(e.contains("`[pane.page]`"), "{e}");
+    }
+
+    #[test]
+    fn an_unknown_key_in_app_warns() {
+        let src = format!(
+            "{BASE}{PANE}[app]\nentry = \"app.ts\"\n[app.folder]\npane = \"files\"\npinned = true\n"
+        );
+        let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
+        assert_eq!(m.app_folder.unwrap().pane, "files");
+        assert_eq!(m.warnings.len(), 2, "{:?}", m.warnings);
+        assert!(
+            ["`app.entry`", "`app.folder.pinned`"]
+                .iter()
+                .all(|k| m.warnings.iter().any(|w| w.contains(k))),
+            "{:?}",
+            m.warnings
+        );
+    }
+
+    /// What an app from before `[app]` does with it: a top table nobody knows is dropped, and the pane stays.
+    #[test]
+    fn one_unknown_top_table_leaves_the_rest_of_the_manifest() {
+        let src = format!("{BASE}{PANE}[later.folder]\npane = \"files\"\n");
+        let m = ExtensionManifest::from_toml_str(&src, "files/orrery.toml").unwrap();
+        assert_eq!(m.panes.len(), 1);
+        assert!(m.warnings[0].contains("`later`"), "{:?}", m.warnings);
     }
 
     #[test]

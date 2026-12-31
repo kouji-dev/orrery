@@ -19,7 +19,7 @@ import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, FILES_PANE, isExt, self
 import { EDGE, ITEM_STRIP, PANE_HEAD, paneRect, shownDesk } from "./shell.js";
 import { headerDrag } from "./groups.js";
 import { Note } from "./panes.js";
-import { folderOf, folders, sessions } from "./sessions.js";
+import { drawnFolders, folderOf, sessions } from "./sessions.js";
 import { stateOf } from "./lifecycle.js";
 import { TEXT, pathOf, viewerKey, viewersOf, wayLabel } from "./viewers.js";
 import { drawKey, showAs, viewerOf, viewersFor, watchViewing } from "./viewing.js";
@@ -27,9 +27,12 @@ import {
   closeExtItem,
   closeExtPane,
   deskTabs,
+  liveTabs,
   extOff,
   focusPane,
   focusedPane,
+  inPlace,
+  itemed,
   kindOf,
   kindsKnown,
   moveExtPane,
@@ -39,6 +42,8 @@ import {
   paneActions,
   paneHooks,
   paneKinds,
+  placeWith,
+  runningTabs,
   setExtPane,
   showExtItem,
   shownFolder,
@@ -216,15 +221,17 @@ function Off(p: { pane: () => Pane }) {
   );
 }
 
-/** An extension pane, filling the box the layout gives it (`paneRect`): its card, header, items, and its state. */
+/** An extension pane, filling the box the layout gives it (`paneRect`): its card, header, items, and its state. A place's page (decision 0215) has no card and no header. */
 export function ExtPane(p: { pane: () => Pane; tab: () => DeskTab }) {
   const id = untracked(() => p.pane().id);
   const ring = () => (p.tab().panes.length > 1 && focusedPane() === id ? palette.pri : ds.hair);
   const kind = () => kindOf(p.pane().kind);
+  // Read once: a pane never goes into a place or out of one.
+  const bare = untracked(() => inPlace(p.tab()));
   return (
-    <View onPress={() => focusPane(id)} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, borderRadius: 8, borderWidth: EDGE, borderColor: ring(), overflow: "hidden" }}>
+    <View onPress={() => focusPane(id)} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, ...(bare ? {} : { borderRadius: 8, borderWidth: EDGE, borderColor: ring() }), overflow: "hidden" }}>
       {/* Dragged by its header like a session's pane: onto the strip it leaves for a tab of its own. */}
-      <View {...headerDrag(() => id)} focusable={false} style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
+      {bare ? null : <View {...headerDrag(() => id)} focusable={false} style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <Icon name={p.pane().icon ?? kind()?.icon ?? "panel"} size={13} tone="d" />
         <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>{p.pane().title || kind()?.title || p.pane().kind!}</Text>
         {p.pane().badge ? (
@@ -235,8 +242,8 @@ export function ExtPane(p: { pane: () => Pane; tab: () => DeskTab }) {
         <View style={{ flexGrow: 1 }} />
         <Actions on={() => p.pane().kind!} facts={() => NO_FACTS} pane={() => id} />
         <IconButton icon="close" size="sm" title="Close pane" label="Close pane" onPress={() => void closeExtPane(id)} />
-      </View>
-      {p.pane().items ? <ItemStrip pane={p.pane} /> : null}
+      </View>}
+      {itemed(p.pane()) ? <ItemStrip pane={p.pane} /> : null}
       <Off pane={p.pane} />
     </View>
   );
@@ -247,9 +254,9 @@ export function ExtPane(p: { pane: () => Pane; tab: () => DeskTab }) {
 /** What a view reads as `desk` (decision 0184 §4), from what the shell holds now. */
 const deskNow = () =>
   deskOf({
-    lay: { tabs: deskTabs(), shown: shownTab(), focus: focusedPane() },
-    folders: folders().map((f) => f.name),
-    folderOf: Object.fromEntries(deskTabs().map((t) => [t.id, tabFolder(t)])),
+    lay: { tabs: liveTabs(), shown: shownTab(), focus: focusedPane() },
+    folders: drawnFolders(),
+    folderOf: Object.fromEntries(liveTabs().map((t) => [t.id, tabFolder(t)])),
     front: shownFolder(),
     sessions: sessions().map((s) => ({ id: s.id, name: s.name, dir: s.dir, machine: s.machine, folder: folderOf(s.name), running: stateOf(s.name) !== "stopped", agent: s.run ?? null })),
     local: LOCAL,
@@ -264,9 +271,11 @@ function itemOf(v: unknown): Item {
   if (!id) throw new Error("an item needs an `id`: openItem(kind, { id, title })");
   return { id, title: text(o!.title) ?? (id.split(/[\\/]/).pop() || id), ...(text(o!.icon) ? { icon: text(o!.icon) } : {}), ...(o!.dirty === true ? { dirty: true } : {}), ...(record(o!.props) ? { props: record(o!.props) } : {}) };
 }
+/** What only the person does to a place's page (0215): each refusal says what to do instead. */
+const notYours = (what: string) => new Error(`${what}: open a pane of your own with openPane`);
 /**
  * A view's `tabs` ask (the host checked that `kind` and `pane` are the caller's own): what it changes, answered `{ pane }`
- * for the two opens and `{}` for the rest; a mistake throws, answered `{ error }` with the fix.
+ * for the two opens, `{ folder, pane }` for `openFolder` and `{}` for the rest; a mistake throws, answered `{ error }` with the fix.
  */
 async function tabsAsked(what: string, args: unknown): Promise<unknown> {
   const a = record(args) ?? {};
@@ -278,23 +287,34 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
     if (!kind) throw new Error(`${what} needs a kind: "<ext>:<pane>", a [pane.<id>] of your orrery.toml`);
     return { pane: what === "openPane" ? openExtPane(kind, opts, record(a.props)) : openExtItem(kind, itemOf(a.item), opts) };
   }
+  if (what === "openFolder") {
+    if (!paneHooks.openFolder) throw new Error("no folder made: the window is still starting, try again");
+    return paneHooks.openFolder(a);
+  }
   const id = text(a.pane);
-  const pane = id ? untracked(deskTabs).flatMap((t) => t.panes).find((x) => x.id === id) : undefined;
+  const pane = id ? untracked(liveTabs).flatMap((t) => t.panes).find((x) => x.id === id) : undefined;
   if (!pane) throw new Error(`no pane ${id ?? "(none given)"}: pass an id from panes() or from openPane`);
   const item = text(a.item);
   const hasItem = () => {
     if (!item || !pane.items?.some((x) => x.id === item)) throw new Error(`pane ${pane.id} has no item ${item ?? "(none given)"}: pass an id from its items`);
     return item;
   };
+  // A folder's own page: a view reads it and names what is in it, and never moves, closes or fronts it.
+  const place = placeWith(pane.id);
+  const behind = place !== undefined && untracked(shownFolder) !== place;
   switch (what) {
     case "closePane":
+      if (place !== undefined) throw new Error("a folder's own page is not closed: the person turns it off or deletes the folder");
       // The host lets a view close only its own kind; any other pane would go as its ✕ does.
       if (!(await closeExtPane(pane.id))) throw new Error("the person kept it open: it has unsaved changes");
       return {};
     case "focusPane":
+      if (behind) throw notYours("only the person brings a folder's page to the front");
       focusPane(pane.id);
       return {};
     case "movePane": {
+      if (place !== undefined) throw notYours("a folder's own page stays in its folder");
+      if (untracked(deskTabs).some((t) => t.id === text(a.tab) && untracked(() => inPlace(t) || !liveTabs().includes(t)))) throw notYours("a folder an extension fills holds its own page alone");
       const why = moveExtPane(pane.id, text(a.tab));
       if (why) throw new Error(why);
       return {};
@@ -302,9 +322,12 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
     case "closeItem":
       if (!(await closeExtItem(pane.id, hasItem()))) throw new Error("the person kept it open: it has unsaved changes");
       return {};
-    case "showItem":
-      showExtItem(pane.id, hasItem());
+    case "showItem": {
+      const it = hasItem();
+      if (behind) throw notYours("only the person brings a folder's page to the front");
+      showExtItem(pane.id, it);
       return {};
+    }
     case "setPane": {
       const patch: { title?: string; icon?: string; badge?: string; state?: string } = {};
       for (const k of ["title", "icon", "badge", "state"] as const) if (typeof a[k] === "string") patch[k] = a[k] as string;
@@ -322,16 +345,16 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
       return {};
     }
   }
-  throw new Error(`\`${what}\` is not a tabs call: openPane, openItem, closePane, focusPane, movePane, closeItem, showItem, setPane or updateItem`);
+  throw new Error(`\`${what}\` is not a tabs call: openPane, openItem, openFolder, closePane, focusPane, movePane, closeItem, showItem, setPane or updateItem`);
 }
 /**
- * Starts, once: the `panes` post (the host keeps a copy of each open extension pane), each copy's `__pane`, the
- * `tabs` asks, and `desk` in the `focus` post.
+ * Starts, once: the `panes` post (the host keeps a copy of each extension pane; a place's from the first time it is
+ * shown until its folder is closed), each copy's `__pane`, the `tabs` asks, and `desk` in the `focus` post.
  */
 export function watchExtPanes() {
   let sent = "";
   effect(() => {
-    const list = copiesOf(deskTabs(), viewersFor);
+    const list = copiesOf(runningTabs(), viewersFor, inPlace);
     const json = JSON.stringify(list);
     if (json === sent) return;
     sent = json;
@@ -350,7 +373,7 @@ export function watchExtPanes() {
   effect(() => {
     const front = shownDesk()?.id;
     const keys = new Set<string>();
-    for (const t of deskTabs())
+    for (const t of runningTabs())
       for (const p of t.panes) {
         if (!isExt(p)) continue;
         const key = copyKey(p);

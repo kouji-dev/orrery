@@ -1,6 +1,6 @@
 /* Orrery design system — tokens (v1, 2026-10-13). Package: @getorrery/styles (ui/styles/tokens.css);
    design/design-system/tokens.css is the canvas mirror (ui/styles/scripts/sync-design.mjs keeps them identical).
-   Values = the ADE's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
+   Values = the desktop app's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
    Themes: data-theme="graphite" (default, also :root) and data-theme="paper".
    The legacy names "orrery" / "orrery-light" are accepted as aliases.
    Density: data-density="compact" | "comfy" (regular is the default). Motion off: data-motion="off". */
@@ -284,6 +284,8 @@
   --scan: rgba(255, 255, 255, 0.02);
   --desk-1: #11131d;
   --desk-2: #050609;
+  /* series: the parts of a chart, never a state. Told apart with colour blindness, every pair; "others" is --ink-3 */
+  --series-1: #a855f7; --series-2: #25b0b9; --series-3: #e07230; --series-4: #006c91;
   color-scheme: dark;
 }
 /* a nested graphite block must also reset the theme-dependent accent + semantics */
@@ -325,6 +327,8 @@
   --code-add-ink: #146b33;
   --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 82%);
   --code-del-ink: #a83234;
+  /* series: the parts of a chart, never a state. Told apart with colour blindness, every pair; "others" is --ink-3 */
+  --series-1: #8236c4; --series-2: #238daa; --series-3: #ad5b27; --series-4: #075388;
   --on-solid: #ffffff;
   --well: #e9e9e9;
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%);
@@ -431,7 +435,7 @@
 }
 :root, :host { --term-cell-w: 8px; --term-cell-h: 18px; }
 
-/* ── syntax (Monaco built-in themes the ADE editor inherits: vs-dark for Graphite, vs for Paper; function and
+/* ── syntax (Monaco built-in themes the desktop app editor inherits: vs-dark for Graphite, vs for Paper; function and
    punctuation have no Monaco colour, so they take the editor ink) ─────────────────────────────────── */
 :root, :host, [data-theme="graphite"], [data-theme="orrery"] {
   --syn-kw: #569cd6; --syn-str: #ce9178; --syn-num: #b5cea8; --syn-com: #6a9955;

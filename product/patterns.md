@@ -290,3 +290,43 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** Rust says whose it is (`Installed.workspace`, sent as `workspace` on the kind); the window reads that, never a path. A choice of the person is read with `in_force(None)`, their file alone.
 - **Used by:** viewers and `[layout.open]`; agents a repository's extension declares; `[layout.lines]`.
 - **Limit:** it does not replace trust: a repository's extension runs only once its folder is trusted.
+
+## One door to the person's agent
+
+- **What:** whatever asks an agent a question by itself goes through one function: text in, text out. It checks the yes, the size, the queue, the pause and the sign-in, starts the program with no tools, and writes the record. The caller passes the words and who it is.
+- **When:** the app, and later an extension, wants a model's answer without a session.
+- **How:** `Core::ask_agent` in `clients/app/src/agent_ask.rs`. How a CLI is asked is data of its launcher (`[provides.launchers.ask]`), never a case in our code. The text goes on standard input, never on the command line.
+- **Used by:** the lines of folders and sessions (`agent_lines.rs`).
+- **Limit:** views and agents have no way to it. One question at a time.
+
+## A mistake is never a yes
+
+- **What:** a setting that lets something leave the machine is read as off when its table has a wrong value or an unknown key, or when the file does not read. A notice says which line.
+- **When:** any key that sends, spends or grants.
+- **How:** `ade::asking()` in `orrery-config/src/ade.rs`, which asks for the file's trouble and `slip` before it answers. A repository's value is not read (`in_force(None)`).
+- **Used by:** `[new-session.ask]`; error reports and updates follow the same rule.
+- **Limit:** a typo turns a feature off that the person had on: the notice must say so.
+
+## A program held with all it starts
+
+- **What:** a program the app starts and must be able to end is held as a tree: ending it ends what it started, and on Windows the app's own crash ends it too.
+- **When:** a program that runs unseen, with a time limit.
+- **How:** `spawn_held` in `orrery-ext-api/src/proc.rs` gives a `Held`; `end()` ends the tree. Not for a session's terminal: that is `Trees` (living parents).
+- **Used by:** questions to the person's agent.
+- **Limit:** on macOS and Linux, after a crash of the app, the program runs to its end.
+
+## A record that only grows is folded by day
+
+- **What:** a file of one line for each event is appended to, never rewritten for one event. Past a size its oldest whole days become one line of totals each, and the totals have a last day too.
+- **When:** a count over time that the person can look at and delete.
+- **How:** `append` and `fold` in `clients/app/src/ask_usage.rs`: one lock is held for each line and each fold, today and yesterday stay whole, and a line that does not read is counted and left out.
+- **Used by:** `usage/ask.jsonl` and `usage/ask-days.jsonl` (Settings, Cost).
+- **Limit:** a folded day has no list of its events.
+
+## A folder is of sessions or of one page
+
+- **What:** a folder an extension fills holds its page alone. One function puts any layout right, and two lists say which folders to use.
+- **When:** anything that lists, picks or fills folders, or moves a tab.
+- **How:** `keepPlaces` in `clients/desktop/ui/arrange.ts` runs on every change of the tabs; a list a session can go to is `sessionFolders()`, what is drawn is `drawnFolders()`, and `folders()` is the file's. In the host, `place_of` in `clients/app/src/sessions.rs`.
+- **Used by:** the sidebar, the top bar, New session, Move to folder, `orrery.session.create`, `desk.folders()`.
+- **Limit:** while a repository's list of folders is shown there are no such folders.

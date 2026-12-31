@@ -251,6 +251,8 @@
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 45%);
   --shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.65);
 
+  /* series: the parts of a chart, never a state. Told apart with colour blindness, every pair; "others" is --ink-3 */
+
   color-scheme: dark;
 }
 /* a nested graphite block must also reset the theme-dependent accent + semantics */
@@ -273,6 +275,8 @@
   --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 82%);
 
   --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 82%);
+
+  /* series: the parts of a chart, never a state. Told apart with colour blindness, every pair; "others" is --ink-3 */
 
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%);
   --shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.28);
@@ -367,7 +371,7 @@
 }
 :root, :host { --term-cell-w: 8px; --term-cell-h: 18px; }
 
-/* ── syntax (Monaco built-in themes the ADE editor inherits: vs-dark for Graphite, vs for Paper; function and
+/* ── syntax (Monaco built-in themes the desktop app editor inherits: vs-dark for Graphite, vs for Paper; function and
    punctuation have no Monaco colour, so they take the editor ink) ─────────────────────────────────── */
 :root, :host, [data-theme="graphite"], [data-theme="orrery"] {
 
@@ -1388,7 +1392,7 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 .o-table__num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
 .o-table__muted { color: var(--ink-3); }
 
-/* ═══ changes list (ds-filetree = the ADE diff-file-list) ═══
+/* ═══ changes list (ds-filetree = the desktop app diff-file-list) ═══
    The head and the list. Its rows are the file tree's (.o-tree__row): ds-filetree and <ds-filetree mode> draw the same.
    The .o-changes__row rules below are no longer drawn by either; they stay for an app on an earlier @getorrery/ui. */
 .o-changes { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--panel); color: var(--ink); font: var(--fs-body) / 1.35 var(--font-ui); }

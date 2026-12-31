@@ -7,7 +7,10 @@ mod common;
 #[path = "common/sessions.rs"]
 mod store;
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use common::*;
 use nsh_testing::Headless;
@@ -688,4 +691,456 @@ fn pin_folder_from_commands_pins_the_folder_in_front() {
         [true, false, true].map(|p| json!({ "name": "alpha", "pinned": p })),
         "one call a press, each the other way"
     );
+}
+
+// ── A folder an extension fills (0215): `view` on its row, one tab with one page ────────────────────────────────────
+
+type Posts = Arc<Mutex<Vec<Value>>>;
+
+/// `home` in front with the session api, and the folder Web behind it, its page saved in a tab.
+fn with_place() -> (Node, Store, Posts, Headless) {
+    let node = Node::new();
+    let store = Store::new(
+        &node,
+        json!([{ "name": "home", "open": true, "shown": true }, { "name": "Web", "open": true, "view": "web:page" }]),
+        json!([{ "name": "api", "folder": "home" }]),
+    );
+    let posts = pages(&node);
+    node.answer(
+        "tabs",
+        json!({ "tabs": [
+            { "panes": ["api"], "shown": true },
+            { "panes": ["web:page https://example.com"], "folder": "Web", "shown": true },
+        ], "dropped": [] }),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folderstrip >> id:folder-tab:Web").unwrap();
+    app.wait_for("label:Pane api").unwrap();
+    (node, store, posts, app)
+}
+
+/// The last of what `read` gives that `pred` takes; the test fails when none comes.
+fn comes(
+    app: &mut Headless,
+    what: &str,
+    read: impl Fn() -> Value,
+    pred: impl Fn(&Value) -> bool,
+) -> Value {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let v = read();
+        if pred(&v) {
+            return v;
+        }
+        assert!(Instant::now() < end, "{what} never came; the last: {v}");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+fn last(posts: &Posts) -> Value {
+    posts.lock().unwrap().last().cloned().unwrap_or(Value::Null)
+}
+fn desk(node: &Node) -> Value {
+    node.calls("focus")
+        .pop()
+        .map_or(Value::Null, |f| f["desk"].clone())
+}
+/// The panes of each tab under `folder`, by kind.
+fn kinds_in(desk: &Value, folder: &str) -> Vec<Vec<String>> {
+    let kind = |id: &Value| {
+        desk["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == *id)
+            .map(|p| p["kind"].as_str().unwrap_or_default().to_owned())
+            .unwrap_or_default()
+    };
+    desk["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["folder"] == folder)
+        .map(|t| t["panes"].as_array().unwrap().iter().map(kind).collect())
+        .collect()
+}
+/// A view's `tabs` ask as the host hands it to the shell, and the shell's answer.
+fn ask(node: &Node, app: &mut Headless, id: &str, what: &str, args: Value) -> Value {
+    app.send_host_event(
+        "view.ask",
+        json!({ "id": id, "key": "web:page@x", "ext": "web", "ask": { "op": "tabs", "ask": what, "args": args } }),
+    )
+    .unwrap();
+    node.wait_call(app, "answer", |a| a["id"] == id)
+}
+
+/// No `panes` the shell posted has a page of Web's.
+fn no_page_ran(posts: &Posts) {
+    let posts = posts.lock().unwrap();
+    assert!(
+        !posts
+            .iter()
+            .flat_map(|p| p.as_array().unwrap())
+            .any(|c| c["ext"] == "web"),
+        "a page ran unasked: {posts:?}"
+    );
+}
+
+/// A place nobody opened in this run costs its row: no copy of its page is asked of the host. A pane that is opened has
+/// its own, so the list is known to come.
+#[test]
+fn a_folder_not_opened_has_no_copy() {
+    let (node, _store, posts, mut app) = with_place();
+    let a = ask(
+        &node,
+        &mut app,
+        "q1",
+        "openPane",
+        json!({ "kind": "notes:pad" }),
+    );
+    assert_eq!(a["ok"], true, "{a}");
+    comes(
+        &mut app,
+        "the pad's copy",
+        || last(&posts),
+        |p| p[0]["ext"] == "notes",
+    );
+    app.wait(GONE).unwrap();
+    assert_eq!(last(&posts).as_array().unwrap().len(), 1);
+    no_page_ran(&posts);
+}
+
+/// Opened and closed twenty times: one page at a time, the same one, and none left.
+#[test]
+fn twenty_opens_and_closes_leave_no_page() {
+    let (node, _store, posts, mut app) = with_place();
+    let mut ids = Vec::new();
+    for _ in 0..20 {
+        app.press("id:rail >> text:Web").unwrap();
+        let p = comes(
+            &mut app,
+            "its copy",
+            || last(&posts),
+            |p| p[0]["ext"] == "web",
+        );
+        assert_eq!(p.as_array().unwrap().len(), 1, "{p}");
+        ids.push(p[0]["id"].clone());
+        app.press("label:Close folder Web").unwrap();
+        comes(
+            &mut app,
+            "its copy's end",
+            || last(&posts),
+            |p| *p == json!([]),
+        );
+    }
+    ids.dedup();
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    let d = desk(&node);
+    assert_eq!(kinds_in(&d, "Web"), [["web:page"]], "{d}");
+}
+
+/// A saved page that is away: no tab, no page, no word of it to a view, and its row still in what is saved.
+fn is_away(node: &Node, app: &mut Headless, posts: &Posts) {
+    app.wait_for("label:Pane api").unwrap();
+    assert!(app.screen().id("id:folder-tab:Web").is_err());
+    let a = ask(node, app, "q1", "openPane", json!({ "kind": "notes:pad" }));
+    assert_eq!(a["ok"], true, "{a}");
+    let row = json!({ "panes": ["web:page https://example.com/?token=x"], "folder": "Web" });
+    node.wait_call(app, "tabsSave", |d| {
+        d["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["panes"] == row["panes"] && t["folder"] == row["folder"])
+            && d["tabs"].to_string().contains("notes:pad")
+    });
+    app.wait(GONE).unwrap();
+    no_page_ran(posts);
+    let d = desk(node).to_string();
+    assert!(!d.contains("web:page") && !d.contains("example.com"), "{d}");
+    // Nor by an id that is guessed.
+    for n in 1..9 {
+        let id = format!("g{n}");
+        let a = ask(
+            node,
+            app,
+            &id,
+            "setPane",
+            json!({ "pane": format!("d{n}"), "state": "" }),
+        );
+        assert!(a["ok"] == false || d.contains(&format!("\"d{n}\"")), "{a}");
+    }
+}
+fn saved_page(node: &Node, web_in_front: bool) {
+    node.answer(
+        "tabs",
+        json!({ "tabs": [
+            { "panes": ["web:page https://example.com/?token=x"], "folder": "Web", "shown": web_in_front },
+            { "panes": ["api"], "shown": !web_in_front },
+        ], "dropped": [] }),
+    );
+}
+
+/// A repository's `[[folders]]` over the person's, one of them named as the person's place.
+#[test]
+fn a_repositorys_folders_start_no_page_of_the_persons() {
+    for theirs in [json!(["shop"]), json!(["Web", "shop"])] {
+        let node = Node::new();
+        let _store = Store::new(&node, json!([]), json!([]));
+        let rows: Vec<Value> = theirs
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| json!({ "name": n, "open": n == "shop", "shown": n == "shop", "workspace": true }))
+            .collect();
+        node.channel.handle("orrery.sessions", move |call| {
+            call.resolve(json!({
+                "folders": rows, "places": ["Web"], "sessions": [{ "name": "api", "folder": "shop" }],
+                "shells": [], "shell": null, "home": "C:/Users/me", "found": [],
+            }));
+        });
+        let posts = pages(&node);
+        saved_page(&node, true);
+        let mut app = start_desktop(&node);
+        is_away(&node, &mut app, &posts);
+    }
+}
+
+/// A repository's own extension of the same id: its kind fills no folder, and is given no address of the person's.
+#[test]
+fn a_repositorys_own_extension_gets_no_page_of_the_persons() {
+    let node = Node::new();
+    let _store = Store::new(
+        &node,
+        json!([{ "name": "home", "open": true }, { "name": "Web", "open": true, "shown": true, "view": "web:page" }]),
+        json!([{ "name": "api", "folder": "home" }]),
+    );
+    let posts = pages(&node);
+    node.channel.handle("orrery.paneKinds", |call| {
+        call.resolve(json!({ "kinds": [
+            { "kind": "web:page", "ext": "web", "pane": "page", "title": "Web page", "items": false, "workspace": true },
+            { "kind": "notes:pad", "ext": "notes", "pane": "pad", "title": "Pad", "items": false },
+        ], "actions": [] }));
+    });
+    saved_page(&node, true);
+    let mut app = start_desktop(&node);
+    is_away(&node, &mut app, &posts);
+}
+
+/// Closing the folder ends its page: what is unsaved in it asks first.
+#[test]
+fn closing_a_folder_asks_about_what_is_unsaved_in_its_page() {
+    let (node, _store, posts, mut app) = with_place();
+    app.press("id:folder-tab:Web").unwrap();
+    let page = comes(
+        &mut app,
+        "its copy",
+        || last(&posts),
+        |p| p[0]["ext"] == "web",
+    )[0]["id"]
+        .clone();
+    let item = json!({ "kind": "web:page", "once": "tab", "of": page, "item": { "id": "a", "title": "Draft", "dirty": true } });
+    let a = ask(&node, &mut app, "q1", "openItem", item);
+    assert_eq!(a["value"]["pane"], page, "{a}");
+    app.press("label:Close folder Web").unwrap();
+    app.wait_for("text:Close Draft?").unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Close Draft?", GONE).unwrap();
+    assert_eq!(last(&posts)[0]["id"], page, "kept");
+    app.press("label:Close folder Web").unwrap();
+    app.press("text:Discard").unwrap();
+    comes(
+        &mut app,
+        "its copy's end",
+        || last(&posts),
+        |p| *p == json!([]),
+    );
+}
+
+/// Shown, its page runs, marked as a folder's; it stays in the background, and goes when the folder is closed.
+#[test]
+fn opened_it_gets_one_and_keeps_it() {
+    let (_node, _store, posts, mut app) = with_place();
+    app.press("id:folder-tab:Web").unwrap();
+    let one = comes(
+        &mut app,
+        "its copy",
+        || last(&posts),
+        |p| p[0]["ext"] == "web",
+    );
+    assert_eq!(one[0]["place"], true, "{one}");
+    app.press("id:folder-tab:home").unwrap();
+    app.wait_for("label:Pane api").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(last(&posts), one, "it stays loaded behind another folder");
+    app.press("label:Close folder Web").unwrap();
+    comes(
+        &mut app,
+        "its copy's end",
+        || last(&posts),
+        |p| *p == json!([]),
+    );
+}
+
+/// With the place in front, a pane opened beside goes to a tab of its own in the folder of sessions, in front; a view
+/// neither closes, moves nor fronts the folder's page.
+#[test]
+fn an_open_beside_leaves_the_place_whole() {
+    let (node, _store, posts, mut app) = with_place();
+    app.press("id:folder-tab:Web").unwrap();
+    let page = comes(
+        &mut app,
+        "its copy",
+        || last(&posts),
+        |p| p[0]["ext"] == "web",
+    )[0]["id"]
+        .clone();
+    let a = ask(
+        &node,
+        &mut app,
+        "q1",
+        "openPane",
+        json!({ "kind": "notes:pad" }),
+    );
+    assert_eq!(a["ok"], true, "{a}");
+    let d = comes(
+        &mut app,
+        "home in front",
+        || desk(&node),
+        |d| d["folder"] == "home",
+    );
+    assert_eq!(kinds_in(&d, "Web"), [["web:page"]], "{d}");
+    assert_eq!(kinds_in(&d, "home"), [["terminal"], ["notes:pad"]], "{d}");
+    for (id, what) in [("q2", "closePane"), ("q3", "focusPane"), ("q4", "movePane")] {
+        let a = ask(&node, &mut app, id, what, json!({ "pane": page }));
+        assert_eq!(a["ok"], false, "{what}: {a}");
+    }
+    app.wait(Duration::from_millis(300)).unwrap();
+    let d = desk(&node);
+    assert_eq!(d["folder"], "home", "{d}");
+    assert_eq!(kinds_in(&d, "Web"), [["web:page"]], "{d}");
+}
+
+/// `openFolder`: the row is written, not pinned; the page runs behind what is in front; Undo takes both back.
+#[test]
+fn a_view_makes_a_folder_behind_and_undo_takes_it_back() {
+    let (node, store, posts, mut app) = with_place();
+    let a = ask(
+        &node,
+        &mut app,
+        "q1",
+        "openFolder",
+        json!({ "kind": "web:page", "title": "Web", "state": "https://grafana" }),
+    );
+    assert_eq!(
+        a["value"]["folder"], "Web 2",
+        "a taken name gets a number: {a}"
+    );
+    assert_eq!(
+        store.calls("folderSave"),
+        [json!({ "name": "Web 2", "view": "web:page", "pinned": false })]
+    );
+    app.wait_for("text:Web made the folder “Web 2”").unwrap();
+    let ran = comes(
+        &mut app,
+        "its copy",
+        || last(&posts),
+        |p| p[0]["ext"] == "web",
+    );
+    assert_eq!(ran[0]["id"], a["value"]["pane"], "{ran}");
+    assert_eq!(desk(&node)["folder"], "home", "nothing came to the front");
+    app.press("label:Undo").unwrap();
+    store.wait(&mut app, "folderRemove", |d| d["name"] == "Web 2");
+    comes(
+        &mut app,
+        "its page's end",
+        || last(&posts),
+        |p| *p == json!([]),
+    );
+    let a = ask(
+        &node,
+        &mut app,
+        "q2",
+        "openFolder",
+        json!({ "kind": "notes:pad" }),
+    );
+    assert_eq!(a["ok"], false, "a pane that fills no folder: {a}");
+}
+
+/// The host counts an extension's folders: its refusal is what the view gets, and nothing opens.
+#[test]
+fn an_extensions_thirteenth_folder_is_refused() {
+    let node = Node::new();
+    let mut rows = vec![json!({ "name": "home", "open": true, "shown": true })];
+    rows.extend((1..=12).map(|n| json!({ "name": format!("Web {n}"), "view": "web:page" })));
+    let _store = Store::new(
+        &node,
+        json!(rows),
+        json!([{ "name": "api", "folder": "home" }]),
+    );
+    node.channel.handle("orrery.folderSave", |call| {
+        call.reject(
+            "Web has 12 folders, the most one extension may have: delete some, then try again",
+        );
+    });
+    let posts = pages(&node);
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folder-tab:home").unwrap();
+    let a = ask(
+        &node,
+        &mut app,
+        "q1",
+        "openFolder",
+        json!({ "kind": "web:page" }),
+    );
+    assert!(
+        a["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("12 folders")),
+        "{a}"
+    );
+    app.wait(GONE).unwrap();
+    no_page_ran(&posts);
+}
+
+/// The folder the host made for an extension that came: one line, whose Open shows it.
+#[test]
+fn a_folder_made_for_an_extension_is_said_once_and_opens() {
+    let node = Node::new();
+    let _store = Store::new(&node, json!([]), json!([]));
+    let posts = pages(&node);
+    node.channel.handle("orrery.sessions", |call| {
+        call.resolve(json!({
+            "folders": [{ "name": "home", "open": true, "shown": true }, { "name": "Web", "open": true, "pinned": true, "view": "web:page" }],
+            "sessions": [], "shells": [], "shell": null, "home": "C:/Users/me", "found": [], "added": ["Web"],
+        }));
+    });
+    let mut app = start_desktop(&node);
+    app.wait_for("text:Web has a folder now").unwrap();
+    assert_eq!(last(&posts), json!([]), "said, not run");
+    app.press("label:Open").unwrap();
+    comes(
+        &mut app,
+        "its page",
+        || last(&posts),
+        |p| p[0]["place"] == true,
+    );
+}
+
+/// No folder of sessions: first start's screen, though the place has a tab.
+#[test]
+fn first_start_shows_with_only_an_extensions_folder() {
+    let node = Node::new();
+    let _store = Store::new(
+        &node,
+        json!([{ "name": "Web", "open": true, "view": "web:page" }]),
+        json!([]),
+    );
+    pages(&node);
+    node.answer(
+        "tabs",
+        json!({ "tabs": [{ "panes": ["web:page"], "folder": "Web" }], "dropped": [] }),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:folder-tab:Web").unwrap();
+    app.wait_for("text:No session open").unwrap();
 }

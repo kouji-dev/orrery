@@ -47,6 +47,7 @@ impl Store {
             "folderRemove",
             "folderMove",
             "folderOpen",
+            "folderPin",
             "lineSave",
         ] {
             let me = store.clone();
@@ -112,6 +113,14 @@ impl Store {
                         if d["description"].is_string() {
                             f["description"] = d["description"].clone();
                         }
+                        // A place: open, pinned only when asked.
+                        if d["view"].is_string() {
+                            f["view"] = d["view"].clone();
+                            f["open"] = json!(true);
+                            if d["pinned"] == true {
+                                f["pinned"] = json!(true);
+                            }
+                        }
                         folders.push(f);
                     }
                 }
@@ -129,6 +138,14 @@ impl Store {
                     match d["open"].as_bool() {
                         Some(true) => f["open"] = json!(true),
                         _ => drop(f.as_object_mut().unwrap().remove("open")),
+                    }
+                }
+            }
+            "folderPin" => {
+                for f in folders.iter_mut().filter(|f| f["name"] == d["name"]) {
+                    match d["pinned"].as_bool() {
+                        Some(true) => f["pinned"] = json!(true),
+                        _ => drop(f.as_object_mut().unwrap().remove("pinned")),
                     }
                 }
             }
@@ -193,6 +210,23 @@ impl Store {
             self.calls(name)
         );
     }
+}
+
+/// The extensions the window knows: `web`, whose page fills folders, and `notes`, whose pad does not. Answers every
+/// `panes` the shell posts, in order: the copies the host would run.
+pub fn pages(node: &Node) -> Arc<Mutex<Vec<Value>>> {
+    let kinds = json!({ "kinds": [
+        { "kind": "web:page", "ext": "web", "pane": "page", "title": "Web page", "extTitle": "Web", "items": false, "folder": { "many": true } },
+        { "kind": "notes:pad", "ext": "notes", "pane": "pad", "title": "Pad", "items": false },
+    ], "actions": [] });
+    node.channel
+        .handle("orrery.paneKinds", move |call| call.resolve(kinds.clone()));
+    let posts: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let log = Arc::clone(&posts);
+    node.channel.handle("orrery.panes", move |call| {
+        log.lock().unwrap().push(call.data()["panes"].clone());
+    });
+    posts
 }
 
 /// Two loose sessions (a shell at home, docs-site in a repository), payments with api, infra with tf.

@@ -1,21 +1,23 @@
 # Browser
 
-A web page, or a file or folder of this computer, in a pane beside a session. Its address bar, Back, Forward, Reload, History and Open in your browser are drawn by `views/page.tsx`.
+A web page, or a file or folder of this computer, in a pane beside a session or in a folder of its own. Its address bar, Back, Forward, Reload, History, Give this page a folder and Open in your browser are drawn by `views/page.tsx`.
+
+`[app.folder]` gives it a folder in the sidebar when it is installed: the page fills it, with no session around it. The folder button in the bar of a page beside a session, **Give this page a folder**, copies the page's address into a new folder named by its title; the pane stays where it is. Pin the folder from its menu to keep it in the top bar. In a folder the button is not drawn.
 
 ## Actions
 
-An agent in a session runs these with `orrery command run web.<id> --input '{...}'` ([What agents can do in the app](../../../../docs-site/automate/agents-in-the-app.md)). All are exposed. `page` is optional everywhere it appears: a page id from `open-page` or `pages`; without it, the page in the asking session's tab (the focused one first), else the focused page, else the first.
+An agent in a session runs these with `orrery command run browser.<id> --input '{...}'` ([What agents can do in the app](../../../../docs-site/automate/agents-in-the-app.md)). All are exposed. `page` is optional everywhere it appears: a page id from `open-page` or `pages`; without it, the page in the asking session's tab (the focused one first), else the focused page, else the first. A page in a folder is only taken by its page id.
 
 | Id | Input | Returns | Does |
 |---|---|---|---|
-| `browser.open-page` | `url`, `session?` | `page`, `url` | Opens a page beside the session (default: the asking one, else the focused pane). `url` is a web address or a local file or folder. |
+| `browser.open-page` | `url`, `session?`, `place?` | `page`, `url` | Opens a page beside the session (default: the asking one, else the focused pane). `url` is a web address or a local file or folder. With `place` = `folder` it makes a folder for it, not pinned and behind what is in front; `session` is then refused. |
 | `browser.go` | `url`, `page?` | `page`, `url` | Navigates an open page. |
 | `browser.back` | `page?` | `page`, `url` | One page back. |
 | `browser.forward` | `page?` | `page`, `url` | One page forward. |
 | `browser.reload` | `page?` | `page`, `url` | Reloads; serves a local file again after it failed. |
-| `browser.pages` | none | `pages` (`page`, `url`, `title`) | Lists open pages. |
+| `browser.pages` | none | `pages` (`page`, `url`, `title`, `place`) | Lists open pages; `place` is `pane` or `folder`. |
 | `browser.current` | `page?` | `page`, `url`, `title`, `loading`, `error` | Reads a page's address, title and last failure. |
-| `browser.close` | `page?` | `page` | Closes the pane. |
+| `browser.close` | `page?` | `page` | Closes the pane; refused for a page in a folder. |
 | `browser.open-in-browser` | `page?` | `url` | Opens the address in the person's browser. |
 | `browser.history` | `page?` | `visits` (`url`, `title`, `at`) | The pages visited, newest first. |
 
@@ -24,6 +26,10 @@ The handlers are in `views/actions.ts`, registered by `views/open.tsx` (the one 
 ## Limits
 
 - **Refused with the fix:** an empty address, a scheme other than http, https or a file of this computer, an unknown page id, no page open, Back or Forward with nothing there, a file of this computer sent to the browser.
+- **A page in a folder is the person's:** no action takes it without its page id or closes it, and every action tells its address without `name:password@`, query and fragment, where a sign-in may be. A folder not opened since Orrery started is not in `pages`.
+- **`open-page` in a folder answers when the folder is made,** before its page loads: read `current` for that. Orrery refuses more than 12 folders for one extension.
+- **An Orrery Desktop without folders for extensions** draws no folder button and refuses `place` = `folder`, asking to be updated; the rest works.
+- **Each folder and each pane is its own copy of the page,** with its own memory and History. A folder once opened keeps its page loaded, and it may play sound while hidden.
 - **`go`, `back`, `forward`, `reload` answer when the page took the order,** not when it finished loading, and the returned `url` can still be the previous page: read `current` (`loading`, `error`).
 - **A page answers only while its pane runs:** a call to a page that does not answer fails after 10 seconds saying so.
 - **Two agents driving one page at once** share one order slot: the later order replaces an unread earlier one.

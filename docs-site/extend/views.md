@@ -871,6 +871,48 @@ refused with the fix: declare the view under `[pane.<id>]`.
 | `desk.self.save(text)` · `saved()` | One string the app keeps in `[[tabs]]` with the pane and hands back when it comes back (`saved()`, reactive). |
 | `desk.self.shown()` | False while the view is not drawn: another tab is in front, its place is off screen, or the window is minimized or hidden. Works in every view, a pane or not. Stop the work, start it again when it is true. `follower(read)` from `@getorrery/app` does that for a view that reads again when the folder changes: one read 150 ms after the last change, and a late answer for a folder already left is dropped. `live(...)` adds a watch of the folder to that ([Live views](#live-views)). |
 
+### A folder of your own
+
+A pane named by [`[app.folder]`](manifest.md#appfolder) fills a folder of the sidebar, full size. The app makes the first one.
+With `many = true` your view makes more:
+
+```tsx
+import { desk, notify } from "@getorrery/app";
+import { Button } from "@getorrery/app/ui";
+
+const KIND = "issues:board";          // <extension>:<pane>, the pane [app.folder] names
+
+async function board(repo: string) {
+  if (!desk.openFolder) return void notify("Update Orrery Desktop to give a board its folder");
+  const r = await desk.openFolder(KIND, { title: repo, state: repo });
+  if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+}
+
+export default function Board() {
+  const alone = () => !!desk.folderOf(desk.pane()?.id ?? "")?.view;   // it fills a folder
+  return alone() ? null : <Button text="Give it a folder" onPress={() => void board("acme/shop")} />;
+}
+```
+
+| Call | Does |
+|---|---|
+| `desk.openFolder(kind, { title?, state? })` | Makes a folder that `kind` fills, behind what is in front, and answers `{ folder, pane }`: its name and its pane's id. `title` is its name, cut at 64 characters, with a number when it is taken; left out, the pane's title. `state` is what `desk.self.saved()` reads there. Without `many` it answers the folder there is. |
+| `desk.folders()` · `desk.folder(id?)` | `view` is the kind that fills the folder; none for a folder of sessions. |
+
+What is different in a folder:
+
+- **There is no session.** `desk.pane()` has no neighbour, and `exec`, files and `watch` run on this computer, with no folder
+  given: name one in `cwd` or the path. Your `[requires]` counts as everywhere.
+- **The app draws no header.** Your title, your icon and your `[action.<id>]` buttons are not on the screen: put what the person needs in the page. The strip of items
+  is still drawn.
+- **`setBadge` is the number of its row** in the sidebar: use it for a count of what is new, and clear it at none.
+- **The page is the person's to close, move and bring forward.** `closePane` and `movePane` on it are refused, and so are `focusPane` and
+  `showItem` while another folder is in front.
+- **It runs from the first time it is shown** until its folder is closed, also behind another one: stop your work when
+  `desk.self.shown()` is false.
+
+The footer says who made a folder, with **Open** and **Undo**. The Browser extension is a whole one to read.
+
 ### Header buttons
 
 An `[action.<id>]` in the manifest puts a button in a pane's header: the terminal's (`on = "pane:terminal"`) or one
@@ -1103,6 +1145,12 @@ A viewer that a repository brings is drawn only by a press, for that file. Worke
 - **`side` is ignored for now:** a pane opens right of `of`.
 - **Memory per open pane.** Each open pane is a copy of the view: up to 256 MB each, like any view. A pane that is
   not drawn (`desk.self.shown()` false) keeps running: stop its work yourself.
+- **Draw only the rows on the screen.** Each copy of a view pays for all it draws: 10 panes of 500 issues each took 326 MB, and the
+  same panes drawing 10 rows in place of 500 took 39 MB. Sharing the reading between them saved little (302 MB). Page a long
+  list, or draw the part that shows.
+- **A folder of your own:** 12 for one extension, only of the pane your `[app.folder]` names, and none while a repository's file
+  sets the folders. A view never learns that a folder is pinned, and cannot pin, rename, close or delete one.
+- **`desk.openFolder` is missing before Orrery Desktop 0.30.22:** look for it before you call, as above.
 - **No close veto.** A view never refuses a close. Mark an item `dirty` and the app asks the person, in its own
   dialog; `closeItem` and `closePane` then fail when they keep it.
 - **A restored pane waits for its extension to load** and shows its kind as its title until the view sets one
@@ -1290,6 +1338,8 @@ Limits:
 - Reach a file, the network or a process by itself: it runs in its own sandbox (QuickJS) with none of them.
 - Place itself over the person's layout: `place` is where it starts; the person's `[layout]` wins.
 - Open a terminal: starting an agent is the person's act, in New agent.
+- Ask the person's agent a question, or read what was said in a session: the lines the app
+  [has their agent write](../use/desktop.md#lines-your-agent-writes) are the app's alone. An agent your view starts with `exec` is yours: it needs its `spawn` line, and Settings › Cost does not count it.
 
 ## Settings
 

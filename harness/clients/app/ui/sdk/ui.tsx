@@ -77,6 +77,8 @@ export const ds = {
   checkLine: "#77787a", // --check-line: a checkbox's border, 4.0:1 on --panel
   checkFill: "#9d7fd8", // --check-fill: a checked box, a muted accent
   checkOn: "#0d0d0f", // --check-on: the mark on the fill, 6.0:1
+  /** `--series-1` to `-4`: a chart's parts, in this order and never another. None means a state; a fifth is `palette.d`. */
+  series: ["#a855f7", "#25b0b9", "#e07230", "#006c91"],
 };
 /** The keyboard focus ring (`--ui-ring`): a solid 2-point accent ring. Every control that takes focus draws it. */
 export const focusRing = () => ({ boxShadow: `0 0 0 2px ${ds.ring}` });
@@ -163,6 +165,7 @@ const LIGHT_DS: typeof ds = {
   checkLine: "#767676",
   checkFill: "#7d47b5",
   checkOn: "#ffffff",
+  series: ["#8236c4", "#238daa", "#ad5b27", "#075388"],
 };
 const LIGHT: typeof palette = {
   term: "#f2f2f2",

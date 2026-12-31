@@ -43,7 +43,8 @@ pub struct Screen {
     pub menus: Vec<Block>,
     /// The view block keys go to, or the shell.
     pub view_focus: Option<String>,
-    /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id }]`.
+    /// Every open extension pane, as the desktop's shell names them (`orrery.panes`): `[{ key, ext, pane, id, place? }]`.
+    /// `place`: it fills a folder of its own, so it is beside no session ([`beside_no_session`]).
     /// The window's pass makes a view copy for each.
     pub panes: Value,
 }
@@ -701,7 +702,10 @@ impl Core {
                     let shared = Arc::clone(&core.shared);
                     core.forward(call, request, move |r| folders_told(&shared, r));
                 }
-                _ => core.forward(call, request, |v| v),
+                _ => match withheld(&request) {
+                    Some(why) => call.reject(why.to_string()),
+                    None => core.forward(call, request, |v| v),
+                },
             }
         });
         let core = self.clone();
@@ -986,7 +990,7 @@ impl Core {
                 let _ = channel.send("app.state", state.clone());
             }
         });
-        // `orrery.panes { panes: [{ key, ext, pane, id }] }`: the desktop's open extension panes; the window's pass
+        // `orrery.panes { panes: [{ key, ext, pane, id, place? }] }`: the desktop's open extension panes; the window's pass
         // makes and drops their view copies.
         let core = self.clone();
         ch.handle("orrery.panes", move |call| {
@@ -1091,6 +1095,7 @@ impl Core {
             );
         });
         self.serve_reload();
+        self.serve_agent();
         crate::layout::serve(self);
         crate::config_watch::serve(self);
         crate::views::serve(self);
@@ -1102,6 +1107,50 @@ impl Core {
         crate::notify::serve(self);
         crate::enabled::serve(self);
         crate::menus::serve(self);
+    }
+
+    /// The calls about the person's own agent (decisions 0213, 0214): on the shell's channel alone, since each spends
+    /// the person's plan or tells what they asked. Each on a thread of its own: `lineWrite` waits for its answer.
+    fn serve_agent(&self) {
+        type Run = fn(&Core, &Value) -> Result<Value, CallError>;
+        let calls: [(&str, Run); 4] = [
+            ("orrery.ask.status", crate::agent_ask::status),
+            ("orrery.ask.again", |core, _| {
+                crate::agent_ask::again(core);
+                Ok(json!({}))
+            }),
+            ("orrery.ask.usage", Core::usage),
+            ("orrery.lineWrite", crate::agent_lines::write),
+        ];
+        for (name, run) in calls {
+            let core = self.clone();
+            self.shell.handle(name, move |call| {
+                let core = core.clone();
+                std::thread::spawn(move || {
+                    let r = run(&core, call.data()).map_err(|e| e.to_string());
+                    call.reply(r);
+                });
+            });
+        }
+    }
+
+    /// `orrery.ask.usage` ([`crate::ask_usage::usage`]) of the person's home, with the installed extensions' titles.
+    fn usage(&self, input: &Value) -> Result<Value, CallError> {
+        let home = orrery_config::layer::user_dir().ok_or_else(|| {
+            CallError::refused(
+                "no Orrery home was found",
+                "Set ORRERY_HOME, or HOME / USERPROFILE",
+            )
+        })?;
+        let exts = self.installed();
+        crate::ask_usage::usage(&home, input, &|id| {
+            let ext = exts
+                .scanned
+                .iter()
+                .chain(&exts.shipped)
+                .find(|i| i.id == id);
+            ext.map(crate::extensions::title_of)
+        })
     }
 
     /// A view's channel (decision 0143): machine calls with its own ids, and
@@ -1156,7 +1205,14 @@ impl Core {
         // The host's, never the view's (decision 0143 §2).
         o.insert("ext".into(), json!(ext));
         o.insert("surface".into(), json!(surface));
-        let focus = self.shared.lock().focus.clone();
+        let focus = {
+            let s = self.shared.lock();
+            if beside_no_session(&s, key) {
+                Value::Null
+            } else {
+                s.focus.clone()
+            }
+        };
         if t != "view.call"
             && !o.contains_key("cwd")
             && let Some(cwd) = focus.get("cwd").cloned()
@@ -1327,9 +1383,9 @@ impl Core {
             "tabs" => {
                 let desk = self.shared.lock().desk.clone();
                 let ask = d["ask"].as_str().unwrap_or_default().to_owned();
-                let args = d["args"].clone();
+                let args = &d["args"];
                 let checked = self.manifest_of(e).and_then(|m| {
-                    orrery_policy::check_tabs(&m, e, k, &ask, &args, &desk).map_err(refused_by)
+                    orrery_policy::check_tabs(&m, e, k, &ask, args, &desk).map_err(refused_by)
                 });
                 if let Err(why) = checked {
                     return reply(Err(why));
@@ -1910,6 +1966,40 @@ fn refused_by(r: orrery_proto::view::Refused) -> String {
         outside: false,
     }
     .to_string()
+}
+
+/// Whether the view `key` is given no session's folder and no session's machine (decision 0215): a page that fills a
+/// folder, and a dialog while such a folder is in front.
+fn beside_no_session(s: &Shared, key: &str) -> bool {
+    fn find<'a>(list: &'a Value, of: &str, id: &Value) -> Option<&'a Value> {
+        list.as_array()?.iter().find(|x| x[of] == *id)
+    }
+    let own = json!(key);
+    if let Some(pane) = find(&s.screen.panes, "key", &own) {
+        return pane["place"] == true;
+    }
+    // By its place too: a dialog asks as it hears that it opened, before the shell posted where it drew it.
+    let dialog = s.screen.popup.as_ref().is_some_and(|p| p.key == key)
+        || find(&s.views, "key", &own).is_some_and(|v| v["place"] == "popup");
+    dialog
+        && find(&s.desk["folders"], "id", &s.desk["folder"]).is_some_and(|f| f["view"].is_string())
+}
+
+/// Why the node request `request` is not the window's to make, or `None`. What was said in a session goes from its node
+/// to the app's own service alone (decision 0213): any script in the window could ask for it here.
+pub(crate) fn withheld(request: &Value) -> Option<CallError> {
+    use orrery_proto::terminal::TerminalRequest;
+    use serde::Deserialize as _;
+    matches!(
+        TerminalRequest::deserialize(request),
+        Ok(TerminalRequest::Said { .. })
+    )
+    .then(|| {
+        CallError::refused(
+            "what was said in a session is not given to the window",
+            "ask for the line of the session instead (`orrery.lineWrite`)",
+        )
+    })
 }
 
 /// Whether a view call `t` on `path`, refused by the node, was refused only because no workspace (a running
@@ -3218,6 +3308,213 @@ mod tests {
                 .unwrap_err()
                 .contains("worktreePath(top, branch)")
         );
+    }
+
+    /// A core whose node answers every request with `{}`, and what reached it.
+    fn with_node() -> (tokio::runtime::Runtime, Core, Arc<Mutex<Vec<Value>>>) {
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        rt.block_on(async {
+            let (app_r, mut node_w) = tokio::io::duplex(1 << 16);
+            let (node_r, app_w) = tokio::io::duplex(1 << 16);
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(node_r).lines();
+                let _hello = lines.next_line().await;
+                let mut answer = json!({ "format": "json", "protocol": "1.0" });
+                loop {
+                    let line = format!("{answer}\n");
+                    if node_w.write_all(line.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    let Ok(Some(line)) = lines.next_line().await else {
+                        return;
+                    };
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    answer =
+                        json!({ "t": "reply", "reqId": request["id"], "ok": true, "value": {} });
+                    log.lock().push(request);
+                }
+            });
+            let node = crate::node::Node::lines(app_r, app_w, core.listener())
+                .await
+                .unwrap();
+            *core.node.lock() = Some(node);
+        });
+        (rt, core, asked)
+    }
+
+    /// Browser as the shell posts it: its page in a folder, one beside a session, its dialog, and a session on
+    /// `machine` that had the keys last.
+    fn with_browser(core: &Core, machine: &str, front: &str) {
+        let mut s = core.shared.lock();
+        s.focus = json!({ "cwd": "C:/shop", "machine": machine });
+        s.desk = json!({
+            "folder": front,
+            "folders": [{ "id": "shop" }, { "id": "Browser", "view": "browser:page" }],
+        });
+        s.views = json!([{ "key": "browser:open", "place": "popup" }]);
+        s.screen_mut().panes = json!([
+            { "key": "browser:page@p1", "ext": "browser", "pane": "page", "id": "p1", "place": true },
+            { "key": "browser:page@p2", "ext": "browser", "pane": "page", "id": "p2" },
+        ]);
+    }
+
+    fn asks(core: &Core, key: &str, request: Value) -> Result<Value, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reply: Reply = Box::new(move |r| tx.send(r).unwrap());
+        core.view_request(key, "browser", "page", request, reply);
+        rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap()
+    }
+
+    #[test]
+    fn a_view_in_a_folder_borrows_no_session() {
+        let (_rt, core, asked) = with_node();
+        let cwd_of = |key: &str, request: Value| {
+            asks(&core, key, request).unwrap();
+            asked.lock().pop().unwrap()["cwd"].clone()
+        };
+        let exec = || json!({ "t": "view.exec", "cmd": "git", "args": [] });
+        with_browser(&core, crate::machines::LOCAL, "Browser");
+        assert_eq!(cwd_of("browser:page@p1", exec()), Value::Null);
+        assert_eq!(cwd_of("browser:open", exec()), Value::Null, "its dialog");
+        assert_eq!(cwd_of("browser:page@p2", exec()), "C:/shop");
+        assert_eq!(
+            cwd_of(
+                "browser:page@p1",
+                json!({ "t": "view.list", "path": ".", "cwd": "C:/api" })
+            ),
+            "C:/api",
+            "one it names goes to the node, which checks it"
+        );
+        // The same dialog over a session is beside that session; the page in its folder still is not.
+        with_browser(&core, crate::machines::LOCAL, "shop");
+        assert_eq!(cwd_of("browser:open", exec()), "C:/shop");
+        assert_eq!(cwd_of("browser:page@p1", exec()), Value::Null);
+    }
+
+    #[test]
+    fn it_asks_this_computers_node_whatever_is_focused() {
+        let (_rt, core, asked) = with_node();
+        with_browser(&core, "run26-away", "Browser");
+        let read = || json!({ "t": "view.read", "path": "C:/api/a.txt" });
+        for key in ["browser:page@p1", "browser:open"] {
+            asks(&core, key, read()).unwrap();
+            assert_eq!(asked.lock().pop().unwrap()["path"], "C:/api/a.txt", "{key}");
+        }
+        assert!(
+            asks(&core, "browser:page@p2", read()).is_err(),
+            "beside a session: that session's machine, which is not connected"
+        );
+        assert!(asked.lock().is_empty());
+    }
+
+    /// Decision 0213: what was said goes from the node to the app's service alone.
+    #[test]
+    fn what_was_said_in_a_session_is_not_the_windows_to_ask() {
+        let said = json!({ "t": "terminal.said", "terminal": "t-01" });
+        assert!(
+            super::withheld(&said)
+                .unwrap()
+                .to_string()
+                .contains("refused")
+        );
+        for request in [
+            json!({ "t": "terminal.list" }),
+            json!({ "t": "terminal.input", "terminal": "t-01", "data": "terminal.said" }),
+            json!({ "t": "sessions.folders", "folders": [] }),
+        ] {
+            assert!(super::withheld(&request).is_none(), "{request}");
+        }
+        let (_rt, core, asked) = with_node();
+        assert!(
+            asks(&core, "browser:page@p2", said).is_err(),
+            "nor a view's"
+        );
+        assert!(asked.lock().is_empty());
+    }
+
+    const AGENT_CALLS: [&str; 4] = [
+        "orrery.ask.status",
+        "orrery.ask.again",
+        "orrery.ask.usage",
+        "orrery.lineWrite",
+    ];
+
+    /// The four calls spend the person's plan or tell what they asked: a view's channel, its `@getorrery/app` calls,
+    /// its `run` and an agent's command all miss them; only the shell's channel has them.
+    #[test]
+    fn no_view_and_no_agent_reaches_the_calls_about_the_persons_agent() {
+        let (_rt, core, got) = with_action();
+        let channel = nsh_engine::HostChannel::new();
+        core.serve_view(&channel, "review:panel", "review", "panel");
+        core.serve_agent();
+        let (theirs, own) = (format!("{channel:?}"), format!("{:?}", *core.shell));
+        for name in AGENT_CALLS {
+            let quoted = format!("{name:?}");
+            assert!(own.contains(&quoted), "the shell has {name}: {own}");
+            assert!(!theirs.contains(&quoted), "a view has {name}: {theirs}");
+            let short = name.trim_start_matches("orrery.");
+            for op in [name, short] {
+                core.view_app("review:panel", "review", json!({ "op": op }), keep(&got));
+                let why = got.lock().pop().unwrap().unwrap_err();
+                assert!(why.contains("is not an @getorrery/app call"), "{op}: {why}");
+                core.view_request(
+                    "review:panel",
+                    "review",
+                    "panel",
+                    json!({ "t": op }),
+                    keep(&got),
+                );
+                let why = got.lock().pop().unwrap().unwrap_err();
+                assert!(why.contains("is not a view call"), "{op}: {why}");
+                for kind in ["agent", "extension", "menu"] {
+                    core.run_action(op, Value::Null, json!({ "kind": kind }), keep(&got));
+                    let refused = refusal_of(got.lock().pop().unwrap());
+                    let why = refused["why"].as_str().unwrap();
+                    assert!(why.starts_with("no action"), "{kind}, {op}: {why}");
+                }
+            }
+        }
+    }
+
+    /// The same, from a view's own code: `host.call` of nsh, past `@getorrery/app`.
+    #[test]
+    fn a_views_own_script_is_told_there_is_no_such_call() {
+        let (_rt, core, _) = with_action();
+        let channel = nsh_engine::HostChannel::new();
+        core.serve_view(&channel, "review:panel", "review", "panel");
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("views")).unwrap();
+        std::fs::write(
+            dir.path().join("views/panel.tsx"),
+            format!(
+                r#"import {{ host, signal, Text }} from "nsh";
+export default function Panel() {{
+  const said = signal("asking");
+  const names = {AGENT_CALLS:?};
+  Promise.allSettled(names.map((n) => host.call(n, {{ when: "menu", folder: "shop" }}))).then((all) =>
+    said.set(all.map((r) => (r.status === "rejected" && String(r.reason).includes("is not granted") ? "no" : "YES")).join(" ")),
+  );
+  return <Text>{{said()}}</Text>;
+}}
+"#
+            ),
+        )
+        .unwrap();
+        let bundle = crate::bundles::view(dir.path(), "views/panel.tsx").expect("it compiles");
+        let mut config = nsh_engine::EngineConfig::new(bundle);
+        config.host = channel;
+        config.ui_sets = vec![nsh_base::registry()];
+        config.viewport = nsh_core::Size::new(nsh_core::Points(400.0), nsh_core::Points(200.0));
+        let mut app = nsh_testing::Headless::start(config).expect("the view starts");
+        app.wait_for("text:no no no no").unwrap();
     }
 
     /// Audit A8: trust is the shell's (`orrery.trust`); a view asking for it is refused and nothing is recorded.

@@ -69,6 +69,7 @@ spawn = ["mytool"]
 | `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
 | `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
 | `env` | Variables the CLI is started with: `env = { PI_PROGRAM_STATUS = "1" }`. Letters, digits and `_` in a name. `PATH` and `ORRERY_*` are refused at load: Orrery sets them. |
+| `ask` | How the CLI answers one question with no tools, for the lines Orrery Desktop writes. Left out, it is never asked. See [Ask](#ask). |
 
 **Real marks.** Orrery Desktop draws the agent's own logo instead of its
 `glyph` for these launcher ids: `claude` (Claude Code, in its orange), `codex`, `cursor`, `copilot`, `gemini`, `pi`,
@@ -240,6 +241,61 @@ twice, or more than 40 ids in a list.
 | pi | none: yours are whatever your keys unlock | `off` to `max` (`--thinking`) |
 | Orrery | none: they are the providers you set up | `off` to `high` (`--reasoning`) |
 
+## Ask
+
+Orrery Desktop can have a person's agent write [the line of a folder or a session](../use/desktop.md#lines-your-agent-writes).
+It starts the launcher's own `command` once for each question, gives the text on standard input and reads the answer from
+standard output. A launcher says how with `[provides.launchers.ask]`, right after its other keys. This is Claude Code's:
+
+```toml
+[provides.launchers.ask]
+args     = [
+  "-p", "Answer the request on standard input.", "--output-format", "json",
+  "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config",
+  "--setting-sources", "", "--disable-slash-commands",
+  "--no-session-persistence", "--permission-mode", "dontAsk",
+]
+system   = ["--system-prompt", "{system}"]
+format   = "json"
+text     = "/result"
+error    = "/is_error"
+usage    = { input = "/usage/input_tokens", output = "/usage/output_tokens", cached = "/usage/cache_read_input_tokens", written = "/usage/cache_creation_input_tokens", cost = "/total_cost_usd" }
+ready    = ["auth", "status"]
+sends-to = "Anthropic"
+tiers    = { simple = { model = "haiku", effort = "low" }, intelligent = { model = "opus", effort = "high" } }
+
+[provides.launchers.ask.env]
+CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1"   # and more: a text with @/path must not make it read that file
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `args` | Yes | What makes the CLI answer one question **with every tool off**. The launcher's own `args` and `env` are not used: its hooks must not run. Its `model` and `effort` arguments are added after. |
+| `sends-to` | Yes | The company the text goes to, 2 to 40 characters. The person reads it before they say yes. |
+| `system` | No | Where Orrery's fixed instruction goes, `{system}` replaced. Left out, it is the first thing on standard input. |
+| `format` | No | `"text"` (default): the whole output is the answer. `"json"`: one JSON object. |
+| `text` · `error` | With `json` | JSON pointers to the answer, and to the true or false that marks an error. |
+| `usage` | No | With `json`, pointers to `input`, `cached`, `written` and `output` tokens, and to `cost` in dollars. The three input counts must not overlap. Left out, Orrery counts the tokens from the text's length and shows no price. |
+| `ready` | No | Arguments that exit with 0 when the person is signed in. Not the program's name: it is always `command`. Left out, it is taken as signed in. |
+| `env` | No | Variables for a question. `PATH` and `ORRERY_*` are refused. |
+| `tiers` | No | The model and effort you propose for `simple` and `intelligent` work: each one of your `models` and `efforts`. |
+
+Orrery starts it in an empty folder, without its own variables, and ends it with all it started after `timeout` seconds. A
+mistake is refused at load and names the launcher, the key and the fix.
+
+**Turn the tools off for real.** The text can come from a repository's readme: a CLI that still reads files or runs commands
+would do it for whoever wrote that readme. When you cannot turn everything off, leave `ask` out. The person is told that
+Orrery cannot check a launcher that is not its own.
+
+To have lines for your CLI's sessions too, give their words from its hooks: `orrery node notify --state working --stdin` reads
+`prompt`, and `--state done --stdin` reads `last_assistant_message`, from the JSON the hook gets
+([Read what was said](../automate/wire.md#read-what-was-said)).
+
+| Launcher | `ask` | Gives its sessions' words |
+|---|---|---|
+| Claude Code | Yes | Yes |
+| Codex · Gemini CLI · Cursor · GitHub Copilot · pi · Orrery | Not yet | No |
+
 ## What New agent lists
 
 1. The launchers whose `detect` succeeds, by title.
@@ -251,6 +307,11 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 
 ## Limits
 
+- **`ask` needs the Orrery release that has it** (Orrery Desktop 0.30.22): an older one refuses the manifest for an unknown key.
+- **An `ask` counts only from the person's own extensions** and Orrery's: one that comes with a repository is never asked. Two extensions
+  that declare the same launcher id are both refused, saying to remove one.
+- **An answer over 64 KB or an output over 1 MB is refused,** and a question over 32 KB is not sent.
+- **Who pays is known for Anthropic only:** with another `sends-to` the person reads that their own plan is used.
 - **Cursor and GitHub Copilot were not seen to report a state of their own** (a Copilot that sends the status record is read from it). Their launchers set no `hooks`, so the app reads
   what their terminal says (`osc`): "needs you" shows only when the CLI rings or sets its title. Their `resume`
   arguments are the ones the CLIs document; neither CLI was installed where the launchers were written, so a

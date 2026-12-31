@@ -13,7 +13,7 @@ import { loadSessions, popup } from "./bits.js";
 import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer, type Also } from "./lifecycle.js";
 import { short } from "./raildata.js";
 import { sessionsWord } from "./menus.js";
-import { folders, home, loaded, sessions } from "./sessions.js";
+import { drawnFolders, home, loaded, sessions } from "./sessions.js";
 import { openFeedback } from "./feedback-dialog.js";
 import { deskTabs, shownFolder } from "./tabs.js";
 import { paneKind } from "./arrange.js";
@@ -236,7 +236,7 @@ export function StatusBar(p: { run: (command: string) => void }) {
   const waiting = () => states().filter((r) => r === "needs-you").length;
   const connected = () => machines().filter((m) => m.state === "connected").length;
   const folder = () => short(current()?.cwd ?? params.cwd, home());
-  const counts = () => `${folders().length} ${folders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`;
+  const counts = () => `${drawnFolders().length} ${drawnFolders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`;
   const machinesText = () => `${connected()}/${machines().length} ${machines().length === 1 ? "machine" : "machines"}`;
   // With footer views the items keep to their room and the last thing said stops growing: the rest is the views'.
   const shared = () => footerViews().length > 0;

@@ -283,14 +283,42 @@ pub fn describe(ext: &Installed) -> Value {
 }
 
 /// What a person calls an extension: its `[listing] title`, else its id as one.
-fn title_of(ext: &Installed) -> String {
+pub(crate) fn title_of(ext: &Installed) -> String {
     let title = ext.manifest.listing.title.clone();
     title.unwrap_or_else(|| title_case(&ext.id))
+}
+
+/// A folder an extension of the person's may fill (`[app.folder]`, decision 0215).
+pub struct Place {
+    /// The pane that fills it, as its kind: `<ext>:<pane>`.
+    pub view: String,
+    /// The extension's title: the folder's first name.
+    pub title: String,
+    /// More than one folder.
+    pub many: bool,
+}
+
+/// The folders `installed` bring. Never one of a repository's extension: with the id of the person's it would take over
+/// their folder, and the page saved in it.
+pub fn places(installed: &[Installed]) -> Vec<Place> {
+    installed
+        .iter()
+        .filter(|i| !i.workspace)
+        .filter_map(|i| {
+            let f = i.manifest.app_folder.as_ref()?;
+            Some(Place {
+                view: format!("{}:{}", i.id, f.pane),
+                title: title_of(i),
+                many: f.many,
+            })
+        })
+        .collect()
 }
 
 /// The desktop shell's `paneKinds` (decision 0184): every `[pane.<id>]` as a kind `<ext>:<id>`, and every
 /// `[action.<id>]`, of `installed`.
 pub fn pane_kinds(installed: &[Installed]) -> Value {
+    let places = places(installed);
     let mut kinds = Vec::new();
     let mut actions = Vec::new();
     for ext in installed {
@@ -304,6 +332,10 @@ pub fn pane_kinds(installed: &[Installed]) -> Value {
             }
             if let Some(once) = p.once {
                 kind["once"] = serde_json::to_value(once).unwrap_or_default();
+            }
+            if let Some(place) = places.iter().find(|x| kind["kind"] == x.view) {
+                kind["folder"] = json!({ "many": place.many });
+                kind["extTitle"] = json!(place.title);
             }
             // A viewer (decision 0212): the app's lines name its extension, its version has a new list sent after an
             // update, and the app never picks a folder's own by itself.
@@ -524,7 +556,7 @@ pub fn launcher_icons(
 }
 
 /// A launcher's program: on `PATH`, or inside its package when written as a path.
-fn program(command: &str, dir: &Path) -> String {
+pub(crate) fn program(command: &str, dir: &Path) -> String {
     if command.starts_with("./") || command.starts_with("../") {
         dir.join(command).to_string_lossy().into_owned()
     } else {
@@ -536,7 +568,7 @@ fn program(command: &str, dir: &Path) -> String {
 /// `PATHEXT`, as the node does when it starts the agent: npm installs
 /// `claude.cmd`, which `Command` alone never finds. Only for `detect`: New
 /// agent keeps the name as written (the shell knows `orrery` by it).
-fn on_path(command: &str) -> String {
+pub(crate) fn on_path(command: &str) -> String {
     #[cfg(windows)]
     if Path::new(command).extension().is_none() && Path::new(command).components().count() == 1 {
         let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
@@ -568,7 +600,7 @@ fn found_at() -> parking_lot::MutexGuard<'static, Option<std::collections::HashM
 }
 
 /// Found within [`DETECT_TTL`] of `now`: `Some(true)`; else `None` (never probed, or too long ago).
-fn remembered(key: &str, now: Instant) -> Option<bool> {
+pub(crate) fn remembered(key: &str, now: Instant) -> Option<bool> {
     found_at()
         .as_ref()?
         .get(key)
@@ -580,7 +612,7 @@ fn remembered(key: &str, now: Instant) -> Option<bool> {
 /// installed since is seen at the next start, never after a wait.
 // shortcut: a CLI removed since stays found for up to DETECT_TTL (its start then fails with the CLI's own error);
 // call `forget_detected` from wherever an uninstall is noticed if that matters.
-fn detected(key: &str, now: Instant, probe: impl FnOnce() -> bool) -> bool {
+pub(crate) fn detected(key: &str, now: Instant, probe: impl FnOnce() -> bool) -> bool {
     if remembered(key, now) == Some(true) {
         return true;
     }
@@ -599,7 +631,7 @@ pub fn forget_detected() {
 }
 
 /// Runs `detect` for at most 2 s (decision 0148 Limits); empty is installed.
-fn detect(l: &LauncherDecl, dir: &Path) -> bool {
+pub(crate) fn detect(l: &LauncherDecl, dir: &Path) -> bool {
     let Some((first, rest)) = l.detect.split_first() else {
         return true;
     };
@@ -1010,6 +1042,28 @@ mod tests {
         tables.workspace = true;
         assert_eq!(kind(&tables)["workspace"], true);
         assert_eq!(super::describe(&tables)["workspace"], true);
+    }
+
+    #[test]
+    fn a_repositorys_extension_offers_no_folder() {
+        let mut browser = ext(
+            "browser",
+            "[listing]\ntitle = \"Browser\"\n\n[pane.page]\nentry = \"views/page.tsx\"\ntitle = \"Web page\"\n\n[pane.tabs]\nentry = \"views/tabs.tsx\"\ntitle = \"Tabs\"\n\n[app.folder]\npane = \"page\"\nmany = true\n",
+        );
+        let kinds =
+            |e: &super::Installed| super::pane_kinds(std::slice::from_ref(e))["kinds"].clone();
+        let mine = kinds(&browser);
+        assert_eq!(mine[0]["folder"], serde_json::json!({ "many": true }));
+        assert_eq!(mine[0]["extTitle"], "Browser");
+        assert!(mine[1].get("folder").is_none(), "only the declared pane");
+        let place = &super::places(std::slice::from_ref(&browser))[0];
+        assert_eq!(
+            (place.view.as_str(), place.title.as_str(), place.many),
+            ("browser:page", "Browser", true)
+        );
+        browser.workspace = true;
+        assert!(kinds(&browser)[0].get("folder").is_none());
+        assert!(super::places(std::slice::from_ref(&browser)).is_empty());
     }
 
     #[test]

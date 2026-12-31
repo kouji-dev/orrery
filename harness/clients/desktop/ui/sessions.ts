@@ -2,7 +2,7 @@
 // host (`orrery.sessions` and its calls, `app/src/sessions.rs`). Every call answers the whole list again.
 import { batch, computed, signal, untracked } from "nsh";
 import { call } from "app/orrery.js";
-import { groupByFolder, pinnedStays } from "./pins.js";
+import { drawnOf, groupByFolder, ofSessions, pinnedStays } from "./pins.js";
 import { folderLines } from "./raildata.js";
 import { saveRefusal } from "./trouble.js";
 
@@ -37,6 +37,10 @@ export interface Session {
    * save of a new row (an Undo) writes it back, any other save leaves the one there is.
    */
   line?: string;
+  /** The line the person's agent wrote (decision 0213), that agent's title, and the id on its node of the terminal it is about: over any other, it is not shown. Read only. */
+  written?: string;
+  writtenBy?: string;
+  writtenAt?: string;
 }
 /** `[[shells]]`. */
 export interface Shell {
@@ -67,6 +71,18 @@ interface All {
   home: string;
   found: Shell[];
   odd?: { sessions?: Record<string, string[]>; shells?: Record<string, string[]> };
+  /** The folders this call made, one for each extension that came with one. */
+  added?: string[];
+  /** The person's own places, by name, while a repository's list of folders is the one shown. */
+  places?: string[];
+  /** The folders that became an extension's (`view` written by hand) and the sessions this call moved out of them. */
+  moved?: MovedOut[];
+}
+/** `sessions` of them went from `folder` to `to`. */
+export interface MovedOut {
+  folder: string;
+  sessions: number;
+  to: string;
 }
 
 /**
@@ -75,6 +91,8 @@ interface All {
  * only from the host's answer, never set here. `workspace`: the host's mark on a folder a repository's own
  * config-ade.toml sets, not the person's (as on a session's row): the window cannot change it, so it is never pinned.
  * `description`: what the folder is, one line the host cleans; `saveLine` alone changes it.
+ * `written`, `writtenBy`: the line the person's agent wrote, and that agent's title; `ask` false: it writes none here (decision 0213).
+ * `view`: a place, a folder an extension fills: the pane kind (`<ext>:<pane>`) it shows, whole; it holds no session.
  */
 export interface Folder {
   name: string;
@@ -83,8 +101,23 @@ export interface Folder {
   pinned?: boolean;
   workspace?: boolean;
   description?: string;
+  written?: string;
+  writtenBy?: string;
+  ask?: false;
+  view?: string;
 }
+/** Every row, a place whose extension does not run too. To draw folders take `drawnFolders`; for where a session goes, `sessionFolders`. */
 export const folders = signal<Folder[]>([]);
+/** The pane kinds that may fill a folder now (`tabs.ts` sets it from the host's `paneKinds`); null: not known yet. */
+export const placeKinds = signal<ReadonlySet<string> | null>(null);
+/** The person's own places the list does not have: a repository's is shown. */
+export const placesAway = signal<ReadonlySet<string>>(new Set());
+/** The folders to draw, count and walk: those of sessions, and each place whose extension runs. */
+export const drawnFolders = computed(() => drawnOf(folders(), placeKinds()));
+/** The folders a session can be in: every row that is no place. */
+export const sessionFolders = computed(() => ofSessions(folders()));
+/** What the last answer did unasked, for the footer to say. Never set while a repository's list is the one shown: they are not in it. */
+export const unasked = signal<Pick<All, "added" | "moved">>({});
 export const sessions = signal<Session[]>([]);
 export const shells = signal<Shell[]>([]);
 /** `[terminal] shell`: the default shell's name; null is the system's. */
@@ -104,16 +137,21 @@ export const defaults = signal<Defaults>({});
 export const ownDefaults = signal<Defaults>({});
 
 function take(a: All): All {
-  folders.set(a.folders ?? []);
-  sessions.set(a.sessions ?? []);
-  shells.set(a.shells ?? []);
-  defaultShell.set(a.shell ?? null);
-  home.set(a.home ?? "");
-  foundShells.set(a.found ?? []);
-  odd.set(a.odd ?? {});
-  defaults.set(a.defaults ?? {});
-  ownDefaults.set(a.ownDefaults ?? {});
-  loaded.set(true);
+  // In one move: between a list and the places it lacks, a place's page would run as any tab's.
+  batch(() => {
+    placesAway.set(new Set(a.places ?? []));
+    folders.set(a.folders ?? []);
+    sessions.set(a.sessions ?? []);
+    shells.set(a.shells ?? []);
+    defaultShell.set(a.shell ?? null);
+    home.set(a.home ?? "");
+    foundShells.set(a.found ?? []);
+    odd.set(a.odd ?? {});
+    defaults.set(a.defaults ?? {});
+    ownDefaults.set(a.ownDefaults ?? {});
+    loaded.set(true);
+    if ((a.added?.length || a.moved?.length) && !a.folders?.some((f) => f.workspace)) unasked.set({ added: a.added, moved: a.moved });
+  });
   return a;
 }
 const ask = (name: string, data?: unknown) => call<All>(name, data).then(take);
@@ -136,8 +174,15 @@ export const saveSession = (session: Session, was?: string, also?: () => void) =
 export const removeSession = (name: string) => ask("sessionRemove", { name });
 /** Into `folder` (null: no folder), above the session `before` (null: last). */
 export const moveSession = (name: string, folder: string | null, before: string | null) => ask("sessionMove", { name, folder, before });
-/** `description`: a new folder's only (the Undo of a delete), as long as the one listed; `saveLine` changes one. */
-export const saveFolder = (name: string, was?: string, description?: string) => ask("folderSave", { was, name, description });
+/** `description` and `lines` (its `ask`): a new folder's only (the Undo of a delete), the first as long as the one listed; `saveLine` changes one. */
+export const saveFolder = (name: string, was?: string, description?: string, lines?: false): Promise<All> => {
+  const kept = name !== was && untracked(folders).find((f) => f.name === name && !untracked(drawnFolders).includes(f));
+  // The host would say the name is taken, by a folder nobody sees.
+  if (kept) return Promise.reject(new Error(`a folder \`${name}\` is kept for the extension ${kept.view!.split(":")[0]}, which is off or not installed: turn it on or install it, or pick another name`));
+  return ask("folderSave", { was, name, description, ask: lines });
+};
+/** A place, open: a folder the pane kind `view` fills. Only the person's press pins one (0208). The host refuses a kind that may not fill a folder. */
+export const savePlace = (name: string, view: string, pinned: boolean, description?: string) => ask("folderSave", { name, view, pinned, description });
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
 export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });

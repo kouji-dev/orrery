@@ -416,6 +416,7 @@ pub fn run_beside(core: &Core, config: &AdeConfig, look: Look) {
         while pass.tick(&mut sys, &core, &config, &look) {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+        crate::agent_ask::end();
         std::process::exit(0);
     });
 }

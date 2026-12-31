@@ -5,11 +5,13 @@
 //! Knows nothing of how anything is done.
 
 use base64::Engine as _;
+pub use orrery_proto::terminal::TerminalSaid;
 use orrery_proto::terminal::{
     AskKind as WireAskKind, AttachReply, InputGuard, LEFT_MAX, LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE,
     LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute, TERMINAL_ANSWER_MAX,
-    TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TerminalAsk, TerminalFrame, TerminalInfo,
-    TerminalRequest, TerminalState, plain_line,
+    TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX,
+    TerminalAsk, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState, Words, plain_line,
+    plain_text,
 };
 use serde_json::{Value, json};
 
@@ -56,13 +58,16 @@ pub enum Ask {
     Close { terminal: String, tree: bool },
     /// End what a close with `tree` named.
     EndLeft { terminal: String },
-    /// What its hooks say it is doing, and what a needs-you asks.
+    /// What its hooks say it is doing, what a needs-you asks, and what was said.
     Notify {
         terminal: String,
         said: Activity,
         asked: Option<(AskKind, Option<String>)>,
         failed: bool,
+        words: TerminalSaid,
     },
+    /// What was said in it.
+    Said { terminal: String },
     /// Keys typed only if the question `ask` is still the one asked.
     Answer {
         terminal: String,
@@ -161,8 +166,18 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             ask,
             failed,
             text,
+            prompt,
+            answer,
         } => Ask::Notify {
             terminal,
+            words: TerminalSaid {
+                prompt: prompt
+                    .filter(|_| state == TerminalState::Working)
+                    .and_then(|p| words(&p, TERMINAL_PROMPT_MAX)),
+                answer: answer
+                    .filter(|_| state == TerminalState::Done)
+                    .and_then(|a| words(&a, TERMINAL_SAID_ANSWER_MAX)),
+            },
             failed: failed && state == TerminalState::NeedsYou,
             said: match state {
                 TerminalState::Working => Activity::Working,
@@ -181,6 +196,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
                 Some(_) => return Err("terminal.notify: `ask` takes `permission`".to_owned()),
             },
         },
+        TerminalRequest::Said { terminal } => Ask::Said { terminal },
         TerminalRequest::Answer {
             terminal,
             ask,
@@ -231,6 +247,17 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
 /// A question's words as a terminal keeps them: [`plain_line`], at most [`TERMINAL_ASK_TEXT_MAX`] characters.
 pub(super) fn clean(text: &str) -> Option<String> {
     plain_line(text, TERMINAL_ASK_TEXT_MAX)
+}
+
+/// Words of the conversation as a terminal keeps them.
+fn words(given: &Words, max: usize) -> Option<Words> {
+    plain_text(&given.0, max).map(Words)
+}
+
+/// `terminal.said`'s answer.
+#[must_use]
+pub fn said(words: &TerminalSaid) -> Value {
+    json!(words)
 }
 
 /// Say in `answer` what still runs: `left`, at most [`LEFT_MAX`] of them with `more` for the others, or `null` when
@@ -561,6 +588,39 @@ mod tests {
         assert!(matches!(answer(b"1").unwrap(), Ask::Answer { ask: 1, .. }));
         let long = answer(&[b'1'; 65]).unwrap_err();
         assert!(long.contains("1 to 64 bytes"), "{long}");
+    }
+
+    #[test]
+    fn what_was_said_is_cut_and_counts_with_its_own_state_only() {
+        let notify = |state: &str, prompt: &str, answer: &str| {
+            let read = read(
+                &json!({ "t": "terminal.notify", "terminal": "t", "state": state, "prompt": prompt, "answer": answer }),
+            )
+            .unwrap();
+            assert!(!format!("{read:?}").contains("refunds"), "{read:?}");
+            let Ask::Notify { words, .. } = read else {
+                panic!("a notify")
+            };
+            said(&words)
+        };
+        assert_eq!(
+            notify("working", "Rework\r\nrefunds\x07", "x"),
+            json!({ "prompt": "Rework\nrefunds" })
+        );
+        assert_eq!(
+            notify("done", "x", "refunds done"),
+            json!({ "answer": "refunds done" })
+        );
+        assert_eq!(notify("needs-you", "x", "y"), json!({}));
+        assert_eq!(notify("working", "\u{200B}\n", ""), json!({}));
+        let long = "é".repeat(3000);
+        for (state, key, max) in [
+            ("working", "prompt", TERMINAL_PROMPT_MAX),
+            ("done", "answer", TERMINAL_SAID_ANSWER_MAX),
+        ] {
+            let kept = notify(state, &long, &long);
+            assert_eq!(kept[key].as_str().unwrap().chars().count(), max);
+        }
     }
 
     #[test]

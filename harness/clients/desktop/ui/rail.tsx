@@ -10,12 +10,13 @@ import { StateMark } from "app/catalog/state-mark.js";
 import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, narrow, overlay, railDraw, railFullW, railIcons as icons, railOpen, railShownW, railW, settleRail } from "./shell.js";
 import { NameField, loadLaunchers, loadSessions, markOf, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
 import { dropFolder, keep, step, type Spot } from "./raildata.js";
-import { caretMenu, folderMenu, sessionsWord, type Entry } from "./menus.js";
-import { act, draft, folderLine, folders, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessions, sessionsIn, type Session } from "./sessions.js";
-import { offerUndo, stateOf } from "./lifecycle.js";
-import { pinFolder, showFolder, shownFolder } from "./tabs.js";
+import { writerOf } from "./lines.js";
+import { caretMenu, folderMenu, placeMenu, sessionsWord, type Entry } from "./menus.js";
+import { act, draft, drawnFolders, folderLine, folders, load, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessionFolders, sessions, sessionsIn, type Session } from "./sessions.js";
+import { confirm, offerUndo, stateOf } from "./lifecycle.js";
+import { deletePlace, inPlace, kindOf, liveTabs, pinFolder, placeOf, sessionFront, showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
-import { typeLine } from "./session-menu.js";
+import { agentTitle, typeLine, writeAgain, writes } from "./session-menu.js";
 import { Sections, describing, rowH } from "./sidebar.js";
 import { followWorking, turn } from "./strip.js";
 
@@ -53,7 +54,7 @@ const renaming = signal<string | null>(null);
 const adding = signal(false);
 
 /** The folders shown, in order (the filter keeps a folder whose name or one of its sessions' names has it). */
-const lists = computed(() => keep(folders(), sessions(), icons() ? "" : query()));
+const lists = computed(() => keep(drawnFolders(), sessions(), icons() ? "" : query()));
 
 /** Saves a name typed in place: null once saved, or the host's words (said, and the field stays). */
 function rename(was: string, typed: string): Promise<string | null> {
@@ -73,14 +74,17 @@ function rename(was: string, typed: string): Promise<string | null> {
 }
 
 function deleteFolder(name: string) {
+  const row = rowNamed(name);
+  if (row?.view)
+    return void deletePlace(name).then((undo) => void (undo && offerUndo(`Deleted folder ${name} · its page closed`, () => void undo().then(() => say(`✓ ${name} is back, with its page`), fail))), fail);
   const at = folders().findIndex((f) => f.name === name);
   const line = descriptionOf(name);
   const after = folders()[at + 1]?.name ?? null;
   const moved = sessionsIn(name).map((s) => s.name);
   removeFolder(name).then(() => {
-    // Undo puts the folder back where it was, its description and its sessions in it in their order.
+    // Undo puts the folder back where it was, its description, its no to its agent's lines, and its sessions in their order.
     const undo = () =>
-      saveFolder(name, undefined, line || undefined)
+      saveFolder(name, undefined, line || undefined, row?.ask)
         .then(() => (after ? moveFolder(name, after) : null))
         .then(() => moved.reduce<Promise<unknown>>((p, s) => p.then(() => moveSession(s, name, null)), Promise.resolve()))
         .then(() => say(`✓ ${name} is back, with its sessions`), fail);
@@ -88,10 +92,54 @@ function deleteFolder(name: string) {
   }, fail);
 }
 
-/** Tracked: a row, a plate's tooltip and the menu follow a pin. */
-const isPinned = (name: string) => folders().some((f) => f.name === name && f.pinned);
+/** `Web page` in a sentence: `web page`; an acronym stays. */
+const inWords = (title: string) => title.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase());
+/** Add-ons' Loaded switch for the extension that fills `view`: at once with Undo, but its open panes and unsaved items ask first. */
+function turnOff(view: string) {
+  const ext = view.split(":")[0];
+  const title = extTitle(view);
+  const set = (enabled: boolean) => call("extEnabled", { id: ext, enabled });
+  const off = () => void set(false).then(() => void offerUndo(`${title} is off · Add-ons turns it on again`, () => void set(true).then(() => say(`✓ ${title} is on again`), fail), "Undo", "Dismiss · it stays off"), fail);
+  const panes = (place: boolean) => liveTabs().filter((t) => inPlace(t) === place).flatMap((t) => t.panes.filter((x) => x.kind?.startsWith(`${ext}:`)));
+  const beside = panes(false);
+  const unsaved = [...beside, ...panes(true)].flatMap((x) => (x.items ?? []).filter((i) => i.dirty).map((i) => i.title));
+  if (!beside.length && !unsaved.length) return off();
+  const kinds = new Set(beside.map((x) => kindOf(x.kind)?.title ?? "Pane"));
+  const what = kinds.size === 1 ? inWords([...kinds][0]) : "pane";
+  const one = beside.length === 1;
+  confirm({
+    title: `Turn off ${title}?`,
+    text: [
+      beside.length && `${beside.length} ${what}${one ? "" : "s"} beside your sessions close${one ? "s" : ""} too.`,
+      unsaved.length && `${unsaved.length === 1 ? `${unsaved[0]} has` : `${unsaved[0]} and ${unsaved.length - 1} more have`} unsaved changes.`,
+      "Add-ons turns it on again.",
+    ].filter(Boolean).join(" "),
+    yes: "Turn off",
+    act: off,
+  });
+}
 
-const descriptionOf = (name: string) => folders().find((f) => f.name === name)?.description ?? "";
+const rowNamed = (name: string) => folders().find((f) => f.name === name);
+/** The extension's name, as Add-ons has it. */
+const extTitle = (view: string) => kindOf(view)?.extTitle ?? view.split(":")[0];
+/** A place's icon, its extension's; undefined: a folder of sessions. */
+export const placeIcon = (name: string): string | undefined => {
+  const p = placeOf(name);
+  return p ? (p.icon ?? "panel") : undefined;
+};
+/** Tracked: a row, a plate's tooltip and the menu follow a pin. */
+const isPinned = (name: string) => !!rowNamed(name)?.pinned;
+
+const descriptionOf = (name: string) => rowNamed(name)?.description ?? "";
+/** A place says whose it is in one line. */
+const placeTip = (name: string) => [`${name} · extension${isPinned(name) ? " · pinned" : ""}`, descriptionOf(name)].filter(Boolean).join("\n");
+/** A folder's tooltip: its name, its line, `more`, and who wrote the line when an agent did. */
+const folderTip = (name: string, more = "") => {
+  const f = rowNamed(name);
+  return f?.view ? placeTip(name) : [name, folderLine(name), more, writerOf({ own: f?.description, written: f?.written, writtenBy: agentTitle(f?.writtenBy) }, folderLine(name))].filter(Boolean).join("\n");
+};
+/** The top bar's small tab shows no name and no count: its tooltip has them. */
+export const smallTip = (name: string) => (placeIcon(name) ? placeTip(name) : `${name} · ${sessionsWord(sessionsIn(name).length)} · pinned`);
 
 /** What is typed in a folder's row (a name, a description) needs that row on screen: false, with how to get it, when no full row is drawn. */
 function rowShown(name: string, what: string, then: string): boolean {
@@ -143,12 +191,19 @@ function removeDuplicates(name: string) {
 
 // The menu (`menus.ts` says which items): the kit's drawn menu, at the pointer (`bits.tsx`'s `popup`); the top bar's folder tabs use it too.
 export function folderMenuOf(name: string, e?: any) {
+  const f = rowNamed(name);
+  const view = f?.view;
   popup(
-    folderMenu(name, { pinned: isPinned(name), workspace: folders().some((f) => f.name === name && f.workspace) }),
+    view
+      ? placeMenu({ title: extTitle(view), only: folders().filter((x) => x.view === view).length === 1, pinned: f.pinned, workspace: f.workspace })
+      : folderMenu(name, { pinned: f?.pinned, workspace: f?.workspace, ...(writes() ? { lines: { off: f?.ask === false, own: !!f?.description } } : {}) }),
     (id) => {
       if (id === "new-here") dialog({ folder: name });
       else if (id === "rename") renameFrom(name);
       else if (id === "describe") describeFrom(name);
+      else if (id === "write") void writeAgain(name);
+      else if (id === "lines") void call("setting", { key: ["folders", name, "ask"], value: String(f?.ask === false) }).then(load).catch(fail);
+      else if (id === "turn-off") turnOff(view!);
       else if (id === "pin") void pinFolder(name, true);
       else if (id === "unpin") void pinFolder(name, false);
       else if (id === "dedupe") removeDuplicates(name);
@@ -181,7 +236,7 @@ const measure = () =>
 const dragged = signal<string | null>(null);
 const pointer = signal({ x: 0, y: 0 });
 const target = signal<string | null | undefined>(undefined);
-const placeOf = (e: any) => ({ x: Number(e?.pageX ?? e?.nativeEvent?.pageX ?? 0), y: Number(e?.pageY ?? e?.nativeEvent?.pageY ?? 0) });
+const pointOf = (e: any) => ({ x: Number(e?.pageX ?? e?.nativeEvent?.pageX ?? 0), y: Number(e?.pageY ?? e?.nativeEvent?.pageY ?? 0) });
 
 /** The `before` a release here would use; undefined when it lands nowhere (past the rail's edge, on itself). */
 const landing = (name: string, at: { x: number; y: number }) => (at.x >= 0 && at.x < railW() ? dropFolder(measured, at.y, name) : undefined);
@@ -214,7 +269,7 @@ function Draggable(p: { name: string; children: any }) {
       onMoveShouldSetResponder={(_e: any, g: any) => Math.hypot(g?.dx ?? 0, g?.dy ?? 0) > 6}
       onResponderTerminationRequest={() => false}
       onResponderGrant={(e: any) => {
-        pointer.set(placeOf(e));
+        pointer.set(pointOf(e));
         dragged.set(p.name);
         // The views leave the screen while it drags: the pointer stays over the shell's own points.
         close = overlay();
@@ -226,7 +281,7 @@ function Draggable(p: { name: string; children: any }) {
         return true;
       }}
       onResponderMove={(e: any) => {
-        pointer.set(placeOf(e));
+        pointer.set(pointOf(e));
         aim();
       }}
       onResponderRelease={() => end(true)}
@@ -258,7 +313,7 @@ function Ghost() {
         boxShadow: ds.shadow,
       }}
     >
-      <Icon name="folder" size={12} tone="d" />
+      <Icon name={placeIcon(dragged() ?? "") ?? "folder"} size={12} tone="d" />
       <Text style={{ numberOfLines: 1, fontSize: fs.meta, fontWeight: "500", color: palette.ink }}>{dragged() ?? ""}</Text>
       <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: palette.ac }}>{target() === undefined ? "" : "move here"}</Text>
     </View>
@@ -276,23 +331,25 @@ const Line = (p: { on: () => boolean }) => (
 const hovered = signal<string | null>(null);
 const hoverOn = (key: string) => ({ onMouseEnter: () => hovered.set(key), onMouseLeave: () => hovered() === key && hovered.set(null) });
 const rowsOf = sessionsIn;
-/** A folder in words for a screen reader, all of it: its line, its count, its pin and who waits in it are drawn small or as shapes. */
+/** The number at a row's end: its sessions, or what a place's page says of itself (its badge). */
+const numberOf = (name: string) => (placeIcon(name) ? (placeOf(name)?.page?.badge ?? "") : String(rowsOf(name).length));
+/** A folder in words for a screen reader, all of it: its line, its number, its pin and who waits in it are drawn small or as shapes. */
 function folderSays(name: string): string {
   const rows = rowsOf(name);
   const need = rows.filter((s) => stateOf(s.name) === "needs-you").length;
-  return [`Folder ${name}`, folderLine(name), rows.length && sessionsWord(rows.length), isPinned(name) && "pinned", need && `${need} need${need === 1 ? "s" : ""} you`].filter(Boolean).join(", ");
+  return [`Folder ${name}`, folderLine(name), rows.length ? sessionsWord(rows.length) : placeIcon(name) && numberOf(name), isPinned(name) && "pinned", need && `${need} need${need === 1 ? "s" : ""} you`].filter(Boolean).join(", ");
 }
 
 /** A state's mark at the plate's corner (board `.ss-fdot`): the window's one mark (`StateMark`), turning while a
  *  session works (still under reduced motion). Its label says the state without colour. */
 const Mark = (p: { run: () => ReturnType<typeof markOf>; at: number }) => <StateMark state={p.run} at={p.at} angle={() => (motion() ? turn() : null)} />;
 
-/** The folder's plate (board `.ss-finit`): its initial, and its sessions' strongest state at its corner. The top bar's small pinned tab draws it too. */
+/** The folder's plate (board `.ss-finit`): its initial (a place, its extension's icon and no state), and its sessions' strongest state at its corner. The top bar's small pinned tab draws it too. */
 export function Plate(p: { name: string; at: number }) {
   const run = () => strongest(rowsOf(p.name).map((s) => markOf(s.name)));
   return (
     <View style={{ width: 20, height: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderTopWidth: 3, borderColor: ds.hair2, borderRadius: radius.xs, backgroundColor: palette.chip, flexShrink: 0 }}>
-      <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, fontWeight: "600", color: palette.d2 }}>{p.name.slice(0, 1).toUpperCase()}</Text>
+      {placeIcon(p.name) ? <Icon name={placeIcon(p.name)!} size={11} tone="d" /> : <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, fontWeight: "600", color: palette.d2 }}>{p.name.slice(0, 1).toUpperCase()}</Text>}
       <Mark run={run} at={p.at} />
     </View>
   );
@@ -330,7 +387,7 @@ function FolderRow(p: { name: string }) {
       <View
         accessibilityLabel={folderSays(p.name)}
         // The only place of its line in a one-line row; the whole of it where the row cuts it.
-        tooltip={tip(`${p.name}\n${folderLine(p.name)}`)}
+        tooltip={tip(folderTip(p.name))}
         accessibilityState={{ selected: shown() }}
         onPress={(e: any) => pressFolder(p.name, e, last)}
         onContextMenu={(e: any) => folderMenuOf(p.name, e)}
@@ -364,12 +421,12 @@ function FolderRow(p: { name: string }) {
             </View>
             {/* Pinned: the mark between the name and the count; the row keeps its place. */}
             {!editing() && isPinned(p.name) ? <Icon name="pin" size={12} tone="d" /> : null}
-            {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{String(rowsOf(p.name).length)}</Text>}
+            {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{numberOf(p.name)}</Text>}
           </View>
           {describing() === p.name ? (
             <NameField name={descriptionOf(p.name)} label="The folder's description" save={(v) => typeLine({ folder: p.name }, descriptionOf(p.name), v)} done={() => describing.set(null)} style={{ height: 18, marginVertical: -1 }} />
           ) : tall() ? (
-            <Text style={{ numberOfLines: 1, lineHeight: 16, fontSize: fs.badge, color: palette.d }}>{folderLine(p.name)}</Text>
+            <Text style={{ numberOfLines: 1, lineHeight: 16, fontSize: fs.badge, color: palette.d }}>{placeIcon(p.name) && !descriptionOf(p.name) ? "Extension" : folderLine(p.name)}</Text>
           ) : null}
         </View>
         {!editing() && hovered() === p.name ? <More label={`Folder ${p.name}`} bg={() => bg() ?? palette.bar} onPress={(e) => folderMenuOf(p.name, e)} /> : null}
@@ -405,7 +462,7 @@ function NewFolder() {
 function IconFolder(p: { name: string }) {
   const shown = () => shownFolder() === p.name;
   return (
-    <Tip text={[p.name, folderLine(p.name), [rowsOf(p.name).length && sessionsWord(rowsOf(p.name).length), isPinned(p.name) && "pinned"].filter(Boolean).join(" · ")].filter(Boolean).join("\n")}>
+    <Tip text={folderTip(p.name, [rowsOf(p.name).length && sessionsWord(rowsOf(p.name).length), isPinned(p.name) && "pinned"].filter(Boolean).join(" · "))}>
       <View
         accessibilityLabel={folderSays(p.name)}
         accessibilityState={{ selected: shown() }}
@@ -440,7 +497,7 @@ function Nothing() {
   const lines = (): string[] | null => {
     if (sessionsFailed()) return ["The folders could not be read", sessionsFailed()!];
     if (!loaded() || adding()) return null;
-    if (!folders().length) return ["No folders yet", "Press the caret beside + and pick New folder."];
+    if (!sessionFolders().length) return ["No folders yet", "Press the caret beside + and pick New folder."];
     if (query().trim() && !lists().length) return [`No folder or session matches “${query().trim()}”`, "Press esc to see them all."];
     return null;
   };
@@ -492,11 +549,11 @@ function List() {
   );
 }
 
-/** `+` (New session, in the folder in front) and its caret (Shell in ~, New folder): the header's right end, in both forms of it. */
+/** `+` (New session, in the folder of sessions in front) and its caret (Shell in ~, New folder): the header's right end, in both forms of it. */
 function Start(p: { caret: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-      <IconButton icon="plus" size="sm" kind="primary" title="New session…" label="New session" onPress={() => dialog({ folder: shownFolder() ?? undefined })} />
+      <IconButton icon="plus" size="sm" kind="primary" title="New session…" label="New session" onPress={() => dialog({ folder: sessionFront() ?? undefined })} />
       {p.caret ? <IconButton icon="chevron-down" size="sm" title="More: Shell in ~, New folder" label="More ways to start" onPress={caret} /> : null}
     </View>
   );
@@ -515,7 +572,7 @@ function Head() {
           <Icon name="folder" size={14} tone="ac" />
           <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d, letterSpacing: 1.44 }}>FOLDERS</Text>
           <View style={{ height: 18, minWidth: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: ds.hair, backgroundColor: palette.bar }}>
-            <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d2 }}>{String(folders().length)}</Text>
+            <Text style={{ fontFamily: ds.mono, fontSize: fs.tag, color: palette.d2 }}>{String(drawnFolders().length)}</Text>
           </View>
           <View style={{ flexGrow: 1 }} />
           <IconButton icon="search" size="sm" title="Filter folders and sessions · /" label="Filter sessions" onPress={() => startFilter("")} />

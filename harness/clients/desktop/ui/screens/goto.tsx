@@ -10,13 +10,13 @@ import { LOCAL, active, alive, base, current, extCommands, hiddenViews, say, scr
 import { belowOpen, railOpen, railTab, setMode, sideOpen } from "../shell.js";
 import { loadSessions, openSession } from "../bits.js";
 import { short } from "../raildata.js";
-import { folderLine, folders, home, sessions, sessionsIn } from "../sessions.js";
+import { drawnFolders, folderLine, home, sessions, sessionsIn } from "../sessions.js";
 import { sessionsWord } from "../menus.js";
 import { lineWith } from "../session-menu.js";
 import { PREFIXES, first, parse, inFolder, folderItem, isHead, move, remember, search, segments, sessionItem, sessionItems, stateWord, type Item, type Kind, type Row } from "../goto.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { runOf } from "../spawn.js";
-import { showFolder } from "../tabs.js";
+import { placeOf, showFolder } from "../tabs.js";
 
 const shut = () => screen.set(null);
 /** What was picked here, newest first: it leads an empty query. Lasts while the app runs. */
@@ -110,7 +110,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
       .map((v) => ({ kind: "view" as const, id: `view:${v.key}`, title: v.title, sub: v.ext })),
     ...listEntries("commands").map((e) => ({ kind: "command" as const, id: `cmd:${e.what}`, title: e.title, sub: e.leader ? `${params.leader} ${e.key}` : e.key })),
     ...fileItems(),
-    ...folders().map((f) => folderItem(f, folderLine(f.name), sessionsIn(f.name).length ? sessionsWord(sessionsIn(f.name).length) : "")),
+    ...drawnFolders().map((f) => folderItem(f, f.view ? "folder · extension" : folderLine(f.name), sessionsIn(f.name).length ? sessionsWord(sessionsIn(f.name).length) : "")),
   ]);
   const rows = computed<Row[]>(() => search(items(), q(), recent));
   // The pick follows the rows: the first one, unless it still points at a row.
@@ -235,7 +235,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
                       onMouseEnter={() => pick.set(i())}
                       style={{ height: ROW_H, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderLeftWidth: 2, borderColor: on() ? palette.pri : "transparent", backgroundColor: on() ? palette.chip : "transparent", cursor: "pointer" }}
                     >
-                      <Icon name={ICON[hit().item.kind]} size={14} tone={on() ? "ac" : "d"} />
+                      <Icon name={(hit().item.kind === "folder" && placeOf(hit().item.title)?.icon) || ICON[hit().item.kind]} size={14} tone={on() ? "ac" : "d"} />
                       <Matched text={hit().item.title} hits={hit().hits} />
                       <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d }}>{hit().item.sub ?? ""}</Text>
                       {/* A session's state: the window's one mark and its word (UX A26). */}

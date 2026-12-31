@@ -12,7 +12,7 @@ import { closeTab, focusExtra, openAgent, renaming, type Launcher } from "app/pa
 import { AgentTerminal } from "app/terminal.js";
 import { wire } from "app/wiring.js";
 import { OrreryTab } from "app/catalog/index.js";
-import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, sessionOf, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
+import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, placeFront, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, sessionOf, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
 import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
@@ -32,8 +32,9 @@ import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
 import { remove } from "./lifecycle.js";
+import { watchWritten } from "./session-menu.js";
 import { viewKeyOf } from "./arrange.js";
-import { askBeforeQuit, closePane, closeTab as closeDeskTab, deskTabs, focusPane, focusedPane, loadTabs, openSession, paneHooks, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
+import { askBeforeQuit, closePane, closeTab as closeDeskTab, focusPane, focusedPane, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
 import { boot, bootMinMs, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
@@ -87,7 +88,7 @@ const TERMINAL_LOOK = {
 /** The folder in front has no tab open (others may): the way to start a session in it. */
 function FolderEmpty() {
   const start = () => {
-    draft.set({ folder: untracked(shownFolder) ?? undefined });
+    draft.set({ folder: untracked(sessionFront) ?? undefined });
     screen.set("new-agent");
   };
   return (
@@ -142,6 +143,7 @@ function App() {
   watchHeal();
   watchQueue();
   watchNotices();
+  watchWritten();
   watchTrust();
   watchScreens();
   watchUpdates();
@@ -277,12 +279,12 @@ function App() {
         <View style={{ width: centre().w, flexDirection: "column" }}>
           {/* The session strip is drawn over the first rows of the body: the centre starts under it. */}
           <View style={{ height: centre().y - TOP }} />
-          <View style={{ height: centre().h, flexDirection: "column" }}>{shownFolder() === null && deskTabs().length === 0 ? <Empty /> : shownFolder() !== null && !shownDesk() ? <FolderEmpty /> : null}</View>
+          <View style={{ height: centre().h, flexDirection: "column" }}>{shownFolder() === null && liveTabs().every(inPlace) ? <Empty /> : shownFolder() !== null && !placeFront() && !shownDesk() ? <FolderEmpty /> : null}</View>
           {belowH() ? <BelowPane /> : null}
         </View>
       </View>
-      {/* The folder in front: its tabs, right under the top bar. */}
-      {mode() === "ide" && shownFolder() !== null ? (
+      {/* The folder in front: its tabs, right under the top bar. One an extension fills has none. */}
+      {mode() === "ide" && shownFolder() !== null && !placeFront() ? (
         <View style={{ position: "absolute", left: centre().x, top: TOP }}>
           <Strip />
         </View>

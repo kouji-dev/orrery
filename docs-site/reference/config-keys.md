@@ -390,6 +390,8 @@ For the node and the sessions it runs.
 | `[[shells]]` `name` · `command` · `args` | A shell a session can run. `name` unique in the file and not empty; `command` the program (`pwsh.exe`), not empty; `args` optional, default `[]`. |
 | `[[folders]]` `name` | A group of sessions in the rail, no directory. `name` unique in the file and not empty. The file's order is the sidebar's; in the top bar pinned folders come first. `open = true`: the folder has a tab in the top bar (unset: closed; a new folder is written open). `shown = true`: the folder in front, on one folder at most. `pinned = true`: open in every start, first in the top bar, and not closed or deleted until unpinned ([Pin a folder](../use/desktop.md#pin-a-folder)); unset by default, ignored in a repository's file; written by the folder's menu, taken at the next start when written by hand. Orrery Desktop 0.30.21 ignores it; a version before it does not start with it. |
 | `[[folders]]` `description` | What the folder is, in one line, shown under its name ([A line for a folder](../use/desktop.md#a-line-for-a-folder-and-for-a-session)). **Description…** in the folder's menu writes it, 120 characters at most; a longer one written by hand is cut at 300, and line breaks and hidden characters are taken out. Unset: the row shows the folder its sessions share. With one described folder every row has two lines. A repository's file may set it for its own folders. Taken at the next start when written by hand. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
+| `[[folders]]` `ask` | `false`: nothing of this folder or its sessions is sent to your agent for a line, and lines written before are not shown. The folder's menu, **Lines by your agent**, writes it and takes it out. Default: unset, as `[new-session.ask]` says. A value other than `true` or `false` fails at load. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
+| `[[folders]]` `view` | The pane that [fills the folder](../use/desktop.md#a-folder-an-extension-fills), as `"<extension>:<pane>"`, like `"browser:page"`. The app writes it when it makes an extension's folder. Such a folder holds no session: those that name it move to `home`. A pane whose extension is off or gone hides the folder and keeps the row; a value that is no such pair is named in a notice, and the folder is an ordinary one. Orrery Desktop 0.30.21 names it and ignores it; a version before it does not start with it. |
 | `[[sessions]]` `name` | A terminal you keep. `name` unique in the file and not empty; its terminal has the same name. The file's order is the rail's, within its folder. |
 | `[[sessions]]` `id` | What a session is known by through a rename, an edit or a move. The desktop app writes one (`s-` and 8 characters) for a row that has none; you may write your own: 1 to 32 of `a-z 0-9 -`, a letter or digit first, not starting with `n-`. Of two rows with one id, the first keeps it and the other gets a new one; so does an id that does not fit. The log says so. |
 | `[[sessions]]` `folder` · `dir` · `branch` | Optional: a `[[folders]]` name in the same file (unset: it goes to a `home` folder, added first when missing); the directory it starts in (unset: your home folder); the branch, shown. |
@@ -404,6 +406,12 @@ For the node and the sessions it runs.
 | `new-session.worktrees` | Where **In a new worktree** makes it, as `<this>/<branch>`; `{repo}` is the repository's folder, a leading `~` your home folder. A whole path: a relative one is refused. Default: unset, `{repo}-worktrees`. |
 | `new-session.model` | The model New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: its own default, said once. Default: unset, the CLI's own. Settings › New session writes it, and clears it when `run` changes. |
 | `new-session.effort` | The effort New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: none added, said once. Default: unset, none. Settings › New session writes it, and clears it when `run` changes. |
+| `new-session.ask.agent` | The agent that writes [the lines of folders and sessions](../use/desktop.md#lines-your-agent-writes): a launcher's id (`"claude"`) whose extension says how to [ask](../extend/launchers.md#ask) it. Naming it is the yes: text goes to its company from then on. Default: unset, nothing is asked. Settings › Your agent writes it with your first yes. |
+| `new-session.ask.on` | `false`: nothing is asked, whatever the other keys say. Default `true`, which does nothing without `agent`. Settings › Your agent's **Use my agent** writes it. |
+| `new-session.ask.lines` | When a line is asked for: `"finish"` (default; a session is done, or needs you with no words of its own), `"start"` (the first time it works) or `"never"` (only from a folder's **Write it again**). |
+| `new-session.ask.timeout` | The seconds a question may take, 5 to 300. Default 60. Settings has no control for it. |
+| `new-session.ask.simple.agent` · `.model` · `.effort` | Who does simple work (the lines). Unset: `new-session.ask.agent`, and the model and effort its launcher proposes. A model or effort the launcher does not list is refused when a question is asked. |
+| `new-session.ask.intelligent.agent` · `.model` · `.effort` | The same for hard work. Nothing in Orrery uses it yet. |
 | `welcome.sessions` | Written by the app: `true` once `[[projects]]` and `[[agents]]` were imported as folders and sessions, or the list was first changed. Set, the import never runs again. |
 
 ```toml
@@ -498,6 +506,13 @@ branch = "agent/{name}"
 worktrees = "{repo}-worktrees"
 model = "opus"
 effort = "high"
+
+[new-session.ask]               # your agent writes the lines of folders and sessions
+agent = "claude"
+lines = "finish"                # or "start", "never"
+
+[new-session.ask.simple]
+model = "haiku"
 ```
 
 **Limits of `config-ade.toml`:**
@@ -512,7 +527,7 @@ effort = "high"
 - `machines.<name>.ssh`: what `ssh` takes (`me@box`, a `Host` of your SSH config). The app connects with your own
   `ssh`, runs `orrery node up` there, and says SSH's own words when that fails.
 - The desktop app's Settings writes `keys.leader`, `keys.preset`, `keys.bind.<command>`, `keys.terminal`, `look.theme`, `updates.mode`, `updates.channel`, `updates.service`, `updates.extensions`, the
-  `notifications` keys, `log.trace` and the five `new-session` keys to your file, never the
+  `notifications` keys, `log.trace`, the five `new-session` keys and those of `new-session.ask` but `timeout` to your file, never the
   workspace's, and nothing else: every other key is written by its own screen or by hand. A workspace's value still
   wins over what Settings wrote.
 - **Editing the file while the desktop app is open:** a saved edit is taken within about a second, with no restart
@@ -524,6 +539,11 @@ effort = "high"
     stays until you fix it and save again. Then `[[sessions]]`, `[[folders]]` and `[[tabs]]` are read again too.
   - A workspace file made after the app started, in a `.orrery` folder that did not exist yet, is seen at the next
     start.
+- `[new-session.ask]`: read from your file only; a workspace's is ignored. A wrong value or an unknown key in it, or a file that does
+  not read, turns asking off until you fix it, with a notice: a mistake is never a yes. Taken live. An app before 0.30.22 ignores
+  the table and names it in a notice.
+- `[[folders]] view`: written by hand it holds only for an extension you installed whose manifest has `[app.folder]`. Deleting the row
+  of an extension that is on makes the folder again at the next start: turn the extension off instead.
 - `[updates]`: a build that was not installed (a dev build) never updates itself, whatever the mode.
 - `[notifications]`: read when an agent changes state, so a change needs no restart. `"yes"` for `needs-you` or a
   `when` that is not one of the three fails at load, saying what it takes. On Windows a toast needs the Start-menu

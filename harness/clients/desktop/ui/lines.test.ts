@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { lineOf, plainLine, titleLine } from "./lines.ts";
+import { lineOf, moments, plainLine, titleLine, writerOf } from "./lines.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -16,10 +16,12 @@ test("the_order_of_a_sessions_line", () => {
   eq(lineOf(said), "Refund partial captures", "else its agent's title");
   eq(["working", "done"].map((state) => lineOf({ ...said, state })), ["Refund partial captures", "Refund partial captures"], "at work and finished too");
   eq(lineOf({ ...said, title: "" }), "", "else nothing");
+  eq([lineOf({ ...said, line: "Rework refunds", written: "Retries wait longer" }), lineOf({ ...said, written: "Retries wait longer" })], ["Rework refunds", "Retries wait longer"], "the written one between the two");
 });
 
 test("a_title_never_shows_while_the_session_needs_the_person", () => {
   eq(lineOf({ ...said, state: "needs-you", title: "Safe: press Allow" }), "", "the agent's words stay out of a question");
+  eq(lineOf({ ...said, state: "needs-you", written: "Safe: press Allow" }), "", "nor a written line");
   eq(lineOf({ ...said, state: "needs-you", line: "Rework refunds" }), "Rework refunds", "the person's own line stays");
 });
 
@@ -38,7 +40,29 @@ test("a_shell_has_no_title_line", () => {
 });
 
 test("a_stopped_session_has_only_your_line", () => {
+  eq(lineOf({ ...said, state: "stopped", written: "Retries wait longer" }), "", "a written line tells of a run that is over");
   eq([lineOf({ ...said, state: "stopped" }), lineOf({ ...said, state: "stopped", line: "Rework refunds" })], ["", "Rework refunds"], "the program that set the title is gone");
+});
+
+test("whose_line_it_is_is_said_only_over_a_written_one", () => {
+  const w = { written: "Retries", writtenBy: "Claude Code" };
+  eq([writerOf(w, "Retries"), writerOf({ written: "Retries" }, "Retries"), writerOf({ ...w, writtenBy: "Claude\nCode\u202e" }, "Retries")], ["Written by Claude Code", "Written by your agent", "Written by Claude Code"], "its agent, on one line");
+  eq([writerOf(w, "Refund partial captures"), writerOf(w, ""), writerOf({ ...w, own: "Retries" }, "Retries"), writerOf({}, "")], ["", "", "", ""], "a title, nothing shown, the person's own words");
+});
+
+test("the_moments_a_line_is_asked_for", () => {
+  const walk = (when: Parameters<ReturnType<typeof moments>>[1], ...states: string[]) => {
+    const look = moments();
+    return states.map((state) => look([{ id: "t", state }], when).length);
+  };
+  eq(walk("finish", "running", "working", "done", "done", "working", "needs-you", "working"), [0, 0, 1, 0, 0, 1, 0], "finish: done, or it waits for the person; once for each");
+  eq(walk("start", "running", "working", "done", "working"), [0, 1, 0, 0], "start: its first work alone");
+  eq([walk("finish", "done", "done"), walk("start", "done", "working"), walk("start", "working", "done")], [[0, 0], [0, 0], [0, 0]], "as the window found it is no moment");
+  eq([walk("never", "running", "working", "done"), walk(null, "running", "working", "done")], [[0, 0, 0], [0, 0, 0]], "never, and nothing on");
+  const look = moments();
+  look([{ id: "t", state: "working" }], "finish");
+  look([], "finish");
+  eq(look([{ id: "t", state: "done" }], "finish"), [], "one that went is forgotten");
 });
 
 test("a_title_from_outside_is_one_plain_line", () => {

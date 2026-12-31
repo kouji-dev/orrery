@@ -15,11 +15,18 @@
 //! `lineSave { folder?, session?, text }` writes the person's line: a folder's (by name) is its row's `description`, a
 //! session's (by id) is in `[layout.lines]`. One plain line of 120 characters at most; empty clears. The list answers
 //! `description` on a folder and `line` on a session, cut to 300. A new row takes them too (`folderSave`'s
-//! `description`, `sessionSave`'s `line`), as long as listed: the Undo of a delete.
+//! `description`, `sessionSave`'s `line`), as long as listed: the Undo of a delete. So does `ask: false`, listed on
+//! a folder the person's agent writes no line for.
 //!
 //! Every session row answered has an `id` that a rename keeps: the file's, written here when a row has none, or one
 //! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row or folder set in
 //! the workspace's file also says `workspace: true` and a row always has the derived id, whatever `id` it writes.
+//!
+//! A folder whose `view` is an extension's pane is a place (decision 0215): it holds no session. Every call adds a
+//! row, pinned and open, for each extension that brings a folder ([`crate::extensions::places`]) and has none; no call
+//! takes one away because its extension is gone (a scan misses one whose files are held). `folderSave { name, view,
+//! pinned? }` makes one more. The answer has `added` (their names) and `moved` (`[{ folder, sessions, to }]`, out of a
+//! folder that became a place), only when this call wrote them and never over a workspace's list.
 //!
 //! Limits: only the person's file is written; a session, folder or shell only in a workspace's file is refused with
 //! where to edit it. The answer is both layers, the workspace's list replacing the person's when it has one. While the
@@ -34,7 +41,7 @@ use orrery_proto::terminal::plain_line;
 use serde_json::{Value, json};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
-use crate::{config_watch::writable, host::Core};
+use crate::{config_watch::writable, extensions::Place, host::Core};
 
 /// Every call the shell makes (`orrery.<name>`).
 const CALLS: &[&str] = &[
@@ -58,6 +65,10 @@ const TAB_CALLS: &[&str] = &["tabs", "tabsSave"];
 /// The longest line `lineSave` writes, and the longest one listed (a hand-written one), in characters.
 const LINE_MAX: usize = 120;
 const LINE_LISTED_MAX: usize = 300;
+/// The most folders one extension fills.
+const PLACES_MAX: usize = 12;
+/// The longest name a place is given, in characters.
+const PLACE_NAME_MAX: usize = 64;
 
 /// The shell's `orrery.sessions` and its calls.
 pub fn serve(core: &Core) {
@@ -129,7 +140,8 @@ pub fn serve(core: &Core) {
                         ade::set_migration_of(&file, source, ade::OldAde::Skipped)
                             .map_err(|e| format!("{}: {}", e.file, e.message))?;
                         core.shared.lock().migration = None;
-                        return list_file(&file, &core.workspace);
+                        return list_file(&file, &core.workspace)
+                            .map(|v| with_lines(v, name, call.data(), None));
                     }
                     let found = crate::saved::import(&["--source", source, "--check"])?;
                     let exts = core.installed();
@@ -143,7 +155,7 @@ pub fn serve(core: &Core) {
                         let r = migrate(&file, &core.workspace, &found, &launchers, call.data());
                         // `[migration]` changed: the next check asks the harness again.
                         core.shared.lock().migration = None;
-                        r
+                        r.map(|v| with_lines(v, name, call.data(), None))
                     }
                 };
                 let r = run();
@@ -159,12 +171,19 @@ pub fn serve(core: &Core) {
         });
     });
     for name in CALLS {
-        let (workspace, tx) = (core.workspace.clone(), tx.clone());
+        let (c, tx) = (core.clone(), tx.clone());
         core.shell.handle(format!("orrery.{name}"), move |call| {
-            let workspace = workspace.clone();
+            let core = c.clone();
             let _ = tx.send(Box::new(move || {
                 let r = match ade::user_path() {
-                    Some(file) => answer(&file, &workspace, name, call.data()),
+                    Some(file) => {
+                        let places = crate::extensions::places(&core.installed().views);
+                        let id = (*name == "sessionRemove")
+                            .then(|| id_of(&file, call.data()["name"].as_str()?))
+                            .flatten();
+                        let r = answer_with(&file, &core.workspace, name, call.data(), &places);
+                        r.map(|v| with_lines(v, name, call.data(), id.as_deref()))
+                    }
                     None => {
                         Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned())
                     }
@@ -173,6 +192,36 @@ pub fn serve(core: &Core) {
             }));
         });
     }
+}
+
+/// The id of the person's session `name`, as the file has it.
+fn id_of(file: &Path, name: &str) -> Option<String> {
+    let c = person(&ade::text_in_force(file).0, file).ok()?;
+    c.sessions.into_iter().find(|s| s.name == name)?.id
+}
+
+/// `list`, answered to a carried out `op`, with the lines the person's agent wrote ([`crate::agent_lines`]): a
+/// renamed folder's go to its new name first, and those of a deleted folder or session (its `id`) go. Here and not in
+/// [`answer_with`], which touches the file it is given and nothing else.
+fn with_lines(mut list: Value, op: &str, data: &Value, id: Option<&str>) -> Value {
+    use crate::agent_lines::{folder_moved, put, session_removed};
+    let named = |k: &str| data[k].as_str();
+    match op {
+        "sessionRemove" => id.into_iter().for_each(session_removed),
+        "folderRemove" => named("name")
+            .into_iter()
+            .for_each(|n| folder_moved(n, None)),
+        "folderSave" => {
+            if let (Some(was), Some(now)) = (named("was"), named("name").map(str::trim))
+                && was != now
+            {
+                folder_moved(was, Some(now));
+            }
+        }
+        _ => {}
+    }
+    put(&mut list);
+    list
 }
 
 /// `orrery.trust { op, folder }` (audit A8), the shell's only:
@@ -242,24 +291,42 @@ fn trust_at(paths: &orrery_config::ConfigPaths, op: &str) -> Result<Value, Strin
     }
 }
 
+/// [`answer_with`], with no extension that brings a folder.
+///
+/// # Errors
+///
+/// As [`answer_with`].
+pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+    answer_with(file, workspace, op, data, &[])
+}
+
 /// Carries out `op` on the person's file `file`, then answers the list as both layers have it. The file is read once
 /// and written at most once: `sessions` with nothing to mend writes nothing, nor does it while the file does not read.
 /// `sessions` whose mending cannot be written answers the list all the same, and is not tried or said again until the
-/// file's text changes.
+/// file's text changes. `places`: the folders the running extensions bring; none is made while the file does not read
+/// or cannot be written.
 ///
 /// # Errors
 ///
 /// What stops it, with what to do; nothing is written then (not even the mending).
-pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<Value, String> {
+pub fn answer_with(
+    file: &Path,
+    workspace: &Path,
+    op: &str,
+    data: &Value,
+    places: &[Place],
+) -> Result<Value, String> {
     let mut unwritten = None;
     if op == "sessions" {
         let (text, trouble) = ade::text_in_force(file);
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
             format!("{}: {e}: fix the file, then try again", file.display())
         })?;
-        steps(&mut doc, op, data)?;
+        steps(&mut doc, op, data, places)?;
         let mended = doc.to_string();
-        if trouble.is_some() || (mended == text && !give_ids(&mut doc)) {
+        if trouble.is_some()
+            || (mended == text && add_places(&mut doc, places)?.is_empty() && !give_ids(&mut doc))
+        {
             return list(&mended, file, workspace);
         }
         if unwritable().get(file) == Some(&text) {
@@ -271,11 +338,22 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
         if op == "lineSave" {
             ours(workspace, data)?;
         }
+        if op == "folderSave"
+            && data["view"].is_string()
+            && lists_folders(theirs(workspace).as_ref())
+        {
+            return Err(format!(
+                "no folder made: the folders shown are the repository's ({}), so yours would not be seen. Try again in a window of another folder",
+                ade::workspace_path(workspace).display()
+            ));
+        }
     }
     // Under the file's lock, on what the file holds then: another writer in between loses nothing.
     let mut out = String::new();
+    let (mut moved, mut added) = (Vec::new(), Vec::new());
     let done = ade::edit(file, |doc| {
-        steps(doc, op, data)?;
+        moved = steps(doc, op, data, places)?;
+        added = add_places(doc, places)?;
         give_ids(doc);
         out = doc.to_string();
         Ok(())
@@ -284,7 +362,17 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
     match (done, unwritten) {
         (Ok(()), _) => {
             unwritable().remove(file);
-            list(&out, file, workspace)
+            let mut v = list(&out, file, workspace)?;
+            // Said of the person's own list only: over a workspace's, none of these folders is seen.
+            if v["folders"][0]["workspace"] != true {
+                if !added.is_empty() {
+                    v["added"] = json!(added);
+                }
+                if !moved.is_empty() {
+                    v["moved"] = json!(moved);
+                }
+            }
+            Ok(v)
         }
         (Err(why), Some((mended, text))) => {
             unwritable().insert(file.to_owned(), text);
@@ -299,10 +387,7 @@ pub fn answer(file: &Path, workspace: &Path, op: &str, data: &Value) -> Result<V
 fn ours(workspace: &Path, data: &Value) -> Result<(), String> {
     let theirs = theirs(workspace);
     let (what, repo) = if data["folder"].is_string() {
-        (
-            "folder",
-            theirs.as_ref().is_some_and(|w| !w.folders.is_empty()),
-        )
+        ("folder", lists_folders(theirs.as_ref()))
     } else {
         ("session", lists_sessions(theirs.as_ref()))
     };
@@ -394,62 +479,156 @@ fn give_ids(doc: &mut DocumentMut) -> bool {
 }
 
 /// Mend, import once, mend again (the file refuses a session naming a folder that is not there, so it is mended
-/// before the import too), then `op`'s change: one pass over the document.
-fn steps(doc: &mut DocumentMut, op: &str, data: &Value) -> Result<(), String> {
-    normalize(doc)?;
+/// before the import too), then `op`'s change: one pass over the document. Answers what [`normalize`] does.
+fn steps(
+    doc: &mut DocumentMut,
+    op: &str,
+    data: &Value,
+    places: &[Place],
+) -> Result<Vec<Value>, String> {
+    let mut moved = normalize(doc)?;
     import_once(doc)?;
-    normalize(doc)?;
+    moved.extend(normalize(doc)?);
     if op != "sessions" {
         let s = |k: &str| data[k].as_str().map(str::to_owned);
-        change(doc, op, data, &s)?;
+        change(doc, op, data, &s, places)?;
         mark(doc);
-        normalize(doc)?;
+        moved.extend(normalize(doc)?);
     }
-    Ok(())
+    Ok(moved)
 }
 
-/// Every session in a folder (decision 0179): a loose one, or one naming a folder that is not there, goes to `home`,
-/// which is added first when missing. Answers whether it changed anything.
-fn normalize(doc: &mut DocumentMut) -> Result<bool, String> {
-    let have: Vec<String> = doc
-        .get("folders")
+/// The pane that fills the folder `row` (as [`ade::Folder::place`]); `None`: a folder of sessions.
+fn place_of(row: &Table) -> Option<&str> {
+    let view = row.get("view")?.as_str()?;
+    (ade::pane_kind(view) == Some(view)).then_some(view)
+}
+
+/// The `[[folders]]` rows as the file has them; none when there is no such list.
+fn folder_rows(doc: &DocumentMut) -> impl Iterator<Item = &Table> {
+    doc.get("folders")
         .and_then(Item::as_array_of_tables)
-        .map(|l| {
-            l.iter()
-                .filter_map(|t| t.get("name").and_then(Item::as_str).map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+        .into_iter()
+        .flat_map(ArrayOfTables::iter)
+}
+
+fn name_of(row: &Table) -> Option<&str> {
+    row.get("name").and_then(Item::as_str)
+}
+
+/// The names of the places of `config`.
+fn place_names(config: &ade::AdeConfig) -> Vec<&str> {
+    let of = |f: &ade::Folder| f.place().is_some();
+    config
+        .folders
+        .iter()
+        .filter(|f| of(f))
+        .map(|f| f.name.as_str())
+        .collect()
+}
+
+/// The folder loose sessions go to: `home`, unless one of `places` (the places' names) has it.
+fn home_name(places: &[&str]) -> String {
+    ade::unique_name("home", |n| places.contains(&n))
+}
+
+/// A row, pinned and open, for each of `places` that no row is filled by. Answers their names. Last of all: a row with
+/// `open` before [`migrate_open`] would stop it.
+fn add_places(doc: &mut DocumentMut, places: &[Place]) -> Result<Vec<String>, String> {
+    let mut added = Vec::new();
+    for p in places {
+        if folder_rows(doc).any(|r| place_of(r) == Some(p.view.as_str())) {
+            continue;
+        }
+        let title = plain_line(&p.title, PLACE_NAME_MAX).unwrap_or_else(|| p.view.clone());
+        let name = ade::unique_name(&title, |n| folder_rows(doc).any(|r| name_of(r) == Some(n)));
+        let mut t = Table::new();
+        t.insert("name", toml_edit::value(name.as_str()));
+        t.insert("open", toml_edit::value(true));
+        t.insert("pinned", toml_edit::value(true));
+        t.insert("view", toml_edit::value(p.view.as_str()));
+        rows(doc, "folders")?.push(t);
+        added.push(name);
+    }
+    Ok(added)
+}
+
+/// Whether `view` may fill one more folder of the person's (`folderSave { view }`).
+fn may_fill(doc: &DocumentMut, view: &str, places: &[Place]) -> Result<(), String> {
+    let Some(p) = places.iter().find(|p| p.view == view) else {
+        return Err(format!(
+            "`{view}` fills no folder: turn its extension on in Extensions, or name that pane as its [app.folder]"
+        ));
+    };
+    let ext = view.split(':').next();
+    let held = folder_rows(doc)
+        .filter(|r| place_of(r).and_then(|v| v.split(':').next()) == ext)
+        .count();
+    if held >= PLACES_MAX {
+        return Err(format!(
+            "{} has {held} folders, the most one extension may have: delete some, then try again",
+            p.title
+        ));
+    }
+    let one = folder_rows(doc).find(|r| place_of(r) == Some(view));
+    match one.and_then(name_of).filter(|_| !p.many) {
+        Some(name) => Err(format!(
+            "{} has one folder, `{name}`: open that one",
+            p.title
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Every session in a folder of sessions (decision 0179): a loose one, one naming a folder that is not there, or one in
+/// a place (`view` written by hand, a session an older app put there) goes to `home`, which is added first when missing.
+/// Answers the places that held some: `{ folder, sessions, to }` each.
+fn normalize(doc: &mut DocumentMut) -> Result<Vec<Value>, String> {
+    let named = |place: bool| -> Vec<String> {
+        folder_rows(doc)
+            .filter(|t| place_of(t).is_some() == place)
+            .filter_map(|t| name_of(t).map(str::to_owned))
+            .collect()
+    };
+    let (have, places) = (named(false), named(true));
+    let home = home_name(&places.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut out = std::collections::BTreeMap::<String, usize>::new();
     let mut moved = false;
     if let Some(list) = doc
         .get_mut("sessions")
         .and_then(Item::as_array_of_tables_mut)
     {
         for t in list.iter_mut() {
-            if !t
-                .get("folder")
-                .and_then(Item::as_str)
-                .is_some_and(|f| have.iter().any(|h| h == f))
-            {
-                t.insert("folder", toml_edit::value("home"));
-                moved = true;
+            if let Some(at) = t.get("folder").and_then(Item::as_str) {
+                if have.iter().any(|h| h == at) {
+                    continue;
+                }
+                if places.iter().any(|p| p == at) {
+                    *out.entry(at.to_owned()).or_default() += 1;
+                }
             }
+            t.insert("folder", toml_edit::value(home.as_str()));
+            moved = true;
         }
     }
-    if moved && !have.iter().any(|h| h == "home") {
-        add_home(doc)?;
+    if moved && !have.contains(&home) {
+        add_home(doc, &home)?;
     }
-    Ok(migrate_open(doc) || moved)
+    migrate_open(doc);
+    Ok(out
+        .into_iter()
+        .map(|(folder, sessions)| json!({ "folder": folder, "sessions": sessions, "to": home }))
+        .collect())
 }
 
 /// Files from before the open flag: no folder has `open`, so the folders the tabs show are opened (else the first),
-/// and the folder in front is the shown tab's (else the first open one). Answers whether it wrote.
-fn migrate_open(doc: &mut DocumentMut) -> bool {
+/// and the folder in front is the shown tab's (else the first open one).
+fn migrate_open(doc: &mut DocumentMut) {
     let Some(folders) = doc.get("folders").and_then(Item::as_array_of_tables) else {
-        return false;
+        return;
     };
     if folders.is_empty() || folders.iter().any(|f| f.contains_key("open")) {
-        return false;
+        return;
     }
     let names: Vec<String> = folders
         .iter()
@@ -518,13 +697,12 @@ fn migrate_open(doc: &mut DocumentMut) -> bool {
             }
         }
     }
-    true
 }
 
-/// A `[[folders]] name = "home"` row, first.
-fn add_home(doc: &mut DocumentMut) -> Result<(), String> {
+/// A `[[folders]]` row named `home` ([`home_name`]), first.
+fn add_home(doc: &mut DocumentMut, home: &str) -> Result<(), String> {
     let mut t = Table::new();
-    t.insert("name", toml_edit::value("home"));
+    t.insert("name", toml_edit::value(home));
     let first = rows(doc, "folders")?
         .iter()
         .next()
@@ -667,6 +845,7 @@ fn change(
     op: &str,
     data: &Value,
     s: &dyn Fn(&str) -> Option<String>,
+    places: &[Place],
 ) -> Result<(), String> {
     let need = |k: &str| {
         s(k).filter(|v| !v.trim().is_empty())
@@ -695,7 +874,7 @@ fn change(
                 .map(str::trim)
                 .filter(|f| !f.is_empty())
             {
-                no_such_folder(doc, f)?;
+                holds_sessions(doc, f)?;
             }
             // The id is the row's own, whatever was sent; a new row gets one when the file is written.
             if let Some(was) = s("was") {
@@ -763,7 +942,7 @@ fn change(
             let mut t = take(doc, "sessions", "session", &name)?;
             match s("folder") {
                 Some(f) => {
-                    no_such_folder(doc, &f)?;
+                    holds_sessions(doc, &f)?;
                     t.insert("folder", toml_edit::value(f))
                 }
                 None => t.remove("folder"),
@@ -773,9 +952,19 @@ fn change(
         "folderSave" => {
             let name = need("name")?.trim().to_owned();
             let was = s("was");
+            let view = s("view");
+            if let Some(view) = &view {
+                if was.is_some() {
+                    return Err(
+                        "`folderSave` takes `view` for a new folder only: leave `was` out"
+                            .to_owned(),
+                    );
+                }
+                may_fill(doc, view, places)?;
+            }
             let mut t = Table::new();
             t.insert("name", toml_edit::value(name.as_str()));
-            // A rename keeps the row's other keys (open, shown).
+            // A rename keeps the row's other keys (open, shown, view).
             if let Some(old) = rows(doc, "folders")?.iter().find(|r| {
                 r.get("name").and_then(Item::as_str) == Some(was.as_deref().unwrap_or(&name))
             }) {
@@ -789,6 +978,16 @@ fn change(
                 let said = data["description"].as_str();
                 if let Some(d) = said.and_then(|d| plain_line(d, LINE_LISTED_MAX)) {
                     t.insert("description", toml_edit::value(d));
+                }
+                // Else the Undo of a delete would let the person's agent read what it was kept from.
+                if data["ask"] == false {
+                    t.insert("ask", toml_edit::value(false));
+                }
+                if let Some(view) = view {
+                    t.insert("view", toml_edit::value(view));
+                    if data["pinned"] == true {
+                        t.insert("pinned", toml_edit::value(true));
+                    }
                 }
             }
             save(doc, "folders", "folder", was.as_deref(), &name, t)?;
@@ -830,14 +1029,36 @@ fn change(
         }
         "folderRemove" => {
             let name = need("name")?;
-            if is_pinned(folder_row(doc, &name)?) {
+            let row = folder_row(doc, &name)?;
+            let (view, pinned) = (place_of(row).map(str::to_owned), is_pinned(row));
+            // Before the pin's refusal: unpinned, it would be refused all the same.
+            if let Some(p) = places.iter().find(|p| view.as_ref() == Some(&p.view))
+                && folder_rows(doc)
+                    .filter(|r| place_of(r) == view.as_deref())
+                    .count()
+                    == 1
+            {
+                return Err(format!(
+                    "`{name}` is the only folder of {0}, which would make it again: turn {0} off from its menu",
+                    p.title
+                ));
+            }
+            if pinned {
                 return Err(format!(
                     "`{name}` is pinned, so it is not deleted: right-click it and press Unpin, then delete it"
                 ));
             }
             take(doc, "folders", "folder", &name)?;
             refs(doc, "sessions", "folder", &name, None);
-            refs(doc, "tabs", "folder", &name, None);
+            if view.is_none() {
+                refs(doc, "tabs", "folder", &name, None);
+            } else if let Some(l) = doc.get_mut("tabs").and_then(Item::as_array_of_tables_mut) {
+                // Its page goes with it: left without a folder, it would come up in one of sessions.
+                l.retain(|t| t.get("folder").and_then(Item::as_str) != Some(name.as_str()));
+                if l.is_empty() {
+                    doc.remove("tabs");
+                }
+            }
         }
         "folderMove" => {
             let name = need("name")?;
@@ -1161,6 +1382,17 @@ fn no_such_folder(doc: &DocumentMut, name: &str) -> Result<(), String> {
     }
 }
 
+/// [`no_such_folder`], and refused for a place: no session lives in one.
+fn holds_sessions(doc: &DocumentMut, name: &str) -> Result<(), String> {
+    no_such_folder(doc, name)?;
+    if folder_rows(doc).any(|r| name_of(r) == Some(name) && place_of(r).is_some()) {
+        return Err(format!(
+            "`{name}` is the folder of an extension: pick a folder of sessions"
+        ));
+    }
+    Ok(())
+}
+
 fn folder_row<'a>(doc: &'a mut DocumentMut, name: &str) -> Result<&'a mut Table, String> {
     let list = rows(doc, "folders")?;
     index(list, name)
@@ -1272,10 +1504,14 @@ fn plan(
         .collect();
     // cmux's: each session there matches one terminal at most, so a third shell in a folder of two is new.
     let mut mine: Vec<&ade::Session> = config.sessions.iter().collect();
+    // A project with a place's name gets a folder beside it: a place holds no session.
+    let places = place_names(config);
+    let beside = |name: String| ade::unique_name(&name, |n| places.contains(&n));
+    let home = home_name(&places);
     let mut folders: Vec<Value> = rows("projects")
         .iter()
         .filter_map(|p| {
-            let name = text(p, "name")?;
+            let name = beside(text(p, "name")?);
             let mut f = json!({ "exists": config.folders.iter().any(|f| f.name == name), "name": name, "sessions": [] });
             for k in ["group", "tab"] {
                 if !p[k].is_null() {
@@ -1341,9 +1577,8 @@ fn plan(
                 ));
             }
         }
-        let home =
-            text(&a, "project").and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str()));
-        match home {
+        let project = text(&a, "project").map(&beside);
+        match project.and_then(|p| folders.iter_mut().find(|f| f["name"] == p.as_str())) {
             Some(f) => {
                 s["folder"] = f["name"].clone();
                 f["sessions"].as_array_mut().expect("sessions").push(s);
@@ -1384,11 +1619,11 @@ fn plan(
     if !loose.is_empty() {
         // No project: into `home`, where every loose session lives (decision 0179).
         for s in &mut loose {
-            s["folder"] = json!("home");
+            s["folder"] = json!(home);
         }
-        match folders.iter_mut().find(|f| f["name"] == "home") {
+        match folders.iter_mut().find(|f| f["name"] == home.as_str()) {
             Some(f) => f["sessions"].as_array_mut().expect("sessions").extend(loose),
-            None => folders.push(json!({ "name": "home", "exists": config.folders.iter().any(|f| f.name == "home"), "sessions": loose })),
+            None => folders.push(json!({ "name": home, "exists": config.folders.iter().any(|f| f.name == home), "sessions": loose })),
         }
     }
     let mut v = json!({
@@ -1623,6 +1858,7 @@ fn migrate(
         let c = ade::AdeConfig::parse(&doc.to_string(), "")
             .map_err(|e| format!("{}: fix the file, then try again", e.message))?;
         let p = plan(&c, found, launchers)?;
+        let home = home_name(&place_names(&c));
         for f in p["folders"].as_array().into_iter().flatten() {
             let picked: Vec<&Value> = f["sessions"]
                 .as_array()
@@ -1634,8 +1870,8 @@ fn migrate(
                 && f["exists"] == false
                 && (!picked.is_empty() || keep.iter().any(|k| k == name))
             {
-                if name == "home" {
-                    add_home(doc)?;
+                if name == home {
+                    add_home(doc, &home)?;
                 } else {
                     let mut t = Table::new();
                     t.insert("name", toml_edit::value(name));
@@ -1708,6 +1944,8 @@ struct Layers {
     /// The sessions, or the folders, are the workspace's: its list replaces the person's when it has one.
     sessions_theirs: bool,
     folders_theirs: bool,
+    /// The person's own places while the folders are the workspace's, by name: that list hides them.
+    places: Vec<String>,
     /// The person's own `[layout.lines]`: a workspace's are never read.
     lines: std::collections::BTreeMap<String, String>,
 }
@@ -1719,7 +1957,12 @@ fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
     let lines = user.layout.lines.clone();
     let theirs = theirs(workspace);
     let sessions_theirs = lists_sessions(theirs.as_ref());
-    let folders_theirs = theirs.as_ref().is_some_and(|w| !w.folders.is_empty());
+    let folders_theirs = lists_folders(theirs.as_ref());
+    let places = if folders_theirs {
+        place_names(&user).into_iter().map(str::to_owned).collect()
+    } else {
+        Vec::new()
+    };
     Ok(Layers {
         c: match theirs {
             Some(w) => user.over(w),
@@ -1728,6 +1971,7 @@ fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
         own,
         sessions_theirs,
         folders_theirs,
+        places,
         lines,
     })
 }
@@ -1740,6 +1984,11 @@ fn theirs(workspace: &Path) -> Option<ade::AdeConfig> {
 /// Whether the sessions listed are the workspace's: its list replaces the person's when it has one.
 fn lists_sessions(theirs: Option<&ade::AdeConfig>) -> bool {
     theirs.is_some_and(|w| !w.sessions.is_empty())
+}
+
+/// As [`lists_sessions`], of the folders.
+fn lists_folders(theirs: Option<&ade::AdeConfig>) -> bool {
+    theirs.is_some_and(|w| !w.folders.is_empty())
 }
 
 /// What an action run for a caller may rely on of the saved sessions (decision 0209).
@@ -1826,6 +2075,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         own,
         sessions_theirs: theirs,
         folders_theirs,
+        places,
         lines,
     } = layers(text, file, workspace)?;
     let shells: Vec<Value> = c
@@ -1872,7 +2122,7 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         })
         .map(|(name, command, args)| json!({ "name": name, "command": command, "args": args }))
         .collect();
-    Ok(json!({
+    let mut v = json!({
         "folders": c.folders.iter().map(|f| {
             let mut v = json!({ "name": f.name });
             if let Some(d) = f.description.as_deref().and_then(|d| plain_line(d, LINE_LISTED_MAX)) {
@@ -1891,6 +2141,13 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
             }
             if folders_theirs {
                 v["workspace"] = json!(true);
+            } else if let Some(view) = f.place() {
+                // Never of a repository's list: its folder would show a page of the person's extension.
+                v["view"] = json!(view);
+            }
+            // A repository's row says nothing of whether the person's agent writes.
+            if f.ask == Some(false) && !folders_theirs {
+                v["ask"] = json!(false);
             }
             v
         }).collect::<Vec<_>>(),
@@ -1902,7 +2159,12 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
         "found": found,
         "defaults": serde_json::to_value(&c.new_session).unwrap_or_default(),
         "ownDefaults": serde_json::to_value(&own).unwrap_or_default(),
-    }))
+    });
+    // A saved tab in one of them is its page, which must not start as a tab of another folder.
+    if !places.is_empty() {
+        v["places"] = json!(places);
+    }
+    Ok(v)
 }
 
 /// The folder New session makes a worktree of `branch` in, for the repository at `top`: [`worktree_dir`] with the

@@ -19,6 +19,7 @@ import type {
   Machine,
   MenuItem,
   NotifyOptions,
+  OpenFolderOptions,
   PaneItem,
   PaneStatus,
   Processes,
@@ -345,6 +346,9 @@ export const desk = {
   /** Finds the pane (by `once`) or opens it, then shows the item. */
   openItem: (kind: string, item: PaneItem, opts: Record<string, unknown> = {}): Promise<Result<{ pane: string }>> =>
     tabsAsk<{ pane: string }>("openItem", { kind, item, ...opts }),
+  /** Makes a folder this extension's `[app.folder]` pane fills, behind what is in front (`OpenFolderOptions`). */
+  openFolder: (kind: string, opts: OpenFolderOptions = {}): Promise<Result<{ folder: string; pane: string }>> =>
+    tabsAsk<{ folder: string; pane: string }>("openFolder", { kind, ...opts }),
   /** Closes a pane and its items; a dirty item asks the person first. */
   closePane: (id: string): Promise<Result<void>> => tabsAsk("closePane", { pane: id }),
   /** Puts a pane in front, and its tab. */

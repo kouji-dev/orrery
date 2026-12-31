@@ -190,8 +190,9 @@ pub fn check_open_url(manifest: &ExtensionManifest, url: &str) -> Result<(), Ref
 }
 
 /// The `tabs` op's asks (harness decision 0184).
-pub const TABS_ASKS: [&str; 9] = [
+pub const TABS_ASKS: [&str; 10] = [
     "openPane",
+    "openFolder",
     "openItem",
     "closePane",
     "focusPane",
@@ -203,7 +204,8 @@ pub const TABS_ASKS: [&str; 9] = [
 ];
 
 /// Whether the view `key` of `ext` (its `manifest`) may make the `tabs` call `ask` with `args`: a new pane only of a
-/// kind it declares (`args.kind`); any other only on a pane of its own kinds (`args.pane`, looked up in `desk.panes`);
+/// kind it declares (`args.kind`); a folder only of its own `[app.folder]` pane, which installing it approved (decisions
+/// 0194, 0215); any other only on a pane of its own kinds (`args.pane`, looked up in `desk.panes`);
 /// `setPane` and `updateItem` only on its own copy.
 ///
 /// # Errors
@@ -236,6 +238,33 @@ pub fn check_tabs(
             format!("use a kind {ext} declares: {}", declared.join(", "))
         }
     };
+    if ask == "openFolder" {
+        let Some(own) = &manifest.app_folder else {
+            return Err(Refused::new(
+                format!("`{ext}` has no folder of its own"),
+                format!(
+                    "add [app.folder] with the id of the pane that fills it (pane = \"<id>\") to {ext}'s orrery.toml"
+                ),
+            ));
+        };
+        let own = format!("{ext}:{}", own.pane);
+        if args["kind"] != own {
+            return Err(Refused::new(
+                format!("`{ext}` may not make a folder for {}", args["kind"]),
+                format!("pass the kind its [app.folder] names: \"{own}\""),
+            ));
+        }
+        if let Some(key) = ["title", "state"]
+            .into_iter()
+            .find(|k| !matches!(args[*k], Value::Null | Value::String(_)))
+        {
+            return Err(Refused::new(
+                format!("openFolder's `{key}` is not text"),
+                format!("pass `{key}` as a string, or leave it out"),
+            ));
+        }
+        return Ok(());
+    }
     if matches!(ask, "openPane" | "openItem") {
         let kind = args["kind"].as_str().unwrap_or_default();
         if !declared.iter().any(|d| d == kind) {
@@ -1427,6 +1456,42 @@ net = [\"api.github.com\"]
             "orrery.toml",
         )
         .expect("a manifest")
+    }
+
+    #[test]
+    fn open_folder_takes_only_the_extensions_own_app_folder() {
+        use serde_json::json;
+        let m = ExtensionManifest::from_toml_str(
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"docs\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[pane.editor]\nentry = \"panes/editor.tsx\"\ntitle = \"Docs\"\n\n[pane.home]\nentry = \"panes/home.tsx\"\ntitle = \"Home\"\n\n[app.folder]\npane = \"home\"\nmany = true\n",
+            "orrery.toml",
+        )
+        .expect("a manifest");
+        let ask = |m: &ExtensionManifest, args: serde_json::Value| {
+            check_tabs(m, "docs", "docs:editor@p1", "openFolder", &args, &json!({}))
+        };
+        ask(&m, json!({ "kind": "docs:home" })).unwrap();
+        ask(
+            &m,
+            json!({ "kind": "docs:home", "title": "Grafana", "state": "x" }),
+        )
+        .unwrap();
+        // Another extension's pane, its own that fills no folder, and none.
+        for args in [
+            json!({ "kind": "browser:page" }),
+            json!({ "kind": "docs:editor" }),
+            json!({}),
+        ] {
+            let r = ask(&m, args.clone()).unwrap_err();
+            assert!(r.fix.contains("\"docs:home\""), "{args}: {r}");
+        }
+        for args in [
+            json!({ "kind": "docs:home", "title": 3 }),
+            json!({ "kind": "docs:home", "state": {} }),
+        ] {
+            assert!(ask(&m, args.clone()).is_err(), "{args}");
+        }
+        let r = ask(&with_pane(), json!({ "kind": "docs:editor" })).unwrap_err();
+        assert!(r.fix.contains("[app.folder]"), "{r}");
     }
 
     #[test]

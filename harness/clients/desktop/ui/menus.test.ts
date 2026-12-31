@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { MENUS, REPO_OFF, agents, caretMenu, closeAsks, closeSet, folderMenu, move, overflowMenu, paneTabMenu, sessionMenu, sessionsWord, setAdded, tabAdded, tabMenu, type Added, type Entry, type Item } from "./menus.ts";
+import { MENUS, REPO_OFF, agents, caretMenu, closeAsks, closeSet, folderMenu, move, overflowMenu, paneTabMenu, placeMenu, sessionMenu, sessionsWord, setAdded, tabAdded, tabMenu, type Added, type Entry, type Item } from "./menus.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -36,6 +36,7 @@ test("menus: the overflow lists every tab, its icon, the shown one checked", () 
   eq(over.map((e) => [e.id, e.icon, !!e.checked]), [["a", "terminal", false], ["f", "file", true], ["g", "panel", false]], "the overflow: every tab, its icon, the shown checked");
   const every = items(overflowMenu([{ id: "pay", name: "pay", kind: "pinned" }, { id: "infra", name: "infra", kind: "folder" }], "infra"));
   eq(every.map((e) => [e.id, e.icon, !!e.checked]), [["pay", "pin", false], ["infra", "folder", true]], "Every folder: a pinned one has the pin as its icon");
+  eq(items(overflowMenu([{ id: "Browser", name: "Browser", kind: "pinned", icon: "globe" }], null))[0].icon, "globe", "a place has its extension's");
 });
 
 test("menus: a folder's items, pinned or not; Delete off with `unpin first` while it is pinned", () => {
@@ -54,6 +55,23 @@ test("menus: a folder's items, pinned or not; Delete off with `unpin first` whil
   eq([off(theirs), find(theirs, "pin").keys, find(theirs, "describe").keys, REPO_OFF], [["describe", "pin"], "set by the repository", "set by the repository", "set by the repository"], "a repository's folder: Pin and Description… off, with the reason");
   eq([find(folderMenu("pay"), "describe").label, find(folderMenu("pay"), "describe").icon], ["Description…", "chat"], "its words and icon");
   eq(find(folderMenu("pay"), "pin").keys, undefined, "a folder of the person's own: no dim text on Pin");
+});
+
+test("a place offers Turn off when it is the only one, Delete when there are more", () => {
+  const seen = (l: Entry[]) => l.map((e) => (e === "sep" ? e : [e.label, e.icon, e.keys, !!e.disabled]));
+  eq(seen(placeMenu({ title: "Browser", only: true, pinned: true })), [["Rename", "rename", "F2", false], ["Unpin", "pin", undefined, false], "sep", ["Turn off Browser", "x-circle", undefined, false]], "the only one: nothing about sessions, and no Delete");
+  eq(seen(placeMenu({ title: "Browser", only: false, pinned: true })).at(-1), ["Delete folder", "trash", "unpin first", true], "one of two, pinned");
+  eq([ids(placeMenu({ title: "Browser", only: false })), off(placeMenu({ title: "Browser", only: false }))], [["rename", "pin", "delete"], []], "one of two, not pinned");
+});
+
+test("menus: the lines the person's agent writes, in a folder's menu only while it may write", () => {
+  const two = (f: Parameters<typeof folderMenu>[1]) => items(folderMenu("pay", f)).filter((e) => e.id === "write" || e.id === "lines").map((e) => [e.label, e.icon, !!e.disabled, e.keys, !!e.checked]);
+  eq(two({}), [], "nothing may write: no item");
+  eq(ids(folderMenu("pay", { lines: { off: false, own: false } })), ["new-here", "rename", "describe", "write", "lines", "pin", "dedupe", "delete"], "after Description…");
+  eq(two({ lines: { off: false, own: false } }), [["Write it again", "refresh", false, undefined, false], ["Lines by your agent", "bot", false, undefined, true]], "on");
+  eq(two({ lines: { off: true, own: false } }), [["Write it again", "refresh", true, "off here", false], ["Lines by your agent", "bot", false, undefined, false]], "off for this folder");
+  eq(two({ lines: { off: false, own: true } })[0], ["Write it again", "refresh", true, "you described it", false], "a written line would not show");
+  eq(two({ workspace: true, lines: { off: false, own: false } }), [["Write it again", "refresh", true, REPO_OFF, false], ["Lines by your agent", "bot", true, REPO_OFF, true]], "a repository's folder");
 });
 
 test("menus: a tab's items that are off, and the tabs each close takes", () => {

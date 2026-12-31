@@ -7,7 +7,7 @@ import { copyOnSelect } from "app/terminal.js";
 import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
 import { buttonsFor, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
 import { closeTab as closeAppTab } from "app/panels.js";
-import { deskTabs, extOff, focusPane, focusedPane, openSession, openViewTab, paneToNewTab, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { deskTabs, extOff, focusPane, focusedPane, inPlace, itemed, openSession, openViewTab, paneToNewTab, placeOf, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { drawKey } from "./viewing.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
@@ -277,6 +277,7 @@ export function toggleSplit() {
   const t = untracked(shownDesk);
   const f = untracked(focusedPane);
   if (!t || viewKeyOf(t) || !f) return;
+  if (untracked(() => inPlace(t))) return say(`✗ ${t.folder} holds its own page alone: open a session, then split`);
   if (t.panes.length > 1) return paneToNewTab(f);
   splitPane(f, "row");
 }
@@ -307,6 +308,13 @@ export const centre = computed<Rect>(() => {
   const strip = mode() === "ide" && shownFolder() !== null ? STRIP : 0;
   return { x: railW(), y: b.y + strip, w: b.w - railW(), h: b.h - belowH() - strip };
 });
+/** A folder an extension fills is in front (decision 0215): no strip, no card and no header, its page has the whole centre. */
+export const placeFront = computed(() => placeOf(shownFolder() ?? "") !== null);
+/** That page's box. Its own, so that a place in front never moves `centre`: the hidden terminals would all be sized again. */
+const placeRect = computed<Rect>(() => {
+  const b = body();
+  return { x: railW(), y: b.y, w: b.w - railW(), h: b.h - belowH() };
+});
 /** The IDE rail's agents section: the whole rail (no view under it on the desktop). */
 export const agentsH = computed(() => body().h);
 
@@ -325,6 +333,7 @@ const sharesOf = (t: DeskTab): number[] => {
 export const PANE_MIN = 160;
 /** Each pane of `t` laid out as if shown, a splitter's band between two (every tab's, so a terminal keeps its size). */
 export function paneRects(t: DeskTab): Record<string, Rect> {
+  if (inPlace(t)) return Object.fromEntries(t.panes.map((p) => [p.id, placeRect()]));
   const a = paneArea();
   const row = t.split === "row";
   const room = (row ? a.w : a.h) - GRIP * Math.max(0, t.panes.length - 1);
@@ -386,10 +395,11 @@ export function innerOfRect(b: Rect): Rect {
 }
 /** An extension pane's strip of items (decision 0184 §3), under its header. */
 export const ITEM_STRIP = 32;
-/** Where an extension pane's copy draws (its block): inside its card, under its header and its strip of items. */
+/** Where an extension pane's copy draws (its block): inside its card, under its header and its strip of items; a place has neither card nor header. */
 export function extContent(p: Pane): Rect {
-  const r = innerOfRect(paneRect(p.id));
-  const s = p.items ? ITEM_STRIP : 0;
+  const box = paneRect(p.id);
+  const r = deskTabs().some((t) => t.panes.some((x) => x.id === p.id) && inPlace(t)) ? box : innerOfRect(box);
+  const s = itemed(p) ? ITEM_STRIP : 0;
   return { x: r.x, y: r.y + s, w: r.w, h: r.h - s };
 }
 /** Inside `t`'s pane: its panel's top, and its terminal's with the panel's width. */

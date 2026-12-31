@@ -77,6 +77,15 @@ Read by `orrery-desktop` when it starts, with `ORRERY_HOME` above. The options d
 | `ORRERY_HARNESS_BIN` | The `orrery` it runs (the node, installs), instead of the one beside it or on `PATH`. |
 | `ORRERY_NODE_TOKEN` | The token a node on another machine issued (`orrery node token`). Same as `--token`. |
 
+When your agent is Claude Code and [writes lines](../use/desktop.md#lines-your-agent-writes), the app looks at whether these are set, to say
+who pays. It never shows or stores their value.
+
+| Variable | The app says |
+|---|---|
+| `CLAUDE_CODE_USE_BEDROCK` · `CLAUDE_CODE_USE_VERTEX` · `CLAUDE_CODE_USE_FOUNDRY` · `ANTHROPIC_BASE_URL` | The text goes to the service it sets, and that service bills it. |
+| `ANTHROPIC_API_KEY` · `ANTHROPIC_AUTH_TOKEN` | That key is billed, not your plan. |
+
 **Limits**
 
+- **Who pays is read from the variables Orrery Desktop was started with.** A key kept in Claude Code's own settings or sign-in is not seen, and counts as your plan.
 - `GITHUB_TOKEN` does not open a private repository's zips: the download fails ([Install](../extend/install.md#limits)).

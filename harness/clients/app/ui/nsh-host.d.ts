@@ -16,6 +16,14 @@ declare module "nsh/base" {
   export const Terminal: (props: any) => unknown;
 }
 
+/** Charts drawn natively (nsh-base `src/plot`). */
+declare module "nsh/base/plot" {
+  export const Plot: (props: any) => unknown;
+  export const Bar: (props: any) => unknown;
+  export const PlotAxis: (props: any) => unknown;
+  export const Grid: (props: any) => unknown;
+}
+
 declare function setTimeout(fn: () => void, ms?: number): number;
 declare function setInterval(fn: () => void, ms?: number): number;
 declare function clearTimeout(id: number | undefined): void;

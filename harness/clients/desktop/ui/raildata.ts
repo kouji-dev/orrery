@@ -58,9 +58,9 @@ function shared(places: readonly Place[], home: string): string {
   return `${first.machine ? `${first.machine} · ` : ""}${/^(?:[a-z]:)?$/i.test(path) ? `${path}/` : path}`;
 }
 
-/** Each folder's line: its description, else the folder its sessions share, else `No sessions yet`. One pass over them. */
-export function folderLines(folders: readonly { name: string; description?: string }[], rows: ReadonlyMap<string, readonly Place[]>, home: string): Map<string, string> {
-  return new Map(folders.map((f) => [f.name, f.description || (rows.get(f.name)?.length ? shared(rows.get(f.name)!, home) : "No sessions yet")]));
+/** Each folder's line: its description, else the one the person's agent wrote, else `extension` for one an extension fills (`view`), else the folder its sessions share, else `No sessions yet`. One pass over them. */
+export function folderLines(folders: readonly { name: string; description?: string; written?: string; view?: string }[], rows: ReadonlyMap<string, readonly Place[]>, home: string): Map<string, string> {
+  return new Map(folders.map((f) => [f.name, f.description || f.written || (f.view ? "extension" : rows.get(f.name)?.length ? shared(rows.get(f.name)!, home) : "No sessions yet")]));
 }
 
 /** The search holds: empty, or any of the texts has it (case aside). */
@@ -71,11 +71,13 @@ export const matches = (query: string, ...names: (string | undefined)[]) => {
 
 /**
  * The folders the rail lists, by name and in the file's order. A filter keeps a folder whose name has it or one of
- * whose sessions' name has it; a session naming no folder that exists counts in the first one (`folderOf`).
+ * whose sessions' name has it; a session naming no folder that exists counts in the first one (`folderOf`), never in
+ * one an extension fills (`view`).
  */
-export function keep(folders: { name: string }[], sessions: Row[], query: string): string[] {
-  const known = new Set(folders.map((f) => f.name));
-  const of = (s: Row) => (s.folder && known.has(s.folder) ? s.folder : folders[0]?.name);
+export function keep(folders: { name: string; view?: string }[], sessions: Row[], query: string): string[] {
+  const own = folders.filter((f) => !f.view);
+  const known = new Set(own.map((f) => f.name));
+  const of = (s: Row) => (s.folder && known.has(s.folder) ? s.folder : own[0]?.name);
   return folders.filter((f) => matches(query, f.name) || sessions.some((s) => of(s) === f.name && matches(query, s.name))).map((f) => f.name);
 }
 

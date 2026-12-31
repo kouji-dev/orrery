@@ -226,6 +226,8 @@ export interface DeskFolder {
   machine: string;
   /** Its tabs' ids, in order. */
   tabs: string[];
+  /** The pane kind (`<extension>:<pane>`) that fills it, for an extension's folder (decision 0215): it holds no session. */
+  view?: string;
 }
 
 /** A tab: one pane, or up to three in a row or a column. Outside a folder when `folder` is absent. */
@@ -330,8 +332,8 @@ export interface DeskState {
   tab?: string | null;
 }
 
-/** The asks of the one `tabs` op (decision 0184 §5). Each answers `{ pane }` for the two opens, `{}` for the rest. */
-export type TabsAsk = "openPane" | "openItem" | "closePane" | "focusPane" | "movePane" | "closeItem" | "showItem" | "setPane" | "updateItem";
+/** The asks of the one `tabs` op (decision 0184 §5). Each answers `{ pane }` for `openPane` and `openItem`, `{ folder, pane }` for `openFolder`, `{}` for the rest. */
+export type TabsAsk = "openPane" | "openItem" | "openFolder" | "closePane" | "focusPane" | "movePane" | "closeItem" | "showItem" | "setPane" | "updateItem";
 
 /** Options of `desk.openPane`. */
 export interface OpenPaneOptions {
@@ -355,6 +357,14 @@ export interface OpenItemOptions {
   where?: "beside" | "tab";
   /** The pane to sit beside, when a new pane is opened. */
   of?: string;
+}
+
+/** Options of `desk.openFolder`. */
+export interface OpenFolderOptions {
+  /** The folder's name: cut at 64 characters, a number added when it is taken. Default: the pane kind's title. */
+  title?: string;
+  /** The saved state its pane starts with (its `save`). */
+  state?: string;
 }
 
 /** What `desk.findPanes` filters by; every field given must match. */
@@ -422,6 +432,12 @@ export interface Desk {
   openPane(kind: string, opts?: OpenPaneOptions): Promise<Result<{ pane: string }>>;
   /** Finds the pane (by `once`) or opens it, then shows the item. */
   openItem(kind: string, item: PaneItem, opts?: OpenItemOptions): Promise<Result<{ pane: string }>>;
+  /**
+   * Makes a folder this extension's `[app.folder]` pane fills (decision 0215), behind what is in front; the footer says
+   * so with Open and Undo. Without `many = true` it answers the folder there is. Limits: 12 for one extension; the
+   * person alone closes, renames or deletes one. An app before decision 0215 has no `openFolder`: look before you call.
+   */
+  openFolder(kind: string, opts?: OpenFolderOptions): Promise<Result<{ folder: string; pane: string }>>;
   /** Closes a pane and its items; a dirty item asks the person first. */
   closePane(pane: string): Promise<Result<void>>;
   /** Puts a pane in front, and its tab. */
@@ -878,6 +894,7 @@ export const desk: Desk = {
   },
   openPane: (kind, opts = {}) => ask<{ pane: string }>("openPane", { kind, ...opts }),
   openItem: (kind, item, opts = {}) => ask<{ pane: string }>("openItem", { kind, item, ...opts }),
+  openFolder: (kind, opts = {}) => ask<{ folder: string; pane: string }>("openFolder", { kind, ...opts }),
   closePane: (id) => ask("closePane", { pane: id }),
   focusPane: (id) => ask("focusPane", { pane: id }),
   movePane: (id, to = {}) => ask("movePane", { pane: id, tab: to.tab }),

@@ -136,7 +136,7 @@ person's own (`Installed.workspace` false, `extensions.rs:20-22`) and has no row
 | Point | Rule |
 |---|---|
 | After `migrate_open` | A row with `open` before it would stop that migration (`sessions.rs:408-414`) |
-| Name taken | "Browser 2", never another folder's name |
+| Name taken | "Browser-2", never another folder's name |
 | Never touched again | A rename, a move, an unpin are the person's. An update changes none of them |
 | Nothing to add | Nothing is written (`answer` writes only when the text differs, `sessions.rs:250-258`) |
 | File does not read | No row is made; the next good read makes it |

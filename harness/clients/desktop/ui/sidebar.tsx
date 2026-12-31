@@ -7,12 +7,12 @@ import { call, explain } from "app/orrery.js";
 import { hiddenViews, say, screen, views } from "app/state.js";
 import { RAIL_HEAD, TOP, body, overlays, popupFrame, railFull, railFullW, type Block } from "./shell.js";
 import { SECTION_HEAD, heights, places, type Ask } from "./sidebardata.js";
-import { folders } from "./sessions.js";
+import { drawnFolders } from "./sessions.js";
 
 /** The folder whose description is being typed in its row. */
 export const describing = signal<string | null>(null);
-/** A folder row's height: two lines in every row once one folder is described (or being), so the list keeps one rhythm. */
-export const rowH = computed(() => (folders().some((f) => f.description || f.name === describing()) ? 44 : 28));
+/** A folder row's height: two lines in every row once one folder is described (or being), by the person or by their agent, so the list keeps one rhythm. */
+export const rowH = computed(() => (drawnFolders().some((f) => f.description || f.written || f.name === describing()) ? 44 : 28));
 
 /** `[layout] folded`: the sections shown as their header only; read once at start, written as one is folded. */
 const folded = signal<string[]>([]);

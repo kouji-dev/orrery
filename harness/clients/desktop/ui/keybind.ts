@@ -9,7 +9,7 @@ import { leaderKey } from "app/wiring.js";
 import { catchNow, COMMANDS, ctrlByte, IN_TERMINAL, LEADER, resolve, TERMINAL_DEFAULT, type Preset } from "./keys.js";
 import { changesFor, openChanges } from "./pane.js";
 import { mode, overlays, railOpen, setMode, toggleSplit } from "./shell.js";
-import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, openSession, shownTab, showTab, togglePin } from "./tabs.js";
+import { closeExtItem, closeExtPane, closeTab, cycleFolder, cycleTab, deskTabs, focusPane, focusToward, focusedPane, folderTabs, openSession, shownFolder, shownTab, showTab, togglePin } from "./tabs.js";
 import { NO_HIST, remember, travel, type Spot } from "./nav.js";
 import { showNextWaiting } from "./needs.js";
 
@@ -104,7 +104,8 @@ export function watchKeys(run: (what: string) => void, openView?: (key: string) 
   desktopCommands.showTerminal = (t) => openSession(t.name);
   desktopCommands.tab = (k) => {
     if (k === "n" || k === "p") return cycleTab(k === "n" ? 1 : -1);
-    const t = untracked(deskTabs)[Number(k) - 1];
+    // Its place in the strip in front: another folder's tabs, and a page of an extension, have no number there.
+    const t = untracked(() => folderTabs(shownFolder()))[Number(k) - 1];
     if (t) showTab(t.id);
   };
   // The Keys and Commands screens list them with the app's; `runOwn` runs them (the app's runner does not know them).

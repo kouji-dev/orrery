@@ -326,11 +326,64 @@ pub fn setting(key: &[&str], value: &str) -> Result<toml_edit::Item, String> {
         ["updates", "service"] => Err(format!(
             "`{value}` is not a service after an update: restart or ask"
         )),
+        ["new-session", "ask", "on"] => match value {
+            "true" => Ok(toml_edit::value(true)),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!(
+                "`{value}` is not on or off for [new-session.ask] on: true or false"
+            )),
+        },
+        ["new-session", "ask", "timeout"] => match value.parse::<u16>() {
+            Ok(v) if ade::ASK_TIMEOUT.contains(&v) => Ok(toml_edit::value(i64::from(v))),
+            _ => Err(format!(
+                "`{value}` is not how long a question may take: whole seconds from {} to {}",
+                ade::ASK_TIMEOUT.start(),
+                ade::ASK_TIMEOUT.end()
+            )),
+        },
+        ["new-session", "ask", "lines"] if ["finish", "start", "never"].contains(&value) => text(),
+        ["new-session", "ask", "lines"] => Err(format!(
+            "`{value}` is not when a line is written: finish, start or never"
+        )),
+        // Empty takes the key out: no agent said yes to, or the launcher's own proposal.
+        ["new-session", "ask", "agent"]
+        | [
+            "new-session",
+            "ask",
+            "simple" | "intelligent",
+            "agent" | "model" | "effort",
+        ] => {
+            if value.is_empty() {
+                Ok(toml_edit::Item::None)
+            } else if value.trim() == value && !value.chars().any(char::is_control) {
+                text()
+            } else {
+                Err(format!(
+                    "`{value}` is not a name: write it as its launcher lists it, like claude, haiku or low"
+                ))
+            }
+        }
+        // On is how a folder is with no key.
+        ["folders", _, "ask"] => match value {
+            "true" => Ok(toml_edit::Item::None),
+            "false" => Ok(toml_edit::value(false)),
+            _ => Err(format!(
+                "`{value}` is not on or off for a folder's lines by your agent: true or false"
+            )),
+        },
         other => Err(format!(
             "`{}` is not a setting this screen writes: edit config-ade.toml by hand",
             other.join(".")
         )),
     }
+}
+
+/// When the shell asks for a written line (decision 0213): `None` while nothing may be asked or no agent has the yes, so
+/// that it does not even call.
+fn writes(ask: Option<ade::AgentAsk>) -> Option<ade::AskLines> {
+    let ask = ask?;
+    ask.simple.agent.or(ask.agent)?;
+    Some(ask.lines.unwrap_or_default())
 }
 
 /// What `orrery.about` answers: where things are, and each setting as it is in force.
@@ -384,6 +437,7 @@ fn about(c: &crate::host::Core) -> serde_json::Value {
         "log": { "trace": crate::log::tracing() },
         "feedback": { "errors": file.feedback.errors != Some(false), "on": file.feedback.target().is_some() },
         "node": { "running": node },
+        "writes": writes(ade::asking()),
     })
 }
 
@@ -656,6 +710,64 @@ mod tests {
         for value in ["tables", "Text", ":table", "a:b:c"] {
             let e = setting(&["layout", "open", "csv"], value).unwrap_err();
             assert!(e.contains("like tables:table"), "{e}");
+        }
+    }
+
+    #[test]
+    fn who_is_asked_is_written_and_taken_back_and_the_file_alone_does_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ade::FILE);
+        let write = |key: &[&str], value: &str| {
+            ade::set(&path, key, setting(key, value).unwrap()).unwrap();
+            ade::AdeConfig::read(&path).unwrap()
+        };
+        let ask = |k: &'static str| ["new-session", "ask", k];
+        write(&ask("agent"), "claude");
+        write(&ask("on"), "true");
+        write(&ask("timeout"), "90");
+        write(&ask("lines"), "start");
+        write(&["new-session", "ask", "simple", "model"], "haiku");
+        let c = write(&["new-session", "ask", "intelligent", "effort"], "high");
+        let hand = ade::AdeConfig::parse(
+            "[new-session.ask]\nagent = \"claude\"\non = true\ntimeout = 90\nlines = \"start\"\nsimple.model = \"haiku\"\nintelligent.effort = \"high\"\n",
+            "t",
+        )
+        .unwrap();
+        assert_eq!(c.new_session.ask, hand.new_session.ask);
+        assert_eq!(
+            writes(Some(hand.new_session.ask)),
+            Some(ade::AskLines::Start)
+        );
+        let c = write(&ask("agent"), "");
+        assert_eq!(c.new_session.ask.agent, None);
+        assert_eq!(writes(Some(c.new_session.ask)), None, "no yes, no call");
+        assert_eq!(writes(None), None);
+        // A folder's own switch: its row only, and no key when it is on.
+        std::fs::write(
+            &path,
+            "[[folders]]\nname = \"a\"\n[[folders]]\nname = \"b\"\n",
+        )
+        .unwrap();
+        let c = write(&["folders", "b", "ask"], "false");
+        assert_eq!((c.folders[0].ask, c.folders[1].ask), (None, Some(false)));
+        assert_eq!(write(&["folders", "b", "ask"], "true").folders[1].ask, None);
+        for (key, value, says) in [
+            (&ask("on")[..], "yes", "true or false"),
+            (&ask("timeout"), "4", "from 5 to 300"),
+            (&ask("timeout"), "a while", "from 5 to 300"),
+            (&ask("lines"), "always", "finish, start or never"),
+            (&ask("agent"), " ", "like claude"),
+            (
+                &["new-session", "ask", "simple", "model"],
+                "a\nb",
+                "like claude",
+            ),
+            (&["folders", "a", "ask"], "no", "true or false"),
+            (&["folders", "a", "view"], "x:y", "by hand"),
+            (&["new-session", "ask", "simple", "on"], "true", "by hand"),
+        ] {
+            let e = setting(key, value).unwrap_err();
+            assert!(e.contains(says), "{key:?}: {e}");
         }
     }
 

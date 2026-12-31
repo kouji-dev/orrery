@@ -53,7 +53,7 @@ random (§6.1), and nothing else is built for it now.
 | Shell | One top-bar button, one button in a session's header, the list, the thread, the box to write | "Your turn", before and now, To (2) |
 | Views | Changes, Files, Review on one list | Browser (3) |
 | Config, manifest, node, wire | Nothing | `--input -` in the CLI (2); `[threads]` table (3) |
-| Decisions | 0214, proposed: amends 0153 §1 and 0197 §3 (no "Always" on this send) | 0215 (2), 0216 (3) |
+| Decisions | The next free number, proposed: amends 0153 §1 and 0197 §3 (no "Always" on this send) | One each (2, 3) |
 | Invariants | None moves. 12 holds better than today: the app draws the thread, not the view | |
 | Terminal `orrery`, TUI, Cloud, phone | Nothing: no thread there | |
 
@@ -393,7 +393,7 @@ runs none.
 
 | Part | Files | Steps, in order |
 |---|---|---|
-| **A. Host** (Rust) | New `clients/app/src/threads.rs`; `clients/app/src/{lib,host,sessions}.rs`; `harness/docs/decisions/0214-*.md`, `docs/vision.md` (its row); `product/patterns.md`; `docs-site/automate/agents-in-the-app.md` | 1. The store: read, change, bounds, the worker, `v`. 2. `orrery.threads` and `threads.changed`. 3. `compose`. 4. `op: "threads"` in `view_app`, the focus check, `app.threads`, what is left out for whom. 5. The two actions. 6. A session removed or restored (`sessions.rs:754`, `:676`). 7. Moving Review's queue. 8. Decision, patterns, docs |
+| **A. Host** (Rust) | New `clients/app/src/threads.rs`; `clients/app/src/{lib,host,sessions}.rs`; `harness/docs/decisions/0216-*.md`, `docs/vision.md` (its row); `product/patterns.md`; `docs-site/automate/agents-in-the-app.md` | 1. The store: read, change, bounds, the worker, `v`. 2. `orrery.threads` and `threads.changed`. 3. `compose`. 4. `op: "threads"` in `view_app`, the focus check, `app.threads`, what is left out for whom. 5. The two actions. 6. A session removed or restored (`sessions.rs:754`, `:676`). 7. Moving Review's queue. 8. Decision, patterns, docs |
 | **B. Shell** (TS) | New `clients/desktop/ui/threads.ts` (state, no drawing), `threads.test.ts`, `threads.tsx`; `topbar.tsx`, `pane.tsx`, `main.tsx`, `lifecycle.ts`, `screens/palette.tsx`, `screens/confirm.tsx`; `clients/app/ui/panels.tsx` (`own`), `wiring.ts` (the ask), `catalog/desktop.tsx` (a turn by tab id); new `clients/desktop/tests/threads.rs`; `design/desktop/desktop.dc.html`, `design/design-system/components/bundle.js`; `docs-site/use/desktop.md`; `clients/desktop/CHANGELOG.md`; `docs/plans/20-videos-pipeline.md` | 1. The boards, "not built" until the end. 2. **A field in a flyout opened by a press inside a view takes the keys**: try it first; if it does not, the box hides the views with `overlay()` as dialogs do. 3. The list and the thread. 4. The two buttons. 5. Send. 6. Delete's words. 7. Window tests, docs, changelog |
 | **C. SDK and views** (TS) | `clients/app-sdk-ts/src/{index,ui,testing}.ts` and `test/threads.test.ts`; `clients/app/ui/sdk/{app.ts,ui.tsx}`, new `clients/app/ui/sdk/{places.ts,places.test.ts}`; `extensions/views/{review,files,changes}/`; `clients/desktop/tests/{review_view,file_comments,files_changes,changes_dialog}.rs`; `docs-site/extend/{views,components}.md`, `docs-site/use/desktop-extensions.md` | 1. `ThreadMark` and the types, first: B imports them. 2. `places.ts`. 3. `threads` and its double. 4. Review: circles, + opens the box, its queue behind "an older app". 5. Changes: + and circles in its `DiffView` (`views/diffpane.tsx`), as Review does (`desktop.tsx:551`). 6. Files: its + opens the box; a bar on the line, the circle in the + column under the pointer. 7. `orrery.toml` versions, docs |
 
@@ -450,7 +450,7 @@ By hand in the real window: the box over Changes' dialog, at 125% scale, on Wind
 
 ## 12. Decision, docs and boards of run 1
 
-**0214** (0213 is taken by the cost panel; check when building), `0214-comments-are-threads-of-a-session.md`,
+**The next free number when it is built** (0216 on 2026-12-31), `0216-comments-are-threads-of-a-session.md`,
 **proposed**. Amends 0153 §1 and 0197 §3. Its points: the app owns one store, per session; the app draws every thread
 and takes the person's words itself; the host says who wrote; only the person resolves, and no action does; a place is
 found by its text or said not found; every send of comments asks, with no "Always"; a thread is never closed or hidden
@@ -497,7 +497,7 @@ By the author: a subagent starts none (CLAUDE.md). A fresh reader should attack 
 - Figma's page on resolving was read through a search only; VS Code's from its type file.
 - How much `List` keeps ready, and every number of §9 marked "under".
 - nsh 0.6.1 declares `injectJavaScript`; that a page can answer (`onMessage`) on Windows and Mac was not tried.
-- 0214 to 0216 are free today only.
+- 0216 is free today only.
 
 ## Open questions for the user
 

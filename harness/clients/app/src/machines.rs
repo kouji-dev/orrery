@@ -817,6 +817,9 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
     ch.handle("orrery.machineRequest", move |call| {
         let machine = call.data()["machine"].as_str().unwrap_or_default().to_owned();
         let request = call.data()["request"].clone();
+        if let Some(why) = crate::host::withheld(&request) {
+            return call.reject(why.to_string());
+        }
         let Some(node) = node(&machine) else {
             return call.reject(
                 json!({ "error": format!("{machine} is not connected: Reconnect it on the Machines screen (ctrl+space m)") })

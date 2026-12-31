@@ -10,14 +10,14 @@ import { STRIP, TOP, centre, motion, viewSession } from "./shell.js";
 import { NameField, launchers, loadLaunchers, markOf, popup } from "./bits.js";
 import { draft, folderOf, sessions } from "./sessions.js";
 import { stateOf, type Run } from "./lifecycle.js";
-import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
+import { closeOthers, closeRight, closeTab as closeDeskTab, folderTabs, kindOf, moveTab, openSession, renameTab, sessionFront, showTab, shownFolder, shownTab, tabName, whereOpen, type DeskTab, type Pane } from "./tabs.js";
 import { cancelDrag, dragOver, dropAt, startDrag } from "./groups.js";
 import { overflowMenu, tabAdded, type Entry } from "./menus.js";
 import { copyKey, isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { ticker } from "./raildata.js";
 import { iconOf } from "./pane.js";
 import { StatusMark } from "./status-mark.js";
-import { renameSession, renamingSession, sessionAct, sessionEntries, sessionLine, sessionSubject } from "./session-menu.js";
+import { renameSession, renamingSession, sessionAct, sessionEntries, sessionLine, sessionSubject, sessionWriter } from "./session-menu.js";
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
 const TAB_MIN = 96;
@@ -198,7 +198,7 @@ export function Strip() {
     },
   });
   const newSession = () => {
-    draft.set({ folder: untracked(shownFolder) ?? undefined });
+    draft.set({ folder: untracked(sessionFront) ?? undefined });
     screen.set("new-agent");
   };
   return (
@@ -229,7 +229,7 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : [tabName(t()), sole() && sessionLine(sole()!)].filter(Boolean).join("\n"))}
+              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : [tabName(t()), sole() && sessionLine(sole()!), sole() && sessionWriter(sole()!)].filter(Boolean).join("\n"))}
               hoverStyle={deskTab(on()).hoverStyle}
               focusVisibleStyle={focusRing()}
               {...drag(t)}

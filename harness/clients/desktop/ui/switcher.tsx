@@ -6,7 +6,7 @@ import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, focusRing, key
 import { screen } from "app/state.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { markWord } from "app/catalog/mark.js";
-import { draft, folderOf, folders, sessions, type Session } from "./sessions.js";
+import { draft, folderOf, sessionFolders, sessions, type Session } from "./sessions.js";
 import { escCloses, launchers, loadLaunchers, flyoutAt, markOf } from "./bits.js";
 import { deskTabs, splitAsk, splitPane, swapPane, tabName, whereOpen } from "./tabs.js";
 import { H, W } from "./shell.js";
@@ -60,7 +60,7 @@ function stateText(name: string, here: string | undefined): string {
 /** The list: each folder's sessions (every session has one: `folderOf`), those matching the filter. */
 function groupsOf(q: string): { name: string; rows: Session[] }[] {
   const hit = (s: Session) => !q || `${s.name} ${s.dir ?? ""}`.toLowerCase().includes(q);
-  return folders().map((f) => ({ name: f.name, rows: sessions().filter((s) => folderOf(s.name) === f.name && hit(s)) })).filter((g) => g.rows.length);
+  return sessionFolders().map((f) => ({ name: f.name, rows: sessions().filter((s) => folderOf(s.name) === f.name && hit(s)) })).filter((g) => g.rows.length);
 }
 
 const WIDTH = 340;
