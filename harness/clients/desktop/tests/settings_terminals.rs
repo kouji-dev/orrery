@@ -2,7 +2,7 @@
 //! spaces, quotes kept), Edit, Make default, Remove (a question first when a session uses it), Found's Add, and a
 //! refusal's words.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

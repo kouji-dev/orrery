@@ -12,7 +12,7 @@
 //! - the host's events to the shell go through a relay view on `core.shell` (`fixtures/ext-panes/relay`);
 //! - a copy's pixels in its block: a view's headless screen is its own; the block's place is checked in `blocks`.
 
-mod common;
+use crate::common;
 
 use std::{
     path::{Path, PathBuf},
@@ -30,7 +30,10 @@ use nsh_testing::Headless;
 use orrery_app::host::Core;
 use serde_json::{Value, json};
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ext-panes");
+fn fixtures() -> PathBuf {
+    here().join("tests/fixtures/ext-panes")
+}
+
 const BOARD: &str = "notes:board";
 
 // ── The rig: a workspace with the fixtures installed, the host, the relay, the shell ────────────────────────────
@@ -50,7 +53,7 @@ impl Workspace {
         let _ = std::fs::remove_dir_all(&root);
         for id in ["notes", "other"] {
             copy(
-                &Path::new(FIXTURES).join(id),
+                &fixtures().join(id),
                 &root.join(".orrery/extensions").join(id),
             );
         }
@@ -218,7 +221,7 @@ fn relay(core: &Core, node: &Node, seen: &Arc<Mutex<Vec<Value>>>) -> Headless {
         // The kit's own reads (`state`, `props`) as it loads.
         call.resolve(json!({ "focused": null, "tabs": [] }));
     });
-    let bundle = orrery_app::bundles::view(&Path::new(FIXTURES).join("relay"), "relay.tsx")
+    let bundle = orrery_app::bundles::view(&fixtures().join("relay"), "relay.tsx")
         .expect("the relay compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = HostChannel::clone(&core.shell);

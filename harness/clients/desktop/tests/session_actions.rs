@@ -2,9 +2,8 @@
 //! as the host sends it, the shell's `orrery.sessionActions` answers read back, and the file the host's real store
 //! writes. The host's own half (the actions, the refusals) is tested in `src/session_actions.rs`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     sync::{Arc, Mutex},

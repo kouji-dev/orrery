@@ -3,7 +3,6 @@
 
 use std::{
     collections::BTreeMap,
-    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -148,7 +147,7 @@ fn start(disk: Disk) -> (Headless, Shared) {
             }
         });
     });
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files");
+    let dir = crate::common::here().join("../../extensions/views/files");
     let bundle = orrery_app::bundles::view(&dir, "views/file.tsx").expect("the view compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;

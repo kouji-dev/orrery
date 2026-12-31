@@ -2,9 +2,8 @@
 //! seen, what a failure leaves, the folder's menu, and whose line it is. The order of a line and the moments themselves:
 //! `ui/lines.test.ts`; the menu's items by state: `ui/menus.test.ts`; what is sent to the agent is the host's.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

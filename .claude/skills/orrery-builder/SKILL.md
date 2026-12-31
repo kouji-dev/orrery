@@ -68,9 +68,11 @@ Rules:
 - **One builder at a time, in one shared cargo folder.** Only you, or the merger while it works, start cargo, in any lane. Every other agent
   writes code and tests and checks them with `pnpm exec tsc`, `rustfmt --check` and by reading; write "no cargo, no test runs" in its brief.
   - There is one target folder for every worktree and never a second one, for a lane neither. Two worktrees' builds of one crate overwrite each other
-    there: finish with one checkout before you build the next, and `touch` a file of clients/app/ui and clients/desktop/ui in the checkout
-    you test right before its run, or the tests draw the other one's screens.
-  - Build and test with `-j 6` and `--test-threads 6`. On a processor with fast and slow cores, put the script on the fast ones first
+    there: finish with one checkout before you build the next. When the last build was another checkout's, first `touch`
+    harness/clients/app/src/lib.rs, harness/clients/desktop/src/lib.rs and harness/clients/desktop/tests/it.rs here, and the src/lib.rs of
+    each other crate a lane changed, or cargo keeps the other one's Rust. The app and the tests that draw a screen refuse to run then and name the first three (not with `--dev`);
+    the other crates have no such check. The screens need no `touch`: a debug program reads those of the checkout it runs in.
+  - Build and test with `-j 10` and `--test-threads 6`. On a processor with fast and slow cores, put the script on the fast ones first
     (a program with no window gets the slow ones on Windows, 2 to 5 times slower).
   - Tests get a throwaway home: unset every `ORRERY_*` variable and point `HOME` and `USERPROFILE` at an empty folder, with `CARGO_HOME` and
     `RUSTUP_HOME` set to the real ones. A test that forgets its own home then cannot write to the user's `~/.orrery`.

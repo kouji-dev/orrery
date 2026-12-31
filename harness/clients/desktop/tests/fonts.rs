@@ -1,7 +1,7 @@
 //! The design's three typefaces: built into the app, and named first by the kit's desktop tokens (the terminal's
 //! drawing is proven unchanged by `orrery-app`'s headless frames).
 
-mod common;
+use crate::common;
 
 use common::*;
 use orrery_desktop::fonts::FONTS;

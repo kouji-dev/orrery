@@ -243,8 +243,9 @@ export const isShell = (command: string): boolean => ["pwsh", "powershell", "cmd
  * Split and joined: in the app's engine a third of what `replace` takes on 1 MB.
  */
 export const asText = (text: string): string => text.split("\r\n").join("\r").split("\n").join("\r").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
-/** One key, or one of the terminal's own replies, as nsh hands it over; anything longer is text it pasted. */
-export const isKey = (data: string): boolean => /^(?:\x1b?[^]|\x1bO[^]|\x1b\[[0-9;?<>=]*[ -/]*[@-~])$/u.test(data);
+/** One key, or one of the terminal's own replies, as nsh hands it over; anything longer is text it pasted. The length
+ *  first: the pattern over a paste of some MB took the 2 s a call may last. */
+export const isKey = (data: string): boolean => data.length <= 64 && /^(?:\x1b?[^]|\x1bO[^]|\x1b\[[0-9;?<>=]*[ -/]*[@-~])$/u.test(data);
 
 type Rgb = [number, number, number];
 /** The 16 colours, then the default foreground and the background the terminal sits on, as `#rrggbb`. */

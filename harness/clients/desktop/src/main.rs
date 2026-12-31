@@ -62,6 +62,12 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
+    // A debug build with no checkout has no screens: said before a home is written or a node is started.
+    if args.dev.is_none()
+        && let Err(why) = orrery_desktop::try_shell()
+    {
+        return fail(&why);
+    }
     // Before anything else, and before any thread: the PATH a terminal has (an app opened from the Finder gets the
     // system's bare one). The background service and every session inherit it; so does looking for the agents.
     let login_path = <orrery_platform::Os as orrery_platform::Processes>::login_path();

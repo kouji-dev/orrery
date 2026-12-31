@@ -2,10 +2,9 @@
 //! dragged by the headless driver's finger: the list's width follows, stays in its bounds, and is saved once a drag
 //! (`setStored("listWidth")`). At 1100 by 700: the list 360 wide until a drag, then 240 to 780 (the diff keeps 320).
 
-mod common;
+use crate::common;
 
 use std::{
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -71,7 +70,7 @@ fn dialog(kept: Value) -> (Saves, Headless) {
         };
         call.resolve(answer);
     });
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/changes");
+    let dir = common::here().join("../../extensions/views/changes");
     let mut config = EngineConfig::new(
         orrery_app::bundles::view(&dir, "views/desktop.tsx").expect("the view compiles"),
     );

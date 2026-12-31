@@ -10,10 +10,26 @@ edition.workspace = true
 rust-version = "1.97"
 license.workspace = true
 repository.workspace = true
+# The tests are one program, `tests/it.rs`, which lists their files: each program links the whole app (68 MB).
+autotests = false
 
 [[bin]]
 name = "orrery-desktop"
 path = "src/main.rs"
+
+[[test]]
+name = "it"
+
+# Its error report must hold only its own lines, and a process has one error log.
+[[test]]
+name = "feedback"
+
+# Both compile `src/update.rs` with its own tests, whose folders are named by the process.
+[[test]]
+name = "update"
+
+[[test]]
+name = "update_e2e"
 
 [dependencies]
 # The node, the sessions, the views and `@getorrery/app/ui`: the app's, never a copy (plan 58).

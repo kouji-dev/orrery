@@ -87,11 +87,11 @@ const OPENS: &str = "import { host, mount } from \"nsh\";\nimport { OrreryTab } 
 
 /// The shell's modules, entered by `entry`.
 fn bundle_mounting(entry: &str) -> Bundle {
-    let mut chunks: Vec<Chunk> = orrery_app::bundles::SHELL
+    let mut chunks: Vec<Chunk> = orrery_app::bundles::shell_modules()
         .iter()
         .map(|(rel, code)| Chunk::source(orrery_app::compile::chunk_id(rel), (*code).to_owned()))
         .collect();
-    let orrery = orrery_app::bundles::SHELL
+    let orrery = orrery_app::bundles::shell_modules()
         .iter()
         .find(|(r, _)| *r == "orrery.ts")
         .map(|(_, c)| (*c).to_owned())

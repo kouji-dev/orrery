@@ -1,7 +1,7 @@
 //! The shell's screens, pressed and typed through: Commands, Keys, Settings, Add-ons, Machines, Layout and Welcome,
 //! with what each writes through the host read off the fake (`common`).
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

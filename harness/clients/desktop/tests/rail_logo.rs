@@ -1,7 +1,7 @@
 //! The compact rail's logo: always shown over the icons-only rail, the button that opens the rail in its place under
 //! the pointer; the rail opens and closes in a motion drawn over the centre, which is resized once per toggle.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::Headless;

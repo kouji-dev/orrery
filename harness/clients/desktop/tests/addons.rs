@@ -2,7 +2,7 @@
 //! details, the remove that keeps the configuration, the keys and the list's states, over the list as
 //! `orrery ext browse --json` gives it (`orrery-registry/src/browse.rs` `Row`).
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{Arc, Mutex},

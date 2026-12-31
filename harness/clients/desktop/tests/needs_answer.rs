@@ -3,7 +3,7 @@
 //! `orrery.terminalAnswer` once, with the question's id, and opens nothing; a refusal is said and the row follows the
 //! next state. The list itself and a press on a row: `chrome.rs`.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

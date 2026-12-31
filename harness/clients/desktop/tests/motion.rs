@@ -1,7 +1,7 @@
 //! `[layout] motion` (and, unset, the computer's reduce-motion setting): off, the rail lands at its new width at
 //! once, with no slide drawn over the centre; on, it slides whatever the computer says.
 
-mod common;
+use crate::common;
 
 use std::sync::{
     Arc,

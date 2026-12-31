@@ -11,7 +11,7 @@
 //! - No step selects text in a `TextView`: the preview's selection is the platform's `onSelectionChange` event
 //!   (`text`, `start`, `bounds`), dispatched to the views around the paragraph (the TextView's root hears it).
 
-mod common;
+use crate::common;
 
 use std::{
     collections::HashMap,
@@ -37,7 +37,7 @@ const SESSION: &str = "t-01";
 const COLUMN: &str = "label:Comment on lines: press + beside a line, drag over more, release";
 
 fn files_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files")
+    here().join("../../extensions/views/files")
 }
 
 /// What the fake node holds (path -> text) and every call the view made.

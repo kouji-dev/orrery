@@ -1,7 +1,7 @@
 //! The bottom strip (decision 0165: one line of 22): the status items on the left, Performance's footer view at the
 //! right end, and its details as a dialog, asserted through the blocks the shell posts (`orrery.blocks`).
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Points, Size};

@@ -3,9 +3,8 @@
 //! prefixes, and enter on a session (it opens), a folder (it comes to the front) or a file (`open-file` to Files, which
 //! opens it in the tab's Files pane).
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use serde_json::json;

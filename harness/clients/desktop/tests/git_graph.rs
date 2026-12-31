@@ -107,7 +107,7 @@ fn graph_view(dir: &Path) -> Headless {
             "truncated": false,
         }));
     });
-    let ext = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/git-graph");
+    let ext = crate::common::here().join("../../extensions/views/git-graph");
     let bundle =
         orrery_app::bundles::view(&ext, "views/panel.tsx").expect("the Git graph view compiles");
     let mut config = EngineConfig::new(bundle);

@@ -2,7 +2,7 @@
 //! shows the next session that needs you, around the end, and says so when none does; `back` and `forward` (alt+← and
 //! alt+→ in every preset) walk what was shown, over a tab closed since.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::Headless;

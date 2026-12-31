@@ -13,7 +13,8 @@
 //
 // Limits: Windows x64 and Apple silicon only; a cross-built Windows app was run on Windows by the release's smoke
 // job only, never by hand; macOS is ad-hoc signed (Gatekeeper asks the person to open it by
-// hand) and was never run from here; `--profile debug` makes an installer that shows a console.
+// hand) and was never run from here; `--profile debug` makes an installer that shows a console, and with `--no-build`
+// its app opens only when that debug build was made with ORRERY_EMBED_SCREENS=1.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -184,6 +185,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const out = resolve(root, opts.out);
     mkdirSync(out, { recursive: true });
     if (opts.build) {
+      // A debug build reads its screens from a checkout, which an installed copy has not.
+      if (opts.profile === 'debug') process.env.ORRERY_EMBED_SCREENS = '1';
       // One cargo run for the app, `orrery` and the extensions: two runs resolve different features and compiled
       // 254 crates twice (44 of 122 minutes on the Windows runner). A cross build keeps its own run for `--target`.
       if (cross(process.platform, process.arch)) {

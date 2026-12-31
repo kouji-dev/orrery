@@ -168,7 +168,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const clock = (ms = Date.now()) => new Date(ms).toTimeString().slice(0, 8);
   const lane = new AsyncLocalStorage();
   const say = (text) => console.log(`\n=== ${text}`);
-  const baseEnv = { ...process.env, CARGO_TARGET_DIR: TARGET_DIR, RUSTUP_TOOLCHAIN: RUST_VERSION, CARGO_BUILD_JOBS: String(o.jobs) };
+  const baseEnv = {
+    ...process.env, CARGO_TARGET_DIR: TARGET_DIR, RUSTUP_TOOLCHAIN: RUST_VERSION, CARGO_BUILD_JOBS: String(o.jobs),
+    // The desktop's tests open its screens as a release holds them. For every cargo run: a change of it builds again.
+    ORRERY_EMBED_SCREENS: '1',
+  };
   // The tests set their own home; a value from this shell would take it from them.
   delete baseEnv.ORRERY_HOME;
   delete baseEnv.ORRERY_HARNESS_BIN;

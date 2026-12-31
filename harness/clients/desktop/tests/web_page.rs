@@ -5,7 +5,7 @@
 //!
 //! Not proven here: the page drawn in a child window (WebView2, WKWebView); only the window shows it.
 
-mod common;
+use crate::common;
 
 use std::{
     path::PathBuf,
@@ -20,7 +20,7 @@ use nsh_testing::Headless;
 use serde_json::{Value, json};
 
 fn web_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/browser")
+    common::here().join("../../extensions/views/browser")
 }
 
 /// Every call the page made: `orrery.app`'s and `orrery.serveLocal`'s, in order.

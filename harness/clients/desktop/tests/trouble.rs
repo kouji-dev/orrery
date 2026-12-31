@@ -1,7 +1,7 @@
 //! `config-ade.toml` that does not read (decision 0200), in the whole shell: the tabs of the setup before are shown and
 //! never go over the file, and once it reads its own tabs win, with nothing that runs stopped or attached again.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::Headless;

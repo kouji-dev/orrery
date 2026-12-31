@@ -2,7 +2,7 @@
 //! (`extensions/views/changes/views/desktop.tsx`), headless with the desktop's params: a view's `orrery.app` and
 //! `view.*` calls answered here as the host and a node would, git's answers from a fake repository.
 
-mod common;
+use crate::common;
 
 use std::{
     path::{Path, PathBuf},
@@ -152,7 +152,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
 }
 
 fn changes_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/changes")
+    common::here().join("../../extensions/views/changes")
 }
 
 /// The board's colours, graphite (`palette` in the kit): `--vcs-modified`, `--vcs-conflicted`, `--vcs-deleted`.

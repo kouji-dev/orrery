@@ -1,7 +1,7 @@
 //! `[new-session] model` and `effort`: Settings › New session shows them for Run's agent and writes them (a new Run
 //! clears both), New session opens with them picked, and a value that does not hold falls back and is said.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

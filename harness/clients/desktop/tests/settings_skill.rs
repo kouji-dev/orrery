@@ -3,7 +3,7 @@
 //! row per agent found with Install, Update and Remove. The host here is the real one (`orrery_desktop::skills`)
 //! over a scratch home: no test writes a real agent's folder.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

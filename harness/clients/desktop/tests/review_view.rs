@@ -3,7 +3,7 @@
 //! is shown, cached per path and dropped on `r`. git's answers come from a fake repository. Its comments are the app's
 //! threads (decision 0217), drawn between the lines.
 
-mod common;
+use crate::common;
 
 use std::{
     path::{Path, PathBuf},
@@ -57,7 +57,7 @@ fn patch(path: &str) -> String {
 }
 
 fn review_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/review")
+    common::here().join("../../extensions/views/review")
 }
 
 fn start(repo: Arc<Mutex<Repo>>) -> Headless {

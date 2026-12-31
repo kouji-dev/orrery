@@ -224,7 +224,7 @@ test("text for a program: no control character but tabs and line breaks", () => 
 
 test("what the terminal hands over: one key passes, more is text", () => {
   for (const k of ["a", "é", "👍", "\r", "\x7f", "\x1b", "\x1b[A", "\x1b[1;5D", "\x1b[3~", "\x1bOP", "\x1bb", "\x1b\x7f"]) assert.ok(isKey(k), JSON.stringify(k));
-  for (const t of ["ab", "a\r", "\x1b[A\r", "ls\x03", "\x1b[201~\r"]) assert.ok(!isKey(t), JSON.stringify(t));
+  for (const t of ["ab", "a\r", "\x1b[A\r", "ls\x03", "\x1b[201~\r", `\x1b[${"1;".repeat(40)}m`]) assert.ok(!isKey(t), JSON.stringify(t));
 });
 
 test("drop: a file URL is the local path, a drive with Windows' separators", () => {

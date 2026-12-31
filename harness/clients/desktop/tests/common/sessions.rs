@@ -1,6 +1,6 @@
 //! The host's sessions store, faked (`orrery.sessions` and its calls, as `app/src/sessions.rs` answers them: the
-//! whole list after each), for the tests of the rail, its menus and Go to. Included by path (`common/mod.rs` stays
-//! as it is): `#[path = "common/sessions.rs"] mod store;`.
+//! whole list after each), for the tests of the rail, its menus and Go to: `use crate::common::sessions as store;`.
+//! One module for every file, so `NEXT_FILE` gives each `HostFile` a folder of its own.
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};

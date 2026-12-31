@@ -1,7 +1,7 @@
 //! Settings › Your agent (decision 0213, boards `#settings-agent` and `#agent-ask-first`): what stands now, the first
 //! yes and what it writes, the choices, and nothing asked of the host before the page opens.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

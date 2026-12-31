@@ -15,7 +15,10 @@ user's go-ahead.
 
 1. **Notes first.** Add `## X.Y.Z` to `harness/clients/desktop/CHANGELOG.md`: what the person updating sees or can
    do now, one line each, no commit prefixes, no decision numbers. The release refuses to build without it.
-2. Bump `harness/clients/desktop/Cargo.toml` and the `orrery-desktop` entry of `Cargo.lock`. Commit, tag `vX.Y.Z`,
+2. Bump `harness/clients/desktop/Cargo.toml` and the `orrery-desktop` entry of `Cargo.lock`. Then test the screens as a
+   release holds them, which no other check does (a debug build reads them from the checkout):
+   `ORRERY_EMBED_SCREENS=1 cargo test -p orrery-desktop --test it -j 10 -- shell::`. It must run more than 0 tests; it costs
+   one rebuild there and one back. Commit, tag `vX.Y.Z`,
    push `HEAD:main` (fast-forward), push the tag, `git fetch origin main:main`, check HEAD = main = origin/main.
 3. `gh workflow run "Desktop release" -R kouji-dev/orrery --ref main -f tag=vX.Y.Z -f publish=true`, then watch it
    (`gh run watch`). It opens a draft on `kouji-dev/orrery-releases`, builds Windows on Linux (cargo-xwin) and Mac on

@@ -5,7 +5,7 @@
 //!
 //! The window is 1280 by 800: the body is 800 - 32 - 22 = 746 points tall, the full rail 256 wide (255 inside its border).
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Points, Size};

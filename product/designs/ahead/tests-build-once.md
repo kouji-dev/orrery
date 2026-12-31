@@ -3,7 +3,20 @@
 Item: `Fmybnc0l0bn3o` (P1, user, 2026-12-31). Paths are under `harness/` unless they start with `product/`, `.claude/`,
 `.github/` or `scripts/`. Code was read on 2026-12-31 in the worktree `improvements`, with run 31 uncommitted in it.
 **Nothing was built and no test was run.** Times come from the file dates in the shared target folder. What is estimated says so.
-No second agent has attacked this design (a subagent starts none here): §9 lists what I tried to break myself.
+A second agent attacked it on 2026-12-31 by reading the code and nsh 0.6.1 (nothing built). What it changed is marked **[R]**.
+
+## [R] Verdict of the review
+
+- **Build step 1 now, with R1 to R4. Step 2 after it, kept only if the measures of §8 say so.** Step 1 alone takes a screen change from minutes to nothing,
+  with about 8 files. Step 2 helps only a build of all the tests: about 30 s on a quiet machine (56 programs in 58 s in the night, against about 27 s for `it`),
+  minutes on a busy one. It makes "change one test file, run it" slower: 4 to 16 s becomes about 27 s.
+- **R1. The `touch` lines of the skill were also what rebuilt the Rust code of this checkout.** Taking them out lets the program of another worktree pass for this one.
+  The program now refuses to run in a checkout that did not build it (§3), and the skill keeps a `touch`, of the Rust files.
+- **R2. A lane without step 1 would test old screens in silence.** The new build script no longer watches `ui`, cargo keeps that answer for every worktree, and the lane's library
+  still finds the old `shell.rs`. The new script deletes that file, and step 1 goes into every lane at once (§3, §7).
+- **R3. Nothing would test the embedded screens any more.** CI is started by hand and builds debug; the desktop release runs no test, and its smoke run only sees that the program stays up.
+  `ORRERY_EMBED_SCREENS=1` embeds them in a debug build (§3).
+- **R4. A file saved broken under `--dev` would end the app.** `sdk_modules()` falls back to the built-in screens; in a debug build that would be a panic, kept for the life of the program (§3).
 
 ## For the review: look here first
 
@@ -82,7 +95,12 @@ What we give up: a debug program needs a checkout beside it. The library then ha
 2. `CARGO_MANIFEST_DIR` **read at run time**;
 3. the current folder.
 
-Never a path baked in at compile time: with one target folder it can name another worktree, and the wrong screens would show with no word about it.
+Never **use** a path baked in at compile time: with one target folder it can name another worktree, and the wrong screens would show with no word about it.
+
+**[R] Compare it instead.** `checkout(built: &str)` takes the caller's own `env!("CARGO_MANIFEST_DIR")`. In cases 2 and 3, when that folder is not in the checkout found (both canonical),
+it refuses: `this program was built in <A> and runs in <B>: touch harness/clients/app/src/lib.rs, harness/clients/desktop/src/lib.rs and harness/clients/desktop/tests/it.rs in <B>, then build again`.
+Three callers, one per crate whose code can be the other worktree's: `bundles.rs`, the desktop's `lib.rs`, and the tests' `here()`. Case 1 is not compared.
+Limit: the crates below them (`orrery-config`, `orrery-policy`…) are not covered; touch those a lane changed.
 
 | Case | What happens |
 |---|---|
@@ -92,6 +110,8 @@ Never a path baked in at compile time: with one target folder it can name anothe
 | A debug exe copied elsewhere, no `--dev`; or Windows starts it from a notification | It does not open. It says: `this debug build reads its screens from an Orrery checkout and found none: start it in the checkout, or give --dev <checkout>` |
 | Several worktrees, one target | Each program reads its own worktree's screens |
 | A screen that does not compile | The build passes; each test that needs it fails with the file and the code frame |
+| **[R]** A file of `app/ui` saved broken under `--dev`, then a view loads | The view says the error, as for a broken file of its own; the app goes on |
+| **[R]** `desktop-package.mjs --profile debug` (the setup of `docs/manual-testing.md`) | It builds with `ORRERY_EMBED_SCREENS=1`; without that the installed copy does not open |
 | A screen saved while tests run | A program reads the screens once, at its first need, and keeps them |
 | A release (`PROFILE=release`, so also `cargo test --release`) | Embedded and watched, as today. build.rs stops if it finds no screen |
 
@@ -103,13 +123,16 @@ debug builds. A release passes a list that is never empty, so it never looks on 
 1. `clients/app/build.rs` and `clients/desktop/build.rs`
    - Always print `cargo:rerun-if-changed=build.rs`. Without any such line cargo watches the whole package
      ([build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-changed)).
-   - `PROFILE` is `release`: print `rerun-if-changed=ui`, compile, `assert!(!modules.is_empty())`. Else `modules` is an empty list.
+   - `PROFILE` is `release`, **[R]** or `ORRERY_EMBED_SCREENS` is set: print `rerun-if-changed=ui`, compile, `assert!(!modules.is_empty())`. Else `modules` is an empty list.
+     Always print `cargo:rerun-if-env-changed=ORRERY_EMBED_SCREENS`.
    - **Write `screens.rs`, not `shell.rs`.** An older checkout shares this folder. With the same name its library could take our empty list and
      open an empty window. With a new name both files stay side by side.
+   - **[R] Delete `shell.rs` from `OUT_DIR`.** Else an older checkout keeps the last one: its `ui` is watched no more (the kept answer of the script says `build.rs` only),
+     so it tests old screens and passes. Without the file its build stops on that line.
    - The desktop's icon step stays in both builds.
 2. `clients/app/src/bundles.rs`
    - `include!` takes `screens.rs`. `SHELL` becomes private.
-   - Add `pub type Modules = &'static [(&'static str, &'static str)];`, `pub fn checkout() -> Result<PathBuf, String>` over a private
+   - Add `pub type Modules = &'static [(&'static str, &'static str)];`, `pub fn checkout(built: &str) -> Result<PathBuf, String>` over a private
      `find_checkout(from: impl Iterator<Item = PathBuf>)`, and:
 
      ```rust
@@ -119,27 +142,36 @@ debug builds. A release passes a list that is never empty, so it never looks on 
      ```
 
      It leaks the compiled text once per folder (about 2 MB in all), so `shell_modules()`, `ui_module()` and `shell_module()` keep their types.
-   - `try_shell_modules() -> Result<Modules, String>` keeps it in a `LazyLock`; `shell_modules()` is that, or a panic with the reason.
-     `shell_module` and `tree` use `shell_modules()`.
+   - `try_shell_modules() -> Result<Modules, String>` keeps it in a `LazyLock`; `shell_modules()` is that, or a panic with the reason, for tests only.
+     **[R]** `shell_module`, `sdk_modules` and `tree` use `try_shell_modules()?` and return its error through `view()`: no panic in the running app.
    - Pass `SHELL` to `screens` and test `built.is_empty()` there: `SHELL.is_empty()` on the constant itself trips clippy's `const_is_empty`.
 3. `clients/desktop/src/lib.rs`
    - `include!` takes `screens.rs`. `try_shell() -> Result<Bundle, String>` builds the bundle from both lists; `shell()` is
      `try_shell()` or a panic with the reason, for the tests.
    - In `look`, `Look::new(APP_ID, Arc::new(try_shell))`. `window.rs` already prints that error and ends with a failure.
+   - **[R]** With `dev`, call `try_shell_modules()` once after `dev_ui`: the copy the views fall back to is then the one of the start, as the built-in one was. It costs one more compile at the start.
 4. `clients/app/tests/catalog.rs`: `bundles::SHELL` becomes `bundles::shell_modules()` (two places).
 5. `clients/app/tests/chords.rs` (`include_str!("../../desktop/ui/keys.ts")`) and `clients/desktop/tests/winbuttons.rs`
    (`include_str!("../ui/winbuttons.tsx")`): read the file at run time from `checkout()`. An `include_str!` still builds again on that file.
 6. `clients/desktop/tests/shell.rs`: `dev_compiles_the_shell_from_a_checkout` takes `checkout()`, not `env!`.
-7. `.claude/skills/orrery-builder/SKILL.md`, "Runs overlap": the lines that ask to `touch` a file of both `ui` folders before each test run go.
-   They are the reason a run builds everything again today.
+7. `.claude/skills/orrery-builder/SKILL.md`, "Runs overlap": **[R]** the `touch` of both `ui` folders before each test run becomes
+   a `touch` of the two `src/lib.rs` (and `tests/it.rs` after step 2), only when the last build was another checkout's. Without it cargo takes the other one's Rust (§9).
 8. `docs/manual-testing.md`: "Without `--dev` a view gets the components built into the app" holds for a release; say what a debug build does and its limit.
+   **[R]** The paragraph on `--profile debug --no-build` too: the debug build it packs must have been made with `ORRERY_EMBED_SCREENS=1`.
+9. **[R]** `scripts/release/desktop-package.mjs`: a debug build gets `ORRERY_EMBED_SCREENS=1` in its environment. `.github/workflows/test.yml` (the `harness` job) and the test step
+   of `scripts/release/local-harness.mjs` set it too: their tests stay on embedded screens, as today (the second has its own target folder).
+10. **[R]** `.claude/skills/desktop-release/SKILL.md`, before the tag: `ORRERY_EMBED_SCREENS=1 cargo test -p orrery-desktop --test it -j 6 -- shell::` (`--test shell` before step 2).
+    In the shared folder it costs one rebuild there and one back.
 
 `shell_from`, `stamp` and `--dev` do not change. Decision 0141 §2 ("bundled at build time and embedded") stays true of what ships.
 
 ### New tests
 
 - `bundles.rs`: `a_folder_with_no_checkout_above_it_is_refused_with_the_fix`; `built_in_screens_are_taken_as_they_are` (a one-entry list with a `ui` that
-  does not exist gives the list back); `a_debug_build_holds_no_screens` (`#[cfg(debug_assertions)]`).
+  does not exist gives the list back); **[R]** `a_program_built_in_another_checkout_is_refused_with_the_fix`.
+- **[R]** `desktop/tests/shell.rs`: `the_screens_are_built_in_only_when_asked`: both lists are full in a release or with `ORRERY_EMBED_SCREENS` set, else empty. The other tests of the file then
+  open the embedded ones. (It replaces `a_debug_build_holds_no_screens`, which would fail in CI.)
+- **[R]** `views.rs`: a view loaded while the kit does not compile gives an error, not a panic.
 
 ## 4. Step 2: one desktop test program
 
@@ -167,6 +199,9 @@ C is the way back if one program compiles too slowly (§8).
 | `CARGO_BIN_EXE_*`, insta | None in the desktop's tests |
 | Names | The 74 file names are 74 modules; none is a dependency's name |
 | rustls | Each copy ignores "already installed" |
+| **[R]** nsh 0.6.1, one process | Each file already runs its tests on threads of one process, so nothing new in kind. `Headless` takes no lock (0.8.1 has one, `FAKES_IN_USE`: look again at that upgrade), each engine has its own thread of 8 MB, joined at drop |
+| **[R]** `fonts::register`, `log::init` | One per process; no test calls either |
+| **[R]** Memory over 950 tests | **Not known**: read only. §8 has a limit |
 
 ### Files that stay apart
 
@@ -187,10 +222,11 @@ C is the way back if one program compiles too slowly (§8).
    `common/mod.rs` gets `pub mod sessions;`.
    (`delete_worktree`, `folder_lines`, `folders`, `goto`, `lifecycle`, `menu`, `menus`, `named_menus`, `new_session_folder`, `orrery_session`,
    `places`, `rail`, `session_actions`, `session_create_remove`, `session_lines`, `sessions_rail`, `written_lines`)
-5. `common/mod.rs` gets `pub fn here() -> PathBuf`: `checkout()` and `harness/clients/desktop`. The 19 `env!("CARGO_MANIFEST_DIR")` of the tests become
+5. `common/mod.rs` gets `pub fn here() -> PathBuf`: `checkout(env!("CARGO_MANIFEST_DIR"))` and `harness/clients/desktop`; **[R]** `start_with` calls it, so every test of the shell compares. The 19 `env!("CARGO_MANIFEST_DIR")` of the tests become
    `here()`; the three `const FIXTURES` (`ext_panes`, `file_viewers`, `named_menus`) become a function. `files_large`, `files_unsaved`, `git_graph`
    and `markdown`, which have no `mod common`, call `crate::common::here()`.
-6. `docs/manual-testing.md` (the paragraph with `--test <file>`): the commands below.
+6. `docs/manual-testing.md` (the paragraph with `--test <file>`): the commands below. **[R]** And `extensions/views/files/README.md`, lines 114 to 120: four commands
+   (`files_changes`, `files_unsaved`, `files_large`, `file_comments`). No other live page, skill, checklist, script or `CLAUDE.md` names a desktop test program (`git grep`); old plans stay as written.
 
 `feedback.rs`, `update.rs`, `update_e2e.rs` and `asks_wait.rs` do not change.
 
@@ -202,7 +238,7 @@ cargo test -p orrery-desktop --test it -j 6 -- --exact keys::<test>             
 cargo test -p orrery-desktop --test it --test feedback --test update --test update_e2e -j 6 -- --test-threads 6
 ```
 
-The filter is a part of the name: `tabs::` also runs `view_tabs::`, `rail::` also `sessions_rail::`.
+The filter is a part of the name: `tabs::` also runs `view_tabs::`, `rail::` also `sessions_rail::`. **[R]** A name with a typing mistake runs 0 tests and passes, where `--test` refused it: read the count.
 
 ### orrery-app and orrery-cli
 
@@ -291,6 +327,10 @@ Before step 2 `$tests` is every file: `$tests = (Get-ChildItem harness/clients/d
 | 4 | §6 | 2 |
 | 5 | With the user's yes and no other build running: `cargo clean -p orrery-desktop` (every old test program and incremental folder of the crate), then the `disk-purge` skill for the rest | 2 |
 
+**[R] Lanes.** `loop-b`, `loop-c` and `loop-d` get step 1's patch in the same hour, before any of them is built again (R2). For step 2, `loop-b` changes 38 files under `tests/`,
+and one of them (`settings_updates.rs`) at the lines step 2 changes, so either order holds. Its new files (`accounts`, `search_view`, `settings_variables`) and `loop-c`'s (`extension_asks`)
+need their header, `env!` and `mod` line changed by hand; no merge does it. `loop-c` and `loop-d` change `desktop/src/lib.rs` in other lines.
+
 Steps 1 and 2 go in one run: between them each of 77 programs compiles the screens for itself, which adds about 1 to 2 minutes to a full sweep.
 
 Tests to run at the end: `it`, `feedback`, `update`, `update_e2e`, `orrery-app`'s `bundles::`, `--test catalog`, `--test chords`. And by hand:
@@ -304,7 +344,8 @@ Tests to run at the end: `it`, `feedback`, `update`, `update_e2e`, `orrery-app`'
 | S | 293 s (4 min 53) | under 5 s, 0 crates compiled | any `Compiling` line |
 | Screens compiled at the first test | in build.rs, under 1 s | under 2 s, once per program | over 2 s: `[profile.dev.package.nsh-bundler] opt-level = 3`, measure again |
 | R, desktop programs | 271 s, 77 programs | under 60 s, 4 programs (estimate: 27 s for `it` by the proxy, plus the library and the small ones) | over 90 s |
-| T, one test file | 4 to 16 s | under 20 s (estimate) | over 20 s: option C, split `it` in two: tests of the shell, tests of an extension's view |
+| T, one test file | 4 to 16 s | **[R]** about 27 s by the proxy of §2, less if incremental helps (the 20 s written here had no source) | over 30 s: option C, split `it` in two: tests of the shell, tests of an extension's view |
+| **[R]** Peak memory of `it`, 6 threads | not measured | under 2 GB, flat over the run | over 4 GB or growing: option C |
 | Tests listed | 871 | 871 + the new ones, the same names after `<file>::` | one missing |
 | Disk of one set of desktop test programs | about 8 GB | under 0.6 GB | |
 
@@ -314,19 +355,19 @@ Tests to run at the end: `it`, `feedback`, `update`, `update_e2e`, `orrery-app`'
 
 | What | Then |
 |---|---|
-| Two worktrees, same target | Screens are right in each. **The Rust code can still be the other's**: cargo compares dates, not text. Touch the crate's `src` as today. Not fixed here |
-| An older checkout builds beside a new one | Two generated files, `shell.rs` and `screens.rs` (§3, edit 1). If `screens.rs` is missing: touch that crate's `build.rs` |
-| One test ends the process (overflow, abort) | The rest of `it` does not run. The last names printed show where; run the files after it by name |
+| Two worktrees, same target | Screens are right in each. **The Rust code can still be the other's**: cargo compares dates, not text. **[R]** For the app, the desktop and their tests the program refuses and says what to touch (§3) |
+| An older checkout builds beside a new one | **[R]** The older one stops on the missing `shell.rs`: bring step 1 into it, or touch its `build.rs`. If `screens.rs` is missing: touch that crate's `build.rs` |
+| One test ends the process (overflow, abort) | The rest of `it` does not run. **[R]** The names printed are of finished tests, never of the one that ended it: run again with `--test-threads 1`, which prints a name before its test, then `--skip` it for the rest |
 | One test hangs | It holds one of 6 threads. libtest names a test after 60 s |
 | A test that needs a quiet machine is now beside others | `--test-threads 6`; if it still fails, it gets a `[[test]]` of its own, with its reason in `Cargo.toml` |
 | A lane adds a file to `tests/` | `every_test_file_is_in_a_program` fails and says the line to add |
 | A lane still has `mod common;` in a file | Compile error at that line (no `keys/common.rs`): change it to `use crate::common;` |
-| CI | It runs all test programs of each crate, by no name for desktop: nothing to change |
+| CI | It runs all test programs of each crate, by no name for desktop. **[R]** One change: `ORRERY_EMBED_SCREENS` (§3, edit 9) |
 | Interrupted build | As today: cargo builds that program again |
 
 ## 10. Impact
 
-- **Files:** 2 build scripts, 2 library files, 2 app tests, 74 desktop test files (one to four lines each), 1 new file, 1 `Cargo.toml`, 2 notes.
+- **Files:** 2 build scripts, 2 library files, 2 app tests, **[R]** 2 release scripts, 1 workflow, 2 skills, 1 README, 74 desktop test files (one to four lines each), 1 new file, 1 `Cargo.toml`, 2 notes.
 - **People:** nothing changes in a release. No screen, key, config key or public page changes: no mockup, clip or docs-site page.
 - **Those who build Orrery:** a debug app needs its checkout; `--test keys` becomes `--test it -- keys::`.
 - **Decisions and invariants:** none broken. 0141 §2 describes the shipped app and stays true; the limit of a debug build goes in `docs/manual-testing.md`.
@@ -336,3 +377,25 @@ Tests to run at the end: `it`, `feedback`, `update`, `update_e2e`, `orrery-app`'
 - Step 1: revert its commit. The build scripts compile the screens again at the next build; no data is involved.
 - Step 2: delete `tests/it.rs`, `autotests` and the `[[test]]`s; put `mod common;` back in 69 files and the two lines in 17. A revert does it, since no file moved.
 - To hold a debug build with its screens inside, once: `cargo build --release`.
+
+## 12. Results (run 32, 2026-12-31)
+
+Same machine, fast cores. Before: one run with 6 jobs, repeated once. After: 10 jobs, the user's choice.
+
+| | Before, 6 jobs | Before, 12 jobs | After, 10 jobs |
+|---|---|---|---|
+| S, a screen (counted as R before: it built the same) | 300 s, 358 s | 176 s | 3.8 s, 0 crates compiled |
+| R, the app's Rust, all desktop tests | 300 s, 358 s | 176 s | 28.5 s |
+| T, one test file | 17 s | not measured | 19.9 s, 20.6 s |
+| Peak memory of `it`, 6 threads | not measured | | 365 MB, sampled every 6 s |
+| Tests listed | 960 | | 962: the same names and the two new ones |
+
+- **Step 2 stays:** R is ten times shorter, T is 3 s longer, under the 30 s of the split rule.
+- **Limits of these numbers:** R changed its jobs too, so part of its gain is the jobs. The runs after were not repeated for S and R.
+- **Changed while proving:** a program that finds no checkout, or another one, says so before it writes its home or starts a node (`main.rs`).
+  `isKey` looks at the length first: a paste of 9.6 MB was at the 2 s a call may last, and its test failed on this machine before this change too.
+- **Not done:** step 5 (freeing the old build folders) waits for the user's yes. Loading the screens from a Mac or Linux checkout was not tried.
+- **Tests:** in the first whole run 814 of 815 of `it` passed (the paste, fixed). In the last one 814 of 815: `a_view_that_stops_hands_over_before_the_next_starts`
+  failed once with other programs working, then passed 28 times out of 28. A stopping view has about 100 ms for its last word (nsh); it is in the bucket.
+  orrery-app: all 434 passed, 5 ignored. clippy on both crates is clean; on the tests it has old remarks, which nothing checks today.
+- **Review:** one agent for quality, performance and security, since nothing that ships changes but `isKey` and an earlier check at the start. Its five points are fixed.

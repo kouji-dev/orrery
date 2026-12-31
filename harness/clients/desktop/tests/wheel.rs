@@ -1,7 +1,7 @@
 //! The mouse wheel over the lists that scroll (`Headless::wheel` on a Windows desktop: the wheel goes to the scroll
 //! view the platform's rule picks under the pointer): the rail of folders, Go to (a windowed list), Add-ons and Commands.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Points, geometry::point};

@@ -5,13 +5,13 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, LazyLock},
     time::SystemTime,
 };
 
 use nsh_engine::{Bundle, Chunk};
 use orrery_app::{
-    bundles,
+    bundles::{self, Modules},
     compile::{chunk_id, modules},
     window::Look,
 };
@@ -23,7 +23,7 @@ pub mod session_actions;
 pub mod shell_ask;
 pub mod skills;
 
-include!(concat!(env!("OUT_DIR"), "/shell.rs"));
+include!(concat!(env!("OUT_DIR"), "/screens.rs"));
 
 /// What the shell may reach outside its VM: the host's functions and the clipboard, as the app's shell; and its main
 /// window (`application`): the top bar is its title bar, with its own minimize, maximize and close (`ui/winbuttons.tsx`);
@@ -53,13 +53,37 @@ mod capabilities {
     }
 }
 
-/// The desktop shell as built into this binary: `ui/main.tsx` and its modules, and the app's shell modules
-/// (its state, its node calls, its components) as `app/<path>`.
+/// How many of the desktop's own screens this program holds inside, as [`bundles::built_in`].
+pub fn built_in() -> usize {
+    SHELL.len()
+}
+
+/// The desktop shell: `ui/main.tsx` and its modules, and the app's shell modules (its state, its node calls, its
+/// components) as `app/<path>`. Built into this binary, or in a debug build read from its checkout, once.
+///
+/// # Errors
+///
+/// As [`bundles::screens`].
+pub fn try_shell() -> Result<Bundle, String> {
+    static OWN: LazyLock<Result<Modules, String>> = LazyLock::new(|| {
+        bundles::screens(
+            SHELL,
+            env!("CARGO_MANIFEST_DIR"),
+            "harness/clients/desktop/ui",
+        )
+    });
+    let own = OWN.clone()?;
+    let app = bundles::try_shell_modules()?;
+    Ok(bundle(own.iter().copied(), app.iter().copied()))
+}
+
+/// [`try_shell`] for a test, which fails with the reason.
+///
+/// # Panics
+///
+/// When it is an error.
 pub fn shell() -> Bundle {
-    bundle(
-        SHELL.iter().copied(),
-        bundles::shell_modules().iter().copied(),
-    )
+    try_shell().unwrap_or_else(|why| panic!("{why}"))
 }
 
 fn bundle<'a>(
@@ -190,13 +214,15 @@ pub fn look(dev: Option<PathBuf>) -> Look {
                     })
                     .filter(|ico| ico.is_file())
             }),
-        ..Look::new(APP_ID, Arc::new(|| Ok(shell())))
+        ..Look::new(APP_ID, Arc::new(try_shell))
     };
     match dev {
         None => base,
         Some(repo) => {
             // The views' kit too, from the checkout (the shell's own is compiled from it below).
-            orrery_app::bundles::dev_ui(repo.join("harness/clients/app/ui"));
+            bundles::dev_ui(repo.join("harness/clients/app/ui"));
+            // Kept now: what a view falls back to when a later save does not compile. An error is the shell's to say.
+            let _ = bundles::try_shell_modules();
             let (from, at) = (repo.clone(), repo.clone());
             Look {
                 title: "Orrery (dev)".to_owned(),

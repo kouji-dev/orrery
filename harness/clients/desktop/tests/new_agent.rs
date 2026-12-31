@@ -2,7 +2,7 @@
 //! the directory's branch and a new worktree, a refusal, the first prompt's question, Cancel. The host's session
 //! calls (`sessions`, `sessionSave`, `folderSave`…) are answered here as `app/src/sessions.rs` answers them.
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{Arc, Mutex},

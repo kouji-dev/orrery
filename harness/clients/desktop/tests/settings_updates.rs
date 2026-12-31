@@ -2,7 +2,7 @@
 //! what changed), under it the update card (Install and restart, What's new), "You're up to date" or the failed
 //! check; then New versions and Channel as word switches (`Seg`) that write their key once a press.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

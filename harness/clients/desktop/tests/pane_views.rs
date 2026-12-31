@@ -2,7 +2,7 @@
 //! a press opens it on the right inside the pane and a second closes it, each pane of a group keeps its own, Changes
 //! opens as the dialog, IDE mode has no left column, and what a view is told of the session. Against the fake node.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

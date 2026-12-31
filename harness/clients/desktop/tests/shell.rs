@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-mod common;
+use crate::common;
 
 use common::ready;
 use nsh_core::{Points, Size};
@@ -96,6 +96,14 @@ fn one_agent() -> Value {
     json!([{ "terminal": "t-01", "name": "claude · shop", "command": "claude", "cwd": "C:/p/shop", "state": "needs-you" }])
 }
 
+/// With `ORRERY_EMBED_SCREENS` the other tests here open the screens as a release holds them.
+#[test]
+fn the_screens_are_built_in_only_when_asked() {
+    let asked = !cfg!(debug_assertions) || option_env!("ORRERY_EMBED_SCREENS").is_some();
+    assert_eq!(orrery_desktop::built_in() > 0, asked);
+    assert_eq!(orrery_app::bundles::built_in() > 0, asked);
+}
+
 #[test]
 fn the_shell_draws_what_the_node_holds() {
     let mut app = shell(orrery_desktop::shell(), one_agent());
@@ -120,7 +128,7 @@ fn with_no_agent_the_first_screen_asks_which_one_to_start() {
 /// checkout is refused with what to give instead.
 #[test]
 fn dev_compiles_the_shell_from_a_checkout() {
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let repo = common::here().join("../../..");
     assert!(orrery_desktop::stamp(&repo).is_some());
     let bundle = orrery_desktop::shell_from(&repo).expect("the checkout's shell compiles");
     let mut app = shell(bundle, one_agent());

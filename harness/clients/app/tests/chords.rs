@@ -3,9 +3,15 @@
 //! `vk_name`; a character as `ToUnicode` types it with ctrl and alt taken out and shift left in), then `chord_name`.
 //! A preset chord the window cannot spell never reaches the shell while a view or a terminal has the keys.
 
+use std::sync::LazyLock;
+
 use orrery_app::window::{chord_name, vk_name};
 
-const KEYS_TS: &str = include_str!("../../desktop/ui/keys.ts");
+/// Read when it runs: `include_str!` would build this program again for each change of a chord.
+static KEYS_TS: LazyLock<String> = LazyLock::new(|| {
+    let repo = orrery_app::bundles::checkout(env!("CARGO_MANIFEST_DIR")).unwrap();
+    std::fs::read_to_string(repo.join("harness/clients/desktop/ui/keys.ts")).unwrap()
+});
 
 /// The chords of both presets, `alt+${n}` written out.
 fn preset_chords() -> Vec<String> {

@@ -2,9 +2,8 @@
 //! it closes, its keys, a submenu by Right and by hover, the window's foot, what it tells the host so the views'
 //! windows let it show (`orrery.menus`), its look (an icon on every item, the danger item), and a dropdown (`Pick`).
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     sync::{Arc, Mutex},

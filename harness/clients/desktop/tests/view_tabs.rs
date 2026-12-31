@@ -3,7 +3,7 @@
 //! with the app's tab of it; it never joins a group. A file is not a tab (decision 0184): it is an item of the tab's
 //! one Files pane, right of the session; an old `[[tabs]] file = …` opens as that pane. Against the fake node.
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{Arc, Mutex},

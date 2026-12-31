@@ -5,7 +5,7 @@
 //! (the body 746 high), the rail 256 points, the session strip 28 under the top bar (decision 0179: the panes start 28 lower), the panes 4 in from the centre with 1 of border, a session's panel 320
 //! (not saved), the bottom pane 220 while a view is placed `below` (`ui/shell.ts`).
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Points, geometry::point};

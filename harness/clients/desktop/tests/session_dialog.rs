@@ -2,7 +2,7 @@
 //! Edit session (prefilled, Save, a rename, the restart note and Restart now) and Delete from a session's tab menu,
 //! the caret's "Shell in ~", and a session that is not running opened again from the strip's list. The host's session calls are answered as `app/src/sessions.rs` does.
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{Arc, Mutex},

@@ -3,9 +3,8 @@
 //! the session tab's context menu (decision 0179); each state's mark on its tab, and a folder's strongest state on
 //! the sidebar's row, in the full rail and the icons-only rail.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

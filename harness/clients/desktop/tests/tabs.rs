@@ -3,7 +3,7 @@
 //! only, the strip's drag reorders, and `[[tabs]]` is read at start and written as it changes (`orrery.tabs` and
 //! `orrery.tabsSave`, faked here as `app/src/sessions.rs` answers them).
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

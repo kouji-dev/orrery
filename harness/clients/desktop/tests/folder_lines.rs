@@ -3,9 +3,8 @@
 //! in the tooltip of an icons-only plate. How it is worked out: `ui/raildata.test.ts`; the rows' heights:
 //! `sessions_rail.rs`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use nsh_testing::Headless;

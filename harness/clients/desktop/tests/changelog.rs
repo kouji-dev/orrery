@@ -3,7 +3,7 @@
 //! features first behind their type chip, and View full changelog + Continue. Opened by hand it shows the releases
 //! newer than this one (else the newest), after an update those crossed; an update out adds Install and restart.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

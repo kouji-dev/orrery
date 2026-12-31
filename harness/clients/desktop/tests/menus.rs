@@ -3,9 +3,8 @@
 //! tab) offers, and what a session's tab in the strip offers (the session's own acts, now that the sidebar has no
 //! session rows), and the call each item sends.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use serde_json::json;

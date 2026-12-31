@@ -2,7 +2,7 @@
 //! maximize turns to restore while it is maximized, and every close (the button, Alt+F4) is the app's close: it asks
 //! while sessions keep running. Nowhere else (a non-Windows headless desktop here) are they drawn.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{
@@ -113,7 +113,9 @@ fn close_with_nothing_running_quits() {
 #[test]
 fn at_its_minimum_size_the_close_button_is_in_the_window() {
     assert!(
-        include_str!("../ui/winbuttons.tsx").contains("MIN_WINDOW = { width: 640, height: 400 }"),
+        std::fs::read_to_string(here().join("ui/winbuttons.tsx"))
+            .unwrap()
+            .contains("MIN_WINDOW = { width: 640, height: 400 }"),
         "the minimum moved"
     );
     let node = Node::new();

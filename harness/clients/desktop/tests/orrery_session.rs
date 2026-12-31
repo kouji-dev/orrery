@@ -2,9 +2,8 @@
 //! restart wait until the host says its session is over before they go on, so nothing runs on in a folder that is
 //! about to be removed. The host's side is `app/tests/orrery_session.rs`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::sync::{Arc, Mutex};
 

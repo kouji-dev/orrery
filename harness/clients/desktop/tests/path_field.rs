@@ -2,7 +2,7 @@
 //! starts there; a cancelled dialog changes nothing; Settings › Terminals' Command picks a file; a session on another
 //! machine has the button off. `orrery.pickPath` is the fake host's: the system's dialog never opens in a test.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

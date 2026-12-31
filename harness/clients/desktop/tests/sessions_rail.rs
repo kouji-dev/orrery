@@ -5,9 +5,8 @@
 //! of sessions with no tab, `id:strip-more`), and the icons-only rail (`[layout] rail = "icons"`): one plate per
 //! folder, the form saved.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use nsh_core::{Points, geometry::point};

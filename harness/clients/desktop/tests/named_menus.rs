@@ -6,13 +6,12 @@
 //! What the window does that this does not: the host running the action in the extension's view (`run_action`, tested
 //! in `app/src/host.rs`); here `runAction` is recorded and answered.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     collections::HashSet,
-    path::Path,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -21,7 +20,9 @@ use nsh_core::{Points, Size};
 use serde_json::{Value, json};
 use store::*;
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+fn fixtures() -> PathBuf {
+    here().join("tests/fixtures")
+}
 
 /// An item of the open menu, by its words.
 fn item(label: &str) -> String {
@@ -36,7 +37,7 @@ fn host(
     off: &[&str],
     answer: Result<Value, String>,
 ) -> Arc<Mutex<Vec<Value>>> {
-    let installed = orrery_app::extensions::shipped_in(&Path::new(FIXTURES).join(dir));
+    let installed = orrery_app::extensions::shipped_in(&fixtures().join(dir));
     let off: HashSet<String> = off.iter().map(|s| (*s).to_owned()).collect();
     let listed = orrery_app::menus::items(&installed, &off, &orrery_app::menus::app_menus());
     node.channel
@@ -170,7 +171,7 @@ fn a_failing_action_says_why() {
 #[test]
 fn a_removed_extensions_item_leaves_on_extensions_changed() {
     let node = Node::new();
-    let installed = orrery_app::extensions::shipped_in(&Path::new(FIXTURES).join("named-menus"));
+    let installed = orrery_app::extensions::shipped_in(&fixtures().join("named-menus"));
     let first = json!(orrery_app::menus::items(
         &installed,
         &HashSet::new(),

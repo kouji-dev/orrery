@@ -2,7 +2,7 @@
 //! rail's `ctrl+b` (every preset but IntelliJ's) between the full rail and its icons, and `ctrl+alt` and an arrow
 //! between a group's panes (every preset).
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::Headless;

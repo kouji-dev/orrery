@@ -2,7 +2,7 @@
 //! the host plans (`orrery.migrationPreview`), the checkboxes pick, Import sends the picked list, and the other two
 //! answers send nothing or record the no.
 
-mod common;
+use crate::common;
 
 use common::{GONE, Node, SETTINGS, about, bar_icon, ready, sources, start};
 use nsh_core::Checked;

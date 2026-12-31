@@ -3,9 +3,8 @@
 //! of the folder in front, the sidebar's folders, what closing keeps, the list of sessions with no tab, New session in
 //! the folder, `home`, what is restored at start, and the keys that go round the folders.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     sync::{Arc, Mutex},

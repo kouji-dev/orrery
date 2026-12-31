@@ -1,9 +1,8 @@
 //! Audit A27: New session opened by a key or Commands lands in the folder in front now, not the one in front at the
 //! last save (`shown` in config-ade.toml), over the host's own store (`common/sessions.rs` `HostFile`).
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use nsh_testing::Headless;

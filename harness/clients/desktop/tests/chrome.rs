@@ -2,7 +2,7 @@
 //! the session), the Needs-you bell and the bars' counts, against the fake node (`common`). A pane's header names its
 //! session (`label:Pane <name>`). The tabs and groups themselves: `tabs.rs`.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

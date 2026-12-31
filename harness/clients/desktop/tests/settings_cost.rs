@@ -1,7 +1,7 @@
 //! Settings › Cost (decision 0214, board `#settings-cost`): tiles, a chart and the list over the record's answer
 //! (`orrery.ask.usage`), its empty and failed states, the smallest window, and a question asked while it is open.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -2,9 +2,8 @@
 //! window; in its pane's header and its tab's tooltip. How a title is cleaned and which is taken: `ui/lines.test.ts`;
 //! Needs you: `needs_answer.rs`; Go to: `goto.rs`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use nsh_testing::Headless;

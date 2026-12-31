@@ -111,13 +111,13 @@ Limits:
 
 - `pnpm exec vitest run test` (logic: the match, the move rules, autosave timing, images; `test/review.test.ts`: a
   drag's lines either way, the line under the pointer, a selection's lines, the quote, the gutter mark's range).
-- `cargo test -p orrery-desktop --test files_changes` (the views headless on the desktop: the filter narrows, a
+- `cargo test -p orrery-desktop --test it -- files_changes::` (the views headless on the desktop: the filter narrows, a
   drag moves, an image shows, autosave writes once).
-- `cargo test -p orrery-desktop --test files_unsaved` (a reload keeps what was typed, and no save writes over a change on
+- `cargo test -p orrery-desktop --test it -- files_unsaved::` (a reload keeps what was typed, and no save writes over a change on
   disk without asking).
-- `cargo test -p orrery-desktop --test files_large` (over 4 MB: whole and read only, by parts, changed while it is read, an
+- `cargo test -p orrery-desktop --test it -- files_large::` (over 4 MB: whole and read only, by parts, changed while it is read, an
   older node, a tab left while its parts come).
-- `cargo test -p orrery-desktop --test file_comments` (commenting headless: the + on hover, a drag's dialog and what
+- `cargo test -p orrery-desktop --test it -- file_comments::` (commenting headless: the + on hover, a drag's dialog and what
   Add sends, alt+m, esc, enter, a preview selection quoted, the marks). The harness has no mouse move at a point, no
   mouse drag and no text selection: those events are dispatched to the views as the window's backend sends them.
 

@@ -1,7 +1,7 @@
 //! The kit's `DiffStay` (`app/ui/sdk/ui.tsx`): new texts keep the change being read at its height, and its rule,
 //! `stayAt`, on its own. In a view of the test's, headless with the desktop's params.
 
-mod common;
+use crate::common;
 
 use std::{path::PathBuf, time::Duration};
 

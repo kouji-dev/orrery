@@ -3,7 +3,7 @@
 //! do when the node fails and starts again on Retry, then hands over to the shell with its sessions. The host's
 //! side (`src/boot.rs`) is played here by the fake: `orrery.boot` answers, `boot` events move it on.
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{Arc, Mutex},

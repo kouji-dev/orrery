@@ -2,7 +2,7 @@
 //! running Claude Code shows its mark, not its text glyph, in its tab of the strip, the pane's switcher and the New session card;
 //! a launcher with no known mark keeps its glyph; the top bar has the Logo. Against the fake node.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

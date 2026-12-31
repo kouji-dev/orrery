@@ -4,8 +4,11 @@
 //! reach a control that has no text or label (the bar's icons, a checkbox) by where it is drawn.
 #![allow(dead_code)]
 
+pub mod sessions;
+
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
@@ -499,7 +502,15 @@ pub fn homed(list: Value) -> (Value, Value) {
     )
 }
 
-/// The shell built into the binary, headless, at the board's 1280 by 800 points, over `node`.
+/// This crate's folder in the checkout the tests run in, never the one another worktree built them from: a program built
+/// there is refused, with what to touch.
+pub fn here() -> PathBuf {
+    orrery_app::bundles::checkout(env!("CARGO_MANIFEST_DIR"))
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join("harness/clients/desktop")
+}
+
+/// The app's own shell, headless, at the board's 1280 by 800 points, over `node`.
 pub fn start(node: &Node) -> Headless {
     start_with(node, |_| {})
 }
@@ -513,6 +524,8 @@ pub fn start_desktop(node: &Node) -> Headless {
 }
 
 pub fn start_with(node: &Node, change: impl FnOnce(&mut EngineConfig)) -> Headless {
+    // Refuses a program another worktree built: its tests are not the ones on this disk.
+    here();
     let mut config = EngineConfig::new(orrery_desktop::shell());
     config.host = node.channel.clone();
     config.ui_sets = vec![nsh_base::registry()];

@@ -2,7 +2,7 @@
 //! first, every running agent session stopped (never a shell session or a plain terminal of the dock; the session
 //! kept), then started again (`lifecycle.ts`). The top bar has no button for them; its Review queue chip says its name.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

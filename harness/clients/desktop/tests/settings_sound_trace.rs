@@ -2,7 +2,7 @@
 //! Orrery's cue plays it) and `[log] trace` (Settings › About: Trace events). Sound goes to Headless's fake speaker,
 //! never a device: the shell's `Sound` is the seam.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

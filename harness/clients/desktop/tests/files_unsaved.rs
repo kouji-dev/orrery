@@ -217,7 +217,7 @@ fn files() -> Slot {
 impl Slot {
     /// The Files view, `name`'s text up.
     fn open(&self, name: &str) -> Headless {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files");
+        let dir = crate::common::here().join("../../extensions/views/files");
         let mut app = self.start(&dir, "views/file.tsx");
         app.wait_for(&format!("label:Text of {name}")).unwrap();
         app
@@ -317,7 +317,7 @@ fn a_second_reload_at_once_keeps_the_text_too() {
     let mut app = slot.open("a.ts");
     typed(&mut app, "a.ts", "first words");
     drop(app);
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files");
+    let dir = crate::common::here().join("../../extensions/views/files");
     drop(slot.start(&dir, "views/file.tsx"));
     let mut app = slot.open("a.ts");
     settle(&mut app);
@@ -544,7 +544,7 @@ fn a_restore_writes_nothing_when_the_file_cannot_be_copied() {
 
 /// The language servers' Editor, `a.ts` typed in its path field and open.
 fn language_editor(slot: &Slot) -> Headless {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/crates/orrery-ext-lsp");
+    let dir = crate::common::here().join("../../extensions/crates/orrery-ext-lsp");
     let mut app = slot.start(&dir, "views/panel.tsx");
     app.wait_for("label:The file to open").unwrap();
     app.type_text("label:The file to open", A).unwrap();
@@ -583,7 +583,7 @@ fn the_language_editor_keeps_its_text_and_says_it_is_unsaved() {
     assert_eq!(slot.shared("unsaved"), json!(["a.ts"]));
     drop(app);
 
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/crates/orrery-ext-lsp");
+    let dir = crate::common::here().join("../../extensions/crates/orrery-ext-lsp");
     let mut app = slot.start(&dir, "views/panel.tsx");
     app.wait_for("label:Text of a.ts").unwrap();
     settle(&mut app);

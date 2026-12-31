@@ -7,7 +7,7 @@
 //! Not seen here: a copy's pixels in its block, and the real window with a viewer that loops (each copy runs on a
 //! thread of its own there too).
 
-mod common;
+use crate::common;
 
 use std::{
     collections::HashMap,
@@ -27,14 +27,17 @@ use nsh_testing::Headless;
 use orrery_app::host::Core;
 use serde_json::{Value, json};
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ext-viewers");
+fn fixtures() -> PathBuf {
+    here().join("tests/fixtures/ext-viewers")
+}
+
 const FILES: &str = "files:editor";
 const GRID: &str = "grid:grid";
 const CSV: &str = "C:/p/pay/prices.csv";
 
 /// The kinds of the fixtures, as `extensions.rs` makes them from the manifests.
 fn kinds() -> Value {
-    orrery_app::extensions::pane_kinds(&orrery_app::extensions::shipped_in(Path::new(FIXTURES)))
+    orrery_app::extensions::pane_kinds(&orrery_app::extensions::shipped_in(&fixtures()))
 }
 /// `kinds()` with each one of `ext` changed by `f`; `None` takes it out.
 fn kinds_with(ext: &str, f: impl Fn(Value) -> Option<Value>) -> Value {
@@ -548,7 +551,7 @@ impl Host {
             N.fetch_add(1, Ordering::SeqCst)
         ));
         let _ = std::fs::remove_dir_all(&root);
-        copy(Path::new(FIXTURES), &root.join(".orrery/extensions"));
+        copy(&fixtures(), &root.join(".orrery/extensions"));
         orrery_config::ade::trust_in_process(&root);
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

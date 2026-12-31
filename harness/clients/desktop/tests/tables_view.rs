@@ -3,10 +3,9 @@
 //! parser's own rules are in the extension's `test/csv.test.ts`; how long a big file takes is measured by hand, in a
 //! release build.
 
-mod common;
+use crate::common;
 
 use std::{
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -77,7 +76,7 @@ fn table(text: &str, props: Value) -> (Disk, Headless) {
             _ => call.resolve(Value::Null),
         }
     });
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/tables");
+    let dir = here().join("../../extensions/views/tables");
     let bundle =
         orrery_app::bundles::view(&dir, "views/table.tsx").expect("the Tables view compiles");
     let mut config = EngineConfig::new(bundle);

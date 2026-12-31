@@ -3,9 +3,8 @@
 //! shell's `orrery.sessionActions` answers read back, what it asks of the node and of git, and the file the host's
 //! real store writes. The host's own half (the limits, where `path` may point) is tested in `src/session_actions.rs`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     sync::{Arc, Mutex},

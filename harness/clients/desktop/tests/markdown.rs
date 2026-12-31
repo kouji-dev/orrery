@@ -2,7 +2,7 @@
 //! params: it is drawn in the old ADE's reading look (the kit's `Markdown`), it scrolls (the wheel and the page
 //! keys), and it shows a file's images.
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use nsh_core::{
     EventKind, EventPayload, MouseButton, MouseEvent, NodeId, Points, Size, geometry::point,
@@ -60,7 +60,7 @@ fn file_view(path: &str, text: &str) -> Headless {
             _ => call.resolve(Value::Null),
         }
     });
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files");
+    let dir = crate::common::here().join("../../extensions/views/files");
     let bundle =
         orrery_app::bundles::view(&dir, "views/file.tsx").expect("the Files view compiles");
     let mut config = EngineConfig::new(bundle);

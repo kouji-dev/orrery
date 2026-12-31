@@ -2,9 +2,8 @@
 //! initial and a number, its page over the whole centre, its menu, Go to and New session. What keeps its tab and its
 //! page is `folders.rs`; the menu's items by state are `ui/menus.test.ts`.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -3,7 +3,7 @@
 //! (`common`), and the Files extension's own views (`harness/extensions/views/files`) run headless with the
 //! desktop's params, their `view.*` calls answered here as a node would.
 
-mod common;
+use crate::common;
 
 use std::{
     path::PathBuf,
@@ -82,7 +82,7 @@ fn a_changed_file_from_files_opens_in_the_changes_view_that_shows_it() {
 const ROOT: &str = r"C:\p\shop";
 
 fn files_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files")
+    here().join("../../extensions/views/files")
 }
 
 /// A folder's entries as `view.list` answers them.

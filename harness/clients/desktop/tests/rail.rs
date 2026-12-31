@@ -1,9 +1,8 @@
 //! The rail around its list (the list itself: `sessions_rail.rs`): the same in both modes, a store that cannot be
 //! read, the empty states (no folder, a folder with no tab open), and the top bar's theme button.
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use common::*;
 use serde_json::json;

@@ -2,7 +2,7 @@
 //! the switcher (by folder, states, filter, a pick, a swap), its menu (Split right, Move to a new tab), its close,
 //! and a group made by a drop on a pane's edge. Against the fake node; `[[tabs]]` answered and recorded here.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -23,6 +23,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - Every save in **Files** reads the disk first. If your agent changed the file meanwhile, it asks, also for a hidden tab and for Save all. Keep mine and Restore put the version on disk in Local history before they replace it.
 - The folder tree in **Files** shows its git marks at once in a large repository; before, they could take half a minute or never come. Update **Files** from **Extensions**.
 - A short diff fills its pane, with the sideways scroll bar at the bottom and the line numbers on the same background as the code. Update **Changes**, **Review** and **Files**.
+- A paste of many megabytes into a session goes through on a slow computer too; before, it could be dropped.
 - One file opens in one tab, however its path is written.
 - The copies in **Local history** stay out of git by themselves. **Enter** answers the question before a restore.
 - The language servers' **Editor** opens; before, it stopped on an error in the desktop app.

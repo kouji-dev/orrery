@@ -2,7 +2,7 @@
 //! the host knows (`orrery.migrationSources`), cmux's Import… opens the one import dialog on its plan, the ticks change
 //! what Import sends, and each state the host reports (none, macOS only, a newer format, unreadable) says so.
 
-mod common;
+use crate::common;
 
 use common::{GONE, Node, SETTINGS, bar_icon, commands, ready, sources, start};
 use nsh_core::Checked;

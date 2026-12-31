@@ -2,7 +2,7 @@
 //! to an agent only after the person's yes, a saved agent opened at once, an entry removed, and the refusals with
 //! their fix. A fake node and host; nothing is typed anywhere real.
 
-mod common;
+use crate::common;
 
 use common::{Node, agent, settled, start, view};
 use nsh_testing::Headless;

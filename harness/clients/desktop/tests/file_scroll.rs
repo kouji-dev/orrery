@@ -5,7 +5,7 @@
 //! The Editor's scroll is not readable from the headless screen: a row's height on screen stands for it (the same
 //! row at the same height = the same scroll).
 
-mod common;
+use crate::common;
 
 use std::{
     path::PathBuf,
@@ -26,7 +26,7 @@ const B: &str = r"C:\p\shop\src\b.ts";
 const MD: &str = r"C:\p\shop\docs\notes.md";
 
 fn files_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/files")
+    here().join("../../extensions/views/files")
 }
 
 /// The Files pane's own props (`__pane`, decision 0184): its items are the open files, `shown` the one in front.

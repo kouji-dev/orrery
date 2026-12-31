@@ -2,7 +2,7 @@
 //! cleaned of control characters, and text plus Enter is never sent to an agent that is asking something
 //! (`forProgram`, `sendText`; the node's half: `a_guarded_input_never_answers_a_question`). A fake node and host.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::Headless;

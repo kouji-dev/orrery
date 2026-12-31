@@ -2,7 +2,7 @@
 //! the strip's view tab, with its 300 ms ring and its 30 s "no answer"; and a view's notice with one action (03) on
 //! the footer's Undo line, pressed back to the host by id. Against the fake node, on a manual clock.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

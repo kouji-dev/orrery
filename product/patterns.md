@@ -406,3 +406,17 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** `app(op, args, true)` in `app/ui/sdk/app.ts`.
 - **Used by:** the comment box, closing a pane or an item that asks first.
 - **Limit:** nothing ends the wait but the person, or the view going away.
+
+## A debug program reads its screens from the checkout
+
+- **What:** `bundles::screens` and `bundles::checkout`. A debug build embeds no screen and compiles the checkout's once per program, so a saved screen
+  builds no Rust. A release embeds them; `ORRERY_EMBED_SCREENS=1` does that in a debug build.
+- **When:** the app or a test needs a file of the checkout: `checkout(env!("CARGO_MANIFEST_DIR"))`, in the desktop's tests `common::here()`. Never the path
+  baked in at build time: worktrees share one target folder, and it can name another one.
+- **Limit:** a debug program outside its checkout does not open, and says so before it writes anything.
+
+## A desktop test file is a module of one program
+
+- **What:** `clients/desktop/tests/it.rs` lists the files; one program links once. A test fails when a file is in no program.
+- **When:** any new test file there. Its own `[[test]]` only when it needs a process to itself, with the reason in `Cargo.toml`.
+- **Limit:** a changed test file builds all of them again (about 20 s).

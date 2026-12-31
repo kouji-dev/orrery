@@ -2,9 +2,8 @@
 //! in the worktree, the tick is offered only when it may go, and what goes is what was said (`lookAt` and `remove` in
 //! `ui/lifecycle.ts`, over `git_in`, what the host runs).
 
-mod common;
-#[path = "common/sessions.rs"]
-mod store;
+use crate::common;
+use crate::common::sessions as store;
 
 use std::{
     path::{Path, PathBuf},

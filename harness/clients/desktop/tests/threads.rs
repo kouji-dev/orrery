@@ -3,7 +3,7 @@
 //! one of a session, a thread's card, Send, Resolve, and what a window says when a file does not read. The circle a
 //! view draws is `file_comments.rs`'s and `files_changes.rs`'s.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

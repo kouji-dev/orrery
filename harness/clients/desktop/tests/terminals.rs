@@ -1,7 +1,7 @@
 //! No bottom Terminal dock (a session is a terminal, decision 0164): IDE mode's pane runs down to the bottom strip,
 //! the leader's T opens nothing, and a plain terminal the node kept from before (`terminal:…`) is not listed.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::json;

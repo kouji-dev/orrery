@@ -58,20 +58,37 @@ To reach a state of that window with no key and no click (a check must never tak
 extension opens it; a refusal is said in the status bar), or any of the shell's commands (`new-agent`, `extensions`, `machines`, `settings`, `goto`,
 `commands`, `keys`). Only with `--dev`.
 
-The desktop's flows have tests that need no window and no key: `cargo test -p orrery-desktop --test <file>` mounts
-the shell on nsh's headless engine over a fake node (`harness/clients/desktop/tests/common`) and presses and types
-through it: `chrome`, `menus`, `new_agent`, `goto`, `keys`, `terminals`, `screens`, `shell`, plus `update` (the
-updater's pure parts). Run one file at a time, as for every suite here.
+The desktop's flows have tests that need no window and no key: they mount the shell on nsh's headless engine over a
+fake node (`harness/clients/desktop/tests/common`) and press and type through it. All files of
+`harness/clients/desktop/tests` are one program, `it`, except `feedback`, `update` and `update_e2e`. A file is run by
+its name:
+
+```sh
+cargo test -p orrery-desktop --test it -j 10 -- --test-threads 6 keys::              # one file
+cargo test -p orrery-desktop --test it -j 10 -- --exact keys::<test>                 # one test
+cargo test -p orrery-desktop --test it --test feedback --test update --test update_e2e -j 10 -- --test-threads 6   # all
+```
+
+- The filter is a part of the name: `tabs::` also runs `view_tabs::`. A name with a typing mistake runs 0 tests and
+  passes: read the count.
+- A new file needs its `mod` line in `tests/it.rs`; a test there fails without it.
+- A change to one test file compiles all of `it` again. A changed screen (`ui/`) compiles nothing: the tests read it.
+- A test program built in another worktree refuses to run and names the files to `touch`.
 
 A node record left by a node that is gone (the computer restarted) no longer leaves the window without a node: the
 app starts one and connects to it. With `--dev` the views get the components (`@getorrery/app/ui`) from the checkout
 too, compiled as each view loads: a component changed there shows in a view at its next load (its Reload button).
-Without `--dev` a view gets the components built into the app: a view that uses a newer one does not load. A state the shell throws on (a bug in a `.tsx` while it is being edited) shows
+Without `--dev` a release gives a view the components built into it: a view that uses a newer one does not load. A
+debug build holds no screens and no components. It reads them once, at its start, from the checkout it is started in
+(`cargo run`, or the current folder), and runs what that folder holds. Started anywhere else, also by Windows from one
+of its notifications, it does not open and says to start it in the checkout or to give `--dev <checkout>`. To hold them
+inside a debug build, build it with `ORRERY_EMBED_SCREENS=1`. A state the shell throws on (a bug in a `.tsx` while it is being edited) shows
 as an empty window, with nothing in the terminal: save a working file and it draws again.
 
 To check the desktop app's Windows installer beside an installed Orrery, without touching it:
 `node scripts/release/desktop-package.mjs --profile debug --no-build --out <folder>` builds the setup from the
-last debug build, then `Orrery_<version>_x64-setup.exe /S /FILESONLY /D=<a new folder>` writes the files and the
+last debug build, which must have been made with `ORRERY_EMBED_SCREENS=1` or the installed app does not open (without
+`--no-build` the script builds it so), then `Orrery_<version>_x64-setup.exe /S /FILESONLY /D=<a new folder>` writes the files and the
 uninstaller there and nothing else (no old package removed, no registry key, no shortcut, the app not started);
 `<that folder>\uninstall.exe /S` takes them away again. A full install (no `/FILESONLY`) removes a per-user install
 of the old ADE and takes its Start-menu entry: only on a machine where that is wanted. Checked 2026-12-03 in
