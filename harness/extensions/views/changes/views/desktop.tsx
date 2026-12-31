@@ -4,7 +4,7 @@
 // count, the file's `+a −b`. Right: the picked file against the last commit (Unified or Side by side) with Open in a
 // tab; a binary file, a large diff and a failure each say so. A comment goes on a line or several (the + beside it, a
 // press on its number, a drag over the numbers): the app's threads (decision 0217), drawn between the lines, their circle on
-// the file's row. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first). No
+// the file's row. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first; the file as it was goes to the trash). No
 // staging, commit or conflict handling: those are the terminal's or the agent's. Opened on a file (from Files: `props().path`), that file is picked once listed.
 
 import { notify, props, setStored, stored, type Mark } from "@getorrery/app";
@@ -47,6 +47,7 @@ import {
 } from "@getorrery/app/ui";
 import {
   badFileName,
+  deleteAsk,
   deleteFile,
   deskRows,
   discard,
@@ -65,9 +66,11 @@ import {
   revealFile,
   rowMark,
   spotsOf,
+  stagedApart,
   sums,
   tooLarge,
   type FileChange,
+  type Question,
   type Sides,
 } from "./changes";
 import { controller, diffLayout, handedChange, listForm } from "./controller";
@@ -78,7 +81,7 @@ const threads = (app as { threads?: typeof app.threads }).threads;
 type Side = "old" | "new";
 type Point = { x: number; y: number };
 
-type Confirm = { title: string; text: string; yes: string; run: () => void };
+type Confirm = Question & { run: () => void };
 type MenuItem = { text: string; icon: string; danger?: boolean; disabled?: boolean; run: () => void };
 type DeskRow = ReturnType<typeof deskRows>[number];
 type DirRow = Extract<DeskRow, { dir: true }>;
@@ -184,14 +187,6 @@ export default function DesktopChanges() {
     const r = await threads.write(threads.place(p, side === "old" ? s.old : s.new, [Math.min(start, end) + 1, Math.max(start, end) + 1], side), at ?? pointer);
     if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : `The comment box did not open: ${r.error}`);
   };
-  // A pick is a git path in the folder it was made in: a folder change drops it and what was drawn for it (the
-  // handed-file effect below picks the new folder's first file once its list is read).
-  effect(() => {
-    cwd();
-    pick.set(undefined);
-    sides.set(undefined);
-  });
-
   // A press only picks, however many times: the file opens from the button over its change (`openPicked`).
   const press = (file: FileChange) => {
     if (pick() === file.path) return;
@@ -203,6 +198,16 @@ export default function DesktopChanges() {
   const naming = signal<FileChange | undefined>(undefined);
   const newName = signal("");
   const nameWhy = signal("");
+  // A pick is a git path in the folder it was made in: a folder change drops it, what was drawn for it and what was
+  // asked about it (the handed-file effect below picks the new folder's first file once its list is read).
+  effect(() => {
+    cwd();
+    pick.set(undefined);
+    sides.set(undefined);
+    menu.set(undefined);
+    naming.set(undefined);
+    confirm.set(undefined);
+  });
   const openMenu = (ev: any, file: FileChange) => {
     press(file);
     menu.set({ x: ev?.pagePosition?.x ?? 0, y: ev?.pagePosition?.y ?? 0, file, at: -1 });
@@ -236,9 +241,28 @@ export default function DesktopChanges() {
     if (dir) void what(dir, file).then((r) => !r.ok && notify(`${r.why} ${r.fix}`.trim()));
   };
   const deleteOne = (c: FileChange) =>
-    confirm.set({ title: "Delete this file?", text: `${c.path} is deleted from disk. This cannot be undone here; git still holds the last committed version, when there is one.`, yes: "Delete", run: () => void run("Deleting…", (d) => deleteFile(d, c), `Deleted ${c.path}`) });
+    void g.ask(
+      c,
+      {
+        question: (_there, failed) => deleteAsk(c, failed),
+        act: (d, forGood) => deleteFile(d, c, forGood),
+        label: "Deleting…",
+        done: (trashed) => (trashed ? `Moved ${c.path} to the trash` : `Deleted ${c.path}`),
+      },
+      confirm.set,
+    );
   const discardOne = (c: FileChange) =>
-    confirm.set(discardAsk(c, () => void run("Discarding…", (d) => discard(d, c, true), `Discarded the changes to ${c.path}`)));
+    void g.ask(
+      c,
+      {
+        look: { discard: true, head: true },
+        question: (there, failed) => discardAsk(c, { there, staged: stagedApart(changes(), c.path), failed }),
+        act: (d, forGood) => discard(d, c, { head: true, forGood }),
+        label: "Discarding…",
+        done: (trashed) => `Discarded the changes to ${c.path}${trashed ? ": the file as it was is in the trash" : ""}`,
+      },
+      confirm.set,
+    );
   const rename = () => {
     const c = naming();
     if (!c) return;

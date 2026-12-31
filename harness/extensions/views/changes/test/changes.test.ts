@@ -9,7 +9,6 @@ import {
   commit,
   commitProblem,
   createBranch,
-  discard,
   discardAll,
   fetch,
   HUGE,
@@ -47,6 +46,7 @@ import {
   rows,
   loadSides,
   stage,
+  stagedApart,
   unstage,
   trailing,
   type FileChange,
@@ -91,6 +91,16 @@ describe("parseStatus", () => {
     expect(parseStatus("UU a.ts\0!! dist/x\0")).toEqual({ staged: [], unstaged: [{ path: "a.ts", kind: "conflict", conflict: "both-modified" }] });
   });
 
+  it("reads a rename noted by add -N as one row", () => {
+    expect(parseStatus(" R new.ts\0old.ts\0 M z.ts\0")).toEqual({
+      staged: [],
+      unstaged: [
+        { path: "new.ts", from: "old.ts", kind: "renamed" },
+        { path: "z.ts", kind: "modified" },
+      ],
+    });
+  });
+
   it("reads nothing from an empty status", () => {
     expect(parseStatus("")).toEqual({ staged: [], unstaged: [] });
   });
@@ -121,6 +131,22 @@ describe("combine and trailing", () => {
     expect(trailing(f(0, 40))).toEqual([[" -40", "er"]]);
     expect(trailing(f(0, 0))).toBeUndefined();
     expect(trailing(f())).toBeUndefined();
+  });
+});
+
+describe("stagedApart", () => {
+  const of = (status: string, path: string, counts = "") => stagedApart(combine(parseStatus(status), new Map(), parseNumstat(counts)), path)?.kind;
+  it("names a version only the index holds", () => {
+    expect(of("MM a.ts\0", "a.ts")).toBe("modified");
+    expect(of("AD a.ts\0", "a.ts")).toBe("added");
+    expect(of("AD a.ts\0", "a.ts", "0\t0\ta.ts\0")).toBe("added"); // an empty new file
+    expect(of("RM a.ts\0b.ts\0", "a.ts", "2\t0\t\0b.ts\0a.ts\0")).toBe("renamed");
+  });
+  it("names none when the file or the last commit has it: one side only, a rename with no line changed, untracked again", () => {
+    expect(of("M  a.ts\0", "a.ts")).toBeUndefined();
+    expect(of(" M a.ts\0", "a.ts")).toBeUndefined();
+    expect(of("RM a.ts\0b.ts\0", "a.ts", "0\t0\t\0b.ts\0a.ts\0")).toBeUndefined();
+    expect(of("D  a.ts\0?? a.ts\0", "a.ts")).toBeUndefined();
   });
 });
 
@@ -219,12 +245,15 @@ describe("with the double", () => {
   });
 
   it("renames in place, deletes and opens outside by the host's file commands, and refuses a name with a slash", async () => {
-    app = createDouble({ answers: { "run fs.remove": refuse("Changes may not write here.", "Grant it.") } }).install();
+    app = createDouble({
+      answers: { "exec git --no-optional-locks rev-parse --show-prefix": execOk("\n"), "list /p/a.ts": fail("not a directory"), "run fs.trash": refuse("Changes may not write here.", "Grant it.") },
+    }).install();
     expect(await renameFile("/p/shop/", { path: "src/a.ts", kind: "modified" }, " b.ts ")).toEqual({ ok: true });
     expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["fs.rename", ["/p/shop/src/a.ts", "/p/shop/src/b.ts"]] });
     expect(await openOutside("/p", { path: "a.ts", kind: "modified" })).toEqual({ ok: true });
     expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["open", ["/p/a.ts"]] });
-    expect(await deleteFile("/p", { path: "a.ts", kind: "modified" })).toEqual({ ok: false, why: "Changes may not write here.", fix: "Grant it." });
+    expect(await deleteFile("/p", { path: "a.ts", kind: "modified" })).toEqual({ ok: false, why: "Changes may not write here.", fix: "Grant it.", retry: true });
+    expect(app.calls.at(-1)).toEqual({ fn: "run", args: ["fs.trash", ["/p/a.ts"]] });
     expect(badFileName("b.ts")).toBeUndefined();
     expect(badFileName(" ")).toBe("Type a name.");
     expect(badFileName("x/b.ts")).toContain("no /");
@@ -257,22 +286,22 @@ describe("with the double", () => {
     expect(await loadChanges("/p")).toEqual({ ok: false, why: "`changes` may not run `git`", fix: "add \"git\" to [requires] spawn" });
   });
 
-  it("stages with `git add -- <path>`, so a path like -x is not a flag; no root read: the folder", async () => {
-    app = createDouble({ answers: { "exec git add -- -x.ts": execOk("") } }).install();
+  it("stages with `git add -- <path>`, so a path like -x is not a flag, nor a pattern; no root read: the folder", async () => {
+    app = createDouble({ answers: { "exec git --literal-pathspecs add -- -x.ts": execOk("") } }).install();
     expect(await stage("/p", "-x.ts")).toEqual({ ok: true });
-    expect(app.calls[1]).toEqual({ fn: "exec", args: ["git", ["add", "--", "-x.ts"], { cwd: "/p" }] });
+    expect(app.calls[1]).toEqual({ fn: "exec", args: ["git", ["--literal-pathspecs", "add", "--", "-x.ts"], { cwd: "/p" }] });
   });
 
   it("an agent in repo/sub opens repo/<path> and stages from the root, reading the root once", async () => {
     app = createDouble({
-      answers: { "exec git --no-optional-locks rev-parse --show-toplevel": execOk("/repo\n"), "exec git add -- src/a.ts": execOk("") },
+      answers: { "exec git --no-optional-locks rev-parse --show-toplevel": execOk("/repo\n"), "exec git --literal-pathspecs add -- src/a.ts": execOk("") },
     }).install();
     expect(await openFile("/repo/sub", { path: "src/a.ts", kind: "modified" })).toBeUndefined();
     expect(await stage("/repo/sub", "src/a.ts")).toEqual({ ok: true });
     expect(app.calls).toEqual([
       { fn: "exec", args: ["git", ["--no-optional-locks", "rev-parse", "--show-toplevel"], { cwd: "/repo/sub" }] },
       { fn: "run", args: ["open-file", ["/repo/src/a.ts", "/repo/sub"]] },
-      { fn: "exec", args: ["git", ["add", "--", "src/a.ts"], { cwd: "/repo" }] },
+      { fn: "exec", args: ["git", ["--literal-pathspecs", "add", "--", "src/a.ts"], { cwd: "/repo" }] },
     ]);
   });
 });
@@ -283,9 +312,9 @@ describe("unstage and the two sides of a change", () => {
   const ROOT = "exec git --no-optional-locks rev-parse --show-toplevel";
 
   it("unstages with `git reset -q -- <path>` at the root", async () => {
-    app = createDouble({ answers: { [ROOT]: execOk("/u\n"), "exec git reset -q -- a.ts": execOk("") } }).install();
+    app = createDouble({ answers: { [ROOT]: execOk("/u\n"), "exec git --literal-pathspecs reset -q -- a.ts": execOk("") } }).install();
     expect(await unstage("/u", "a.ts")).toEqual({ ok: true });
-    app.answers["exec git reset -q -- a.ts"] = execOk("", 128, "fatal: not a git repository");
+    app.answers["exec git --literal-pathspecs reset -q -- a.ts"] = execOk("", 128, "fatal: not a git repository");
     expect(await unstage("/u", "a.ts")).toMatchObject({ ok: false, why: "This folder is not a git repository." });
   });
 
@@ -293,8 +322,8 @@ describe("unstage and the two sides of a change", () => {
     app = createDouble({
       answers: {
         [ROOT]: execOk("/s\n"),
-        "exec git --no-optional-locks show HEAD:a.ts": execOk("one\r\n"),
-        "exec git --no-optional-locks show :a.ts": execOk("two\n"),
+        "exec git --no-optional-locks show HEAD:a.ts --": execOk("one\r\n"),
+        "exec git --no-optional-locks show :a.ts --": execOk("two\n"),
       },
     }).install();
     expect(await loadSides("/s", { path: "a.ts", kind: "modified" }, true)).toEqual({ ok: true, old: "one\n", new: "two\n" });
@@ -302,7 +331,7 @@ describe("unstage and the two sides of a change", () => {
 
   it("reads an unstaged change as the index against the file, and an untracked file against nothing", async () => {
     app = createDouble({
-      answers: { [ROOT]: execOk("/w\n"), "exec git --no-optional-locks show :a.ts": execOk("old\n"), "read /w/a.ts": "new\n", "read /w/n.ts": "fresh\n" },
+      answers: { [ROOT]: execOk("/w\n"), "exec git --no-optional-locks show :a.ts --": execOk("old\n"), "read /w/a.ts": "new\n", "read /w/n.ts": "fresh\n" },
     }).install();
     expect(await loadSides("/w", { path: "a.ts", kind: "modified" }, false)).toEqual({ ok: true, old: "old\n", new: "new\n" });
     expect(await loadSides("/w", { path: "n.ts", kind: "untracked" }, false)).toEqual({ ok: true, old: "", new: "fresh\n" });
@@ -318,7 +347,7 @@ describe("unstage and the two sides of a change", () => {
 
   it("says why for a binary file or a refused read", async () => {
     app = createDouble({
-      answers: { [ROOT]: execOk("/b\n"), "exec git --no-optional-locks show :x.bin": execOk("a\0b"), "read /b/x.bin": "a\0c", "read /b/y.ts": refuse("may not read", "add it to [requires] read") },
+      answers: { [ROOT]: execOk("/b\n"), "exec git --no-optional-locks show :x.bin --": execOk("a\0b"), "read /b/x.bin": "a\0c", "read /b/y.ts": refuse("may not read", "add it to [requires] read") },
     }).install();
     expect(await loadSides("/b", { path: "x.bin", kind: "modified" }, false)).toMatchObject({ ok: false, why: "This is a binary file." });
     expect(await loadSides("/b", { path: "y.ts", kind: "untracked" }, false)).toEqual({ ok: false, why: "may not read", fix: "add it to [requires] read" });
@@ -387,23 +416,6 @@ describe("actions", () => {
     expect(await unstageAll("/r")).toEqual({ ok: true });
     expect(ran()).toContain("add --all");
     expect(ran()).toContain("reset -q -- .");
-  });
-
-  it("discards a file from the index, deletes an untracked one, refuses a conflict", async () => {
-    at({ "exec git restore --worktree -- a.ts": execOk(""), "exec git clean -f -q -- n.ts": execOk(""), "exec git clean -f -q -d -- d/": execOk("") });
-    expect(await discard("/r", { path: "a.ts", kind: "modified" })).toEqual({ ok: true });
-    expect(await discard("/r", { path: "n.ts", kind: "untracked" })).toEqual({ ok: true });
-    expect(await discard("/r", { path: "d/", kind: "untracked" })).toEqual({ ok: true });
-    expect(await discard("/r", { path: "u.ts", kind: "conflict" })).toMatchObject({ ok: false, why: "u.ts has a conflict." });
-    expect(ran().some((a) => a.startsWith("reset --hard"))).toBe(false);
-  });
-
-  it("discards a file back to the last commit, staged part and a rename's old path included (the desktop's Discard changes)", async () => {
-    at({ "exec git restore --source=HEAD --staged --worktree -- a.ts": execOk(""), "exec git restore --source=HEAD --staged --worktree -- old.ts new.ts": execOk(""), "exec git clean -f -q -- n.ts": execOk("") });
-    expect(await discard("/r", { path: "a.ts", kind: "modified" }, true)).toEqual({ ok: true });
-    expect(await discard("/r", { path: "new.ts", from: "old.ts", kind: "renamed" }, true)).toEqual({ ok: true });
-    expect(await discard("/r", { path: "n.ts", kind: "untracked" }, true)).toEqual({ ok: true });
-    expect(await discard("/r", { path: "u.ts", kind: "conflict" }, true)).toMatchObject({ ok: false, why: "u.ts has a conflict." });
   });
 
   it("discards everything with reset --hard, then clean", async () => {
@@ -575,7 +587,7 @@ describe("hunks", () => {
     app = createDouble({
       answers: {
         "exec git --no-optional-locks rev-parse --show-toplevel": execOk("/r\n"),
-        "exec git --no-optional-locks diff --cached --no-color --no-ext-diff -M -- old.ts a.ts": execOk(DIFF),
+        "exec git --no-optional-locks --literal-pathspecs diff --cached --no-color --no-ext-diff -M -- old.ts a.ts": execOk(DIFF),
       },
     }).install();
     expect(await loadPatch("/r", { path: "a.ts", from: "old.ts", kind: "renamed" }, true)).toMatchObject({ ok: true, patch: { hunks: [expect.anything(), expect.anything()] } });

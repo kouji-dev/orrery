@@ -312,12 +312,14 @@ test("fittedFontSize: the font is named as nsh's Terminal names it, and a failed
 /** Runs steps from an empty state; returns what the program heard at each, and the state after. */
 function mouse(steps: Parameters<typeof dragStep>[1][], from: DragState = { press: null, sel: null }) {
   let s = from;
+  const takes: boolean[] = [];
   const heard = steps.map((e) => {
     const r = dragStep(s, e);
     s = r.state;
+    takes.push(!!r.take);
     return r.send.join("+");
   });
-  return { heard, s };
+  return { heard, s, takes };
 }
 
 test("dragStep: a plain drag selects text and the program hears nothing", () => {
@@ -346,6 +348,25 @@ test("dragStep: a press on a selection only takes it away; the next click is the
   const r = mouse([{ kind: "down", cell: [7, 7], alt: true }, { kind: "up", cell: [7, 7] }, { kind: "down", cell: [7, 7] }, { kind: "up", cell: [7, 7] }], sel);
   assert.deepEqual(r.heard, ["", "", "", "click"]);
   assert.equal(r.s.sel, null);
+});
+
+test("dragStep: nsh's release at 10 points ends no drag; the real one does, once", () => {
+  const steps = [{ kind: "down", cell: [2, 4] }, { kind: "move", cell: [4, 4], held: true }, { kind: "up", cell: [4, 4], far: true }, { kind: "move", cell: [9, 6], held: true }, { kind: "up", cell: [9, 6] }, { kind: "up", cell: [9, 6] }] as Parameters<typeof dragStep>[1][];
+  const r = mouse(steps);
+  assert.deepEqual([r.heard.join(""), r.s], ["", { press: null, sel: { a: [2, 4], b: [9, 6] } }]);
+  assert.deepEqual(r.takes, [false, false, false, false, true, false]);
+  // The program's own drag (Alt) goes on past it too.
+  assert.deepEqual(mouse([{ ...steps[0], alt: true }, ...steps.slice(1, 5)]).heard, ["down", "drag", "", "drag", "up"]);
+  // Moved away before any cell was entered: no click.
+  assert.deepEqual(mouse([steps[0], { kind: "up", cell: [4, 4], far: true }]).heard, ["", ""]);
+});
+
+test("dragStep: let go where nobody hears it, the drag ends at the next move without a button", () => {
+  const [down, over, back] = [{ kind: "down", cell: [2, 4] }, { kind: "move", cell: [5, 4], held: true }, { kind: "move", cell: [0, 0] }] as Parameters<typeof dragStep>[1][];
+  const r = mouse([down, over, back, back]);
+  // Not taken again: its text was taken as the pointer left, and something else may have been copied since.
+  assert.deepEqual([r.heard, r.takes, r.s], [["", "", "move", "move"], [false, false, false, false], { press: null, sel: { a: [2, 4], b: [5, 4] } }]);
+  assert.deepEqual(mouse([{ ...down, alt: true }, over, back]).heard, ["down", "drag", "up+move"]);
 });
 
 test("dragStep: a move with no button is the program's hover, and a release with no press says nothing", () => {

@@ -4,10 +4,12 @@
 //! format), same minisign key, same install folder.
 //!
 //! The shell asks over `core.shell`: call `orrery.update { op: "state" | "check"
-//! | "install" }`; every change comes as the `update` event, `{ state: "none" |
+//! | "install", discard? }`; every change comes as the `update` event, `{ state: "none" |
 //! "available" | "downloading" | "ready" | "failed", version?, notes?, error?, percent?, current, checked?, checkError?,
-//! sessions, service }`
+//! waiting?, rev?, sessions, service }`
 //! (`percent`: how much of the download is here, 0 to 100, once the server said its size; `ready` is "restarting").
+//! (`waiting`, with `ready`: the files not saved, by name; the install is held back until they are saved, or until an
+//! `install` whose `discard` is this `rev`: the person said to drop these; `"all"`: whatever is unsaved now).
 //! (`checked`: RFC 3339 UTC of the last finished check; `checkError`: why it failed, cleared by a good one).
 //! (`sessions`: terminals still running in the local node when the offer was shown; `service`: `[updates] service`,
 //! `"restart"` or `"ask"`, read from the file at each event).
@@ -16,14 +18,15 @@
 //! `[updates] mode` of `config-ade.toml`: `notify` checks on start and every hour
 //! of wall-clock time (a failed automatic check looks again after 5, then 15 minutes), `auto` also installs what it
 //! finds, `off` checks only when asked. `[updates]` (mode, channel) is read again at each check: a change applies at
-//! the next one, no restart. One install runs at a time. An automatic check that finds a version, fails or cannot run says so in the log.
+//! the next one, no restart. One install runs at a time; an automatic one that waits is tried again every 5 minutes. An automatic check that finds a version, fails or cannot run says so in the log.
 //!
 //! Limits: only a copy the installer put there updates (Windows: `uninstall.exe`
 //! beside the exe; macOS: an `.app` outside a disk image); the download is held
 //! in memory to be verified (an installer is tens of MB, capped at [`MAX_SETUP`]); a
 //! release fetches over https only; an automatic install of
 //! one version is tried 3 times, then waits for the person; installing quits the
-//! window, while the agents keep running in the node.
+//! window, while the agents keep running in the node; what is typed in the moment between the last look at the unsaved
+//! files and the quit is lost.
 
 use parking_lot::Mutex;
 use std::{
@@ -38,7 +41,7 @@ use std::{
 
 use base64::Engine as _;
 use nsh_engine::HostCall;
-use orrery_app::host::Core;
+use orrery_app::host::{Core, Unsaved};
 use orrery_config::ade::{UpdateChannel, UpdateMode, UpdateService, Updates, in_force};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -306,8 +309,19 @@ enum State {
     Available(Offer),
     /// How much is here, in percent: `None` until the server says the size.
     Downloading(Offer, Option<u8>),
-    Ready(Offer, PathBuf),
+    /// Its setup is about to run, or waits for these files.
+    Ready(Offer, PathBuf, Option<Unsaved>),
     Failed(String),
+}
+
+/// Who installs.
+#[derive(Clone, Copy)]
+enum Ask {
+    Auto,
+    /// The person; `discard`: they said to drop what was unsaved up to this `rev`.
+    Press {
+        discard: Option<u64>,
+    },
 }
 
 fn event(state: &State) -> Value {
@@ -319,7 +333,14 @@ fn event(state: &State) -> Value {
         State::Downloading(o, percent) => {
             json!({ "state": "downloading", "version": o.version, "percent": percent })
         }
-        State::Ready(o, _) => json!({ "state": "ready", "version": o.version, "notes": o.notes }),
+        State::Ready(o, _, waiting) => {
+            let mut e = json!({ "state": "ready", "version": o.version, "notes": o.notes });
+            if let Some(u) = waiting {
+                e["waiting"] = json!(u.names);
+                e["rev"] = json!(u.rev);
+            }
+            e
+        }
         State::Failed(e) => json!({ "state": "failed", "error": e }),
     }
 }
@@ -515,7 +536,11 @@ pub fn serve(core: &Core) {
                     if op == "check" {
                         u.check(true);
                     } else {
-                        u.install();
+                        let discard = &call.data()["discard"];
+                        let all = (discard == "all").then_some(u64::MAX);
+                        u.install(Ask::Press {
+                            discard: all.or(discard.as_u64()),
+                        });
                     }
                     call.resolve(u.event());
                 });
@@ -539,6 +564,7 @@ pub fn serve(core: &Core) {
                 let since = SystemTime::now();
                 while let Some(rest) = left(since, SystemTime::now(), wait) {
                     std::thread::sleep(rest.min(NAP));
+                    u.install_waiting();
                 }
             }
         });
@@ -628,12 +654,12 @@ impl Updater {
     }
 
     fn check_with(&self, updates: &Updates, asked: bool) {
-        if matches!(
-            *self.state.lock(),
-            State::Downloading(..) | State::Ready(..)
-        ) {
-            return;
-        }
+        // One that waits for a save can wait for days: what is out by then is still looked for.
+        let waiting = match &*self.state.lock() {
+            State::Downloading(..) | State::Ready(_, _, None) => return,
+            State::Ready(offer, _, Some(_)) => Some(offer.version.clone()),
+            _ => None,
+        };
         let (Some(_), Some(key)) = (&self.target, &self.key) else {
             if asked {
                 self.set(State::Failed(self.not_installed.to_owned()));
@@ -657,6 +683,14 @@ impl Updater {
             other => other.as_ref().map(drop).map_err(Clone::clone),
         };
         self.checked.lock().record(said, now());
+        if let Some(held) = waiting {
+            match found {
+                Ok(Found::Offer(offer)) if newer(&offer.version, &held) => self.renew(offer),
+                Err(why) => orrery_app::log::warn("update", &format!("the check failed: {why}")),
+                _ => {}
+            }
+            return self.send();
+        }
         match found {
             Ok(Found::Current) => self.set(State::None),
             Ok(Found::Lagging(version)) => {
@@ -677,7 +711,7 @@ impl Updater {
                 if updates.mode.unwrap_or_default() == UpdateMode::Auto
                     && self.auto_turn(&offer.version)
                 {
-                    self.install();
+                    self.install(Ask::Auto);
                 }
             }
             Err(why) if asked => self.set(State::Failed(why)),
@@ -686,6 +720,24 @@ impl Updater {
                 orrery_app::log::warn("update", &format!("the automatic check failed: {why}"));
                 self.send();
             }
+        }
+    }
+
+    /// A newer `offer` while a download waits for a save: fetched with nothing shown, and that one stays until it is here.
+    fn renew(&self, offer: Offer) {
+        match fetch(&self.core.rt, &offer, PUBKEY, &scratch(), &|_, _| {}) {
+            Ok(file) => self.replace_waiting(offer, file),
+            Err(why) => {
+                orrery_app::log::warn("update", &why);
+                self.checked.lock().record(Err(why), now());
+            }
+        }
+    }
+
+    /// The waiting download is this one now; nothing changes when none waits any more (it installs).
+    fn replace_waiting(&self, offer: Offer, file: PathBuf) {
+        if let State::Ready(o, f, Some(_)) = &mut *self.state.lock() {
+            (*o, *f) = (offer, file);
         }
     }
 
@@ -701,18 +753,47 @@ impl Updater {
         true
     }
 
-    fn install(&self) {
+    /// The install that waits for a save, tried again while `[updates] mode = "auto"`: the version was counted already
+    /// ([`Self::auto_turn`]).
+    fn install_waiting(&self) {
+        let waits = matches!(*self.state.lock(), State::Ready(_, _, Some(_)));
+        if waits && self.updates().mode.unwrap_or_default() == UpdateMode::Auto {
+            self.install(Ask::Auto);
+        }
+    }
+
+    fn install(&self, ask: Ask) {
         if self.installing.swap(true, Ordering::AcqRel) {
             return;
         }
         // Once the setup runs the app is quitting: the gate stays shut so nothing starts a second one.
-        if !self.install_held() {
+        if !self.install_held(ask) {
             self.installing.store(false, Ordering::Release);
         }
     }
 
+    /// The unsaved files the install waits for; `None`: it goes on. With a shell that never said what is unsaved, only
+    /// the automatic one waits.
+    fn held_back(&self, ask: Ask) -> Option<Unsaved> {
+        let said = self.core.shared.lock().unsaved.clone();
+        match (said, ask) {
+            (None, Ask::Auto) => Some(Unsaved::default()),
+            (None, Ask::Press { .. }) => None,
+            (Some(u), Ask::Press { discard: Some(rev) }) if u.rev <= rev => None,
+            (Some(u), _) => (!u.names.is_empty()).then_some(u),
+        }
+    }
+
+    /// Whether the downloaded `offer` may install now ([`Self::held_back`]), said to the window either way.
+    fn ready(&self, offer: &Offer, file: &Path, ask: Ask) -> bool {
+        let waiting = self.held_back(ask);
+        let goes_on = waiting.is_none();
+        self.set(State::Ready(offer.clone(), file.to_owned(), waiting));
+        goes_on
+    }
+
     /// [`Self::install`] with the gate held: whether the setup was started.
-    fn install_held(&self) -> bool {
+    fn install_held(&self, ask: Ask) -> bool {
         let current = self.state.lock().clone();
         let (offer, file) = match current {
             State::Available(offer) => match self.download(&offer) {
@@ -720,25 +801,32 @@ impl Updater {
                 Err(why) => return self.fail(why),
             },
             // The download is still there: a temp folder cleaned since then means fetching it again.
-            State::Ready(offer, file) if file.is_file() => (offer, file),
-            State::Ready(offer, _) => match self.download(&offer) {
+            State::Ready(offer, file, _) if file.is_file() => (offer, file),
+            State::Ready(offer, ..) => match self.download(&offer) {
                 Ok(file) => (offer, file),
                 Err(why) => return self.fail(why),
             },
             State::Failed(_) | State::None => {
                 self.check(true);
-                return matches!(*self.state.lock(), State::Available(_)) && self.install_held();
+                return matches!(*self.state.lock(), State::Available(_)) && self.install_held(ask);
             }
             State::Downloading(..) => return false,
         };
         let Some(target) = &self.target else {
             return self.fail(NOT_INSTALLED.to_owned());
         };
+        if !self.ready(&offer, &file, ask) {
+            return false;
+        }
         // shortcut: the file can still change between this read and the setup starting (same user only), until it is
         // run from a folder only this process can write.
         if let Err(why) = verify_saved(&file, &offer, PUBKEY) {
             let _ = std::fs::remove_file(&file);
             return self.fail(why);
+        }
+        // Again: reading the file took a moment, and the person types on.
+        if !self.ready(&offer, &file, ask) {
+            return false;
         }
         // What the new version says of itself, for its What's new: read once by it, then deleted.
         let _ = std::fs::write(
@@ -770,9 +858,7 @@ impl Updater {
                 self.set(State::Downloading(offer.clone(), percent));
             }
         };
-        let file = fetch(&self.core.rt, offer, PUBKEY, &scratch(), &progress)?;
-        self.set(State::Ready(offer.clone(), file.clone()));
-        Ok(file)
+        fetch(&self.core.rt, offer, PUBKEY, &scratch(), &progress)
     }
 
     /// Asks the window to close as the person's quit does; a window that does not (macOS) is ended after a while.
@@ -784,6 +870,11 @@ impl Updater {
             std::process::exit(0);
         });
     }
+}
+
+/// Whether `version` is a later one than `than`.
+fn newer(version: &str, than: &str) -> bool {
+    semver::Version::parse(version).ok() > semver::Version::parse(than).ok()
 }
 
 /// Reads `feed` and says what it offers `running` on `platform` (see [`offer`]). `serve` passes the embedded https
@@ -1267,7 +1358,7 @@ mod tests {
                 let (u, go) = (u.clone(), go.clone());
                 std::thread::spawn(move || {
                     go.wait();
-                    u.install();
+                    u.install(Ask::Press { discard: None });
                 })
             })
             .collect();
@@ -1279,6 +1370,142 @@ mod tests {
         // The bad signature failed the one install, and the gate is open again for the next.
         assert!(matches!(*u.state.lock(), State::Failed(_)));
         assert!(!u.installing.load(Ordering::Acquire));
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    const PRESS: Ask = Ask::Press { discard: None };
+
+    /// An updater whose download is here, with no good signature: held back it stays `ready` and waits, let through it
+    /// fails on the signature. No setup ever starts.
+    fn downloaded(name: &str) -> (tokio::runtime::Runtime, PathBuf, Updater) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ws = workspace(name);
+        let u = updater(&rt, &ws, String::new());
+        let file = ws.join("setup.exe");
+        std::fs::write(&file, "setup bytes").unwrap();
+        let offer = Offer {
+            version: "99.0.0".to_owned(),
+            notes: None,
+            asset: Asset {
+                url: String::new(),
+                signature: "c2ln".to_owned(),
+            },
+        };
+        *u.state.lock() = State::Ready(offer, file, None);
+        (rt, ws, u)
+    }
+
+    fn says(u: &Updater, names: &[&str], rev: u64) {
+        u.core.shared.lock().unsaved = Some(Unsaved {
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+            rev,
+        });
+    }
+
+    /// What the window is told: `(state, waiting)`.
+    fn told(u: &Updater) -> (Value, Value) {
+        let e = u.event();
+        (e["state"].clone(), e["waiting"].clone())
+    }
+
+    #[test]
+    fn an_unsaved_file_holds_back_the_button_and_the_automatic_install() {
+        let (_rt, ws, u) = downloaded("unsaved");
+        says(&u, &["a.ts"], 1);
+        for ask in [PRESS, Ask::Auto] {
+            u.install(ask);
+            assert_eq!(told(&u), (json!("ready"), json!(["a.ts"])));
+            assert!(
+                !u.installing.load(Ordering::Acquire),
+                "it can be pressed again"
+            );
+            assert!(ws.join("setup.exe").is_file(), "the download is kept");
+            assert!(!u.core.shared.lock().quit);
+        }
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn discard_covers_only_what_was_asked_about() {
+        let (_rt, ws, u) = downloaded("discard");
+        says(&u, &["a.ts"], 1);
+        u.install(PRESS);
+        assert_eq!(u.event()["rev"], 1);
+        // Another file of the same name became unsaved while the question was open.
+        says(&u, &["a.ts", "a.ts"], 2);
+        u.install(Ask::Press { discard: Some(1) });
+        assert_eq!(told(&u), (json!("ready"), json!(["a.ts", "a.ts"])));
+        u.install(Ask::Press { discard: Some(2) });
+        assert_eq!(told(&u).0, "failed", "let through, to the signature");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_newer_release_takes_the_place_of_a_waiting_one_only_once_it_is_here() {
+        let feed = |version: &str| {
+            format!(
+                r#"{{"version":"{version}","platforms":{{"windows-x86_64":{{"url":"BASE/setup.exe","signature":"c2ln"}}}}}}"#
+            )
+        };
+        let waits = |out: &str| {
+            let (rt, ws, mut u) = downloaded(&format!("renew-{out}"));
+            write_updates(&ws, "mode = \"notify\"");
+            let (base, asked) = server(&feed(out), Duration::ZERO);
+            u.feed = Arc::new(move |_| format!("{base}/stable.json"));
+            says(&u, &["a.ts"], 1);
+            u.install(PRESS);
+            u.check(true);
+            let _ = std::fs::remove_dir_all(&ws);
+            drop(rt);
+            (u, asked)
+        };
+        let kept = |u: &Updater| {
+            assert_eq!(told(u), (json!("ready"), json!(["a.ts"])));
+            assert_eq!(u.event()["version"], "99.0.0", "the good download stays");
+        };
+        let (u, asked) = waits("99.0.0");
+        kept(&u);
+        assert_eq!(*asked.lock(), ["/stable.json"], "looked, nothing newer");
+        // This one's signature is not good: it never gets here.
+        let (u, asked) = waits("99.1.0");
+        kept(&u);
+        assert_eq!(*asked.lock(), ["/stable.json", "/setup.exe"]);
+        assert!(u.event()["checkError"].is_string(), "said why");
+        let offer = Offer {
+            version: "99.1.0".to_owned(),
+            notes: None,
+            asset: Asset {
+                url: String::new(),
+                signature: String::new(),
+            },
+        };
+        u.replace_waiting(offer, PathBuf::from("newer.exe"));
+        assert_eq!(u.event()["version"], "99.1.0");
+        assert_eq!(told(&u), (json!("ready"), json!(["a.ts"])), "still waits");
+    }
+
+    #[test]
+    fn a_waiting_install_goes_on_once_all_is_saved() {
+        let (_rt, ws, u) = downloaded("all-saved");
+        write_updates(&ws, "mode = \"notify\"");
+        says(&u, &["a.ts"], 1);
+        u.install(PRESS);
+        says(&u, &[], 2);
+        u.install_waiting();
+        assert_eq!(told(&u).0, "ready", "with notify only a press installs");
+        write_updates(&ws, "mode = \"auto\"");
+        u.install_waiting();
+        assert_eq!(told(&u).0, "failed", "let through, to the signature");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn auto_waits_while_the_shell_has_not_said() {
+        let (_rt, ws, u) = downloaded("silent");
+        u.install(Ask::Auto);
+        assert_eq!(told(&u), (json!("ready"), json!([])));
+        u.install(PRESS);
+        assert_eq!(told(&u).0, "failed", "the person's press goes on");
         let _ = std::fs::remove_dir_all(&ws);
     }
 }

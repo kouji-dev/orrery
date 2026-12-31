@@ -266,3 +266,81 @@ fn the_popup_offers_the_update_shows_the_download_and_later_closes_it() {
         .unwrap();
     app.wait_for("text:Update failed").unwrap();
 }
+
+/// Held back by a file not saved (board `#updates-popup`, `update-popup-waiting`): asked about once the download is
+/// here; Cancel keeps the update in the popup, to be pressed again; Discard names the list the person was asked about.
+#[test]
+fn an_update_that_waits_for_a_save_can_be_pressed_again() {
+    let node = Node::new();
+    host(&node, serde_json::from_str(OUT).unwrap());
+    node.answer(
+        "update:install",
+        json!({ "state": "ready", "version": "0.31.0", "current": "0.30.0", "waiting": ["retry.ts"], "rev": 4 }),
+    );
+    let mut app = start(&node);
+    app.wait_for("text:Orrery 0.31.0 is out").unwrap();
+    app.press("text:Update now").unwrap();
+    app.wait_for("text:Restart to update?").unwrap();
+    app.wait_for("text:Orrery restarts to finish the update, and the unsaved changes in retry.ts are dropped.")
+        .unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Restart to update?", GONE).unwrap();
+    app.wait_for("text:Orrery 0.31.0 is ready").unwrap();
+    app.wait_for("text:retry.ts has unsaved changes. Save it, then press Update now.")
+        .unwrap();
+    app.wait_for("text:Update to 0.31.0").unwrap();
+    app.press("text:Update now").unwrap();
+    app.wait_for("text:Restart to update?").unwrap();
+    // An extension's or an update's question takes no press in its first half second.
+    settled(&mut app);
+    node.answer(
+        "update:install",
+        json!({ "state": "ready", "version": "0.31.0", "current": "0.30.0" }),
+    );
+    app.press("text:Discard and restart").unwrap();
+    node.wait_call(&mut app, "update", |d| {
+        d["op"] == "install" && d["discard"] == 4
+    });
+    app.wait_for("text:Restarting…").unwrap();
+    let asked = node
+        .calls("update")
+        .iter()
+        .filter(|d| d["op"] == "install" && !d["discard"].is_null())
+        .count();
+    assert_eq!(asked, 1, "a press alone discards nothing");
+}
+
+/// An extension that keeps changing its names: asked again once, and that yes is for whatever is unsaved then.
+#[test]
+fn a_discard_is_asked_again_once_when_the_names_changed() {
+    let node = Node::new();
+    host(&node, serde_json::from_str(OUT).unwrap());
+    let revs = Arc::new(Mutex::new(0));
+    node.on("update:install", move |d| {
+        let mut e = json!({ "state": "ready", "version": "0.31.0", "current": "0.30.0" });
+        if d["discard"] != "all" {
+            let mut rev = revs.lock().unwrap();
+            *rev += 1;
+            e["waiting"] = json!([format!("docs: {rev}.ts")]);
+            e["rev"] = json!(*rev);
+        }
+        Ok(e)
+    });
+    let mut app = start(&node);
+    app.wait_for("text:Update now").unwrap();
+    app.press("text:Update now").unwrap();
+    for name in ["1", "2"] {
+        app.wait_for(&format!("text:Orrery restarts to finish the update, and the unsaved changes in docs: {name}.ts are dropped."))
+            .unwrap();
+        settled(&mut app);
+        app.press("text:Discard and restart").unwrap();
+    }
+    app.wait_for("text:Restarting…").unwrap();
+    let sent: Vec<Value> = node
+        .calls("update")
+        .iter()
+        .filter(|d| d["op"] == "install")
+        .map(|d| d["discard"].clone())
+        .collect();
+    assert_eq!(sent, [Value::Null, json!(1), json!("all")]);
+}

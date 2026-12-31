@@ -2,7 +2,7 @@
 // again and again (an agent's status flips) and the folder's ignored files and git's own data churning. Counted
 // over a simulated minute: git runs, pane state (`desk.self.status`) calls and the panel's signal writes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDouble, execOk, type Double } from "@getorrery/app/testing";
+import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 
 // A small signal graph, as nsh's behaves: a write of an equal value wakes nothing, a computed passes on a change only.
 const r = vi.hoisted(() => {
@@ -80,6 +80,7 @@ vi.mock("@getorrery/app", async (load) => {
 });
 
 const { controller } = await import("../views/controller");
+const { deleteAsk, deleteFile } = await import("../views/changes");
 
 const CLEAN = {
   "exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all": execOk(""),
@@ -89,8 +90,8 @@ const CLEAN = {
   "exec git --no-optional-locks for-each-ref --format=%(upstream:short)%00%(upstream:track,nobracket) refs/heads/main": execOk("origin/main\0\n"),
   "exec git --no-optional-locks rev-parse --revs-only --symbolic MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD": execOk(""),
   // The build output is ignored: git names it back.
-  "exec git --no-optional-locks check-ignore -z -- /r/target/debug": execOk("/r/target/debug\0"),
-  "exec git --no-optional-locks check-ignore -z -- /r/src": execOk("", 1),
+  "exec git --no-optional-locks -c core.quotePath=false check-ignore -- /r/target/debug": execOk("/r/target/debug\n"),
+  "exec git --no-optional-locks -c core.quotePath=false check-ignore -- /r/src": execOk("", 1),
 };
 
 describe("an idle minute", () => {
@@ -193,7 +194,7 @@ describe("an idle minute", () => {
 
     app.answers["exec git --no-optional-locks status --porcelain=v1 -z --untracked-files=all"] = execOk("M  src/a.ts\0");
     app.answers["exec git --no-optional-locks rev-parse --show-toplevel"] = execOk("/r\n");
-    app.answers["exec git add -- src/a.ts"] = execOk("");
+    app.answers["exec git --literal-pathspecs add -- src/a.ts"] = execOk("");
     await g.run("Staging…", async () => ({ ok: true }));
     await vi.advanceTimersByTimeAsync(0);
     expect(g.changes().staged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
@@ -263,5 +264,76 @@ describe("a folder change", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(g.state()).toMatchObject({ ok: true });
     expect(g.changes().unstaged).toEqual([{ path: "src/a.ts", kind: "modified" }]);
+  });
+});
+
+describe("a delete, asked and done", () => {
+  let app: Double;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    app = createDouble({ answers: { ...CLEAN, "exec git --no-optional-locks rev-parse --show-prefix": execOk("\n"), "list /r/src/a.ts": fail("not a directory"), "list /r/src": [], "exec git --no-optional-locks check-ignore -- ./src/a.ts": execOk("", 1) } }).install();
+  });
+  afterEach(async () => {
+    r.appState.set({ cwd: "/r" });
+    await vi.advanceTimersByTimeAsync(10);
+    app.uninstall();
+    vi.useRealTimers();
+  });
+
+  /** Delete on `src/a.ts`; each question that shows, the last one answered yes by `yes`. */
+  async function ask() {
+    const g = controller();
+    await vi.advanceTimersByTimeAsync(10);
+    const shown: { title: string; text: string; run: () => void }[] = [];
+    const c = { path: "src/a.ts", kind: "modified" as const };
+    await g.ask(
+      c,
+      { question: (_there, failed) => deleteAsk(c, failed), act: (d, forGood) => deleteFile(d, c, forGood), label: "Deleting…", done: (trashed) => (trashed ? "trashed" : "deleted") },
+      (q) => shown.push(q),
+    );
+    const yes = async () => {
+      shown.at(-1)!.run();
+      await vi.advanceTimersByTimeAsync(10);
+    };
+    return { g, shown, yes };
+  }
+  const ran = () => app.calls.filter((c) => c.fn === "run").map((c) => [c.args[0], ...(c.args[1] as string[])].join(" "));
+
+  it("goes to the trash on yes, and says so", async () => {
+    const { shown, yes } = await ask();
+    expect(ran()).toEqual([]);
+    await yes();
+    expect(ran()).toEqual(["fs.trash /r/src/a.ts"]);
+    expect(shown).toHaveLength(1);
+    expect(app.notices).toEqual(["trashed"]);
+  });
+
+  it("a trash that fails brings the question again, and yes then does it for good", async () => {
+    app.answers["run fs.trash"] = fail("no trash on this drive");
+    const { g, shown, yes } = await ask();
+    await yes();
+    expect(shown.map((q) => q.title)).toEqual(["Move src/a.ts to the trash?", "Delete src/a.ts permanently?"]);
+    expect(shown[1].text).toMatch(/^No trash on this drive\. /);
+    expect(g.problem()).toBeUndefined();
+    await yes();
+    expect(ran()).toEqual(["fs.trash /r/src/a.ts", "fs.remove /r/src/a.ts"]);
+    expect(app.notices).toEqual(["deleted"]);
+  });
+
+  it("a refusal shows before any question", async () => {
+    app.answers["list /r/src/a.ts"] = [];
+    const { g, shown } = await ask();
+    expect(shown).toEqual([]);
+    expect(g.problem()).toMatchObject({ why: "src/a.ts is a folder on disk." });
+  });
+
+  it("a folder change between the question and yes never acts in the new folder", async () => {
+    // The host refuses the trash outside the folder in front.
+    app.answers["run fs.trash"] = refuse("/r is not the session's folder", "Focus it.");
+    const { shown, yes } = await ask();
+    r.appState.set({ cwd: "/s" });
+    await yes();
+    expect(ran()).toEqual(["fs.trash /r/src/a.ts"]);
+    expect(shown).toHaveLength(1);
   });
 });

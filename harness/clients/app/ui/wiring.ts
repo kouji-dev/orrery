@@ -50,7 +50,7 @@ export function newArgs(args: string[]): [string | null, string | null] {
   const [folder = "", ...rest] = args;
   return [folder.trim() || null, rest.join(" ").trim() || null];
 }
-/** The desktop asks before a quit that drops unsaved items; the leader's `q` comes here, as Commands' quit does there. */
+/** The desktop asks before a quit that drops unsaved items, whoever runs the command: a key, Commands or a view. */
 export const quitGuard: { ask?: (go: () => void) => void } = {};
 /**
  * A view's `threads.write` and `threads.open` (decision 0217, proposed), as the host checked them: the desktop shows
@@ -465,6 +465,11 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   };
 
   const runCommand = (what: string) => {
+    if (what === "quit") {
+      // The screen (New session, with what was typed in it) stays until the person said yes.
+      const go = () => (screen.set(null), quit(true));
+      return quitGuard.ask ? quitGuard.ask(go) : go();
+    }
     screen.set(null);
     if (what.startsWith("show:")) return showView(what.slice(5));
     if (what.startsWith("ext:")) {
@@ -498,8 +503,6 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       case "commands":
       case "keys":
         return screen.set(what);
-      case "quit":
-        return quit(true);
       // The name is edited in place (its rail row or its tab).
       case "rename": {
         const t = current();
@@ -535,7 +538,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
   on("leader", (l) => {
     if (l?.key == null) return leaderPending.set(true);
     leaderPending.set(false);
-    leaderKey(String(l.key), (what) => (what === "quit" && quitGuard.ask ? quitGuard.ask(() => runCommand(what)) : runCommand(what)));
+    leaderKey(String(l.key), runCommand);
   });
 
   // A view's own tab has the keys while it is shown (a file opened is typed into at once): nothing else in

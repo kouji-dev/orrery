@@ -80,7 +80,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
                 [.., "for-each-ref", _, _] => ok("origin/main\0ahead 2\n"),
                 [.., "rev-parse", "--show-toplevel"] => ok(&format!("{ROOT}\n")),
                 [.., "cat-file", "-s", _] => ok("100\n"),
-                [.., "show", spec] => ok(repo.head.iter().chain(&repo.texts).find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str())),
+                [.., "show", spec, "--"] => ok(repo.head.iter().chain(&repo.texts).find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str())),
                 _ => ok(""),
             },
             "view.read" => {

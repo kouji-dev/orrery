@@ -3,7 +3,7 @@
 // merging or rebasing onto the default branch; and the prompt that asks the session's agent to resolve them.
 
 import { exec, readTextFile, run, writeTextFile } from "@getorrery/app";
-import { absolute, act, failure, QUIET, repoRoot, type ConflictKind, type Done, type FileChange } from "./changes";
+import { absolute, act, failure, LITERAL, QUIET, repoRoot, type ConflictKind, type Done, type FileChange } from "./changes";
 
 export type OpKind = "merge" | "rebase" | "cherry-pick";
 
@@ -178,7 +178,7 @@ export async function writeConflict(cwd: string, path: string, text: string): Pr
 /** The whole file from one side (`git checkout --ours/--theirs`); a side that deleted it removes it (`git rm`). */
 export function takeSide(cwd: string, c: FileChange, side: "ours" | "theirs"): Promise<Done> {
   const gone = c.conflict && (side === "ours" ? OURS_GONE : THEIRS_GONE).has(c.conflict);
-  return gone ? act(cwd, ["rm", "-q", "--", c.path]) : act(cwd, ["checkout", `--${side}`, "--", c.path]);
+  return act(cwd, [LITERAL, ...(gone ? ["rm", "-q"] : ["checkout", `--${side}`]), "--", c.path]);
 }
 
 /** `git add` once no marker is left (a binary or a deleted file is not read); `-A` so a deletion is staged too. */
@@ -190,7 +190,7 @@ export async function markResolved(cwd: string, c: FileChange): Promise<Done> {
       if (n) return { ok: false, why: `${c.path} still has ${n} conflict${n === 1 ? "" : "s"}.`, fix: "Pick Ours, Theirs or Both on each, or edit the file in a tab, then mark it resolved." };
     }
   }
-  return act(cwd, ["add", "-A", "--", c.path]);
+  return act(cwd, [LITERAL, "add", "-A", "--", c.path]);
 }
 
 /** Why Continue cannot run yet; undefined when it can. */

@@ -4,7 +4,7 @@
 
 import { desk, exec, focused, notify, settings, watch, type PaneStatus, type Unwatch } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, saveSetting, signal } from "@getorrery/app/ui";
-import { layoutOf, listOf, loadChanges, mergedChanges, loadSync, push, QUIET, type Changes, type DiffLayout, type Done, type FileChange, type ListForm, type Load, type Sync } from "./changes";
+import { layoutOf, listOf, loadChanges, look, mergedChanges, loadSync, push, QUIET, type Changes, type DiffLayout, type Done, type FileChange, type ListForm, type Load, type Problem, type Question, type Sync, type Tried } from "./changes";
 
 /** A switch kept in `[extensions.changes] <key>`: the setting until the person picks, which shows at once and saves it (a refusal is said, the pick still holds for the run). */
 function remembered<T extends string>(key: string, read: (s: Readonly<Record<string, unknown>>) => T, word: (v: T) => string) {
@@ -37,8 +37,6 @@ export function handedChange(c: Changes, path: string): { staged: boolean; path:
   const all = [...hits(c.unstaged, false), ...hits(c.staged, true)];
   return all.sort((a, b) => b.path.length - a.path.length)[0];
 }
-
-export type Problem = { why: string; fix: string };
 
 /** How long the watch gathers changes before one read: a save shows within about this, a build is one read a window. */
 export const SETTLE_MS = 1000;
@@ -80,9 +78,10 @@ export function settle(dir: string, read: () => void) {
       // shortcut: past 64 new folders in one window the panel just reads; a cache this big is a fresh checkout.
       if (ask.size > 64) show = true;
       else {
-        const r = await exec("git", [QUIET, "check-ignore", "-z", "--", ...ask], { cwd: dir });
+        // Names one a line, as they are: `-z` wants them on stdin, and a view's `exec` has none.
+        const r = await exec("git", [QUIET, "-c", "core.quotePath=false", "check-ignore", "--", ...ask], { cwd: dir });
         // Exit 0: some named back; 1: none; anything else (not a repository): read and let the read say why.
-        const named = r.ok && (r.value.code === 0 || r.value.code === 1) ? new Set(r.value.stdout.split("\0")) : undefined;
+        const named = r.ok && (r.value.code === 0 || r.value.code === 1) ? new Set(r.value.stdout.split("\n")) : undefined;
         for (const d of ask) {
           if (named) ignored.set(d, named.has(d));
           if (!named?.has(d)) show = true;
@@ -217,6 +216,46 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     return r.ok;
   }
 
+  /**
+   * A delete or a discard, as Files does it: what cannot run is refused before the question, and a trash that could not
+   * take the file brings the question again, to do it for good. It acts in the folder it asked about.
+   */
+  async function ask(
+    c: FileChange,
+    how: {
+      look?: { discard: boolean; head: boolean };
+      question: (there: boolean, failed?: Problem) => Question;
+      act: (dir: string, forGood: boolean) => Promise<Tried>;
+      label: string;
+      done: (trashed: boolean) => string;
+    },
+    show: (q: Question & { run: () => void }) => void,
+  ): Promise<void> {
+    const dir = cwd();
+    if (!dir || busy()) return;
+    const seen = await look(dir, c, how.look);
+    if (cwd() !== dir) return;
+    if (!seen.ok) return problem.set(seen);
+    const put = (failed?: Problem) =>
+      show({
+        ...how.question(seen.there, failed),
+        run: () => {
+          let untaken: Problem | undefined;
+          const act = async () => {
+            const r = await how.act(dir, !!failed);
+            if (!r.ok && r.retry) untaken = r;
+            return r;
+          };
+          void run(how.label, act, how.done(seen.there && !failed)).then(() => {
+            if (!untaken || cwd() !== dir) return;
+            problem.set(undefined);
+            put(untaken);
+          });
+        },
+      });
+    put();
+  }
+
   const pending = () => sync()?.pending ?? "";
   /** Push would need `--set-upstream`: the branch tracks nothing yet. */
   const needsUpstream = () => !changes().detached && !!sync() && !sync()!.upstream;
@@ -232,5 +271,5 @@ export function controller(onRead?: (dir: string) => Promise<void>) {
     lastState = "";
   };
 
-  return { state, sync, busy, problem, cwd, changes, refresh, reading, run, pending, needsUpstream, pushNow, show };
+  return { state, sync, busy, problem, cwd, changes, refresh, reading, run, ask, pending, needsUpstream, pushNow, show };
 }

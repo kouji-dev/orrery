@@ -3,13 +3,16 @@
 // `lifecycle.ts` to start a stopped one, and nothing else crosses. The moves are pure, in `arrange.ts`.
 // `[[tabs]]` of config-ade.toml holds them (host `orrery.tabs` / `orrery.tabsSave`): read at start, written as they change.
 import { batch, computed, effect, signal, untracked } from "nsh";
-import { call, explain, on } from "app/orrery.js";
+import { onChange } from "app/changed.js";
+import { call, explain, on, post } from "app/orrery.js";
 import { say, views, type ViewInfo } from "app/state.js";
+import { question, type Question } from "./bits.js";
 import { confirm, start, stateOf } from "./lifecycle.js";
+import { plainLine } from "./lines.js";
 import { pinnedFirst, pinnedStays } from "./pins.js";
 import { drawnFolders, folderOf, folders, load, loaded, moveFolder, placeKinds, placesAway, removeFolder, savePlace, sessionFolders, sessions, setFolderOpen, setFolderPinned } from "./sessions.js";
 import { held, saveRefusal } from "./trouble.js";
-import { unsavedIn, viewOnSession } from "./unsaved.js";
+import { namesIn, theFiles, unsavedIn, unsavedLine, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
   findPanesIn,
@@ -350,8 +353,31 @@ export const closeTab = (tab: string): Promise<boolean> => {
 };
 export const closeOthers = (tab: string) => dropping(closeOthersIn(now(), tab));
 export const closeRight = (tab: string) => dropping(closeRightIn(now(), tab));
-/** Quitting: every open pane's unsaved items ask first; `go` runs once answered yes (at once when none). */
-export const askBeforeQuit = (go: () => void) => void askDiscard(unsavedIn(now(), { tabs: [], shown: null, focus: null }), go);
+/** What each extension's surfaces say is unsaved (`setShared("unsaved", names)`): a surface has no pane, so no item to mark. */
+const said = signal<Record<string, string[]>>({});
+const takeSaid = (s: any) => {
+  if (s?.key === "unsaved") said.update((all) => ({ ...all, [String(s.ext)]: namesIn(s.value).map(plainLine).filter(Boolean) }));
+};
+on("view.shared", takeSaid);
+// What was said before this shell started (a reload): the host kept it.
+call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeSaid), () => undefined);
+/** Every file not saved now, `[what holds it, its name]`: the open panes' items, then what loaded extensions say. */
+const unsavedFiles = () => [
+  ...deskTabs().flatMap((t) => t.panes.flatMap((p) => (p.items ?? []).filter((i) => i.dirty).map((i) => [`${p.id} ${i.id}`, i.title]))),
+  // Named by its extension, as its notices are: nothing in the window shows that file's name.
+  ...Object.entries(said()).flatMap(([ext, names]) => (views().some((v) => v.ext === ext) ? names.map((name) => [ext, `${ext}: ${name}`]) : [])),
+];
+/** Their names: what every way out asks about, and what the host holds an update back for (`orrery.unsaved`). */
+export const unsavedNow = () => unsavedFiles().map(([, name]) => name);
+/** The quit's question was asked and not answered. */
+let quitting = false;
+/** Quitting: the unsaved files ask first, in one question however often it is asked; `go` runs once answered yes (at once when none). */
+export function askBeforeQuit(go: () => void) {
+  // With no question showing, it was closed with no answer.
+  if (quitting && untracked(question)) return;
+  quitting = true;
+  void askDiscard(untracked(unsavedNow), go).then(() => (quitting = false));
+}
 export const paneToNewTab = (pane: string) => apply(toNewTabIn(now(), pane, fresh));
 export const dropOnPane = (what: { tab: string } | { session: string }, pane: string, edge: Edge) => apply(dropIn(now(), what, pane, edge, fresh));
 export const renameTab = (tab: string, name: string) => apply(renameIn(now(), tab, name));
@@ -502,15 +528,18 @@ export function moveExtPane(pane: string, tab?: string): string | undefined {
   if (typeof r === "string") return r;
   apply(r);
 }
-/** Asks first (the app's dialog, decision 0184 §5) when `dirty` holds a title; resolves whether it went. */
-function askDiscard(dirty: string[], go: () => void): Promise<boolean> {
+/** A name from a view as a question shows it: the host's cleaning and cap (`orrery.unsaved`). */
+const shownName = (name: string) => [...plainLine(name)].slice(0, 60).join("").trimEnd() || "A file";
+/** Asks first (the app's dialog, decision 0184 §5) when `dirty` holds a title; resolves whether it went. `words`: what the question says of `names` instead. */
+export function askDiscard(dirty: string[], go: () => void, words?: (names: string[]) => Partial<Question>): Promise<boolean> {
   if (!dirty.length) return (go(), Promise.resolve(true));
-  const what = dirty.length === 1 ? dirty[0] : `${dirty[0]} and ${dirty.length - 1} more`;
+  const names = dirty.map(shownName);
   return new Promise((done) =>
     confirm({
-      title: `Close ${what}?`,
-      text: `${what} ${dirty.length === 1 ? "has" : "have"} unsaved changes.`,
+      title: `Close ${theFiles(names)}?`,
+      text: unsavedLine(names),
       yes: "Discard",
+      ...words?.(names),
       act: () => (go(), done(true)),
       no: () => done(false),
     }),
@@ -655,8 +684,11 @@ export async function readAgain(): Promise<void> {
   }
 }
 
-/** Starts the saving (debounced 300 ms) and the following of renamed and deleted sessions, once. */
+/** Starts the saving (debounced 300 ms), the following of renamed and deleted sessions and the telling of what is unsaved, once. */
 export function watchTabs() {
+  let rev = 0;
+  const tell = onChange((files: string[][]) => post("unsaved", { names: files.map(([, name]) => name), rev: ++rev }));
+  effect(() => tell(unsavedFiles()));
   let timer: any;
   effect(() => {
     const what = saved();

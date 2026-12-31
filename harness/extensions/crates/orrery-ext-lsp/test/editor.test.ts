@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, fail, refuse, type Double } from "@getorrery/app/testing";
-import { openFile, resolvePath, saveFile } from "../views/editor";
+import { isModified, openFile, resolvePath, saveFile, toDisk } from "../views/editor";
 
 describe("resolvePath", () => {
   it("puts a relative path inside the agent's folder, with its separator", () => {
@@ -11,6 +11,15 @@ describe("resolvePath", () => {
   it("keeps an absolute path", () => {
     expect(resolvePath("/p", "/etc/hosts")).toBe("/etc/hosts");
     expect(resolvePath("/p", "C:\\x.ts")).toBe("C:\\x.ts");
+  });
+});
+
+describe("toDisk and isModified", () => {
+  it("keep the file's line ends and its final newline", () => {
+    expect(toDisk("a\nb", "x\r\ny\r\n")).toBe("a\r\nb\r\n");
+    expect(toDisk("a\nb", "x\ny")).toBe("a\nb");
+    expect(isModified("a\nb\n", "a\r\nb\r\n")).toBe(false); // the Editor's \n of a CRLF file
+    expect(isModified("a\nc\n", "a\r\nb\r\n")).toBe(true);
   });
 });
 
@@ -36,6 +45,12 @@ describe("with the double", () => {
     expect(app.writes).toEqual([]);
     expect(await saveFile("/p/a.ts", "mine", "old", true)).toEqual({ ok: true });
     expect(app.writes).toEqual([{ path: "/p/a.ts", text: "mine" }]);
+  });
+
+  it("a disk that already holds the text is no conflict", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "mine" } }).install();
+    expect(await saveFile("/p/a.ts", "mine", "old", false)).toEqual({ ok: true });
+    expect(app.writes).toEqual([]);
   });
 
   it("shows a refused write with its fix, and a lost machine", async () => {

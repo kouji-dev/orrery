@@ -190,7 +190,7 @@ A view imports `@getorrery/app` (its types and its test double; the calls themse
 | Machine | `live(folder, read, apply, opts?)` | A view kept up to date with its folder ([Live views](#live-views)): call `sync(folder(), desk.self.shown())` from an effect; `now()` reads at once; `stop()` when it goes. `GIT_REFS` as `opts` watches the repository's branches. | `read` for the watch; `spawn = ["git"]` for `GIT_REFS` |
 | Machine | `processes()` | What Orrery runs on this computer, read when asked: `{ app, views, agents, extensions, remote }` ([Orrery's processes](#orrerys-processes)). | `read = ["processes"]` |
 | Extension | `call(method, params)` | Call a method the extension's own process serves, declared in `[provides] calls = ["method", …]`; the node starts the process when it is not running. A method not listed is refused with the fix. | |
-| Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees, while the app runs. | |
+| Extension | `shared(key)` · `setShared(key, value)` | A value every view of this extension sees, while the app runs. A key ending in `@<pane id>` (`drafts@p1`) is one pane's: it goes when that pane closes. The key `unsaved`, an array of file names, says what a view that is not a pane has not saved: the app names them before it quits or updates (`docs: a.ts`, with your extension's id), until you set `[]`. A pane marks its items instead (`dirty`). | |
 | Extension | `stored(key)` · `setStored(key, value)` | A value every view of this extension sees, kept across restarts ([Kept values](#kept-values)). | |
 | Extension | `notify(text, { action? })` | A short notice in the footer; with `action: { label, run }`, its one button ([A notice with an action](#a-notice-with-an-action)). | |
 | Extension | `desk.self.status(state)` | The state of this view's button in the strip and the pane switcher: a count, loading, failed or none ([The button's state](#the-buttons-state)). | |
@@ -1497,7 +1497,8 @@ hand does the same.
 - **`settings()` reads your own `config.toml` only**, not a workspace's, when the view starts or reloads: reload
   the view after editing it.
 - **`shared(key)` holds values while the app runs**; they are gone after a restart. A view started later reads
-  what was shared before it.
+  what was shared before it. Of `unsaved`, at most 20 names count, each as one plain line; anything but an array of
+  texts counts as nothing unsaved; closing the view itself asks nothing.
 - **A view does not know its width.** A footer's text that wraps leaves the row, and separate texts are each
   cut in a narrow window (` mem… 11…`). Write a footer's words as one paragraph: a `Text` with `numberOfLines: 1`
   and its parts as `Text` children, which is cut once, at its end, so put first what must stay.

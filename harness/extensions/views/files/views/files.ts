@@ -60,11 +60,11 @@ export function parentOf(path: string): string {
   return i <= 0 ? path : path.slice(0, i);
 }
 
-/** One path whichever slash and drive case it is written with: the node reports `C:/x/a`, a listing says `c:\x\a`. */
+/** One path however it is written: the node reports `C:/x/a`, a listing says `c:\x\A`. Case counts without a drive (`/`, UNC). */
 export function samePath(a: string, b: string): boolean {
   const norm = (p: string) => {
     const s = p.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
-    return /^[A-Za-z]:/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+    return /^[A-Za-z]:/.test(s) ? s.toLowerCase() : s;
   };
   return norm(a) === norm(b);
 }
@@ -122,15 +122,16 @@ export function sortEntries(entries: DirEntry[]): DirEntry[] {
 const DENIED = /permission denied|access is denied|os error 5\b|EACCES|EPERM/i;
 const GONE = /no such file|not found|cannot find the (file|path)|os error [23]\b|ENOENT/i;
 
+/** The file is not there (deleted, moved, another branch). The node's code first; the words only for a node from before the code (it sends none). */
+const isMissing = (r: Result<unknown>) => !r.ok && !("refused" in r) && (r.code === "missing" || (r.code === undefined && GONE.test(r.error)));
+
 const RECONNECT = "Check that the machine is connected, then press r.";
 export function problem(r: Result<unknown>, fix = RECONNECT): Problem {
   if (r.ok) return { why: "", fix: "" };
   if ("refused" in r) return r.refused;
   if (DENIED.test(r.error)) return { why: r.error, fix: "Your user may not open this: give it access in the system, or work in another folder." };
-  // Gone since it was listed (deleted, moved, another branch): the machine is not the trouble.
-  // The node's code first; the words only for a node from before the code (it sends none).
-  const gone = r.code === "missing" || (r.code === undefined && GONE.test(r.error));
-  if (fix === RECONNECT && gone) return { why: r.error, fix: "It is no longer there: press r in Files to read the folder again, then pick another." };
+  // Gone since it was listed: the machine is not the trouble.
+  if (fix === RECONNECT && isMissing(r)) return { why: r.error, fix: "It is no longer there: press r in Files to read the folder again, then pick another." };
   return { why: r.error, fix };
 }
 
@@ -227,27 +228,56 @@ export function isModified(text: string, base: string): boolean {
   return text !== base && toDisk(text, base) !== base;
 }
 
+const SAVE_AGAIN = "Check that the machine is connected, then press ctrl+s again.";
+
 /** Write what `toDisk` gave; a refusal or error says why and the fix. */
 export async function saveText(path: string, disk: string): Promise<{ ok: true } | ({ ok: false } & Problem)> {
   const r = await writeTextFile(path, disk);
-  return r.ok ? { ok: true } : { ok: false, ...problem(r, "Check that the machine is connected, then press ctrl+s again.") };
+  return r.ok ? { ok: true } : { ok: false, ...problem(r, SAVE_AGAIN) };
 }
 
-/** What a change on disk means for the open file: nothing (`same`), unsaved edits it must not replace, or the file to show. */
-export type DiskChange = "same" | "stale" | Doc;
+/**
+ * What a save of `disk` over a file last read as `base` may do. `saved`: the file already holds it. `ask`: it changed
+ * (`there`, what it holds now) or is gone (no `there`).
+ */
+export type Check = { do: "write" } | { do: "saved" } | { do: "ask"; there?: string } | ({ do: "refuse" } & Problem);
+
+/** Read the file before it is written. One that cannot be read is never written over. */
+export async function checkDisk(path: string, base: string, disk: string): Promise<Check> {
+  const r = await readTextFile(path);
+  const d = docOf(r);
+  if (d.ok && !d.lossy) return d.text === disk ? { do: "saved" } : d.text === base ? { do: "write" } : { do: "ask", there: d.text };
+  if (isMissing(r)) return { do: "ask" };
+  if (r.ok || cannotShow(d))
+    return { do: "refuse", why: `${baseName(path)} on disk is no longer text Files can keep a copy of.`, fix: "Move that file aside, then save again." };
+  return { do: "refuse", ...problem(r, SAVE_AGAIN) };
+}
+
+/**
+ * What a change on disk means for the open file: nothing (`same`), nothing any more (`base`: it holds what was read),
+ * unsaved edits it must not replace (`stale`), or the file to show.
+ */
+export type DiskChange = "same" | "base" | "stale" | Doc;
+
+/** Whether showing `d`, as the disk has the file, would lose unsaved edits. */
+export const losesEdits = (d: Doc, text: string, base: string) => isModified(text, base) && !(d.ok && d.text === toDisk(text, base));
 
 /**
  * Read the file again after its watch fired. `now` is read after the read: the buffer, what was read or saved
- * last (`base`), and what a save in flight is writing, so the change a save of our own makes is `same`.
+ * last (`base`), and what a save in flight is writing, so the change a save of our own makes is `same`. So is a read
+ * that failed under edits, for another reason than a file that is gone: nothing is known of the disk, and a save asks it.
  */
 export async function readChange(
   path: string,
   now: () => { base: string; text: string; writing?: string },
 ): Promise<DiskChange> {
-  const d = await loadFile(path);
+  const r = await readTextFile(path);
+  const d = docOf(r);
   const n = now();
-  if (d.ok && (d.text === n.base || d.text === n.writing)) return "same";
-  return isModified(n.text, n.base) ? "stale" : d;
+  if (d.ok && d.text === n.base) return "base";
+  if (d.ok && d.text === n.writing) return "same";
+  if (!losesEdits(d, n.text, n.base)) return d;
+  return r.ok || isMissing(r) || cannotShow(d) ? "stale" : "same";
 }
 
 // ── Changes since the last commit ───────────────────────────────────────────
@@ -361,14 +391,18 @@ export function openOf(item: { id: string; props?: Record<string, unknown> }): O
 /**
  * Show `path` in the tab's Files pane (opened right of the session when the tab has none), at `line` (from 1); `root`
  * is the folder its name is shown inside (default the file's own folder). `form` shows it as its changes, preview,
- * blame or history. What went wrong is notified, and returned as text (none when it opened).
+ * blame or history. A file the pane holds already under another spelling of its path is that item: one file, one text.
+ * What went wrong is notified, and returned as text (none when it opened).
  */
 export async function openInPane(path: string | undefined, root: string | undefined, line?: number, form?: Form): Promise<string | undefined> {
   if (!path || path.includes("\0")) return "No path to open.";
-  const props = { path, root: root || parentOf(path), at: Date.now(), ...(line && line > 0 ? { line } : {}), ...(form ? { form } : {}) } satisfies Open;
   let r: Result<{ pane: string }>;
   try {
-    r = await desk.openItem(EDITOR, { id: path, title: baseName(path), props: { ...props } }, { once: "tab" });
+    // The pane `once: "tab"` finds: the front tab's.
+    const there = desk.findPanes({ kind: EDITOR, tab: desk.tab()?.id }).flatMap((p) => p.items).find((i) => samePath(openOf(i).path, path));
+    const held = there ? openOf(there).path : path;
+    const props = { path: held, root: root || parentOf(held), at: Date.now(), ...(line && line > 0 ? { line } : {}), ...(form ? { form } : {}) } satisfies Open;
+    r = await desk.openItem(EDITOR, { id: there?.id ?? path, title: baseName(held), props: { ...props } }, { once: "tab" });
   } catch {
     // An app from before decision 0184: `desk` or its bridge call is not there.
     notify(OLD_APP);

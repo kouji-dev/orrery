@@ -556,6 +556,80 @@ fn the_leaders_q_asks_before_a_quit_drops_an_unsaved_item() {
     r.app.wait_for("label:/^alpha\\.md, unsaved$/").unwrap();
 }
 
+/// Any view may run `quit` (`command.run("quit")`): the question is the app's all the same.
+#[test]
+fn a_views_quit_command_asks_about_unsaved_files() {
+    let mut r = one_session();
+    let mut panel = panel(&mut r);
+    let pane = pane_of(&open(&mut r, &mut panel, "alpha.md"));
+    let mut copy = board(&r, &pane);
+    copy.wait_for("text:Note alpha.md").unwrap();
+    copy.press("text:Mark unsaved").unwrap();
+    r.app.wait_for("label:/^alpha\\.md, unsaved$/").unwrap();
+    r.app
+        .send_host_event(
+            "view.ask",
+            json!({ "id": "a-quit", "key": "notes:panel", "ext": "notes", "ask": { "op": "run", "name": "quit", "args": [] } }),
+        )
+        .unwrap();
+    r.app.wait_for("text:Close alpha.md?").unwrap();
+    let node = r.node.clone();
+    node.never(&mut r.app, "quit", |_| true);
+}
+
+#[test]
+fn a_surface_that_says_unsaved_is_named_in_the_question() {
+    let mut r = one_session();
+    let node = r.node.clone();
+    let views = json!([common::view("notes:panel", "Notes list", "pane.right")]);
+    node.channel.send("views", views).unwrap();
+    // Names as they come: one plain line each, anything else is no name.
+    let value = json!(["a.ts\nfake", 7, "b.ts", ""]);
+    r.app
+        .send_host_event(
+            "view.shared",
+            json!({ "ext": "notes", "key": "unsaved", "value": value }),
+        )
+        .unwrap();
+    node.wait_call(&mut r.app, "unsaved", |d| {
+        d["names"] == json!(["notes: a.ts fake", "notes: b.ts"])
+    });
+    r.app.press("label:Close").unwrap();
+    r.app
+        .wait_for("text:notes: a.ts fake and 1 more have unsaved changes.")
+        .unwrap();
+    r.app.press("text:Cancel").unwrap();
+    // Its extension is gone: nobody can save it any more.
+    node.channel.send("views", json!([])).unwrap();
+    until(&mut r.app, "nothing unsaved", || {
+        (node.calls("unsaved").last()?["names"] == json!([])).then_some(())
+    });
+}
+
+#[test]
+fn the_host_is_told_what_is_unsaved_when_it_changes() {
+    let mut r = one_session();
+    let node = r.node.clone();
+    node.wait_call(&mut r.app, "unsaved", |d| d["names"] == json!([]));
+    let mut panel = panel(&mut r);
+    let pane = pane_of(&open(&mut r, &mut panel, "alpha.md"));
+    let mut copy = board(&r, &pane);
+    copy.wait_for("text:Note alpha.md").unwrap();
+    copy.press("text:Mark unsaved").unwrap();
+    node.wait_call(&mut r.app, "unsaved", |d| d["names"] == json!(["alpha.md"]));
+    r.app.press("label:Close alpha.md").unwrap();
+    r.app.press("text:Discard").unwrap();
+    until(&mut r.app, "nothing unsaved", || {
+        (node.calls("unsaved").last()?["names"] == json!([])).then_some(())
+    });
+    let revs: Vec<u64> = node
+        .calls("unsaved")
+        .iter()
+        .filter_map(|d| d["rev"].as_u64())
+        .collect();
+    assert_eq!(revs, [1, 2, 3], "one post a change, each with its own rev");
+}
+
 #[test]
 fn a_full_tab_puts_the_new_pane_in_a_tab_of_its_own() {
     let mut r = rig(

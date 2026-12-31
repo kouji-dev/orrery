@@ -1,7 +1,7 @@
 // What the File tab knows of the files it holds, apart from drawing: which are open as tabs and which is shown,
 // back and forward through what was shown, the recent files, the breadcrumb and the caret's place.
 
-import { baseName, relative } from "./files";
+import { baseName, relative, type Doc } from "./files";
 
 export interface Session {
   /** The tabs, in order. */
@@ -18,6 +18,8 @@ export const EMPTY: Session = { open: [], back: [], forward: [], recent: [] };
 export const RECENT_MAX = 20;
 /** A text over this many characters opens read only: nsh's Editor keeps every line it is given. */
 export const LARGE = 2 * 1024 * 1024;
+/** Whether a save may write it: not an image, not over `LARGE`, and UTF-8 (a save would re-encode it). */
+export const editable = (d: Doc | undefined) => d?.ok === true && !d.image && !d.lossy && d.text.length <= LARGE;
 
 const without = (list: readonly string[], path: string) => list.filter((p) => p !== path);
 

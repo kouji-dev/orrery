@@ -1,9 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { installBridge, type AppBridge } from "@getorrery/app";
+import { installBridge } from "@getorrery/app";
 import { createDouble, execOk, type Double } from "@getorrery/app/testing";
 import { deleteBranch, parseBranches, parseStatus, renameBranch, toggleUpstream, upstreamText, type Branch } from "../views/changes";
 import {
@@ -23,6 +21,7 @@ import {
   updateProblem,
   writeConflict,
 } from "../views/conflicts";
+import { git, home, real } from "./real-git";
 
 const TWO = "a\n<<<<<<< HEAD\nours 1\n=======\ntheirs 1\n>>>>>>> main\nb\n<<<<<<< HEAD\nours 2\n=======\ntheirs 2\n>>>>>>> main\nc\n";
 
@@ -144,39 +143,13 @@ describe("branch actions", () => {
   });
 
   it("takes a whole side; a side that deleted the file removes it", async () => {
-    app = createDouble({ answers: { ...root, "exec git checkout --theirs -- a.ts": execOk(""), "exec git rm -q -- gone.ts": execOk("") } }).install();
+    app = createDouble({ answers: { ...root, "exec git --literal-pathspecs checkout --theirs -- a.ts": execOk(""), "exec git --literal-pathspecs rm -q -- gone.ts": execOk("") } }).install();
     expect(await takeSide("/r", { path: "a.ts", kind: "conflict", conflict: "both-modified" }, "theirs")).toEqual({ ok: true });
     expect(await takeSide("/r", { path: "gone.ts", kind: "conflict", conflict: "deleted-by-us" }, "ours")).toEqual({ ok: true });
   });
 });
 
 // ── Against real git, in temp repositories: no remote, no network ───────────────────────────────────────────────
-
-const home = mkdtempSync(join(tmpdir(), "orrery-conflicts-"));
-const cfg = join(home, "gitconfig");
-writeFileSync(cfg, "");
-// Never the machine's own git config (autocrlf, hooks, signing): an empty one, and a fixed name.
-const env = { ...process.env, GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, env, encoding: "utf8" });
-
-const real: AppBridge = {
-  ...createDouble().bridge,
-  async exec(cmd, args, opts) {
-    const r = spawnSync(cmd, args, { cwd: opts?.cwd, env, encoding: "utf8" });
-    return { ok: true, value: { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", truncated: false } };
-  },
-  async readTextFile(path) {
-    try {
-      return { ok: true, value: readFileSync(path, "utf8") };
-    } catch (e) {
-      return { ok: false, error: String(e) };
-    }
-  },
-  async writeTextFile(path, text) {
-    writeFileSync(path, text);
-    return { ok: true, value: null };
-  },
-};
 
 let n = 0;
 /** main: a.txt "1"; feat: "2" (and, with `steps`, more commits); main again: "3". On feat, nothing run yet. */

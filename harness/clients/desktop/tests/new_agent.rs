@@ -884,3 +884,32 @@ fn machine_is_offered_only_while_another_machine_is_connected() {
     app.wait_for("text:MACHINE").unwrap();
     app.wait_for("text:this computer").unwrap();
 }
+
+#[test]
+fn a_quit_not_made_keeps_the_typed_prompt() {
+    let node = Node::new();
+    node.answer("views", json!([view("docs:panel", "Docs", "pane.right")]));
+    let (mut app, _) = dialog(&node, json!({}));
+    app.send_host_event(
+        "view.shared",
+        json!({ "ext": "docs", "key": "unsaved", "value": ["a.ts"] }),
+    )
+    .unwrap();
+    node.wait_call(&mut app, "unsaved", |d| d["names"] == json!(["docs: a.ts"]));
+    app.press("text:Claude Code").unwrap();
+    app.type_text(
+        "text:/optional: what the agent should do first/",
+        "fix the login bug",
+    )
+    .unwrap();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    app.wait_for("text:Close docs: a.ts?").unwrap();
+    app.press("text:Cancel >> nth=1").unwrap();
+    app.wait_for_gone("text:Close docs: a.ts?", GONE).unwrap();
+    app.wait_for("text:fix the login bug").unwrap();
+    // Going on closes the screen.
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    app.press("text:Discard").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+    app.wait_for_gone("text:Codex", GONE).unwrap();
+}

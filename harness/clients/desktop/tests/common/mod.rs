@@ -98,6 +98,7 @@ const CALLS: &[&str] = &[
 ];
 /// What the shell tells the host (`post(...)`): recorded only.
 const POSTS: &[&str] = &[
+    "askQuit",
     "blocks",
     "focus",
     "input",
@@ -106,8 +107,10 @@ const POSTS: &[&str] = &[
     // A view's notice action pressed in the footer (board `#feedback-asks` 03): its id back to the host.
     "noticeAction",
     "quit",
+    "quitHeard",
     "reload",
     "tray",
+    "unsaved",
     "viewCommand",
     "viewFocus",
     "viewProps",

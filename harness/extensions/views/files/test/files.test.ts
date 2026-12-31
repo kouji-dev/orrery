@@ -3,6 +3,7 @@ import type { Agent } from "@getorrery/app";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
   changedLines,
+  checkDisk,
   foundText,
   gitPath,
   hasChanges,
@@ -33,6 +34,7 @@ import {
   readChange,
   relative,
   markOf,
+  samePath,
   saveText,
   serialByKey,
   serveOpenFile,
@@ -57,6 +59,12 @@ describe("paths", () => {
     expect(relative("c:\\p\\shop", "C:/p/shop/src/a.ts")).toBe("src/a.ts");
     expect(relative("C:/p/shop/", "C:/p/shop/a.ts")).toBe("a.ts");
     expect(relative("C:/p/shop", "C:/p/shopping/a.ts")).toBe("C:/p/shopping/a.ts");
+  });
+  it("samePath: a Windows path in another case or slash is one file; a / path is not", () => {
+    expect(samePath("C:\\p\\Shop\\a.ts", "c:/P/shop/A.ts")).toBe(true);
+    expect(samePath("C:/p/a.ts", "C:/p/b.ts")).toBe(false);
+    expect(samePath("/p/a.ts", "/p/A.ts")).toBe(false);
+    expect(samePath("\\\\srv\\p\\a.ts", "\\\\srv\\p\\A.ts")).toBe(false);
   });
 });
 
@@ -239,11 +247,46 @@ describe("with the double", () => {
     expect(await readChange("/p/a.ts", () => ({ base: "old\n", text: "mine\n" }))).toBe("stale");
   });
 
+  it("readChange: a disk equal to the edits is not stale", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "mine\r\n" } }).install();
+    expect(await readChange("/p/a.ts", () => ({ base: "old\r\n", text: "mine\n" }))).toEqual({ ok: true, text: "mine\r\n" });
+  });
+
+  it("readChange: under edits a file that is gone asks, one that could not be read does not", async () => {
+    const edits = () => ({ base: "old\n", text: "mine\n" });
+    app = createDouble({ answers: { "read /p/a.ts": fail("os error 2: no such file") } }).install();
+    expect(await readChange("/p/a.ts", edits)).toBe("stale");
+    app.answers["read /p/a.ts"] = fail("not connected");
+    expect(await readChange("/p/a.ts", edits)).toBe("same");
+  });
+
+  it("checkDisk: the same text writes, another asks with what is there, a deleted file asks, a failed read refuses", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "old\n" } }).install();
+    const check = () => checkDisk("/p/a.ts", "old\n", "mine\n");
+    expect(await check()).toEqual({ do: "write" });
+    app.answers["read /p/a.ts"] = "theirs\n";
+    expect(await check()).toEqual({ do: "ask", there: "theirs\n" });
+    app.answers["read /p/a.ts"] = fail("gone", "missing");
+    expect(await check()).toEqual({ do: "ask" });
+    app.answers["read /p/a.ts"] = fail("not connected");
+    expect(await check()).toMatchObject({ do: "refuse", why: "not connected", fix: expect.stringContaining("ctrl+s") });
+    // No copy of it could be kept, so it is not written over either.
+    for (const there of ["\0\0", fail("`a.ts` is 5000000 bytes, more than a view reads (4 MiB)")]) {
+      app.answers["read /p/a.ts"] = there;
+      expect(await check()).toEqual({ do: "refuse", why: "a.ts on disk is no longer text Files can keep a copy of.", fix: "Move that file aside, then save again." });
+    }
+  });
+
+  it("checkDisk: a disk that already holds the text is saved", async () => {
+    app = createDouble({ answers: { "read /p/a.ts": "mine\n" } }).install();
+    expect(await checkDisk("/p/a.ts", "old\n", "mine\n")).toEqual({ do: "saved" });
+  });
+
   it("takes the change its own save makes for no change", async () => {
     app = createDouble({ answers: { "read /p/a.ts": "mine\r\n" } }).install();
     // The watch fires while the save is in flight, and again after it.
     expect(await readChange("/p/a.ts", () => ({ base: "old\r\n", text: "mine\n", writing: "mine\r\n" }))).toBe("same");
-    expect(await readChange("/p/a.ts", () => ({ base: "mine\r\n", text: "mine\nmore" }))).toBe("same");
+    expect(await readChange("/p/a.ts", () => ({ base: "mine\r\n", text: "mine\nmore" }))).toBe("base");
   });
 
   /** The `openItem` asks the view made, as `[kind, item, once]`. */
@@ -269,6 +312,19 @@ describe("with the double", () => {
     expect(opened().at(-1)?.[1]).toMatchObject({ id: "/q/b.ts", props: { path: "/q/b.ts", line: 12 } });
     stop();
     expect(await app.runCommand(OPEN_FILE, ["/p/a.ts"])).toBe(false);
+  });
+
+  it("openInPane shows the tab that holds the file under another spelling", async () => {
+    const pane = (id: string, tab: string, path: string) => ({ id, tab, kind: EDITOR, title: "Files", items: [{ id: path, title: "a.ts" }], focused: false });
+    const tab = (id: string, active: boolean) => ({ id, title: id, layout: "one" as const, panes: [], active });
+    app = createDouble({
+      state: { desk: { folders: [], tabs: [tab("t1", true), tab("t2", false)], panes: [pane("p2", "t2", "c:/p/A.ts"), pane("p1", "t1", "C:\\p\\a.ts")], sessions: [], folder: null, tab: "t1" } },
+    }).install();
+    await openInPane("c:/P/a.ts", "c:/P", 3);
+    expect(opened().at(-1)?.[1]).toMatchObject({ id: "C:\\p\\a.ts", props: { path: "C:\\p\\a.ts", root: "c:/P", line: 3 } });
+    // One it does not hold keeps the spelling it was asked with.
+    await openInPane("c:/P/b.ts", "c:/P");
+    expect(opened().at(-1)?.[1]).toMatchObject({ id: "c:/P/b.ts", props: { path: "c:/P/b.ts" } });
   });
 
   it("opens a file sent without its root (a restored tab) in the folder of the session that holds it", async () => {

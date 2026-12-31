@@ -5,7 +5,10 @@
 mod common;
 
 use common::*;
-use nsh_core::desktop::WindowMode;
+use nsh_core::{
+    EventKind, EventPayload, ROOT_ID,
+    desktop::{WindowEvent, WindowMode},
+};
 use serde_json::json;
 
 fn mode(app: &mut nsh_testing::Headless) -> (WindowMode, bool) {
@@ -133,4 +136,114 @@ fn off_windows_the_system_keeps_its_buttons() {
     let mut app = start(&node);
     ready(&mut app);
     app.wait_for_gone("label:Minimize", GONE).unwrap();
+}
+
+/// The desktop with `a.ts` unsaved in a view that says so (`setShared("unsaved", …)`), and nothing running.
+fn unsaved() -> (Node, nsh_testing::Headless) {
+    let node = Node::new();
+    node.answer("views", json!([view("docs:panel", "Docs", "pane.right")]));
+    let mut app = start_desktop(&node);
+    ready(&mut app);
+    app.send_host_event(
+        "view.shared",
+        json!({ "ext": "docs", "key": "unsaved", "value": ["a.ts"] }),
+    )
+    .unwrap();
+    node.wait_call(&mut app, "unsaved", |d| d["names"] == json!(["docs: a.ts"]));
+    (node, app)
+}
+
+#[test]
+fn the_trays_quit_is_heard_at_once_and_asks_about_unsaved_files() {
+    let (node, mut app) = unsaved();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    app.wait_for("text:Close docs: a.ts?").unwrap();
+    app.wait_for("text:docs: a.ts has unsaved changes.")
+        .unwrap();
+    assert_eq!(
+        node.calls("quitHeard").len(),
+        1,
+        "the host knows before the answer"
+    );
+    node.never(&mut app, "quit", |_| true);
+    app.press("text:Discard").unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+}
+
+#[test]
+fn quit_asked_twice_is_one_question() {
+    let (node, mut app) = unsaved();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    app.wait_for("text:Close docs: a.ts?").unwrap();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    node.wait_call(&mut app, "quitHeard", |_| true);
+    settled(&mut app);
+    assert_eq!(node.calls("quitHeard").len(), 2, "both are heard");
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Close docs: a.ts?", GONE).unwrap();
+    settled(&mut app);
+    assert!(!app.shows("text:Close docs: a.ts?"), "no second question");
+    node.never(&mut app, "quit", |_| true);
+    // Answered, it can be asked again.
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    app.wait_for("text:Close docs: a.ts?").unwrap();
+}
+
+/// The Mac's menu and Dock, as nsh says them: the host brings the window in front, then asks as for the tray.
+#[test]
+fn a_quit_request_goes_to_the_host_which_asks() {
+    let (node, mut app) = unsaved();
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Window,
+        EventPayload::Window(Box::new(WindowEvent::QuitRequest)),
+    );
+    node.wait_call(&mut app, "askQuit", |_| true);
+    node.never(&mut app, "quit", |_| true);
+    assert!(
+        !app.shows("text:Close docs: a.ts?"),
+        "asked once, by the host"
+    );
+}
+
+/// The window woke after the system's box was answered: that was the answer.
+#[test]
+fn a_quit_the_system_asked_about_is_not_asked_again() {
+    let (node, mut app) = unsaved();
+    app.send_host_event("quit.ask", json!({ "until": 1 }))
+        .unwrap();
+    node.never(&mut app, "quitHeard", |_| true);
+    assert!(!app.shows("text:Close docs: a.ts?"));
+}
+
+/// The app is there while the boot screen still covers it (its sessions come back): a question would not be seen.
+#[test]
+fn quit_asked_under_the_boot_screen_quits_at_once() {
+    let node = Node::new();
+    node.answer("boot", json!({ "phase": "ready", "seq": 1 }));
+    // Its terminal never sends a screen: the start waits for it.
+    node.terminals(json!([agent(
+        "t-01",
+        "claude · shop",
+        "C:/p/shop",
+        "running"
+    )]));
+    let mut app = start_desktop(&node);
+    ready(&mut app);
+    app.wait_for("text:/^Restoring/").unwrap();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
+}
+
+#[test]
+fn quit_asked_on_the_boot_screen_quits() {
+    let node = Node::new();
+    node.answer(
+        "boot",
+        json!({ "phase": "loading", "step": "service", "seq": 1 }),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("text:Finding the service…").unwrap();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    node.wait_call(&mut app, "quit", |_| true);
 }

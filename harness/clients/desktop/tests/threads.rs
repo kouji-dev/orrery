@@ -922,3 +922,32 @@ fn a_delete_with_words_never_sent_asks_first() {
         .unwrap();
     app.wait_for("label:Undo").unwrap();
 }
+
+/// The tray's Quit while a comment's question shows: it waits its turn, then is asked, and not again.
+#[test]
+fn a_quit_asked_over_a_comments_question_comes_after_it() {
+    let left = json!([{ "name": "old-name", "comments": ["one"] }]);
+    let (node, kept, mut app) = window_with(json!([]), json!([]), left, true);
+    node.channel
+        .send("views", json!([view("docs:panel", "Docs", "pane.right")]))
+        .unwrap();
+    app.send_host_event(
+        "view.shared",
+        json!({ "ext": "docs", "key": "unsaved", "value": ["a.ts"] }),
+    )
+    .unwrap();
+    node.wait_call(&mut app, "unsaved", |d| d["names"] == json!(["docs: a.ts"]));
+    open_list(&mut app);
+    app.press("text:Forget").unwrap();
+    app.wait_for("text:Forget this comment?").unwrap();
+    app.send_host_event("quit.ask", json!({})).unwrap();
+    node.wait_call(&mut app, "quitHeard", |_| true);
+    app.press("text:Cancel").unwrap();
+    app.wait_for("text:Close docs: a.ts?").unwrap();
+    app.press("text:Cancel").unwrap();
+    gone(&mut app, "text:Close docs: a.ts?");
+    settled(&mut app);
+    assert!(app.screen().id("text:Cancel").is_err(), "nothing is left");
+    node.never(&mut app, "quit", |_| true);
+    assert_eq!(kept.count("forget"), 0);
+}

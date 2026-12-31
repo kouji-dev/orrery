@@ -36,9 +36,9 @@ import { watchWritten } from "./session-menu.js";
 import { ThreadsHost } from "./comments.js";
 import { watchThreads } from "./thread-store.js";
 import { viewKeyOf } from "./arrange.js";
-import { askBeforeQuit, closePane, closeTab as closeDeskTab, focusPane, focusedPane, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
+import { closePane, closeTab as closeDeskTab, focusPane, focusedPane, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
-import { boot, bootMinMs, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
+import { boot, bootMinMs, covered, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
 import { Boot } from "./boot-screen.js";
 import { restartNow, watchHeal } from "./heal.js";
@@ -49,8 +49,6 @@ import { keyed, watchSessionActions } from "./session-actions.js";
 // Commands' Stop all agents and Run all (`pause`, `run-all`) register with the shell there.
 import "./pause.js";
 
-/** The boot screen is over the shell (it fades out once `boot()` is ready): the views' windows stay hidden under it. */
-const covered = signal(true);
 /** The hand-over's fade, in milliseconds (none with reduced motion: `tween` lands at once). */
 const HANDOVER_MS = 320;
 
@@ -134,10 +132,7 @@ function App() {
   // Before `wire`: its focus post carries `desk` from the start, and a view's tabs call finds the desktop's panes.
   watchExtPanes();
   const wired = wire(terminalSize);
-  const { closing, closePopup } = wired;
-  // Quit asks first while a pane holds unsaved items (the app's runner knows no desk panes); the leader's q asks
-  // through `quitGuard` (pause.ts).
-  const runCommand = (what: string) => (what === "quit" ? askBeforeQuit(() => wired.runCommand(what)) : wired.runCommand(what));
+  const { closing, closePopup, runCommand } = wired;
   paneHooks.run = wired.runAsked;
   // After `wire`: the heal takes back the app's `node.lost` line while this window replaces the node (decision 0180).
   watchHeal();
@@ -344,7 +339,7 @@ function App() {
 
       {updateOffered() && !screen() ? <UpdatePopup open={openChangelog} /> : null}
       {queueOpen() && !screen() ? <NeedsQueue /> : null}
-      {screen() ? <Screens wired={{ ...wired, runCommand }} /> : null}
+      {screen() ? <Screens wired={wired} /> : null}
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
       {question() ? <Confirm /> : null}
       {feedbackOpen() ? <Feedback /> : null}

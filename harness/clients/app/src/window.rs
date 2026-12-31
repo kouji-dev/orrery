@@ -212,10 +212,10 @@ mod mac {
         App, AppOptions, AppView,
         objc2::{MainThreadMarker, rc::Retained},
         objc2_app_kit::{
-            NSApplication, NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow,
-            NSWindowOrderingMode,
+            NSAlert, NSAlertSecondButtonReturn, NSApplication, NSAutoresizingMaskOptions,
+            NSResponder, NSView, NSWindow, NSWindowOrderingMode,
         },
-        objc2_foundation::{NSPoint, NSRect, NSSize},
+        objc2_foundation::{NSPoint, NSRect, NSSize, NSString},
     };
 
     use super::{Look, Rect, pass};
@@ -310,6 +310,21 @@ mod mac {
         fn seen(&self) -> bool {
             self.window.isVisible() && !self.window.isMiniaturized()
         }
+        fn come_forward(&mut self) {
+            NSApplication::sharedApplication(self.mtm).activate();
+            if self.window.isMiniaturized() {
+                self.window.deminiaturize(None);
+            }
+            self.window.makeKeyAndOrderFront(None);
+        }
+        fn ask_hung(&mut self, text: &str) -> bool {
+            let alert = NSAlert::new(self.mtm);
+            alert.setMessageText(&NSString::from_str(text));
+            // The first is the default.
+            alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+            alert.addButtonWithTitle(&NSString::from_str("OK"));
+            alert.runModal() == NSAlertSecondButtonReturn
+        }
     }
 
     impl pass::Surface for Child {
@@ -384,14 +399,10 @@ mod mac {
                 // SAFETY: AppKit passes a valid event.
                 let e = unsafe { event.as_ref() };
                 let flags = e.modifierFlags();
-                // Command's keys are the menu's and nsh's.
-                if flags.contains(NSEventModifierFlags::Command) {
-                    return event.as_ptr();
-                }
                 let ctrl = flags.contains(NSEventModifierFlags::Control);
                 let alt = flags.contains(NSEventModifierFlags::Option);
                 let shift = flags.contains(NSEventModifierFlags::Shift);
-                let one = |s: Option<Retained<nsh_platform_macos::objc2_foundation::NSString>>| {
+                let one = |s: Option<Retained<NSString>>| {
                     let s = s?.to_string();
                     let mut chars = s.chars();
                     let c = chars.next()?;
@@ -401,6 +412,15 @@ mod mac {
                         .then(|| super::mac_key_name(c))
                         .flatten()
                 };
+                if flags.contains(NSEventModifierFlags::Command) {
+                    // As typed with it, as the menus read it: "Dvorak - QWERTY ⌘" is QWERTY while Command is down.
+                    if one(e.characters()).as_deref() == Some("q") && !(ctrl || alt || shift) {
+                        core.ask_quit();
+                        return std::ptr::null_mut();
+                    }
+                    // Command's other keys are the menu's and nsh's.
+                    return event.as_ptr();
+                }
                 // As typed with shift (`:` and `?` are leader keys): ctrl and alt change nothing here.
                 if let (Some(l), Some(name)) = (&leader, one(e.charactersIgnoringModifiers())) {
                     let is = ctrl == l.0 && alt == l.1 && name == l.2;
@@ -659,16 +679,18 @@ mod win {
                     VK_ESCAPE, VK_SHIFT,
                 },
                 WindowsAndMessaging::{
-                    DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IsChild,
-                    IsIconic, IsWindowVisible, MSG, MoveWindow, MsgWaitForMultipleObjects,
-                    PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT, SW_HIDE, SW_RESTORE,
-                    SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-                    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_KEYDOWN,
-                    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
-                    WM_POINTERDOWN, WM_QUIT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+                    DestroyWindow, DispatchMessageW, GetForegroundWindow, HWND_TOP, IDOK, IsChild,
+                    IsIconic, IsWindowVisible, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MSG,
+                    MessageBoxW, MoveWindow, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
+                    QS_ALLINPUT, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE,
+                    SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+                    WM_APP, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDBLCLK,
+                    WM_MBUTTONDOWN, WM_POINTERDOWN, WM_QUIT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+                    WM_SYSKEYDOWN,
                 },
             },
         },
+        windows::core::{HSTRING, w},
     };
     use serde_json::{Value, json};
 
@@ -794,6 +816,21 @@ mod win {
         fn seen(&self) -> bool {
             // SAFETY: reads our own window's state.
             unsafe { IsWindowVisible(self.main).as_bool() && !IsIconic(self.main).as_bool() }
+        }
+        fn come_forward(&mut self) {
+            bring_forward(self.main);
+        }
+        fn ask_hung(&mut self, text: &str) -> bool {
+            // SAFETY: valid strings, our own window.
+            let pressed = unsafe {
+                MessageBoxW(
+                    Some(self.main),
+                    &HSTRING::from(text),
+                    w!("Orrery"),
+                    MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+                )
+            };
+            pressed == IDOK
         }
     }
 
@@ -1148,7 +1185,7 @@ mod win {
             for id in chosen {
                 match id.as_str() {
                     "open" => bring_forward(main),
-                    "quit" => unsafe { PostQuitMessage(0) },
+                    "quit" => core.ask_quit(),
                     tab => {
                         // The desktop's session, by name: its tab opened, started when it is not running.
                         if let Some(name) = tab.strip_prefix("session:") {

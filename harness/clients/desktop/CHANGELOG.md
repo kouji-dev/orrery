@@ -5,6 +5,14 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- Drag over text in a session whose program reads the mouse, such as Claude Code, and `ctrl+c` copies all of it. Before, the selection ended after about one letter.
+- Your unsaved text is kept: **Files** and the language servers' Editor have it back after you switch dark or light, and after an extension updates. Update them from **Extensions**.
+- Every save in **Files** reads the disk first. If your agent changed the file meanwhile, it asks, also for a hidden tab and for Save all. Keep mine and Restore put the version on disk in Local history before they replace it.
+- One file opens in one tab, however its path is written.
+- The copies in **Local history** stay out of git by themselves. **Enter** answers the question before a restore.
+- The language servers' **Editor** opens; before, it stopped on an error in the desktop app.
+- Every way to quit asks about unsaved files: the tray, `cmd+Q` and the menu on a Mac, an extension. An update waits until they are saved; an automatic one then installs within 5 minutes. A window that does not answer can be quit from the tray.
+- **Changes** sends what you delete or discard to the Recycle Bin or the Trash first, and asks again before it does it for good. Only the file you chose is touched, also with names like `[id].tsx`, and a repository or folder inside your project is never deleted. Update **Changes** from **Extensions**.
 - Comments stay. What you write beside a line in Changes, Files or Review, or on a ticket in Backlog, is kept with its session until you resolve it, sent or not. **Comments** in the top bar lists every session's; the button in a session's header lists that session's. Update **Changes**, **Files**, **Review** and **Backlog** from **Extensions** to have it in each of them.
 - Send shows the whole message for one session and types it after your press. The comments then read **sent** and stay, to answer, resolve or open again.
 - What Review still held is in the same list, under **Moved from Review**. Before going back to an older version: it does not show these comments, and what was moved is not in its Review any more.

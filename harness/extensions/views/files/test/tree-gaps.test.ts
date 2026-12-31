@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDouble, execOk, fail, type Double } from "@getorrery/app/testing";
 import { FILTER_CAP, filterPaths, listAll, listedPaths, matchTree, segments, subsequence } from "../views/filter";
 import { dataBytes, dropFolder, isImage, loadImage, movePath, moveTarget, sizeText, cannotShow, type Listing } from "../views/files";
-import { AUTOSAVE_DELAY, autosaveOf, autosaver, mayAutosave } from "../views/autosave";
+import { AUTOSAVE_DELAY, autosaveOf, autosaver } from "../views/autosave";
 
 describe("the filter's match", () => {
   it("finds the letters in order, any case, spaces ignored", () => {
@@ -139,18 +139,12 @@ describe("images", () => {
 
 describe("autosave", () => {
   afterEach(() => vi.useRealTimers());
-  const ok = { ok: true, modified: true };
 
   it("reads the setting, anything unknown as off", () => {
     expect(autosaveOf("delay")).toBe("delay");
     expect(autosaveOf("focus")).toBe("focus");
     expect(autosaveOf(undefined)).toBe("off");
     expect(autosaveOf("always")).toBe("off");
-  });
-
-  it("never saves a lossy, large, image, stale or unmodified tab", () => {
-    expect(mayAutosave(ok)).toBe(true);
-    for (const t of [{ lossy: true }, { large: true }, { image: true }, { stale: true }, { modified: false }, { ok: false }]) expect(mayAutosave({ ...ok, ...t })).toBe(false);
   });
 
   it("delay: once, a second after the last edit", () => {

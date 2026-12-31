@@ -53,9 +53,12 @@ repository, the pane beside it), and on the focused one when no session is named
 
 - **Some of them change or destroy things with no question asked:** `files.delete` (it wants `confirm: true`),
   `files.rename`, `changes.discard`, `changes.stash-drop`, `changes.commit`, `changes.push`. An agent in a session
-  can already do the same with its shell; these add no new reach, and no new guard either.
+  can already do the same with its shell; these add no new reach, and one guard only:
+  `changes.discard` sends each file to the trash first, and stops at the first it cannot (its session is not in front),
+  saying which files it discarded.
 - **Files and Changes stay inside the session's folder:** a path outside it is refused.
-- **`changes.push`, `pull` and `fetch` give up after 30 seconds;** git may still finish in the background.
+- **`changes.push`, `pull` and `fetch` give up after 30 seconds;** git may still finish in the background. `changes.discard`
+  starts no file after 20 seconds: run it again for the rest.
 - **Changes runs git on the focused session's machine:** a call from a session on another machine is refused,
   saying to focus one there.
 - **Files opens in the tab in front,** which may not be the asking session's tab.

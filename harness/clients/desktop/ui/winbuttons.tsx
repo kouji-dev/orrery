@@ -6,9 +6,10 @@
 // is hidden and the bar leaves their room at its left (`barInset`).
 import * as nsh from "nsh";
 import { cleanup, signal, View } from "nsh";
-import { currentWindow } from "nsh/desktop";
+import { Application, currentWindow } from "nsh/desktop";
 import { Icon, ds, palette } from "@getorrery/app/ui";
-import { params, post } from "app/orrery.js";
+import { on, params, post } from "app/orrery.js";
+import { covered, quit } from "./boot.js";
 import { TOP } from "./shell.js";
 
 declare module "nsh/desktop" {
@@ -21,6 +22,7 @@ declare module "nsh/desktop" {
     on(event: "closePress", listener: (e: { reason: string }) => void): () => void;
   };
   export function currentWindow(): WindowRef | null;
+  export const Application: { on(event: "quitRequest", listener: () => void): () => void };
 }
 
 /** The smallest the window can be made, in points: the top bar and its caption buttons still fit. */
@@ -62,17 +64,29 @@ function Caption(p: { icon: string; label: string; control: "minimize" | "maximi
 /** The mounted buttons' closes, the newest last: the window's close goes to that one only. The boot screen's and the
  *  top bar's are both mounted while the boot screen fades: one close, asked once. */
 const closers: ((command: string) => void)[] = [];
+// A quit asked outside the window's buttons: the same close; under the boot screen a question would not be seen, and
+// nothing can be unsaved yet. Past `until` the host asked in the system's box: that was the answer.
+// Here and not in the component, whose listeners go with it.
+on("quit.ask", (e) => {
+  if (e?.until < Date.now()) return;
+  post("quitHeard");
+  const close = closers.at(-1);
+  if (covered() || !close) quit();
+  else close("quit");
+});
+// The Mac's menu and Dock: by the host, which brings the window in front.
+if (params.window) Application.on("quitRequest", () => post("askQuit"));
 
 /** `run("quit")`: the app's close, which asks first while sessions keep running. */
 export function WinButtons(p: { run: (command: string) => void }) {
+  const run = (c: string) => p.run(c);
+  closers.push(run);
+  cleanup(() => closers.splice(closers.indexOf(run), 1));
   const w = mainWindow();
   if (!w) return null;
   // Every close the person asks for (these buttons, Alt+F4, the taskbar's) is the app's; the system's (log off) quits.
   // `minSize`: below it the layout was larger than the window and the close button was cut off.
   w.set({ ...(mac ? { titleBar: { style: "hidden", height: TOP } } : { frame: "none" }), closeOnPress: false, minSize: MIN_WINDOW });
-  const run = (c: string) => p.run(c);
-  closers.push(run);
-  cleanup(() => closers.splice(closers.indexOf(run), 1));
   // Each mount listens: nsh drops a listener with the component that added it, so the boot screen's alone went
   // with the boot screen and the window's close did nothing after it. Only the newest acts: one close, asked once.
   w.on("closePress", (e) => {

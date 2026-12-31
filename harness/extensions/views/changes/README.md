@@ -25,8 +25,9 @@ against the last commit, **Unified** or **Side by side** (remembered in `[extens
 file as the folder has it, with its markers). A press on a row picks it; **Open in a tab**, over the change, opens it in
 Files (a deleted file has none to open). A right click (or `shift+f10` on the picked file; the arrows walk it) opens the row’s menu: **Open diff**, **Open file** · **Rename…** ·
 **Open in default app**, **Show in file manager** · **Discard changes**, **Delete** (both ask first). All but Open diff and
-Discard changes are off for a deleted file; the two that leave the app work on this computer only. Discard changes puts
-the file back as the last commit has it, staged edits too (a new file is deleted). The list is 360 wide, at most 40 %
+Discard changes are off for a deleted file; the two that leave the app work on this computer only. Delete
+sends the file to the Recycle Bin or Trash; Discard changes sends the file as it was there first, then puts it back as the
+last commit has it, staged edits too (a new file only goes to the trash). Where the trash cannot take it, nothing changes and the question comes again, to do it for good. The list is 360 wide, at most 40 %
 of the dialog, until the border between it and the diff is dragged: that width is kept across restarts. The dialog reads again by itself when the folder changes. The Changes button on a pane shows the file count (`desk.self.status`): a ring while git reads past 300 ms, the count in the error colour when the read failed (why, as its tooltip).
 
 A comment goes on a line or several of the diff (the + beside it, a press on its number, a drag over the numbers): the
@@ -36,8 +37,10 @@ a press on it opens the app's list.
 **Limits** of the desktop dialog:
 
 - **An app from before `threads`** has no comment here. A thread in a folded or large diff shows once its line does.
-- **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused, and in a repository with no commit yet git refuses it (there is no last commit).
+- **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused.
 - **The list's width** goes from 240 points to what leaves the diff 320, and shrinks with the dialog (the width dragged comes back with the room). It is kept in the app's state (`state/views/changes.json`, `listWidth`), not in `config.toml`: a view may write only listed words there. The border is dragged with the pointer only.
+- **Delete and Discard changes take files only**, inside the session's folder: a folder on disk (a repository inside the project, a submodule) is refused, as is a rename whose old name is taken, and a file with a file or a link where one of its folders was. What they are is read from the disk, not from the list.
+- **A staged version that differs from the file** is lost by Discard changes, and the question says so.
 - **Refresh only reads.** It runs git again and never changes a file.
 - **A partly staged file is one row.** The diff is against the last commit, so staged and unstaged edits are not told apart; its `+a −b` are the two counts added, so a line edited twice counts twice.
 - **A repository with no commit yet** has no last commit: every file is new, so each shows all lines added.
@@ -60,6 +63,7 @@ The dialog's switch and Settings · Views · Changes list write the same key. A 
   (with the branch) and `git add` through `exec`, `open-file` through `run`, and each row's props for `Row`. `-z`
   keeps paths with spaces and non-ASCII names as they are.
 - `test/changes.test.ts`: the parsers, and the calls against `@getorrery/app/testing`.
+- `test/discard.test.ts`, `test/settle.test.ts`: Delete, Discard and what wakes a read, against real git (`test/real-git.ts`).
 - `test/idle.test.ts`: what an idle minute costs (git runs, writes, the pane state), the pane button's loading, count and failure, with the app's state and ignored files
   churning, that a save still shows within a second, and that reads never overlap.
 
@@ -80,7 +84,7 @@ focused session's. A refusal says what is wrong and what to do; git's own failur
 | `changes.diff` | `path`, `staged?` | `path, staged, binary, hunks, truncated, diff` | One file's unified diff |
 | `changes.stage` / `changes.unstage` | `files[]` | `count` | `git add` / take out of the index |
 | `changes.stage-all` | none | `count` | `git add --all` |
-| `changes.discard` | `files[]` | `count` | Throw away unstaged edits; untracked files are deleted |
+| `changes.discard` | `files[]` | `count` | Discard unstaged edits; the files go to the trash |
 | `changes.commit` | `message` | `branch, files` | Commit what is staged |
 | `changes.push` / `changes.pull` / `changes.fetch` | none | `branch` (push: `upstream`) | Push (never forced, publishes a new branch), pull (fast-forward only), fetch |
 | `changes.branches` | none | `current, branches[]` | Local branches, then remote-only ones |
@@ -97,14 +101,15 @@ staging, branch rename or delete, conflict resolution and creating a pull reques
 
 ## Limits
 
-- **Actions give up after 30 s.** `push`, `pull` and `fetch` over a slow remote fail the call; git may still finish in the background, so read `status` before asking again.
+- **Actions give up after 30 s.** `push`, `pull` and `fetch` over a slow remote fail the call; git may still finish in the background, so read `status` before asking again. `discard` starts no file after 20 s, and says which it discarded: run it again for the rest.
 - **Actions need the window.** Calling one loads this view if it is closed (a moment, and its memory); an agent's call reaches only sessions on this computer, and one whose machine is not the focused session's is refused: git runs on the focused session's machine.
-- **`discard`, `stash-drop` cannot be undone** and ask nothing: the agent's caller is the confirmation.
-- **A `files` list is checked by the action**, not the app (the app checks only that it is an array): an empty list, a non-string or a path starting with `-` is refused.
+- **`stash-drop` cannot be undone** and asks nothing: the agent's caller is the confirmation. `discard` asks nothing either: it checks
+  every path before the first change, then stops at the first file the trash cannot take (the session is not in front, a drive with no trash) and says which files were discarded.
+- **A `files` list is checked by the action**, not the app (the app checks only that it is an array): an empty list or a non-string is refused. A path is a name, never a pattern: `*.ts` stages nothing.
 - **A folder that is not a git repository is read once and not watched** (a shell in your home folder): after a
   `git init` there, `r` reads it, or the next time the session is focused.
-- **Discard cannot be undone.** Discard all is `git reset --hard` then `git clean -fd`: untracked files go too. Both
-  ask first; nothing else in the view deletes work.
+- **Discard all and a hunk's discard, in the terminal panel, are for good**: Discard all is `git reset --hard` then `git clean -fd`, untracked files
+  too. Both ask first; nothing else in the view deletes work.
 - **Never forced:** no force push, and a pull is fast-forward only. A push that is rejected says to pull first.
 - **While a merge, a rebase or a cherry-pick is in progress** the view says so and offers no discard, stash or
   branch switch. On a detached HEAD a push is refused.

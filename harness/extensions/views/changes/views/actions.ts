@@ -16,6 +16,7 @@ import {
   loadPatch,
   loadStashes,
   loadSync,
+  look,
   pendingText,
   pull,
   push,
@@ -67,10 +68,10 @@ const noPending = (p: Pending) => {
   if (t) refuse(t);
 };
 
-/** The input's file list: non-empty strings, none a flag. The app checks only that it is an array. */
+/** The input's file list: non-empty strings. The app checks only that it is an array. */
 function pathsOf(input: { files?: unknown }): string[] {
   const f = input.files;
-  if (!Array.isArray(f) || f.length === 0 || f.some((x) => typeof x !== "string" || !x.trim() || x.startsWith("-"))) {
+  if (!Array.isArray(f) || f.length === 0 || f.some((x) => typeof x !== "string" || !x.trim())) {
     refuse({ why: "`files` must be a list of paths, none empty.", fix: "Pass the paths `changes.status` lists, as strings." });
   }
   return f as string[];
@@ -78,6 +79,9 @@ function pathsOf(input: { files?: unknown }): string[] {
 
 const slim = (c: FileChange) => ({ path: c.path, kind: c.kind, added: c.added ?? null, deleted: c.deleted ?? null });
 const DIFF_CAP = 100_000;
+/** `discard` starts no file after this: the app gives up on a call at 30 s, and a loop that went on would be told to nobody. */
+const DISCARD_MS = 20_000;
+const NO_TRASH = "An action discards only what the trash can take back, and only files of the session in front: focus this session in the app and run it again, close what holds the file open, or leave the file and tell the person.";
 
 const handlers: Record<string, (input: any, dir: string) => unknown> = {
   async status(_i, dir) {
@@ -115,7 +119,8 @@ const handlers: Record<string, (input: any, dir: string) => unknown> = {
     return { count: changes.unstaged.length };
   },
   async discard(i, dir) {
-    const files = pathsOf(i);
+    const end = Date.now() + DISCARD_MS;
+    const files = [...new Set(pathsOf(i))]; // twice in the list is once in the trash
     const { changes, pending } = await changesOf(dir);
     noPending(pending);
     const found = files.map((p) => {
@@ -123,10 +128,25 @@ const handlers: Record<string, (input: any, dir: string) => unknown> = {
       if (!c) refuse({ why: `${p} has no unstaged change.`, fix: "Only unstaged edits are discarded: unstage it first, or pass a path `changes.status` lists under unstaged." });
       return c;
     });
-    // Checked all before the first runs: a refusal halfway would leave some thrown away.
-    for (const c of found) if (c.kind === "conflict") refuse({ why: `${c.path} has a conflict.`, fix: "Resolve it in a terminal; a conflict is not thrown away." });
-    for (const c of found) ok(await discard(dir, c));
-    return { count: found.length };
+    const done: string[] = [];
+    const sofar = () => (done.length ? `Discarded ${done.join(", ")}, then stopped. ` : "");
+    const inTime = () => {
+      if (Date.now() > end) refuse({ why: `${sofar() || "Nothing was discarded. "}${DISCARD_MS / 1000} s passed, and a call has 30.`, fix: "Run it again with fewer files, of those `changes.status` still lists." });
+    };
+    // Looked at all before the first runs: a refusal halfway would leave some thrown away.
+    for (const c of found) {
+      inTime();
+      const l = await look(dir, c, { discard: true });
+      if (!l.ok) refuse(l);
+    }
+    for (const c of found) {
+      inTime();
+      const r = await discard(dir, c);
+      // The host's reason tells a person to delete for good instead: an agent is told what it may do.
+      if (!r.ok) refuse(r.retry ? { why: `${sofar() || "Nothing was discarded. "}The trash did not take ${c.path}.`, fix: NO_TRASH } : { why: sofar() + r.why, fix: r.fix });
+      done.push(c.path);
+    }
+    return { count: done.length };
   },
   async commit(i: { message: string }, dir) {
     const { changes, pending } = await changesOf(dir);

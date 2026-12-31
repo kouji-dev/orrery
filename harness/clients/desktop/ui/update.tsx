@@ -7,12 +7,17 @@ import { Button, Icon, ds, palette, radius } from "@getorrery/app/ui";
 import { call, explain, on } from "app/orrery.js";
 import { flyoutAt } from "./bits.js";
 import { H, STATUS, W } from "./shell.js";
+import { askDiscard } from "./tabs.js";
+import { theFiles, unsavedLine } from "./unsaved.js";
 
 export interface Update {
   state: "none" | "available" | "downloading" | "ready" | "failed";
   version?: string;
   notes?: string;
   error?: string;
+  /** With `ready`: the files not saved, which hold the install back; without it the app restarts. `rev` names that list to the host. */
+  waiting?: string[];
+  rev?: number;
   /** While `downloading`: how much is here, 0 to 100; absent until the server says the size. */
   percent?: number | null;
   /** The version running. */
@@ -44,11 +49,15 @@ const take = (u: Update) => {
   else if (u.version && u.version !== offered()) (offered.set(u.version), later.set(false));
   update.set(u);
 };
+/** Downloaded, and held back by files not saved: its buttons can be pressed again. */
+const waits = () => update().state === "ready" && !!update().waiting;
+/** An install runs: its buttons wait. */
+export const installing = () => update().state === "downloading" || (update().state === "ready" && !waits());
 /** The install button's text, wherever it is: the popup, What's new, Settings. */
 export const installLabel = () =>
-  update().state === "ready" ? "Restarting…" : update().state === "downloading" ? (update().percent != null ? `Downloading ${update().percent}%` : "Downloading…") : "Install and restart";
-/** An install runs: its buttons wait. */
-export const installing = () => update().state === "downloading" || update().state === "ready";
+  !installing() ? "Install and restart" : update().state === "ready" ? "Restarting…" : update().percent != null ? `Downloading ${update().percent}%` : "Downloading…";
+/** What holds it back. Empty: the window had not said yet what is unsaved. */
+const heldBy = () => (update().waiting?.length ? `${unsavedLine(update().waiting!)} Save ${update().waiting!.length === 1 ? "it" : "them"}, then press Update now.` : "Press Update now to install it.");
 let watching = false;
 /** Asks the host once and then listens. Called by the shell. */
 export function watchUpdates() {
@@ -73,10 +82,25 @@ export const checkNow = (): Promise<void> =>
     (e) => update.set({ ...update(), checkError: explain(e) }),
   );
 
-/** Downloads the update and restarts into it. */
-export const installUpdate = (): Promise<void> =>
-  call<Update>("update", { op: "install" }).then(
-    (u) => void (u && take(u)),
+/** Its own yes: the download ended while the person may press something else (`caller`). */
+const restartWords = (names: string[]) => ({
+  title: "Restart to update?",
+  text: `Orrery restarts to finish the update, and the unsaved changes in ${theFiles(names)} are dropped.`,
+  yes: "Discard and restart",
+  caller: true,
+});
+/**
+ * Downloads the update and restarts into it; files not saved ask first, once the download is here. `discard`: the `rev`
+ * of those the person said to drop. Others unsaved since are asked about once more, and that yes is for `all`: an
+ * extension that keeps changing its names would have it asked for ever.
+ */
+export const installUpdate = (discard?: number | "all"): Promise<void> =>
+  call<Update>("update", { op: "install", discard }).then(
+    (u) => {
+      if (!u) return;
+      take(u);
+      if (u.state === "ready" && u.waiting?.length) void askDiscard(u.waiting, () => void installUpdate(discard === undefined ? u.rev : "all"), restartWords);
+    },
     (e) => update.set({ ...update(), state: "failed", error: explain(e) }),
   );
 
@@ -84,12 +108,14 @@ export const installUpdate = (): Promise<void> =>
 export function UpdateChip(p: { open: (mode: "update") => void }) {
   const u = () => update();
   const text = () =>
-    u().state === "available" ? `Update to ${u().version ?? "the new version"}` : installing() ? installLabel() : "Update failed";
+    u().state === "available" || waits() ? `Update to ${u().version ?? "the new version"}` : installing() ? installLabel() : "Update failed";
   const tip = () =>
     u().state === "available"
       ? `${(u().notes ?? "").split("\n")[0] || "A new version of Orrery is out."} Press to see what changed and install it.`
       : u().state === "failed"
       ? `${u().error ?? "The update could not be installed."} Press to see why and try again.`
+      : waits()
+      ? `Orrery ${u().version} is ready. ${heldBy()}`
       : "Agents keep running in the node while Orrery updates.";
   const press = () => p.open("update");
   return (
@@ -109,12 +135,12 @@ export function UpdateChip(p: { open: (mode: "update") => void }) {
   );
 }
 
-/** The popup shows: an update of a version is out, being installed or failed to install, and was not asked away. */
+/** The popup shows: an update of a version is out, being installed, held back or failed to install, and was not asked away. */
 export const updateOffered = () => !!offered() && !later() && update().state !== "none";
 
 /**
  * The popup at the bottom centre (the old ADE's): What's new, Later, Update now; then the download's progress, then
- * Restarting. It never takes the keys. `open`: What's new (`openChangelog`).
+ * Restarting, or what holds it back with the same buttons. It never takes the keys. `open`: What's new (`openChangelog`).
  */
 export function UpdatePopup(p: { open: (mode: "update") => void }) {
   const u = () => update();
@@ -132,9 +158,9 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
     </View>
   );
   const title = () =>
-    u().state === "downloading" ? `Downloading Orrery ${offered()}…` : u().state === "ready" ? "Restarting to finish the update…" : failed() ? "The update did not install" : `Orrery ${offered()} is out`;
+    u().state === "downloading" ? `Downloading Orrery ${offered()}…` : waits() ? `Orrery ${offered()} is ready` : u().state === "ready" ? "Restarting to finish the update…" : failed() ? "The update did not install" : `Orrery ${offered()} is out`;
   const sub = () =>
-    failed() ? (u().error ?? "Try again.") : u().state === "ready" ? "Sessions keep running." : u().state === "downloading" ? "" : `You have ${u().current ?? "an older version"}. Sessions keep running while it updates.`;
+    failed() ? (u().error ?? "Try again.") : waits() ? heldBy() : u().state === "ready" ? "Sessions keep running." : u().state === "downloading" ? "" : `You have ${u().current ?? "an older version"}. Sessions keep running while it updates.`;
   return (
     <View
       accessibilityLabel="Update"

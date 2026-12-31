@@ -159,8 +159,13 @@ describe("local history", () => {
     expect(snaps.map((s) => s.at)).toEqual([300, 100]);
     const many = Array.from({ length: LOCAL_MAX + 2 }, (_, i) => ({ name: `${i}-1.txt`, at: 1000 - i, bytes: 1 }));
     expect(toPrune(many).map((s) => s.at)).toEqual([1000 - LOCAL_MAX, 1000 - LOCAL_MAX - 1]);
-    const big = [{ name: "3-x", at: 3, bytes: LOCAL_CAP - 10 }, { name: "2-x", at: 2, bytes: 5 }, { name: "1-x", at: 1, bytes: 6 }];
+    const big = [LOCAL_CAP - 10, 2, 3, 6].map((bytes, i) => ({ name: `${i}-x`, at: 4 - i, bytes }));
     expect(toPrune(big).map((s) => s.at)).toEqual([1]);
+  });
+
+  it("the three newest copies are never pruned: a restore makes three at once", () => {
+    const full = [4, 3, 2, 1].map((at) => ({ name: `${at}-x`, at, bytes: LOCAL_CAP }));
+    expect(toPrune(full).map((s) => s.at)).toEqual([1]);
   });
 
   it("writes a copy at a save, then deletes the oldest past the limits", async () => {
@@ -173,23 +178,34 @@ describe("local history", () => {
     expect(removed).toEqual([["fs.remove", [`${DIR}/1-3.txt`]]]);
   });
 
-  it("makes its folders on the first copy, one by one", async () => {
+  it("makes its folders on the first copy, one by one, and tells git to leave them out", async () => {
     let tries = 0;
     const d = install({ [`list ${DIR}`]: [] });
     // The first write fails (no folder yet), the next one works.
-    Object.defineProperty(d.answers, `write ${DIR}/5-1.txt`, { enumerable: true, configurable: true, get: () => (tries++ ? null : fail("os error 3")) });
-    expect(await snapshot(ROOT, FILE, "x", 5)).toEqual({ ok: true });
+    Object.defineProperty(d.answers, `write ${DIR}/105-1.txt`, { enumerable: true, configurable: true, get: () => (tries++ ? null : fail("os error 3")) });
+    expect(await snapshot(ROOT, FILE, "x", 105)).toEqual({ ok: true });
     expect(d.calls.filter((c) => c.fn === "run").map((c) => c.args[1])).toEqual([["/p/shop/.orrery"], ["/p/shop/.orrery/history"], [DIR]]);
-    expect(d.writes).toHaveLength(1);
+    expect(d.writes).toContainEqual({ path: "/p/shop/.orrery/history/.gitignore", text: "*\n" });
   });
 
   it("says why a copy could not be kept, and keeps none of a file outside the folder or over the cap", async () => {
-    install({ [`write ${DIR}/5-1.txt`]: refuse("write is not declared", "add it to [requires]") });
-    expect(await snapshot(ROOT, FILE, "x", 5)).toMatchObject({ ok: false, why: "write is not declared" });
+    install({ [`write ${DIR}/106-1.txt`]: refuse("write is not declared", "add it to [requires]") });
+    expect(await snapshot(ROOT, FILE, "x", 106)).toMatchObject({ ok: false, why: "write is not declared" });
     const d = install();
     expect(await snapshot(ROOT, "/elsewhere/a.ts", "x", 5)).toMatchObject({ ok: false, why: expect.stringContaining("inside the session's folder") });
     expect(await snapshot(ROOT, FILE, "x".repeat(LOCAL_CAP + 1), 5)).toEqual({ ok: true });
     expect(d.writes).toEqual([]);
+  });
+
+  it("two copies of one size in one millisecond are two files", async () => {
+    const d = install({ [`list ${DIR}`]: [] });
+    const now = Date.now();
+    await snapshot(ROOT, FILE, "one", now);
+    await snapshot(ROOT, FILE, "two", now);
+    expect(d.writes).toEqual([
+      { path: `${DIR}/${now}-3.txt`, text: "one" },
+      { path: `${DIR}/${now + 1}-3.txt`, text: "two" },
+    ]);
   });
 
   it("lists none before the first copy, says a refusal, and reads a copy", async () => {

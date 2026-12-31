@@ -343,12 +343,13 @@ export function AgentTerminal(p: {
     return cellAt(e?.position?.x ?? 0, e?.position?.y ?? 0, w, h, grid.cols, grid.rows, lineHeight);
   };
   const ordered = (s: { a: Cell; b: Cell }): [Cell, Cell] => (s.a[1] < s.b[1] || (s.a[1] === s.b[1] && s.a[0] <= s.b[0]) ? [s.a, s.b] : [s.b, s.a]);
-  /** One step of the mouse (`dragStep`): the selection drawn follows, and what the program hears comes back. */
-  const step = (kind: "down" | "move" | "up", e: any) => {
-    const r = dragStep(drag, { kind, cell: cellOf(e), alt: !!e?.modifiers?.alt, held: !!e?.pressedButton });
+  /** One step of the mouse (`dragStep`): the selection drawn follows, and the program hears its part. */
+  const step = (kind: "down" | "move" | "up", e: any, far = false) => {
+    const r = dragStep(drag, { kind, cell: cellOf(e), alt: !!e?.modifiers?.alt, held: !!e?.pressedButton, far });
     drag = r.state;
     if (untracked(dragSel) !== drag.sel) dragSel.set(drag.sel);
-    return r.send;
+    for (const k of r.send) k === "click" ? (send("down", downEvent), send("up", e)) : send(k, e, e?.pressedButton ?? "left");
+    if (r.take) take();
   };
   const clearSel = () => {
     drag = { ...drag, sel: null };
@@ -358,10 +359,15 @@ export function AgentTerminal(p: {
     selected = "";
     lastCopied = "";
     downEvent = e;
-    for (const k of step("down", e)) send(k, e);
+    step("down", e);
   };
+  // nsh calls onPressUp when the pointer is 10 points from the press (its PRESS_SLOP), the button still down.
   const pressUp = (e: any) => {
-    for (const k of step("up", e)) k === "click" ? (send("down", downEvent), send("up", e)) : send(k, e);
+    const [a, b] = [downEvent?.position, e?.position];
+    step("up", e, !!a && !!b && Math.hypot(b.x - a.x, b.y - a.y) > 10);
+  };
+  /** The text marked is what Ctrl+C copies (and `copy-on-select`, now). */
+  const take = () => {
     const s = drag.sel;
     if (!s) return;
     Promise.resolve(term?.text?.()).then(
@@ -407,8 +413,11 @@ export function AgentTerminal(p: {
         }}
         onMouseMove={(e: any) => {
           if (!e.pressedButton) shiftNow(!!e.modifiers?.shift);
-          for (const k of step("move", e)) send(k, e, e.pressedButton ?? "left");
+          step("move", e);
         }}
+        onMouseUp={(e: any) => e?.button === "left" && step("up", e)}
+        // Let go outside, it is not heard: what is marked is taken as the pointer leaves.
+        onMouseLeave={() => drag.press && take()}
         // A notch is a line; a touchpad's points add up to one. At most 10 reports a turn.
         onWheel={(e: any) => {
           wheel += e.deltaMode === "lines" ? e.delta.y : e.delta.y / lineHeight;

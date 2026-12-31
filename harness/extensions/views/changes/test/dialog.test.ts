@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { threads, type Mark } from "@getorrery/app";
 import { createDouble, type Double } from "@getorrery/app/testing";
-import { deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, listWidth, mergedChanges, nextItem, rowMark, spotsOf, sums, tooLarge, type FileChange } from "../views/changes";
+import { deleteAsk, deskRows, diffTints, discardAsk, GIT, grouped, layoutOf, listOf, listWidth, mergedChanges, nextItem, rowMark, spotsOf, sums, tooLarge, type FileChange } from "../views/changes";
 import { diffLayout, listForm } from "../views/controller";
 
 const k = vi.hoisted(() => {
@@ -111,15 +111,39 @@ describe("Tree and Flat", () => {
   });
 });
 
-describe("Discard changes on a file", () => {
-  it("asks first, saying a new file is deleted and an edited one goes back to its commit", () => {
-    const run = vi.fn();
-    const added = discardAsk(f("n.ts", "untracked"), run);
-    expect(added).toMatchObject({ yes: "Discard", text: expect.stringMatching(/new: it is deleted from disk/) });
-    expect(discardAsk({ ...f("b.ts", "renamed"), from: "a.ts" }, run).text).toMatch(/last committed version, under its old name a\.ts/);
-    expect(run).not.toHaveBeenCalled();
-    added.run();
-    expect(run).toHaveBeenCalledTimes(1);
+describe("Delete and Discard on a file", () => {
+  const failed = { why: "no trash on this drive", fix: "" };
+
+  it("asks in Files' words, then to delete permanently with why", () => {
+    expect(deleteAsk(f("src/a.ts"))).toEqual({ title: "Move src/a.ts to the trash?", text: "The file goes to the Recycle Bin or Trash, where it can be restored.", yes: "Move to trash" });
+    expect(deleteAsk(f("src/a.ts"), failed)).toEqual({
+      title: "Delete src/a.ts permanently?",
+      text: "No trash on this drive. The file is deleted for good instead. This cannot be undone.",
+      yes: "Delete permanently",
+    });
+  });
+
+  it("says what a discard does for an edited, renamed, new and deleted file", () => {
+    const edited = { title: "Discard the changes to this file?", yes: "Discard" };
+    const kept = " The file as it is now goes to the Recycle Bin or Trash first, where it can be restored.";
+    expect(discardAsk(f("a.ts"), { there: true })).toEqual({ ...edited, text: `a.ts goes back to its last committed version.${kept}` });
+    expect(discardAsk({ ...f("b.ts", "renamed"), from: "a.ts" }, { there: true }).text).toBe(`b.ts goes back to its last committed version, under its old name a.ts.${kept}`);
+    for (const kind of ["untracked", "added"] as const) expect(discardAsk(f("n.ts", kind), { there: true }).text).toBe("n.ts is new: it goes to the Recycle Bin or Trash, where it can be restored.");
+    expect(discardAsk({ ...f("c.ts", "copied"), from: "a.ts" }, { there: true }).text).toMatch(/^c\.ts is new: /);
+    expect(discardAsk(f("a.ts", "deleted"), { there: false }).text).toBe("a.ts goes back to its last committed version.");
+    expect(discardAsk(f("a.ts"), { there: true, failed })).toEqual({
+      title: "Discard the changes permanently?",
+      text: "No trash on this drive. Its edits are lost for good instead. This cannot be undone.",
+      yes: "Discard permanently",
+    });
+    expect(discardAsk(f("n.ts", "untracked"), { there: true, failed }).text).toBe("No trash on this drive. The file is deleted for good instead. This cannot be undone.");
+  });
+
+  it("says when a staged version is lost", () => {
+    const lost = " You also staged another version of it: that one is not in the file, and is lost.";
+    expect(discardAsk(f("a.ts"), { there: true, staged: f("a.ts") }).text.endsWith(lost)).toBe(true);
+    expect(discardAsk(f("a.ts"), { there: true, staged: f("a.ts"), failed }).text).toBe(`No trash on this drive. Its edits are lost for good instead.${lost} This cannot be undone.`);
+    expect(discardAsk(f("n.ts", "deleted"), { there: false, staged: f("n.ts", "added") }).text).toBe(`n.ts is new, and already deleted from disk: it leaves the list.${lost}`);
   });
 });
 

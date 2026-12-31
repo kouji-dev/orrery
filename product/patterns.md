@@ -372,3 +372,12 @@ Each shared pattern, when to use it, and where it is used.
 - **How:** the `tag` of `Registry` in `orrery-node/src/terminal/registry.rs`; `sameTerminal` in `clients/app/ui/machine.ts`; `forget_streams` in `clients/app/src/host.rs` drops what a new link does not know.
 - **Used by:** the terminals of a node, their streams, the tabs of another machine.
 - **Limit:** ids of an older node repeat; there `started` decides, to the millisecond.
+
+## A write knows what it replaces, and keeps it
+
+- **What:** before the app writes over, discards or deletes something of the person's or an agent's, it reads what is there now. The same as
+  when it was last read: go on. Something else: ask. What is then replaced goes somewhere it can come back from first (Files' local history,
+  the system's trash); if that fails, nothing is written or the question says it is for good.
+- **When:** any write, discard or delete in a view. A watch is a hint, never the check: it can be late, and hidden tabs have none.
+- **Where:** `write` and `checkDisk` in the Files view (Save, Save all, autosave, Keep mine, Restore, `files.save`); Delete in Files; Delete and
+  Discard in Changes. Every way out of the app asks from one list, `unsavedNow()` in the desktop's `tabs.ts`. Not yet: Replace in Search.

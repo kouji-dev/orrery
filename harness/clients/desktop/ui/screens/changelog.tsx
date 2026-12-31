@@ -9,7 +9,7 @@ import { signal, Text, untracked, View, Scroll } from "nsh";
 import { Button, Icon, IconButton, Modal, Muted, Notice, ds, palette } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
-import { installLabel, installUpdate, installed, updateState } from "../update.js";
+import { installLabel, installUpdate, installed, installing, updateState } from "../update.js";
 import { cmpVersion } from "./notes.js";
 import { Notes, RELEASES, markSeen, seen } from "./whats-new.js";
 
@@ -148,7 +148,6 @@ export function Changelog() {
   const head = () => releases()[0]?.tag ?? `v${current() || "—"}`;
   const from = () => crossed()?.from || current() || "—";
   const suffix = () => (releases().length > 1 ? ` · ${releases().length} releases` : releases()[0]?.date ? ` · ${releases()[0].date!.slice(0, 10)}` : "");
-  const busy = () => u().state === "downloading" || u().state === "ready";
   // After an update, a changelog out of reach falls back to the notes the updater had.
   const fallback = () => (crossed() && installed()?.notes?.trim() ? installed()!.notes! : null);
   return (
@@ -213,7 +212,7 @@ export function Changelog() {
         {offered() ? (
           <>
             <Button text="Continue" onPress={close} />
-            <Button text={installLabel()} icon="stage" kind="primary" disabled={busy()} onPress={() => void installUpdate()} />
+            <Button text={installLabel()} icon="stage" kind="primary" disabled={installing()} onPress={() => void installUpdate()} />
           </>
         ) : (
           <Button text="Continue" icon="check" kind="primary" onPress={close} />

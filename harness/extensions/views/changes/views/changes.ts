@@ -75,9 +75,9 @@ export function parseStatus(z: string): { staged: StatusEntry[]; unstaged: Statu
       continue;
     }
     let from: string | undefined;
-    if (x === "R" || x === "C") from = fields[++i];
+    if ("RC".includes(x) || "RC".includes(y)) from = fields[++i];
     if (x !== " " && KINDS[x]) staged.push(from === undefined ? { path, kind: KINDS[x] } : { path, from, kind: KINDS[x] });
-    if (y !== " " && KINDS[y]) unstaged.push({ path, kind: KINDS[y] });
+    if (y !== " " && KINDS[y]) unstaged.push("RC".includes(y) ? { path, from, kind: KINDS[y] } : { path, kind: KINDS[y] });
   }
   return { staged, unstaged };
 }
@@ -160,6 +160,8 @@ export function failure(r: Result<ExecResult>): { why: string; fix: string } {
 
 /** git reads that leave `.git/index` as it is: a rewrite would wake the panel's own watch of the folder, without end. */
 export const QUIET = "--no-optional-locks";
+/** git reads a path as a pattern: `[Id].tsx` is `I.tsx` too. Not on a commit or a merge: their hooks would inherit it. */
+export const LITERAL = "--literal-pathspecs";
 
 /** Run the three git reads in the folder and put them together. */
 export async function loadChanges(cwd: string): Promise<Load> {
@@ -254,25 +256,122 @@ export const stageAll = (cwd: string) => act(cwd, ["add", "--all"]);
 /** Unstage everything, the edits kept; `-- .` so it works before the first commit too. */
 export const unstageAll = (cwd: string) => act(cwd, ["reset", "-q", "--", "."]);
 
+export type Problem = { why: string; fix: string };
+/** `retry`: the trash could not take the file and nothing changed; ask again, to do it for good. */
+export type Tried = Done & { retry?: true };
+const missing = (r: Result<unknown>) => !r.ok && "code" in r && r.code === "missing";
+
 /**
- * Put a file back as the index has it (the staged part stays). An untracked file is deleted; a conflict is
- * refused: it is resolved, not thrown away. `head`: back to the last commit instead, the staged part too (the desktop
- * dialog's rows are against it); a file the commit lacks is removed, a rename's old path comes back.
+ * The first folder above `path` that is no real folder: a file, or a link. git would put a folder in its place, and what is
+ * beyond a link is another file. `path` is from `cwd`, both the session's.
  */
-export function discard(cwd: string, c: FileChange, head = false): Promise<Done> {
-  if (c.kind === "conflict") return Promise.resolve({ ok: false, why: `${c.path} has a conflict.`, fix: "Fix the conflict and stage the file, or abort the merge in a terminal." });
-  if (c.kind === "untracked") return act(cwd, ["clean", "-f", "-q", ...(c.path.endsWith("/") ? ["-d"] : []), "--", c.path]);
-  if (head) return act(cwd, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...(c.from ? [c.from] : []), c.path]);
-  return act(cwd, ["restore", "--worktree", "--", c.path]);
+async function inTheWay(cwd: string, path: string): Promise<string | undefined> {
+  const above = path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, all.length - i).join("/")); // the nearest first
+  if (!above.length) return undefined;
+  let file: string | undefined;
+  for (const p of above) {
+    const r = await listDir(absolute(cwd, p));
+    if (r.ok) break;
+    if (!missing(r)) file = p;
+  }
+  if (file !== undefined) return file;
+  // A listing follows links and does not say so; git refuses a path beyond one (128), and only that is asked of it here.
+  const beyond = async (name: string) => {
+    const r = await exec("git", [QUIET, "check-ignore", "--", `./${name}`], { cwd });
+    return !r.ok || r.value.code > 1;
+  };
+  if (!(await beyond(path))) return undefined;
+  for (const p of above.reverse()) if (await beyond(`${p}/x`)) return p;
+  return above[0];
 }
 
-/** The desktop's "Discard changes" question on a file (`discard(.., true)`): what goes, said before it goes. */
-export function discardAsk(c: FileChange, run: () => void) {
-  const text =
-    c.kind === "untracked" || c.kind === "added"
-      ? `${c.path} is new: it is deleted from disk. This cannot be undone.`
-      : `${c.path} goes back to its last committed version${c.from ? `, under its old name ${c.from}` : ""}. Its edits are lost; this cannot be undone.`;
-  return { title: "Discard the changes to this file?", text, yes: "Discard", run };
+/**
+ * What a delete or a discard must know first, read from the disk and never from the row: why it cannot run, else where
+ * the file is, whether one is there, and its names from the session's folder (git runs there, `LITERAL`).
+ */
+export async function look(cwd: string, c: FileChange, how: { discard?: boolean; head?: boolean } = {}) {
+  const no = (why: string, fix: string) => ({ ok: false as const, why, fix });
+  if (how.discard && c.kind === "conflict") return no(`${c.path} has a conflict.`, "Fix the conflict and stage the file, or abort the merge in a terminal.");
+  // A copy's source is a file of its own: never touched.
+  const from = how.discard && c.kind !== "copied" ? c.from : undefined;
+  if (from && !how.head) return no(`${c.path} is a rename of ${from} that is only noted (git add -N).`, "Unstage it first, then discard each of the two files.");
+  const p = await exec("git", [QUIET, "rev-parse", "--show-prefix"], { cwd });
+  if (!p.ok || p.value.code !== 0) return { ok: false as const, ...failure(p) };
+  const prefix = p.value.stdout.replace(/\n$/, "");
+  const far = [c.path, from].find((x) => x !== undefined && !x.startsWith(prefix));
+  if (far) return no(`${far} is outside the session's folder.`, "Open a session at the top of the repository, then try again.");
+  const path = c.path.slice(prefix.length);
+  const at = absolute(cwd, path);
+  const here = await listDir(at);
+  if (here.ok) return no(`${c.path} is a folder on disk.`, "Changes deletes and discards files only. For a repository inside the project, open a session in it; to remove the folder, delete it in Files, which sends it to the trash.");
+  if ("refused" in here) return { ok: false as const, ...here.refused };
+  const old = from?.slice(prefix.length);
+  for (const name of old === undefined ? [path] : [path, old]) {
+    const way = await inTheWay(cwd, name);
+    if (way !== undefined) return no(`${prefix}${way} is in the way of ${prefix}${name}: it is a file or a link, not a folder.`, "Move it away first, then try again.");
+  }
+  if (old !== undefined && !missing(await listDir(absolute(cwd, old))))
+    return no(`${from}, the old name of ${c.path}, is taken.`, "Discard would write over what is there: move that file away first. When only the case of the name changed, rename it back with git mv.");
+  // Only git and the disk together say that there is nothing to keep.
+  return { ok: true as const, at, path, from: old, there: c.kind !== "deleted" || !missing(here) };
+}
+
+const isNew = (c: FileChange) => c.kind === "untracked" || c.kind === "added" || c.kind === "copied";
+
+/**
+ * Put a file back as the index has it (the staged part stays); `head`: as the last commit has it, the staged part too, a
+ * rename under its old name. The file on disk goes to the trash first; `forGood` skips that, asked after the trash failed.
+ */
+export async function discard(cwd: string, c: FileChange, { head = false, forGood = false } = {}): Promise<Tried> {
+  const l = await look(cwd, c, { discard: true, head });
+  if (!l.ok) return l;
+  // Before the first commit every file git knows is new, one deleted since it was staged too.
+  const unborn = async () => (await exec("git", [QUIET, "rev-parse", "-q", "--verify", "HEAD"], { cwd }).then((r) => r.ok && r.value.code !== 0));
+  const fresh = isNew(c) || (head && c.kind === "deleted" && (await unborn()));
+  // For good, git writes over a file it knows; a new one it does not know is deleted.
+  if (l.there && (!forGood || fresh)) {
+    const r = await onFile(forGood ? "fs.remove" : "fs.trash", [l.at]);
+    if (!r.ok) return forGood ? r : { ...r, retry: true };
+  }
+  if (c.kind === "untracked") return { ok: true };
+  // A new file only leaves the index: `restore --source=HEAD` fails before the first commit.
+  const how = fresh ? ["reset", "-q"] : ["restore", ...(head ? ["--source=HEAD", "--staged"] : []), "--worktree"];
+  const r = await exec("git", [LITERAL, ...how, "--", ...(l.from === undefined ? [] : [l.from]), l.path], { cwd });
+  if (r.ok && r.value.code === 0) return { ok: true };
+  const p = failure(r);
+  if (!l.there || (forGood && !fresh)) return { ok: false, ...p };
+  const where = forGood ? "deleted" : "in the Recycle Bin or Trash";
+  return { ok: false, why: `${c.path} is ${where}, but git could not finish: ${p.why}`, fix: forGood ? p.fix : `Discard it again, or restore it from there. ${p.fix}` };
+}
+
+export type Question = { title: string; text: string; yes: string };
+/** A host's reason as a sentence: capital first, one full stop. */
+export const sentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/[.\s]+$/, "")}.`;
+
+/** Delete's question, in Files' words (`deleteQuestion` there); `failed`: why the trash did not take it. */
+export const deleteAsk = (c: FileChange, failed?: Problem): Question =>
+  failed
+    ? { title: `Delete ${c.path} permanently?`, text: `${sentence(failed.why)} The file is deleted for good instead. This cannot be undone.`, yes: "Delete permanently" }
+    : { title: `Move ${c.path} to the trash?`, text: "The file goes to the Recycle Bin or Trash, where it can be restored.", yes: "Move to trash" };
+
+/** The version only the index holds: staged, then the file changed or deleted again. A discard to the last commit loses it. */
+export const stagedApart = (c: Changes, path: string): FileChange | undefined =>
+  c.unstaged.some((x) => x.path === path && x.kind !== "untracked")
+    ? c.staged.find((x) => x.path === path && x.kind !== "deleted" && (x.kind === "added" || !(x.added === 0 && x.deleted === 0)))
+    : undefined;
+
+/** The desktop's "Discard changes" question on a file (`discard` with `head`): what goes, and where, said before it goes. */
+export function discardAsk(c: FileChange, s: { there: boolean; staged?: FileChange; failed?: Problem }): Question {
+  const fresh = isNew(c);
+  const back = `${c.path} goes back to its last committed version${c.from && !fresh ? `, under its old name ${c.from}` : ""}.`;
+  const lost = s.staged ? " You also staged another version of it: that one is not in the file, and is lost." : "";
+  if (s.failed)
+    return { title: "Discard the changes permanently?", text: `${sentence(s.failed.why)} ${fresh ? "The file is deleted" : "Its edits are lost"} for good instead.${lost} This cannot be undone.`, yes: "Discard permanently" };
+  const text = !s.there
+    ? c.kind === "deleted" && s.staged?.kind === "added" ? `${c.path} is new, and already deleted from disk: it leaves the list.` : back
+    : fresh ? `${c.path} is new: it goes to the Recycle Bin or Trash, where it can be restored.`
+    : `${back} The file as it is now goes to the Recycle Bin or Trash first, where it can be restored.`;
+  return { title: "Discard the changes to this file?", text: text + lost, yes: "Discard" };
 }
 
 /** Every change thrown away, staged and untracked included: `reset --hard`, then `clean -fd`. Asked first. */
@@ -473,7 +572,7 @@ export function hunkPlace(header: string): string {
 export async function loadPatch(cwd: string, c: FileChange, staged: boolean): Promise<{ ok: true; patch: Patch } | { ok: false; why: string; fix: string }> {
   if (c.kind === "untracked") return { ok: true, patch: { head: [], hunks: [], binary: false } };
   const paths = c.from && staged ? [c.from, c.path] : [c.path];
-  const r = await exec("git", [QUIET, "diff", ...(staged ? ["--cached"] : []), "--no-color", "--no-ext-diff", "-M", "--", ...paths], { cwd: await repoRoot(cwd) });
+  const r = await exec("git", [QUIET, LITERAL, "diff", ...(staged ? ["--cached"] : []), "--no-color", "--no-ext-diff", "-M", "--", ...paths], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true, patch: parseDiff(r.value.stdout) };
 }
@@ -547,14 +646,14 @@ export function moved(c: Changes, paths: string[], toStaged: boolean): Changes {
 
 /** `git add -- <paths>` at the repository's root: `--` so a path that starts with `-` is never read as a flag. */
 export async function stage(cwd: string, path: string | string[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
-  const r = await exec("git", ["add", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
+  const r = await exec("git", [LITERAL, "add", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
 }
 
 /** `git reset -q -- <paths>`: out of the index, the edits kept; it works before the first commit too. */
 export async function unstage(cwd: string, path: string | string[]): Promise<{ ok: true } | { ok: false; why: string; fix: string }> {
-  const r = await exec("git", ["reset", "-q", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
+  const r = await exec("git", [LITERAL, "reset", "-q", "--", ...[path].flat()], { cwd: await repoRoot(cwd) });
   if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
   return { ok: true };
 }
@@ -600,7 +699,8 @@ export async function loadSides(cwd: string, c: FileChange, staged: boolean): Pr
   if ((await changeSize(cwd, c, staged)) > HUGE)
     return { ok: false, why: "This file is over 1 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
   const show = async (spec: string): Promise<string | Sides> => {
-    const r = await exec("git", [QUIET, "show", spec], { cwd: root });
+    // `--`: a version git does not hold is an error, never read as a pattern.
+    const r = await exec("git", [QUIET, "show", spec, "--"], { cwd: root });
     if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
     return r.value.stdout;
   };
@@ -637,7 +737,7 @@ export async function loadHeadSides(cwd: string, c: FileChange): Promise<Sides> 
   const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied" || (c.kind === "conflict" && !!c.conflict?.startsWith("added"));
   let old = "";
   if (!fresh) {
-    const r = await exec("git", [QUIET, "show", `HEAD:${c.from ?? c.path}`], { cwd: root });
+    const r = await exec("git", [QUIET, "show", `HEAD:${c.from ?? c.path}`, "--"], { cwd: root });
     if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
     old = r.value.stdout;
   }
@@ -666,7 +766,7 @@ export async function openFile(cwd: string, c: FileChange): Promise<string | und
   return "refused" in r ? `${r.refused.why} ${r.refused.fix}` : r.error;
 }
 
-/** A host file command (`open`, `reveal`, `fs.remove`, `fs.rename`) on a changed file, as a `Done`. */
+/** A host file command (`open`, `reveal`, `fs.remove`, `fs.trash`, `fs.rename`) on a changed file, as a `Done`. */
 async function onFile(name: string, args: string[]): Promise<Done> {
   const r = await run(name, args);
   if (r.ok) return { ok: true };
@@ -677,8 +777,13 @@ async function onFile(name: string, args: string[]): Promise<Done> {
 export const openOutside = async (cwd: string, c: FileChange) => onFile("open", [absolute(await repoRoot(cwd), c.path)]);
 /** The file shown in this computer's file manager. */
 export const revealFile = async (cwd: string, c: FileChange) => onFile("reveal", [absolute(await repoRoot(cwd), c.path)]);
-/** The file deleted from disk (git then lists it as deleted, or no longer when it was untracked). */
-export const deleteFile = async (cwd: string, c: FileChange) => onFile("fs.remove", [absolute(await repoRoot(cwd), c.path)]);
+/** The file to the trash, or for good (`forGood`, asked after the trash failed). Git then lists it as deleted, or no longer. */
+export async function deleteFile(cwd: string, c: FileChange, forGood = false): Promise<Tried> {
+  const l = await look(cwd, c);
+  if (!l.ok) return l;
+  const r = await onFile(forGood ? "fs.remove" : "fs.trash", [l.at]);
+  return r.ok || forGood ? r : { ...r, retry: true };
+}
 /** Why `name` cannot be a file's new name, or nothing. */
 export const badFileName = (name: string) => (!name.trim() ? "Type a name." : /[\\/]/.test(name) ? "A name holds no / or \\: this renames in place." : undefined);
 /** The file renamed in its folder. */

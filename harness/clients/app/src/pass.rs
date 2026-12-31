@@ -4,7 +4,8 @@
 //! silently missing (the Mac's window once waited for ever for a views list only Windows' loop sent).
 //!
 //! Limits: the keys, the tray, the updater and the Start-menu shortcut are still Windows' own, in its loop; a
-//! system whose window embeds no child view yet refuses [`Sys::surface`], and its views are listed as not shown.
+//! system whose window embeds no child view yet refuses [`Sys::surface`], and its views are listed as not shown. Whether the shell
+//! hangs is judged only when a quit is asked ([`Core::ask_quit`]): the ✕ of a shell that hangs does nothing.
 
 use nsh_engine::{Bundle, HostChannel};
 use serde_json::{Value, json};
@@ -33,6 +34,45 @@ pub trait Sys {
     fn focus(&mut self, view: Option<&Self::Surface>);
     /// Whether the window is seen: false while it is minimized or hidden (the tray), when no view is shown.
     fn seen(&self) -> bool;
+    /// The window in front of the others, shown again when it is minimized or hidden.
+    fn come_forward(&mut self);
+    /// The system's own box, since the shell draws none: `text`, then OK (true) or Cancel, the default.
+    fn ask_hung(&mut self, text: &str) -> bool;
+}
+
+/// How long the shell has to say it heard a quit ([`Core::ask_quit`]): past it, it hangs or never drew.
+pub const QUIT_ANSWER: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A quit the shell did not hear in time: whether the app ends. Not over unsaved files without a yes.
+fn quit_unheard<S: Sys>(sys: &mut S, core: &Core) -> bool {
+    let names = {
+        let mut s = core.shared.lock();
+        if s.quit_asked.is_none_or(|at| at.elapsed() < QUIT_ANSWER) {
+            return false;
+        }
+        s.quit_asked = None;
+        s.unsaved.clone().unwrap_or_default().names
+    };
+    let what = match &names[..] {
+        [] => {
+            crate::log::warn(
+                "host",
+                "quit: the window does not answer, nothing is unsaved",
+            );
+            return true;
+        }
+        [one] => format!("{one} has"),
+        [first, rest @ ..] => format!("{first} and {} more have", rest.len()),
+    };
+    let yes = sys.ask_hung(&format!(
+        "Orrery's window does not answer. {what} unsaved changes. Quit and drop them?"
+    ));
+    let said = if yes { "dropped" } else { "kept, not quit" };
+    crate::log::warn(
+        "host",
+        &format!("quit: the window does not answer, {what} unsaved changes: {said}"),
+    );
+    yes
 }
 
 /// One view's surface: a child of the window running the view's bundle.
@@ -180,19 +220,23 @@ impl<S: Sys> Pass<S> {
     /// One pass, every 50 ms or sooner: false when the app was asked to quit.
     pub fn tick(&mut self, sys: &mut S, core: &Core, config: &AdeConfig, look: &Look) -> bool {
         // The screen is taken, not copied (audit 2026-12-17 P10): a pass with nothing laid out since copies nothing.
-        let (rescan_asked, reload, folders_told, refused, quit, hold, screen) = {
+        let (rescan_asked, reload, folders_told, refused, front, quit, hold, screen) = {
             let mut s = core.shared.lock();
             (
                 std::mem::take(&mut s.rescan),
                 std::mem::take(&mut s.reload),
                 std::mem::take(&mut s.folders_told),
                 std::mem::take(&mut core.registry.lock().refused),
+                std::mem::take(&mut s.front),
                 s.quit,
                 s.hold_views,
                 Arc::clone(&s.screen),
             )
         };
-        if quit {
+        if front {
+            sys.come_forward();
+        }
+        if quit || quit_unheard(sys, core) {
             return false;
         }
         let laid_out = !Arc::ptr_eq(&screen, &self.screen);
@@ -418,6 +462,11 @@ impl Sys for Closed {
     fn seen(&self) -> bool {
         true
     }
+    // No tray, menu or key of its own asks a quit here.
+    fn come_forward(&mut self) {}
+    fn ask_hung(&mut self, _text: &str) -> bool {
+        true
+    }
 }
 
 impl Surface for Never {
@@ -628,6 +677,10 @@ mod tests {
         fn seen(&self) -> bool {
             true
         }
+        fn come_forward(&mut self) {}
+        fn ask_hung(&mut self, _text: &str) -> bool {
+            unreachable!("no quit is asked")
+        }
     }
 
     /// A window that counts each view's loads.
@@ -650,6 +703,10 @@ mod tests {
         fn seen(&self) -> bool {
             true
         }
+        fn come_forward(&mut self) {}
+        fn ask_hung(&mut self, _text: &str) -> bool {
+            unreachable!("no quit is asked")
+        }
     }
 
     /// A window that is seen while its flag says so (minimized: not seen).
@@ -671,6 +728,116 @@ mod tests {
         fn seen(&self) -> bool {
             self.0.get()
         }
+        fn come_forward(&mut self) {}
+        fn ask_hung(&mut self, _text: &str) -> bool {
+            unreachable!("no quit is asked")
+        }
+    }
+
+    /// A window whose system box is answered `yes`, and what it asked.
+    struct Boxed {
+        yes: bool,
+        /// How often it came in front.
+        front: u32,
+        asked: Vec<String>,
+    }
+
+    impl Sys for Boxed {
+        type Surface = Never;
+        fn surface(&mut self, _channel: &HostChannel) -> Result<Never, String> {
+            Err("no surface".to_owned())
+        }
+        fn reload_shell(&mut self, _shell: Bundle) {}
+        fn scale(&self) -> u32 {
+            96
+        }
+        fn in_front(&self) -> bool {
+            true
+        }
+        fn focus(&mut self, _view: Option<&Never>) {}
+        fn seen(&self) -> bool {
+            true
+        }
+        fn come_forward(&mut self) {
+            self.front += 1;
+        }
+        fn ask_hung(&mut self, text: &str) -> bool {
+            self.asked.push(text.to_owned());
+            self.yes
+        }
+    }
+
+    /// Passes of a window whose shell was asked to quit `QUIT_ANSWER` ago, with `unsaved` last said: whether the first
+    /// one goes on, whether the next does, and what the system's box asked. `heard`: the shell said so in time.
+    fn quit_late(unsaved: Option<&[&str]>, yes: bool, heard: bool) -> (bool, bool, Vec<String>) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let core = Core::new(rt.handle().clone(), home.path().to_path_buf());
+        let config = AdeConfig {
+            leader: String::new(),
+            file: Default::default(),
+        };
+        let look = look();
+        let mut sys = Boxed {
+            yes,
+            front: 0,
+            asked: vec![],
+        };
+        let mut pass = Pass::new(&mut sys, &core, &config, &look);
+        core.shared.lock().unsaved = unsaved.map(|names| crate::host::Unsaved {
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+            rev: 1,
+        });
+        core.ask_quit();
+        assert!(
+            pass.tick(&mut sys, &core, &config, &look),
+            "it has time to answer"
+        );
+        core.shared.lock().quit_asked = (!heard).then(|| {
+            std::time::Instant::now()
+                .checked_sub(QUIT_ANSWER)
+                .expect("the clock is past it")
+        });
+        let first = pass.tick(&mut sys, &core, &config, &look);
+        let next = pass.tick(&mut sys, &core, &config, &look);
+        assert_eq!(sys.front, 1, "in front once, heard or not");
+        (first, next, sys.asked)
+    }
+
+    #[test]
+    fn a_shell_that_does_not_answer_quit_is_ended_when_nothing_is_unsaved() {
+        for unsaved in [None, Some(&[][..])] {
+            let (goes_on, _, asked) = quit_late(unsaved, false, false);
+            assert!(!goes_on, "ended: {unsaved:?}");
+            assert!(asked.is_empty(), "nothing to ask about: {asked:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_that_does_not_answer_asks_in_the_systems_box_when_something_is() {
+        let (goes_on, next, asked) = quit_late(Some(&["a.ts"]), false, false);
+        assert!(
+            goes_on && next,
+            "Cancel keeps the window, and is not asked again"
+        );
+        assert_eq!(
+            asked,
+            ["Orrery's window does not answer. a.ts has unsaved changes. Quit and drop them?"]
+        );
+        let (goes_on, _, asked) = quit_late(Some(&["a.ts", "b.ts", "c.ts"]), true, false);
+        assert!(!goes_on, "OK ends it");
+        assert!(
+            asked[0].contains("a.ts and 2 more have unsaved changes."),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn a_shell_that_heard_is_not_ended() {
+        let (goes_on, next, asked) = quit_late(Some(&["a.ts"]), true, true);
+        assert!(goes_on && next && asked.is_empty());
     }
 
     /// Audit 2026-12-17 P2: every view (a surface's too, not only a pane's) is told whether it is shown, in its props

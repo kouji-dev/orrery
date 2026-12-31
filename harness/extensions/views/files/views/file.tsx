@@ -17,13 +17,15 @@
 //   sessions alike, is alt+shift+← and alt+shift+→), ctrl+e lists the recent files.
 // - Beside the text (`aside.tsx`, read only): a Markdown file's preview (alt+p: source, preview, both), Blame
 //   (alt+b), History (alt+h) and Local history (alt+l); on the desktop, the header's toggle and chips. Restoring a
-//   version asks first, and keeps the tab's text (unsaved edits too) in local history before it writes.
+//   version asks first, and keeps the file and any unsaved edits in local history before it writes.
 // - A comment for the session's agent (`comment.tsx`): on the desktop, press the + beside a line number and drag over
 //   lines, or select text in the preview and press Comment at it; alt+m comments on the caret's line or the selected
 //   lines (the preview's selection while it shows). The app's box takes the words and keeps them as a thread.
 //
 // A change on disk reads again by itself while nothing is edited; with edits it is never read over them: a notice
-// asks which to keep (Keep mine saves over it, Use the disk's reloads). A binary file, or one the node will not read,
+// asks which to keep (Keep mine saves over it, Use the disk's reloads). Every save goes through `write`, which reads the
+// file first: one that changed or was deleted since is asked about, whoever saves it (ctrl+s, Save all, autosave,
+// `files.save`). Keep mine and a restore put the disk's version in local history before they write. A binary file, or one the node will not read,
 // shows why instead; a text over 2 MB opens read only, with a notice.
 //
 // A file a viewer draws (Tables, for a CSV) is an item here all the same: the app shows the viewer in this view's place
@@ -37,7 +39,11 @@
 // - ctrl+pagedown (or alt+←→, ctrl+e) onto a file a viewer draws asks for its text once: the app says who draws it
 //   only after. That text is dropped.
 // - No undo across a reload, a switch of tab, nor a switch to Changes and back: the text is kept, its edit history
-//   is not.
+//   is not. After a reload of the view (dark/light, a new version of Files) a file with unsaved edits shows as its text.
+// - That reload hands the unsaved text to the next view in memory (`drafts@<pane>`), nothing on disk: a crash of the app
+//   loses it. A view that hung or crashed hands nothing over, and over about 10 MB of unsaved text may take longer than
+//   the 220 ms nsh waits: a notification names the files. Every open Files pane is sent the handed-over text, so one
+//   discarded with its pane stays in the others' memory, shown nowhere, until they reload.
 // - A file shown again (its tab, alt+←→, ctrl+e, f8 back to File, a reload) opens where it was left: scroll and
 //   selections, and a Markdown preview's scroll, kept in memory for the last 200 files (`viewstate.ts`); a line
 //   handed over wins (the preview then opens at its top). Not kept: the place a tab is closed at, anything after the
@@ -45,8 +51,12 @@
 //   first 200 ms is put back: nsh takes a scroll only once a view is laid out. The preview's place is in points: an
 //   edit made elsewhere above it, or a narrower tab, leaves it on other text.
 // - Only the shown tab is watched: a tab shown again is read again then, and asks if it changed under edits.
-// - Last writer wins on ctrl+s: a save after the "changed on disk" notice overwrites that change.
-// - Closing the whole Files pane, or the app, drops unsaved edits: a notification says which.
+// - The check and the write are two calls: a change that lands between them is overwritten.
+// - Outside the session's folder there is no local history: Keep mine drops the disk's version, and the notice says so.
+//   A file that is no longer text on disk is not written over, as no copy of it could be kept.
+// - Two Files panes on one file hold a text each: the second save asks. A symlink, a short (8.3) name, and on a Mac
+//   another case of the name, are files of their own here; two Windows folders whose names differ by case only are one.
+// - Closing a file, the pane or the app: the app asks first (Discard or Cancel), it does not save.
 // - An app from before the tabs API (no `desk.openItem`) opens no file: a notice says to update it.
 // - A file with mixed line endings is saved with CRLF throughout.
 // - On a remote machine the save goes through that machine's node, which checks `[requires] write`.
@@ -63,13 +73,14 @@
 // - An image over 5 MiB is not shown: its size and why. A remote image comes whole over the relay or SSH. Its size
 //   is in points: on a screen scaled over 100% a small image is drawn at its pixel count in points, not upscaled
 //   beyond that. A terminal shows an image as a binary file.
-// - Autosave never writes a file read lossy (not UTF-8), over 2 MB, or changed on disk since it was read (the tab
-//   asks which to keep, as for any change on disk), and reads the file once before each write to know. Each autosave
+// - Autosave never writes a file read lossy (not UTF-8), over 2 MB, changed on disk since it was read or deleted (the
+//   tab asks which to keep, as for any change on disk), and reads the file once before each write to know. Each autosave
 //   is a local history copy (30 kept). The setting is read when the view starts: reload it after changing it. A
-//   window losing the focus saves only when nsh tells the text it lost it; closing the File tab or the app drops
-//   edits a pending delay had not saved yet.
+//   window losing the focus saves only when nsh tells the text it lost it; closing the file or the app
+//   within the delay asks about it, as any unsaved one.
 
-import { agents, command, desk, notify, settings, watch, type Unwatch } from "@getorrery/app";
+import { agents, command, desk, notify, setShared, settings, shared, watch, type Unwatch } from "@getorrery/app";
+import { Application } from "nsh/desktop";
 import {
   batch,
   Button,
@@ -109,6 +120,7 @@ import * as kit from "@getorrery/app/ui";
 import {
   baseName,
   cannotShow,
+  checkDisk,
   EDITOR,
   foundText,
   isDeleted,
@@ -122,6 +134,7 @@ import {
   loadCommitted,
   loadFile,
   loadImage,
+  losesEdits,
   nextChange,
   openInPane,
   openOf,
@@ -142,11 +155,11 @@ import {
   type Problem,
 } from "./files";
 import { PANE_SAVE } from "./actions";
-import { caretText, closeIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, LARGE, openIn, type Session } from "./session";
+import { caretText, closeIn, crumbs, cycle, dirtyOf, editable, EMPTY, goBack, goForward, LARGE, openIn, type Session } from "./session";
 import { ASIDE_TITLE, BlamePanel, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
 import { snapshot } from "./history";
 import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdown";
-import { autosaveOf, autosaver, mayAutosave } from "./autosave";
+import { autosaveOf, autosaver } from "./autosave";
 // `commenting`: the comment dialog's question, named apart from the other questions here.
 import { isJson, jsonKeyDecorations } from "./syntax";
 import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn, Reading, reading } from "./comment";
@@ -157,18 +170,34 @@ type Mode = "file" | "changes";
 type Option = "caseSensitive" | "wholeWord" | "regex";
 type Caret = { line: number; column: number };
 
-/** A tab not shown: what it held when it was left. */
-interface Kept {
+/** A file's text, as this tab holds it. */
+interface Held {
   doc: Doc | undefined;
   base: string;
   text: string;
   stale: boolean;
+}
+
+/** A tab not shown: what it held when it was left. */
+interface Kept extends Held {
   committed: string | undefined;
   gone: boolean;
   mode: Mode;
   changes: number[];
   caret: Caret | undefined;
+  /** Whether its text differs from what was read: asked for every tab at each key, and found by reading the whole text. */
+  unsaved: boolean;
 }
+
+/** An unsaved file on its way through a reload of this view, under `drafts@<pane>` of the extension's shared values. */
+interface Draft {
+  root: string;
+  base: string;
+  text: string;
+  stale: boolean;
+  caret?: Caret;
+}
+type Drafts = Record<string, Draft>;
 
 export default function File() {
   /** This view's pane (decision 0184): its items are the open files, the one it shows is the file shown here. */
@@ -178,8 +207,9 @@ export default function File() {
     const it = p?.items.find((i) => i.id === p.item);
     return it ? openOf(it) : undefined;
   });
-  /** The pane's item that holds `path`. */
-  const itemOf = (path: string) => untracked(me)?.items.find((i) => openOf(i).path === path)?.id;
+  /** The pane's item that holds `path`, whichever way it is written. */
+  const itemAt = (path: string) => untracked(me)?.items.find((i) => samePath(openOf(i).path, path));
+  const itemOf = (path: string) => itemAt(path)?.id;
   // A string, so the app sending what is shared anew (a new object, the same ask) opens nothing: a file asked again
   // carries a new `at`.
   const asked = computed(() => {
@@ -193,6 +223,8 @@ export default function File() {
   const roots = new Map<string, string>();
   /** The tabs not shown. */
   const kept = new Map<string, Kept>();
+  /** The file whose text is in the signals below; any other's is in `kept`. */
+  let up: string | undefined;
   /** The line to put the caret on once the shown file is in the Editor (from 0): it wins over `views`. */
   let pendingCaret: Caret | undefined;
   /** Where each file was left in the Editor (`viewstate.ts`): back there when it shows again. */
@@ -203,12 +235,13 @@ export default function File() {
   const path = computed(() => session().active);
   /** A viewer (`[opens]`, decision 0212) draws the file shown, in this view's place: it is neither read nor watched here. */
   const drawn = computed(() => !!me()?.drawnBy);
-  /** `p` is the file in the Editor; any other's text, a viewer's file too, is in `kept`. */
+  /** `p` is the file shown in the Editor, not one a viewer draws. */
   const inEditor = (p: string) => p === path() && !drawn();
   /** Bumped when a file's folder is found late (below): the shown file's crumb and comments follow. */
   const rootsFound = signal(0);
-  const root = () => (rootsFound(), roots.get(path() ?? "") || parentOf(path() ?? ""));
-  const nameOf = (p: string) => relative(roots.get(p) || parentOf(p), p);
+  const root = () => (rootsFound(), rootOf(path() ?? ""));
+  const rootOf = (p: string) => roots.get(p) || parentOf(p);
+  const nameOf = (p: string) => relative(rootOf(p), p);
   const name = () => nameOf(path() ?? "");
   /** What was read, or why not; the Editor is made again only when this (or the form shown) changes. */
   const doc = signal<Doc | undefined>(undefined);
@@ -220,8 +253,8 @@ export default function File() {
   const stale = signal(false);
   /** Why the last save failed. */
   const failed = signal<Problem | undefined>(undefined);
-  /** What a save in flight writes, so its own watch event is not taken for someone else's change. */
-  let writing: string | undefined;
+  /** What a save in flight writes to each file, so its own watch event is not taken for someone else's change. */
+  const writing = new Map<string, string>();
 
   /** The file as the last commit has it (`\n` line ends); `undefined`: nothing to compare with. */
   const committed = signal<string | undefined>(undefined);
@@ -257,12 +290,34 @@ export default function File() {
   /** Where each change starts in the file as it is saved (lines from 0): f7 in File. */
   let changes: number[] = [];
 
-  const modified = () => doc()?.ok === true && isModified(text(), base());
+  const modified = computed(() => doc()?.ok === true && isModified(text(), base()));
+  const keepTab = (p: string, k: Omit<Kept, "unsaved">) => kept.set(p, { ...k, unsaved: k.doc?.ok === true && isModified(k.text, k.base) });
+  /** Bumped when a file not shown is saved: `kept` tells nobody. */
+  const keptSaved = signal(0);
   const dirty = (p: string) => {
-    if (inEditor(p)) return modified();
-    const k = kept.get(p);
-    return !!k && k.doc?.ok === true && isModified(k.text, k.base);
+    // Read whichever file is asked about: it hears of a save, and of a file moving between the Editor and `kept`.
+    keptSaved();
+    const shown = modified();
+    return kept.get(p)?.unsaved ?? (up === p && shown);
   };
+  /** Where a file's text is now: by path, so a tab left halfway through a save is right. */
+  const held = (p: string): Held | undefined =>
+    kept.get(p) ?? (up === p ? untracked(() => ({ doc: doc(), base: base(), text: text(), stale: stale() })) : undefined);
+  /** Change what `p` holds, wherever that is; a tab closed meanwhile holds nothing. */
+  const put = (p: string, patch: Partial<Omit<Held, "doc">>) =>
+    batch(() => {
+      const k = kept.get(p);
+      if (k) {
+        keepTab(p, { ...k, ...patch });
+        return keptSaved.update((n) => n + 1);
+      }
+      if (up !== p) return;
+      if (patch.base !== undefined) base.set(patch.base);
+      if (patch.text !== undefined) text.set(patch.text);
+      if (patch.stale !== undefined) stale.set(patch.stale);
+    });
+  /** Why `p` was not written: over its text, or as a notice when another file is shown. */
+  const fail = (p: string, why: Problem) => (up === p ? failed.set(why) : notify(`${nameOf(p)}: ${why.why} ${why.fix}`));
   // The files with unsaved edits: each one's item wears the pane strip's unsaved dot; sent when it changes only.
   const unsaved = computed(() => dirtyOf(session().open, dirty).join("\0"));
   let marked: string[] = [];
@@ -346,7 +401,22 @@ export default function File() {
     changes = lines;
   };
 
-  const load = async (p: string, opened = false, tries = 0): Promise<void> => {
+  /** What reads or writes each file, one at a time: a second ctrl+s runs after the first, with the newer text. */
+  const turns = new Map<string, Promise<unknown>>();
+  const inTurn = <T,>(p: string, work: () => Promise<T>): Promise<T> => {
+    const turn = (turns.get(p) ?? Promise.resolve()).then(work, work);
+    turns.set(p, turn);
+    void turn.finally(() => turns.get(p) === turn && turns.delete(p));
+    return turn;
+  };
+
+  /** Read `p` and show it, after a save of it under way: read before that one lands, the old text would come back. */
+  const load = (p: string, opened = false): Promise<void> => {
+    const before = lf(untracked(text));
+    return inTurn(p, () => loadNow(p, opened, before));
+  };
+
+  const loadNow = async (p: string, opened: boolean, before: string, tries = 0): Promise<void> => {
     // An image is shown, never compared nor edited (the desktop: a terminal shows why it cannot).
     const img = desktop && isImage(p);
     if (img) {
@@ -358,13 +428,16 @@ export default function File() {
     // A pane restored while the node restarts (after an update) reads too early: try again, up to 5 times.
     if (!d.ok && /not connected/.test(d.why) && tries < 5) {
       await new Promise((r) => setTimeout(r, 2000));
-      return inEditor(p) ? load(p, opened, tries + 1) : undefined;
+      return inEditor(p) ? loadNow(p, opened, before, tries + 1) : undefined;
     }
     const was = untracked(committed);
     const deleted = !d.ok && was !== undefined && (await isDeleted(p));
     // Read again (ctrl+r, Use the disk's): the Editor is made anew, where it was.
     if (!opened) await keepView();
     if (!inEditor(p)) return;
+    // Edits that came back from before a reload while it was read (`takeBack`), or were typed since it was asked:
+    // kept, and held against the disk.
+    if (untracked(modified) && (opened || lf(untracked(text)) !== before)) return void changed(p);
     batch(() => {
       gone.set(deleted);
       show(d);
@@ -389,116 +462,116 @@ export default function File() {
     if (desktop && isImage(p)) return load(p);
     void compare(p);
     if (doc()?.ok !== true) return load(p);
-    const r = await readChange(p, () => ({ base: base(), text: text(), writing }));
+    const r = await readChange(p, () => ({ base: base(), text: text(), writing: writing.get(p) }));
     if (path() !== p || r === "same") return;
-    if (r === "stale") return stale.set(true);
+    if (r === "stale" || r === "base") return stale.set(r === "stale");
     await keepView();
-    if (path() === p) show(r);
+    if (path() !== p) return;
+    // Typed while the Editor said where it was.
+    if (losesEdits(r, text(), base())) stale.set(true);
+    else show(r);
   });
 
-  /** `quiet`: an autosave, which says nothing when it worked. */
-  const save = async (quiet = false) => {
-    const p = path();
-    const d = doc();
-    if (!p || d?.ok !== true || d.image || large() || lossy()) return;
+  // ── Saving ────────────────────────────────────────────────────────────────
+
+  /** `asked`: a file that changed on disk is asked about, never written over. `mine`: the person picked their text. */
+  type How = "asked" | "mine";
+  type Wrote = "saved" | "asks" | "refused";
+  /** A version written in place of the tab's text, which was `was` when it was asked for. */
+  type Restore = { version: string; was: string };
+
+  /** The only write of an open file. It reads the disk first. */
+  const write = (p: string, how: How, restore?: Restore) => inTurn(p, () => writeNow(p, how, restore));
+
+  async function writeNow(p: string, how: How, restore?: Restore): Promise<Wrote> {
     saver.cancel(p);
-    const disk = toDisk(text(), base());
-    const was = base();
-    writing = disk;
-    const r = await saveText(p, disk);
-    writing = undefined;
-    if (r.ok && disk !== was) keep(p, disk);
-    if (path() !== p) return;
-    if (!r.ok) return failed.set({ why: r.why, fix: r.fix });
-    batch(() => {
-      base.set(disk);
-      stale.set(false);
-      failed.set(undefined);
-    });
-    void compare(p);
-    if (!quiet) notify(`Saved ${name()}`);
-  };
-
-  // ── Autosave: `[extensions.files] autosave` (off, focus, delay) ───────────
-
-  /**
-   * Save `p` by itself, when `mayAutosave` lets it and the disk still holds what was read: a change made there
-   * meanwhile is never written over (the shown tab says so, as for a change seen by its watch).
-   */
-  const autoSave = async (p: string) => {
-    if (untracked(() => inEditor(p))) {
-      const d = untracked(doc);
-      const ok = d?.ok === true;
-      if (!mayAutosave({ ok, lossy: untracked(lossy), large: untracked(large), image: ok && !!d.image, stale: untracked(stale), modified: untracked(modified) })) return;
-      const r = await readChange(p, () => ({ base: base(), text: text(), writing }));
-      if (untracked(path) !== p) return;
-      if (r === "stale") return stale.set(true);
-      if (r === "same") await save(true);
-      return;
+    const h = held(p);
+    if (!h || !editable(h.doc)) return "refused";
+    if (!restore && !h.stale && !isModified(h.text, h.base)) return "saved";
+    const disk = toDisk(restore?.version ?? h.text, h.base);
+    const c = await checkDisk(p, h.base, disk);
+    if (c.do === "refuse") {
+      fail(p, c);
+      return "refused";
     }
-    const k = kept.get(p);
-    const d = k?.doc;
-    const ok = d?.ok === true;
-    if (!k || !mayAutosave({ ok, lossy: ok && !!d.lossy, large: ok && d.text.length > LARGE, image: ok && !!d.image, stale: k.stale, modified: isModified(k.text, k.base) })) return;
-    const now = await loadFile(p);
-    if (!now.ok || now.text !== k.base) return void (k.stale = true);
-    await saveOne(p);
+    if (c.do === "ask" && how !== "mine") {
+      put(p, { stale: true });
+      return "asks";
+    }
+    const there = c.do === "ask" ? c.there : restore && c.do === "write" ? h.base : undefined;
+    // Outside the session's folder there is no history: the notice said so before the press.
+    if (there !== undefined && inside(rootOf(p), p)) {
+      const copy = await snapshot(rootOf(p), p, there);
+      if (!copy.ok) {
+        fail(p, { why: `Nothing was written: the disk's version could not be kept in local history first. ${copy.why}`, fix: copy.fix });
+        return "refused";
+      }
+    }
+    if (c.do !== "saved") {
+      writing.set(p, disk);
+      const r = await saveText(p, disk);
+      writing.delete(p);
+      if (!r.ok) {
+        fail(p, r);
+        return "refused";
+      }
+      keep(p, disk);
+    }
+    if (restore) {
+      if (up === p) await keepView();
+      // Typed since the restore was asked for: that stays, and asks.
+      if (lf(held(p)?.text ?? restore.was) !== lf(restore.was)) {
+        put(p, { stale: disk !== h.base });
+        return "asks";
+      }
+    }
+    if (restore && up === p) show({ ok: true, text: disk });
+    else put(p, { base: disk, stale: false, ...(restore && { text: disk }) });
+    if (up === p) {
+      failed.set(undefined);
+      void compare(p);
+    }
+    return "saved";
+  }
+
+  const save = async (how: How) => {
+    const p = path();
+    if (p && (await write(p, how)) === "saved") notify(`Saved ${nameOf(p)}`);
   };
+
+  // Autosave: `[extensions.files] autosave` (off, focus, delay). It says nothing when it worked, and asks as ctrl+s does.
   // Read when it is asked: the settings come with the view's first answer from the app.
-  const saver = autosaver(() => autosaveOf(untracked(settings).autosave), (p) => void autoSave(p));
+  const saver = autosaver(() => autosaveOf(untracked(settings).autosave), (p) => void write(p, "asked"));
   cleanup(saver.stop);
 
   /** A copy of what a save wrote, in local history; a copy that fails is said, the save stands. */
   function keep(p: string, disk: string) {
-    void snapshot(roots.get(p) || parentOf(p), p, disk).then((r) => {
+    void snapshot(rootOf(p), p, disk).then((r) => {
       if (!r.ok) notify(`${nameOf(p)} is saved, but no copy went to local history: ${r.why} ${r.fix}`);
     });
   }
 
-  /** Write `version` over the file, after a copy of the tab's text went to local history: a restore loses nothing. */
+  /** Write `version` over the file, after copies of unsaved edits and of the file went to local history: a restore loses nothing. */
   const restore = async (version: string) => {
     const p = path();
-    if (!p || doc()?.ok !== true || large() || lossy()) return;
-    const kept = await snapshot(root(), p, toDisk(untracked(text), untracked(base)));
-    if (!kept.ok && untracked(modified))
-      return failed.set({ why: `Your edits could not be kept in local history first: ${kept.why}`, fix: "Save them, or copy them out, then restore again." });
-    const disk = toDisk(version, untracked(base));
-    writing = disk;
-    const r = await saveText(p, disk);
-    writing = undefined;
-    if (path() !== p) return;
-    if (!r.ok) return failed.set({ why: r.why, fix: r.fix });
-    await keepView();
-    if (path() !== p) return;
-    show({ ok: true, text: disk });
-    void compare(p);
-    notify(`Restored ${name()}`);
-  };
-
-  /** Save a tab, shown or not; false when it failed (the shown tab says why, another notifies it). */
-  const saveOne = async (p: string): Promise<boolean> => {
-    if (inEditor(p)) {
-      await save();
-      return !untracked(failed) && !untracked(modified);
+    const h = p ? held(p) : undefined;
+    if (!p || !h || !editable(h.doc)) return;
+    if (isModified(h.text, h.base)) {
+      const copy = await snapshot(rootOf(p), p, toDisk(h.text, h.base));
+      if (!copy.ok)
+        return fail(p, { why: `Your edits could not be kept in local history first: ${copy.why}`, fix: "Save them, or copy them out, then restore again." });
     }
-    const k = kept.get(p);
-    if (!k || k.doc?.ok !== true || !isModified(k.text, k.base)) return true;
-    const disk = toDisk(k.text, k.base);
-    const r = await saveText(p, disk);
-    if (!r.ok) {
-      notify(`${nameOf(p)}: ${r.why} ${r.fix}`);
-      return false;
-    }
-    keep(p, disk);
-    k.base = disk;
-    k.stale = false;
-    return true;
+    // `mine`: the person said yes to this version already, so another one on the disk goes to the history unasked.
+    if ((await write(p, "mine", { version, was: h.text })) === "saved") notify(`Restored ${nameOf(p)}`);
   };
 
   const saveAll = async () => {
     const list = dirtyOf(untracked(session).open, dirty);
-    const ok = (await Promise.all(list.map(saveOne))).filter(Boolean).length;
-    if (list.length > 1) notify(`Saved ${ok} of ${list.length} files`);
+    const said = await Promise.all(list.map((p) => write(p, "asked")));
+    const ask = list.filter((_, i) => said[i] === "asks").map(nameOf);
+    const count = list.length > 1 ? `Saved ${said.filter((s) => s === "saved").length} of ${list.length} files` : "";
+    if (ask.length) notify(`${count && `${count}. `}${ask.join(", ")} changed on disk: show ${ask.length > 1 ? "their tabs" : "its tab"} to pick a version.`);
+    else if (count) notify(count);
   };
 
   /** Another Files pane with unsaved edits of `p`, as the person finds it: each pane holds its own text of a file. */
@@ -510,33 +583,28 @@ export default function File() {
       return `the tab "${desk.tabOf(pane.id)?.title ?? pane.title}"${folder ? ` of the folder ${folder}` : ""}`;
     });
 
-  // `files.save` (views/actions.ts) asks this pane to write a file's text: only the pane holds it. The guards are the
-  // autosave's: never a file read lossy, too large or an image, nor one changed on disk since it was read. With nothing
-  // to save here, edits held by another pane are said: `saved: false` would read as none.
+  // `files.save` (views/actions.ts) asks this pane to write a file's text: only the pane holds it. It writes as ctrl+s
+  // does, never over a change on disk. With nothing to save here, edits held by another pane are said: `saved: false`
+  // would read as none.
   cleanup(
-    command<{ path: string }, { path: string; saved: boolean }>(PANE_SAVE, async ({ path: p }) => {
+    command<{ path: string }, { path: string; saved: boolean }>(PANE_SAVE, async ({ path: asked }) => {
+      const item = itemAt(asked);
+      const p = item ? openOf(item).path : asked;
       const where = untracked(() => dirty(p)) ? undefined : unsavedElsewhere(p);
       if (where) throw new Error(`The unsaved edits of ${nameOf(p)} are in the Files pane of ${where}: nothing was written. Show that tab and press ctrl+s in the file.`);
-      const shown = untracked(() => inEditor(p));
-      const k = shown ? undefined : kept.get(p);
-      const d = shown ? untracked(doc) : k?.doc;
+      const d = held(p)?.doc;
       // Not read here (a viewer draws it, or it was never in front): nothing is unsaved.
-      if (!d && itemOf(p) !== undefined) return { path: p, saved: false };
+      if (!d && item) return { path: p, saved: false };
       if (!d) throw new Error(`This pane does not hold ${nameOf(p)}. Open it with files.open, then save it.`);
       if (d.ok !== true) throw new Error(`${nameOf(p)} could not be read, so there is nothing to save. Open it again with files.open.`);
-      if (d.image || d.lossy || d.text.length > LARGE)
+      if (!editable(d))
         throw new Error(`${nameOf(p)} is shown read only (an image, not UTF-8, or over 2 MB): saving would change its bytes. Edit it in the session's terminal.`);
-      if (!(shown ? untracked(modified) : isModified(k!.text, k!.base))) return { path: p, saved: false };
-      const changedOnDisk = shown
-        ? (await readChange(p, () => ({ base: base(), text: text(), writing }))) === "stale"
-        : await loadFile(p).then((n) => !n.ok || n.text !== k!.base);
-      if (changedOnDisk) {
-        if (shown) stale.set(true);
-        else k!.stale = true;
+      if (!untracked(() => dirty(p))) return { path: p, saved: false };
+      const r = await write(p, "asked");
+      if (r === "asks")
         throw new Error(`${nameOf(p)} changed on disk since it was read: nothing was written. Pick which version to keep in its Files tab (or press ctrl+r there), then save again.`);
-      }
-      if (!(await saveOne(p))) {
-        const f = shown ? untracked(failed) : undefined;
+      if (r === "refused") {
+        const f = up === p ? untracked(failed) : undefined;
         throw new Error(f ? `${f.why} ${f.fix}` : `${nameOf(p)} was not saved: see the notice in Orrery, then run it again.`);
       }
       return { path: p, saved: true };
@@ -600,6 +668,84 @@ export default function File() {
     if (found) untracked(() => rootsFound.update((n) => n + 1));
   });
 
+  // ── A reload of this view (dark/light, a new version of Files) keeps what was typed ──
+
+  const paneId = computed(() => me()?.id);
+  /** The extension's shared value this pane's drafts go through; the app forgets it when the pane closes. */
+  const draftsKey = () => `drafts@${paneId()}`;
+  // On its way out this view hands over its unsaved files; a `cleanup` is not called then. With none it says nothing: a
+  // second reload before `takeBack` ran leaves what the first one left.
+  Application.on("quit", () => {
+    const list = untracked(() => dirtyOf(session().open, dirty));
+    if (!list.length) return;
+    const drafts: Drafts = {};
+    for (const p of list) {
+      const { base, text, stale } = held(p)!;
+      // Typed on since a save under way: that save is this view's own, not a change the next one asks about.
+      const saving = writing.get(p);
+      drafts[p] = {
+        root: rootOf(p),
+        base: saving !== undefined && isModified(text, saving) ? saving : base,
+        text,
+        stale,
+        caret: kept.has(p) ? kept.get(p)!.caret : untracked(caret),
+      };
+    }
+    setShared(untracked(draftsKey), drafts);
+  });
+  /** The files whose text came back. */
+  const back = new Set<string>();
+  /** Each file as it was typed, unsaved, in the text form; one changed on disk meanwhile asks when it is shown. */
+  const takeBack = (drafts: Drafts) => {
+    for (const [p, d] of Object.entries(drafts)) {
+      if (itemOf(p) === undefined) continue;
+      back.add(p);
+      if (!roots.has(p)) roots.set(p, d.root);
+      // They came after this file was shown and typed into: nothing is replaced, the older text is one press away.
+      if (dirty(p)) {
+        if (lf(held(p)!.text) === lf(d.text)) continue; // told twice
+        void snapshot(rootOf(p), p, toDisk(d.text, d.base)).then((r) =>
+          notify(r.ok ? `${nameOf(p)}: what was typed before the reload is in its Local history` : `Unsaved edits dropped: ${nameOf(p)}. ${r.why} ${r.fix}`),
+        );
+        continue;
+      }
+      if (d.caret) remember(views, p, { selections: [{ anchor: d.caret, head: d.caret }] });
+      const file: Doc = { ok: true, text: d.base };
+      if (up !== p) keepTab(p, { doc: file, base: d.base, text: d.text, stale: d.stale, committed: undefined, gone: false, mode: "file", changes: [], caret: d.caret });
+      else {
+        batch(() => {
+          gone.set(false);
+          mode.set("file");
+          show(file);
+          put(p, { text: d.text, stale: d.stale });
+        });
+        void changed(p);
+      }
+    }
+    session.update((s) => ({ ...s, open: [...s.open, ...[...back].filter((p) => !s.open.includes(p))] }));
+    setShared(draftsKey(), null);
+  };
+  // Before the effect that shows a file: it then finds the text in `kept`, and does not read the disk over it.
+  effect(() => {
+    if (paneId() === undefined) return;
+    const drafts = shared<Drafts | null>(draftsKey());
+    if (drafts) untracked(() => takeBack(drafts));
+  });
+  // An item that said unsaved when this view started, with no text come back a second later: the view before could not
+  // hand it over (it hung, or crashed). Its dot goes, and it is named.
+  effect(() => {
+    if (paneId() === undefined) return;
+    const said = untracked(me)!.items.filter((i) => i.dirty).map((i) => ({ id: i.id, path: openOf(i).path }));
+    if (!said.length) return;
+    const t = setTimeout(() => {
+      const lost = said.filter((i) => !back.has(i.path));
+      if (!lost.length) return;
+      for (const i of lost) if (!untracked(() => dirty(i.path))) void desk.self.updateItem(i.id, { dirty: false });
+      notify(`Unsaved edits dropped: ${lost.map((i) => nameOf(i.path)).join(", ")}`);
+    }, 1000);
+    cleanup(() => clearTimeout(t));
+  });
+
   effect(() => {
     if (!asked()) return;
     const t = untracked(target)!;
@@ -616,8 +762,6 @@ export default function File() {
     void keepView().then(() => session.update((s) => openIn(s, t.path)));
   });
 
-  /** The file whose text is up here. */
-  let up: string | undefined;
   /** A viewer drew the item in front when the effect last ran. */
   let viewed = false;
   effect(() => {
@@ -681,7 +825,7 @@ export default function File() {
       // Still a tab: what it holds is kept for when it is shown again. One not read yet holds nothing: it opens anew
       // then, not in the form the file before it had.
       if (!untracked(session).open.includes(p) || !untracked(doc)) return;
-      kept.set(p, {
+      keepTab(p, {
         doc: untracked(doc),
         base: untracked(base),
         text: untracked(text),
@@ -694,11 +838,6 @@ export default function File() {
       });
       saver.left(p);
     });
-  });
-
-  cleanup(() => {
-    const lost = dirtyOf(untracked(session).open, dirty);
-    if (lost.length) notify(`Unsaved edits dropped: ${lost.map(nameOf).join(", ")}`);
   });
 
   // ── The two forms ─────────────────────────────────────────────────────────
@@ -870,7 +1009,8 @@ export default function File() {
   const size = signal({ width: 0, height: 0 });
 
   const key = (keys: string, run: () => void, when: "always" | "notEditing" = "always") => cleanup(keymap.bind(keys, run, { when }));
-  key("ctrl+s", () => void save());
+  // With the "changed on disk" notice up, the key is its Keep mine.
+  key("ctrl+s", () => void save(untracked(stale) ? "mine" : "asked"));
   key("ctrl+shift+s", () => void saveAll());
   // With ctrl, as the save: a bare r is typed into the Editor, which has the keys here.
   key("ctrl+r", () => {
@@ -943,7 +1083,8 @@ export default function File() {
         <Text style={desktop ? { color: palette.d2 } : undefined}>
           {`The file is written with ${r.label}. What the tab holds now${modified() ? ", unsaved edits too," : ""} is kept in local history first.`}
         </Text>
-        {desktop ? null : <Muted>enter restore · esc cancel</Muted>}
+        {/* Takes the keys from the button that asked: enter would press that one again. */}
+        {desktop ? <View focusable ref={focused} style={{ width: 1, height: 1, opacity: 0 }} /> : <Muted>enter restore · esc cancel</Muted>}
       </Modal>
     );
   }
@@ -1249,9 +1390,14 @@ export default function File() {
   function staleNotice(n: string) {
     return (
       <View style={{ flexDirection: "column", flexShrink: 0, gap: desktop ? 6 : 0, padding: desktop ? 8 : 0 }}>
-        <Notice kind="at" text={`${n} changed on disk while you edited it: keep yours (saves over it, ctrl+s) or use the disk's (drops your edits, ctrl+r)`} />
+        <Notice
+          kind="at"
+          text={`${n} changed on disk while you edited it: keep yours (saves over it, ctrl+s) or use the disk's (drops your edits, ctrl+r)${
+            inside(root(), path()!) ? "" : ". The disk's version is not kept: it is outside the session's folder."
+          }`}
+        />
         <View style={{ flexDirection: "row", gap: desktop ? 8 : CW }}>
-          <Button text="Keep mine" kind="primary" size="sm" onPress={() => void save()} />
+          <Button text="Keep mine" kind="primary" size="sm" onPress={() => void save("mine")} />
           <Button text="Use the disk's" size="sm" onPress={() => void load(path()!)} />
         </View>
       </View>

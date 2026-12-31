@@ -69,7 +69,7 @@ export const SPECS: Spec[] = [
   {
     id: "changes.discard",
     title: "Changes: discard files",
-    description: "Throws away the unstaged edits of the given files; an untracked file is deleted. This cannot be undone. Staged changes and conflicted files are refused." + CALL,
+    description: "Puts the given files back as the index has them. The file as it was goes to the Recycle Bin or Trash first; an untracked file only goes there. Every path is checked first: a staged change, a conflict or a folder refuses the call with nothing changed. Stops at the first file the trash cannot take (the session is not in front, a drive with no trash) or git fails on, and after 20 s, saying which files were discarded." + CALL,
     input: { files },
     returns: { count: "number" },
     exposed: true,

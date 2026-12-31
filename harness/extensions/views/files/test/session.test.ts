@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caretText, closeIn, closeOthersIn, crumbs, cycle, dirtyOf, EMPTY, goBack, goForward, openIn, RECENT_MAX, titles } from "../views/session";
+import { caretText, closeIn, closeOthersIn, crumbs, cycle, dirtyOf, editable, EMPTY, goBack, goForward, LARGE, openIn, RECENT_MAX, titles } from "../views/session";
 
 const opened = (...paths: string[]) => paths.reduce(openIn, EMPTY);
 
@@ -87,5 +87,14 @@ describe("what is drawn", () => {
     expect(caretText({ line: 11, column: 3 })).toBe("Ln 12, Col 4");
     expect(caretText(undefined)).toBe("");
     expect(dirtyOf(["/a", "/b", "/c"], (p) => p !== "/b")).toEqual(["/a", "/c"]);
+  });
+
+  it("never saves a file not read, not UTF-8, over 2 MB or an image", () => {
+    expect(editable({ ok: true, text: "a" })).toBe(true);
+    expect(editable(undefined)).toBe(false);
+    expect(editable({ ok: false, why: "gone", fix: "" })).toBe(false);
+    expect(editable({ ok: true, text: "a", lossy: true })).toBe(false);
+    expect(editable({ ok: true, text: "x".repeat(LARGE + 1) })).toBe(false);
+    expect(editable({ ok: true, text: "", image: { src: "", bytes: 1 } })).toBe(false);
   });
 });

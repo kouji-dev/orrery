@@ -308,3 +308,12 @@ test("Read again after a file that did not read (decision 0200): the file's tabs
   const none = rereadIn(empty, file, known);
   eq([none.lay.tabs.length, none.lay.shown], [3, file.shown], "nothing open here: the file as it is");
 });
+
+test("What an extension says is unsaved: a list of names, at most 20", async () => {
+  // @ts-ignore node resolves the .ts file itself
+  const { namesIn, unsavedLine } = await import("./unsaved.ts");
+  eq(namesIn(["a.ts", 7, null, "b.ts"]), ["a.ts", "b.ts"], "texts only");
+  for (const odd of [undefined, null, "a.ts", { names: ["a.ts"] }, 3]) eq(namesIn(odd), [], "no list: no name");
+  eq(namesIn(Array.from({ length: 50 }, (_, i) => `f${i}`)).length, 20, "capped");
+  eq([unsavedLine(["a.ts"]), unsavedLine(["a.ts", "b.ts", "c.ts"])], ["a.ts has unsaved changes.", "a.ts and 2 more have unsaved changes."], "said");
+});

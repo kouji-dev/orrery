@@ -226,6 +226,27 @@ fn a_press_on_a_terminal_reading_the_mouse_sends_its_press_and_release_in_sgr() 
 }
 
 #[test]
+fn a_drag_over_a_terminal_reading_the_mouse_is_no_click() {
+    let node = Node::new();
+    let mut app = reads_the_mouse(&node, "\x1b[?1000h\x1b[?1006h");
+    app.wait_for(LAYER).unwrap();
+    // The toolkit ends the press 10 points away (`onPressUp`), the button still down.
+    app.drag(
+        LAYER,
+        nsh_core::geometry::point(nsh_core::Points(-60.0), nsh_core::Points(0.0)),
+    )
+    .unwrap();
+    app.hover(LAYER).unwrap();
+    node.never(&mut app, "input", |d| {
+        d["text"].as_str().is_some_and(|t| t.starts_with("\x1b[<"))
+    });
+    // The next click is the program's.
+    app.press(LAYER).unwrap();
+    reported(&node, &mut app, 0, 'M');
+    reported(&node, &mut app, 0, 'm');
+}
+
+#[test]
 fn shift_over_a_terminal_reading_the_mouse_hands_the_drag_to_the_selection_and_the_layer_comes_back_after()
  {
     let node = Node::new();

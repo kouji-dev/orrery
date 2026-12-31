@@ -32,6 +32,7 @@ import {
   pull,
   rowProps,
   rows,
+  sentence,
   stage,
   stageAll,
   STASH_HINTS,
@@ -196,8 +197,20 @@ export default function Changes() {
     if (!c || c.r.dir || blocked()) return;
     if (c.staged) return problem.set({ why: "This file's change is staged.", fix: "Unstage it with s first; discard puts back only what is not staged." });
     const f = c.r.change;
-    const what = f.kind === "untracked" ? `Delete ${f.path}? It is not in git: it cannot be brought back.` : `Throw away the changes to ${f.path}? They cannot be brought back.`;
-    confirm.set({ text: what, yes: () => void run("Discarding…", (d) => discard(d, f), `Discarded ${f.path}`) });
+    void g.ask(
+      f,
+      {
+        look: { discard: true, head: false },
+        question: (there, failed) =>
+          failed
+            ? { title: `${sentence(failed.why)} Throw away the changes to ${f.path} for good?`, text: "They cannot be brought back.", yes: "y" }
+            : { title: `Discard ${f.path}?`, text: there ? "The file as it is now goes to the trash." : "It is put back as it was.", yes: "y" },
+        act: (d, forGood) => discard(d, f, { forGood }),
+        label: "Discarding…",
+        done: () => `Discarded ${f.path}`,
+      },
+      (q) => confirm.set({ text: `${q.title} ${q.text}`, yes: q.run }),
+    );
   }
   function hunkAct(how: "toggle" | "discard") {
     const p = patch();

@@ -11,7 +11,7 @@ import { threadsAsked } from "app/wiring.js";
 import { isChanges } from "./arrange.js";
 import { escCloses, flyoutAt, launchers, loadLaunchers, markOf, question } from "./bits.js";
 import { inFolder } from "./goto.js";
-import { start } from "./lifecycle.js";
+import { confirm, start } from "./lifecycle.js";
 import { plainLine } from "./lines.js";
 import { ago } from "./needs.js";
 import { changesFor, fileChanges, openChanges } from "./pane.js";
@@ -333,7 +333,7 @@ function Lists(p: { only?: string; w: number; most: number }) {
   const clear = () => {
     const at = e();
     if (!at) return;
-    question.set({
+    confirm({
       title: `Delete the ${plural(n().resolved, "resolved thread")} of ${at.name}?`,
       text: "Their comments go for good: this has no Undo.",
       yes: "Delete",
@@ -404,7 +404,7 @@ function rowOf(r: Row, on: () => boolean, go: () => void, w: number) {
   }
   const l = r.left;
   const forget = () =>
-    question.set({
+    confirm({
       title: `Forget ${l.comments.length === 1 ? "this comment" : `these ${l.comments.length} comments`}?`,
       text: "They are deleted for good: this has no Undo. Copy them first to keep the words.",
       yes: "Forget",
@@ -569,7 +569,7 @@ function Card(p: { at: { session: string; id: string }; list?: string }) {
     call("threads", { op: "resolve", session: p.at.session, thread: p.at.id, open }).catch((err) => failed.set(explain(err)));
   };
   const remove = (c: Comment) =>
-    question.set({
+    confirm({
       title: "Delete this comment?",
       text: "It was not sent, and it cannot be brought back.",
       yes: "Delete",

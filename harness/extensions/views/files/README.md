@@ -11,7 +11,7 @@ as its changes, or, for an image on the desktop, shown as the picture. How to us
 | `views/actions.ts` | The described actions an agent runs (`orrery command run files.<id>`), served by the tree. |
 | `views/files.ts` | Listing, reading, saving, git status, the tree's changes (new, rename, move, delete), images. |
 | `views/filter.ts` | The filter: git's list of the folder, the subsequence match, the filtered tree. |
-| `views/autosave.ts` | `[extensions.files] autosave`: when a tab saves by itself and which tabs never do. |
+| `views/autosave.ts` | `[extensions.files] autosave`: when a tab saves by itself. |
 | `views/aside.tsx`, `history.ts`, `markdown.ts`, `session.ts`, `press.ts` | Blame, history, local history, the Markdown preview, the tabs, the desktop's presses. |
 
 ## The Markdown preview
@@ -113,12 +113,22 @@ Limits:
   drag's lines either way, the line under the pointer, a selection's lines, the quote, the gutter mark's range).
 - `cargo test -p orrery-desktop --test files_changes` (the views headless on the desktop: the filter narrows, a
   drag moves, an image shows, autosave writes once).
+- `cargo test -p orrery-desktop --test files_unsaved` (a reload keeps what was typed, and no save writes over a change on
+  disk without asking).
 - `cargo test -p orrery-desktop --test file_comments` (commenting headless: the + on hover, a drag's dialog and what
   Add sends, alt+m, esc, enter, a preview selection quoted, the marks). The harness has no mouse move at a point, no
   mouse drag and no text selection: those events are dispatched to the views as the window's backend sends them.
 
 ## Limits
 
+- One text is unsaved in one place: the item's `dirty`, which the app asks about. A reload of the view hands the unsaved
+  texts to the next one under the shared value `drafts@<pane>` (from `Application.on("quit")`: a `cleanup` is not called
+  when a view stops). It is in memory only, and the app forgets it when the pane closes; an app from before that keeps a
+  discarded text in memory until it ends. Each value goes to every view of Files, so a text discarded with its pane stays
+  in the other open Files panes' memory, shown nowhere, until they reload.
+- A restore stops when its copies cannot be made, unless the file is outside the session's folder and holds no unsaved
+  edits. What is typed while it runs stays, and the tab asks.
+- Every save reads the file, then writes it: two calls, so a change that lands between them is overwritten.
 - A file a viewer draws (`[opens]` in another extension's `orrery.toml`; Tables for a CSV) stays an item of the pane,
   but this view neither reads nor watches it until Text is pressed. `files.save` then answers `saved: false`, unless
   another Files pane has unsaved edits of it. Its place in the text is kept.

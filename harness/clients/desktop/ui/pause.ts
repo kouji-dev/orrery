@@ -41,8 +41,8 @@ export function pause(): void {
 
 // The `pause` and `run-all` commands (palette, a view's `run`) come here through the shell's hook.
 desktopCommands.pause = (what) => (what === "pause" ? pause() : runAll());
-// The leader's `q` asks about unsaved items first, as Commands' Quit and the window's close do (`main.tsx`).
-quitGuard.ask = (go) => askBeforeQuit(go);
+// The `quit` command asks about unsaved files first, whoever runs it.
+quitGuard.ask = askBeforeQuit;
 
 /** Run all: each paused session starts again, on its last conversation when its launcher can continue. */
 export function runAll() {

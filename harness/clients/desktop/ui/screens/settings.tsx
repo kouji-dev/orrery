@@ -19,7 +19,7 @@ import { openFeedback } from "../feedback-dialog.js";
 import { troubleLine } from "../notices.js";
 import { PathField } from "../path-field.js";
 import { trouble } from "../trouble.js";
-import { checkNow, installLabel, installUpdate, updateState } from "../update.js";
+import { checkNow, installLabel, installUpdate, installing, updateState } from "../update.js";
 import { AgentAskFirst, writeAll } from "./agent-ask-first.js";
 import { openChangelog } from "./changelog.js";
 import { Cost, bodyWidth, narrow } from "./cost.js";
@@ -465,7 +465,6 @@ function Updates() {
   // A check that failed by hand has no version to offer: its reason is said under the row, with no card.
   const offered = () => u().state !== "none" && !(u().state === "failed" && !u().version);
   const why = () => u().checkError ?? (u().state === "failed" && !u().version ? u().error : undefined);
-  const busy = () => u().state === "downloading" || u().state === "ready";
   const check = () => {
     checking.set(true);
     // A failure is updateState's checkError, said under the row.
@@ -494,7 +493,7 @@ function Updates() {
           </View>
           {u().state === "failed" ? <Notice kind="er" text={u().error ?? "The update could not be installed. Try again."} /> : null}
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button text={installLabel()} icon="stage" kind="primary" size="sm" disabled={busy()} onPress={() => void installUpdate()} />
+            <Button text={installLabel()} icon="stage" kind="primary" size="sm" disabled={installing()} onPress={() => void installUpdate()} />
             <Button text="What's new" kind="ghost" size="sm" onPress={() => openChangelog("update")} />
           </View>
         </View>

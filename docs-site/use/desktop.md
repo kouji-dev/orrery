@@ -933,7 +933,8 @@ another client**; type in it and it takes this window's size.
 The tray icon's tooltip counts the running sessions and those that need you. Its menu lists the sessions whose
 terminal is open, shells and agents alike, each with its state: the ones that need you first, then the running
 ones, then those whose program ended. Choosing one brings the window forward on that session, its tab opened. Under
-the list: **Open Orrery**, then **Quit Orrery**. A press on the icon opens the window.
+the list: **Open Orrery**, then **Quit Orrery**, which brings the window forward and asks what its **✕** asks: about
+files not saved, then about sessions still running. A press on the icon opens the window.
 
 **Limits:**
 
@@ -1750,6 +1751,12 @@ Each choice is one switch of words: press one, or focus it and use left and righ
   **What's new** (opens What's new on that update), **Later** and **Update now**. While it installs it shows
   **Downloading Orrery x.y.z…** with the percent and a bar, then **Restarting to finish the update…**; a failed
   install says why, with **Try again**. With `mode = "auto"` it opens already downloading.
+- **Files not saved hold the install back.** Once the update is downloaded, the app asks *Restart to update?* and
+  names them; **Discard and restart** drops their changes and installs, **Cancel** keeps the window. The popup then says *Orrery x.y.z is ready* and which
+  file to save, with **Update now** to press again. With `mode = "auto"` nothing is asked: it waits, and installs by
+  itself within 5 minutes of the last save. A newer version that comes out meanwhile takes its place, once it is
+  downloaded. Limits: the popup's line stays until then, or until you press; a file is
+  known to be unsaved only when its view says so; what you type in the last moment before the restart is lost.
 - **One install, three places:** the popup's **Update now**, What's new's and the Settings card's **Install and
   restart** run the same install, and all three and the chip show the same progress. One install runs at a time: a
   second press, or the automatic install, while one runs does nothing, so the update downloads once.
@@ -2039,10 +2046,15 @@ orrery-desktop [--home <dir>] [--node <url>] [--workspace <dir>] [--token <token
 - **A shell installed while the app runs** shows in New session after the next start: shells are looked for once.
 - **Three panes a tab at most**, all side by side or all stacked; a view's tab is never in a group. A Files pane
   counts as one: in a tab that has three panes already, or is a column, a file opens it in a tab of its own.
-- **Unsaved files are asked about:** closing the file, the pane or the tab, **Close others**, **Close to the right**
-  and quitting ask in the app's own dialog (one question naming the files); **Discard** drops the changes, **Cancel**
-  keeps every tab and the window. The Files extension cannot veto a close. A close by the system (logging off) quits without
-  asking; the window's ✕, `alt+f4`, Commands, the leader's `q` and a chord bound to `quit` ask.
+- **Unsaved files are asked about:** closing the file, the pane or the tab, **Close others**, **Close to the right**,
+  quitting and installing an update ask in the app's own dialog (one question naming the files); **Discard** drops the changes, **Cancel**
+  keeps every tab and the window. The Files extension cannot veto a close. Every way to quit asks: the window's ✕,
+  `alt+f4`, the tray's **Quit Orrery**, `cmd+q`, a Mac's menu and Dock, Commands, the leader's `q`, a chord bound to
+  `quit` and an extension that runs it. Logging off quits without asking, and so does the tray while the app starts.
+  Turning an extension off in **Extensions** does not ask: save in its views first.
+- **A window that hangs still quits from the tray and with `cmd+q`.** After 3 seconds with no answer the app ends; when
+  files were unsaved, the system's own box asks first, with **Cancel** as its default. The ✕ of a window that hangs
+  does nothing.
 - **`ctrl+w` is the program's while a terminal has the keys** (a shell's and Claude Code's delete-word): it closes
   the shown file of a Files pane (then the pane) or a view's tab, and a terminal's pane closes with the leader then `w`. **Settings › Keys**, the "In a
   terminal" switch of Close pane, turns that off: `ctrl+w` then closes a terminal's pane too. Clicking into a

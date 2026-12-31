@@ -205,16 +205,22 @@ export function parseSnaps(entries: readonly DirEntry[]): Snap[] {
     .sort((a, b) => b.at - a.at);
 }
 
-/** The copies to delete: past the newest `LOCAL_MAX`, or past `LOCAL_CAP` together. */
+/**
+ * The copies to delete: past the newest `LOCAL_MAX`, or past `LOCAL_CAP` together. Never the three newest: a restore
+ * makes three at once (the tab's text, the disk's version, what it wrote), and none may push another out.
+ */
 export function toPrune(snaps: readonly Snap[]): Snap[] {
   let sum = 0;
   return snaps.filter((s, i) => {
     sum += s.bytes;
-    return i >= LOCAL_MAX || sum > LOCAL_CAP;
+    return i >= 3 && (i >= LOCAL_MAX || sum > LOCAL_CAP);
   });
 }
 
 const outside: Problem = { why: "Local history keeps files inside the session's folder only.", fix: "Open the file from Files, beside its session." };
+
+/** When the last copy was made: two in one millisecond, of one size, would be one file. */
+let last = 0;
 
 /** Keep `text` as `path`'s newest copy, then drop what is past the limits. A text over the cap is not kept. */
 export async function snapshot(root: string, path: string, text: string, now = Date.now()): Promise<Done> {
@@ -222,11 +228,15 @@ export async function snapshot(root: string, path: string, text: string, now = D
   const size = utf8(text);
   if (size > LOCAL_CAP) return { ok: true };
   const dir = historyDir(root, path);
-  const file = join(dir, `${now}-${size}.txt`);
+  last = Math.max(now, last + 1);
+  const file = join(dir, `${last}-${size}.txt`);
   let w = await writeTextFile(file, text);
   if (!w.ok && !("refused" in w)) {
     // The first copy: its folders are made one by one (`fs.mkdir` makes one); one already there fails, harmlessly.
-    for (const d of [join(root, ".orrery"), join(join(root, ".orrery"), "history"), dir]) await run("fs.mkdir", [d]);
+    const all = join(join(root, ".orrery"), "history");
+    for (const d of [join(root, ".orrery"), all, dir]) await run("fs.mkdir", [d]);
+    // Git leaves the copies out by itself: no commit of the agent's takes them.
+    await writeTextFile(join(all, ".gitignore"), "*\n");
     w = await writeTextFile(file, text);
   }
   if (!w.ok) return { ok: false, ...problem(w, "Check that the session's folder can be written, then save again.") };

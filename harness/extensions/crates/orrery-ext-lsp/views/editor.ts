@@ -49,6 +49,21 @@ export async function openFile(path: string): Promise<Opened> {
 }
 
 /**
+ * The Editor's text as the file is written: with the line ends of `base` (what was read: CRLF when it had any) and its
+ * final newline when it had one. Files' own (`toDisk` there): an extension ships alone, so it cannot import another's.
+ */
+export function toDisk(text: string, base: string): string {
+  let t = text.replace(/\r\n?/g, "\n");
+  if (base.endsWith("\n") && !t.endsWith("\n")) t += "\n";
+  return base.includes("\r\n") ? t.replace(/\n/g, "\r\n") : t;
+}
+
+/** Whether saving `text` would change the file that held `base`. */
+export function isModified(text: string, base: string): boolean {
+  return text !== base && toDisk(text, base) !== base;
+}
+
+/**
  * Write `text` to `path` if the file on disk is still `base` (what was read), or when `overwrite` is set. The
  * check and the write are two calls: a change landing between them is overwritten (no lock on the node).
  */
@@ -56,6 +71,7 @@ export async function saveFile(path: string, text: string, base: string, overwri
   if (!overwrite) {
     const now = await readTextFile(path);
     if (!now.ok) return { ok: false, ...problem(now, "Check that the machine is connected, then ctrl+s again.") };
+    if (now.value === text) return { ok: true };
     if (now.value !== base) return { ok: false, conflict: true };
   }
   const w = await writeTextFile(path, text);

@@ -15,7 +15,9 @@ use nsh_engine::{HostCall, HostChannel};
 use serde_json::{Value, json};
 
 use crate::node::{CallError, Listener, Node};
+use crate::window::pass::QUIT_ANSWER;
 use orrery_ext_api::ActionDescriptor;
+use orrery_proto::terminal::plain_line;
 
 /// A view block on screen, in cells, as the shell laid it out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,6 +59,15 @@ impl Shared {
     }
 }
 
+/// The files not saved, as the shell last said (`orrery.unsaved`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unsaved {
+    /// A name each, to show; empty: everything is saved.
+    pub names: Vec<String>,
+    /// Grows with each change: a Discard names the list it was given for.
+    pub rev: u64,
+}
+
 /// What the shell, the views and the node's frames share.
 #[derive(Default)]
 pub struct Shared {
@@ -75,6 +86,12 @@ pub struct Shared {
     /// Where the shell put the views, read by the window's loop on every pass: see [`Screen`].
     pub screen: Arc<Screen>,
     pub quit: bool,
+    /// The window comes in front at the next pass: what is asked is drawn there.
+    pub front: bool,
+    /// When the shell was asked about a quit ([`Core::ask_quit`]), until it says it heard.
+    pub quit_asked: Option<std::time::Instant>,
+    /// `None`: the shell has not said yet.
+    pub unsaved: Option<Unsaved>,
     /// Views to load again (the shell's Reload).
     pub reload: Vec<String>,
     /// A node took the sessions' folders (`sessions.folders`, decision 0177): the views refused `outside` load again,
@@ -437,7 +454,8 @@ impl Core {
 
     /// What the host keeps for views, without the views a rescan closed (`gone`, by key: a closed pane's copy, a
     /// removed extension's view) and, for `shared(key)`, kept only for the installed extensions (`exts`): their
-    /// commands, props, refusals and asks go (an ask is answered that its view closed), their described calls wait
+    /// commands, props, refusals and asks go (an ask is answered that its view closed), a closed pane's own values too
+    /// (`shared("…@<pane>")`), their described calls wait
     /// for a view that declares them again, and their watches are stopped in the node that holds them. Only keys a
     /// rescan held are cut: what arrives for a pane before its copy is made (its props) stays.
     pub fn forget_views(
@@ -450,7 +468,15 @@ impl Core {
         s.commands.retain(|c| !c["key"].as_str().is_some_and(dead));
         s.props.retain(|k, _| !dead(k));
         s.refused.retain(|(k, _)| !dead(k));
-        s.kv.retain(|(e, _), _| exts.contains(e));
+        // `<ext>:<pane>@<id>`: the panes that closed.
+        let panes: Vec<(&str, &str)> = gone
+            .iter()
+            .filter_map(|k| Some((k.split_once(':')?.0, k.rsplit_once('@')?.1)))
+            .collect();
+        s.kv.retain(|(e, name), _| {
+            let pane = name.rsplit_once('@').map(|(_, id)| (e.as_str(), id));
+            exts.contains(e) && !pane.is_some_and(|p| panes.contains(&p))
+        });
         s.stored.retain(|e, _| exts.contains(e));
         s.unread.retain(|e| exts.contains(e));
         let unset: Vec<String> = s.status.keys().filter(|k| dead(k)).cloned().collect();
@@ -712,6 +738,26 @@ impl Core {
                 _ => {}
             }
         })
+    }
+
+    /// The person's quit from outside the window (the tray, cmd+Q, a Mac's menu and Dock): the window comes in front and
+    /// the shell asks as its close does. One that does not say it heard is judged by the window's pass
+    /// ([`QUIT_ANSWER`]): from `until` (Unix ms) on the answer was the system's box, so a shell that wakes later asks no
+    /// second time.
+    pub fn ask_quit(&self) {
+        let left = {
+            let mut s = self.shared.lock();
+            s.front = true;
+            let asked = s.quit_asked.get_or_insert_with(std::time::Instant::now);
+            QUIT_ANSWER.saturating_sub(asked.elapsed())
+        };
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            + left;
+        let _ = self
+            .shell
+            .send("quit.ask", json!({ "until": until.as_millis() as u64 }));
     }
 
     /// The shell's handlers.
@@ -1098,6 +1144,32 @@ impl Core {
         });
         let core = self.clone();
         ch.handle("orrery.quit", move |_| core.shared.lock().quit = true);
+        // A Mac's menu and Dock ask the shell (nsh's `quitRequest`), which cannot bring its window in front.
+        let core = self.clone();
+        ch.handle("orrery.askQuit", move |_| core.ask_quit());
+        let core = self.clone();
+        ch.handle("orrery.quitHeard", move |_| {
+            core.shared.lock().quit_asked = None;
+        });
+        // `orrery.unsaved { names, rev }`: once at start, then at each change.
+        let core = self.clone();
+        ch.handle("orrery.unsaved", move |call| {
+            let d = call.data();
+            // A name that shows nothing still counts: its file is not saved.
+            let name = |n: &Value| {
+                plain_line(n.as_str().unwrap_or_default(), 60)
+                    .unwrap_or_else(|| "A file".to_owned())
+            };
+            core.shared.lock().unsaved = Some(Unsaved {
+                names: d["names"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(name)
+                    .collect(),
+                rev: d["rev"].as_u64().unwrap_or_default(),
+            });
+        });
         // `orrery.said`: a failure or a warning the footer showed (`say` in ui/state.ts), kept in the log file.
         // Only a `✗` line is a failure; the other footer lines are plain notes, logged at INFO.
         // `mistake`: the person's own slip (nothing on the clipboard), said with its fix: never an error report.
@@ -2978,6 +3050,34 @@ mod tests {
         core.forget_views(&names(&["docs:editor@p1"]), &names(&["docs"]));
         let s = core.registry.lock();
         assert_eq!(s.status.keys().collect::<Vec<_>>(), vec!["docs:panel"]);
+    }
+
+    /// A value named after a pane (`drafts@p1`) goes when that pane closes, and only then: a rescan that keeps the pane, a
+    /// reload and another pane or extension leave it.
+    #[test]
+    fn a_shared_value_of_a_closed_pane_goes_with_it_and_a_reload_keeps_it() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        for (ext, key) in [
+            ("files", "drafts@p1"),
+            ("files", "drafts@p11"),
+            ("files", "changes"),
+            ("docs", "drafts@p1"),
+        ] {
+            core.set_shared(ext, key, |_| Some(json!("text")));
+        }
+        let kept = |ext: &str, key: &str| core.shared_value(ext, key).is_some();
+        let exts = names(&["files", "docs"]);
+        core.view_reloaded("files:files@p1");
+        core.forget_views(&names(&[]), &exts);
+        assert!(kept("files", "drafts@p1"), "loaded again, not closed");
+        core.forget_views(&names(&["files:files@p1"]), &exts);
+        assert!(!kept("files", "drafts@p1"), "its pane closed");
+        assert!(kept("files", "drafts@p11"), "another pane's");
+        assert!(kept("files", "changes"), "no pane's");
+        assert!(kept("docs", "drafts@p1"), "another extension's");
     }
 
     /// Feedback asks (board `#feedback-asks` 03): a notice's action label is capped (over it: the text alone), its id

@@ -162,7 +162,10 @@ export function restart(): void {
   host.set({ phase: "loading", step: "replacing", seq: was ? was.seq : 0 });
   call("bootRestart").catch(() => undefined);
 }
-/** Quits the app, as the tray's Quit. */
+/** The boot screen is over the shell (it fades out once `boot()` is ready): the views' windows stay hidden under it. */
+export const covered = signal(true);
+
+/** Quits the app at once: nothing asks here. */
 export function quit(): void {
   post("quit");
 }

@@ -37,6 +37,9 @@ language = "go"          # optional: the LSP languageId, default the extension
   from the Editor, else the file's folder) and kept until the process stops.
 - A row without `command` is skipped. Config is read at each call, but a running
   server keeps the program it was started with.
+- The Editor's unsaved text goes through a reload of its view in memory (the shared value `draft`); the app hears the
+  file's name while it is unsaved (`unsaved`) and asks before it quits. It keeps no local history: a second ctrl+s after
+  a conflict drops the disk's version. A save keeps the file's line ends; mixed ones become CRLF throughout.
 - Over 2 MB a file is not sent: the call fails with `too_large`.
 - A server that exits is reported once (`not_running`) and started again on the
   next call. A server that hangs answers `timeout` after 30 s.

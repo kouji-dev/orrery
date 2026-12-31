@@ -128,24 +128,26 @@ export type MouseOut = "down" | "up" | "drag" | "move" | "click";
  * One mouse step over a terminal whose program reads the mouse: the state after it, and what the program hears.
  * A drag selects text and the program hears nothing; a press let go in its cell is the program's click; Alt held at
  * the press gives the program the drag; a press while text is selected only takes the selection away. `held`: a
- * button is down during a move.
+ * button is down during a move; a move without one ends a press let go where nobody heard it. `far`: an "up" away from
+ * the press, which nsh says as soon as the pointer moves 10 points: not a release. `take`: the selection is complete.
  */
-export function dragStep(s: DragState, e: { kind: "down" | "move" | "up"; cell: Cell; alt?: boolean; held?: boolean }): { state: DragState; send: MouseOut[] } {
+export function dragStep(s: DragState, e: { kind: "down" | "move" | "up"; cell: Cell; alt?: boolean; held?: boolean; far?: boolean }): { state: DragState; send: MouseOut[]; take?: boolean } {
   if (e.kind === "down") {
     const clears = !!s.sel;
     const program = !clears && !!e.alt;
     return { state: { press: { cell: e.cell, program, clears }, sel: null }, send: program ? ["down"] : [] };
   }
   if (e.kind === "move") {
-    if (!e.held) return { state: s, send: ["move"] };
+    if (!e.held) return { state: { ...s, press: null }, send: s.press?.program ? ["up", "move"] : ["move"] };
     if (!s.press || s.press.program) return { state: s, send: ["drag"] };
     const moved = e.cell[0] !== s.press.cell[0] || e.cell[1] !== s.press.cell[1];
     return { state: s.sel || moved ? { ...s, sel: { a: s.press.cell, b: e.cell } } : s, send: [] };
   }
   const was = s.press;
+  if (e.far || !was) return { state: s, send: [] };
   const state = { ...s, press: null };
-  if (was?.program) return { state, send: ["up"] };
-  return { state, send: !s.sel && was && !was.clears ? ["click"] : [] };
+  if (was.program) return { state, send: ["up"] };
+  return { state, send: !s.sel && !was.clears ? ["click"] : [], take: !!s.sel };
 }
 
 /**

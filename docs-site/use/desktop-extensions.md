@@ -66,7 +66,7 @@ A view's keys work while its block has the focus; every other key stays the agen
 | Extension | Keys |
 |---|---|
 | `files` (tree) | `↑` `↓` move, `→` `←` open and close a folder, `enter` opens a file in the File tab, `r` reads every open folder and git's status again. On the selected row: `n` a new file, `shift+n` a new folder (in the selected folder, or beside the selected file), `f2` renames, `delete` deletes (asks first), `y` copies its path, `o` shows it in the file manager, `c` closes every folder. Typing a name: `enter` saves it, `esc` cancels. A right click opens the same as a menu. |
-| `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks: `enter` save, `alt+d` don't save, `esc` cancel), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
+| `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks first: **Discard** or **Cancel**; to keep the edits, cancel and press `ctrl+s`), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
 | `tables` | `↑` `↓` `←` `→` move the picked cell, `pgup` `pgdn` by a page, `home` `end` to the row's first and last cell, `ctrl+home` `ctrl+end` to the first and last row, `ctrl+c` copies the cell on one line. A press picks a cell; a second press on it picks its row, copied with tabs between the cells. |
 | `changes` | `↑` `↓` pick the previous and the next file, `t` tree or flat, `r` reads again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
 | `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
@@ -115,7 +115,11 @@ A view's keys work while its block has the focus; every other key stays the agen
     `· modified` shows until `ctrl+s` saves it, with the line endings and the final newline it was read with;
     `ctrl+shift+s` saves every tab and says how many saved. A change on disk is read again by itself while nothing
     is edited; with edits it is never read over them: a notice says the file changed, and **Keep mine** (`ctrl+s`)
-    overwrites it or **Use the disk's** (`ctrl+r`) reloads it. `ctrl+e` lists the last 20 files shown, the last one
+    saves over it or **Use the disk's** (`ctrl+r`) reloads it. Keep mine puts the disk's version in Local history first.
+    Every save (`ctrl+s`, `ctrl+shift+s`, autosave, an agent's `files.save`) reads the file before it writes: one that
+    changed or was deleted since is left as it is and asks. `ctrl+shift+s` saves the others and names the ones that ask,
+    shown or not. Switching dark and light, or a new version of Files, keeps what you typed in every tab, unsaved.
+    `ctrl+e` lists the last 20 files shown, the last one
     first. Two open files with one name show their folder too (`index.ts · src`).
   - **Find** (`ctrl+f`) opens a row under the tab's header: every match is tinted as you type and the row counts
     them (`4 matches`), `enter` goes to the next and the row says which one you are on (`2 of 4`, that match in
@@ -165,8 +169,9 @@ A view's keys work while its block has the focus; every other key stays the agen
     shows as its changes against the text in the tab, or as the file then (**Changes · File**).
   - **Local history** (`alt+l`): a copy of the file kept at each save, in the agent's folder under
     `.orrery/history/`, listed by date and size. Picked, it shows as History does.
-  - **Restore this version** (History and Local history) asks first, then keeps the tab's text in local history,
-    unsaved edits too, and writes the version over the file: nothing is lost by a restore.
+  - **Restore this version** (History and Local history) asks first, then keeps the file on disk in local history, and
+    your unsaved edits when there are some, and writes the version over the file: nothing is lost by a restore. When a
+    copy cannot be made, nothing is written. What you type while it runs stays, and the tab asks which to keep.
 - **Changes** shows every file changed since the last commit, and its diff. It only shows them: stage, commit,
   pull, push and conflicts are done by the agent, or in a terminal.
   - **The list** is a tree of folders or a flat list (**Tree / Flat**, or `t`), with the file count and `+a −b` over
@@ -181,11 +186,13 @@ A view's keys work while its block has the focus; every other key stays the agen
     between the lines, and its circle, with the count, on the file's row
     ([Comments for the agent](#comments-for-the-agent)).
   - **The menu** (a right click, or `shift+f10` on the picked file): **Open diff**, **Open file**, **Rename…**, **Open
-    in default app**, **Show in file manager**, **Discard changes**, **Delete**. The last two ask first. A deleted file
-    has only Open diff and Discard changes. The two that leave the app are refused for a session on another machine.
-  - **Discard changes** puts the file back as the last commit has it, staged edits included: a new file is deleted, a
-    renamed one comes back under its old name. It cannot be undone. A conflicted file is refused: resolve it, or abort
-    the merge, in a terminal.
+    in default app**, **Show in file manager**, **Discard changes**, **Delete**. The last two ask first.
+    **Delete** sends the file to this computer's Recycle Bin or Trash, as Files does. A deleted file has only Open diff
+    and Discard changes. The two that leave the app are refused for a session on another machine.
+  - **Discard changes** puts the file back as the last commit has it, staged edits included, a renamed one under its
+    old name. The file as it was goes to the Recycle Bin or Trash first; a new file only goes there. Where the trash
+    cannot take it (a session on another machine, a drive with no trash, a file too large for it or held open),
+    nothing changes and the question comes again, to do it for good. The same for Delete.
   - **It reads again by itself** when the folder changes; **Refresh** (`r`) reads by hand.
   - **An agent** can do more through the app's actions: stage, commit, push, pull, branches and stashes
     ([What agents can do in the app](../automate/agents-in-the-app.md)).
@@ -219,7 +226,8 @@ A view's keys work while its block has the focus; every other key stays the agen
 - **Editor** shows `● modified` while an edit is unsaved; the language server's part is under
   [Editor and language servers](#editor-and-language-servers). Before writing, it reads the file again: if it changed on
   disk since you opened it (the agent edited it too), nothing is written and it asks; `ctrl+s` again overwrites,
-  `ctrl+o` reopens it. `ctrl+o` with an unsaved edit asks first too. A file that changes on disk while you have
+  `ctrl+o` reopens it. A save keeps the line endings and the final newline the file was read with. `ctrl+o` with an unsaved edit asks first too, and so does quitting the app. Switching dark and
+  light, or a new version of the extension, keeps the edit. A file that changes on disk while you have
   no edit reads again by itself.
 - **Git graph** marks the checked-out branch and shows what each branch tracks: `→ origin/main (ahead 1)`, or
   `(gone)` for an upstream that was deleted. Each lane has a colour, and each commit's branches and tags are badges.
@@ -422,7 +430,9 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **The Editor is part of `lsp`** (one extension per product): installing it also gives Orrery's own agent hover,
   definitions, references and diagnostics as tools, and it is listed in both groups. It edits files that exist; it
   does not make new ones. More in [Editor and language servers](#editor-and-language-servers).
-- **The editor's check and its write are two calls**: a change landing between them is overwritten.
+- **The editor's check and its write are two calls**: a change landing between them is overwritten. `ctrl+s` again after
+  it asked drops the disk's version: the Editor keeps no local history. A reload starts its undo history again. A file
+  with both kinds of line ending is saved with CRLF throughout.
 - **File icons**: each file row in Files and Changes leads with its type's icon, 167 of them
   (TypeScript, Rust, Java, Python, Go, `Cargo.toml`, `package.json`, `Dockerfile`, …; drawings from Material Icon
   Theme, MIT). The whole name is matched first, then the longest extension (`a.test.ts` before `.ts`). Limits: by
@@ -461,8 +471,8 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **Autosave never writes** a file that is not UTF-8, one over 2 MB, an image, or one changed on disk since it was
   read: the tab shows the "changed on disk" notice instead, and you pick. It reads the file once before each write
   to know. Each autosave is a local history copy (the last 30 are kept). The setting is read when the File tab
-  starts: reopen it after changing it; Settings · Views does not list it yet, so write it by hand. A pending
-  `"delay"` save is dropped if you close the File tab or the app within that second.
+  starts: reopen it after changing it; Settings · Views does not list it yet, so write it by hand. Closing
+  the file or the app within a pending `"delay"` asks about it, as any unsaved file.
 - **Files changes only what is inside the agent's folder.** A path outside it is refused before anything runs.
   **Delete** moves the file or folder to this computer's Recycle Bin or Trash (**Move to trash**), where you restore it.
   Where it cannot (an agent on another machine, a network drive with no trash, a file too large for the Recycle
@@ -479,11 +489,20 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **Files opens in its own File tab, not in the editor.** Another view opens a file there with
   `run("open-file", [path])`: Changes and Search do. It is refused, with the fix, while Files is not installed or
   its tree is closed (`ctrl+space g` shows the views again).
-- **The last writer wins**: `ctrl+s` after the "changed on disk" notice overwrites that change. Only the shown tab
-  is watched: another tab is read again when it is shown, and asks then if it changed under your edits. Closing
-  the File tab, or the app, drops unsaved edits, and a notice names the files. A reload, a switch of tab and a
-  switch to Changes and back start the undo history again (the text is kept). A tab shown again keeps its caret,
-  not its scroll. A file with both kinds of line ending is saved with CRLF throughout.
+- **A save reads the file, then writes it**: two calls, so a change that lands between them is overwritten. Only the
+  shown tab is watched: another tab is read again when it is shown or saved, and asks then if it changed under your
+  edits. A file outside the session's folder has no Local history: **Keep mine** drops the disk's version, and the
+  notice says so; a restore there drops it too, and is refused while you have unsaved edits. A file that became binary, not UTF-8 or larger than 4 MB on disk is not written over: move it aside,
+  then save. Two Files panes on one file hold a text each, and the second save asks. A symlink, a short Windows name
+  (`PROGRA~1`) and, on a Mac, another case of the name open as files of their own; two Windows folders whose names
+  differ by case only count as one.
+- **What a reload keeps is in memory**: unsaved text comes back after dark and light or a new version of Files, not
+  after the app crashed. Edits you discard with their pane may stay in the memory of your other File tabs, shown
+  nowhere, until they reload. A Files tab that hung or crashed cannot hand its text over, and over about 10 MB of unsaved
+  text at once may take too long: a notice then names the files (`Unsaved edits dropped: a.ts`). A reload, a switch of
+  tab and a switch to Changes and back start the undo history again (the text is kept), and a reload shows an unsaved
+  file as its text, not its preview or its changes. A tab shown again keeps its caret
+  and its scroll. A file with both kinds of line ending is saved with CRLF throughout.
 - **A file's changes are against the last commit** (`HEAD`), staged or not. A file no commit holds yet, a folder
   that is no git repository, or no `git`: there is nothing to compare, the header has no **Changes** and `f8` says
   so. Changes is read only and shows the text as it is in the tab, saved or not. A commit made elsewhere is seen at
@@ -503,10 +522,12 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   (`10 000+`). Without colour the matches have no mark: the count and the caret say where you are.
 - **Blame is of the file as saved**: unsaved edits are not in it, and the panel says so while there are some. No
   blame over 2 MB. History lists the newest 200 commits; a version over 2 MB, or binary, is named, not shown.
-- **Local history keeps the newest 30 copies of a file, 5 MB together**, in the agent's folder under
-  `.orrery/history/` (on its machine). Add `.orrery/` to `.gitignore` to keep the copies out of git. A copy is
-  made by a save in the File tab only, not by the agent's writes; a text over 5 MB is not kept. A copy that fails
-  is said, and the save stands.
+- **Local history keeps the newest 30 copies of a file, 5 MB together** (the three newest always), in the agent's
+  folder under `.orrery/history/` (on its machine). That folder holds a `.gitignore` of its own, so git leaves the
+  copies out; ones a commit already holds stay in it, and in a folder whose copies are older than this it comes with the
+  next file that gets its first copy. A copy is made by a save in the File tab, and of the disk's version that **Keep mine** or a restore replaces, not by the
+  agent's writes; a text over 5 MB is not kept. When the copy of your save fails it is said, and the save stands; when
+  the copy of the disk's version fails, nothing is written.
 - **The Markdown outline is pointer only and reads `#` headings only**: no key opens it, and a title underlined
   with `===` or `---` or written as HTML is not listed. A file with fewer than two headings has none; past 40
   headings only the first two levels are listed. It is not shown in Source. A heading far
@@ -550,6 +571,19 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **Changes draws no diff** for a file over 1 MB or a binary one: open it in a tab.
 - **Changes compares with the last commit only:** staged and unstaged edits are not told apart, and a line edited
   twice counts twice. A repository with no commit yet shows every file as new.
+- **Delete and Discard in Changes:**
+  - Files only: a repository inside the project, a submodule or a folder that took a file's name is refused. Delete it
+    in Files.
+  - A file is refused when another file, or a link, stands where one of its folders was: move that away first. A Windows
+    junction counts as a folder.
+  - Only inside the session's folder: a session in a subfolder refuses the files above it.
+  - Discard is refused on a conflict (resolve it, or abort the merge, in a terminal) and on a rename whose old name is
+    taken. A rename that changes only the case of a name counts as taken on Windows and macOS: use `git mv`.
+  - Text you staged and then changed again is not in the file, so not in the trash: the question says it is lost.
+  - Git may fail after the file went to the trash (another git holds the repository): the message says where the file
+    is, and Discard again puts the committed version back.
+  - The trash keeps what you delete: a file with a secret in it, or a large one, is there until you empty it.
+  - Restoring from the trash puts the file over the committed version: your system asks first.
 - **The Changes list** is 240 points wide at least, the diff keeps 320, and the border moves with the pointer only.
 - **Git graph reads the last 200 commits** of every branch, and again when a branch, HEAD or a tag moves (it watches
   the git folder while shown); `r` reads at once. **Load more** under the list reads 200 more each time.

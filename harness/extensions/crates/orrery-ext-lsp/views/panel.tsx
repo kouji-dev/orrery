@@ -1,25 +1,41 @@
 // The Editor tab: one file of the agent's folder, edited in nsh's Editor (highlighted from the file's name) and
 // saved with ctrl+s. ctrl+o opens another (typed, inside the agent's folder unless absolute). A save never
-// overwrites a change made on disk since the file was read without asking (ctrl+s again); a file that changes on
-// disk while nothing is edited reads again by itself. After each read and save, the language server's
-// diagnostics show under the editor and are marked in it (this extension's own process, decision 0149).
+// overwrites a change made on disk since the file was read without asking (ctrl+s again), and keeps the line ends it was
+// read with; a file that changes on disk while nothing is edited reads again by itself. After each read and save, the
+// language server's diagnostics show under the editor and are marked in it (this extension's own process, decision 0149).
 //
 // The language server (`./intel`): ctrl+k then i shows the hover at the caret, f12 (or a Mod-click) goes to the
 // definition, shift+f12 lists the references, ctrl+shift+o the file's outline (by kind, with a filter), ctrl+t
 // searches the project's symbols. A place in this file moves the caret; one in another file opens in Files at its
 // line. The header names the server and says when it is starting or indexing. On the desktop: `./desktop`.
 //
+// A reload of the view (dark/light, a new version) keeps the unsaved text and the caret: the one that goes hands them to
+// the next (`draft`). The app is told the file's name while it is unsaved (`unsaved`), and asks before it quits.
+//
 // Limits:
+// - The check before a save and its write are two calls: a change that lands between them is overwritten. A second
+//   ctrl+s after a conflict overwrites it too, and no copy is kept: there is no local history here.
+// - A file with mixed line ends is saved with CRLF throughout.
+// - A reload starts the undo history again. A view that hung or an app that crashed hands nothing over.
 // - The server reads the file as saved: hover, definition and references after unsaved edits above the caret
 //   point at the saved lines.
 // - A file over 2 MB: nothing is asked, and the lines say so.
 // - On a remote machine the server runs on that machine's node: it must be installed there.
 
-import { agents, focused, notify, watch, type Agent, type Unwatch } from "@getorrery/app";
-import { cleanup, clamp, computed, CW, desktop, Editor, effect, Input, keymap, Muted, Row, Section, signal, Text, View } from "@getorrery/app/ui";
+import { agents, focused, notify, setShared, shared, watch, type Agent, type Unwatch } from "@getorrery/app";
+import { Application } from "nsh/desktop";
+import { batch, cleanup, clamp, computed, CW, desktop, Editor, effect, Input, keymap, Muted, Row, Section, signal, Text, untracked, View } from "@getorrery/app/ui";
 import EditorDesktop from "./desktop";
-import { baseName, hoverLines, LARGE, marks, openFile, resolvePath, saveFile, type Caret, type Problem } from "./editor";
+import { baseName, hoverLines, isModified, LARGE, marks, openFile, resolvePath, saveFile, toDisk, type Caret, type Problem } from "./editor";
 import { intel } from "./intel";
+
+/** The unsaved text on its way through a reload of this view, under `draft` of the extension's shared values. */
+interface Draft {
+  path: string;
+  base: string;
+  text: string;
+  caret?: Caret;
+}
 
 export default function EditorTab() {
   const path = signal<string | undefined>(undefined);
@@ -36,7 +52,17 @@ export default function EditorTab() {
 
   let last: Agent | undefined;
   const agent = () => (last = focused() ?? last ?? agents()[0]);
-  const dirty = () => base() !== undefined && text() !== base();
+  const dirty = computed(() => base() !== undefined && isModified(text(), base()!));
+  /** The last save, done or not. One at a time, and a read waits for it: it would bring the old text back. */
+  let saving: Promise<void> = Promise.resolve();
+  /** What a save under way writes. */
+  let writing: string | undefined;
+  /** The file's name while it is unsaved. */
+  const unsaved = computed(() => (dirty() ? baseName(path()!) : ""));
+  effect(() => {
+    const name = unsaved();
+    untracked(() => setShared("unsaved", name ? [name] : []));
+  });
 
   const ls = intel({
     path,
@@ -51,25 +77,66 @@ export default function EditorTab() {
   });
 
   const load = async (p: string) => {
+    await saving;
     const r = await openFile(p);
     if (path() !== p) return;
+    // The disk holds what is typed (a save's own change): the Editor keeps its caret.
+    if (r.ok && base() !== undefined && r.text === toDisk(text(), base()!)) {
+      confirm.set(undefined);
+      problem.set(undefined);
+      return base.set(r.text);
+    }
+    if (dirty()) return; // an unsaved edit is never replaced; the save asks instead
     if (!r.ok) return problem.set(r);
     problem.set(undefined);
-    base.set(r.text);
-    text.set(r.text);
+    // Together: between the two the text would count as unsaved.
+    batch(() => {
+      base.set(r.text);
+      text.set(r.text);
+    });
     void ls.check(p);
   };
+
+  // On its way out: a `cleanup` is not called then.
+  Application.on("quit", () =>
+    untracked(() => {
+      // Typed on since a save under way: that save is this view's own, not a change the next one asks about.
+      const b = writing !== undefined && isModified(text(), writing) ? writing : base()!;
+      if (dirty()) setShared("draft", { path: path()!, base: b, text: text(), caret: caret() } satisfies Draft);
+    }),
+  );
+  /** The file whose text came back: shown as it was, not read. */
+  let back: string | undefined;
+  effect(() => {
+    const d = shared<Draft | null>("draft");
+    if (!d) return;
+    untracked(() => {
+      back = d.path;
+      batch(() => {
+        base.set(d.base);
+        text.set(d.text);
+        path.set(d.path);
+        asking.set(false);
+      });
+      setShared("draft", null);
+    });
+    const c = d.caret;
+    // Once the Editor is laid out, as a focus is.
+    if (c) for (const ms of [50, 200]) setTimeout(() => ed?.setSelections([{ anchor: c, head: c }]), ms);
+  });
 
   effect(() => {
     const p = path();
     if (!p) return;
-    base.set(undefined);
-    void load(p);
+    if (back === p) untracked(() => void ls.check(p));
+    else {
+      base.set(undefined);
+      void load(p);
+    }
+    back = undefined;
     let unwatch: Unwatch | undefined;
     let gone = false;
-    void watch(p, () => {
-      if (!dirty()) void load(p); // an unsaved edit is never replaced; the save asks instead
-    }).then((r) => {
+    void watch(p, () => void load(p)).then((r) => {
       if (!r.ok) return;
       if (gone) r.value();
       else unwatch = r.value;
@@ -88,15 +155,25 @@ export default function EditorTab() {
     confirm.set(undefined);
   };
 
-  const save = async () => {
+  const save = () => {
     const p = path();
+    // As the notice stood at the press: one pressed before a conflict showed does not answer it.
+    const overwrite = confirm() === "overwrite";
+    saving = saving.then(() => saveNow(p, overwrite));
+  };
+
+  const saveNow = async (p: string | undefined, overwrite: boolean) => {
     const b = base();
-    if (!p || b === undefined) return;
-    const t = text();
-    const r = await saveFile(p, t, b, confirm() === "overwrite");
+    if (!p || p !== path() || b === undefined) return;
+    const disk = toDisk(text(), b);
+    writing = disk;
+    const r = await saveFile(p, disk, b, overwrite);
+    writing = undefined;
+    // Another file was opened meanwhile (or this one again): the text and the notices up are not this save's.
+    if (path() !== p || base() !== b) return notify(r.ok ? `Saved ${baseName(p)}` : `${baseName(p)} was not saved: ${r.conflict ? "it changed on disk since it was read." : `${r.why} ${r.fix}`}`);
     confirm.set(undefined);
     if (r.ok) {
-      base.set(t);
+      base.set(disk);
       problem.set(undefined);
       void ls.check(p);
       return notify(`Saved ${baseName(p)}`);
@@ -122,8 +199,8 @@ export default function EditorTab() {
   cleanup(
     keymap.bind(
       {
-        "ctrl-s": () => void save(),
-        "ctrl-o": reopen,
+        "ctrl+s": save,
+        "ctrl+o": reopen,
         escape: () => {
           if (ls.close()) return void ed?.focus?.();
           if (path()) asking.set(false);
@@ -139,6 +216,7 @@ export default function EditorTab() {
     <Editor
       ref={(r: any) => (ed = r)}
       style={{ flexGrow: 1, ...style }}
+      accessibilityLabel={`Text of ${baseName(p)}`}
       value={text()}
       language={baseName(p)}
       onChange={({ value }: { value: string }) => text.set(value)}
@@ -162,7 +240,7 @@ export default function EditorTab() {
         dirty={dirty}
         caret={caret}
         openTyped={openTyped}
-        save={() => void save()}
+        save={save}
         reopen={reopen}
         editor={editor}
         ls={ls}

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Editor opens in Orrery Desktop: two of its keys were spelled in a way the app refused.
 - Implemented: `hover`, `definition`, `references`, `diagnostics`, over a
   managed LSP client.
 - `LspTransport` is injectable, so the suite drives a fake language server
@@ -23,3 +24,7 @@
 - The Editor view: diagnostics marked in the text, hover (ctrl+k i), definition
   (f12), references (shift+f12), outline (ctrl+shift+o), project symbols (ctrl+t),
   in the terminal and on the desktop.
+- The Editor keeps its unsaved text when its view reloads (dark/light, an update), and the app asks about it before it
+  quits.
+- The Editor saves a file with the line ends it was read with (a CRLF file was saved with LF), and what is typed while it
+  saves or reads the file again stays.
