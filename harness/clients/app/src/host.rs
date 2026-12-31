@@ -27,6 +27,9 @@ pub struct Block {
     pub y: u16,
     pub w: u16,
     pub h: u16,
+    /// The radius of each corner in points, from the top left on, clockwise: a view's in the round frame it fills, a
+    /// card's of its own. 0 is square.
+    pub round: [u16; 4],
 }
 
 /// What the shell laid out for the views, as the window's loop reads it on every pass (every
@@ -2428,6 +2431,12 @@ fn block(v: &Value) -> Option<Block> {
         y: n("y")?,
         w: n("w")?,
         h: n("h")?,
+        round: std::array::from_fn(|i| {
+            v["round"][i]
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .unwrap_or(0)
+        }),
     })
 }
 

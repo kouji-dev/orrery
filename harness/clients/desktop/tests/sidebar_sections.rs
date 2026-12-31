@@ -114,6 +114,8 @@ fn a_share_follows_the_sidebar_and_pixels_do_not() {
 fn a_press_on_the_header_folds_the_section_and_saves_it() {
     let (node, mut app) = open(two(), &[], 800.0);
     blocks_when(&node, &mut app, |b| block(b, "backlog:list").is_some());
+    // The blocks are posted before the screen they were measured on is here.
+    app.wait_for("label:Section Backlog").unwrap();
     app.press("label:Section Backlog").unwrap();
     // Folded: its header only; its view hidden (no block), the bottom one where it was.
     let b = blocks_when(&node, &mut app, |b| {
@@ -192,6 +194,7 @@ fn a_described_folder_keeps_three_rows_of_two_lines() {
 fn a_folded_away_sidebar_hides_the_sections() {
     let (node, mut app) = open(two(), &[], 800.0);
     blocks_when(&node, &mut app, |b| block(b, "backlog:list").is_some());
+    app.wait_for("text:BACKLOG").unwrap();
     app.press(&bar_icon(&app, SIDEBAR)).unwrap();
     blocks_when(&node, &mut app, |b| {
         block(b, "backlog:list").is_none() && block(b, "prs:list").is_none()

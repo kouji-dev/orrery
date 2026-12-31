@@ -71,9 +71,94 @@ export function repoTopOf(out: string): string | null {
   const m = /^(.+)[\\/]\.git$/.exec(d);
   return m ? m[1] : null;
 }
+/** Asked in a worktree before Delete offers to remove it: what is not committed, what git ignores (a folder it ignores
+ *  whole is one line, never walked) and whether it is on a branch. Every option is said: a setting of the person's
+ *  (`status.showUntrackedFiles`) hides nothing. */
+export const STATUS = ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"];
+/** A line when it has submodules: git removes no worktree that does. */
+export const SUBMODULES = ["ls-files", "--", ".gitmodules"];
+/** How many commits of a detached worktree are on no branch, remote or tag: git would drop them without a word. */
+export const LOOSE = ["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags"];
+/** Asked in the repository's top folder: how many commits of `branch` are not in what is checked out there, what
+ *  `git branch -d` goes by. No main branch is guessed, and one that only another branch or a remote has counts too. */
+export const unmergedOf = (branch: string): string[] => ["rev-list", "--count", `refs/heads/${branch}`, "--not", "HEAD"];
+/** `unmergedOf` failed because the branch is not there; any other failure (nothing checked out yet) is git's to say. */
+export const branchGone = (err: string, branch: string): boolean => /unknown revision|bad revision/.test(err) && err.includes(`'refs/heads/${branch}'`);
+
+/** `STATUS`' answer: files not committed, files and folders ignored (`sample`, one of them, a file first), and a detached HEAD. */
+export function parseStatus(out: string): { dirty: number; files: number; folders: number; sample: string; detached: boolean } {
+  const got = { dirty: 0, files: 0, folders: 0, sample: "", detached: false };
+  const lines = out.split("\0");
+  for (let i = 0; i < lines.length; i++) {
+    const [xy, path] = [lines[i].slice(0, 2), lines[i].slice(3)];
+    if (!xy) continue;
+    if (xy === "##") got.detached = path === "HEAD (no branch)";
+    else if (xy === "!!") {
+      const folder = path.endsWith("/");
+      if (!got.sample || (!folder && !got.files)) got.sample = path;
+      got[folder ? "folders" : "files"]++;
+    } else {
+      got.dirty++;
+      // With `-z` a rename or a copy names the old path in a field of its own.
+      if (/[RC]/.test(xy)) i++;
+    }
+  }
+  return got;
+}
+
+/** What Delete saw in a session's worktree (`lookAt`): what keeps it, and what would go with it. */
+export interface Look {
+  /** Files not committed, commits on no branch, and the other sessions in it. */
+  dirty: number;
+  loose: number;
+  shared: number;
+  submodule: boolean;
+  /** Files git was told not to look at: `dirty` cannot count their changes. */
+  unseen: number;
+  /** What the host found in it that must not go with it, in its words, and whether it could look through all of it. */
+  holds: string | null;
+  whole: boolean;
+  /** What git ignores there, which it deletes without a word. */
+  files: number;
+  folders: number;
+  sample: string;
+  /** The list was cut: there are more files than were counted. `sum` changes with any name in the whole of it. */
+  more: boolean;
+  sum: string;
+  /** Its branch's commits git calls not merged; null when the branch is not there. */
+  unmerged: number | null;
+  /** Why it stays, a sentence of its own, when nothing of the above could be read or matters. */
+  stays?: string;
+}
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** Delete's question for a worktree: the line under its text, the tick it offers (none: the worktree stays), and
+ *  whether the branch goes too: only when git calls it merged. */
+export function worktreeWords(look: Look, branch: string): { line?: string; tick?: string; dropBranch: boolean } {
+  if (look.stays) return { line: look.stays, dropBranch: false };
+  const more = look.more ? "more than " : "";
+  const keeps = [
+    look.dirty && `${more}${count(look.dirty, "file")} ${look.dirty === 1 ? "is" : "are"} not committed`,
+    look.unseen && `${count(look.unseen, "file")} ${look.unseen === 1 ? "is" : "are"} marked so that git does not look at ${look.unseen === 1 ? "it" : "them"} (skip-worktree or assume-unchanged)`,
+    look.loose && `${count(look.loose, "commit")} in it ${look.loose === 1 ? "is" : "are"} on no branch`,
+    look.submodule && "it has a submodule, and git does not remove those",
+    look.holds,
+    !look.whole && "it holds too many files to look through",
+    look.shared && `${count(look.shared, "other session")} ${look.shared === 1 ? "works" : "work"} in it`,
+  ].filter(Boolean);
+  if (keeps.length) return { line: `Its worktree stays: ${keeps.join("; ")}.`, dropBranch: false };
+  const ignored = [look.files && count(look.files, "file"), look.folders && count(look.folders, "folder")].filter(Boolean);
+  const lines = [
+    ignored.length && `${more}${ignored.join(" and ")} that git ignores, such as ${look.sample}, ${look.files + look.folders === 1 ? "goes" : "go"} with its worktree for good.`,
+    look.unmerged === null && `Branch ${branch} is not there any more.`,
+    look.unmerged && `${count(look.unmerged, "commit")} of branch ${branch} ${look.unmerged === 1 ? "is" : "are"} not merged, so the branch stays.`,
+  ].filter(Boolean);
+  const dropBranch = look.unmerged === 0;
+  return { ...(lines.length ? { line: lines.join(" ") } : {}), tick: `Also remove its worktree${dropBranch ? ` and branch ${branch}` : ""}`, dropBranch };
+}
+
 /**
  * What deleting a worktree session with "also remove its worktree" runs (audit A18), in the repository's top folder,
- * in order. Never forced: git refuses a worktree with changes and a branch not merged, and the session is kept.
+ * in order. Never forced: git refuses a worktree with changes and a branch not merged.
  */
 export function dropWorktreeArgs(dir: string, branch: string | undefined): string[][] {
   return [["worktree", "remove", dir], ...(branch ? [["branch", "-d", branch]] : [])];

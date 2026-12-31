@@ -13,7 +13,6 @@ import {
   applyHunk,
   BRANCH_HINTS,
   branchProblem,
-  changeSize,
   commit,
   commitProblem,
   createBranch,
@@ -23,7 +22,6 @@ import {
   fetch,
   headText,
   HINTS,
-  HUGE,
   loadBranches,
   loadPatch,
   loadStashes,
@@ -50,6 +48,9 @@ import {
   type Stash,
 } from "./changes";
 import { controller } from "./controller";
+
+/** A patch over this many characters is not drawn: each of its lines is a Text. */
+const PATCH_MAX = 1024 * 1024;
 
 type Mode = "list" | "diff" | "branches" | "stashes";
 type Ask = { kind: "commit" | "amend" | "commit-push" | "branch" | "stash"; text: string };
@@ -154,11 +155,11 @@ export default function Changes() {
   async function readPatch(file: Picked) {
     const dir = cwd();
     if (!dir) return;
-    if ((await changeSize(dir, file.change, file.staged)) > HUGE) return patch.set({ file, why: "This file is over 1 MB: its change is not drawn. Open it with enter." });
     const r = await loadPatch(dir, file.change, file.staged);
     if (!r.ok) return patch.set({ file, why: `${r.why} ${r.fix}` });
     if (r.patch.binary) return patch.set({ file, why: "This is a binary file: there are no lines to show." });
     if (!r.patch.hunks.length) return patch.set({ file, why: file.change.kind === "untracked" ? "A new file: stage it whole with s." : "No lines changed." });
+    if (r.patch.hunks.flat().join("\n").length > PATCH_MAX) return patch.set({ file, why: "Its changed lines are over 1 MB: they are not drawn. Open the file with enter." });
     patch.set({ file, patch: r.patch });
     hunk.set(Math.min(hunk(), r.patch.hunks.length - 1));
   }

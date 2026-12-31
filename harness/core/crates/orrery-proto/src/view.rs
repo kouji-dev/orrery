@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 pub const VIEW_PREFIX: &str = "view.";
 
 /// The most output `view.exec` answers with, and the largest file `view.read`
-/// reads: 4 MiB.
+/// reads whole, or the largest part of one it reads: 4 MiB.
 pub const VIEW_CAP_BYTES: usize = 4 * 1024 * 1024;
 
 /// The largest image `view.image` reads: 5 MiB.
@@ -73,7 +73,11 @@ pub enum ViewRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
     },
-    /// Read a text file. Answers `{ text }`.
+    /// Read a text file. Answers `{ text }` for a whole one, up to
+    /// [`VIEW_CAP_BYTES`]; with `from`, the part of a file of any size that
+    /// starts there: `{ text, from, to, size, modified }`, `modified` in
+    /// milliseconds since 1970. `lossy: true` with either: not UTF-8. The next part starts at `to`; past the end, the
+    /// part is empty. A node from before `from` ignores it.
     #[serde(rename = "view.read")]
     Read {
         /// The extension's id.
@@ -82,6 +86,9 @@ pub enum ViewRequest {
         surface: String,
         /// The file: absolute, or relative to `cwd`.
         path: String,
+        /// The byte the part starts at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
         /// What a relative `path` is relative to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,

@@ -41,6 +41,8 @@ orrery node down            # stop it (--uninstall also stops it starting at log
 
 `node up --listen <addr>` binds its HTTP listener; anything other than loopback takes clients with a token only. Sessions survive `node down` and a restart: they come back `hibernated` and resume on the first attach or message.
 
+A corrected clock does not hide a running node: `node status` and the other commands know it by its process, not by the time. A node started by an older version keeps the old check until it restarts, and an older `orrery` always uses it.
+
 ## `orrery attach`
 
 At a terminal, `attach` is the whole TUI on that session. With `-p`, `--json` or a pipe, it watches one run and exits.

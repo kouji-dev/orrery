@@ -182,7 +182,8 @@ A view imports `@getorrery/app` (its types and its test double; the calls themse
 | Commands | `openUrl(url)` | Open an `http`, `https` or `mailto` link in the person's browser or mail app ([Links](#links)). | `ui = ["links"]` |
 | Commands | `openTab(surface, props)` | Open one of this extension's surfaces as a tab, or show it when it is open (one tab per surface). A string `title` in `props` names the tab (Files names its tab after the file); without it the tab has the surface's title. The view reads the props with `props()`. | |
 | Machine | `exec(cmd, args, { cwd })` | Run a program to its end: `{ code, stdout, stderr, truncated }`. | `spawn` |
-| Machine | `readTextFile(path)` | A file's text. | `read` |
+| Machine | `readTextFile(path)` | A file's text, up to 4 MiB. | `read` |
+| Machine | `readTextPart(path, from)` | The part of a text file of any size that starts at byte `from`, 4 MiB at most: `{ text, from, to, size, modified, lossy? }`. It ends after its last line end (at a whole character when it holds none), so read each part from the last one's `to`, until `to` is `size`, and they join to the file; past the end the text is empty. `modified` (ms) or `size` other than the last part's: the file changed meanwhile, read it again. Keep what you hold small: a view has 256 MB. `code: "unsupported"`: the machine's Orrery is older and reads no part. An app older than it has no `readTextPart`, and a view that imports it by name does not start there: read it off `import * as app from "@getorrery/app"`. | `read` |
 | Machine | `readImage(path)` | An image file as a `data:` URL for `Image` (png, jpg, jpeg, gif, webp, svg; up to 5 MB): wire call `view.image`, answering `{ mime, base64 }`. | `read` |
 | Machine | `writeTextFile(path, text)` | Write a file. | `write` |
 | Machine | `listDir(path)` | `[{ name, kind: "file" \| "dir" \| "link", size? }]`. | `read` |
@@ -793,6 +794,7 @@ view names them with `el`.
 | `Splitter` | A drag handle between two panes: `vertical`, `onDrag(dx, dy)`, `onEnd(dx, dy)` |
 | `AgentIcon` | A launcher's chip: `glyph`, `color`, `size` |
 | `ThreadMark`, `ThreadNote`, `ThreadsLost` | A comment's circle, its words between the lines of a diff or beside a line, and the line that counts those with no place left ([Comments in your view](components.md#comments-in-your-view)) |
+| `DiffStay` | `DiffView` for texts that change while they are read: the change at the top stays at its height ([its limits](components.md#comments-in-your-view)) |
 | `Stack`, `Columns` | Children in a column or a row, `gap` points apart (12 and 8 by default); `Columns` takes `align` |
 | `Tip` | `text` shown while the pointer rests on its children; a terminal shows the children only |
 
@@ -1203,7 +1205,7 @@ A viewer that a repository brings is drawn only by a press, for that file. Worke
 - **Read only.** The pane is Files', so `setTitle`, `setIcon`, `setBadge`, `updateItem`, `closeItem` and `save` are refused. A viewer
   that writes the file has no unsaved dot and no question before the file closes.
 - **Your rights are your own.** Being the viewer gives none: without `read` the file is refused.
-- **Text and pictures only:** `readTextFile` up to 4 MiB, `readImage` up to 5 MiB. Another file needs an extension with a
+- **Text and pictures only:** `readTextFile` up to 4 MiB, `readTextPart` for a larger text, `readImage` up to 5 MiB. Another file needs an extension with a
   process.
 - **An error thrown while the view runs is not noticed,** and what it drew stays until the person presses Text. Show your own
   failure. A view that cannot start is replaced by Text, with the reason in the footer.

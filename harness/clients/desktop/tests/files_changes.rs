@@ -142,7 +142,7 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
                 let args: Vec<&str> = r["args"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 Ok(match args.as_slice() {
                     ["rev-parse", "--show-prefix"] => json!({ "code": 0, "stdout": "\n", "stderr": "", "truncated": false }),
-                    [.., "status", "--ignored", "--porcelain=v1", "-z"] => json!({ "code": 0, "stdout": disk.status, "stderr": "", "truncated": false }),
+                    [.., "status", "--untracked-files=normal", "--ignored=matching", "--porcelain=v1", "-z"] => json!({ "code": 0, "stdout": disk.status, "stderr": "", "truncated": false }),
                     [_, "show", at] if disk.committed.iter().any(|(n, _)| at.strip_prefix("HEAD:./") == Some(n)) => {
                         let text = disk.committed.iter().find(|(n, _)| at.ends_with(n.as_str())).map(|(_, t)| t.clone());
                         json!({ "code": 0, "stdout": text, "stderr": "", "truncated": false })
@@ -168,6 +168,24 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     config.environment.os = nsh_core::platform::Os::Windows;
     config.environment.idiom = nsh_core::platform::Idiom::Desktop;
     Headless::start(config).expect("the Files view starts")
+}
+
+/// The pane listens for a save asked of it, and has had the time to read its props: a fixed wait is too short when every
+/// test starts its view at once.
+fn wait_for_pane(app: &mut Headless, disk: &Arc<Mutex<Disk>>) {
+    for _ in 0..200 {
+        app.wait(Duration::from_millis(50)).unwrap();
+        if asked(disk, "command")
+            .iter()
+            .any(|c| c["name"] == "files.pane-save")
+        {
+            return app.wait(Duration::from_millis(300)).unwrap();
+        }
+    }
+    panic!(
+        "the pane never offered files.pane-save: {:?}",
+        asked(disk, "command")
+    );
 }
 
 /// The Files pane's own props (`__pane`, decision 0184) holding one item, the file at `path`, shown; `root` as the
@@ -363,17 +381,6 @@ fn a_double_press_opens_the_file_in_the_files_pane() {
             .iter()
             .all(|c| c["key"] != "changes"),
         "the first press flashed Changes"
-    );
-}
-
-/// The panel's foot says what a press does.
-#[test]
-fn the_foot_says_what_a_press_does() {
-    let (_disk, app) = tree_with_src_open();
-    assert!(
-        app.shows("click: changes · double-click: open"),
-        "{}",
-        app.screen().texts().join(" | ")
     );
 }
 
@@ -769,7 +776,7 @@ fn files_neither_reads_nor_watches_a_file_another_copy_draws() {
             .cloned()
             .collect::<Vec<_>>()
     };
-    app.wait(Duration::from_millis(500)).unwrap();
+    wait_for_pane(&mut app, &disk);
     app.send_host_event(
         "command",
         json!({ "name": "files.pane-save", "call": 7, "input": { "path": path }, "caller": { "kind": "extension" } }),
@@ -971,7 +978,7 @@ fn a_save_says_where_the_unsaved_edits_are_when_another_pane_holds_them() {
             .find(|a| a["call"] == call)
             .unwrap_or_else(|| panic!("call {call} has no answer"))
     };
-    app.wait(Duration::from_millis(300)).unwrap();
+    wait_for_pane(&mut app, &disk);
     app.send_host_event("app.state", two_panes(true)).unwrap();
     let table = save(&mut app, 7);
     app.send_host_event("tab.props", open_props(&only, &path, false))

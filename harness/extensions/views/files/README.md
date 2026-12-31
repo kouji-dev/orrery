@@ -115,6 +115,8 @@ Limits:
   drag moves, an image shows, autosave writes once).
 - `cargo test -p orrery-desktop --test files_unsaved` (a reload keeps what was typed, and no save writes over a change on
   disk without asking).
+- `cargo test -p orrery-desktop --test files_large` (over 4 MB: whole and read only, by parts, changed while it is read, an
+  older node, a tab left while its parts come).
 - `cargo test -p orrery-desktop --test file_comments` (commenting headless: the + on hover, a drag's dialog and what
   Add sends, alt+m, esc, enter, a preview selection quoted, the marks). The harness has no mouse move at a point, no
   mouse drag and no text selection: those events are dispatched to the views as the window's backend sends them.
@@ -128,6 +130,23 @@ Limits:
   in the other open Files panes' memory, shown nowhere, until they reload.
 - A restore stops when its copies cannot be made, unless the file is outside the session's folder and holds no unsaved
   edits. What is typed while it runs stays, and the tab asks.
+- A file over 2 MB is read only. Over the 4 MB one call reads (`views/parts.ts`) it is read in parts of 4 MB: joined and
+  shown whole up to 20 MB, one part at a time over it.
+  - Not on such a file: the Changes form (Changes has it), comments and their marks, blame, History and Local history.
+    Each walks the whole text again, and nsh gives a view 2 s a call.
+  - By parts, the line numbers, `ctrl+g`, Find and its count are the part's. A part ends after a line, so parts are a
+    little under 4 MB and their number is worked out from where one starts. A line over 4 MB is cut between two parts. A
+    line another view hands over is found in the first part only: a notice says so.
+  - It is never read again by itself: `changed on disk since it was read`, with Read again. A file that changes while its
+    parts are read starts again once; written all the time (a log), it is shown as read, with that notice.
+  - Of the texts over 2 MB only the one in front is held: another tab's is read again when it shows, which is slow over a
+    slow link (20 MB, five calls). A part that fails keeps the part shown and says why.
+  - An Orrery on the machine from before parts refuses over 4 MB, as before: the tab says which to update.
+- The Changes form is not drawn when too many lines changed: changed lines (git's count, and those of unsaved edits) times
+  the file's lines over 400 million, 3,000 in a file of 130,000. nsh's diff has no time limit and runs on the view's
+  thread: 1 MB of short repeated lines took it a minute. The file opens in File, and Changes there offers the Changes dialog,
+  which draws git's patch. A version in History or Local history is held to the same, its changed lines counted from the
+  two texts, moved ones too. In texts of over 200,000 lines every line between the first difference and the last counts.
 - Every save reads the file, then writes it: two calls, so a change that lands between them is overwritten.
 - A file a viewer draws (`[opens]` in another extension's `orrery.toml`; Tables for a CSV) stays an item of the pane,
   but this view neither reads nor watches it until Text is pressed. `files.save` then answers `saved: false`, unless

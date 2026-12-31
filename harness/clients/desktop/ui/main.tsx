@@ -243,12 +243,12 @@ function App() {
   effect(() => {
     // Under the boot screen no view's window shows: they come once it has faded.
     const frame = covered() || overlays() > 0 || screen() ? null : popupFrame();
-    const pop = frame ? { key: frame.view.key, x: frame.x + 1, y: frame.y + 40, w: frame.w - 2, h: frame.h - 41 } : null;
+    const pop = frame ? { key: frame.view.key, x: frame.x + 1, y: frame.y + 40, w: frame.w - 2, h: frame.h - 41, round: [0, 0, radius.xl - 1, radius.xl - 1] } : null;
     const foot = covered() || screen() || overlays() > 0 ? [] : footerBlocks();
     const payload = {
       blocks: covered() ? [] : [...viewBlocks().filter((b) => b.key !== pop?.key), ...sidebarBlocks(), ...foot, ...(pop ? [pop] : [])],
       // 6 more on the right and below a dialog that can be sized: its resize handles, where a press must not count as outside it.
-      popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w + (frame.view.place === "popup" ? 0 : 6), h: frame.h + (frame.view.place === "popup" ? 0 : 6) } : null,
+      popup: frame ? { key: frame.view.key, x: frame.x, y: frame.y, w: frame.w + (frame.view.place === "popup" ? 0 : 6), h: frame.h + (frame.view.place === "popup" ? 0 : 6), round: [radius.xl, radius.xl, radius.xl, radius.xl] } : null,
       footers: foot.map((b) => b.key),
       body: { y: TOP, h: body().h },
     };

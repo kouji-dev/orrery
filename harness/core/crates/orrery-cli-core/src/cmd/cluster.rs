@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use orrery_platform::{Os, Processes};
 use orrery_transport::node::{NodeSession, RepoInfo};
 use serde::{Deserialize, Serialize};
 
@@ -156,6 +157,10 @@ pub struct NodeFile {
     pub version: String,
     /// The workspace its first session opened in.
     pub workspace: String,
+    /// Its process's [`Processes::birth_mark`]. A record written before this
+    /// field, or on a system that did not say, has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub born: Option<String>,
 }
 
 /// `node.json` in the node directory `dir`.
@@ -177,12 +182,17 @@ pub fn running(dir: &Path) -> Option<NodeFile> {
     read_node_file(dir).filter(is_node)
 }
 
-/// Whether `f`'s process is still that node: alive, and started before the
-/// record was written. Windows hands a dead node's pid to the next process
+/// Whether `f`'s process is still that node: alive, with the birth mark the
+/// record holds. Windows hands a dead node's pid to the next process
 /// (found 2026-10-20: `msrdc.exe` held it, and `node up` said "already
-/// running" and started nothing), which always started after.
+/// running" and started nothing). Without a mark to compare, the process must
+/// have started before the record was written: Linux works that time out from
+/// the clock, so a corrected clock can hide a live node.
 #[must_use]
 pub fn is_node(f: &NodeFile) -> bool {
+    if let (Some(born), Ok(mark)) = (&f.born, Os::birth_mark(f.pid)) {
+        return mark.as_ref() == Some(born);
+    }
     use sysinfo::{Pid, ProcessesToUpdate, System};
     let mut system = System::new();
     let pid = Pid::from_u32(f.pid);
@@ -392,7 +402,9 @@ pub fn resolve_session(flag: Option<&str>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KnownNode, NodeFile, NodeFrom, find_node, pick_node, pick_session};
+    use orrery_platform::{Os, Processes};
+
+    use super::{KnownNode, NodeFile, NodeFrom, find_node, is_node, pick_node, pick_session};
 
     fn file(id: &str) -> NodeFile {
         NodeFile {
@@ -403,7 +415,24 @@ mod tests {
             started_ms: 0,
             version: String::new(),
             workspace: String::new(),
+            born: None,
         }
+    }
+
+    /// This process, as a node recorded at `started_ms` with `born`.
+    fn me(started_ms: u64, born: Option<String>) -> NodeFile {
+        NodeFile {
+            pid: std::process::id(),
+            started_ms,
+            born,
+            ..file("me")
+        }
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
     }
 
     #[test]
@@ -473,27 +502,38 @@ mod tests {
 
     #[test]
     fn a_reused_pid_is_not_the_node() {
-        use super::{NodeFile, is_node, started_before};
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        use super::started_before;
         // This process, recorded as it starts: it is the node.
-        let me = NodeFile {
-            pid: std::process::id(),
-            pipe: String::new(),
-            http: String::new(),
-            fingerprint: String::new(),
-            started_ms: now_ms,
-            version: String::new(),
-            workspace: String::new(),
-        };
-        assert!(is_node(&me));
+        assert!(is_node(&me(now_ms(), None)));
         // The same pid named by a record written before it started: reused.
-        assert!(!is_node(&NodeFile {
-            started_ms: 1_000,
-            ..me
-        }));
+        assert!(!is_node(&me(1_000, None)));
         assert!(started_before(100, 100_500), "same second");
         assert!(!started_before(200, 100_000), "started after the record");
+    }
+
+    #[test]
+    fn a_corrected_clock_does_not_hide_the_node() {
+        let mark = Os::birth_mark(std::process::id()).unwrap();
+        assert!(mark.is_some(), "this process runs");
+        // By the clock, the record is older than its process.
+        assert!(is_node(&me(1_000, mark)));
+    }
+
+    #[test]
+    fn another_mark_is_not_the_node() {
+        assert!(!is_node(&me(now_ms(), Some("another".into()))));
+    }
+
+    #[test]
+    fn a_record_without_a_mark_keeps_the_old_rule() {
+        // As an older node writes it, and as this one does when it has no mark.
+        let old = serde_json::to_string(&me(now_ms(), None)).unwrap();
+        assert!(!old.contains("born"), "{old}");
+        let read: NodeFile = serde_json::from_str(&old).unwrap();
+        assert!(is_node(&read));
+        assert!(!is_node(&NodeFile {
+            started_ms: 1_000,
+            ..read
+        }));
     }
 }

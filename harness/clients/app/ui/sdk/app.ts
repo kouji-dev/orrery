@@ -32,6 +32,7 @@ import type {
   SavedAgent,
   SelfPane,
   TabsAsk,
+  TextPart,
 } from "../../../app-sdk-ts/src/index";
 export type { Processes };
 
@@ -85,8 +86,9 @@ function view<T>(request: Record<string, unknown>, map: (v: any) => T = (v) => v
   return (host.call("orrery.view", request) as Promise<unknown>).then((v) => ({ ok: true as const, value: map(v) }), failed);
 }
 
-function app<T>(op: string, args: Record<string, unknown> = {}): Promise<Result<T>> {
-  return (host.call("orrery.app", { op, ...args }) as Promise<T>).then((value) => ({ ok: true as const, value }), failed);
+/** `asks`: the person may be asked, and takes the time they need (nsh gives up after 30 s otherwise). */
+function app<T>(op: string, args: Record<string, unknown> = {}, asks = false): Promise<Result<T>> {
+  return (host.call("orrery.app", { op, ...args }, asks ? { timeout: 0 } : undefined) as Promise<T>).then((value) => ({ ok: true as const, value }), failed);
 }
 
 function agent(t: ShellTab) {
@@ -129,7 +131,8 @@ export const settings = (): Readonly<Record<string, unknown>> => own();
 // `agent.open saved:<name> [new]`, `saved.remove agent|project <name>`, …), answered with what happened.
 // A described command (decision 0186) takes an input object and answers its handler's result.
 export function run(name: string, args: string[] | Record<string, unknown> = []): Promise<Result<unknown>> {
-  return app("run", Array.isArray(args) ? { name, args } : { name, input: args });
+  // Sending to an agent may ask the person first.
+  return app("run", Array.isArray(args) ? { name, args } : { name, input: args }, name === "agent.send");
 }
 /** What Orrery runs on this computer, read now; refused without `[requires] read = ["processes"]`. */
 export function processes(): Promise<Result<Processes>> {
@@ -194,6 +197,13 @@ export function readTextFile(path: string): Promise<Result<string>> {
   let lossy = false;
   return view({ t: "view.read", path }, (v) => ((lossy = !!v.lossy), v.text)).then((r) => (r.ok && lossy ? { ...r, lossy } : r));
 }
+/** A part of a file of any size, from byte `from`; the contract is `readTextPart` in app-sdk-ts/src/index.ts. */
+export async function readTextPart(path: string, from: number): Promise<Result<TextPart>> {
+  const r = await view<TextPart>({ t: "view.read", path, from });
+  // A node from before `from` ignores it: a small file whole, and its own words for a larger one.
+  const old = r.ok ? typeof r.value?.to !== "number" : "error" in r && /more than a view reads/.test(r.error);
+  return old ? { ok: false, error: "the Orrery on this machine reads no file over 4 MiB: update it there", code: "unsupported" } : r;
+}
 /** An image file as a `data:` URL (png, jpg, jpeg, gif, webp, svg; up to 5 MiB), under the same grant as `readTextFile`. */
 export function readImage(path: string): Promise<Result<string>> {
   return view({ t: "view.image", path }, (v) => `data:${v.mime};base64,${v.base64}`);
@@ -207,6 +217,8 @@ export function listDir(path: string): Promise<Result<{ name: string; kind: "fil
   );
 }
 export async function watch(path: string, onChange: (path: string) => void): Promise<Result<() => void>> {
+  // Out of the caller's effect first: a listener made inside one is dropped when it runs again, and the watch with it goes deaf.
+  await undefined;
   // Listen before asking: frames sent before the answer would otherwise be dropped.
   let id: string | undefined;
   const stop = host.on("view.changed", (f: any) => {
@@ -287,7 +299,7 @@ const desktop = (): DeskState => state().desk ?? EMPTY_DESK;
 /** This view's own pane, from the `__pane` the shell puts in its props. */
 const ownPane = (): SelfPane | undefined => props().__pane as SelfPane | undefined;
 const NOT_A_PANE = { why: "this view is not a pane", fix: "declare it under [pane.<id>] in its orrery.toml" };
-const tabsAsk = <T = void>(ask: TabsAsk, args: Record<string, unknown>): Promise<Result<T>> => app<T>("tabs", { ask, args });
+const tabsAsk = <T = void>(ask: TabsAsk, args: Record<string, unknown>): Promise<Result<T>> => app<T>("tabs", { ask, args }, true);
 /** Runs `call` with this view's pane id; refused outside a pane. */
 function ownCall<T>(call: (pane: string) => Promise<Result<T>>): Promise<Result<T>> {
   const id = ownPane()?.id;
@@ -438,7 +450,7 @@ export const threads = {
     if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
     // The app writes `view` itself: a mark's own place, given back, is taken.
     const { view: _, ...own } = place as Record<string, unknown>;
-    return app("threads", { ask: "write", place: own, at: pointOf(at), session: id });
+    return app("threads", { ask: "write", place: own, at: pointOf(at), session: id }, true);
   },
   /** Shows a thread's card at the press; with no thread, the session's list. */
   open: (thread?: string, at?: PressAt, session?: string): Promise<Result<void>> => {

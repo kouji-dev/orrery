@@ -14,7 +14,6 @@ import {
   mergeFrom,
   operationText,
   parseConflicts,
-  resolvePrompt,
   takeHunk,
   takeSide,
   updateFrom,
@@ -84,13 +83,6 @@ describe("words", () => {
     expect(parseStatus("DU gone.ts\0AA both.ts\0").unstaged.map((c) => c.conflict)).toEqual(["deleted-by-us", "added-by-both"]);
     expect(continueProblem(2)?.why).toBe("2 files are still in conflict.");
     expect(continueProblem(0)).toBeUndefined();
-  });
-
-  it("asks the agent with the files and the way out, never to abort or push", () => {
-    const t = resolvePrompt({ kind: "rebase", into: "feat/x", from: "" }, ["a.ts", "b.ts"]);
-    expect(t).toMatch(/^Rebasing feat\/x stopped on conflicts in 2 files: a\.ts, b\.ts\./);
-    expect(t).toMatch(/git rebase --continue/);
-    expect(t).toMatch(/Do not abort and do not push\./);
   });
 
   it("refuses an update from the default branch with what to do", () => {

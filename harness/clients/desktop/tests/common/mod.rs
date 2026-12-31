@@ -95,6 +95,8 @@ const CALLS: &[&str] = &[
     "update",
     "viewCommands",
     "views",
+    // `fsops.rs` `worktree_holds`: Orrery made it, and it holds nothing `git status` does not say.
+    "worktree",
 ];
 /// What the shell tells the host (`post(...)`): recorded only.
 const POSTS: &[&str] = &[
@@ -104,6 +106,7 @@ const POSTS: &[&str] = &[
     "input",
     "keysToAgent",
     "machineInput",
+    "menus",
     // A view's notice action pressed in the footer (board `#feedback-asks` 03): its id back to the host.
     "noticeAction",
     "quit",
@@ -269,6 +272,16 @@ impl Node {
             node.channel.handle(format!("orrery.{name}"), move |call| {
                 let data = call.data().clone();
                 me.log.lock().unwrap().push((name.to_owned(), data.clone()));
+                // Whatever a test answers, the host's own list comes first: a command it refuses is refused here too.
+                // A worktree or a branch to remove passes as one Orrery made (`git_in`'s own tests hold that rule).
+                if name == "git" {
+                    let args: Vec<String> =
+                        serde_json::from_value(data["args"].clone()).unwrap_or_default();
+                    let made = args.last().map(|a| (a.clone(), a.clone()));
+                    if let Err(why) = orrery_app::fsops::git_allowed(&args, made.as_slice()) {
+                        return call.reply(Err(why));
+                    }
+                }
                 let key = if name == "request" {
                     format!("request:{}", data["t"].as_str().unwrap_or_default())
                 } else {
@@ -349,6 +362,9 @@ impl Node {
             // Not a repository: New agent shows no branch.
             "git" => {
                 json!({ "code": 128, "out": "", "err": "fatal: not a git repository (or any of the parent directories): .git" })
+            }
+            "worktree" => {
+                json!({ "made": true, "keys": [], "unseen": 0, "holds": null, "whole": true })
             }
             "files" => json!({ "paths": [], "capped": false }),
             "pickPath" => json!({ "path": null }),
@@ -525,7 +541,7 @@ impl Rect {
 }
 
 /// Every view laid out, in tree order (a view before what it holds), with whether it is hidden.
-fn laid_out(app: &Headless) -> Vec<(u32, Rect, bool)> {
+pub fn laid_out(app: &Headless) -> Vec<(u32, Rect, bool)> {
     app.screen()
         .layout_nodes()
         .into_iter()

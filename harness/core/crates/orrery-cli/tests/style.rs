@@ -11,20 +11,17 @@
 //! `main` now latches the decision before anything writes, and these drive the
 //! **built binary** to prove it stayed latched.
 
+mod common;
+
 use std::process::{Command, Output};
 
 /// The byte that starts every escape sequence. If none of these reach stdout,
 /// nothing was painted.
-/// The shipped extensions folder, next to this test binary (`orrery` finds none beside itself).
-fn shipped() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_BIN_EXE_orrery")).with_file_name("extensions")
-}
-
 const ESC: u8 = 0x1b;
 
 fn orrery(args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
-    cmd.env("ORRERY_SHIPPED_DIR", shipped());
+    common::sandboxed(&mut cmd);
     cmd.args(args);
     // A test harness is not a terminal, so colour is off by default. Force it
     // on: that is the only way to prove the *other* rules still turn it off.

@@ -24,7 +24,8 @@ function convert(id, svg) {
     grads[attrs(g[1]).id] = stops[Math.floor((stops.length - 1) / 2)]; // a flat colour: the middle stop
   }
   const body = svg.replace(/<defs>.*?<\/defs>/gs, '').replace(/<linearGradient.*?<\/linearGradient>/gs, '');
-  const stack = [{ fill: '#000', dx: 0, dy: 0 }], parts = [];
+  // The drawing's own fill holds for every part with none: `none` there is an invisible box, not a black one.
+  const stack = [{ fill: attrs(/<svg([^>]*)>/.exec(svg)[1]).fill ?? '#000', dx: 0, dy: 0 }], parts = [];
   for (const t of body.matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>/g)) {
     const [, close, tag, raw, self] = t;
     if (tag === 'svg') continue;

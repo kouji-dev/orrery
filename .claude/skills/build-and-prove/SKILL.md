@@ -5,8 +5,8 @@ description: Implement a design and prove that it works. Use for every implement
 Read the design file of the run first, such as product/designs/run3.md. If it is wrong or incomplete, answer the current question with no and say why. Do not improvise a new design.
 
 ## Build (B1, B2)
-- Write the tests from the Targets section first, and see them fail for the right reason.
-- Make the smallest change that passes. Then clean up while the tests stay green.
+- Write the tests from the Targets section first. In the builder loop only one agent builds and runs them, at the end of the run (skill `orrery-builder`).
+- Make the smallest change that passes. Then clean up, before the tests run.
 - Copy the style of the code around you: names, structure, error handling.
 - Reuse shared parts. Never make a second version of something that exists.
 - Use subagents only for tasks marked as independent, each with its own files.

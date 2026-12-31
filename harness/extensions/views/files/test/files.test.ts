@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Agent } from "@getorrery/app";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
 import {
+  apart,
+  changedCount,
   changedLines,
   checkDisk,
   foundText,
@@ -42,6 +44,7 @@ import {
   statusOf,
   toDisk,
   toItems,
+  tooMany,
   type Listing,
 } from "../views/files";
 
@@ -207,13 +210,14 @@ describe("with the double", () => {
     app = createDouble({
       answers: {
         "exec git rev-parse --show-prefix": execOk("sub/\n"),
-        "exec git --no-optional-locks status --ignored --porcelain=v1 -z": execOk(" M sub/a.ts\0!! sub/dist/\0"),
+        "exec git --no-optional-locks status --untracked-files=normal --ignored=matching --porcelain=v1 -z": execOk(" M sub/a.ts\0!! sub/dist/\0!! sub/.venv/.gitignore\0!! sub/lib/.gitignore\0"),
+        "exec git ls-files -z -- .venv lib": execOk("lib/a.ts\0"),
         "exec git --no-optional-locks diff --numstat -z HEAD": execOk("3\t1\tsub/a.ts\0"),
       },
     }).install();
     const s = await loadStatus("/r/sub");
     expect([...s.files]).toEqual([["a.ts", "M"]]);
-    expect([...s.ignored]).toEqual(["dist"]);
+    expect([...s.ignored]).toEqual(["dist", ".venv/.gitignore", "lib/.gitignore", ".venv"]);
     expect(s.counts.get("a.ts")).toEqual({ add: 3, del: 1 });
     // No first commit (the diff fails): the marks without counts.
     app.answers["exec git --no-optional-locks diff --numstat -z HEAD"] = execOk("", 128, "fatal: bad revision 'HEAD'");
@@ -430,9 +434,39 @@ describe("a file's changes since the last commit", () => {
     expect(changedLines(diff)).toEqual([1, 4, 23]);
     expect(changedLines("")).toEqual([]);
     app = createDouble({ answers: { "exec git --no-optional-locks diff -U0 --no-color HEAD -- ./a.ts": execOk(diff) } }).install();
-    expect(await loadChangedLines("/p/a.ts")).toEqual([1, 4, 23]);
+    // One added, two replaced by two, one removed.
+    expect(await loadChangedLines("/p/a.ts")).toEqual({ at: [1, 4, 23], count: 6 });
+    app.answers["exec git --no-optional-locks diff -U0 --no-color HEAD -- ./a.ts"] = { ...execOk(diff), truncated: true };
+    expect(await loadChangedLines("/p/a.ts")).toEqual({ at: [1, 4, 23] });
+    expect(changedCount("")).toBe(0);
     app.answers["exec git --no-optional-locks diff -U0 --no-color HEAD -- ./a.ts"] = execOk("", 128, "fatal: bad revision 'HEAD'");
-    expect(await loadChangedLines("/p/a.ts")).toEqual([]);
+    expect(await loadChangedLines("/p/a.ts")).toEqual({ at: [] });
+  });
+
+  it("knows a comparison that would hold the view: too many lines changed in too many", () => {
+    const long = (n: number, line = "}") => `${line}\n`.repeat(n);
+    const file = long(130_000);
+    // Two far edits are two lines; git's count wins, when there is one.
+    const far = `x\n${long(129_998)}x\n`;
+    expect(tooMany(file, far)).toBe(false);
+    expect(tooMany(file, far, 4000)).toBe(true);
+    // Pretty JSON: the same short lines over and over, some of them changed all through it.
+    const spread = `${long(50)}x\n`.repeat(2549);
+    expect(tooMany(file, spread)).toBe(true);
+    expect(tooMany(file, spread, 4)).toBe(false);
+    // A change in one place is quick, whatever git counted; so are a new file and a small one.
+    expect(tooMany(file, `${long(60_000)}x\n${long(69_999)}`, 200_000)).toBe(false);
+    expect(tooMany("", file)).toBe(false);
+    expect(tooMany(long(5000), long(5000, "x"))).toBe(false);
+  });
+
+  it("counts the lines two texts differ by, moved ones too", () => {
+    expect(apart("a\n", "a\n")).toBe(0);
+    expect(apart("a\nb\nc\n", "a\nx\nc\n")).toBe(2);
+    expect(apart("1\nx\nx\n2\n", "3\nx\nx\nx\n4\n")).toBe(5);
+    // One line moved to the end, and all of them turned around: one of these stays.
+    expect(apart("1\n2\n3\n4\n", "2\n3\n4\n1\n")).toBe(2);
+    expect(apart("1\n2\n3\n4", "4\n3\n2\n1")).toBe(6);
   });
 
   it("goes to the next change down or up, around the ends", () => {

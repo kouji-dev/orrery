@@ -255,7 +255,7 @@ function Flyout(p: { s: () => Show }) {
   const x = () => Math.round(Math.max(MARGIN, Math.min(at().x, W() - w() - MARGIN)));
   const y = () => Math.round(Math.max(MARGIN, Math.min(at().y, H() - tall() - MARGIN)));
   const most = () => Math.min(640, H() - 2 * MARGIN);
-  effect(() => void (tall() && flyoutAt("comments", { x: x(), y: y(), w: w(), h: tall() })));
+  effect(() => void (tall() && flyoutAt("comments", { x: x(), y: y(), w: w(), h: tall(), r: radius.lg })));
   cleanup(() => flyoutAt("comments", null));
   cleanup(keymap.bind({ escape: back }, { when: "always" }));
   cleanup(escCloses(back));

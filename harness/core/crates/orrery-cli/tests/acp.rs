@@ -48,6 +48,7 @@ impl Editor {
         let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
             .args(args)
             .env("ORRERY_SHIPPED_DIR", common::shipped())
+            .env_remove("ORRERY_HOME")
             .env("HOME", home)
             .env("USERPROFILE", home)
             .env("ProgramData", home.join("ProgramData"))

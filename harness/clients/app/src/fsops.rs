@@ -60,6 +60,21 @@ pub fn serve(core: &Core) {
         // git may take seconds on a large repository: not on the UI thread.
         std::thread::spawn(move || call.reply(git(&folder, &args)));
     });
+    // What else is in a worktree Delete may remove (`orrery.worktree { folder }`, [`worktree_holds`], and `keys`: those
+    // of the person's file for which nothing is removed). This computer only: the shell asks for no other.
+    core.shell.handle("orrery.worktree", move |call| {
+        let folder = call.data()["folder"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        std::thread::spawn(move || {
+            let (made, strange) = made_and_strange(orrery_config::ade::user_path());
+            call.reply(worktree_holds(&folder, &made).map(|mut v| {
+                v["keys"] = json!(strange);
+                v
+            }));
+        });
+    });
     // Go to's files (`orrery.files { folder, machine }` -> `{ paths, capped }`): the shell's own call, so no
     // consent, but only the workspace or an open agent's folder, listed on the machine it is on.
     let c = core.clone();
@@ -96,11 +111,12 @@ pub fn serve(core: &Core) {
 ///
 /// # Errors
 ///
-/// The arguments are not one of the five shapes, each named in the message.
+/// The arguments are not one of these shapes, each named in the message.
 ///
 /// Deleting a session (audit A18) adds two, for a worktree Orrery made only (`made`, [`made_worktrees`]):
 /// `worktree remove <dir>` and `branch -d <branch>`. Never `--force` or `-D`: git keeps a worktree with changes and a
-/// branch not merged, and says so in `err`.
+/// branch not merged, and says so in `err`. Before them it looks at what would go (`ui/spawn.ts`): what is not
+/// committed or ignored, commits not merged or on no branch, a submodule, and the main repository's folder.
 pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let plain = |s: &str| !s.is_empty() && !s.starts_with('-');
@@ -108,7 +124,32 @@ pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, S
         ["branch", "--list", "--format=%(refname:short)"]
         | ["branch", "--list", "--remotes", "--format=%(refname:short)"]
         | ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]
-        | ["diff", "--shortstat", "HEAD"] => Ok(true),
+        | ["diff", "--shortstat", "HEAD"]
+        | ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        | [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--ignore-submodules=none",
+        ]
+        | ["ls-files", "--", ".gitmodules"]
+        | [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--remotes",
+            "--tags",
+        ] => Ok(true),
+        ["rev-list", "--count", tip, "--not", "HEAD"]
+            if tip.strip_prefix("refs/heads/").is_some_and(plain) =>
+        {
+            Ok(true)
+        }
         ["worktree", "add", dir, branch] if plain(dir) && plain(branch) => Ok(false),
         ["worktree", "add", "-b", branch, dir] if plain(dir) && plain(branch) => Ok(false),
         ["worktree", "remove", dir] if plain(dir) => {
@@ -137,7 +178,7 @@ pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, S
             }
         }
         _ => Err(error(
-            "the shell asks git only for `branch --list` (with `--remotes` or not), `rev-parse`, `diff --shortstat HEAD`, `worktree add <folder> <branch>`, and for a worktree Orrery made `worktree remove <folder>` and `branch -d <branch>`: anything else is run in a terminal",
+            "the shell asks git only for `branch --list` (with `--remotes` or not), `rev-parse`, `diff --shortstat HEAD`, `worktree add <folder> <branch>`, what a worktree holds (`status`, `ls-files -- .gitmodules`, `rev-list --count`), and for a worktree Orrery made `worktree remove <folder>` and `branch -d <branch>`: anything else is run in a terminal",
         )),
     }
 }
@@ -146,15 +187,19 @@ pub fn git_allowed(args: &[String], made: &[(String, String)]) -> Result<bool, S
 /// layer: a repository cannot ask for its folders to be removed), leaving out a folder another session also uses. The
 /// file itself, never its copy: what git may remove is not read from a setup of before.
 fn made_worktrees(file: Option<PathBuf>) -> Vec<(String, String)> {
+    let (made, strange) = made_and_strange(file);
+    if strange.is_empty() { made } else { Vec::new() }
+}
+
+/// [`made_worktrees`], and the keys no one knows for which it answers none: `dri = ` in another row, or
+/// `[[sesions]]`, may name the same folder.
+fn made_and_strange(file: Option<PathBuf>) -> (Vec<(String, String)>, Vec<String>) {
     file.and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|t| orrery_config::ade::AdeConfig::parse_noting(&t, "").ok())
-        // `dri = ` in another row, or `[[sesions]]`, may name the same folder: nothing is removed then.
-        .filter(|(_, unknown)| {
-            !unknown
-                .iter()
-                .any(|k| !k.contains('.') || k.starts_with("sessions."))
+        .map(|(c, mut unknown)| {
+            unknown.retain(|k| !k.contains('.') || k.starts_with("sessions."));
+            (made_of(&c.sessions), unknown)
         })
-        .map(|(c, _)| made_of(&c.sessions))
         .unwrap_or_default()
 }
 
@@ -185,36 +230,319 @@ fn git(folder: &str, args: &[String]) -> Result<Value, String> {
     } else {
         Vec::new()
     };
-    let read_only = git_allowed(args, &made)?;
-    if !Path::new(folder).is_dir() {
-        return Err(refused(
-            format!("`{folder}` is not a folder on this computer"),
-            "type the full path of the folder the agent starts in",
-        ));
+    git_in(folder, args, &made)
+}
+
+/// `orrery.git` with the worktrees git may remove given (`made`, as [`git_allowed`] takes them).
+///
+/// # Errors
+///
+/// A command [`git_allowed`] refuses, a folder that is not there (`"code": "missing"`), a worktree to remove that a
+/// program still uses or that holds what git must not reach ([`inside`]), or git that could not run. A refusal of
+/// git's own is no error: it is in the answer.
+///
+/// `status` answers two fields more: `sum`, which changes with any line of it, and `more`, true when `out` is cut.
+pub fn git_in(folder: &str, args: &[String], made: &[(String, String)]) -> Result<Value, String> {
+    let read_only = git_allowed(args, made)?;
+    is_here(folder)?;
+    let mut before: &[&str] = if read_only {
+        // A read takes no lock: an agent's own git in that folder is never made to wait.
+        &["--no-optional-locks"]
+    } else {
+        &[]
+    };
+    if let [cmd, what, dir] = args
+        && cmd == "worktree"
+        && what == "remove"
+    {
+        // Read again here: the shell looked a moment ago.
+        if let Some(held) = inside(Path::new(dir))?.0 {
+            return Err(refused(
+                held.why(),
+                "Move it away, then delete the session again",
+            ));
+        }
+        #[cfg(windows)]
+        free(Path::new(dir))?;
+        // Git looks for new files as the person's setting says, and one that hides them would lose them.
+        before = &["-c", "status.showUntrackedFiles=all"];
     }
+    let out = run_git(folder, before, args)?;
+    let mut answer = json!({
+        "code": out.status.code().unwrap_or(-1),
+        "err": String::from_utf8_lossy(&out.stderr),
+    });
+    let mut shown = out.stdout.as_slice();
+    if args.first().is_some_and(|a| a == "status") {
+        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+        let mut sum = DefaultHasher::new();
+        shown.hash(&mut sum);
+        answer["sum"] = json!(format!("{:x}", sum.finish()));
+        answer["more"] = json!(shown.len() > STATUS_CAP);
+        shown = whole_fields(shown, STATUS_CAP);
+    }
+    answer["out"] = json!(String::from_utf8_lossy(shown));
+    Ok(answer)
+}
+
+/// As much of `status` as the shell is given: some 10 000 files.
+const STATUS_CAP: usize = 1024 * 1024;
+
+/// `out`, or its fields that end within `cap`.
+fn whole_fields(out: &[u8], cap: usize) -> &[u8] {
+    if out.len() <= cap {
+        return out;
+    }
+    let end = out[..cap].iter().rposition(|b| *b == 0);
+    &out[..end.map_or(0, |at| at + 1)]
+}
+
+fn is_here(folder: &str) -> Result<(), String> {
+    if Path::new(folder).is_dir() {
+        return Ok(());
+    }
+    Err(json!({
+        "refused": {
+            "why": format!("`{folder}` is not a folder on this computer"),
+            "fix": "type the full path of the folder the agent starts in",
+        },
+        "code": "missing",
+    })
+    .to_string())
+}
+
+/// `git <before> -C <folder> <args>`, in English whatever the person's language: the shell reads some of its words.
+fn run_git<S: AsRef<std::ffi::OsStr>>(
+    folder: &str,
+    before: &[&str],
+    args: &[S],
+) -> Result<std::process::Output, String> {
     let mut command = std::process::Command::new("git");
-    // A read takes no lock: an agent's own git in that folder is never made to wait.
-    if read_only {
-        command.arg("--no-optional-locks");
-    }
     command
+        .args(before)
         .arg("-C")
         .arg(folder)
         .args(args)
+        .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    let out = command.output().map_err(|e| {
+    command.output().map_err(|e| {
         refused(
             format!("git could not run ({e})"),
             "install git and put it on PATH, then open New agent again",
         )
-    })?;
+    })
+}
+
+/// What `status` does not say of a worktree Delete may remove (`orrery.worktree { folder }`), each of which git would
+/// lose without a word: `{ made, unseen, holds, whole }`.
+/// - `made`: it is one of `made`, so `worktree remove` is allowed.
+/// - `unseen`: its files marked so that git does not look at them (`skip-worktree`, `assume-unchanged`) that are on
+///   disk. Whether they were edited is not known: only a sparse checkout's, which are not there, are left out.
+/// - `holds`: what it holds that must not go, in words ([`inside`]); null when nothing was found.
+/// - `whole`: false when there was too much to look through.
+///
+/// # Errors
+///
+/// A folder that is not there (`"code": "missing"`) or cannot be read, or git that could not list its files.
+pub fn worktree_holds(folder: &str, made: &[(String, String)]) -> Result<Value, String> {
+    use orrery_transport::view::same_folder;
+    is_here(folder)?;
+    let dir = Path::new(folder);
+    let out = run_git(folder, &["--no-optional-locks"], &["ls-files", "-v", "-z"])?;
+    if !out.status.success() {
+        return Err(error(String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let unseen = String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|l| l.split_once(' '))
+        .filter(|(mark, file)| {
+            mark.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase())
+                && dir.join(file).symlink_metadata().is_ok()
+        })
+        .count();
+    let (held, whole) = inside(dir)?;
     Ok(json!({
-        "code": out.status.code().unwrap_or(-1),
-        "out": String::from_utf8_lossy(&out.stdout),
-        "err": String::from_utf8_lossy(&out.stderr),
+        "made": made.iter().any(|(d, _)| same_folder(Path::new(d), dir)),
+        "unseen": unseen,
+        "holds": held.map(|h| h.why()),
+        "whole": whole,
     }))
+}
+
+/// What a worktree must not be removed with, its path from the worktree's top.
+#[derive(Debug, PartialEq)]
+enum Held {
+    /// Another repository or a worktree of one: git calls it an ignored folder, and says nothing of what it holds.
+    Repository(String),
+    /// A junction to a folder outside.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Link(String),
+}
+
+impl Held {
+    fn why(&self) -> String {
+        match self {
+            Self::Repository(at) => format!("{at} in it is a repository of its own"),
+            Self::Link(at) => {
+                format!("{at} in it leads to a folder outside, which git would empty")
+            }
+        }
+    }
+}
+
+/// The most entries [`inside`] reads.
+const INSIDE_CAP: usize = 500_000;
+
+/// The first thing in the worktree `dir` it must not be removed with, and whether all of it was looked at. Git 2.45
+/// for Windows deletes what is behind a junction (`mklink /J`, proved by hand), so one that leads outside keeps the
+/// worktree; elsewhere a link is only unlinked.
+///
+/// Limits: a bare repository has no `.git` and is not seen; a link to a folder is one whatever its kind.
+fn inside(dir: &Path) -> Result<(Option<Held>, bool), String> {
+    let unread =
+        |at: &Path, e: std::io::Error| error(format!("{} cannot be read ({e})", at.display()));
+    #[cfg(windows)]
+    let root = std::fs::canonicalize(dir).map_err(|e| unread(dir, e))?;
+    let named = |p: &Path| {
+        let p = p.strip_prefix(dir).unwrap_or(p);
+        p.to_string_lossy().replace('\\', "/")
+    };
+    let (mut folders, mut seen) = (vec![dir.to_owned()], 0);
+    while let Some(at) = folders.pop() {
+        let entries = match std::fs::read_dir(&at) {
+            Ok(l) => l,
+            // Gone since it was listed: a build or a test cleaning up.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && at != dir => continue,
+            Err(e) => return Err(unread(&at, e)),
+        };
+        for entry in entries {
+            seen += 1;
+            if seen > INSIDE_CAP {
+                return Ok((None, false));
+            }
+            let entry = entry.map_err(|e| unread(&at, e))?;
+            if entry.file_name() == ".git" && at != dir {
+                return Ok((Some(Held::Repository(named(&at))), true));
+            }
+            let kind = entry.file_type().map_err(|e| unread(&entry.path(), e))?;
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+            #[cfg(windows)]
+            if kind.is_symlink()
+                && let Ok(to) = std::fs::canonicalize(entry.path())
+                && to.is_dir()
+                && !to.starts_with(&root)
+            {
+                return Ok((Some(Held::Link(named(&entry.path()))), true));
+            }
+        }
+    }
+    Ok((None, true))
+}
+
+/// Whether git can remove all of `dir`, asked before it starts: Windows keeps a folder a program runs in and a file it
+/// has open, git finds out halfway, and what it deleted by then is gone. So everything in it is opened as a delete
+/// opens it, and nothing is changed. A program that just ended may hold one a moment longer: 2 s of waits in all.
+///
+/// A rename there and back would be quicker and is wrong both ways (proved in the tests): it is refused for the node's
+/// own watch on a file in it, which git's delete does not mind, and passes while a program of its own runs.
+///
+/// Limits: a file opened between this and git's delete is not seen; 45 000 files take about 4 s.
+#[cfg(windows)]
+fn free(dir: &Path) -> Result<(), String> {
+    let mut held = deletable(dir, true);
+    // The one that was held alone is tried again, then all of it: a big worktree takes longer to read than the 2 s.
+    for _ in 0..20 {
+        let Err((path, _)) = held else { break };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        held = deletable(&path, path.is_dir());
+        if held.is_ok() {
+            held = deletable(dir, true);
+        }
+    }
+    held.map_err(|(path, e)| {
+        if e.raw_os_error() == Some(IN_USE) {
+            refused(
+                format!("a program still uses {}", path.display()),
+                "Close it, then delete the session again",
+            )
+        } else {
+            refused(
+                format!("{} cannot be deleted ({e})", path.display()),
+                "Give your user the right to delete it, then delete the session again",
+            )
+        }
+    })
+}
+
+/// Windows' `ERROR_SHARING_VIOLATION`.
+#[cfg(windows)]
+const IN_USE: i32 = 32;
+
+/// The first of `path` (a folder: `dir`) and what is in it that could not be deleted, and why. A link is looked at,
+/// never what it leads to.
+#[cfg(windows)]
+fn deletable(path: &Path, dir: bool) -> Result<(), (PathBuf, std::io::Error)> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const DELETE: u32 = 0x0001_0000;
+    const WRITE: u32 = 0x2;
+    // A folder opens only with the first; the second opens a link itself.
+    const BACKUP_SEMANTICS_AND_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
+    let open = |access: u32| {
+        std::fs::OpenOptions::new()
+            .access_mode(access)
+            .custom_flags(BACKUP_SEMANTICS_AND_REPARSE_POINT)
+            .open(path)
+    };
+    let failed = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err((path.to_owned(), e)),
+    };
+    if !dir {
+        // A running program's file opens for a delete, which then fails: only a write is refused at the open. A
+        // read-only file refuses a write too, and git deletes it.
+        let Err(no) = open(DELETE | WRITE) else {
+            return Ok(());
+        };
+        return match open(DELETE) {
+            Ok(file) if no.raw_os_error() == Some(IN_USE) && links(&file) < 2 => failed(no),
+            Ok(_) => Ok(()),
+            Err(e) => failed(e),
+        };
+    }
+    let entries = match open(DELETE).and_then(|_| std::fs::read_dir(path)) {
+        Ok(l) => l,
+        Err(e) => return failed(e),
+    };
+    for entry in entries {
+        match entry.and_then(|x| Ok((x.path(), x.file_type()?.is_dir()))) {
+            Ok((path, dir)) => deletable(&path, dir)?,
+            Err(e) => return failed(e),
+        }
+    }
+    Ok(())
+}
+
+/// How many names the file has. A running program's file with another name is deleted here all the same: pnpm links
+/// every checkout's packages to one store, so another folder's dev server does not keep this one. 1 when not known.
+#[cfg(windows)]
+fn links(file: &std::fs::File) -> u32 {
+    use std::os::windows::io::{AsRawHandle as _, RawHandle};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        // `BY_HANDLE_FILE_INFORMATION`: thirteen `u32`, the eleventh `nNumberOfLinks`.
+        fn GetFileInformationByHandle(file: RawHandle, info: *mut [u32; 13]) -> i32;
+    }
+    let mut info = [0; 13];
+    // SAFETY: the handle is `file`'s, open through the call, and `info` is the size the call writes.
+    match unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) } {
+        0 => 1,
+        _ => info[10],
+    }
 }
 
 /// Go to lists the workspace (this computer's) or the folder of an agent open on `machine`; nothing else.
@@ -648,6 +976,315 @@ mod tests {
             ])
             .is_empty()
         );
+    }
+
+    /// What Delete reads of a worktree before it asks, each exactly, and nothing near it.
+    #[test]
+    fn delete_may_look_at_a_worktree_and_nothing_more() {
+        let status = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--ignore-submodules=none",
+        ];
+        let only = |tip: &str, but: &str| s(&["rev-list", "--count", tip, "--not", but]);
+        let none = [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--remotes",
+            "--tags",
+        ];
+        for ok in [
+            s(&["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+            s(&status),
+            s(&["ls-files", "--", ".gitmodules"]),
+            s(&none),
+            only("refs/heads/fix/login", "HEAD"),
+        ] {
+            assert_eq!(git_allowed(&ok, &[]), Ok(true), "{ok:?}");
+        }
+        for bad in [
+            s(&["rev-parse", "--git-common-dir"]),
+            s(&status[..6]),
+            s(&["status"]),
+            s(&["ls-files"]),
+            s(&["ls-files", "--", "."]),
+            s(&none[..6]),
+            only("HEAD", "HEAD"),
+            only("refs/heads/fix", "main"),
+            only("refs/heads/fix", "--all"),
+            only("refs/heads/", "HEAD"),
+            only("refs/heads/-x", "HEAD"),
+            only("--output=x", "HEAD"),
+        ] {
+            let why = git_allowed(&bad, &[]).unwrap_err();
+            assert!(why.contains("rev-list --count"), "{bad:?}: {why}");
+        }
+    }
+
+    /// A repository in `at` with a worktree `fix` beside it that holds `src/a.txt`; answers the worktree.
+    fn worktree(at: &Path) -> PathBuf {
+        let repo = at.join("repo");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(repo.join("src/a.txt"), "a").unwrap();
+        std::fs::write(repo.join(".gitignore"), "*.exe\n/ignored\n").unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &["add", "."],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "a",
+            ],
+            &["worktree", "add", "-q", "-b", "fix", "../fix"],
+        ] {
+            assert!(ran(&repo, args), "{args:?}");
+        }
+        at.join("fix")
+    }
+
+    fn ran(folder: &Path, args: &[&str]) -> bool {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .output()
+            .unwrap();
+        eprintln!("{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        out.status.success()
+    }
+
+    /// `git worktree remove` as the shell asks for it, of a worktree Orrery made.
+    fn removed(dir: &Path) -> Result<Value, String> {
+        let name = dir.to_string_lossy().into_owned();
+        let repo = dir.with_file_name("repo");
+        git_in(
+            &repo.to_string_lossy(),
+            &s(&["worktree", "remove", &name]),
+            &[(name.clone(), "fix".into())],
+        )
+    }
+
+    /// `mklink /J`: git empties the folder behind it. One inside the worktree (pnpm's) keeps nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_to_a_folder_outside_keeps_the_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let link = |at: &Path, to: &Path| {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([at, to])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        let outside = tmp.path().join("other");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(dir.join("ignored")).unwrap();
+        std::fs::write(outside.join("kept.txt"), "k").unwrap();
+        link(&dir.join("ignored").join("in"), &dir.join("src"));
+        assert_eq!(inside(&dir), Ok((None, true)));
+        let out = dir.join("ignored").join("out");
+        link(&out, &outside);
+        assert_eq!(
+            inside(&dir),
+            Ok((Some(Held::Link("ignored/out".into())), true))
+        );
+        assert!(
+            removed(&dir)
+                .unwrap_err()
+                .contains("ignored/out in it leads")
+        );
+        assert!(outside.join("kept.txt").exists());
+        assert!(dir.join("src/a.txt").exists());
+        std::fs::remove_dir(&out).unwrap();
+        assert_eq!(removed(&dir).unwrap()["code"], 0);
+        assert!(!dir.exists());
+    }
+
+    /// Git says "ignored folder" of a clone in one, and nothing of the work in it.
+    #[test]
+    fn a_repository_in_an_ignored_folder_keeps_the_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let nested = dir.join("ignored").join("clone");
+        std::fs::create_dir_all(&nested).unwrap();
+        assert!(ran(&nested, &["init", "-q"]));
+        let why = removed(&dir).unwrap_err();
+        assert!(why.contains("ignored/clone in it is a repository"), "{why}");
+        assert!(nested.join(".git").exists());
+    }
+
+    /// Edits to a file git was told not to look at are in no `status`; a sparse checkout's files are not there to lose.
+    #[test]
+    fn a_file_git_does_not_look_at_is_counted_while_it_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let unseen = || {
+            let v = worktree_holds(&dir.to_string_lossy(), &[]).unwrap();
+            assert_eq!(v["made"], false);
+            v["unseen"].clone()
+        };
+        assert_eq!(unseen(), 0);
+        assert!(ran(&dir, &["update-index", "--skip-worktree", "src/a.txt"]));
+        assert!(ran(
+            &dir,
+            &["update-index", "--assume-unchanged", ".gitignore"]
+        ));
+        assert_eq!(unseen(), 2);
+        std::fs::remove_file(dir.join("src/a.txt")).unwrap();
+        assert_eq!(unseen(), 1);
+    }
+
+    /// `status.showUntrackedFiles = no` hides new files from git's own check too.
+    #[test]
+    fn a_new_file_keeps_the_worktree_whatever_the_persons_setting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        assert!(ran(&dir, &["config", "status.showUntrackedFiles", "no"]));
+        std::fs::write(dir.join("new.txt"), "n").unwrap();
+        let said = removed(&dir).unwrap();
+        assert_ne!(said["code"], 0, "{said}");
+        assert!(dir.join("new.txt").exists());
+    }
+
+    /// A long `status` is cut at a whole line, says so, and its sum still tells two of them apart.
+    #[test]
+    fn a_long_status_is_cut_and_summed_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let status = || {
+            let args = s(&[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--branch",
+                "--untracked-files=all",
+                "--ignored=matching",
+                "--ignore-submodules=none",
+            ]);
+            git_in(&dir.to_string_lossy(), &args, &[]).unwrap()
+        };
+        let clean = status();
+        assert_eq!(clean["more"], false);
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        assert_ne!(status()["sum"], clean["sum"]);
+        assert_eq!(whole_fields(b"?? a\0?? b\0", 10), b"?? a\0?? b\0");
+        assert_eq!(whole_fields(b"?? a\0?? b\0", 9), b"?? a\0");
+        assert_eq!(whole_fields(b"?? a\0", 3), b"");
+    }
+
+    /// `program` running in `at` until it is dropped.
+    #[cfg(windows)]
+    struct Runs {
+        child: std::process::Child,
+        // Kept open: what it writes next goes nowhere, quietly.
+        _said: std::io::BufReader<std::process::ChildStdout>,
+    }
+    #[cfg(windows)]
+    impl Runs {
+        fn new(program: &Path, at: &Path) -> Self {
+            use std::io::BufRead as _;
+            let mut child = std::process::Command::new(program)
+                .args(["/Q", "/K", "echo ready"])
+                .current_dir(at)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            // It holds its folder once it says so; then it waits for a line.
+            let mut said = std::io::BufReader::new(child.stdout.take().unwrap());
+            said.read_line(&mut String::new()).unwrap();
+            Self { child, _said: said }
+        }
+    }
+    #[cfg(windows)]
+    impl Drop for Runs {
+        fn drop(&mut self) {
+            self.child.kill().unwrap();
+            self.child.wait().unwrap();
+        }
+    }
+
+    /// What git would find out halfway, after deleting other files, is known before it starts.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_use_is_not_touched() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let file = dir.join("src").join("a.txt");
+        let refused_for = |at: &Path| {
+            let why = free(&dir).expect_err("in use");
+            let named = json!(format!("a program still uses {}", at.display()));
+            assert!(why.contains(&named.to_string()), "{why}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "a", "whole");
+        };
+        let cmd = PathBuf::from(std::env::var("ComSpec").unwrap());
+        for at in [&dir, &dir.join("src")] {
+            let runs = Runs::new(&cmd, at);
+            refused_for(at);
+            drop(runs);
+            assert_eq!(free(&dir), Ok(()), "free once it ended");
+        }
+        // A program of the worktree's own that runs elsewhere: a rename of the folder would pass.
+        let own = dir.join("src").join("own.exe");
+        std::fs::copy(&cmd, &own).unwrap();
+        let runs = Runs::new(&own, tmp.path());
+        refused_for(&own);
+        drop(runs);
+        assert_eq!(free(&dir), Ok(()));
+        // As the C runtime opens a file: others may read and write it, not delete it.
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&file)
+            .unwrap();
+        refused_for(&file);
+        drop(open);
+        assert_eq!(free(&dir), Ok(()));
+    }
+
+    /// The node's own watches on a worktree (the folder, a file in it) do not keep it, nor does a running program whose
+    /// file has another name elsewhere (pnpm's store): git removes it all the same.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_folder_is_free() {
+        use notify::Watcher as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = worktree(tmp.path());
+        let mut folder = notify::recommended_watcher(|_| {}).unwrap();
+        folder
+            .watch(&dir, notify::RecursiveMode::Recursive)
+            .unwrap();
+        let mut file = notify::recommended_watcher(|_| {}).unwrap();
+        file.watch(
+            &dir.join("src").join("a.txt"),
+            notify::RecursiveMode::NonRecursive,
+        )
+        .unwrap();
+        assert!(std::fs::rename(&dir, tmp.path().join("aside")).is_err());
+        let linked = dir.join("src").join("linked.exe");
+        std::fs::copy(std::env::var("ComSpec").unwrap(), &linked).unwrap();
+        std::fs::hard_link(&linked, tmp.path().join("store.exe")).unwrap();
+        let _runs = Runs::new(&linked, tmp.path());
+        assert_eq!(free(&dir), Ok(()));
+        let args = ["worktree", "remove", &dir.to_string_lossy()];
+        assert!(ran(&tmp.path().join("repo"), &args));
+        assert!(!dir.exists());
     }
 
     #[test]

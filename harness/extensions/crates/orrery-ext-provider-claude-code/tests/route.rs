@@ -4,6 +4,8 @@
 //! One sandbox at a time, by [`ONE`]: the fake's script is this process's
 //! environment, and the pool is the process's and holds three.
 
+mod mock;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -89,12 +91,15 @@ fn set_env(name: &str, value: &str) {
     unsafe { std::env::set_var(name, value) };
 }
 
+#[allow(unsafe_code)]
 fn sandbox_with(turns: &str, settings: &[(&str, &str)], status: &str) -> Sandbox {
     let one = ONE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = tempfile::tempdir().expect("a sandbox");
     let log = dir.path().join("log.jsonl");
+    // SAFETY: as in `set_env`. Left by the test of the real program: with it the fake starts that one.
+    unsafe { std::env::remove_var("FAKE_CLAUDE_REAL") };
     set_env("FAKE_CLAUDE_TURNS", turns);
     set_env(
         "FAKE_CLAUDE_DIR",
@@ -632,9 +637,9 @@ async fn the_real_program_against_a_mock() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let home = tempfile::tempdir().unwrap();
-    let mock = mock_server();
+    let mock = mock::Mock::new(|_| mock::Reply::Text("hello from mock"));
     set_env("FAKE_CLAUDE_REAL", &program);
-    set_env("FAKE_CLAUDE_MOCK", &mock);
+    set_env("FAKE_CLAUDE_MOCK", &mock.url);
     set_env("FAKE_CLAUDE_HOME", &home.path().display().to_string());
     let table = ProviderSettings::new().with("command", fake().display().to_string());
     let broker: Arc<dyn BrokerFacade> = Arc::new(Running {
@@ -650,38 +655,4 @@ async fn the_real_program_against_a_mock() {
         }
     }
     assert!(said.contains("hello from mock"), "{said}");
-}
-
-/// A Messages API of one answer, on loopback.
-fn mock_server() -> String {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        const SSE: &str = concat!(
-            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_mock\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"mock\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n",
-            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
-            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello from mock\"}}\n\n",
-            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
-            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
-            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
-        );
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut buffer = vec![0u8; 256 * 1024];
-            let _ = stream.read(&mut buffer);
-            let head = String::from_utf8_lossy(&buffer);
-            let reply = if head.starts_with("POST /v1/messages") {
-                format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{SSE}",
-                    SSE.len()
-                )
-            } else {
-                "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-                    .to_owned()
-            };
-            let _ = stream.write_all(reply.as_bytes());
-        }
-    });
-    url
 }

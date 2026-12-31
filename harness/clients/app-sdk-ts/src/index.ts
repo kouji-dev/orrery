@@ -179,6 +179,19 @@ export interface ExecResult {
   truncated: boolean;
 }
 
+/** A part of a text file, as `readTextPart` answers it. */
+export interface TextPart {
+  text: string;
+  /** The bytes it holds, from `from` up to, not with, `to`: the next part starts at `to`, none when `to` is `size`. */
+  from: number;
+  to: number;
+  /** The file's size in bytes and when it was written (ms since 1970), as this part was read: another one in the next part means the file changed. */
+  size: number;
+  modified: number;
+  /** Not UTF-8: its bad bytes read as U+FFFD. */
+  lossy?: boolean;
+}
+
 export interface DirEntry {
   name: string;
   kind: "file" | "dir" | "link";
@@ -542,6 +555,7 @@ export interface AppBridge {
 
   exec(cmd: string, args: string[], options: ExecOptions): Promise<Result<ExecResult>>;
   readTextFile(path: string): Promise<Result<string>>;
+  readTextPart(path: string, from: number): Promise<Result<TextPart>>;
   readImage(path: string): Promise<Result<string>>;
   writeTextFile(path: string, text: string): Promise<Result<null>>;
   listDir(path: string): Promise<Result<DirEntry[]>>;
@@ -658,8 +672,15 @@ export const openUrl = (url: string): Promise<Result<void>> => bridge().openUrl(
 /** Run a program to its end (needs `[requires] spawn`). Not a terminal: output comes when it exits, capped at 4 MiB. */
 export const exec = (cmd: string, args: string[] = [], options: ExecOptions = {}): Promise<Result<ExecResult>> =>
   bridge().exec(cmd, args, options);
-/** Needs `[requires] read`. */
+/** Needs `[requires] read`. Up to 4 MiB: over it, `readTextPart`. */
 export const readTextFile = (path: string): Promise<Result<string>> => bridge().readTextFile(path);
+/**
+ * The part of a text file of any size that starts at byte `from`: at most 4 MiB, ended after its last line end (at a
+ * whole character when it holds none), so the parts read one after the other, each from the last one's `to`, join to
+ * the file. Past the end the text is empty. Needs `[requires] read`. A machine whose Orrery is older answers
+ * `code: "unsupported"`; an app older than it has no `readTextPart`.
+ */
+export const readTextPart = (path: string, from: number): Promise<Result<TextPart>> => bridge().readTextPart(path, from);
 /**
  * An image file as a `data:` URL, for nsh's `Image` (needs `[requires] read`, as `readTextFile`). Only png, jpg, jpeg,
  * gif, webp and svg (its name and first bytes must agree), up to 5 MiB: anything else fails with why.

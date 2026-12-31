@@ -263,7 +263,7 @@ export function serveActions(tree: TreeHooks): () => void {
       await fileAt(s.root, abs, path);
       if (form === "preview" && !isMarkdown(abs)) throw new Error(`${relative(s.root, abs)} is not a Markdown file (.md, .markdown). Open it with files.open instead.`);
       if (form !== "preview" && (await loadCommitted(abs)) === undefined)
-        throw new Error(`No commit holds ${relative(s.root, abs)}: it is new, binary or outside a git repository, so there is nothing to compare. Open it with files.open instead.`);
+        throw new Error(`No commit holds ${relative(s.root, abs)}: it is new, binary, over 4 MB or outside a git repository, so there is nothing to compare. Open it with files.open instead.`);
       const why = await openInPane(abs, s.root, undefined, form);
       if (why) throw new Error(why);
       return { path: abs, view };

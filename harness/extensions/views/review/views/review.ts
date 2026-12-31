@@ -182,7 +182,7 @@ export type Side = "old" | "new";
 export const lineKey = (side: Side, line: number) => `L:${side}:${line}`;
 
 /** Where a line comment is: `{ side, line }` (line from 0), or nothing for a hunk's comment. */
-export function lineOfComment(c: Comment): { side: Side; line: number } | undefined {
+export function lineOfComment(c: Pick<Comment, "header">): { side: Side; line: number } | undefined {
   const m = /^L:(old|new):(\d+)$/.exec(c.header);
   return m ? { side: m[1] as Side, line: Number(m[2]) } : undefined;
 }
@@ -204,6 +204,30 @@ export function lineText(file: FilePatch, side: Side, line: number): string | un
   return undefined;
 }
 
+/** Each hunk's lines of `side`: the first in the file (from 0), how many, and the first as nsh counts them (`lineInPatch`). */
+function spans(file: FilePatch, side: Side) {
+  let from = 0;
+  return file.hunks.map((h) => {
+    const [start, n] = side === "old" ? [h.oldStart, h.oldLines] : [h.newStart, h.newLines];
+    const s = { line: start - 1, n, from };
+    from += n;
+    return s;
+  });
+}
+/**
+ * Line `line` (from 0) of the file as nsh's DiffView counts it in the file's patch: through the hunks' own lines, though the
+ * number it draws is the file's. Nothing for a line outside the hunks.
+ */
+export function lineInPatch(file: FilePatch, side: Side, line: number): number | undefined {
+  const s = spans(file, side).find((x) => line >= x.line && line < x.line + x.n);
+  return s && s.from + line - s.line;
+}
+/** The file's line (from 0) of the one DiffView calls `at` in its patch. */
+export function lineInFile(file: FilePatch, side: Side, at: number): number {
+  const s = spans(file, side).find((x) => at >= x.from && at < x.from + x.n);
+  return s ? s.line + at - s.from : at;
+}
+
 /** Set, replace or (with empty text) remove the comment on a line of `file`; the line's text is kept to quote. */
 export function setLineComment(comments: Comment[], file: FilePatch, side: Side, line: number, text: string): Comment[] {
   const header = lineKey(side, line);
@@ -215,12 +239,31 @@ export function setLineComment(comments: Comment[], file: FilePatch, side: Side,
   return [...rest, { path: file.path, header, where, text: t, at: Date.now(), ...(quote ? { quote } : {}) }];
 }
 
-/** A line comment whose quoted text is no longer at its line in `files` (the agent's diff now). */
+/**
+ * A line comment whose quoted text is no longer at its line in `files` (the agent's diff now). One with no quote was on an
+ * empty line: with no line there at all it moved too, or was written by a Review from before `lineInFile`, on another line.
+ */
 export function moved(c: Comment, files: FilePatch[]): boolean {
   const at = lineOfComment(c);
-  if (!at || !c.quote) return false;
+  if (!at) return false;
   const f = files.find((x) => x.path === c.path);
-  return !f || lineText(f, at.side, at.line)?.trim() !== c.quote;
+  return (f && lineText(f, at.side, at.line)?.trim()) !== (c.quote ?? "");
+}
+
+/** The longest line drawn with syntax colours, as in Changes (measured there): nsh looks through all of a line's words for each word. */
+export const LONG_LINE = 2_000;
+/** A line of `text` is longer than `LONG_LINE`. */
+export const hasLongLine = (text: string) => text.split("\n").some((l) => l.length > LONG_LINE);
+/** A patch's changes (runs of changed lines) times its lines, over which nsh, with no time limit, takes more than about a second (Changes' `HEAVY_PATCH`). */
+export const HEAVY_PATCH = 1e8;
+/** Why nsh would draw nothing of a patch, without a word, or hold the view: a hunk cut short, or too many changes. */
+export function undrawable(f: FilePatch): string | undefined {
+  const n = (h: Hunk, own: string) => h.lines.filter((l) => l[0] === " " || l[0] === own).length;
+  if (!f.hunks.every((h) => n(h, "-") === h.oldLines && n(h, "+") === h.newLines && h.lines.every((l) => /^[-+ \\]/.test(l))))
+    return `git's diff of ${f.path} cannot be read whole here: it is over 4 MB, or not lines.`;
+  const lines = f.hunks.flatMap((h) => [h.header, ...h.lines]);
+  const changes = lines.filter((l, i) => /^[-+]/.test(l) && !/^[-+]/.test(lines[i - 1])).length;
+  return changes * lines.length > HEAVY_PATCH ? `${f.path} has ${changes} changes in ${lines.length} lines: too many to draw.` : undefined;
 }
 
 /** A file's patch alone: its header lines and every hunk, what a DiffView draws for one file. */
@@ -410,10 +453,13 @@ export function patchCache(onChange: () => void) {
       const r = f.isNew ? await loadNewPatch(cwd, f.path) : await loadPatches(cwd, f.from ? [f.from, f.path] : [f.path]);
       if (g !== gen) return;
       const file = r.ok ? r.files.find((x) => x.path === f.path) : undefined;
+      const why = file && undrawable(file);
       put(
         f.path,
         !r.ok
           ? { state: "failed", why: r.why, fix: r.fix }
+          : why
+            ? { state: "failed", why, fix: "Read the file in Files (its row's menu), or run git diff on it in a terminal." }
           : file
             ? { state: "ok", file }
             : { state: "failed", why: `${f.path} has no changes now.`, fix: "Press r to read the diff again." },

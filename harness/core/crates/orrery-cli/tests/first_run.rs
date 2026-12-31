@@ -70,6 +70,7 @@ fn release() -> tempfile::TempDir {
         std::fs::write(ext.path().join("orrery.toml"), manifest).unwrap();
         std::fs::write(ext.path().join(program), "not a program").unwrap();
         let packed = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_HOME", rel.path().join("home"))
             .args(["ext", "pack"])
             .arg(ext.path())
             .args(["--lang", "rust", "--out"])

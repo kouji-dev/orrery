@@ -19,6 +19,9 @@ import {
   patchArgs,
   LIST_ARGS,
   lineOfComment,
+  lineInFile,
+  lineInPatch,
+  undrawable,
   lineText,
   setLineComment,
   moved,
@@ -85,7 +88,7 @@ const PATCH = [
   "rename to new.ts",
   "--- a/old.ts",
   "+++ b/new.ts",
-  "@@ -5,2 +5,2 @@",
+  "@@ -5 +5 @@",
   "-x",
   "+y",
   "diff --git a/del.ts b/del.ts",
@@ -134,7 +137,7 @@ describe("parsePatch", () => {
 
   it("gives DiffView one hunk under its file's header", () => {
     expect(hunkPatch(files[1], files[1].hunks[0])).toBe(
-      "diff --git a/old.ts b/new.ts\nsimilarity index 90%\nrename from old.ts\nrename to new.ts\n--- a/old.ts\n+++ b/new.ts\n@@ -5,2 +5,2 @@\n-x\n+y\n",
+      "diff --git a/old.ts b/new.ts\nsimilarity index 90%\nrename from old.ts\nrename to new.ts\n--- a/old.ts\n+++ b/new.ts\n@@ -5 +5 @@\n-x\n+y\n",
     );
   });
 
@@ -143,7 +146,7 @@ describe("parsePatch", () => {
     expect(flatten(files).map((h) => h.hunk.header)).toEqual([
       "@@ -1,3 +1,4 @@",
       "@@ -10 +11,0 @@ fn tail",
-      "@@ -5,2 +5,2 @@",
+      "@@ -5 +5 @@",
       "@@ -1,2 +0,0 @@",
       "@@ -0,0 +1 @@",
     ]);
@@ -237,6 +240,16 @@ describe("comments on a line", () => {
     expect(lineText(files[3], "new", 0)).toBe("hi");
   });
 
+  it("a line of the file is another one in nsh's count of the patch, from the second hunk on", () => {
+    // old: 3 lines of the first hunk, then line 10; new: 4, then none (`+11,0`).
+    expect(lineInPatch(a, "new", 1)).toBe(1);
+    expect(lineInPatch(a, "old", 9)).toBe(3);
+    expect(lineInFile(a, "old", 3)).toBe(9);
+    expect(lineInPatch(a, "old", 5)).toBeUndefined();
+    expect(lineInPatch(files[1], "new", 4)).toBe(0);
+    expect(lineInFile(files[1], "new", 0)).toBe(4);
+  });
+
   it("sets, replaces and removes a line's comment, quoting the line", () => {
     let cs = setLineComment([], a, "new", 1, " why two? ");
     expect(cs).toMatchObject([{ path: "src/a.ts", header: "L:new:1", where: "line 2", text: "why two?", quote: "two" }]);
@@ -274,6 +287,16 @@ describe("comments on a line", () => {
     expect(moved(c, parsePatch(PATCH.replace("+two", "+deux")))).toBe(true);
     expect(moved(c, [])).toBe(true);
     expect(moved(setComment([], a, a.hunks[0], "x")[0], [])).toBe(false);
+    // One of a Review that took the diff's count for the file's line: no words, and no such line here.
+    expect(moved({ path: "src/a.ts", header: "L:old:5", where: "deleted line 6", text: "why?" }, files)).toBe(true);
+  });
+
+  it("says why a patch is not drawn: a hunk cut short, too many changes", () => {
+    const of = (text: string) => undrawable(parsePatch(`diff --git a/x b/x\n--- a/x\n+++ b/x\n${text}`)[0]);
+    expect(files.map(undrawable)).toEqual(files.map(() => undefined));
+    expect(of("@@ -1,2 +1,2 @@\n a\n-b\n")).toContain("cannot be read whole");
+    expect(of(`@@ -1,20000 +1,10000 @@\n${"-a\n b\n".repeat(10_000)}`)).toBe("x has 10000 changes in 20001 lines: too many to draw.");
+    expect(of(`@@ -1,20000 +0,0 @@\n${"-a\n".repeat(20_000)}`)).toBeUndefined();
   });
 
   it("gives one file's patch", () => {

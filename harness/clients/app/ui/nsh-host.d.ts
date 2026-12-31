@@ -4,7 +4,8 @@
 // loose on purpose, like the SDK's stand-in, until nsh's own `.nsh/types` are used.
 declare module "nsh" {
   export const host: {
-    call(name: string, data?: unknown): Promise<unknown>;
+    /** Ends after 30 s; `timeout: 0` waits for as long as it takes. */
+    call(name: string, data?: unknown, options?: { timeout?: number }): Promise<unknown>;
     post(name: string, data?: unknown): void;
     on(name: string, cb: (data: any) => void): () => void;
     params: Record<string, unknown>;

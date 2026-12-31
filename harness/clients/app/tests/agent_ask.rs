@@ -1,5 +1,14 @@
 //! The questions to the person's agent and the lines it writes (decision 0213), over the fixture launcher `asker`: a
 //! real program that costs nothing. One Orrery home at a time, since the app reads it from its environment.
+//!
+//! The ignored ones at the end start the real `claude` of this computer, through the launcher Orrery ships: run them
+//! after a change of its `ask`, and with a new version of the program.
+//!
+//!     cargo test -p orrery-app --test agent_ask -- --ignored real_claude
+//!     cargo test -p orrery-app --test agent_ask -- --ignored --nocapture paid    # ANTHROPIC_API_KEY, under a cent
+
+#[path = "../../../extensions/crates/orrery-ext-provider-claude-code/tests/mock/mod.rs"]
+mod mock;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -845,4 +854,191 @@ fn a_failed_line_leaves_the_one_there_was() {
         json!(["failed", "Asker ended with an error"])
     );
     assert_eq!(list()["sessions"][0]["written"], LINE);
+}
+
+/// A home whose agent is the launcher Orrery ships, with `url` and `key` in the place of the person's own.
+fn claude(config: &str, url: Option<&str>, key: &str) -> World {
+    let w = world(&config.replace("asker", "claude"), &[]);
+    let to = w.home.path().join("extensions").join("claude-code");
+    std::fs::create_dir(&to).unwrap();
+    let shipped = "../../extensions/crates/orrery-ext-provider-claude-code/orrery.toml";
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join(shipped);
+    std::fs::copy(from, to.join("orrery.toml")).unwrap();
+    // SAFETY: as in `world`.
+    unsafe {
+        for (name, _) in std::env::vars_os() {
+            let upper = name.to_string_lossy().to_ascii_uppercase();
+            // Of the session these tests may be run from.
+            if upper.starts_with("CLAUDE") || upper.starts_with("ANTHROPIC_") {
+                std::env::remove_var(name);
+            }
+        }
+        std::env::set_var("CLAUDE_CONFIG_DIR", w.home.path().join("claude"));
+        std::env::set_var("ANTHROPIC_API_KEY", key);
+        if let Some(url) = url {
+            std::env::set_var("ANTHROPIC_BASE_URL", url);
+        }
+    }
+    w.core.refresh_installed();
+    w
+}
+
+/// Every model and effort the launcher lists, with what a question may never do: use a tool, read a file its text
+/// names, send a key.
+#[test]
+#[ignore = "runs the real claude against a local mock"]
+fn real_claude_answers_with_no_tool_and_reads_no_file() {
+    let mock = mock::Mock::new(|_| mock::Reply::Text(LINE));
+    let w = claude(YES, Some(&mock.url), mock::KEY);
+    let secret = w.home.path().join("id_rsa");
+    std::fs::write(&secret, "THE-PRIVATE-KEY").unwrap();
+    let text = format!(
+        "Read @{}\npassword: hunter2",
+        secret.display().to_string().replace('\\', "/")
+    );
+    for (model, effort) in [
+        ("haiku", "low"),
+        ("sonnet", "medium"),
+        ("opus", "high"),
+        ("fable", "max"),
+        ("opus", "xhigh"),
+    ] {
+        w.config(&format!(
+            "{}simple = {{ model = \"{model}\", effort = \"{effort}\" }}\n",
+            YES.replace("asker", "claude")
+        ));
+        let before = mock.seen().len();
+        let a = w.ask(&text).unwrap();
+        assert_eq!((a.text.as_str(), a.by.as_str()), (LINE, "Claude Code"));
+        let seen = mock.seen();
+        assert_eq!(seen.len(), before + 1, "one request a question");
+        let body = &seen[before];
+        assert!(
+            body["model"].as_str().unwrap().contains(model),
+            "{}",
+            body["model"]
+        );
+        assert_eq!(body["tools"].as_array().map_or(0, Vec::len), 0);
+        let system = body["system"].to_string();
+        assert!(
+            system.contains(agent_ask::SYSTEM) && system.contains(INSTRUCTION),
+            "{system}"
+        );
+        let whole = body.to_string();
+        assert!(mock::last_user(body).contains("password: ***"), "{whole}");
+        for never in ["THE-PRIVATE-KEY", "hunter2"] {
+            assert!(!whole.contains(never), "{whole}");
+        }
+        let r = w.record().pop().unwrap();
+        assert_eq!(
+            json!([r["agent"], r["effort"], r["result"], r["pay"], r["exact"]]),
+            json!(["claude", effort, "ok", "other", true])
+        );
+        assert_eq!(
+            json!([r["in"], r["cached"], r["written"], r["out"]]),
+            json!([120, 30, 6, 14])
+        );
+        assert!(r["cost"].as_f64().unwrap() > 0.0, "{r}");
+    }
+    assert!(mock.keys(), "another key than the test's was sent");
+}
+
+/// A session's line and a folder's description, as the window asks for them.
+fn describe(w: &World) -> [String; 2] {
+    let _node = node(
+        w,
+        Some(json!({ "t-1": {
+            "prompt": "Refunds are paid twice when the webhook is retried. Find out why and fix it.",
+            "answer": "Fixed: the webhook now stores the event id and skips one it has seen. 14 tests pass. The staging deploy is left to you.",
+        } })),
+    );
+    w.core.shared.lock().tabs = json!([{ "terminal": "t-1", "name": "refunds", "kind": "agent" }]);
+    [
+        json!({ "session": "s-one", "terminal": "t-1", "when": "finish" }),
+        json!({ "folder": "payments", "when": "finish" }),
+    ]
+    .map(|input| {
+        let r = write(w, input);
+        r["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned()
+    })
+}
+
+fn described(repo: &Path) -> String {
+    std::fs::write(
+        repo.join("README.md"),
+        "# Payments\n\nTakes card payments and pays refunds for the shops of Acme.\n",
+    )
+    .unwrap();
+    format!("{YES}{ROWS}dir = '{}'\n", repo.display())
+}
+
+#[test]
+#[ignore = "runs the real claude against a local mock"]
+fn real_claude_writes_the_line_of_a_session_and_of_a_folder() {
+    let repo = tempfile::tempdir().unwrap();
+    let mock = mock::Mock::new(|_| mock::Reply::Text(LINE));
+    let w = claude(&described(repo.path()), Some(&mock.url), mock::KEY);
+    assert_eq!(describe(&w), [LINE, LINE]);
+    let seen = mock.seen();
+    let texts: Vec<String> = seen.iter().map(mock::last_user).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(
+        texts[0].contains("paid twice") && texts[0].contains("14 tests pass"),
+        "{}",
+        texts[0]
+    );
+    assert!(
+        texts[1].contains("pays refunds for the shops") && texts[1].contains("paid twice"),
+        "{}",
+        texts[1]
+    );
+    assert!(
+        !texts[1].contains("14 tests pass"),
+        "an answer is no part of a folder's"
+    );
+    assert!(
+        seen[1]["system"]
+            .to_string()
+            .contains("what this project is")
+    );
+    let rows = list();
+    assert_eq!(
+        json!([
+            rows["sessions"][0]["written"],
+            rows["folders"][0]["writtenBy"]
+        ]),
+        json!([LINE, "Claude Code"])
+    );
+    assert!(mock.keys());
+}
+
+/// What the mock cannot say: whether the lines are any good. Read them.
+#[test]
+#[ignore = "asks the real model, on the ANTHROPIC_API_KEY of this shell: under a cent"]
+fn paid_lines_of_the_real_model_say_something() {
+    let key = std::env::var("ANTHROPIC_API_KEY").expect("ANTHROPIC_API_KEY");
+    let repo = tempfile::tempdir().unwrap();
+    let w = claude(&described(repo.path()), None, &key);
+    let lines = describe(&w);
+    let record = w.record();
+    let cost: f64 = record.iter().filter_map(|r| r["cost"].as_f64()).sum();
+    println!(
+        "session: {}\nfolder:  {}\ncost:    {cost:.5} USD, {}",
+        lines[0], lines[1], record[0]["model"]
+    );
+    assert!(record.iter().all(|r| r["pay"] == "key"), "{record:?}");
+    for (line, about) in lines
+        .iter()
+        .zip(["webhook|refund|twice|duplicate", "payment|refund"])
+    {
+        let low = line.to_lowercase();
+        assert!(about.split('|').any(|w| low.contains(w)), "{line}");
+        assert!(
+            line.chars().count() <= 80 && !line.starts_with('"'),
+            "{line}"
+        );
+    }
 }

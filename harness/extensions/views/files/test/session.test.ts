@@ -95,6 +95,10 @@ describe("what is drawn", () => {
     expect(editable({ ok: false, why: "gone", fix: "" })).toBe(false);
     expect(editable({ ok: true, text: "a", lossy: true })).toBe(false);
     expect(editable({ ok: true, text: "x".repeat(LARGE + 1) })).toBe(false);
+    // Its unsaved text came back after a reload of the view: it can still be saved, unless it is read in parts.
+    expect(editable({ ok: true, text: "x".repeat(LARGE + 1), edited: true })).toBe(true);
+    // The last part of a large file is short, and is not the file.
+    expect(editable({ ok: true, text: "a", big: { size: 30e6, modified: 1, lines: 1, long: false, part: { from: 29e6, to: 30e6 } } })).toBe(false);
     expect(editable({ ok: true, text: "", image: { src: "", bytes: 1 } })).toBe(false);
   });
 });

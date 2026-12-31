@@ -71,7 +71,26 @@ pub fn outside(r: Rect, x: i32, y: i32) -> bool {
     x < r.0 || y < r.1 || x >= r.0 + r.2 || y >= r.1 + r.3
 }
 
-/// The part of `frame` over a view window at `view`, relative to that window; `None` when they do not meet.
+/// The corners' radii of a rectangle in pixels, from the top left on, clockwise.
+pub type Corners = [i32; 4];
+
+/// `b`'s corners on a screen of `dpi`.
+pub fn corners(b: &Block, dpi: u32) -> Corners {
+    b.round.map(|r| (u32::from(r) * dpi / 96) as i32)
+}
+
+/// What a view's window shows of its rectangle.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cut {
+    pub size: (i32, i32),
+    /// Its own corners: the round frame it fills shows there.
+    pub round: Corners,
+    /// The cards over it, relative to it, each with its corners: what is under one's corner stays the view's.
+    pub holes: Vec<(Rect, Corners)>,
+}
+
+/// `frame` relative to a view window at `view`, whole, so that its corners stay where they are; `None` when they do
+/// not meet.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn hole(view: Rect, frame: Rect) -> Option<Rect> {
     let (l, t) = (frame.0.max(view.0), frame.1.max(view.1));
@@ -79,7 +98,7 @@ pub fn hole(view: Rect, frame: Rect) -> Option<Rect> {
         (frame.0 + frame.2).min(view.0 + view.2),
         (frame.1 + frame.3).min(view.1 + view.3),
     );
-    (l < r && t < b).then(|| (l - view.0, t - view.1, r - l, b - t))
+    (l < r && t < b).then_some((frame.0 - view.0, frame.1 - view.1, frame.2, frame.3))
 }
 
 /// A virtual key that types no character, named as the terminal's `key_name` names it; `None` for the rest.
@@ -218,7 +237,7 @@ mod mac {
         objc2_foundation::{NSPoint, NSRect, NSSize, NSString},
     };
 
-    use super::{Look, Rect, pass};
+    use super::{Cut, Look, Rect, pass};
     use crate::{host::Core, layout::AdeConfig};
 
     struct Sys {
@@ -355,8 +374,9 @@ mod mac {
                 None,
             );
         }
-        fn clip(&mut self, cut: Option<&(Rect, Vec<Rect>)>) {
-            self.cut = cut.is_some();
+        /// shortcut: its own round corners stay square here; a layer's `maskedCorners` would round them.
+        fn clip(&mut self, cut: Option<&Cut>) {
+            self.cut = cut.is_some_and(|c| !c.holes.is_empty());
             self.show();
         }
         fn close(self) {
@@ -666,7 +686,8 @@ mod win {
         windows::Win32::{
             Foundation::{HWND, POINT},
             Graphics::Gdi::{
-                CombineRgn, CreateRectRgn, DeleteObject, MapWindowPoints, RGN_DIFF, SetWindowRgn,
+                CombineRgn, CreateEllipticRgn, CreateRectRgn, DeleteObject, HRGN, MapWindowPoints,
+                RGN_DIFF, SetWindowRgn,
             },
             System::Ole::OleInitialize,
             UI::{
@@ -867,7 +888,7 @@ mod win {
                 );
             }
         }
-        fn clip(&mut self, cut: Option<&(super::Rect, Vec<super::Rect>)>) {
+        fn clip(&mut self, cut: Option<&super::Cut>) {
             clip(self.hwnd(), cut);
         }
         fn close(self) {
@@ -971,17 +992,53 @@ mod win {
         Some((name, ctrl, alt))
     }
 
-    /// Cuts `cut` = (its rectangle, the holes) out of a view's window, or gives it back whole.
-    fn clip(hwnd: HWND, cut: Option<&(super::Rect, Vec<super::Rect>)>) {
+    /// Takes `gap` out of `all`, and frees it.
+    fn take(all: HRGN, gap: HRGN) {
+        // SAFETY: two regions of the caller's; `gap` is not used again.
+        unsafe {
+            let _ = CombineRgn(Some(all), Some(all), Some(gap), RGN_DIFF);
+            let _ = DeleteObject(gap.into());
+        }
+    }
+
+    /// A rectangle's region less what is outside its round corners; the caller owns it.
+    pub(super) fn region((x, y, w, h): super::Rect, round: super::Corners) -> HRGN {
+        // SAFETY: plain calls; each region made here is freed by `take` or handed over.
+        unsafe {
+            let all = CreateRectRgn(x, y, x + w, y + h);
+            for (i, r) in round.into_iter().enumerate() {
+                let r = r.min(w / 2).min(h / 2);
+                if r <= 0 {
+                    continue;
+                }
+                let (right, below) = (i == 1 || i == 2, i > 1);
+                let left = if right { x + w - r } else { x };
+                let top = if below { y + h - r } else { y };
+                let corner = CreateRectRgn(left, top, left + r, top + r);
+                // The circle it is a quarter of. GDI leaves out an ellipse's last column and row.
+                let (cx, cy) = (
+                    if right { x + w - 2 * r } else { x },
+                    if below { y + h - 2 * r } else { y },
+                );
+                take(
+                    corner,
+                    CreateEllipticRgn(cx, cy, cx + 2 * r + 1, cy + 2 * r + 1),
+                );
+                take(all, corner);
+            }
+            all
+        }
+    }
+
+    /// Shows only what `cut` leaves of a view's window, or gives it back whole.
+    fn clip(hwnd: HWND, cut: Option<&super::Cut>) {
         // SAFETY: our own child window; SetWindowRgn owns the region it is given.
         unsafe {
             match cut {
-                Some(((_, _, w, h), holes)) => {
-                    let all = CreateRectRgn(0, 0, *w, *h);
-                    for &(x, y, hw, hh) in holes {
-                        let gap = CreateRectRgn(x, y, x + hw, y + hh);
-                        let _ = CombineRgn(Some(all), Some(all), Some(gap), RGN_DIFF);
-                        let _ = DeleteObject(gap.into());
+                Some(cut) => {
+                    let all = region((0, 0, cut.size.0, cut.size.1), cut.round);
+                    for (at, round) in &cut.holes {
+                        take(all, region(*at, *round));
                     }
                     let _ = SetWindowRgn(hwnd, Some(all), true);
                 }
@@ -1237,7 +1294,9 @@ mod tests {
             y: 3,
             w: 20,
             h: 5,
+            round: [0, 8, 8, 0],
         };
+        assert_eq!(corners(&b, 144), [0, 12, 12, 0]);
         assert_eq!(pixels(&b, 96), (10, 3, 20, 5));
         // 150 %: the shell's points, the child window's pixels.
         assert_eq!(pixels(&b, 144), (15, 4, 30, 7));
@@ -1257,13 +1316,31 @@ mod tests {
     #[test]
     fn a_view_under_the_popup_loses_the_part_the_frame_covers() {
         let frame = (100, 50, 200, 100);
-        // A pane on the right, partly under it: the hole is in the pane's own coordinates.
-        assert_eq!(hole((250, 0, 200, 400), frame), Some((0, 50, 50, 100)));
+        // A pane on the right, partly under it: the frame in the pane's own coordinates, past its edge too.
+        assert_eq!(hole((250, 0, 200, 400), frame), Some((-150, 50, 200, 100)));
         // A view wholly inside the frame is cut away whole.
-        assert_eq!(hole((120, 60, 10, 10), frame), Some((0, 0, 10, 10)));
+        assert_eq!(hole((120, 60, 10, 10), frame), Some((-20, -10, 200, 100)));
         // Beside it or touching its edge: nothing.
         assert_eq!(hole((300, 0, 100, 400), frame), None);
         assert_eq!(hole((0, 150, 500, 20), frame), None);
+    }
+
+    /// A card's corner shows the view under it, and a view's corner the frame it fills, not the window's ground.
+    #[cfg(windows)]
+    #[test]
+    fn a_round_corner_is_cut_round() {
+        use nsh_platform_windows::windows::Win32::Graphics::Gdi::{DeleteObject, PtInRegion};
+        let r = super::win::region((10, 20, 100, 60), [0, 0, 12, 12]);
+        // SAFETY: a region of ours, freed at the end.
+        let at = |x, y| unsafe { PtInRegion(r, x, y) }.as_bool();
+        assert!(at(10, 20) && at(109, 20), "square above");
+        assert!(!at(10, 79) && !at(109, 79), "round below");
+        assert!(at(14, 75) && at(105, 75), "inside the round");
+        assert!(at(10, 60) && at(60, 79) && !at(110, 40) && !at(60, 80));
+        // SAFETY: as above.
+        unsafe {
+            let _ = DeleteObject(r.into());
+        }
     }
 
     #[test]

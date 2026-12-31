@@ -41,7 +41,7 @@ Each shared pattern, when to use it, and where it is used.
 - **When:** anything that stops, deletes, moves or restarts a session, or removes the folder it works in.
 - **How:** node side `sessions.end` (`end_and_wait`, then `stop`), each part with a time limit; for a terminal `terminal.close` with `tree`, about 4 s at most. App side `end` in `app/ui/panels.tsx`;
   `closeForGood` when what follows cannot be undone: it fails when the end fails, and the caller keeps the session and its folder.
-- **Used by:** Stop, Delete, Edit's restart, Stop all and quit, containers, Cloud's stop and handoff.
+- **Used by:** Stop, Delete, Edit's restart, Stop all and quit, containers, Cloud's stop and handoff. While a session is being deleted, `goingAway` in `lifecycle.ts` refuses a start, a restart and a second delete.
 
 ## Text for a program goes through one door
 
@@ -381,3 +381,28 @@ Each shared pattern, when to use it, and where it is used.
 - **When:** any write, discard or delete in a view. A watch is a hint, never the check: it can be late, and hidden tabs have none.
 - **Where:** `write` and `checkDisk` in the Files view (Save, Save all, autosave, Keep mine, Restore, `files.save`); Delete in Files; Delete and
   Discard in Changes. Every way out of the app asks from one list, `unsavedNow()` in the desktop's `tabs.ts`. Not yet: Replace in Search.
+  Delete session's worktree: `lookAt` in the desktop's `lifecycle.ts`, before the question and again after the stop; a difference asks again. The host
+  checks once more what git would lose without a word (`inside` in `fsops.rs`).
+
+## What holds a place is made once
+
+- **What:** a diff, an editor or a list that keeps a scroll, a selection or a fold is made once for what it shows, and new content goes into it. The
+  change being read keeps its height.
+- **When:** any view that reads again while an agent writes. Another file is another place: it opens at its top.
+- **Where:** `DiffStay` in the kit (`app/ui/sdk/ui.tsx`), used by Changes, Review and Files. It is also what makes a short diff fill its box.
+
+## Too heavy is measured by the work, not the size
+
+- **What:** a limit is on what costs time (changed lines x lines of the file, the longest line), measured, and past it the view draws less, says so
+  and still shows the content. It never refuses a file for its size alone.
+- **When:** a view draws, compares or colours text it did not write.
+- **Where:** Changes (whole, git's patch, or the size with Open in Files); `hasLongLine` in Files; a file too large for one message is read in parts
+  (`readTextPart`).
+
+## A call that waits for a person has no time limit
+
+- **What:** a call is given up after 30 s, except one whose answer the person writes or presses.
+- **When:** any host call that opens a box or a question.
+- **How:** `app(op, args, true)` in `app/ui/sdk/app.ts`.
+- **Used by:** the comment box, closing a pane or an item that asks first.
+- **Limit:** nothing ends the wait but the person, or the view going away.

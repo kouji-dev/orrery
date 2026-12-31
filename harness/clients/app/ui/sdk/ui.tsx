@@ -18,7 +18,7 @@ import { clockText, keyText as keyTextOn } from "./text.js";
 // Types only: the compiler drops the line, as in `app.ts`.
 import type { Found, Mark as ThreadInfo, MarkBy, Place } from "../../../app-sdk-ts/src/index";
 export { clockText, cutMiddle } from "./text.js";
-import { ContextMenu as NshContextMenu, DataTable, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
+import { ContextMenu as NshContextMenu, DataTable, DiffView, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
 export * from "nsh";
 export * from "nsh/base";
@@ -2611,6 +2611,111 @@ export function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?
         </View>
       )}
     </View>
+  );
+}
+
+// ── A diff that keeps its place ────────────────────────────────────────────
+
+/** A change of a diff: the old text's line (from 0) it starts at, how many old lines it takes, and the top of its rows in points. */
+export type ChangeAt = { old: number; lines: number; top: number };
+/**
+ * Where to scroll a diff whose texts changed, scrolled to `y` over the changes `was`: the last change that starts at or
+ * above `y` is the one being read, and it (or the one that holds its old line now, or the nearest) goes back to the same
+ * height. An old line is the one number an agent's save leaves as it was. With none above, or none left, `y`. The change that
+ * was under `y` never ends over it: unfolded lines, read far under a change, are folded again by new texts.
+ */
+export function stayAt(y: number, was: ChangeAt[], now: ChangeAt[]): number {
+  const n = was.filter((c) => c.top <= y).length;
+  const [read, under] = [was[n - 1], was[n]] as (ChangeAt | undefined)[];
+  const away = (c: ChangeAt, line: number) => Math.max(c.old - line, line - c.old - c.lines, 0);
+  const near = read && now.length ? now.reduce((a, b) => (away(b, read.old) < away(a, read.old) ? b : a)) : undefined;
+  const at = read && near ? near.top + y - read.top : y;
+  const last = under && now.find((c) => away(c, under.old) === 0 && c.top > (near?.top ?? -1));
+  return Math.max(0, Math.min(at, last?.top ?? at));
+}
+/** A DiffView's `hunks()`, in their order, and `hunkBounds()` as changes. It counts a `patch`'s lines through its hunks: the file's are in their `@@`. */
+export function changesAt(hunks: { index: number; oldStart: number; oldLines: number }[], boxes: { index: number; bounds: { origin: { y: number } } }[], patch?: string): ChangeAt[] {
+  let n = 0;
+  const starts = [...(patch ?? "").matchAll(/(?:^|\n)@@ -(\d+)(?:,(\d+))? /g)].map((m) => {
+    const at = { from: n, line: Number(m[1]) - 1 };
+    n += Number(m[2] ?? 1);
+    return at;
+  });
+  let i = 0;
+  const old = (line: number) => {
+    while (i + 1 < starts.length && starts[i + 1].from <= line) i++;
+    return starts.length ? starts[i].line + line - starts[i].from : line;
+  };
+  const top = new Map(boxes.map((b) => [b.index, b.bounds.origin.y]));
+  return hunks.flatMap((h) => (top.has(h.index) ? [{ old: old(h.oldStart), lines: h.oldLines, top: top.get(h.index)! }] : []));
+}
+
+/**
+ * nsh's `DiffView`, every prop and `ref` as its own, for texts that change while they are read: the change at the top of
+ * the view stays at its height when `oldValue`, `newValue` or `patch` change (`stayAt`). nsh alone keeps the distance
+ * from the top, so a line added above moves what is read. Make one per file: with another file's texts there is no place to keep.
+ * It is as tall as its box however few its lines: nsh ends a diff, and the bar that scrolls it sideways, under the last one.
+ */
+export function DiffStay(p: { [k: string]: any }) {
+  // With them, what is made for them: colours (the old lines may be too long for it), and what is drawn between the lines,
+  // whose numbers are the new texts': over the old ones it would stand elsewhere while the place is measured.
+  type Texts = { oldValue?: string; newValue?: string; patch?: string; language?: string; annotations?: unknown };
+  const asked = (): Texts => ({ oldValue: p.oldValue, newValue: p.newValue, patch: p.patch, language: p.language, annotations: p.annotations });
+  const drawn = signal(untracked(asked));
+  // Set once it answers: nsh may make this twice and keep one, and the other's ref never does.
+  let dv: any;
+  /** Nothing when the diff does not answer: the new texts are drawn all the same. */
+  const soon = <T,>(answer: Promise<T>) => Promise.race([answer.catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 200))]);
+  const place = () => soon(Promise.all([dv.scrollOffset(), dv.hunks(), dv.hunkBounds()]).then(([at, hunks, boxes]) => ({ y: at.y as number, changes: changesAt(hunks, boxes, untracked(drawn).patch) })));
+  const same = (a: Texts, b: Texts) => a.oldValue === b.oldValue && a.newValue === b.newValue && a.patch === b.patch && a.language === b.language;
+  let turn = 0;
+  /** The last ones asked for. New annotations alone join them and never end the turn that is keeping the place. */
+  let last = untracked(drawn);
+  const follow = async (next: Texts) => {
+    const joins = same(next, last);
+    last = next;
+    const mine = joins ? turn : ++turn;
+    if (same(next, untracked(drawn))) return void drawn.set(next);
+    if (joins) return;
+    const was = dv && (await place());
+    if (mine !== turn) return;
+    drawn.set(last);
+    if (!was) return;
+    // At once, then again when what the app draws between the lines has its height, unless the person scrolled meanwhile.
+    let put: number | undefined;
+    for (const ms of [0, 50]) {
+      if (ms) await new Promise<void>((r) => setTimeout(r, ms));
+      const now = await place();
+      if (mine !== turn || !now || (put !== undefined && Math.abs(now.y - put) > 1)) return;
+      dv.setScrollOffset({ x: 0, y: stayAt(was.y, was.changes, now.changes) });
+      put = (await soon(dv.scrollOffset() as Promise<{ y: number }>))?.y;
+    }
+  };
+  effect(() => {
+    const next = asked();
+    untracked(() => void follow(next));
+  });
+  cleanup(() => void turn++);
+  const tall = signal(0);
+  return (
+    <DiffView
+      {...p}
+      onLayout={(e: any) => {
+        tall.set(Math.floor(e?.bounds?.size?.height ?? 0));
+        p.onLayout?.(e);
+      }}
+      // The gutter on what is behind the diff: nsh paints it the window's own colour, a white or black column here.
+      styles={{ ...p.styles, side: { minHeight: tall(), ...p.styles?.side }, gutter: { backgroundColor: "transparent", ...p.styles?.gutter } }}
+      ref={(r: any) => {
+        void r?.scrollOffset?.().then(() => (dv = r), () => {});
+        p.ref?.(r);
+      }}
+      oldValue={drawn().oldValue}
+      newValue={drawn().newValue}
+      patch={drawn().patch}
+      language={drawn().language}
+      annotations={drawn().annotations}
+    />
   );
 }
 

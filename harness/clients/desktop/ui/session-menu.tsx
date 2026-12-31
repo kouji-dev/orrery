@@ -11,7 +11,7 @@ import { answering, type Status } from "./agent-ask.js";
 import { lineOf, moments, titleLine, writerOf, type Writes } from "./lines.js";
 import { sessionMenu, type Entry, type Subject } from "./menus.js";
 import { draft, folderOf, folders, load, moveSession, saveLine, saveSession, sessionFolders, sessions, type Session } from "./sessions.js";
-import { canContinue, continueLast, remove, settled, start, stateOf, stop } from "./lifecycle.js";
+import { canContinue, continueLast, goingAway, remove, settled, start, stateOf, stop } from "./lifecycle.js";
 import { termOf } from "./shell.js";
 import { showSession } from "./tabs.js";
 
@@ -160,6 +160,8 @@ export async function renameRow(was: string, typed: string): Promise<void> {
   if (problem) throw new Error(problem);
   if (name === was) return;
   await settled(was);
+  const going = goingAway(was);
+  if (going) throw new Error(going);
   const s = sessions().find((x) => x.name === was);
   const mine: Tab[] = [];
   // Every tab of that name: an ended terminal left under the old one would come back as a tab no session has.
@@ -217,6 +219,8 @@ export function sessionSubject(name: string): Subject {
 
 /** Runs the item `id` of `sessionEntries` on the session `name`. */
 export function sessionAct(name: string, id: string) {
+  const going = goingAway(name);
+  if (going) return say(`✗ ${going}`);
   if (id === "start") void start(name);
   else if (id === "continue") void continueLast(name);
   else if (id === "stop") void stop(name);

@@ -365,8 +365,6 @@ fn a_start_with_nothing_running_says_nothing_restored() {
 fn the_empty_state_opens_the_new_session_dialog() {
     let (_node, mut app) = open(json!([]), json!([]));
     app.wait_for("text:No session open").unwrap();
-    app.wait_for("text:Pick a shell or an agent, and where it starts")
-        .unwrap();
     app.press("text:New session…").unwrap();
     app.wait_for("text:/^New session$/").unwrap();
 }

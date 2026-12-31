@@ -73,14 +73,10 @@ export function Empty() {
         <Icon name="terminal" size={18} tone="d2" />
       </View>
       <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>No session open</Text>
-      <Text style={{ color: palette.d, textAlign: "center", maxWidth: 360 }}>A session is a shell, in any directory. An agent is a program that runs in one.</Text>
       <View style={{ marginTop: 6 }}>
         <Button text="New session…" icon="plus" kind="primary" onPress={start} />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Kbd k={`${params.leader} t`} />
-        <Text style={{ fontSize: 12, color: palette.d }}>Pick a shell or an agent, and where it starts</Text>
-      </View>
+      <Kbd k={`${params.leader} t`} />
     </View>
   );
 }

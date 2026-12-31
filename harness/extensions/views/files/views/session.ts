@@ -18,8 +18,10 @@ export const EMPTY: Session = { open: [], back: [], forward: [], recent: [] };
 export const RECENT_MAX = 20;
 /** A text over this many characters opens read only: nsh's Editor keeps every line it is given. */
 export const LARGE = 2 * 1024 * 1024;
-/** Whether a save may write it: not an image, not over `LARGE`, and UTF-8 (a save would re-encode it). */
-export const editable = (d: Doc | undefined) => d?.ok === true && !d.image && !d.lossy && d.text.length <= LARGE;
+/** Opens read only for its size. Not one whose unsaved text came back: it grew past `LARGE` while it was edited. */
+export const isLarge = (d: Doc | undefined) => d?.ok === true && (!!d.big || (!d.edited && d.text.length > LARGE));
+/** Whether a save may write it: not an image, not large (`isLarge`), and UTF-8 (a save would re-encode it). */
+export const editable = (d: Doc | undefined) => d?.ok === true && !d.image && !d.lossy && !isLarge(d);
 
 const without = (list: readonly string[], path: string) => list.filter((p) => p !== path);
 

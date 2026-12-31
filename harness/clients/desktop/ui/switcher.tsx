@@ -2,12 +2,12 @@
 // session by folder, with its state and where it is open; a pick shows it in this pane (swapping when it is shown
 // elsewhere), or, asked by Split right / Split down, in a new pane beside it. Up / Down, Enter, Esc; typing filters.
 import { cleanup, computed, signal, Text, View } from "nsh";
-import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, focusRing, keymap, palette, tip, type MenuAt } from "@getorrery/app/ui";
+import { AgentIcon, Icon, Input, MenuList, MenuRule, MenuRow, ds, focusRing, keymap, palette, radius, tip, type MenuAt } from "@getorrery/app/ui";
 import { screen } from "app/state.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { markWord } from "app/catalog/mark.js";
 import { draft, folderOf, sessionFolders, sessions, type Session } from "./sessions.js";
-import { escCloses, launchers, loadLaunchers, flyoutAt, markOf } from "./bits.js";
+import { deleting, escCloses, launchers, loadLaunchers, flyoutAt, markOf } from "./bits.js";
 import { deskTabs, splitAsk, splitPane, swapPane, tabName, whereOpen } from "./tabs.js";
 import { H, W } from "./shell.js";
 import { boxOf } from "./groups.js";
@@ -51,7 +51,7 @@ export function Mark(p: { s: () => Session; size?: number }) {
 /** What a row says on its right (`.ss-swst`): here, or its state and the tab it is open in. */
 function stateText(name: string, here: string | undefined): string {
   if (name === here) return "here";
-  const word = markWord(markOf(name));
+  const word = name in deleting() ? "being deleted" : markWord(markOf(name));
   const w = whereOpen(name);
   const t = w && deskTabs().find((x) => x.id === w.tab);
   return t ? `${word} · open in ${tabName(t)}` : word;
@@ -125,7 +125,7 @@ function Switcher(p: { pane: () => string; session: () => string; at: () => Menu
         onPress={() => undefined}
         focusable={false}
         accessibilityLabel="Show a session in this pane"
-        onLayout={(e: any) => flyoutAt("switcher", { x: left(), y: top(), w: WIDTH, h: Math.round(e?.bounds?.size?.height ?? 0) })}
+        onLayout={(e: any) => flyoutAt("switcher", { x: left(), y: top(), w: WIDTH, h: Math.round(e?.bounds?.size?.height ?? 0), r: radius.md })}
         style={{ position: "absolute", left: left(), top: top() }}
       >
         <MenuList width={WIDTH} style={{ width: WIDTH, maxHeight: h(), paddingHorizontal: 0 }}>

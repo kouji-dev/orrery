@@ -288,6 +288,15 @@ pub trait Processes {
     ///
     /// The system does not say: another account's process.
     fn born(pid: u32) -> io::Result<Option<Born>>;
+    /// What tells process `pid` from every other that has or had its id on this machine, whatever its clock did since:
+    /// kept in a file, and compared for equality only. `None` when it runs no more.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::born`].
+    fn birth_mark(pid: u32) -> io::Result<Option<String>> {
+        Ok(Self::born(pid)?.map(|b| b.started.to_string()))
+    }
     /// End one process, and only the one that started at `started` ([`Born::started`]): an id used again is left alone.
     /// Asked first (`SIGTERM`); `now` does not ask (`SIGKILL`). Windows never asks. Already gone is `Ok`.
     ///

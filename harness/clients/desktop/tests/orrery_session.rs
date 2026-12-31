@@ -97,7 +97,10 @@ fn stopped(node: &Node) -> (Store, Ends, Headless) {
             Some("rev-parse") if d["args"][2] == "--git-common-dir" => {
                 json!({ "code": 0, "out": "C:/p/shop/.git\n", "err": "" })
             }
-            Some("worktree" | "branch") => json!({ "code": 0, "out": "", "err": "" }),
+            // Its worktree is clean, and `fix` is merged.
+            Some("status") => json!({ "code": 0, "out": "## fix\0", "err": "" }),
+            Some("rev-list") => json!({ "code": 0, "out": "0\n", "err": "" }),
+            Some("worktree" | "branch" | "ls-files") => json!({ "code": 0, "out": "", "err": "" }),
             _ => json!({ "code": 128, "out": "", "err": "fatal: not a git repository" }),
         })
     });

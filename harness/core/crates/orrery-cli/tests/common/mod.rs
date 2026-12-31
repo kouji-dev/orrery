@@ -98,10 +98,13 @@ pub fn shipped() -> &'static Path {
     })
 }
 
-/// Point a command's home, user profile and `%ProgramData%` inside the sandbox.
-fn sandboxed(cmd: &mut Command) -> &mut Command {
+/// Point a command's home, user profile and `%ProgramData%` inside the sandbox: every test that builds its own
+/// `Command` goes through here, or names another home. A start updates the extensions of the home it runs in.
+pub fn sandboxed(cmd: &mut Command) -> &mut Command {
     let home = sandbox_home();
     cmd.env("ORRERY_SHIPPED_DIR", shipped())
+        // It wins over `HOME`: left set, a test would use that home.
+        .env_remove("ORRERY_HOME")
         .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -215,6 +218,7 @@ pub fn orrery_in(home: &Path, args: &[String]) -> Output {
     command
         .args(args)
         .env("ORRERY_SHIPPED_DIR", shipped())
+        .env_remove("ORRERY_HOME")
         .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)

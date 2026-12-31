@@ -2,7 +2,9 @@
 // file, open one (the shell's `open-file`, which the Files extension answers), and each row's props for
 // `@getorrery/app/ui`'s Row.
 
-import { exec, listDir, readTextFile, run, writeTextFile, type ExecResult, type Found, type Mark, type Result, type Threads } from "@getorrery/app";
+import { exec, focused, listDir, readTextFile, run, writeTextFile, type ExecResult, type Found, type Mark, type Result, type Threads } from "@getorrery/app";
+// By namespace: an older app has no `readTextPart`, and naming it would stop Changes from loading there.
+import * as app from "@getorrery/app";
 import type { CheckState, GitState, Span, Token } from "@getorrery/app/ui";
 
 export type Kind = "modified" | "added" | "deleted" | "renamed" | "copied" | "type" | "untracked" | "conflict";
@@ -594,26 +596,38 @@ export async function applyHunk(cwd: string, p: Patch, i: number, how: HunkActio
   return act(cwd, ["apply", ...APPLY[how], "--whitespace=nowarn", file]);
 }
 
-/** Over this, a file's change is not drawn (a diff of it would stall the view). */
-export const HUGE = 1024 * 1024;
+/** A side over this cannot be read whole: what the node answers a read or a program with, at most. */
+export const HUGE = 4 * 1024 * 1024;
+/**
+ * Changed lines times the file's lines, over which two texts are not compared here: nsh's diff has no time limit and runs
+ * on the view's thread. Measured in a debug build: 4,000 single changed lines in 8,000 took 0.16 s, 1,000 in 100,000 took
+ * 0.26 s, and 1 MB of short repeated lines (98,000 changed of 276,000) took 61 s: about a second here.
+ */
+export const HEAVY = 4e8;
+/** The same for a patch, whose changes (runs of changed lines) can be counted: those times its lines, about a second again. */
+export const HEAVY_PATCH = 1e8;
+/** `5.1 MB`. */
+export const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-/** The larger side's size in bytes, from git and the folder; 0 for a side that cannot be read (the read says why). */
+/** Past the end of any file under 2 GB: the part `readTextPart` answers from there is empty, and says the file's size. */
+const PAST_END = 2 ** 31 - 1;
+/** A file's size on disk and when it was written; nothing from an app or a machine too old to say, or for one that cannot be read. */
+async function onDisk(root: string, c: FileChange): Promise<{ size: number; modified: number } | undefined> {
+  if (c.kind === "deleted" || c.path.endsWith("/")) return { size: 0, modified: 0 }; // an untracked folder (git's `dir/`) is no file
+  const r = await (app as { readTextPart?: typeof app.readTextPart }).readTextPart?.(absolute(root, c.path), PAST_END);
+  return r?.ok ? r.value : undefined;
+}
+/** The larger side's size in bytes, from git and the disk; 0 for a side that cannot be read (the read says why). */
 export async function changeSize(cwd: string, c: FileChange, staged: boolean): Promise<number> {
   const root = await repoRoot(cwd);
   const blob = async (spec: string) => {
     const r = await exec("git", [QUIET, "cat-file", "-s", spec], { cwd: root });
     return r.ok && r.value.code === 0 ? Number(r.value.stdout.trim()) || 0 : 0;
   };
-  const disk = async () => {
-    if (c.path.endsWith("/")) return 0; // an untracked folder (git's `dir/`) is no file
-    const at = c.path.lastIndexOf("/");
-    const r = await listDir(at < 0 ? root : absolute(root, c.path.slice(0, at)));
-    return (r.ok && r.value.find((e) => e.name === c.path.slice(at + 1))?.size) || 0;
-  };
   const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied";
   const sizes = staged
     ? [fresh ? 0 : await blob(`HEAD:${c.from ?? c.path}`), c.kind === "deleted" ? 0 : await blob(`:${c.path}`)]
-    : [c.kind === "untracked" ? 0 : await blob(`:${c.path}`), c.kind === "deleted" ? 0 : await disk()];
+    : [c.kind === "untracked" ? 0 : await blob(`:${c.path}`), (await onDisk(root, c))?.size ?? 0];
   return Math.max(...sizes);
 }
 
@@ -658,8 +672,11 @@ export async function unstage(cwd: string, path: string | string[]): Promise<{ o
   return { ok: true };
 }
 
-/** The two sides of a file's change, `\n` line ends, or why they cannot be shown. */
-export type Sides = { ok: true; old: string; new: string } | { ok: false; why: string; fix: string };
+/**
+ * The two sides of a file's change, `\n` line ends; git's `patch` alone and what to say over it, when they are too much to
+ * read or to compare; or why it cannot be shown (`big`: too big to draw, to read in Files).
+ */
+export type Sides = { ok: true; old: string; new: string; patch?: undefined } | { ok: true; patch: string; note: string } | { ok: false; why: string; fix: string; big?: true };
 
 /** A thread and the line (from 0) of the side it hangs under; `at` says whether it moved. */
 export interface Spot {
@@ -689,6 +706,16 @@ export function rowMark(marks: Mark[] = []): Mark | undefined {
 
 const lf = (t: string) => t.replace(/\r\n?/g, "\n");
 const binary = (t: string) => t.slice(0, 8000).includes("\0");
+const BINARY = { ok: false, why: "This is a binary file.", fix: "Open it with another program to see what changed." } as const;
+
+/**
+ * The longest line drawn with syntax colours: nsh looks through all of a line's words for each word, on the view's thread.
+ * Measured in a debug build: a screen of JSON lines of 2,000 characters was drawn at once, one of 5,000 held the view for
+ * more than 8 s, and one line of 1.4 MB for good. Without colours 4 MB on one line holds nothing.
+ */
+export const LONG_LINE = 2_000;
+/** A line of `text` is longer than `LONG_LINE`. */
+export const hasLongLine = (text: string) => text.split("\n").some((l) => l.length > LONG_LINE);
 
 /**
  * A file's change as two texts: staged is the last commit against the index, unstaged the index against the file
@@ -697,7 +724,7 @@ const binary = (t: string) => t.slice(0, 8000).includes("\0");
 export async function loadSides(cwd: string, c: FileChange, staged: boolean): Promise<Sides> {
   const root = await repoRoot(cwd);
   if ((await changeSize(cwd, c, staged)) > HUGE)
-    return { ok: false, why: "This file is over 1 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
+    return { ok: false, why: "This file is over 4 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
   const show = async (spec: string): Promise<string | Sides> => {
     // `--`: a version git does not hold is an error, never read as a pattern.
     const r = await exec("git", [QUIET, "show", spec, "--"], { cwd: root });
@@ -725,16 +752,38 @@ export async function loadSides(cwd: string, c: FileChange, staged: boolean): Pr
   return { ok: true, old: lf(old), new: lf(now) };
 }
 
+/** A file HEAD does not hold: new, untracked, or added by a conflict. */
+const isFresh = (c: FileChange) => c.kind === "added" || c.kind === "untracked" || c.kind === "copied" || (c.kind === "conflict" && !!c.conflict?.startsWith("added"));
+/** The larger size of a file's two sides, and what the read of them can be told by: the same `key` again, the same texts. */
+export interface HeadState {
+  size: number;
+  /** The file's row, HEAD's blob, the disk's size and time; none when one of them cannot be had. */
+  key?: string;
+}
+/** What `loadHeadSides` would read, without reading it: two short answers. */
+export async function headState(cwd: string, c: FileChange): Promise<HeadState> {
+  const root = await repoRoot(cwd);
+  const r = isFresh(c) ? undefined : await exec("git", [QUIET, LITERAL, "ls-tree", "-l", "HEAD", "--", c.from ?? c.path], { cwd: root });
+  const blob = r?.ok ? /^\d+ blob (\S+) +(\d+)\t/.exec(r.value.stdout) : null;
+  const disk = await onDisk(root, c);
+  return {
+    size: Math.max(Number(blob?.[2] ?? 0), disk?.size ?? 0),
+    key: disk && (blob || isFresh(c)) ? JSON.stringify([root, c, blob?.[1], disk.size, disk.modified]) : undefined,
+  };
+}
+
 /**
  * A file's change against the last commit: `HEAD` and the file on disk (staged and unstaged edits together). A file
- * HEAD does not hold (new, untracked, or added by a conflict) starts empty; a deleted one ends empty.
+ * HEAD does not hold (`isFresh`) starts empty; a deleted one ends empty. A side over `HUGE`, or a comparison over
+ * `HEAVY`, gives git's own patch instead. `at`: what `headState` just answered.
  */
-export async function loadHeadSides(cwd: string, c: FileChange): Promise<Sides> {
+export async function loadHeadSides(cwd: string, c: FileChange, at?: HeadState): Promise<Sides> {
   const root = await repoRoot(cwd);
-  // HEAD's blob, the index's and the disk's: the largest decides.
-  if (Math.max(await changeSize(cwd, c, true), await changeSize(cwd, c, false)) > HUGE)
-    return { ok: false, why: "This file is over 1 MB: its change is not drawn.", fix: "Open it in Files, or run git diff on it in a terminal." };
-  const fresh = c.kind === "added" || c.kind === "untracked" || c.kind === "copied" || (c.kind === "conflict" && !!c.conflict?.startsWith("added"));
+  const { size } = at ?? (await headState(cwd, c));
+  const fresh = isFresh(c);
+  // Its patch would be the whole file again.
+  if (size > HUGE && fresh) return { ok: false, big: true, why: `This new file is ${mb(size)}: a file over 4 MB is not drawn here.`, fix: "Read it in Files." };
+  if (size > HUGE) return headPatch(root, c, size, `This file is ${mb(size)}: its changed lines and 3 around each are shown, without comments.`);
   let old = "";
   if (!fresh) {
     const r = await exec("git", [QUIET, "show", `HEAD:${c.from ?? c.path}`, "--"], { cwd: root });
@@ -745,11 +794,47 @@ export async function loadHeadSides(cwd: string, c: FileChange): Promise<Sides> 
   // An untracked folder (git's `dir/`) is no file to read: it draws empty.
   if (c.kind !== "deleted" && !c.path.endsWith("/")) {
     const r = await readTextFile(absolute(root, c.path));
+    // `headState` had no size: the app, or the Orrery there, is from before `readTextPart`.
+    if (!r.ok && "error" in r && /more than a view reads/.test(r.error)) {
+      const m = ("readTextPart" in app && focused()?.machine) || "local";
+      return { ok: false, why: "This file is over 4 MB: an Orrery this old does not show its change.", fix: `Update Orrery on ${m === "local" ? "this computer" : m}, or run git diff on it in a terminal.` };
+    }
     if (!r.ok) return { ok: false, why: "refused" in r ? r.refused.why : r.error, fix: "refused" in r ? r.refused.fix : "Check that the machine is connected, then press r." };
     now = r.value;
   }
-  if (binary(old) || binary(now)) return { ok: false, why: "This is a binary file.", fix: "Open it with another program to see what changed." };
+  if (binary(old) || binary(now)) return BINARY;
+  if (old && now) {
+    const lines = Math.max(old.split("\n").length, now.split("\n").length);
+    // git counts no lines of a conflict: every one may differ.
+    const changed = c.added == null ? 2 * lines : c.added + (c.deleted ?? 0);
+    if (changed * lines > HEAVY) return headPatch(root, c, size, "Too many lines changed to compare the whole file: they and 3 around each are shown, without comments.");
+  }
   return { ok: true, old: lf(old), new: lf(now) };
+}
+
+/** A hunk holds the lines its header counts: of a patch with one that does not, nsh draws nothing and says nothing. */
+function holds([head, ...lines]: string[]): boolean {
+  const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(head);
+  const n = (own: string) => lines.filter((l) => l[0] === " " || l[0] === own).length;
+  return !!m && lines.every((l) => /^[-+ \\]/.test(l)) && n("-") === Number(m[1] ?? 1) && n("+") === Number(m[2] ?? 1);
+}
+/** The change against `HEAD` as git draws it, 3 lines around each, with `note` over it; or why it is not drawn. */
+async function headPatch(root: string, c: FileChange, size: number, note: string): Promise<Sides> {
+  // `--text`: a file git is told not to diff (`-diff` in .gitattributes) is drawn, as it is under the limit.
+  const r = await exec("git", [QUIET, LITERAL, "diff", "HEAD", "-U3", "--text", "--no-color", "--no-ext-diff", "-M", "--", ...(c.from ? [c.from, c.path] : [c.path])], { cwd: root });
+  if (!r.ok || r.value.code !== 0) return { ok: false, ...failure(r) };
+  if (r.value.stdout.includes("\0")) return BINARY;
+  const big = (why: string): Sides => ({ ok: false, big: true, why, fix: c.kind === "deleted" ? "Run git diff on it in a terminal." : "Read the file in Files, or run git diff on it in a terminal." });
+  if (r.value.truncated) return big(`This file is ${mb(size)} and its changed lines are over 4 MB: they are not drawn.`);
+  // Not `lf`: a `\r` alone is inside a line of the patch.
+  const patch = r.value.stdout.replace(/\r\n/g, "\n");
+  const { hunks } = parseDiff(patch);
+  if (!hunks.length) return big(c.from ? `This file is ${mb(size)}, and only its name changed.` : `This file is ${mb(size)}, and git shows no changed line in it.`);
+  if (!hunks.every(holds)) return big("git's diff of this file cannot be read, so its change is not drawn.");
+  const lines = hunks.flat();
+  const changes = lines.filter((l, i) => /^[-+]/.test(l) && !/^[-+]/.test(lines[i - 1])).length;
+  if (changes * lines.length > HEAVY_PATCH) return big(`This file has ${grouped(changes)} changes in ${grouped(lines.length)} lines: too many to draw.`);
+  return { ok: true, patch, note };
 }
 
 /** A git path under the repository's root as an absolute path. */

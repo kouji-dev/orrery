@@ -4,6 +4,10 @@ The installed Orrery lives in `~/.orrery` (config, extensions, trust). A build f
 gets its own home, `ORRERY_HOME` (default `~/.orrery-dev`), so the two never share a file. Every
 command is a `pnpm` script at the repo root.
 
+A debug `orrery-desktop` keeps apart by itself: with no `ORRERY_HOME` it opens `~/.orrery-dev`, and it has its own
+Windows app id, so a notification of the installed app never starts it. Limits: a debug `orrery` (the CLI) and any
+release build made by hand still fall back to `~/.orrery`: always set `ORRERY_HOME` for those.
+
 The deep reference (fixtures, ConPTY, extensions, the node, the relay) is
 [running-locally.md](running-locally.md); the per-area checklists are the `manual-testing` skill.
 

@@ -30,9 +30,23 @@ struct Repo {
     head: Vec<(String, String)>,
     /// What `threads.of` lists for the session, which the app has only then.
     marks: Vec<Value>,
+    /// A file's size on disk, when it is not its text's (`readTextPart`).
+    sizes: Vec<(String, u64)>,
+    /// What `git diff HEAD` answers.
+    patch: String,
+    /// When the files on disk were written.
+    written: u64,
+    /// How long a whole read of a file under `ROOT` takes.
+    slow: Duration,
 }
 
 const ROOT: &str = "C:/p/pay";
+
+/// The app's state: a session of this folder in front.
+fn state_in(cwd: &str) -> Value {
+    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": cwd, "machine": "this computer", "state": "running", "kind": "agent", "branch": "main" });
+    json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {} })
+}
 
 /// A view (`dir`/`entry`) as the desktop window loads it (`window` and `desktop` set), answered from `repo`.
 fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
@@ -41,7 +55,6 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": ROOT, "machine": "this computer", "state": "running", "kind": "agent", "branch": "main" });
     let calls = Arc::clone(&repo);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
@@ -52,7 +65,7 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
         };
         match d["op"].as_str().unwrap_or_default() {
             "state" => {
-                let mut state = json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {} });
+                let mut state = state_in(ROOT);
                 if !marks.is_empty() {
                     state["desk"] = json!({ "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "pay", "sessionId": "s-pay", "name": "pay", "dir": ROOT, "machine": "this computer", "running": true }] });
                 }
@@ -70,6 +83,8 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
         repo.calls.push(r.clone());
         let args: Vec<String> = r["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        // HEAD's version of the file whose path ends `spec`.
+        let head = |spec: &str| repo.head.iter().chain(&repo.texts).find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str());
         let ok = |out: &str| json!({ "code": 0, "stdout": out, "stderr": "", "truncated": false });
         let answer = match r["t"].as_str().unwrap_or_default() {
             "view.exec" => match args.as_slice() {
@@ -78,14 +93,38 @@ fn start(dir: &Path, entry: &str, repo: Arc<Mutex<Repo>>) -> Headless {
                 [.., "diff", "--cached", "--numstat", "-z"] => ok(&repo.cached),
                 [.., "symbolic-ref", "--short", "-q", "HEAD"] => ok("main\n"),
                 [.., "for-each-ref", _, _] => ok("origin/main\0ahead 2\n"),
-                [.., "rev-parse", "--show-toplevel"] => ok(&format!("{ROOT}\n")),
-                [.., "cat-file", "-s", _] => ok("100\n"),
-                [.., "show", spec, "--"] => ok(repo.head.iter().chain(&repo.texts).find(|(p, _)| spec.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str())),
+                [.., "rev-parse", "--show-toplevel"] => ok(&format!("{}\n", r["cwd"].as_str().unwrap_or(ROOT))),
+                [.., "cat-file", "-s", spec] => ok(&format!("{}\n", head(spec).len())),
+                [.., "ls-tree", "-l", "HEAD", "--", path] => ok(&format!("100644 blob 1111 {:>7}\t{path}\n", head(path).len())),
+                [_, _, "diff", "HEAD", ..] => ok(&repo.patch),
+                [.., "show", spec, "--"] => ok(head(spec)),
                 _ => ok(""),
             },
             "view.read" => {
                 let path = r["path"].as_str().unwrap_or_default();
-                json!({ "text": repo.texts.iter().find(|(p, _)| path.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str()) })
+                let text = repo.texts.iter().find(|(p, _)| path.ends_with(p.as_str())).map_or("", |(_, t)| t.as_str());
+                let size = repo.sizes.iter().find(|(p, _)| path.ends_with(p.as_str())).map_or(text.len() as u64, |(_, n)| *n);
+                if r["from"].is_number() {
+                    // Past the end: only how large the file is, and when it was written.
+                    let answer = json!({ "text": "", "from": size, "to": size, "size": size, "modified": repo.written });
+                    drop(repo);
+                    return call.resolve(answer);
+                }
+                if size > 4 * 1024 * 1024 {
+                    let why = json!({ "error": format!("`{path}` is {size} bytes, more than a view reads (4 MiB): open it in a terminal") });
+                    drop(repo);
+                    return call.reply(Err(why.to_string()));
+                }
+                let answer = json!({ "text": text });
+                let slow = if path.starts_with(ROOT) { repo.slow } else { Duration::ZERO };
+                if !slow.is_zero() {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(slow);
+                        call.resolve(answer);
+                    });
+                    return;
+                }
+                answer
             }
             "view.write" => {
                 let (path, text) = (r["path"].as_str().unwrap_or_default().to_owned(), r["text"].as_str().unwrap_or_default().to_owned());
@@ -281,6 +320,34 @@ fn repo() -> Arc<Mutex<Repo>> {
 
 fn dialog(repo: Arc<Mutex<Repo>>) -> Headless {
     start(&changes_dir(), "views/desktop.tsx", repo)
+}
+
+/// How many times `path` was read whole.
+fn whole_reads(repo: &Arc<Mutex<Repo>>, path: &str) -> usize {
+    repo.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| {
+            c["t"] == "view.read"
+                && c["from"].is_null()
+                && c["path"].as_str().is_some_and(|p| p.ends_with(path))
+        })
+        .count()
+}
+
+/// How many times git was asked what changed.
+fn list_reads(repo: &Arc<Mutex<Repo>>) -> usize {
+    repo.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .filter(|c| {
+            c["args"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == "status"))
+        })
+        .count()
 }
 
 /// Whether the view ran a git call with `arg` among its arguments.
@@ -553,6 +620,355 @@ fn a_large_diff_is_folded_until_shown_anyway() {
     app.press("text:Show anyway").unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
     assert!(!app.screen().shows("Show anyway"));
+}
+
+// ── Large files ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// `data/big.json`, a file of `size` bytes on disk with the status `xy`, one line changed.
+fn big(xy: &str, size: u64) -> Repo {
+    Repo {
+        status: format!("{xy} data/big.json\0"),
+        numstat: "1\t0\tdata/big.json\0".to_owned(),
+        sizes: vec![("data/big.json".to_owned(), size)],
+        ..Repo::default()
+    }
+}
+
+#[test]
+fn a_file_over_one_megabyte_draws_its_change() {
+    let old: String = (0..60_000)
+        .map(|i| format!("  \"key{i:06}\": \"value\",\n"))
+        .collect();
+    assert!(old.len() > 1024 * 1024);
+    let mut repo = big(" M", old.len() as u64);
+    repo.texts = vec![("data/big.json".to_owned(), format!("{old}last line\n"))];
+    repo.head = vec![("data/big.json".to_owned(), old)];
+    let mut app = dialog(Arc::new(Mutex::new(repo)));
+    app.wait_for("text:last line").unwrap();
+}
+
+/// A JSON file on one line, as a build writes it. With its colours, nsh goes through every word for each word of the line,
+/// and the dialog answers nothing from about 10 seconds on.
+#[test]
+fn a_changed_line_of_a_megabyte_is_drawn_and_the_dialog_still_answers() {
+    let line = |last: u32| {
+        let items: Vec<String> = (0..25_000)
+            .map(|i| {
+                format!(
+                    "{{\"id\":{i},\"name\":\"item {i}\",\"v\":[1,2,{}]}}",
+                    if i == 12_000 { last } else { 3 }
+                )
+            })
+            .collect();
+        format!("[{}]\n", items.join(","))
+    };
+    let (old, new) = (line(3), line(4));
+    assert!(old.len() > 1024 * 1024);
+    let mut repo = big(" M", new.len() as u64);
+    repo.texts = vec![("data/big.json".to_owned(), new)];
+    repo.head = vec![("data/big.json".to_owned(), old)];
+    let repo = Arc::new(Mutex::new(repo));
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:1 change").unwrap();
+    for _ in 0..100 {
+        if app
+            .screen()
+            .texts()
+            .iter()
+            .any(|t| t.starts_with("[{\"id\":0,"))
+        {
+            break;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.starts_with("[{\"id\":0,")),
+        "the line is drawn"
+    );
+    app.wait(Duration::from_secs(10)).unwrap();
+    let before = list_reads(&repo);
+    app.press("label:Refresh").unwrap();
+    for _ in 0..50 {
+        if list_reads(&repo) > before {
+            return;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    panic!("the dialog does not answer");
+}
+
+#[test]
+fn a_file_over_four_megabytes_draws_gits_patch_and_takes_no_comment() {
+    let mut big = big(" M", 5 * 1024 * 1024);
+    big.patch = "diff --git a/data/big.json b/data/big.json\n--- a/data/big.json\n+++ b/data/big.json\n@@ -9000,2 +9000,3 @@\n before\n+only in the patch\n after\n".to_owned();
+    let mut mark = mark("th-1", "before", "open", &[("Say why", false)]);
+    mark["place"]["file"] = json!("data/big.json");
+    big.marks = vec![mark];
+    let repo = Arc::new(Mutex::new(big));
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:only in the patch").unwrap();
+    assert!(app.shows("9001"), "the file's own line numbers");
+    app.wait_for("text:This file is 5.0 MB: its changed lines and 3 around each are shown, without comments.")
+        .unwrap();
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.contains("cannot be found")),
+        "its comment is not lost, only not drawn"
+    );
+    assert_eq!(whole_reads(&repo, "data/big.json"), 0);
+}
+
+#[test]
+fn a_new_file_over_four_megabytes_opens_in_files() {
+    let repo = Arc::new(Mutex::new(big("??", 5 * 1024 * 1024)));
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:This new file is 5.0 MB: a file over 4 MB is not drawn here.")
+        .unwrap();
+    app.press("text:Open in Files").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let runs = app_runs(&repo);
+    assert!(
+        runs.contains("open-file") && runs.contains("C:/p/pay/data/big.json"),
+        "{runs}"
+    );
+}
+
+/// An app from before `readTextPart` and `DiffStay`: the view's files without what they take from a newer kit.
+#[test]
+fn an_older_app_draws_changes_and_says_what_a_large_file_needs() {
+    let dir = std::env::temp_dir().join(format!("orrery-changes-older-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("views")).unwrap();
+    for f in std::fs::read_dir(changes_dir().join("views")).unwrap() {
+        let f = f.unwrap();
+        let mut text = std::fs::read_to_string(f.path()).unwrap();
+        for (file, own, older) in [
+            (
+                "changes.ts",
+                "(app as { readTextPart?: typeof app.readTextPart }).readTextPart",
+                "(undefined as typeof app.readTextPart | undefined)",
+            ),
+            ("changes.ts", "\"readTextPart\" in app", "false"),
+            (
+                "diffpane.tsx",
+                "(kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView",
+                "DiffView",
+            ),
+        ] {
+            if f.file_name() == file {
+                assert!(text.contains(own), "{file}: {own}");
+                text = text.replace(own, older);
+            }
+        }
+        std::fs::write(dir.join("views").join(f.file_name()), text).unwrap();
+    }
+    let repo = Arc::new(Mutex::new(Repo {
+        status: "?? data/big.json\0 M src/q.ts\0".to_owned(),
+        numstat: "1\t0\tsrc/q.ts\0".to_owned(),
+        texts: vec![("src/q.ts".to_owned(), "keep\nadded line\n".to_owned())],
+        head: vec![("src/q.ts".to_owned(), "keep\n".to_owned())],
+        sizes: vec![("data/big.json".to_owned(), 5 * 1024 * 1024)],
+        ..Repo::default()
+    }));
+    let mut app = start(&dir, "views/desktop.tsx", Arc::clone(&repo));
+    app.wait_for("text:2 changes").unwrap();
+    app.press("text:big.json").unwrap();
+    app.wait_for("text:This file is over 4 MB: an Orrery this old does not show its change.")
+        .unwrap();
+    app.wait_for("text:Update Orrery on this computer, or run git diff on it in a terminal.")
+        .unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:added line").unwrap();
+    // New texts reach the diff drawn, with nothing to say whether they are new.
+    repo.lock().unwrap().texts[0].1 = "keep\nadded lines\n".to_owned();
+    app.send_host_event(
+        "view.changed",
+        json!({ "watch": "w-1", "path": format!("{ROOT}/src/q.ts") }),
+    )
+    .unwrap();
+    app.wait_for("text:added lines").unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A read of a file is dropped when the session in front is in another folder by then, also for a file of the same path.
+#[test]
+fn a_slow_read_does_not_draw_over_another_folders_file() {
+    let repo = Arc::new(Mutex::new(Repo {
+        status: " M src/q.ts\0".to_owned(),
+        numstat: "1\t0\tsrc/q.ts\0".to_owned(),
+        texts: vec![
+            (
+                "other/src/q.ts".to_owned(),
+                "keep\nin the other\n".to_owned(),
+            ),
+            ("src/q.ts".to_owned(), "keep\nin pay\n".to_owned()),
+        ],
+        head: vec![("src/q.ts".to_owned(), "keep\n".to_owned())],
+        slow: Duration::from_secs(1),
+        ..Repo::default()
+    }));
+    let mut app = dialog(Arc::clone(&repo));
+    for _ in 0..50 {
+        if whole_reads(&repo, "pay/src/q.ts") > 0 {
+            break;
+        }
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    assert!(whole_reads(&repo, "pay/src/q.ts") > 0);
+    app.send_host_event("app.state", state_in("C:/p/other"))
+        .unwrap();
+    app.wait_for("text:in the other").unwrap();
+    app.wait(Duration::from_millis(1500)).unwrap();
+    assert!(app.shows("in the other") && !app.shows("in pay"));
+}
+
+/// The folder changes at each of an agent's saves: only the shown file's own change reads its texts again.
+#[test]
+fn another_files_save_reads_no_text_again_and_an_edit_with_the_same_counts_shows() {
+    let repo = repo();
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:4 changes").unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:added line").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let before = whole_reads(&repo, "src/q.ts");
+    let saved = |app: &mut Headless, path: &str| {
+        app.send_host_event(
+            "view.changed",
+            json!({ "watch": "w-1", "path": format!("{ROOT}/{path}") }),
+        )
+        .unwrap();
+        app.wait(Duration::from_millis(1800)).unwrap();
+    };
+    let listed = list_reads(&repo);
+    saved(&mut app, "src/b.ts");
+    assert!(list_reads(&repo) > listed, "the folder was read again");
+    assert_eq!(whole_reads(&repo, "src/q.ts"), before);
+    {
+        let mut repo = repo.lock().unwrap();
+        repo.written = 1;
+        let text = repo
+            .texts
+            .iter_mut()
+            .find(|(p, _)| p == "src/q.ts")
+            .unwrap();
+        text.1 = text.1.replace("added line", "other line");
+    }
+    saved(&mut app, "src/q.ts");
+    app.wait_for("text:other line").unwrap();
+}
+
+// ── The place in the diff ─────────────────────────────────────────────────────────────────────────────────────────
+
+/// 400 lines, and the same with `word 020` to `word 400` added after each 20th.
+fn long(word: &str) -> (String, String) {
+    let line = |i: usize| format!("line {i:03}\n");
+    let old = (1..=400).map(line).collect();
+    let new = (1..=400)
+        .map(|i| {
+            line(i)
+                + &(if i % 20 == 0 {
+                    format!("{word} {i:03}\n")
+                } else {
+                    String::new()
+                })
+        })
+        .collect();
+    (old, new)
+}
+
+/// The dialog on `src/q.ts` and `src/b.ts`, both long, scrolled down in the first; a row of it in view, as a selector.
+fn scrolled() -> (Arc<Mutex<Repo>>, Headless, String) {
+    let (q_old, q_new) = long("quebec");
+    let (b_old, b_new) = long("bravo");
+    let repo = Arc::new(Mutex::new(Repo {
+        status: " M src/b.ts\0 M src/q.ts\0".to_owned(),
+        numstat: "20\t0\tsrc/b.ts\x0020\t0\tsrc/q.ts\0".to_owned(),
+        texts: vec![
+            ("src/q.ts".to_owned(), q_new),
+            ("src/b.ts".to_owned(), b_new),
+        ],
+        head: vec![
+            ("src/q.ts".to_owned(), q_old),
+            ("src/b.ts".to_owned(), b_old),
+        ],
+        ..Repo::default()
+    }));
+    let mut app = dialog(Arc::clone(&repo));
+    app.wait_for("text:2 changes").unwrap();
+    app.press("text:q.ts").unwrap();
+    app.wait_for("text:quebec 020").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.wheel(
+        "text:quebec 020",
+        nsh_core::geometry::point(Points(0.0), Points(1500.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let row = app
+        .screen()
+        .texts()
+        .iter()
+        .map(|t| format!("text:{}", t.trim()))
+        .filter(|s| s.starts_with("text:quebec "))
+        .find(|s| (200.0..600.0).contains(&rect(&app, s).y))
+        .unwrap_or_else(|| panic!("no added line in view: {:?}", app.screen().texts()));
+    (repo, app, row)
+}
+
+#[test]
+fn another_files_change_keeps_the_scroll_and_the_diff_drawn() {
+    let (repo, mut app, row) = scrolled();
+    let (y, node) = (rect(&app, &row).y, app.screen().id(&row).unwrap());
+    repo.lock().unwrap().numstat = "27\t0\tsrc/b.ts\x0020\t0\tsrc/q.ts\0".to_owned();
+    app.press("label:Refresh").unwrap();
+    app.wait_for("text:+47 −0").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert_eq!(
+        app.screen().id(&row).unwrap(),
+        node,
+        "the diff was made anew"
+    );
+    assert_eq!(rect(&app, &row).y, y);
+}
+
+#[test]
+fn its_own_change_keeps_the_place_and_another_file_opens_at_its_top() {
+    let (repo, mut app, row) = scrolled();
+    let y = rect(&app, &row).y;
+    {
+        let mut repo = repo.lock().unwrap();
+        repo.numstat = "20\t0\tsrc/b.ts\x0030\t0\tsrc/q.ts\0".to_owned();
+        let fresh: String = (0..10).map(|i| format!("fresh {i}\n")).collect();
+        repo.texts[0].1.insert_str(0, &fresh);
+    }
+    app.press("label:Refresh").unwrap();
+    app.wait_for("text:+50 −0").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    let back = rect(&app, &row).y;
+    assert!((back - y).abs() < 1.0, "{row} was at {y}, is at {back}");
+    // The new lines were drawn, above.
+    app.wheel(
+        &row,
+        nsh_core::geometry::point(Points(0.0), Points(-9000.0)),
+    )
+    .unwrap();
+    app.wait_for("text:fresh 0").unwrap();
+    // The place is this file's: another one opens at its top.
+    app.wheel(
+        "text:fresh 0",
+        nsh_core::geometry::point(Points(0.0), Points(1500.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.press("text:b.ts").unwrap();
+    app.wait_for("text:bravo 020").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(app.shows("bravo 020"), "{:?}", app.screen().texts());
 }
 
 /// A conflicted file is a row with `U` and its diff against HEAD, markers and all: nothing to resolve here.

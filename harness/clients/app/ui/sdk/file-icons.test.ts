@@ -34,6 +34,8 @@ test("every name and extension points at a drawing, and every drawing parses", (
     const d = fileIconDrawing(id);
     assert.ok(d.box.length === 4 && d.box.every(Number.isFinite) && d.box[2] > 0, id);
     assert.ok(d.parts.length > 0, id);
+    // The set marks its invisible box `fill="none"` on the whole drawing: it must not come out as a black square.
+    assert.ok(!d.parts.some((p) => /^M0 0h24v24H0z$/i.test(p.d)), `${id} has a box behind it`);
     for (const p of d.parts) assert.ok(/^#[0-9a-f]{3,8}$/i.test(p.fill) && /^[Mm]/.test(p.d) && Number.isFinite(p.dx), `${id}: ${p.fill}`);
   }
   assert.deepEqual(fileIconDrawing("nope"), fileIconDrawing("file"));

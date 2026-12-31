@@ -22,8 +22,10 @@ second window.
 | Moving a drawn node over | No. The element is made again in the other window. A `Terminal` is drawn by nsh, so it attaches again and gets its screen | plan 60, `clients/app/ui/attach.ts` |
 | nsh's own `<WebView>` | Belongs to the window it is made in, and closes with it | `nsh-platform-windows/src/native.rs:884` |
 | Our views (`AppView` child windows) | nsh gives no handle of a second window: `hwnd_of` is `pub(crate)`. Way round: a registered native component, whose child window nsh places in whichever window shows it | `app_window.rs:159-164`; `native.rs:512-540, 832-846, 922` |
-| Focus and keys | Focus is kept for each window and keys do not cross. But **a `keymap.bind` fires in every window** and eats the key | `nsh-platform-windows/src/keyboard.rs:71-77`; `nsh-js/src/keymap.rs:724-727` |
-| Focusing a view | Calls `SetFocus` on its window, which brings that window up when another of the app is in front | `keyboard.rs:307-318` |
+| Focus and keys | **Text fields: one for the whole app, not one for each window**, and a `Terminal` types through a hidden field. A key typed in any window goes to the field that had the focus last; a field that focuses itself in the main window takes the keys from a session's window. Only views that are no field (`focusable`) keep a focus for each window | `nsh-platform-windows/src/text_input.rs:985-995, 1040, 1674`; `nsh-base/src/term/mod.rs:787`; `keyboard.rs:71-77` |
+| Bound keys | **A `keymap.bind` fires in every window** and eats the key. The newest binding wins: a terminal binds its own Esc, arrows and Enter again each time it gets the focus, so an older dialog does not take those; a letter is always taken | `nsh-core/src/keymap.rs:921`; `nsh-base/src/term/mod.rs:312-340` |
+| Focusing a view | A `focusable` view calls `SetFocus` on its window, which brings that window up when another of the app is in front. A field does not: it only moves the keys | `keyboard.rs:307-318`; `text_input.rs` `set_focus` |
+| Input methods (IME) | Tied to the main window's handle: turned on and off there, a composition finished there. Not known to work in a second window | `text_input.rs:1168, 1189` |
 | Close | With `closeOnPress={false}` the app only hears `closePress` and its reason. Closing one never ends the app | `app_window.rs:550`; `nsh-platform-windows/src/window.rs:1208-1215` |
 | Place and size | `restoreBounds` keeps them under the window's id and fits them on the screens there are | `nsh-core/src/core/mod.rs:3028-3037, 3202-3222` |
 | On top | The attribute `level: "floating"` | `nsh-core/src/desktop.rs:200-213` |
@@ -135,15 +137,22 @@ The sibling item "The window opens where you left it" is **not** needed first: t
   person in Orrery" (`session-actions.ts:105`);
 - `bindHere(keys, options)`: `keymap.bind`, held only while the window it is drawn in has the focus. **It replaces the 30
   or so direct `keymap.bind` calls in the shell.** Without it, Esc typed to an agent on the second screen closes a dialog
-  on the first, and with Machines open there the letter `a` is taken from the agent (`screens/machines.tsx:28`).
+  on the first (when that dialog opened last), and with Machines open there the letter `a` is taken from the agent (`screens/machines.tsx:28`).
+
+**The one field.** Each change of window first takes the field away (`blur()` on any view without the focus does it, in
+any window: `nsh-platform-windows/src/mount.rs`, `Command::Blur`), then the terminal of the window in front asks for it.
+Without it, a key typed in Settings on the first screen goes to the agent on the second. No field in the main window
+focuses itself while a session's window is in front, and the two views that catch the keys (`main.tsx:350`, `Confirm` in
+`bits.tsx`) wait too: focusing them would bring the main window up when an agent asks something. Part 2 writes the rule
+in `window-of.ts`. Cost: the first key after a change of window can be lost, never misdirected.
 
 **Terminal.** `AgentTerminal` takes one more prop, `win`. Its `wants()` is true only in the window with the keys; so a
 main terminal never calls `focus()` while the other window is used. In its own window the main window's screens, view
 focus and `keptBehind` do not count. Caret and focus reports use `here().focused`.
 
 **Attach.** Moving makes a new terminal element before the old one is cleaned up, and the old one's late
-`terminal.detach` would cut the new stream. `attach.ts` counts the subscriptions of each terminal: only the last sends
-`detach`. The window opens at the pane's size, so the grid is the same and the program is not resized.
+`terminal.detach` would cut the new stream. `attach.ts` counts the subscriptions of each terminal, by the tab's id (a
+terminal's own id repeats from one machine to another): only the last sends `detach`. The window opens at the pane's size, so the grid is the same and the program is not resized.
 
 **Chords and the leader.** The host catches them for every window (`window.rs:955-985`) and sends no window with them.
 The shell looks at `appInFront` and the window: `find`, `close` and `keep on top` act on the session's window. Any other
@@ -176,7 +185,7 @@ keeps the keys. One that fails to open puts its tab back and says why.
 **Step 0, part 1's builder, before the rest starts (half a day at most).** In a dev window, a `<Window>` with one real
 terminal. Type; Esc with a dialog open in the main one; minimize the main one; close; drag to a screen of another DPI;
 read private memory with one and three windows. One of the first three fails: stop, write what was seen here, build
-nothing.
+nothing. The probe is written (2026-12-31, not run). It also stops when a key typed in one window reaches the other.
 
 | Part | Files, and only these |
 |---|---|
@@ -216,8 +225,8 @@ Until then `desk.tabs[].window` is there to read from run 1 (`deskOf`, `arrange.
 | `esc_in_another_window_leaves_the_popup` · `a_press_in_another_window_leaves_the_popup` | `window.rs` |
 | `a_view_takes_the_keys_only_with_the_main_window_in_front` | `pass.rs` |
 | `tabs_keep_window_and_top` · `a_repository_opens_no_window` · `window_on_a_group_is_set_aside_with_a_notice` | `ade.rs`, `sessions.rs` |
-| `moves_types_and_comes_back` · `opens_again_after_a_restart` · `keep_on_top_sets_the_level` · `its_menu_is_drawn_in_it` · `a_deleted_session_closes_it` · `a_stopped_one_has_start` · `keys_typed_there_do_not_reach_a_dialog_here` · `needs_you_brings_it_up` · `a_folder_with_only_windows_says_so` | `desktop/tests/own_window.rs`, headless |
-| By hand, real window, one session of a shell and one of an agent: two screens, 100 % and 150 %; unplug one; log off and on; the main one minimized while typing; Narrator reads the title and the buttons | written in the run's report |
+| `moves_types_and_comes_back` · `opens_again_after_a_restart` · `keep_on_top_sets_the_level` · `its_menu_is_drawn_in_it` · `a_deleted_session_closes_it` · `a_stopped_one_has_start` · `keys_typed_there_do_not_reach_a_dialog_here` · `keys_typed_here_with_settings_open_do_not_reach_a_window` · `needs_you_brings_it_up` · `a_folder_with_only_windows_says_so` | `desktop/tests/own_window.rs`, headless |
+| By hand, real window, one session of a shell and one of an agent: two screens, 100 % and 150 %; unplug one; log off and on; the main one minimized while typing; an input method (Japanese) in the second window; Narrator reads the title and the buttons | written in the run's report |
 
 | Target | How it is measured |
 |---|---|
@@ -278,6 +287,7 @@ Pattern to add: **Which window has the keys is asked in one place** (`window-of.
 | Keys bound in the main window fire in the other | The worst one: a typed letter lost, a dialog closed on a screen nobody looks at. `bindHere`, with a test |
 | The late detach leaves a frozen terminal | Counted subscriptions, with a test |
 | `watchFocus` raises windows by itself when `current()` moves | Raising is only in the four calls a person's press makes |
+| One field with the keys for the whole app: a key typed in the main window reaches the agent on the second screen | Found in nsh's text input while writing step 0. The field is taken away at each change of window (§6), with a test |
 | Places kept under the session's id grow for ever | Numbers `w1` to `w8`. Cost: a session may open where another one stood. On two screens that is what one wants |
 | A dev build moves the installed app's windows | The state folder is under `ORRERY_HOME` |
 | A mistake in `window` closes the whole file, so nothing opens | Set aside with a notice, never refused |
@@ -285,7 +295,8 @@ Pattern to add: **Which window has the keys is asked in one place** (`window-of.
 | A restored window takes the keys from the main one | `activate: false`; `activate` is set back to true once shown |
 | "Move to a new window" on the only tab leaves an empty main window | The folder's line, with **Bring it back**. Not refused: other folders are there |
 
-**Doubts that stay.** Whether nsh paints and closes well in our loop. Whether Windows gives the focus back to the right
+**Doubts that stay.** Whether nsh paints and closes well in our loop. Whether an input method works in a second
+window: if not, it is a limit to write in the docs. Whether Windows gives the focus back to the right
 child when one goes from one window to the other and a web page had it. Whether a session alone, without its Changes, is
 enough: the complaint under Claude Code's issue says people notice.
 

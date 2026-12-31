@@ -398,6 +398,12 @@ export declare function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpe
  */
 export declare function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: PressAt) => void }): El;
 /**
+ * nsh's `DiffView` (the same props, events and `ref`) for texts that change while they are read: a new `oldValue`,
+ * `newValue` or `patch` keeps the change at the top of the view at its height, where `DiffView` keeps the distance from
+ * the top. It fills its box, however few its lines. Make one per file. An older app has none: `kit.DiffStay ?? DiffView`, from `import * as kit`.
+ */
+export declare function DiffStay(p: { [k: string]: any }): El;
+/**
  * A launcher's chip: its glyph in its colour on a square of that colour; `size` in points (18). `brand` (the launcher's
  * id) draws its real mark on the desktop (`BRAND_PATHS`; `orrery`: the `Logo`); `dim` its dimmed ink; `label` its name.
  */

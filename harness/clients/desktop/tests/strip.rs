@@ -144,13 +144,14 @@ fn details_opens_a_centred_dialog_not_a_sheet() {
         .unwrap();
     let b = node.wait_call(&mut app, "blocks", |b| !b["popup"].is_null());
     // 720 by 480, centred; the view under the frame's 40-point title row, inside its 1-point border.
+    // The view's bottom corners are the frame's.
     assert_eq!(
         b["popup"],
-        json!({ "key": "performance:processes", "x": 280, "y": 160, "w": 720, "h": 480 })
+        json!({ "key": "performance:processes", "x": 280, "y": 160, "w": 720, "h": 480, "round": [15, 15, 15, 15] })
     );
     assert_eq!(
         block(&b, "performance:processes"),
-        json!({ "key": "performance:processes", "x": 281, "y": 200, "w": 718, "h": 439 })
+        json!({ "key": "performance:processes", "x": 281, "y": 200, "w": 718, "h": 439, "round": [0, 0, 14, 14] })
     );
     app.wait_for("text:Processes").unwrap();
 }
@@ -167,7 +168,7 @@ fn a_small_window_caps_the_dialog() {
     // 24 in from each side, 32 from top and foot.
     assert_eq!(
         b["popup"],
-        json!({ "key": "performance:processes", "x": 24, "y": 32, "w": 652, "h": 356 })
+        json!({ "key": "performance:processes", "x": 24, "y": 32, "w": 652, "h": 356, "round": [15, 15, 15, 15] })
     );
 }
 

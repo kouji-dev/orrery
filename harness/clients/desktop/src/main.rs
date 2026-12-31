@@ -54,7 +54,8 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    args.home = orrery_desktop::home(args.home);
     if !cfg!(any(windows, target_os = "macos")) {
         eprintln!(
             "orrery-desktop: Windows and macOS only; on this system run `orrery` in a terminal"

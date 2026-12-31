@@ -2,19 +2,20 @@
 // tabs (`tabs.ts`): a session and its terminal are matched by name. The pure rules are `spawn.ts`'s.
 import * as nsh from "nsh";
 import { signal, untracked } from "nsh";
-import { ask, call, explain, params } from "app/orrery.js";
+import { ask, call, explain, params, refusal as refusedOf } from "app/orrery.js";
 import { LOCAL, alive, say, tabs, type Tab } from "app/state.js";
 import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
-import { launchers, loadLaunchers, question, type Question } from "./bits.js";
+import { deleting, launchers, loadLaunchers, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
 import { CHANGED, LOOK, NOT_SAVED, WORKTREE_STAYS, deleteAsksFor, deleteQuestion, neverSent, notRead, notStopped, ours, showsOver, workspaceKept, type Asking, type By, type DeleteWhy } from "./session-acts.js";
 import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
+import { plainLine } from "./lines.js";
 import { terminalSize } from "./shell.js";
 import { entryFor } from "./thread-store.js";
 import { plural } from "./threads.js";
 import { saveRefusal } from "./trouble.js";
-import { COMMON_DIR, asksBeforeStop, continueArgs, dropWorktreeArgs, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, type Run } from "./spawn.js";
+import { COMMON_DIR, LOOSE, STATUS, SUBMODULES, asksBeforeStop, continueArgs, branchGone, dropWorktreeArgs, parseStatus, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, unmergedOf, worktreeWords, type Look, type Run } from "./spawn.js";
 
 export type { Run };
 
@@ -48,11 +49,15 @@ export function stateOf(session: string): Run {
  * and `orrery.session.create` call this (`create.ts`'s `startSaved`); everything else calls `start`.
  */
 export function startSession(s: Session, extra: Picks = {}): Promise<number> {
+  const going = goingAway(s.name);
+  if (going) return Promise.reject(new Error(going));
   const live = liveTab(s.name);
   if (live) return Promise.resolve(tabs().indexOf(live));
   if (!starting.has(s.name)) starting.set(s.name, launch(s, extra).finally(() => starting.delete(s.name)));
   return starting.get(s.name)!;
 }
+/** Why nothing is done with a session being deleted; null: it is not. Its folder may be half gone, and a start would run in it. */
+export const goingAway = (name: string): string | null => (name in untracked(deleting) ? `${name} is being deleted: wait until that is over` : null);
 /** A start's picks: the arguments they add, and the model and effort by name for the tab (its pane's header shows them). */
 export interface Picks {
   picked?: string[];
@@ -233,20 +238,69 @@ export function offerUndo(text: string, undo: () => void, label = "Undo", dismis
   return true;
 }
 
-type Ran = { code: number; out: string; err: string };
+/** `sum` and `more`: `STATUS`' alone (`git_in`). */
+type Ran = { code: number; out: string; err: string; sum?: string; more?: boolean };
+const git = (folder: string, args: string[]) => call<Ran>("git", { folder, args });
+/** Why git refused: its `error:` or `fatal:` line, which a warning may stand before, else its first (the others are hints), else its code. */
+const words = (r: Ran) => {
+  const lines = (r.err || r.out).trim().split("\n");
+  return plainLine(lines.find((l) => /^(error|fatal): /.test(l)) ?? lines[0]) || `git ended with code ${r.code}`;
+};
+
 /**
- * Removes a session's worktree, then its branch, in the repository's top folder (audit A18). Never forced: git's own
- * refusal (changes in it, a branch not merged) rejects with its words, and the caller keeps the session.
+ * What removing `s`'s worktree would take with it, read before Delete offers it and again before it does; it never
+ * rejects. What the host would refuse to remove (`made`: its own reading of the person's file) is said here, before
+ * anything stops.
  */
-async function dropWorktree(dir: string, branch: string | undefined, machine: string): Promise<void> {
-  const git = (folder: string, args: string[]) => call<Ran>("git", { folder, machine, args });
-  const c = await git(dir, COMMON_DIR);
-  const top = c.code === 0 ? repoTopOf(c.out) : null;
-  if (!top) throw new Error(`${dir} is no worktree of a repository any more (${(c.err || c.out).trim()}): the session is kept. Delete it again without the tick.`);
-  for (const args of dropWorktreeArgs(dir, branch)) {
-    const r = await git(top, args);
-    if (r.code !== 0) throw new Error(`git ${args.slice(0, 2).join(" ")} refused, so the session is kept: ${(r.err || r.out).trim()}`);
+async function lookAt(s: Session): Promise<Look> {
+  const look: Look = { dirty: 0, loose: 0, shared: 0, submodule: false, unseen: 0, holds: null, whole: true, files: 0, folders: 0, sample: "", more: false, sum: "", unmerged: null };
+  const stays = (why: string): Look => ({ ...look, stays: why });
+  const dir = s.dir!;
+  if (s.machine && s.machine !== LOCAL) return stays(`Its worktree stays on ${s.machine}: remove it there with git worktree remove.`);
+  if (!s.branch) return stays("Its worktree stays: its session names no branch.");
+  if (s.workspace) return stays("Its worktree stays: a repository's own config-ade.toml sets its session.");
+  const at = (d: string) => `${windows() ? d.replace(/\\/g, "/").toLowerCase() : d}/`.replace(/\/+$/, "/");
+  look.shared = sessions().filter((o) => o.name !== s.name && o.dir && at(o.dir).startsWith(at(dir))).length;
+  if (look.shared) return look;
+  try {
+    const unsaid = (r: Ran) => stays(`Its worktree stays: git could not say what is in it (${words(r)}).`);
+    const holds = await call<{ made: boolean; keys: string[]; unseen: number; holds: string | null; whole: boolean }>("worktree", { folder: dir });
+    if (holds.keys.length) return stays(`Its worktree stays: config-ade.toml has ${holds.keys.slice(0, 3).join(", ")}, which Orrery does not know. Fix or remove it first.`);
+    if (!holds.made) return stays("Its worktree stays: config-ade.toml does not say that Orrery made it for this session alone. Remove it in a terminal with git worktree remove.");
+    const [status, sub, common] = await Promise.all([STATUS, SUBMODULES, COMMON_DIR].map((args) => git(dir, args)));
+    const failed = [status, sub, common].find((r) => r.code !== 0);
+    if (failed) return unsaid(failed);
+    const top = repoTopOf(common.out);
+    if (!top) return stays("Its worktree stays: its repository is bare or a submodule. Remove it in a terminal with git worktree remove.");
+    const { detached, ...held } = parseStatus(status.out);
+    const loose = detached ? await git(dir, LOOSE) : null;
+    if (loose && loose.code !== 0) return unsaid(loose);
+    const unmerged = await git(top, unmergedOf(s.branch));
+    if (unmerged.code !== 0 && !branchGone(unmerged.err, s.branch)) return unsaid(unmerged);
+    const sample = [...plainLine(held.sample)];
+    return { ...look, ...held, sample: sample.length > 40 ? `${sample.slice(0, 39).join("")}…` : sample.join(""), loose: Number(loose?.out ?? 0), submodule: !!sub.out.trim(), unseen: holds.unseen, holds: holds.holds && plainLine(holds.holds), whole: holds.whole, more: !!status.more, sum: status.sum ?? "", unmerged: unmerged.code === 0 ? Number(unmerged.out) : null };
+  } catch (e) {
+    return stays(refusedOf(e).code === "missing" ? "Its worktree is gone already." : `Its worktree stays: git could not say what is in it (${explain(e)}).`);
   }
+}
+
+/**
+ * Removes a stopped session's worktree, then its `branch` when one is given, in the repository's top folder (audit
+ * A18), and answers the line to say. Never forced. Rejects while the worktree is there: the caller keeps the session.
+ * Once it is gone the session goes too, so a branch git keeps is only said.
+ */
+async function dropWorktree(session: string, dir: string, branch: string | undefined): Promise<string> {
+  const top = repoTopOf((await git(dir, COMMON_DIR)).out);
+  if (!top) throw new Error(`${session} is stopped and kept: ${dir} is no worktree of a repository any more. Delete it again without the tick`);
+  const [remove, drop] = dropWorktreeArgs(dir, branch);
+  const r = await git(top, remove).catch((e) => Promise.reject(new Error(`${session} is stopped and kept, and its worktree is whole: ${explain(e)}`)));
+  if (r.code !== 0) throw new Error(`${session} is stopped and kept: git worktree remove refused (${words(r)}). Fix that, then delete the session again`);
+  if (!drop) return "Removed the worktree";
+  const d = await git(top, drop).catch((e): Ran => ({ code: -1, out: "", err: explain(e) }));
+  if (d.code !== 0) return `Removed the worktree. Branch ${branch} stays: ${words(d)}`;
+  // Git's own words, `Deleted branch fix (was 1a2b3c4).`: with it, `git branch fix 1a2b3c4` brings the branch back.
+  const was = /\b([0-9a-f]{7,40})\)/.exec(d.out)?.[1];
+  return `Removed the worktree and branch ${branch}${was ? ` (was ${was})` : ""}`;
 }
 
 /**
@@ -295,6 +349,8 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
   };
   // A start on its way is no stopped session: its terminal is waited for.
   await settled(session);
+  const leaving = () => goingAway(session) && kept({ why: `${session} is being deleted already`, fix: "list the sessions again in a moment" });
+  leaving();
   const s = sessionOf(session);
   if (!s || s.id !== id) return kept(CHANGED);
   // Before anything stops: the host would refuse to take the row out after.
@@ -307,6 +363,7 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
   return by.turn(async () => {
     // Read again: a question was open a while, and other creates and deletes had their turn.
     await settled(session);
+    leaving();
     if (saveRefusal()) kept(notRead("delete"));
     if (sessionOf(session)?.id !== id) kept(CHANGED);
     // Started since it was read as stopped: ending it is not what the person said yes to, and has no Undo.
@@ -322,8 +379,8 @@ async function removeFor(session: string, id: string | undefined, by: Asker): Pr
 
 /**
  * Deletes the session (UX A16, one rule): a stopped one at once, with Undo; a running one asks first, since its
- * terminal ends and no Undo brings it back. A session New session made a worktree for always asks: the question holds
- * the tick "also remove its worktree" (off; audit A18). One with a comment never sent asks too (decision 0217); its
+ * terminal ends and no Undo brings it back. A session New session made a worktree for always asks: the question says
+ * what is in it (`lookAt`) and holds the tick "also remove its worktree" (off; audit A18) when it may go. One with a comment never sent asks too (decision 0217); its
  * comments go and come back with it. With `by`, a caller's delete (`removeFor`): it answers what
  * the caller is told, or rejects with its refusal.
  */
@@ -334,8 +391,13 @@ export function remove(session: string, by?: Asker, id?: string): Promise<void |
   // Before its terminal is stopped or its worktree removed: the session could not leave the file after.
   const why = saveRefusal();
   if (why) return (say(`✗ ${session} is kept: ${why}`), Promise.resolve());
+  const going = goingAway(session);
+  if (going) return (say(`✗ ${going}`), Promise.resolve());
   const s = sessionOf(session);
-  const over = () => closeForGood(session, true).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
+  // From the yes: its pane and the lists say it, and nothing starts it or deletes it again meanwhile.
+  const now = (what: string | null) => deleting.update(({ [session]: _, ...rest }) => (what ? { ...rest, [session]: what } : rest));
+  // A start on its way is waited for: its terminal would come after the close.
+  const over = () => (now("Stopping…"), settled(session)).then(() => closeForGood(session, true)).catch((e) => Promise.reject(new Error(`${session} did not stop, so it is kept: ${explain(e)}`)));
   const kept = entryFor(s?.id);
   // One with a key Orrery does not know asks: Undo would bring it back without the key.
   const undone = s && !s.worktree && !odd().sessions?.[session] && deleteAsks(!!liveTab(session)) === "undo" ? s : null;
@@ -345,34 +407,62 @@ export function remove(session: string, by?: Asker, id?: string): Promise<void |
     return over().then(() => removeSession(session)).then(
       () => void offerUndo(`Deleted session ${session}${kept?.open ? ` and its ${plural(kept.open, "open comment")}` : ""}`, () => void putBack(was, before)),
       (e) => say(`✗ ${explain(e)}`),
-    );
+    ).finally(() => now(null));
   };
   if (undone && !kept?.toSend) return takeOut(undone);
-  return new Promise((done) =>
-    confirm({
-      title: `Delete session ${session}?`,
-      text: [
-        liveTab(session) ? "It stops, and it is removed from its folder. Stopping cannot be undone." : "It is removed from its folder.",
-        ...(kept?.toSend ? [neverSent(kept.toSend)] : []),
-      ].join(" "),
-      yes: "Delete",
-      no: done,
-      ...(s?.worktree && s.dir ? { tick: `Also remove its worktree${s.branch ? ` and branch ${s.branch}` : ""}` } : {}),
-      act: (alsoWorktree) => {
-        // The file may have broken while the question was open.
-        const now = saveRefusal();
-        if (now) return (say(`✗ ${session} is kept: ${now}`), done());
-        // Asked for its comments alone: it goes with Undo, as one with none does.
-        if (undone && !liveTab(session)) return void takeOut(undone).then(done);
-        // The terminal ends first: Windows keeps a folder a process runs in.
-        void over()
-          .then(() => (alsoWorktree && s?.dir ? dropWorktree(s.dir, s.branch, s.machine ?? LOCAL) : undefined))
-          .then(() => removeSession(session))
-          .then(
-            () => done(),
-            (e) => (say(`✗ ${explain(e)}`), done()),
-          );
-      },
-    }),
-  );
+  // Its worktree, when New session made one: the look comes while the question is open, and Delete never waits for it.
+  const own = s?.worktree && s.dir ? { ...s, dir: s.dir } : null;
+  const asks = (known: Look | null): Promise<void> => {
+    const look = signal(known);
+    const about = () => (look() ? worktreeWords(look()!, own!.branch ?? "") : null);
+    if (own && !known) void lookAt(own).then((l) => look.set(l));
+    // What the tick said goes, and nothing else: read again once its agent is over ("A write knows what it replaces").
+    const drop = async (seen: Look): Promise<string | Look> => {
+      now("Looking at its worktree again…");
+      const found = await lookAt(own!);
+      if (JSON.stringify(found) !== JSON.stringify(seen)) return found;
+      now("Removing its worktree…");
+      return dropWorktree(session, own!.dir, worktreeWords(found, own!.branch!).dropBranch ? own!.branch : undefined);
+    };
+    return new Promise((done) =>
+      confirm({
+        title: `Delete session ${session}?`,
+        text: [
+          liveTab(session) ? "It stops, and it is removed from its folder. Stopping cannot be undone." : "It is removed from its folder.",
+          ...(kept?.toSend ? [neverSent(kept.toSend)] : []),
+        ].join(" "),
+        yes: "Delete",
+        no: done,
+        ...(own ? { more: () => (look() ? about()?.line : "Looking at its worktree…"), tick: () => about()?.tick } : {}),
+        act: (alsoWorktree) => {
+          // The file may have broken while the question was open.
+          const no = saveRefusal();
+          if (no) return (say(`✗ ${session} is kept: ${no}`), done());
+          // Asked twice, and the first yes is at work or done.
+          const twice = goingAway(session) ?? (s && !sessionOf(session) ? `${session} is deleted already` : null);
+          if (twice) return (say(`✗ ${twice}`), done());
+          // Asked for its comments alone: it goes with Undo, as one with none does.
+          if (undone && !liveTab(session)) return void takeOut(undone).then(done);
+          const seen = alsoWorktree ? untracked(look) : null;
+          // The terminal ends first: Windows keeps a folder a process runs in.
+          void over()
+            .then(() => (seen ? drop(seen) : ""))
+            .then((dropped) => {
+              if (typeof dropped !== "string") {
+                now(null);
+                say(`✗ ${session} is stopped. Its worktree changed meanwhile, so nothing was deleted: answer again`);
+                return asks(dropped);
+              }
+              return removeSession(session).then(
+                () => void (dropped && say(`✓ ${dropped}`)),
+                (e) => Promise.reject(dropped ? new Error(`Its worktree is removed, but the session could not be: ${explain(e)}`) : e),
+              );
+            })
+            .then(done, (e) => (say(`✗ ${explain(e)}`), done()))
+            .finally(() => now(null));
+        },
+      }),
+    );
+  };
+  return asks(null);
 }

@@ -22,7 +22,7 @@ A variable and the config key it stands for are the same setting. Where both exi
 | `ORRERY_NO_AUTOSTART` | `1`: `orrery node join` does not install the start-at-login. Same as `--no-autostart`. |
 | `GITHUB_TOKEN` | A GitHub token `orrery install github:...` sends to GitHub: raises the 60-an-hour limit. Else `gh auth token` is used. Never stored. |
 | `ORRERY_GITHUB_API` | Where `orrery install` and the first run reach GitHub's API instead of `https://api.github.com`: a URL, or a folder of recorded answers. For tests and mirrors; unset in normal use. |
-| `ORRERY_HOME` | The folder used instead of `~/.orrery` for the user layer: `config.toml`, `extensions/`, trust, caches. Set it to keep a second Orrery (a build you are testing) apart from the installed one. The workspace's own `.orrery/` is not affected. |
+| `ORRERY_HOME` | The folder used instead of `~/.orrery` for the user layer: `config.toml`, `extensions/`, trust, caches. Set it to keep a second Orrery (a build you are testing) apart from the installed one. A debug build of `orrery-desktop` uses `~/.orrery-dev` when it is not set. The workspace's own `.orrery/` is not affected. |
 | `ORRERY_SHIPPED_DIR` | An extra folder of extensions, one `<id>/` each, read as the shipped layer; `acp:` installs also look for an agent's binary in its `acp/`. For tests and the Cloud node image; unset in normal use. |
 | `ORRERY_TLS_CA` | A PEM file of extra certificate authorities, for the relay and the control plane. Same as `cloud.tls_ca`. |
 

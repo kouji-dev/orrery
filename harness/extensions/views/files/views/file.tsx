@@ -28,6 +28,11 @@
 // `files.save`). Keep mine and a restore put the disk's version in local history before they write. A binary file, or one the node will not read,
 // shows why instead; a text over 2 MB opens read only, with a notice.
 //
+// Over the 4 MB one call reads (`parts.ts`), the parts are read one after the other, the header's place saying how much:
+// up to 20 MB they are joined and shown whole; over it one part shows at a time, under a row with First, Previous, Next
+// and Last (alt+home, alt+pageup, alt+pagedown, alt+end). Such a file is never read again by itself: a notice says it
+// changed, with Read again.
+//
 // A file a viewer draws (Tables, for a CSV) is an item here all the same: the app shows the viewer in this view's place
 // (`desk.pane().drawnBy`), and Text, in the file strip, shows it here, where it was left.
 //
@@ -62,6 +67,9 @@
 // - On a remote machine the save goes through that machine's node, which checks `[requires] write`.
 // - Changes compares with the last commit (`HEAD`), staged or not; a file no commit holds, a folder that is no
 //   repository, or no `git`: there is nothing to compare, and the tab has File only.
+// - Changes is not drawn when too many lines changed (`tooMany`, changed lines times the file's over 400 million: 3,000 in
+//   a file of 130,000): nsh's diff has no time limit and would hold the view. The file opens in File, and Changes sends to
+//   the Changes dialog, which draws git's patch. Unsaved edits count on top.
 // - Changes is read only: edit in File. It shows the text as it is in the tab, saved or not.
 // - In File, f7 goes by the changed lines of the file as it is saved: after edits above a change, save first.
 // - A commit made elsewhere is seen at the next save, change on disk or ctrl+r.
@@ -69,7 +77,12 @@
 // - Without colour the matches of a search have no mark (a tint is all nsh draws): the count and the caret say where.
 // - A file with a line over 10,000 characters is shown without syntax colours, in both forms (`hasLongLine`): with
 //   them, nsh's highlighter did not come back from a changed line of 40,000 and every file opened next drew empty.
-// - Over 4 MB the node does not read a file: its refusal is shown. Replace across files is in Search.
+// - A file read in parts (over 4 MB) is read only, with no Changes, comments, blame nor history: each reads the whole text
+//   again. By parts (over 20 MB), line numbers, ctrl+g and Find are of the part shown, and f7 has nothing to go to; a line
+//   handed over (Search, `files.open`) is found in the first part only. A machine or an app from before parts says to
+//   update it. Replace across files is in Search.
+// - Of the texts over 2 MB only the one in front is in memory: another is read again when its tab is shown. A view has
+//   256 MB, and a text is held twice while its parts are joined.
 // - An image over 5 MiB is not shown: its size and why. A remote image comes whole over the relay or SSH. Its size
 //   is in points: on a screen scaled over 100% a small image is drawn at its pixel count in points, not upscaled
 //   beyond that. A terminal shows an image as a binary file.
@@ -92,7 +105,6 @@ import {
   computed,
   CW,
   desktop,
-  DiffView,
   ds,
   effect,
   Editor,
@@ -118,6 +130,7 @@ import {
 // By namespace: `ThreadsLost` is not in an older app's kit (`threads` in ./review).
 import * as kit from "@getorrery/app/ui";
 import {
+  apart,
   baseName,
   cannotShow,
   checkDisk,
@@ -148,6 +161,10 @@ import {
   serialByKey,
   sizeText,
   toDisk,
+  tooLarge,
+  tooMany,
+  type Big,
+  type Changed,
   type Doc,
   type Form,
   type Found,
@@ -155,8 +172,8 @@ import {
   type Problem,
 } from "./files";
 import { PANE_SAVE } from "./actions";
-import { caretText, closeIn, crumbs, cycle, dirtyOf, editable, EMPTY, goBack, goForward, LARGE, openIn, type Session } from "./session";
-import { ASIDE_TITLE, BlamePanel, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
+import { caretText, closeIn, crumbs, cycle, dirtyOf, editable, EMPTY, goBack, goForward, isLarge, openIn, type Session } from "./session";
+import { ASIDE_TITLE, BlamePanel, Diff, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
 import { snapshot } from "./history";
 import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdown";
 import { autosaveOf, autosaver } from "./autosave";
@@ -165,6 +182,7 @@ import { isJson, jsonKeyDecorations } from "./syntax";
 import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn, Reading, reading } from "./comment";
 import { openOn, selectedLines, session as sessionFor, spotsIn, threadFile, threads, threadsAt } from "./review";
 import { fitted, remember, type ViewState } from "./viewstate";
+import { canTurn, loadLarge, loadPart, mb, movedOn, partText, type Turn } from "./parts";
 
 type Mode = "file" | "changes";
 type Option = "caseSensitive" | "wholeWord" | "regex";
@@ -184,6 +202,7 @@ interface Kept extends Held {
   gone: boolean;
   mode: Mode;
   changes: number[];
+  counted: number | undefined;
   caret: Caret | undefined;
   /** Whether its text differs from what was read: asked for every tab at each key, and found by reading the whole text. */
   unsaved: boolean;
@@ -229,6 +248,8 @@ export default function File() {
   let pendingCaret: Caret | undefined;
   /** Where each file was left in the Editor (`viewstate.ts`): back there when it shows again. */
   const views = new Map<string, ViewState>();
+  /** The byte each file shown by parts was left at. */
+  const partAt = new Map<string, number>();
   /** The shown Markdown file's preview: how far down it is (its `Preview` says each scroll). */
   let previewAt: { path: string; y: number } | undefined;
 
@@ -245,6 +266,18 @@ export default function File() {
   const name = () => nameOf(path() ?? "");
   /** What was read, or why not; the Editor is made again only when this (or the form shown) changes. */
   const doc = signal<Doc | undefined>(undefined);
+  /** The shown file is one read in parts, and what that told of it. */
+  const big = computed(() => {
+    const d = doc();
+    return d?.ok ? d.big : undefined;
+  });
+  const isBig = computed(() => !!big());
+  /** How much of the shown file is read, in bytes, while its parts are. */
+  const progress = signal<{ read: number; size: number } | undefined>(undefined);
+  /** Bumped when another file is shown, or this one again: the parts still being read for the one before stop. */
+  let shows = 0;
+  /** The file whose next part is being read. */
+  const turning = signal<string | undefined>(undefined);
   /** What the file holds as far as this tab knows: read or saved last. */
   const base = signal("");
   /** The Editor's text. */
@@ -258,6 +291,8 @@ export default function File() {
 
   /** The file as the last commit has it (`\n` line ends); `undefined`: nothing to compare with. */
   const committed = signal<string | undefined>(undefined);
+  /** The lines the file as it is saved differs from it by, as git counts them; `undefined`: not known. */
+  const counted = signal<number | undefined>(undefined);
   /** Git says the file is deleted: its changes are all there is to show. */
   const gone = signal(false);
   /** The form shown. */
@@ -290,7 +325,7 @@ export default function File() {
   /** Where each change starts in the file as it is saved (lines from 0): f7 in File. */
   let changes: number[] = [];
 
-  const modified = computed(() => doc()?.ok === true && isModified(text(), base()));
+  const modified = computed(() => doc()?.ok === true && !isBig() && isModified(text(), base()));
   const keepTab = (p: string, k: Omit<Kept, "unsaved">) => kept.set(p, { ...k, unsaved: k.doc?.ok === true && isModified(k.text, k.base) });
   /** Bumped when a file not shown is saved: `kept` tells nobody. */
   const keptSaved = signal(0);
@@ -336,10 +371,7 @@ export default function File() {
     });
   });
   /** Over 2 MB: shown read only. */
-  const large = computed(() => {
-    const d = doc();
-    return d?.ok === true && d.text.length > LARGE;
-  });
+  const large = computed(() => isLarge(doc()));
   /** Not UTF-8: shown read only, so a save never re-encodes it. */
   const lossy = computed(() => {
     const d = doc();
@@ -347,8 +379,18 @@ export default function File() {
   });
   /** There is a commit to compare with, and the text differs from it. */
   const differs = () => committed() !== undefined && lf(text()) !== committed();
+  /** In the Changes form, what the tab's text is compared with; `null` when that would hold the view (`tooMany`). */
+  const against = computed<string | null | undefined>(() => {
+    if (!gone() && mode() !== "changes") return undefined;
+    const was = committed() ?? "";
+    const now = doc()?.ok ? lf(text()) : "";
+    // Git counted what the file held as it was read: another on disk is not that, and unsaved edits come on top.
+    const n = stale() ? undefined : counted();
+    return tooMany(was, now, n !== undefined && modified() ? n + apart(lf(base()), now) : n) ? null : was;
+  });
   /** Shown without syntax colours: a line of it is too long for nsh's highlighter (`LONG_LINE`). */
-  const plain = computed(() => hasLongLine(text()) || hasLongLine(committed() ?? ""));
+  const plain = computed(() => big()?.long ?? (hasLongLine(text()) || hasLongLine(committed() ?? "")));
+  const lineCount = () => big()?.lines ?? lf(text()).split("\n").length;
   const showing = (): Mode => (untracked(gone) ? "changes" : untracked(mode));
 
   const show = (d: Doc) =>
@@ -385,7 +427,8 @@ export default function File() {
   function restoreView(e: any, p: string) {
     const v = views.get(p);
     if (!v) return;
-    const sel = v.selections?.length ? fitted(v.selections, lf(untracked(text))) : undefined;
+    // One read in parts is not walked for it: the Editor clamps them itself, only less well.
+    const sel = v.selections?.length ? (untracked(big) ? v.selections : fitted(v.selections, lf(untracked(text)))) : undefined;
     if (sel) e.setSelections(sel);
     if (!v.scroll) return;
     // After the selection's own reveal, and again after the next layouts: an offset past rows not laid out is cut short.
@@ -394,11 +437,17 @@ export default function File() {
   }
 
   /** What git knows of the file: its committed text, and where it differs as it is saved. */
+  const askGit = (p: string) => Promise.all([loadCommitted(p), loadChangedLines(p)]);
+  /** With the text it was asked for, in one batch: a count of another text would let a comparison hold the view. */
+  const know = ([was, lines]: [string | undefined, Changed]) =>
+    batch(() => {
+      committed.set(was);
+      counted.set(lines.count);
+      changes = lines.at;
+    });
   const compare = async (p: string) => {
-    const [was, lines] = await Promise.all([loadCommitted(p), loadChangedLines(p)]);
-    if (path() !== p) return;
-    committed.set(was);
-    changes = lines;
+    const said = await askGit(p);
+    if (path() === p) know(said);
   };
 
   /** What reads or writes each file, one at a time: a second ctrl+s runs after the first, with the newer text. */
@@ -410,43 +459,76 @@ export default function File() {
     return turn;
   };
 
+  /** The read under way of each file. */
+  const loads = new Map<string, Promise<void>>();
   /** Read `p` and show it, after a save of it under way: read before that one lands, the old text would come back. */
   const load = (p: string, opened = false): Promise<void> => {
-    const before = lf(untracked(text));
-    return inTurn(p, () => loadNow(p, opened, before));
+    // A large text is never typed into: held here, it would be in memory with the one read in its place.
+    const before = opened || untracked(big) ? "" : untracked(text);
+    const run = inTurn(p, () => loadNow(p, opened, before));
+    loads.set(p, run);
+    return run.finally(() => loads.get(p) === run && loads.delete(p));
+  };
+  /** Read the shown file again, at the person's press; not when it is being opened, or a large one read again. */
+  const reread = () => {
+    const p = untracked(path);
+    if (p && !(loads.has(p) && (!untracked(doc) || untracked(big)))) void load(p);
+  };
+
+  /** `p`'s text, in parts when one call does not read it: `undefined` when it was left meanwhile. */
+  const readFile = async (p: string): Promise<Doc | undefined> => {
+    const mine = shows;
+    const live = () => inEditor(p) && mine === shows;
+    const d = await loadFile(p);
+    if (!tooLarge(d) || !live()) return d;
+    progress.set({ read: 0, size: 0 });
+    const all = await loadLarge(p, partAt.get(p) ?? 0, live, (read, size) => progress.set({ read, size }));
+    if (mine === shows) progress.set(undefined);
+    return all;
   };
 
   const loadNow = async (p: string, opened: boolean, before: string, tries = 0): Promise<void> => {
+    if (inEditor(p) && untracked(big)) {
+      // Read again: the text held goes first, so that it and the new one's parts are never in memory together.
+      await keepView();
+      if (!inEditor(p)) return;
+      ed = dv = undefined;
+      batch(() => {
+        doc.set(undefined);
+        base.set("");
+        text.set("");
+      });
+    }
     // An image is shown, never compared nor edited (the desktop: a terminal shows why it cannot).
     const img = desktop && isImage(p);
-    if (img) {
-      committed.set(undefined);
-      changes = [];
-    }
-    const [d] = await Promise.all([img ? loadImage(p) : loadFile(p), img ? undefined : compare(p)]);
-    if (!inEditor(p)) return; // a file picked meanwhile wins, and a viewer's is not held here
+    const [d, git] = await Promise.all([img ? loadImage(p) : readFile(p), img ? undefined : askGit(p)]);
+    if (!d || !inEditor(p)) return; // a file picked meanwhile wins, and a viewer's is not held here
     // A pane restored while the node restarts (after an update) reads too early: try again, up to 5 times.
     if (!d.ok && /not connected/.test(d.why) && tries < 5) {
       await new Promise((r) => setTimeout(r, 2000));
       return inEditor(p) ? loadNow(p, opened, before, tries + 1) : undefined;
     }
-    const was = untracked(committed);
+    const parts = d.ok ? d.big : undefined;
+    const was = parts ? undefined : git?.[0];
+    const lines: Changed = (parts?.part ? undefined : git?.[1]) ?? { at: [] };
     const deleted = !d.ok && was !== undefined && (await isDeleted(p));
     // Read again (ctrl+r, Use the disk's): the Editor is made anew, where it was.
     if (!opened) await keepView();
     if (!inEditor(p)) return;
     // Edits that came back from before a reload while it was read (`takeBack`), or were typed since it was asked:
     // kept, and held against the disk.
-    if (untracked(modified) && (opened || lf(untracked(text)) !== before)) return void changed(p);
+    if (untracked(modified) && (opened || lf(untracked(text)) !== lf(before))) return void changed(p);
     batch(() => {
       gone.set(deleted);
+      if (parts) mode.set("file"); // it grew while its changes were shown
+      know([was, lines]);
       show(d);
       // A Markdown file opens on its preview, another file with changes on them, a line asked for on the text; a
       // reload keeps the form shown.
       if (opened) {
-        const form = openingForm(p, d.ok && was !== undefined && lf(d.text) !== was, !!pendingCaret);
+        const form = openingForm(p, d.ok && was !== undefined && lf(d.text) !== was && !tooMany(was, lf(d.text), lines.count), !!pendingCaret);
         mode.set(form === "changes" ? "changes" : "file");
-        if (isMarkdown(p)) md.set(form === "preview" ? "preview" : "source");
+        if (isMarkdown(p)) md.set(form === "preview" && !parts ? "preview" : "source");
         bar.set(null);
         at.set(0);
         const asked = pendingForm;
@@ -456,20 +538,67 @@ export default function File() {
         else if (asked === "blame" || asked === "history") aside.set(asked);
       }
     });
+    if (parts?.part) partAt.set(p, parts.part.from);
+    // What the watch said while its parts were read was not heard.
+    if (parts) void changed(p);
+  };
+
+  /** Another part of the shown file, in place of the one shown. */
+  const turnTo = async (turn: Turn) => {
+    const p = path();
+    const d = untracked(doc);
+    const b = untracked(big);
+    if (!p || !b?.part || untracked(turning) === p || !canTurn(b, turn)) return;
+    failed.set(undefined);
+    turning.set(p);
+    const r = await loadPart(p, b, turn);
+    if (untracked(turning) === p) turning.set(undefined);
+    if (!inEditor(p) || untracked(doc) !== d) return;
+    if (!r.ok) return failed.set(r);
+    const now = r.big!;
+    views.delete(p);
+    partAt.set(p, now.part!.from);
+    ed = undefined;
+    batch(() => {
+      const asks = stale() || now.size !== b.size || now.modified !== b.modified;
+      show(r);
+      stale.set(asks);
+      caret.set(undefined);
+    });
   };
 
   const changed = serialByKey(async (p) => {
+    const loading = loads.get(p);
+    if (loading) {
+      // A second read of a large file would only wait behind the first.
+      await loading;
+      if (!inEditor(p)) return;
+    }
     if (desktop && isImage(p)) return load(p);
-    void compare(p);
-    if (doc()?.ok !== true) return load(p);
+    const d = doc();
+    if (d?.ok !== true) return load(p);
+    if (d.big) {
+      // A log changes all the time: what it is on disk is asked, its text is read again by the person's press only.
+      if (!stale() && (await movedOn(p, d.big)) && doc() === d) stale.set(true);
+      return;
+    }
+    const git = askGit(p);
     const r = await readChange(p, () => ({ base: base(), text: text(), writing: writing.get(p) }));
     if (path() !== p || r === "same") return;
-    if (r === "stale" || r === "base") return stale.set(r === "stale");
-    await keepView();
-    if (path() !== p) return;
-    // Typed while the Editor said where it was.
-    if (losesEdits(r, text(), base())) stale.set(true);
-    else show(r);
+    const asks = r === "stale" || r === "base";
+    if (asks) stale.set(r === "stale");
+    else if (tooLarge(r)) return load(p); // it grew past what one call reads
+    const was = base();
+    const said = await git;
+    if (!asks) await keepView();
+    if (path() !== p || base() !== was) return; // left, or saved meanwhile: what was read is the text before
+    batch(() => {
+      know(said);
+      if (asks) return;
+      // Typed while the Editor said where it was.
+      if (losesEdits(r, text(), base())) stale.set(true);
+      else show(r);
+    });
   });
 
   // ── Saving ────────────────────────────────────────────────────────────────
@@ -525,6 +654,7 @@ export default function File() {
         return "asks";
       }
     }
+    if (up === p) counted.set(undefined); // of the file before this save
     if (restore && up === p) show({ ok: true, text: disk });
     else put(p, { base: disk, stale: false, ...(restore && { text: disk }) });
     if (up === p) {
@@ -631,7 +761,7 @@ export default function File() {
     untracked(() => {
       const gone = session().open.filter((p) => !open.has(p));
       if (!gone.length) return;
-      for (const p of gone) kept.delete(p);
+      for (const p of gone) (kept.delete(p), partAt.delete(p));
       // The file the app shows next stays shown, not the neighbour this list would pick.
       session.update((s) => {
         const n = gone.reduce(closeIn, s);
@@ -710,8 +840,8 @@ export default function File() {
         continue;
       }
       if (d.caret) remember(views, p, { selections: [{ anchor: d.caret, head: d.caret }] });
-      const file: Doc = { ok: true, text: d.base };
-      if (up !== p) keepTab(p, { doc: file, base: d.base, text: d.text, stale: d.stale, committed: undefined, gone: false, mode: "file", changes: [], caret: d.caret });
+      const file: Doc = { ok: true, text: d.base, edited: true };
+      if (up !== p) keepTab(p, { doc: file, base: d.base, text: d.text, stale: d.stale, committed: undefined, gone: false, mode: "file", changes: [], counted: undefined, caret: d.caret });
       else {
         batch(() => {
           gone.set(false);
@@ -753,8 +883,12 @@ export default function File() {
     roots.set(t.path, t.root && inside(t.root, t.path) ? t.root : (untracked(() => folderOf(t.path)) ?? t.root));
     pendingCaret = t.line ? { line: t.line - 1, column: 0 } : undefined;
     pendingForm = t.form;
-    // The file already shown: its caret moves; another: it is shown, then placed.
-    if (untracked(path) === t.path && pendingCaret) placeCaret(pendingCaret);
+    // The file already shown: its caret moves; another, or one with no Editor yet: it is shown, then placed.
+    if (untracked(path) === t.path && ed && pendingCaret) {
+      const c = pendingCaret;
+      pendingCaret = undefined;
+      handed(c);
+    } else if (pendingCaret) partAt.delete(t.path); // its lines count from the first part
     if (untracked(path) === t.path && t.form) {
       pendingForm = undefined;
       showForm(t.form);
@@ -771,6 +905,8 @@ export default function File() {
     // `path` still names is not to be read here for that moment.
     if ((byViewer || viewed) && untracked(target)?.path !== p) return void (viewed = true);
     viewed = byViewer;
+    shows++;
+    progress.set(undefined);
     if (byViewer) {
       const same = up === p;
       up = undefined;
@@ -797,17 +933,21 @@ export default function File() {
         stale.set(k.stale);
         failed.set(undefined);
         committed.set(k.committed);
+        counted.set(k.counted);
         gone.set(k.gone);
         mode.set(k.mode);
         bar.set(null);
         caret.set(k.caret);
       });
       changes = k.changes;
-      // It may have changed while it was not watched.
-      void changed(p);
+      // It may have changed while it was not watched. Untracked: what it reads would run this effect again.
+      untracked(() => void changed(p));
     } else {
       batch(() => {
         doc.set(undefined);
+        // The text of the file before is in `kept`, or dropped: two large ones are never in memory together.
+        base.set("");
+        text.set("");
         caret.set(undefined);
       });
       void load(p, true);
@@ -825,15 +965,18 @@ export default function File() {
       // Still a tab: what it holds is kept for when it is shown again. One not read yet holds nothing: it opens anew
       // then, not in the form the file before it had.
       if (!untracked(session).open.includes(p) || !untracked(doc)) return;
+      // A large text is read only: it is not held, and is read again then. Unsaved edits always are.
+      const drop = untracked(large) && !untracked(modified);
       keepTab(p, {
-        doc: untracked(doc),
-        base: untracked(base),
-        text: untracked(text),
+        doc: drop ? undefined : untracked(doc),
+        base: drop ? "" : untracked(base),
+        text: drop ? "" : untracked(text),
         stale: untracked(stale),
-        committed: untracked(committed),
+        committed: drop ? undefined : untracked(committed),
         gone: untracked(gone),
         mode: untracked(mode),
         changes,
+        counted: untracked(counted),
         caret: untracked(caret),
       });
       saver.left(p);
@@ -844,6 +987,7 @@ export default function File() {
 
   const setMode = (m: Mode) => {
     if (untracked(gone) || untracked(doc)?.ok !== true || untracked(mode) === m) return;
+    if (m === "changes" && untracked(big)) return notify(`${name()} is over 4 MB: what changed in it is in Changes`);
     if (m === "changes" && untracked(committed) === undefined) return notify(`${name()}: no commit holds it, there is nothing to compare`);
     // File shows again where it was left.
     void keepView().then(() => {
@@ -876,6 +1020,7 @@ export default function File() {
       return;
     }
     if (untracked(doc)?.ok !== true) return;
+    if (untracked(big)?.part) return notify(`${name()} is shown by parts: what changed in it is in Changes`);
     const selections = await ed?.selections();
     const to = nextChange(changes, selections?.[selections.length - 1]?.head?.line ?? 0, by);
     if (to === undefined) return notify(`${name()}: no changed line since the last commit`);
@@ -890,6 +1035,14 @@ export default function File() {
   /** The caret at `c` once the Editor is there: asked again after its next layouts, as a focus is. */
   function placeCaret(c: Caret) {
     for (const ms of [0, 50, 200]) setTimeout(() => ed?.setSelections([{ anchor: c, head: c }]), ms);
+  }
+
+  /** A line handed over (Search, `open-file`): one of the whole file, which a part has only when it is the first. */
+  function handed(c: Caret) {
+    const b = untracked(big);
+    if (!b?.part || (b.part.from === 0 && c.line < b.lines)) return placeCaret(c);
+    // Untracked: the effect that hands it over must not follow the file shown.
+    notify(`${untracked(name)} is shown by parts: line ${c.line + 1} is not in this one. Lines count from the first part (alt+home).`);
   }
 
   // ── The panels beside the text ────────────────────────────────────────────
@@ -914,6 +1067,8 @@ export default function File() {
       now: () => lf(text()),
       dirty: modified,
       large,
+      isRead: () => !!doc(),
+      big: isBig(),
       onClose: () => aside.set(null),
       onGoto: (line) => {
         if (showing() === "file") ed?.setSelections([{ anchor: { line: line - 1, column: 0 }, head: { line: line - 1, column: 0 } }]);
@@ -959,7 +1114,7 @@ export default function File() {
     focused(field);
   };
   const go = () => {
-    const r = lineAt(lineText(), lf(text()).split("\n").length);
+    const r = lineAt(lineText(), lineCount(), big()?.part ? "part" : "file");
     if ("why" in r) return lineWhy.set(r.why);
     ed?.setSelections([{ anchor: { line: r.line, column: 0 }, head: { line: r.line, column: 0 } }]);
     close();
@@ -977,6 +1132,7 @@ export default function File() {
   const commentKey = async () => {
     const p = path();
     if (!p || showing() !== "file" || untracked(doc)?.ok !== true || untracked(commenting)) return;
+    if (untracked(big)) return notify("A file over 4 MB takes no comment: copy the lines into the session instead.");
     const form = isMarkdown(p) ? untracked(md) : "source";
     if (form !== "source" && untracked(picked)?.path === p && askPicked(untracked(text))) return;
     if (form === "preview") return notify("Select text in the preview, then press Comment at it or alt+m.");
@@ -999,6 +1155,7 @@ export default function File() {
   const mine = computed(() => {
     const p = path();
     const n = named();
+    if (isBig()) return [];
     return p && n?.path === p ? openOn(threadsAt({ path: p, root: root() }), n.file) : [];
   });
   const spots = computed(() => {
@@ -1013,10 +1170,7 @@ export default function File() {
   key("ctrl+s", () => void save(untracked(stale) ? "mine" : "asked"));
   key("ctrl+shift+s", () => void saveAll());
   // With ctrl, as the save: a bare r is typed into the Editor, which has the keys here.
-  key("ctrl+r", () => {
-    const p = path();
-    if (p) void load(p);
-  });
+  key("ctrl+r", reread);
   key("ctrl+f", () => open("find"));
   key("ctrl+g", () => open("line"));
   key("ctrl+w", () => {
@@ -1029,6 +1183,10 @@ export default function File() {
   });
   key("ctrl+pagedown", () => move((s) => cycle(s, 1)));
   key("ctrl+pageup", () => move((s) => cycle(s, -1)));
+  key("alt+pagedown", () => void turnTo("next"));
+  key("alt+pageup", () => void turnTo("previous"));
+  key("alt+home", () => void turnTo("first"));
+  key("alt+end", () => void turnTo("last"));
   key("alt+left", () => move(goBack));
   key("alt+right", () => move(goForward));
   key("ctrl+e", () => recentShown.update((v) => !v));
@@ -1168,7 +1326,7 @@ export default function File() {
         accessibilityLabel="Find in the file"
       />,
       <Text numberOfLines={1} style={clamp(1)}>
-        <Text style={{ color: tone(said().bad ? "er" : "d2") }}>{said().text}</Text>
+        <Text style={{ color: tone(said().bad ? "er" : "d2") }}>{said().text && big()?.part ? `${said().text} in this part` : said().text}</Text>
         <Text>{"   "}</Text>
         {option("Aa", "caseSensitive")}
         {option("word", "wholeWord")}
@@ -1179,7 +1337,6 @@ export default function File() {
   }
 
   function lineRow() {
-    const count = () => lf(text()).split("\n").length;
     return row(
       "Line",
       8,
@@ -1200,7 +1357,7 @@ export default function File() {
         accessibilityLabel="Go to a line"
       />,
       <Text numberOfLines={1} style={{ ...clamp(1), color: tone(lineWhy() ? "er" : "d") }}>
-        {lineWhy() || `of ${count()}`}
+        {lineWhy() || `of ${lineCount()}${big()?.part ? " in this part" : ""}`}
       </Text>,
       "enter go · esc close",
     );
@@ -1227,7 +1384,7 @@ export default function File() {
     const source = (
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", display: form() === "preview" ? "none" : "flex" }}>
         {/* The desktop's + beside the line numbers: press, drag over lines, release to comment (`comment.tsx`). */}
-        {desktop ? <PlusColumn editor={() => ed} path={t.path} root={t.root} text={() => untracked(text)} spots={spots} onOver={() => over.update((n) => n + 1)} /> : null}
+        {desktop && !untracked(big) ? <PlusColumn editor={() => ed} path={t.path} root={t.root} text={() => untracked(text)} spots={spots} onOver={() => over.update((n) => n + 1)} /> : null}
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <Editor
           // Typed into at once: the tab has the keys when a file opens. nsh drops a focus asked for before the
@@ -1245,7 +1402,7 @@ export default function File() {
               // A line handed over (Search, a comment, `open-file`) wins over where the file was left.
               const c = pendingCaret;
               pendingCaret = undefined;
-              if (c) placeCaret(c);
+              if (c) handed(c);
               else restoreView(r, t.path);
             }, () => {});
           }}
@@ -1289,13 +1446,26 @@ export default function File() {
   }
 
   function changesForm(t: Open, now: string) {
-    return (
-      // A box of its own to fill: the DiffView is as tall as what holds it.
-      <View style={{ flexGrow: 1, flexBasis: 0 }}>
-        <DiffView
+    const heavy = computed(() => against() === null);
+    // Made once per change of `heavy`, as the body is: `dv` is the one shown.
+    const form = computed(() => {
+      dv = undefined;
+      if (heavy())
+        return (
+          <View style={{ flexGrow: 1, justifyContent: "center" }}>
+            <Empty
+              text="Too many lines changed to compare the whole file"
+              icon="diff"
+              body="Changes shows them and 3 lines around each, as the file is saved."
+              action={<Button text="Open in Changes" size="sm" onPress={() => setShared("changes", { path: t.path, at: Date.now() })} />}
+            />
+          </View>
+        );
+      return (
+        <Diff
           ref={(r: any) => (dv = r)}
           style={{ flexGrow: 1 }}
-          oldValue={committed() ?? ""}
+          oldValue={against() ?? ""}
           newValue={now}
           language={plain() ? undefined : baseName(t.path)}
           layout="unified"
@@ -1313,13 +1483,15 @@ export default function File() {
             scroll = { y: offset.y, max: Math.max(0, content.height - size.height), page: Math.max(1, Math.floor(size.height / CH) - 1) };
           }}
         />
-      </View>
-    );
+      );
+    });
+    // A box of its own to fill: the DiffView is as tall as what holds it.
+    return <View style={{ flexGrow: 1, flexBasis: 0 }}>{form()}</View>;
   }
 
   function counts() {
     const s = stats();
-    if (!s) return null;
+    if (!s || against() === null) return null;
     if (!s.hunks) return <Muted>no change since the last commit</Muted>;
     return (
       <Text numberOfLines={1} style={clamp(1)}>
@@ -1335,6 +1507,7 @@ export default function File() {
     const why = plain() ? " · no syntax colours: a line is too long" : "";
     const tabs = " · ctrl+w close · ctrl+e recent · alt+←→ back/forward";
     const side = `${isMarkdown(path() ?? "") ? ` · alt+p ${MD_LABEL[nextMd(md())].toLowerCase()}` : ""} · alt+b blame · alt+h history · alt+l local history`;
+    if (m === "file" && big()?.part) return `${caretText(caret())}  alt+pgdn/pgup next/previous part · alt+home/end first/last · ctrl+f find · ctrl+g line${tabs}${why}`;
     if (m === "file") return `${caretText(caret())}  ctrl+s save · ctrl+shift+s all · ctrl+f find · ctrl+g line · alt+m comment${differs() ? " · f7 next change · f8 changes" : ""}${side}${tabs}${why}`;
     return `f7 next change · shift+f7 previous${deleted ? "" : " · f8 edit the file"} · ↑↓ pgup pgdn scroll · click ⋯ to show the lines · alt+h history · alt+l local history${why}`;
   }
@@ -1386,6 +1559,34 @@ export default function File() {
     );
   }
 
+  /** Which part of the file is shown, and the way to the others. It wraps in a narrow pane. */
+  function partRow(b: Big) {
+    const busy = () => turning() === path();
+    const to = (text: string, turn: Turn) => <Button text={text} size="sm" disabled={busy() || !canTurn(b, turn)} onPress={() => void turnTo(turn)} />;
+    return (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", flexShrink: 0, ...(desktop ? { gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel } : {}) }}>
+        <Text style={desktop ? { fontSize: 12, color: palette.d2 } : undefined}>{`${partText(b)}${desktop ? "" : "  "}`}</Text>
+        {to("First", "first")}
+        {to("Previous", "previous")}
+        {to("Next", "next")}
+        {to("Last", "last")}
+        <Text style={desktop ? { fontSize: 11, color: palette.d } : { color: tone("d") }}>{`${desktop ? "" : "  "}${busy() ? "Reading…" : "Read only"}`}</Text>
+      </View>
+    );
+  }
+
+  /** A file read in parts changed on disk: nothing is edited, so there is nothing to keep. */
+  function againNotice(n: string) {
+    return (
+      <View style={{ flexDirection: "column", flexShrink: 0, gap: desktop ? 6 : 0, padding: desktop ? 8 : 0 }}>
+        <Notice kind="at" text={`${n} changed on disk since it was read`} />
+        <View style={{ flexDirection: "row" }}>
+          <Button text="Read again" size="sm" onPress={reread} />
+        </View>
+      </View>
+    );
+  }
+
   /** A change on disk under unsaved edits: which to keep. */
   function staleNotice(n: string) {
     return (
@@ -1412,17 +1613,20 @@ export default function File() {
     if (!file)
       return desktop ? (
         <View style={{ flexGrow: 1, justifyContent: "center" }}>
-          <Empty text="No file open" icon="file" body="Pick a file in Files, beside a session, to edit it here. ctrl+e lists the recent ones." />
+          <Empty text="No file open" icon="file" />
         </View>
       ) : (
-        <Text>Pick a file in Files, beside a session, to edit it here. ctrl+e lists the recent ones.</Text>
+        <Text>No file open</Text>
       );
     // The folder read tracked only through `rootsFound`: it changes once, when a restored tab's folder is found.
     rootsFound();
     const t: Open = { path: file, root: untracked(root) };
     const n = relative(t.root, t.path);
     const d = doc();
-    if (!d) return desktop ? <Text style={{ padding: 16, color: palette.d }}>{`Reading ${n}…`}</Text> : <Text>{`Reading ${n}…`}</Text>;
+    if (!d) {
+      const said = () => `Reading ${n}${progress()?.size ? `: ${mb(progress()!.read)} of ${mb(progress()!.size)} MB` : ""}…`;
+      return desktop ? <Text style={{ padding: 16, color: palette.d }}>{said()}</Text> : <Text>{said()}</Text>;
+    }
     const deleted = gone();
     if (d.ok && d.image) return imageForm(t, d.image.src, d.image.bytes);
     if (!d.ok && !deleted && desktop && cannotShow(d))
@@ -1431,7 +1635,7 @@ export default function File() {
           <Empty
             text={cannotShow(d)!}
             icon="file"
-            body={`${n}: ${d.why}`}
+            body={`${n}: ${d.why}${tooLarge(d) ? ` ${d.fix}` : ""}`}
             action={
               <Button
                 text="Show in file manager"
@@ -1476,9 +1680,9 @@ export default function File() {
     return (
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {header}
-        {large() ? <Notice kind="info" text={`${n} is over 2 MB: it opens read only. Edit it with another program.`} /> : null}
+        {big()?.part ? partRow(big()!) : large() ? <Notice kind="info" text={`${n} is over 2 MB: it opens read only. Edit it with another program.`} /> : null}
         {lossy() ? <Notice kind="info" text="Not UTF-8: shown read-only so saving does not damage it" /> : null}
-        {stale() ? staleNotice(n) : null}
+        {stale() ? (big() ? againNotice(n) : staleNotice(n)) : null}
         {failed() ? <Notice kind="er" text={`${failed()!.why} ${failed()!.fix}`} /> : null}
         <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 0, flexDirection: "column" }}>

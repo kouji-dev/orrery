@@ -31,6 +31,7 @@ import {
   type SelfPane,
   type Tab,
   type TabsAsk,
+  type TextPart,
   type Theme,
   type Unwatch,
 } from "./index";
@@ -78,7 +79,7 @@ export interface DoubleState {
 
 export interface DoubleOptions {
   /**
-   * Answers by the call spelled out: `exec <cmd> <args joined by spaces>`, `read <path>`, `write <path>`,
+   * Answers by the call spelled out: `exec <cmd> <args joined by spaces>`, `read <path>`, `part <path> <from>`, `write <path>`,
    * `list <path>`, `watch <path>`, `call <method>`, `run <name>`, `openTab <surface>`, `openUrl <url>`. A machine or
    * extension call with no entry answers an error naming the missing key. `write`, `watch`, `run`,
    * `openTab` and `openUrl` answer ok when absent; `run processes` (what `processes()` reads) answers `noProcesses()`.
@@ -269,6 +270,10 @@ export function createDouble(options: DoubleOptions = {}): Double {
     async readTextFile(path) {
       record("readTextFile", path);
       return answer<string>(`read ${path}`);
+    },
+    async readTextPart(path, from) {
+      record("readTextPart", path, from);
+      return answer<TextPart>(`part ${path} ${from}`);
     },
     async readImage(path) {
       record("readImage", path);

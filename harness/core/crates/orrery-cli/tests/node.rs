@@ -40,7 +40,9 @@ const TO_RUN: &[&str] = &[
 
 fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
     cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
-    cmd.env("HOME", home)
+    // `ORRERY_HOME` wins over `HOME`: left set, every test shares one home, or a real one.
+    cmd.env_remove("ORRERY_HOME")
+        .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
         .env_remove("ORRERY_ENDPOINT")
@@ -188,6 +190,12 @@ async fn node_status_json_lists_sessions() {
     assert!(
         now["fingerprint"].as_str().is_some_and(|f| !f.is_empty()),
         "{now}"
+    );
+    let record = std::fs::read_to_string(home.path().join(".orrery/node/node.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert!(
+        record["born"].as_str().is_some_and(|b| !b.is_empty()),
+        "the record tells its process from another with its id: {record}"
     );
     let sessions = now["sessions"].as_array().expect("a list");
     assert_eq!(sessions.len(), 1, "the session it opened: {now}");

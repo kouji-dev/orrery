@@ -66,7 +66,7 @@ A view's keys work while its block has the focus; every other key stays the agen
 | Extension | Keys |
 |---|---|
 | `files` (tree) | `↑` `↓` move, `→` `←` open and close a folder, `enter` opens a file in the File tab, `r` reads every open folder and git's status again. On the selected row: `n` a new file, `shift+n` a new folder (in the selected folder, or beside the selected file), `f2` renames, `delete` deletes (asks first), `y` copies its path, `o` shows it in the file manager, `c` closes every folder. Typing a name: `enter` saves it, `esc` cancels. A right click opens the same as a menu. |
-| `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks first: **Discard** or **Cancel**; to keep the edits, cancel and press `ctrl+s`), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
+| `files` (File tab) | **Tabs:** `ctrl+w` closes the shown file, `ctrl+alt+w` every other (a file with unsaved edits asks first: **Discard** or **Cancel**; to keep the edits, cancel and press `ctrl+s`), `ctrl+pagedown` `ctrl+pageup` the next and the previous tab, `alt+←` `alt+→` back and forward through what was shown, `ctrl+e` the recent files. **The file:** type to edit, `ctrl+s` saves, `ctrl+shift+s` saves every tab, `ctrl+r` reads the file again and drops unsaved edits, `ctrl+f` finds (`enter` or `f3` next, `shift+enter` or `shift+f3` previous, `alt+c` same case, `alt+w` whole words, `alt+r` regular expression), `ctrl+g` goes to a line, `esc` closes either row, `f7` and `shift+f7` go to the next and the previous changed line, `f8` switches between the file and its changes; in a file shown by parts, `alt+pgdn` `alt+pgup` the next and the previous part, `alt+home` `alt+end` the first and the last. **Beside it:** `alt+p` a Markdown file's preview (source, preview, both), `alt+b` Blame, `alt+h` History, `alt+l` Local history, each again to close; in a panel `alt+j` `alt+k` pick the next and the previous row. **On its changes:** `f7` and `shift+f7` go from change to change, `↑` `↓` `pgup` `pgdn` scroll. |
 | `tables` | `↑` `↓` `←` `→` move the picked cell, `pgup` `pgdn` by a page, `home` `end` to the row's first and last cell, `ctrl+home` `ctrl+end` to the first and last row, `ctrl+c` copies the cell on one line. A press picks a cell; a second press on it picks its row, copied with tabs between the cells. |
 | `changes` | `↑` `↓` pick the previous and the next file, `t` tree or flat, `r` reads again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
 | `review` | `↑` `↓` pick the previous and the next file, `r` reads the diff again, `shift+f10` opens the picked file's menu (`↑` `↓` walk it, `enter` runs the item, `esc` closes it). |
@@ -106,7 +106,12 @@ A view's keys work while its block has the focus; every other key stays the agen
   - **Autosave:** `[extensions.files] autosave` in `config.toml`: `"off"` (the default; only `ctrl+s`), `"focus"`
     (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). It says nothing when
     it works, and says why when a save fails, as `ctrl+s` does.
-  - **A file that cannot be shown** (binary, or over 4 MB) says so in its tab, with **Show in file manager**.
+  - **A large file** (a JSON export, a log) opens read only from 2 MB. Up to 20 MB it is shown whole; the tab says how
+    much is read (`Reading data.json: 8 of 18 MB…`), and showing another tab stops it. Over 20 MB it is shown by parts of
+    4 MB, with a row above the text: `Part 3 of 54 · 8 to 12 MB of 213 MB`, then **First**, **Previous**, **Next** and **Last**
+    (`alt+home`, `alt+pgup`, `alt+pgdn`, `alt+end`). When it changes on disk the tab says so, and **Read again** (`ctrl+r`)
+    shows it as it is now.
+  - **A file that cannot be shown** (binary) says so in its tab, with **Show in file manager**.
   - **Making, renaming, deleting.** A new file or folder goes in the selected folder, or beside the selected file;
     a name row opens under the header, and says why a name cannot be (empty, a `/`, `< > : " | ? *`, or already
     there). A new file opens in its tab. A delete asks first and names what goes: a folder goes with all it holds.
@@ -440,8 +445,21 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   plain); the icon says the type only, git state stays on the name's colour and letter; the set is fixed (no icon
   themes, no setting to turn it off); diff headers, file tabs and the
   other views still show the plain file.
-- **Files and the editor show text only**: a file with a NUL in its first 8000 characters is called binary. A
-  file is read whole, in one call; over 2 MB it opens read only, and over 4 MB the node does not read it.
+- **Files and the editor show text only**: a file with a NUL in its first 8000 characters is called binary. Over
+  2 MB it opens read only.
+- **A file over 4 MB takes no comments and has no Changes, Blame, History or Local history** in Files: Changes shows what
+  changed in it. Over 20 MB, line numbers, `ctrl+g` and Find are of the part shown, never of the whole file; a line opened from
+  Search or by an agent is found in the first part only, and a notice says so. A part ends after a line, so parts are a little
+  under 4 MB. To look through the whole file, use Search or the session's terminal.
+- **Too many changed lines are not compared in Files** (about 3,000 in a file of 130,000 lines: the comparison would hold
+  the view). The file opens on its text; its Changes form says so, with **Open in Changes**, which shows the changed lines
+  and 3 around each. A version in History or Local history that differs as much is shown as a file only;
+  a line that moved counts as changed there.
+- **A file over 4 MB is not read again by itself**: a log that grows says "changed on disk since it was read" until you press
+  **Read again**. One that changes while it is being read starts again once. Of the files over 2 MB only the one in front is in
+  memory: another is read again when you show its tab, which takes time on a slow link.
+- **The machine's Orrery must know parts**: an older one reads up to 4 MB, and the tab says which to update, or to restart
+  Orrery's service on this computer (**Commands › Restart service**).
 - **A file that is not UTF-8 opens read only** (a Windows code page, Latin-1): its other bytes show as `�`, and a
   line says "Not UTF-8: shown read-only so saving does not damage it". The node refuses any save over such a file,
   from any view: edit it in a program that keeps its encoding. A UTF-8 file that holds a `�` itself stays
@@ -452,8 +470,9 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   repository of its own (a nested clone, a worktree) is still one row ending in `/`, with nothing to show; a new
   folder holding thousands of files that no `.gitignore` covers makes the list slow.
 - **The `+`/`−` counts are against the last commit** (`git diff --numstat HEAD`): an untracked or binary file, and
-  every file of a repository with no commit yet, has none. The ignored list is git's own (`--ignored`): a folder
-  git ignores whole is one entry, so a large `node_modules` costs nothing to read.
+  every file of a repository with no commit yet, has none. The ignored list is git's own (`--ignored=matching`): a folder
+  that a rule names, or that ignores itself, is one entry, so a large `node_modules` costs nothing to read. A folder
+  whose files are ignored one by one (`out/*`, `*.log`) has no mark of its own; its files have theirs.
 - **A linked folder is a folder**: a junction or a symlinked directory is listed as the folder
   it points to, opened from the tree; a broken link is listed as a file, and opening it says it cannot be read. The
   watch may not follow a link (Windows does not), so a change inside one shows after `r`. Go to's file list (ripgrep
@@ -568,7 +587,19 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **`tables` only shows**, up to 4 MiB: no sort, no filter, no edit. A cell is on one line and cut at 1,000 letters;
   copied, it has all of them, its line breaks as spaces. Its other limits: [Table and Text](desktop.md#table-and-text). Its details in **Extensions** say
   which files it opens once it is installed: before that, only its description does.
-- **Changes draws no diff** for a file over 1 MB or a binary one: open it in a tab.
+- **Changes draws a file up to 4 MB whole.** Over that, or when too many lines changed to compare the whole file, it
+  shows the changed lines and 3 around each, says so over them, and takes no comment there: the file's comments are in
+  the app's list. A new file over 4 MB, one of which only the name changed, and a change too large to draw say why and
+  have **Open in Files**. A binary file is not drawn. On a machine whose Orrery is older, a file over 4 MB asks you to
+  update it there.
+- **Changes and Review show no syntax colours** in a file with a line over 2,000 characters, such as JSON on one line.
+  A change far along such a line is drawn, and you scroll to it.
+- **Review does not draw a patch over 4 MB,** or one with too many changes, and says why.
+- **A comment written in an older Review on a change further down a file may name another line.** Check its line before
+  you send it.
+- **Changes and Review keep your place in the diff** while files change: the change you read stays at its height when
+  lines come or go above it. When the file you read changes itself, the lines you marked or unfolded are lost, and lines
+  added inside that change, above your line, still move it. Another file opens at its top.
 - **Changes compares with the last commit only:** staged and unstaged edits are not told apart, and a line edited
   twice counts twice. A repository with no commit yet shows every file as new.
 - **Delete and Discard in Changes:**

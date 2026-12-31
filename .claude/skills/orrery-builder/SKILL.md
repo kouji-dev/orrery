@@ -43,7 +43,7 @@ Rules:
   - a step is answered from what is already known. Do not start an agent, a search or a check for an answer the design, the code or a
     report already gives, and answer the steps that follow from one piece of work in one go;
   - a finding is fixed where it is, in the same pass, by whoever is in that file. No step is gone back to for something a small edit ends;
-  - no run of tests, no build and no whole-suite pass before the end of the batch (below). Compiling is the check while building;
+  - no run of tests, no build and no whole-suite pass before the end of the batch (below);
   - when two ways give the same result, take the shorter one, and say in the design file what was left out. Speed never drops what a person
     would miss: a state of the screen, a refusal with its fix, a limit, the docs, the mockup, a security check.
 - **A run is a batch of features, worked on at the same time.** Take up to five items into one run, also of different subjects, as long as
@@ -52,13 +52,30 @@ Rules:
   - build: one agent per part, at most five agents in all, each with its own files. Two items that need the same file go to one agent, or the
     second waits for the first: say the order in the design file. Never two agents in one file;
   - review: quality, performance and security at once, each over the whole run.
-  Never wait idle: while a run waits for its agents, reviewers or tests, design the items of the next run, in product/designs/ahead/, named
-  after the idea, and move them into that run's design file when it starts, checked against what changed since. Tell me in one line what
-  runs beside what.
-- **Tests are written with the code and run once, at the end of the run.** Each part writes its tests and compiles them, and nobody runs them:
-  not after a part, not after a review fix, not between steps. When the run is built, reviewed and fixed, run its tests one after the other,
-  fix what fails, and run again only what failed. Then the merger at B12. Answer B3 from the tests that are written and compile, and say so.
-- One run is open at a time, from the bucket to the release bucket (two would commit over each other). Items of one subject go together first:
+- **Runs overlap: three to five agents work at every moment.** Never let one agent run alone while a design is ready to build or an idea has none.
+  - Lanes: this checkout holds the run that step.mjs knows. The next run is built in a second worktree of this repository
+    (`git worktree add --detach ../loop-b HEAD`), so its code never disturbs the tests here. It starts from this checkout's files: apply
+    `git diff --binary HEAD` there, copy the new files, `git add -A` once. That index is its baseline, and nobody runs `git add` there again.
+  - While one run is tested, the next is built and the one after is designed (product/designs/ahead/, named after the idea, checked against
+    what changed when it starts). The usual five: three builders, two designers; reviewers take their places.
+  - Bringing a lane in: when the run here is committed, `git diff --binary` in the lane, `git apply --3way` here, solve what clashes,
+    then its own tests, merger and commit. Then set the lane on the new commit for the run after.
+  - One run is committed at a time, in order. If a run cannot be tested yet, it waits for the other: that is fine, idle agents are not.
+  - Tell me in one line what runs beside what.
+- **Tests are written with the code and run once, at the end of the run.** Each part writes its tests, and nobody runs them:
+  not after a part, not after a review fix, not between steps. When the run is built, reviewed and fixed, compile it, run its tests one after
+  the other, fix what fails, and run again only what failed. Then the merger at B12. Answer B3 from the tests that are written, and say so.
+- **One builder at a time, in one shared cargo folder.** Only you, or the merger while it works, start cargo, in any lane. Every other agent
+  writes code and tests and checks them with `pnpm exec tsc`, `rustfmt --check` and by reading; write "no cargo, no test runs" in its brief.
+  - There is one target folder for every worktree and never a second one, for a lane neither. Two worktrees' builds of one crate overwrite each other
+    there: finish with one checkout before you build the next, and `touch` a file of clients/app/ui and clients/desktop/ui in the checkout
+    you test right before its run, or the tests draw the other one's screens.
+  - Build and test with `-j 6` and `--test-threads 6`. On a processor with fast and slow cores, put the script on the fast ones first
+    (a program with no window gets the slow ones on Windows, 2 to 5 times slower).
+  - Tests get a throwaway home: unset every `ORRERY_*` variable and point `HOME` and `USERPROFILE` at an empty folder, with `CARGO_HOME` and
+    `RUSTUP_HOME` set to the real ones. A test that forgets its own home then cannot write to the user's `~/.orrery`.
+  - Write the build time and the test time of each run in its design file. A build that got slower is a finding.
+- step.mjs knows one run at a time, from the bucket to the release bucket (two would commit over each other); the next ones are built ahead, in a lane. Items of one subject go together first:
   the same screen, the same command, the same files. Start from the first item of `next` and add what goes with it, never the other way round.
   A run of one is fine.
 - A question of the workflow counts for every item of the run. An item with another answer leaves the run with its own `set` and its reason,
@@ -66,7 +83,7 @@ Rules:
 - The design file is product/designs/run3.md, named after the run, with one section per item and the files each item changed.
 - Inside a step, start as many subagents as help, at the same time if their work does not overlap:
   one per competitor at I6, one per search direction at P4, one per area at P7, one per approach at P8,
-  one per part at B2, at most three, and two never edit the same file. They compile their tests and never run them,
+  one per part at B2, at most three, and two never edit the same file. They write their tests and start no cargo,
   and one each for quality, performance and security at B7. Wait for all of them before the next step.
 - At B3 you run the tests of each item alone, one test run at a time. At B12 the `merger` agent runs the whole suites, one after the other:
   I ask for that here, also where CLAUDE.md says to run only the specs you touched.

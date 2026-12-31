@@ -13,18 +13,13 @@
 //! needs a key: `ext list` and `--help` are the two surfaces that answer "what
 //! is in this build" without doing anything.
 
+mod common;
+
 use std::process::{Command, Output};
 
-/// The shipped extensions folder, next to this test binary (`orrery` finds none beside itself).
-fn shipped() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_BIN_EXE_orrery")).with_file_name("extensions")
-}
-
 fn orrery(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .env("ORRERY_SHIPPED_DIR", shipped())
+    common::sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")))
         .args(args)
-        .env("COLUMNS", "100")
         .output()
         .expect("the orrery binary runs")
 }
@@ -134,21 +129,22 @@ fn the_git_bundle_offers_its_verbs() {
     );
 }
 
-/// The language-server bundle's four verbs are reachable and named.
+/// The language-server bundle's verbs are reachable and named.
 #[test]
-fn the_lsp_bundle_offers_its_four_verbs() {
+fn the_lsp_bundle_offers_its_verbs() {
     let shown = stdout(&["ext", "show", "lsp"]);
-    for verb in ["hover", "definition", "references", "diagnostics"] {
+    for verb in [
+        "hover",
+        "definition",
+        "references",
+        "diagnostics",
+        "symbols",
+    ] {
         assert!(
             shown.lines().any(|l| l.starts_with(&format!("  {verb}  "))),
             "`{verb}` missing from:\n{shown}"
         );
     }
-    // `symbols` was declared while the crate was a scaffold and never existed.
-    assert!(
-        !shown.lines().any(|l| l.starts_with("  symbols  ")),
-        "a verb nothing implements:\n{shown}"
-    );
 }
 
 /// `ext test` runs a first-party package through the same load a session uses,
@@ -255,8 +251,7 @@ fn a_surface_the_kernel_produced_reaches_the_client() {
     let streams = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../clients/conformance/streams");
 
-    let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .env("ORRERY_SHIPPED_DIR", shipped())
+    let out = common::sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")))
         .args([
             "--workspace",
             &dir.path().display().to_string(),
@@ -271,7 +266,6 @@ fn a_surface_the_kernel_produced_reaches_the_client() {
             "-p",
             "what is in Cargo.toml?",
         ])
-        .env("COLUMNS", "100")
         .output()
         .expect("the orrery binary runs");
     let stdout = String::from_utf8_lossy(&out.stdout);

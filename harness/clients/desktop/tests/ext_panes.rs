@@ -463,6 +463,11 @@ fn the_panes_copy_draws_its_item_where_the_pane_is_and_reads_its_own_pane() {
             && b["h"].as_f64().unwrap() > 100.0,
         "not in the pane: {b}"
     );
+    assert_eq!(
+        b["round"],
+        json!([0, 0, 7, 7]),
+        "it covers the card's round foot"
+    );
 
     // The copy itself, on the real host: it draws the shown note and what `desk.pane()` gives it.
     let mut copy = board(&r, &pane);

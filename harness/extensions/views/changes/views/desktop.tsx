@@ -2,7 +2,7 @@
 // shows what changed, nothing of git's machinery. Left: "N changes +a −b", the Tree / Flat switch, then every changed
 // file once (staged and unstaged edits of a file are one row) in the kit's tree rows: names in git colours, a folder's
 // count, the file's `+a −b`. Right: the picked file against the last commit (Unified or Side by side) with Open in a
-// tab; a binary file, a large diff and a failure each say so. A comment goes on a line or several (the + beside it, a
+// tab; a binary file, a large diff and a failure each say so, and a file over 4 MB shows git's patch or opens in Files. A comment goes on a line or several (the + beside it, a
 // press on its number, a drag over the numbers): the app's threads (decision 0217), drawn between the lines, their circle on
 // the file's row. A row's menu (a right click, or shift+F10 on the picked file; the arrows walk it) discards a file's changes (asked first; the file as it was goes to the trash). No
 // staging, commit or conflict handling: those are the terminal's or the agent's. Opened on a file (from Files: `props().path`), that file is picked once listed.
@@ -12,6 +12,7 @@ import { notify, props, setStored, stored, type Mark } from "@getorrery/app";
 import * as app from "@getorrery/app";
 import * as kit from "@getorrery/app/ui";
 import {
+  batch,
   Button,
   cleanup,
   Close,
@@ -54,6 +55,7 @@ import {
   discardAsk,
   GIT,
   grouped,
+  headState,
   LIST_MIN,
   listWidth,
   loadHeadSides,
@@ -74,7 +76,7 @@ import {
   type Sides,
 } from "./changes";
 import { controller, diffLayout, handedChange, listForm } from "./controller";
-import { DiffPane } from "./diffpane";
+import { DiffPane, type Notes } from "./diffpane";
 
 /** The app's comments; none in an older app: no + and no circle there. */
 const threads = (app as { threads?: typeof app.threads }).threads;
@@ -89,6 +91,8 @@ type FileRow = Extract<DeskRow, { dir: false }>;
 /** What a row shows of a change: a file git does not track yet is a new file, as an added one (A, green). */
 const shownAs = (k: FileChange["kind"]): GitState => (GIT[k] === "untracked" ? "added" : GIT[k]);
 type DirInfo = { inside: FileChange[]; state: GitState | undefined };
+/** The same change read twice: every field is a word or a text. */
+const sameSides = (a: Sides, b: Sides) => (Object.keys({ ...a, ...b }) as (keyof Sides)[]).every((k) => a[k] === b[k]);
 const NO_DIR: DirInfo = { inside: [], state: undefined };
 /** One line of the list pane, in order, with a key that stays while it does. */
 type Entry = { k: string; t: "dir"; r: DirRow; d: DirInfo } | { k: string; t: "file"; r: FileRow };
@@ -144,20 +148,38 @@ export default function DesktopChanges() {
     const c = picked();
     return !!c && tooLarge(c) && !shown().has(p);
   };
+  /** The read under way: one that another read, or another folder, overtook writes nothing. */
+  let turn = 0;
+  /** What the change shown was read from (`headState`). */
+  let readFrom: string | undefined;
   async function readSides(dir: string) {
+    const mine = ++turn;
     const c = picked();
     const p = pick();
     if (!c || !p || isFolded(p)) return sides.set(undefined);
     if (!sides()) sides.set("reading");
-    const s = await loadHeadSides(dir, c);
-    if (pick() !== p) return;
+    const at = await headState(dir, c);
+    if (mine !== turn) return;
+    // Another file changed: this one's two texts, up to 4 MB each, are not read again.
+    if (at.key && at.key === readFrom && typeof sides() === "object") return;
+    const s = await loadHeadSides(dir, c, at);
+    if (mine !== turn) return;
+    readFrom = s.ok ? at.key : undefined;
     // The same texts again (a read after a change elsewhere) keep the drawn diff: a new one is highlighted anew.
     const was = sides();
-    if (!(typeof was === "object" && JSON.stringify(was) === JSON.stringify(s))) sides.set(s);
+    if (!(typeof was === "object" && sameSides(was, s))) sides.set(s);
   }
+  /** Asked for by hand: everything is read, whatever the file's time says. */
+  const reread = () => {
+    readFrom = undefined;
+    void refresh();
+  };
   function choose(p: string) {
-    pick.set(p);
-    sides.set(undefined);
+    // In one: the file before never meets this one's comments, nor this one the file before's texts.
+    batch(() => {
+      pick.set(p);
+      sides.set(undefined);
+    });
     const dir = cwd();
     if (dir) void readSides(dir);
   }
@@ -172,18 +194,23 @@ export default function DesktopChanges() {
     return m;
   });
   const here = () => marks().get(pick() ?? "") ?? [];
+  /** The picked file's two texts; none while they are read, when they cannot be, and for a patch alone (it takes no comment). */
+  const whole = () => {
+    const s = sides();
+    return typeof s === "object" && s.ok && s.patch === undefined ? s : undefined;
+  };
   /** The picked file's threads where they stand now; one that cannot be found is counted over the diff. */
   const spots = computed(() => {
-    const s = sides();
-    return threads && typeof s === "object" && s.ok ? spotsOf(here(), s, threads.find) : [];
+    const s = whole();
+    return threads && s ? spotsOf(here(), s, threads.find) : [];
   });
   /** Where the pointer is: a press on a line's number does not say. */
   let pointer: Point | undefined;
   /** Opens the app's box for lines `start` to `end` (from 0) of the picked file, at the press. */
   const comment = async (side: Side, start: number, end: number, at?: Point) => {
     const p = pick();
-    const s = sides();
-    if (!threads || !p || typeof s !== "object" || !s.ok) return;
+    const s = whole();
+    if (!threads || !p || !s) return;
     const r = await threads.write(threads.place(p, side === "old" ? s.old : s.new, [Math.min(start, end) + 1, Math.max(start, end) + 1], side), at ?? pointer);
     if (!r.ok) notify("refused" in r ? `${r.refused.why}: ${r.refused.fix}` : `The comment box did not open: ${r.error}`);
   };
@@ -202,6 +229,7 @@ export default function DesktopChanges() {
   // asked about it (the handed-file effect below picks the new folder's first file once its list is read).
   effect(() => {
     cwd();
+    turn++;
     pick.set(undefined);
     sides.set(undefined);
     menu.set(undefined);
@@ -310,7 +338,7 @@ export default function DesktopChanges() {
   cleanup(
     keymap.bind(
       {
-        r: () => void refresh(),
+        r: reread,
         t: () => list.pick(list.form() === "tree" ? "flat" : "tree"),
         escape: () => (menu() ? menu.set(undefined) : naming() ? naming.set(undefined) : confirm() ? confirm.set(undefined) : undefined),
         // The arrows walk the open menu's items, else the files; nothing while a question is up.
@@ -334,6 +362,23 @@ export default function DesktopChanges() {
   const now = computed(() => phase(cwd(), state()));
   // What fills the dialog, as one word: the list below is built again only when it changes, keeping its scroll.
   const fill = computed(() => (now() !== "ready" ? now() : !state()?.ok ? "failed" : all().length ? "list" : "clean"));
+  // What the right side shows, as one word: with the picked file, all that makes it anew. New texts of the same file
+  // reach the diff drawn, which keeps its place (`DiffStay`), its marked lines and its unfolded threads.
+  const shows = computed(() => {
+    const p = pick();
+    const s = sides();
+    if (!p || !picked()) return "none";
+    if (isFolded(p)) return "folded";
+    if (!s || s === "reading") return "reading";
+    return !s.ok ? "failed" : s.patch === undefined ? "texts" : "patch";
+  });
+  /** The last change read that can be drawn: another file's is never drawn, its pane is gone by then. */
+  const drawn = computed<Extract<Sides, { ok: true }> | undefined>((prev) => {
+    const s = sides();
+    return typeof s === "object" && s.ok ? s : prev;
+  });
+  const notes: Notes | undefined = threads ? { at: spots, add: comment, draw: note, over: (at) => void (pointer = at) } : undefined;
+  const content = computed(() => right(shows(), pick() ?? ""));
   // The whole pane as one flat list (folders and files), built once per change of the files, the form or a fold. Each
   // entry carries what its row draws (a folder's files and colour), so a row does O(1) work and never walks the files.
   const entries = computed(() => {
@@ -396,7 +441,11 @@ export default function DesktopChanges() {
         </List>
       </View>
       <Splitter vertical onDrag={resize} onEnd={resized} />
-      {diff()}
+      {/* `.ss-cdiff` */}
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
+        {bar()}
+        {content()}
+      </View>
     </View>
   );
   return (
@@ -481,7 +530,7 @@ export default function DesktopChanges() {
         <Text style={{ fontSize: 12, color: palette.d2 }}>{`${n} ${n === 1 ? "change" : "changes"}`}</Text>
         {addDel(sums(all()))}
         <View style={{ flexGrow: 1 }} />
-        <IconButton icon="refresh" size="sm" title={reading() ? "Reading the changes…" : "Refresh (r)"} label="Refresh" busy={reading()} onPress={() => void refresh()} />
+        <IconButton icon="refresh" size="sm" title={reading() ? "Reading the changes…" : "Refresh (r)"} label="Refresh" busy={reading()} onPress={reread} />
         <Seg
           label="List layout"
           options={[
@@ -538,17 +587,10 @@ export default function DesktopChanges() {
     );
   }
 
-  /** The right side (`.ss-cdiff`): the file's path, letter and counts, Open in a tab, Unified / Side by side, its change against the last commit. */
-  function diff() {
+  /** Over the diff: the file's path, letter and counts, Open in a tab, Unified / Side by side. */
+  function bar() {
     const c = picked();
-    const p = pick();
-    if (!c || !p)
-      return (
-        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center", backgroundColor: ds.well }}>
-          <Empty icon="diff" text="Pick a file to see its change." />
-        </View>
-      );
-    const s = sides();
+    if (!c) return null;
     const name = c.path.replace(/\/$/, "");
     // UX C21: the path cut in its middle, the whole as its tooltip.
     const full = c.from ? `${c.from} → ${name}` : name;
@@ -556,76 +598,86 @@ export default function DesktopChanges() {
     const st = shownAs(c.kind);
     const ink = st === "added" ? palette.ok : st === "conflicted" ? palette.at : st === "deleted" || st === "untracked" ? palette.d : palette.ch;
     return (
-      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
-        <ViewBar style={{ gap: 8, paddingRight: 10, backgroundColor: ds.panel }}>
-          <Icon name="file" size={14} />
-          <Text tooltip={tip(cut === full ? undefined : full)} style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontFamily: ds.mono, fontSize: 13, color: ink, textDecorationLine: st === "deleted" ? "line-through" : "none" }}>
-            {cut}
-          </Text>
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink }}>{VCS_LETTER[st]}</Text>
-          {addDel({ add: c.added ?? 0, del: c.deleted ?? 0 }, 11)}
-          <View style={{ flexGrow: 1 }} />
-          {threads && typeof s === "object" && s.ok ? <Text style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontSize: 12, color: palette.d }}>Press + beside a line, or drag over several</Text> : null}
-          {st === "deleted" ? null : <IconButton icon="external" size="sm" title="Open in a tab" label={`Open ${name} in a tab`} onPress={() => openPicked(c)} />}
-          <Seg
-            label="Diff layout"
-            options={[
-              { value: "unified", icon: "file", label: "Unified" },
-              { value: "split", icon: "split", label: "Side by side" },
-            ]}
-            value={layout.form()}
-            onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
-          />
-        </ViewBar>
-        {isFolded(p) ? (
-          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
-            <Empty
-              icon="alert"
-              text={`Large diff: ${grouped((c.added ?? 0) + (c.deleted ?? 0))} lines changed`}
-              body="It is folded so the dialog stays quick."
-              action={
-                <Button
-                  size="sm"
-                  kind="primary"
-                  text="Show anyway"
-                  onPress={() => {
-                    shown.set(new Set([...shown(), p]));
-                    choose(p);
-                  }}
-                />
-              }
-            />
-          </View>
-        ) : !s || s === "reading" ? (
-          <View style={{ padding: 12 }}>
-            <Loading text="Reading the change…" rows={4} />
-          </View>
-        ) : !s.ok ? (
-          <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
-            {/binary/.test(s.why) ? (
-              <Empty icon="file" text="Binary file: no preview" body={name} />
-            ) : /over 1 MB/.test(s.why) ? (
-              <Empty tone="error" text={s.why} body={s.fix} />
-            ) : (
-              <Empty tone="error" text={s.why} body={s.fix} action={<Button size="sm" text="Try again" onPress={() => choose(p)} />} />
-            )}
-          </View>
-        ) : (
-          <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
-            {threads ? <kit.ThreadsLost of={here()} found={spots().map((x) => x.id)} onPress={(e) => void threads.open(undefined, e)} /> : null}
-            <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-              <DiffPane
-                old={s.old}
-                new={s.new}
-                name={name}
-                split={layout.form() === "split"}
-                notes={threads ? { at: spots(), add: comment, draw: note, over: (at) => void (pointer = at) } : undefined}
+      <ViewBar style={{ gap: 8, paddingRight: 10, backgroundColor: ds.panel }}>
+        <Icon name="file" size={14} />
+        <Text tooltip={tip(cut === full ? undefined : full)} style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontFamily: ds.mono, fontSize: 13, color: ink, textDecorationLine: st === "deleted" ? "line-through" : "none" }}>
+          {cut}
+        </Text>
+        <Text style={{ fontFamily: ds.mono, fontSize: 11, fontWeight: "600", color: ink }}>{VCS_LETTER[st]}</Text>
+        {addDel({ add: c.added ?? 0, del: c.deleted ?? 0 }, 11)}
+        <View style={{ flexGrow: 1 }} />
+        {st === "deleted" ? null : <IconButton icon="external" size="sm" title="Open in a tab" label={`Open ${name} in a tab`} onPress={() => openPicked(c)} />}
+        <Seg
+          label="Diff layout"
+          options={[
+            { value: "unified", icon: "file", label: "Unified" },
+            { value: "split", icon: "split", label: "Side by side" },
+          ]}
+          value={layout.form()}
+          onChange={(v) => layout.pick(v === "split" ? "split" : "unified")}
+        />
+      </ViewBar>
+    );
+  }
+
+  /** The change of file `p` against the last commit, or what stands for it. Reads its signals in props and child expressions only: it is made once per file and per `shows()`. */
+  function right(what: ReturnType<typeof shows>, p: string) {
+    if (what === "none")
+      return (
+        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+          <Empty icon="diff" text="Pick a file to see its change." />
+        </View>
+      );
+    if (what === "folded")
+      return (
+        <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
+          <Empty
+            icon="alert"
+            text={`Large diff: ${grouped((picked()?.added ?? 0) + (picked()?.deleted ?? 0))} lines changed`}
+            body="It is folded so the dialog stays quick."
+            action={
+              <Button
+                size="sm"
+                kind="primary"
+                text="Show anyway"
+                onPress={() => {
+                  shown.set(new Set([...shown(), p]));
+                  choose(p);
+                }}
               />
-            </View>
-          </View>
-        )}
+            }
+          />
+        </View>
+      );
+    if (what === "reading")
+      return (
+        <View style={{ padding: 12 }}>
+          <Loading text="Reading the change…" rows={4} />
+        </View>
+      );
+    if (what === "failed") return <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>{refusal(p)}</View>;
+    const of = () => drawn() as { old?: string; new?: string; patch?: string; note?: string };
+    return (
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        {of().note ? <Text style={{ flexShrink: 0, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderColor: ds.hair, fontSize: 12, color: palette.d2 }}>{of().note}</Text> : null}
+        {/* A patch alone takes no thread: none is lost there, and its note says so. */}
+        {threads && what === "texts" ? <kit.ThreadsLost of={here()} found={spots().map((x) => x.id)} onPress={(e) => void threads.open(undefined, e)} /> : null}
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+          <DiffPane old={of().old} new={of().new} patch={of().patch} name={p} split={layout.form() === "split"} notes={what === "texts" ? notes : undefined} />
+        </View>
       </View>
     );
+  }
+
+  /** Why the change is not drawn, and what to do: a file too big to draw opens in Files. */
+  function refusal(p: string) {
+    const s = sides();
+    const c = picked();
+    if (typeof s !== "object" || s.ok || !c) return null;
+    if (/binary/.test(s.why)) return <Empty icon="file" text="Binary file: no preview" body={p} />;
+    // Too big to draw, or nothing in it to draw.
+    if (s.big) return <Empty icon="file" text={s.why} body={s.fix} action={c.kind === "deleted" ? undefined : <Button size="sm" text="Open in Files" onPress={() => openPicked(c)} />} />;
+    return <Empty tone="error" text={s.why} body={s.fix} action={<Button size="sm" text="Try again" onPress={() => choose(p)} />} />;
   }
 
   /** A thread under its line. Drawn once and untracked: what changes is looked up inside the props. */

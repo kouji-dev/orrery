@@ -272,9 +272,13 @@ Organizing:
 - **Delete session…** (a session tab's menu): a stopped session goes at once, with **Undo** in the footer for 8
   seconds, which puts it back where it was in its folder, with its line and its [comments](#comments). A running one asks first, since stopping it cannot be undone.
   One with a comment that was never sent asks too.
-  A session New session made a worktree for (`worktree = true` in its `[[sessions]]` row) always asks, with the tick
-  **Also remove its worktree and branch** (off). Ticked, the app runs `git worktree remove <dir>`, then
-  `git branch -d <branch>`, in the repository's own folder, before the session goes.
+  A session New session made a worktree for (`worktree = true` in its `[[sessions]]` row) always asks, and says what is
+  in the worktree: files git ignores there, such as `.env`, which go for good, and commits git calls not merged, which
+  keep the branch. The tick **Also remove its worktree and branch** (off) shows once it has looked. Ticked, the session
+  stops, the app looks again (something changed: it deletes nothing and asks again), then runs `git worktree remove <dir>`
+  and `git branch -d <branch>` in the repository's own folder. Meanwhile its pane reads **Being deleted**, and nothing
+  starts it, changes it or deletes it a second time. The footer says the branch's last commit:
+  `git branch <branch> <commit>` brings it back.
 - **One rule for deleting:** what can be put back goes at once and offers **Undo**; what cannot (a running terminal
   ends) asks first.
 
@@ -286,9 +290,25 @@ Organizing:
 - **Deleting a session leaves its worktree and branch** on disk unless you tick **Also remove its worktree**, and
   the tick is only offered for a worktree New session made (`worktree = true`); a session written by hand or imported
   has none: remove it with `git worktree remove` in a terminal.
-- **Removing a worktree is never forced:** git refuses a worktree with changes or untracked files, and a branch not
-  merged (`-d`, never `-D`). Then git's words show and the session is kept; when the worktree went but the branch
-  was refused, delete the session again without the tick and the branch with `git branch -D` if you mean it.
+- **There is no tick, and the question says why,** when removing the worktree would lose something or git would refuse:
+  - files not committed, commits on no branch, or files marked `skip-worktree` or `assume-unchanged` that are on disk
+    (git does not look at them, so whether you edited them is not known);
+  - another repository inside it, an ignored folder included (a bare one, with no `.git`, is not seen);
+  - on Windows, a junction (`mklink /J`) to a folder outside: git would empty that folder;
+  - another session in it, a submodule, a bare repository, another machine, more than 500,000 files;
+  - a session with no branch in its row, one a repository's own file sets, or a key in your `config-ade.toml` Orrery
+    does not know.
+
+  **Delete** then removes the session and leaves the worktree.
+- **The branch stays** when it has commits that are not in what the repository's own folder has checked out (on another
+  branch, only pushed, or squash merged: they count as not merged), or when `git branch -d` refuses it. Delete it with
+  `git branch -D <branch>` if you mean it.
+- **Windows: a folder in use is not touched.** When a program still runs in the worktree or has one of its files open,
+  the session is stopped and kept, every file stays, and the footer names what is in use: close it, then delete again.
+  A program that opens a file while git deletes is not seen, and on macOS and Linux a program you started there
+  yourself loses its folder.
+- **On a very big repository the tick can come seconds after the question,** and removing 45,000 files starts with
+  about 4 seconds of looking whether one is in use. **Delete** does not wait for the first.
 - **A worktree session has no Undo:** it always asks, because the tick cannot be undone.
 - An older app does not know `worktree` in a session row: it ignores it with a notice, or, older still, does not start.
 
@@ -1047,6 +1067,8 @@ opens the session. When a plan comes while a permission's row is open, its butto
 
 - **Claude Code only, for now.** Another CLI gets the buttons once its launcher declares `answers` and a hook of
   its says the wait is a permission and another names the tool; every other CLI keeps "answer in the conversation".
+- **Claude Code asks little in its auto mode,** its default in the versions of late 2026: it decides on most tools itself, so
+  no row asks and no button shows. **shift+tab** in its prompt changes the mode.
 - **Only listed tools.** Claude Code's are `Bash`, `PowerShell`, `Edit`, `Write`, `NotebookEdit` and `WebFetch`; a new
   tool has no buttons until an update of the extension adds it.
 - **After a prompt with no buttons**, that session shows none until you have answered it there and its tool finishes, you

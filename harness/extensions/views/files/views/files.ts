@@ -20,7 +20,21 @@ export type Problem = { why: string; fix: string };
 export type Listing = { ok: true; entries: DirEntry[] } | ({ ok: false } & Problem);
 /** `lossy`: not UTF-8, its bad bytes shown as U+FFFD; kept read-only, as a save would re-encode it. */
 /** `image`: shown as a picture, never edited (its text is empty). */
-export type Doc = { ok: true; text: string; lossy?: true; image?: { src: string; bytes: number } } | ({ ok: false } & Problem);
+/** `big`: more than one call reads, so it was read in parts (`parts.ts`); kept read-only. */
+/** `edited`: its unsaved text came back after a reload of the view; it stays editable whatever its size. */
+export type Doc = { ok: true; text: string; lossy?: true; image?: { src: string; bytes: number }; big?: Big; edited?: true } | ({ ok: false } & Problem);
+
+/** What reading a file in parts told of it. */
+export interface Big {
+  /** Its size in bytes and when it was written (ms), as it was read. */
+  size: number;
+  modified: number;
+  /** The lines of the text shown, and whether one is longer than `LONG_LINE`. */
+  lines: number;
+  long: boolean;
+  /** The bytes shown, when the file is too large to be shown whole. */
+  part?: { from: number; to: number };
+}
 
 /** One row of nsh's `Tree`: a folder has children, a file none. */
 export interface Item {
@@ -123,7 +137,7 @@ const DENIED = /permission denied|access is denied|os error 5\b|EACCES|EPERM/i;
 const GONE = /no such file|not found|cannot find the (file|path)|os error [23]\b|ENOENT/i;
 
 /** The file is not there (deleted, moved, another branch). The node's code first; the words only for a node from before the code (it sends none). */
-const isMissing = (r: Result<unknown>) => !r.ok && !("refused" in r) && (r.code === "missing" || (r.code === undefined && GONE.test(r.error)));
+export const isMissing = (r: Result<unknown>) => !r.ok && !("refused" in r) && (r.code === "missing" || (r.code === undefined && GONE.test(r.error)));
 
 const RECONNECT = "Check that the machine is connected, then press r.";
 export function problem(r: Result<unknown>, fix = RECONNECT): Problem {
@@ -171,11 +185,14 @@ export async function loadFile(path: string): Promise<Doc> {
   return docOf(await readTextFile(path));
 }
 
+/** More than one call reads: `loadLarge` (`parts.ts`) reads it in parts. */
+export const tooLarge = (d: Doc) => !d.ok && /more than a view reads/.test(d.why);
+
 /** The title of a file that cannot be shown (binary, or more than the node reads); none for another failure. */
 export function cannotShow(d: Doc): string | undefined {
   if (d.ok) return undefined;
   if (d.why === "This looks like a binary file.") return "Binary file: no preview";
-  if (/more than a view reads/.test(d.why)) return "Too large to show";
+  if (tooLarge(d)) return "Too large to show";
   if (/more than the preview shows/.test(d.why)) return "Too large to preview";
   return undefined;
 }
@@ -289,11 +306,12 @@ const here = (path: string) => ({ cwd: parentOf(path) });
 
 /**
  * The file as the last commit has it, with `\n` line ends; `undefined` when there is nothing to compare with: a
- * file not committed yet, a folder that is no repository, `git` missing or not allowed, or a binary file.
+ * file not committed yet, a folder that is no repository, `git` missing or not allowed, a binary file, or one over the
+ * 4 MB `exec` answers with.
  */
 export async function loadCommitted(path: string): Promise<string | undefined> {
   const r = await exec("git", ["--no-optional-locks", "show", `HEAD:./${baseName(path)}`], here(path));
-  if (!r.ok || r.value.code !== 0 || r.value.stdout.slice(0, 8000).includes("\0")) return undefined;
+  if (!r.ok || r.value.code !== 0 || r.value.truncated || r.value.stdout.slice(0, 8000).includes("\0")) return undefined;
   return lf(r.value.stdout);
 }
 
@@ -311,10 +329,93 @@ export function changedLines(diff: string): number[] {
   return [...diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => Math.max(0, Number(m[1]) - (m[2] === "0" ? 0 : 1)));
 }
 
-/** The changed lines of the file as it is saved, against the last commit; none when git has nothing to say. */
-export async function loadChangedLines(path: string): Promise<number[]> {
+/** The lines `diff` (`-U0`) removes and adds, together. */
+export function changedCount(diff: string): number {
+  return [...diff.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].reduce((n, m) => n + Number(m[1] ?? 1) + Number(m[2] ?? 1), 0);
+}
+
+/** Where the file as it is saved differs from the last commit, and by how many lines (none known: git's answer was cut, or it had none). */
+export interface Changed {
+  at: number[];
+  count?: number;
+}
+export async function loadChangedLines(path: string): Promise<Changed> {
   const r = await exec("git", ["--no-optional-locks", "diff", "-U0", "--no-color", "HEAD", "--", `./${baseName(path)}`], here(path));
-  return r.ok && r.value.code === 0 ? changedLines(r.value.stdout) : [];
+  if (!r.ok || r.value.code !== 0) return { at: [] };
+  return { at: changedLines(r.value.stdout), ...(r.value.truncated ? {} : { count: changedCount(r.value.stdout) }) };
+}
+
+/**
+ * Changed lines times the file's lines, over which two texts are not compared: nsh's diff has no time limit and runs on
+ * the view's thread. About a second here; 1 MB of short repeated lines, many of them changed, took a minute. As `HEAVY`
+ * in the Changes extension, where it was measured.
+ */
+export const HEAVY = 4e8;
+
+const rows = (t: string) => t.split("\n").length;
+
+/** What two texts hold from their first difference to their last. */
+function middle(a: string, b: string): [string, string] {
+  const most = Math.min(a.length, b.length);
+  // By blocks, then by character in the block that differs: a loop over megabytes is slow in a view.
+  const step = 4096;
+  let from = 0;
+  while (from + step <= most && a.slice(from, from + step) === b.slice(from, from + step)) from += step;
+  while (from < most && a[from] === b[from]) from++;
+  let end = 0;
+  const left = most - from;
+  while (end + step <= left && a.slice(a.length - end - step, a.length - end) === b.slice(b.length - end - step, b.length - end)) end += step;
+  while (end < left && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return [a.slice(from, a.length - end), b.slice(from, b.length - end)];
+}
+
+/**
+ * About how many lines two texts differ by: those one side has and the other has not, and those that moved. Without the
+ * moved ones, a JSON file sorted anew would count as unchanged, and its comparison would hold the view.
+ * shortcut: the order of lines found more than once is not seen; ask git (`diff --no-index`) if such a file holds the view.
+ */
+export function apart(was: string, now: string): number {
+  if (was === now) return 0;
+  const [a, b] = middle(was, now).map((t) => t.split("\n"));
+  const all = a.length + b.length;
+  if (all > 400_000) return all; // near the 2 s nsh gives one call
+  /** Where a line is in `a` (from 1) when it is there once, else minus the times it is; 0: all found in `b`. */
+  const left = new Map<string, number>();
+  a.forEach((l, i) => {
+    const n = left.get(l);
+    left.set(l, n === undefined ? i + 1 : n > 0 ? -2 : n - 1);
+  });
+  let same = 0;
+  let single = 0;
+  /** The longest run of single lines in one order: the lowest place a run of each length ends at. */
+  const run: number[] = [];
+  for (const l of b) {
+    const n = left.get(l);
+    if (!n) continue;
+    left.set(l, n > 0 ? 0 : n + 1);
+    same++;
+    if (n < 0) continue;
+    single++;
+    let lo = run.length && run[run.length - 1] < n ? run.length : 0;
+    for (let hi = run.length; lo < hi; ) {
+      const mid = (lo + hi) >> 1;
+      if (run[mid] < n) lo = mid + 1;
+      else hi = mid;
+    }
+    run[lo] = n;
+  }
+  return all - 2 * (same - (single - run.length));
+}
+
+/** Comparing the two would hold the view (`HEAVY`). `count`: the lines git says they differ by, when known. */
+export function tooMany(was: string, now: string, count?: number): boolean {
+  if (!was || !now || was === now) return false;
+  const lines = Math.max(rows(was), rows(now));
+  if (2 * lines * lines <= HEAVY) return false;
+  const [a, b] = middle(was, now);
+  const most = rows(a) + rows(b);
+  if (Math.min(count ?? most, most) * lines <= HEAVY) return false;
+  return count !== undefined || apart(a, b) * lines > HEAVY;
 }
 
 /** The change to go to from line `caret`: the next one down (`by` 1) or up (-1), around the ends; none without changes. */
@@ -341,11 +442,11 @@ export function foundText(query: string, r: Found): { text: string; bad: boolean
   return { text: typeof r.current === "number" ? `${r.current + 1} of ${count}` : `${count} ${r.count === 1 ? "match" : "matches"}`, bad: false };
 }
 
-/** The line (from 0) a typed line number means in a text of `count` lines, or why it is none. */
-export function lineAt(typed: string, count: number): { line: number } | { why: string } {
+/** The line (from 0) a typed line number means in `what`, a text of `count` lines, or why it is none. */
+export function lineAt(typed: string, count: number, what = "file"): { line: number } | { why: string } {
   const n = Number(typed.trim());
   if (!typed.trim() || !Number.isInteger(n) || n < 1) return { why: "type a line number" };
-  return n > count ? { why: `the file has ${count} ${count === 1 ? "line" : "lines"}` } : { line: n - 1 };
+  return n > count ? { why: `the ${what} has ${count} ${count === 1 ? "line" : "lines"}` } : { line: n - 1 };
 }
 
 /** The longest line shown with its syntax colours. With a changed line past it (40,000 characters, a generated
@@ -753,18 +854,27 @@ export function gitPath(root: string, path: string): string {
 /**
  * The folder's git status. Not a git repository, `git` missing or not allowed: no marks, no error (the tree is
  * the point; Changes says why git failed). `--no-optional-locks` so the read never writes the index, which the
- * folder's watch would see and read again.
+ * folder's watch would see and read again. `--untracked-files` is said: git refuses `matching` when the person's config hides them.
  */
 export async function loadStatus(cwd: string): Promise<GitStatus> {
   const top = await exec("git", ["rev-parse", "--show-prefix"], { cwd });
   if (!top.ok || top.value.code !== 0) return NO_STATUS;
   const [r, n] = await Promise.all([
-    exec("git", ["--no-optional-locks", "status", "--ignored", "--porcelain=v1", "-z"], { cwd }),
+    exec("git", ["--no-optional-locks", "status", "--untracked-files=normal", "--ignored=matching", "--porcelain=v1", "-z"], { cwd }),
     exec("git", ["--no-optional-locks", "diff", "--numstat", "-z", "HEAD"], { cwd }),
   ]);
   if (!r.ok || r.value.code !== 0) return NO_STATUS;
   // No counts without a first commit, or when the diff fails: the marks still show.
-  return parsePorcelain(r.value.stdout, top.value.stdout.trim(), n.ok && n.value.code === 0 ? n.value.stdout : "");
+  const s = parsePorcelain(r.value.stdout, top.value.stdout.trim(), n.ok && n.value.code === 0 ? n.value.stdout : "");
+  // A folder that ignores itself (`.venv` with a `*` of its own): git names what is in it, not the folder. It counts
+  // as ignored only when git tracks nothing in it: a rule may name `.gitignore` files alone.
+  const own = [...s.ignored].filter((p) => p.endsWith("/.gitignore")).map((p) => p.slice(0, -"/.gitignore".length)).filter((d) => !s.dirs.has(d)).slice(0, 200);
+  if (own.length) {
+    const t = await exec("git", ["ls-files", "-z", "--", ...own], { cwd });
+    const tracked = t.ok && t.value.code === 0 ? t.value.stdout.split("\0") : null;
+    if (tracked) return { ...s, ignored: new Set([...s.ignored, ...own.filter((d) => !tracked.some((f) => f.startsWith(`${d}/`)))]) };
+  }
+  return s;
 }
 
 /** A row's mark at its end: its git letter, ● for a folder holding a change, nothing for a …, (empty) or ✗ row. */

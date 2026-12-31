@@ -899,7 +899,11 @@ fn read(how: &LauncherAsk, ran: &Out) -> Read {
             ..Read::failed(Outcome::Failed, String::new())
         };
     }
-    let v: Value = serde_json::from_slice(&ran.out).unwrap_or_default();
+    // With its `verbose` setting on, Claude Code writes the list of its messages: the answer is the last one.
+    let v = match serde_json::from_slice(&ran.out).unwrap_or_default() {
+        Value::Array(mut all) => all.pop().unwrap_or_default(),
+        one => one,
+    };
     let at = |p: &Option<String>| p.as_deref().and_then(|p| v.pointer(p));
     let (error, text) = (
         at(&how.error).and_then(Value::as_bool),
@@ -1227,6 +1231,29 @@ tiers = { simple = { model = "small", effort = "low" }, intelligent = { model = 
             (Some(12), Some(3), Some(0), None)
         );
         assert_eq!((r.cost, r.model), (Some(0.002), Name::new("big-2")));
+    }
+
+    /// What `claude -p --output-format json` 2.1.358 writes where the person has `"verbose": true`.
+    #[test]
+    fn a_list_of_messages_is_read_by_its_last_one() {
+        let said = |last: &str| {
+            let out = format!(
+                r#"[{{"type":"system"}},{{"type":"assistant","is_error":false,"result":"no"}},{last}]"#
+            );
+            output(true, &out, "").answer
+        };
+        assert_eq!(
+            said(r#"{"type":"result","is_error":false,"result":"Moves refunds"}"#).as_deref(),
+            Ok("Moves refunds")
+        );
+        assert_eq!(
+            said(r#"{"type":"result","is_error":true,"result":"Invalid API key"}"#),
+            Err((Outcome::Failed, "Invalid API key".into()))
+        );
+        assert_eq!(
+            output(true, "[]", "").answer.unwrap_err().0,
+            Outcome::Unreadable
+        );
     }
 
     #[test]

@@ -165,7 +165,7 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
     <View
       accessibilityLabel="Update"
       // Over the views' windows, as a menu is (`watchMenus`).
-      onLayout={(e: any) => flyoutAt("update", { x: left(), y: H() - STATUS - 12 - Math.round(e?.bounds?.size?.height ?? 0), w: width(), h: Math.round(e?.bounds?.size?.height ?? 0) })}
+      onLayout={(e: any) => flyoutAt("update", { x: left(), y: H() - STATUS - 12 - Math.round(e?.bounds?.size?.height ?? 0), w: width(), h: Math.round(e?.bounds?.size?.height ?? 0), r: radius.lg })}
       style={{ position: "absolute", left: left(), bottom: STATUS + 12, width: width(), gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: failed() ? palette.er : ds.hair2, backgroundColor: ds.elev, boxShadow: ds.shadow }}
     >
       <View style={{ flexDirection: "row", alignItems: inline() ? "center" : "stretch", gap: 10 }}>

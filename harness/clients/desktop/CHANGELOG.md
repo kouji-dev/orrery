@@ -5,9 +5,24 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- **Review**, **Git graph** and **Pull requests** follow the folder again: they stopped seeing new changes until **Refresh**, once anything else in the app had changed.
+- The icons of `README`, `CHANGELOG`, `.log`, `.diff`, settings and document files have no black square behind them.
+- Round corners are round over a view: comments, menus, the session list, the update box, the **Changes** dialog and the panes. A dark or square corner showed there. Not on a Mac yet.
+- Fewer texts: lines that only said how to press, drag or click are gone from **Changes**, **Review**, **Files**, **Search** and the empty and stopped panes.
+- **Files** opens files of any size: whole up to 20 MB, one part at a time over that, read only over 2 MB. A file with a great many changed lines no longer freezes it.
+- **Changes** opens files over 1 MB: up to 4 MB whole, and over that the changed lines with 3 around each. A new file over 4 MB has **Open in Files**. Update **Changes** and **Files** from **Extensions**.
+- The diff in **Changes** and **Review** stays where you are reading while your agent changes files; before, it could jump to the top. Update both from **Extensions**.
+- A comment in **Review** on a change further down a file names the right line; before, it could name another one. One you wrote before the update keeps the line it had: check it before you send it.
+- **Delete** with **Also remove its worktree** removes the worktree again; before, it stopped the session, then failed.
+- Delete first says what goes with the worktree, such as an ignored `.env`. The worktree stays, and Delete says why, when it holds files not committed, another session, a repository of its own or a link to a folder outside. A branch with commits that are not merged stays too.
+- On Windows, a worktree a program still uses is left whole, and the bottom of the window names the file in use.
+- A running node is found after the computer's clock is corrected, and `orrery node down` no longer forgets it. Restart a node started by an older version once.
+- Orrery's skill, installed by an earlier version and not edited, shows **Update available** instead of **Changed by you**.
 - Drag over text in a session whose program reads the mouse, such as Claude Code, and `ctrl+c` copies all of it. Before, the selection ended after about one letter.
 - Your unsaved text is kept: **Files** and the language servers' Editor have it back after you switch dark or light, and after an extension updates. Update them from **Extensions**.
 - Every save in **Files** reads the disk first. If your agent changed the file meanwhile, it asks, also for a hidden tab and for Save all. Keep mine and Restore put the version on disk in Local history before they replace it.
+- The folder tree in **Files** shows its git marks at once in a large repository; before, they could take half a minute or never come. Update **Files** from **Extensions**.
+- A short diff fills its pane, with the sideways scroll bar at the bottom and the line numbers on the same background as the code. Update **Changes**, **Review** and **Files**.
 - One file opens in one tab, however its path is written.
 - The copies in **Local history** stay out of git by themselves. **Enter** answers the question before a restore.
 - The language servers' **Editor** opens; before, it stopped on an error in the desktop app.

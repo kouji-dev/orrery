@@ -915,9 +915,6 @@ export default function Files() {
             />
           </View>
         )}
-        <View style={{ height: 26, flexShrink: 0, alignItems: "center", justifyContent: "center", borderTopWidth: 1, borderColor: ds.hair }}>
-          <Text style={{ numberOfLines: 1, fontSize: 11, color: palette.d2 }}>{hasGit() ? "click: changes · double-click: open" : "click: select · double-click: open"}</Text>
-        </View>
       </View>
     );
   }

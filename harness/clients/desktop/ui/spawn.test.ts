@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { NAME_MAX, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, dropWorktreeArgs, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal } from "./spawn.ts";
+import { NAME_MAX, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, branchGone, dropWorktreeArgs, parseStatus, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, unmergedOf, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal, worktreeWords } from "./spawn.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -41,6 +41,46 @@ test("Delete session: removing its worktree (audit A18)", () => {
   eq(repoTopOf(""), null, "nothing answered");
   eq(dropWorktreeArgs("C:/p/shop-worktrees/fix", "fix"), [["worktree", "remove", "C:/p/shop-worktrees/fix"], ["branch", "-d", "fix"]], "never --force, never -D");
   eq(dropWorktreeArgs("C:/w", undefined), [["worktree", "remove", "C:/w"]], "no branch: the worktree only");
+});
+
+test("a_worktrees_status_is_counted_field_by_field", () => {
+  const read = (...fields: string[]) => parseStatus(fields.map((f) => `${f}\0`).join(""));
+  eq(read("## fix...origin/fix [ahead 1]"), { dirty: 0, files: 0, folders: 0, sample: "", detached: false }, "clean");
+  eq(read("## fix", " M a b.txt", "R  new name.txt", "?? old.txt", "?? c.txt").dirty, 3, "a rename's old path is no file of its own, whatever it looks like");
+  eq(read("## HEAD (no branch)").detached, true, "detached");
+  eq(read("## No commits yet on fix").detached, false, "no commit yet");
+  eq(read("## fix", "!! node_modules/", "!! .env", "!! b.log"), { dirty: 0, files: 2, folders: 1, sample: ".env", detached: false }, "ignored: a file is named before a folder");
+  eq(read("## fix", "!! node_modules/").sample, "node_modules/", "a folder when there is no file");
+  eq(parseStatus(""), { dirty: 0, files: 0, folders: 0, sample: "", detached: false }, "nothing answered");
+  eq(unmergedOf("fix/a"), ["rev-list", "--count", "refs/heads/fix/a", "--not", "HEAD"], "what git branch -d goes by");
+  eq(branchGone("fatal: ambiguous argument 'refs/heads/fix': unknown revision or path not in the working tree.", "fix"), true, "no such branch");
+  eq(branchGone("fatal: bad revision 'HEAD'", "fix"), false, "nothing checked out: not the branch");
+  eq(branchGone("fatal: bad object refs/heads/fix", "fix"), false, "a broken repository");
+});
+
+test("deletes_question_says_what_goes_and_what_stays", () => {
+  const clean = { dirty: 0, loose: 0, shared: 0, submodule: false, unseen: 0, holds: null, whole: true, files: 0, folders: 0, sample: "", more: false, sum: "", unmerged: 0 };
+  const both = "Also remove its worktree and branch fix";
+  const one = "Also remove its worktree";
+  const says = (look: object, line: string | undefined, tick: string | undefined, dropBranch: boolean) =>
+    eq(worktreeWords({ ...clean, ...look }, "fix"), { ...(line ? { line } : {}), ...(tick ? { tick } : {}), dropBranch }, line ?? "clean");
+  says({}, undefined, both, true);
+  says({ files: 2, folders: 1, sample: ".env" }, "2 files and 1 folder that git ignores, such as .env, go with its worktree for good.", both, true);
+  says({ folders: 1, sample: "target/" }, "1 folder that git ignores, such as target/, goes with its worktree for good.", both, true);
+  says({ unmerged: 3 }, "3 commits of branch fix are not merged, so the branch stays.", one, false);
+  says({ unmerged: null }, "Branch fix is not there any more.", one, false);
+  says({ files: 1, sample: ".env", unmerged: 1 }, "1 file that git ignores, such as .env, goes with its worktree for good. 1 commit of branch fix is not merged, so the branch stays.", one, false);
+  says({ dirty: 4 }, "Its worktree stays: 4 files are not committed.", undefined, false);
+  says({ loose: 2 }, "Its worktree stays: 2 commits in it are on no branch.", undefined, false);
+  says({ submodule: true }, "Its worktree stays: it has a submodule, and git does not remove those.", undefined, false);
+  says({ shared: 1 }, "Its worktree stays: 1 other session works in it.", undefined, false);
+  says({ unseen: 2 }, "Its worktree stays: 2 files are marked so that git does not look at them (skip-worktree or assume-unchanged).", undefined, false);
+  says({ holds: "x/clone in it is a repository of its own" }, "Its worktree stays: x/clone in it is a repository of its own.", undefined, false);
+  says({ whole: false }, "Its worktree stays: it holds too many files to look through.", undefined, false);
+  says({ dirty: 9000, more: true }, "Its worktree stays: more than 9000 files are not committed.", undefined, false);
+  says({ files: 9000, sample: "a.log", more: true }, "more than 9000 files that git ignores, such as a.log, go with its worktree for good.", both, true);
+  says({ dirty: 1, shared: 2, files: 9 }, "Its worktree stays: 1 file is not committed; 2 other sessions work in it.", undefined, false);
+  says({ stays: "Its worktree is gone already.", unmerged: null }, "Its worktree is gone already.", undefined, false);
 });
 
 // One path rule in two copies (`worktreePath` is async and runs on this host; the dialog's preview is sync and may be

@@ -554,7 +554,7 @@ fn ids_changed_before_send_ask_again() {
 /// Enter opens the picked row, and is the button's that Tab went to.
 #[test]
 fn enter_on_a_focused_button_presses_it() {
-    let (_node, kept, mut app) = window(
+    let (node, kept, mut app) = window(
         json!([entry(
             "s-1",
             "checkout-fix",
@@ -575,6 +575,13 @@ fn enter_on_a_focused_button_presses_it() {
     app.wait(Duration::from_millis(300)).unwrap();
     app.press_key("enter").unwrap();
     app.wait_for(CARD).unwrap();
+    // The views under it are cut to its shape: a square cut shows the window's ground at its corners.
+    let menus = node.calls("menus").pop().unwrap();
+    assert_eq!(
+        menus["rects"][0]["round"],
+        json!([12, 12, 12, 12]),
+        "{menus}"
+    );
     app.press_key("escape").unwrap();
     app.wait_for(LIST).unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
@@ -928,6 +935,8 @@ fn a_delete_with_words_never_sent_asks_first() {
 fn a_quit_asked_over_a_comments_question_comes_after_it() {
     let left = json!([{ "name": "old-name", "comments": ["one"] }]);
     let (node, kept, mut app) = window_with(json!([]), json!([]), left, true);
+    // The shell hears the host only once it is up.
+    app.wait_for("text:/^No session open/").unwrap();
     node.channel
         .send("views", json!([view("docs:panel", "Docs", "pane.right")]))
         .unwrap();

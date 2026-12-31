@@ -5,6 +5,11 @@ import {
   branchProblem,
   changeSize,
   combine,
+  hasLongLine,
+  headState,
+  HEAVY,
+  loadHeadSides,
+  LONG_LINE,
   moved,
   commit,
   commitProblem,
@@ -594,17 +599,101 @@ describe("hunks", () => {
     expect(await loadPatch("/r", { path: "n.ts", kind: "untracked" }, false)).toEqual({ ok: true, patch: { head: [], hunks: [], binary: false } });
   });
 
-  it("does not draw a change over 1 MB, and says so", async () => {
+  it("does not read a side over 4 MB, and says so", async () => {
     app = createDouble({
       answers: {
         "exec git --no-optional-locks rev-parse --show-toplevel": execOk("/h\n"),
         "exec git --no-optional-locks cat-file -s :big.json": execOk("10\n"),
-        "list /h/data": [{ name: "big.json", kind: "file", size: 2 * 1024 * 1024 }],
+        [`part /h/data/big.json ${2 ** 31 - 1}`]: { text: "", from: 5 * 1024 * 1024, to: 5 * 1024 * 1024, size: 5 * 1024 * 1024, modified: 0 },
       },
     }).install();
     expect(await changeSize("/h", { path: "data/big.json", kind: "modified" }, false)).toBeGreaterThan(HUGE);
     app.answers["exec git --no-optional-locks cat-file -s :data/big.json"] = execOk("10\n");
-    expect(await loadSides("/h", { path: "data/big.json", kind: "modified" }, false)).toMatchObject({ ok: false, why: "This file is over 1 MB: its change is not drawn." });
+    expect(await loadSides("/h", { path: "data/big.json", kind: "modified" }, false)).toMatchObject({ ok: false, why: "This file is over 4 MB: its change is not drawn." });
+  });
+
+  describe("a file against the last commit", () => {
+    const G = "exec git --no-optional-locks";
+    const HEAD_DIFF = `${G} --literal-pathspecs diff HEAD -U3 --text --no-color --no-ext-diff -M --`;
+    const PATCH = "diff --git a/big.json b/big.json\n--- a/big.json\n+++ b/big.json\n@@ -100 +100 @@\n-a\r\n+b\r\n";
+    const of = (bytes: number, more: Record<string, unknown> = {}) =>
+      (app = createDouble({ answers: { [`${G} rev-parse --show-toplevel`]: execOk("/h\n"), [`part /h/big.json ${2 ** 31 - 1}`]: { text: "", from: bytes, to: bytes, size: bytes, modified: 0 }, ...more } as never }).install());
+    const c = (kind: FileChange["kind"], added = 1, deleted = 1): FileChange => ({ path: "big.json", kind, added, deleted }) as FileChange;
+    const MB = 1024 * 1024;
+
+    it("up to 4 MB is its two texts; over it, git's patch and what is missing", async () => {
+      of(1.2 * MB, { [`${G} show HEAD:big.json --`]: execOk("a\n"), "read /h/big.json": "b\n" });
+      expect(await loadHeadSides("/h", c("modified"))).toEqual({ ok: true, old: "a\n", new: "b\n" });
+      app!.uninstall();
+      of(5.1 * MB, { [`${HEAD_DIFF} big.json`]: execOk(PATCH) });
+      expect(await loadHeadSides("/h", c("modified"))).toEqual({ ok: true, patch: PATCH.replace(/\r\n/g, "\n"), note: "This file is 5.1 MB: its changed lines and 3 around each are shown, without comments." });
+    });
+
+    it("a new file over 4 MB, and a patch cut at 4 MB, open in Files", async () => {
+      of(5 * MB);
+      expect(await loadHeadSides("/h", c("untracked"))).toMatchObject({ ok: false, big: true, why: "This new file is 5.0 MB: a file over 4 MB is not drawn here." });
+      app!.uninstall();
+      of(5 * MB, { [`${HEAD_DIFF} big.json`]: { ...execOk(PATCH), truncated: true } });
+      expect(await loadHeadSides("/h", c("modified"))).toMatchObject({ ok: false, big: true });
+    });
+
+    const patched = async (patch: string, more: Partial<FileChange> = {}) => {
+      app?.uninstall();
+      of(5 * MB, { [`${HEAD_DIFF} ${more.from ? `${more.from} ` : ""}big.json`]: execOk(patch) });
+      return loadHeadSides("/h", { ...c("modified"), ...more } as FileChange);
+    };
+    it("a patch keeps a \\r inside a line: nsh draws nothing of a hunk that is a line too long", async () => {
+      const patch = PATCH.replace("+b\r\n", "+b\rc\n");
+      expect(await patched(patch)).toMatchObject({ ok: true, patch: patch.replace(/\r\n/g, "\n") });
+    });
+    it("a patch with nothing to draw says so: cut, only a new name, binary, too many changes", async () => {
+      expect(await patched(PATCH.replace("+b\r\n", ""))).toMatchObject({ ok: false, big: true, why: expect.stringContaining("cannot be read") });
+      expect(await patched("diff --git a/old.json b/big.json\nsimilarity index 100%\nrename from old.json\nrename to big.json\n", { from: "old.json", kind: "renamed" })).toMatchObject({ big: true, why: "This file is 5.0 MB, and only its name changed." });
+      expect(await patched(PATCH.replace("+b", "+\0"))).toMatchObject({ ok: false, why: "This is a binary file." });
+      const n = 10_000;
+      expect(await patched(`@@ -1,${2 * n} +1,${n} @@\n${"-a\n b\n".repeat(n)}`)).toMatchObject({ big: true, why: "This file has 10,000 changes in 20,001 lines: too many to draw." });
+      // As many changed lines in one run cost nothing.
+      expect(await patched(`@@ -1,${2 * n} +0,0 @@\n${"-a\n".repeat(2 * n)}`)).toMatchObject({ ok: true });
+    });
+
+    it("a file over 4 MB that an older Orrery cannot size says to update it", async () => {
+      of(0, { [`part /h/big.json ${2 ** 31 - 1}`]: fail("too old"), "read /h/big.json": fail("`/h/big.json` is 5242880 bytes, more than a view reads (4 MiB): open it in a terminal") });
+      expect(await loadHeadSides("/h", c("untracked"))).toMatchObject({ ok: false, fix: "Update Orrery on this computer, or run git diff on it in a terminal." });
+    });
+
+    it("headState tells the same change again from another, also with the same counts", async () => {
+      const key = async (modified: number, blob = "1111") => {
+        app?.uninstall();
+        of(100, { [`part /h/big.json ${2 ** 31 - 1}`]: { text: "", from: 100, to: 100, size: 100, modified }, [`${G} --literal-pathspecs ls-tree -l HEAD -- big.json`]: execOk(`100644 blob ${blob}     120\tbig.json\n`) });
+        return headState("/h", c("modified"));
+      };
+      const at = await key(1);
+      expect(at).toEqual({ size: 120, key: expect.any(String) });
+      expect(await key(1)).toEqual(at);
+      expect((await key(2)).key).not.toBe(at.key);
+      expect((await key(1, "2222")).key).not.toBe(at.key);
+      // Not told apart where the disk's time cannot be had: read each time.
+      app!.uninstall();
+      of(0, { [`part /h/big.json ${2 ** 31 - 1}`]: fail("too old") });
+      expect((await headState("/h", c("untracked"))).key).toBeUndefined();
+    });
+
+    it("a line over 2,000 characters takes the colours away", () => {
+      expect(hasLongLine(`a\n${"x".repeat(LONG_LINE)}\n`)).toBe(false);
+      expect(hasLongLine(`a\n${"x".repeat(LONG_LINE + 1)}`)).toBe(true);
+    });
+
+    it("texts too slow to compare give the patch: many changed lines in many", async () => {
+      const lines = 20_000;
+      const text = "x\n".repeat(lines);
+      const answers = { [`${G} show HEAD:big.json --`]: execOk(text), "read /h/big.json": text, [`${HEAD_DIFF} big.json`]: execOk(PATCH) };
+      of(100, answers);
+      const most = Math.floor(HEAVY / (lines + 1));
+      expect(await loadHeadSides("/h", c("modified", most, 0))).toMatchObject({ ok: true, new: text });
+      expect(await loadHeadSides("/h", c("modified", most + 1, 0))).toMatchObject({ ok: true, note: expect.stringMatching(/^Too many lines changed/) });
+      // git counts no lines of a conflict: all may differ.
+      expect(await loadHeadSides("/h", { path: "big.json", kind: "conflict", conflict: "both-modified" } as FileChange)).toMatchObject({ patch: expect.any(String) });
+    });
   });
 });
 

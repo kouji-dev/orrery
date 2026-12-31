@@ -4,7 +4,11 @@
 // question) and keeps the tab's text in local history before it writes. None of them changes the text in the tab.
 //
 // Limits:
-// - Blame is of the file as saved: unsaved edits are not in it (the panel says so while there are some).
+// - Blame is of the file as saved: unsaved edits are not in it (the panel says so while there are some). None over 2 MB.
+// - A version is not compared with the tab when too many lines may differ (`tooMany` in files.ts): nsh's diff would hold
+//   the view. The lines are counted from the two texts, moved ones too, as git is not asked; in texts of over 200,000
+//   lines, every line between the first difference and the last counts.
+// - No history nor local history beside a file over 4 MB: its text is too long to compare with a version's.
 // - History lists the newest 200 commits; a version over 2 MB or binary is named, not shown.
 // - The preview shows a file's images (png, jpg, gif, webp, svg up to 5 MB, under the extension's read grant; an
 //   HTML `<img>` as its alt text); one that cannot be shown is its alt text. A web image shows only if the app lets
@@ -58,7 +62,7 @@ import { Outline } from "./outline";
 import * as kit from "@getorrery/app/ui";
 import { askPicked, asking, marks, picked, read, reading, type Box } from "./comment";
 import type { Spot } from "./review";
-import { baseName, hasLongLine, openInPane, sessionAt, type Doc } from "./files";
+import { baseName, hasLongLine, openInPane, sessionAt, tooMany, type Doc } from "./files";
 import {
   age,
   committed,
@@ -77,6 +81,9 @@ import {
 } from "./history";
 import { AUTO_DEAD, autoSpeed, blocksOf, capped, forPreview, gapAbove, headingsOf, linkTo, PREVIEW_CAP, whereOf, type Block } from "./markdown";
 
+/** By namespace: an older app's kit has no `DiffStay`; there a short diff ends under its last line. */
+export const Diff = (kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView;
+
 export type Aside = "blame" | "history" | "local";
 export const ASIDE_TITLE: Record<Aside, string> = { blame: "Blame", history: "History", local: "Local history" };
 
@@ -89,6 +96,10 @@ export interface PanelProps {
   now: () => string;
   dirty: () => boolean;
   large: () => boolean;
+  /** The file is read, or why not is known. */
+  isRead: () => boolean;
+  /** Read in parts (`parts.ts`): no version is compared with it. The panel is made again when this changes. */
+  big: boolean;
   onClose: () => void;
   /** Put the caret on `line` (from 1). */
   onGoto: (line: number) => void;
@@ -488,7 +499,8 @@ const LIST = desktop ? { flexGrow: 0, flexShrink: 0, maxHeight: 240 } : { flexGr
 // ── Blame ───────────────────────────────────────────────────────────────────
 
 export function BlamePanel(p: PanelProps) {
-  const { got, read } = reader(p.saved, () => (p.large() ? Promise.resolve(undefined as never) : loadBlame(p.path)));
+  // Not before the file is read: until then it is not known to be large.
+  const { got, read } = reader(() => (p.isRead(), p.saved()), () => (p.large() || !p.isRead() ? Promise.resolve(undefined as never) : loadBlame(p.path)));
   const picked = signal(-1);
   const groups = () => {
     const g = got();
@@ -539,6 +551,7 @@ function version(d: Doc | undefined, path: string, now: () => string, label: str
   if (!d) return <View style={{ padding: desktop ? 12 : 0 }}><Loading text={`Reading ${label}…`} /></View>;
   if (!d.ok) return <Empty text={d.why} icon="file" body={d.fix} />;
   const language = hasLongLine(d.text) ? undefined : baseName(path);
+  const heavy = computed(() => form === "Changes" && tooMany(d.text, now()));
   return (
     <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column", ...(desktop ? { borderTopWidth: 1, borderColor: ds.hair } : {}) }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: desktop ? 8 : CW, height: desktop ? 36 : CH, paddingHorizontal: desktop ? 10 : 0 }}>
@@ -550,7 +563,11 @@ function version(d: Doc | undefined, path: string, now: () => string, label: str
       </View>
       {form === "Changes" ? (
         <View style={{ flexGrow: 1, flexBasis: 0 }}>
-          <DiffView style={{ flexGrow: 1 }} oldValue={d.text} newValue={now()} language={language} layout="unified" indicators="classic" />
+          {heavy() ? (
+            <Empty text="Too many lines changed to compare the whole file" icon="diff" body="Press File to read this version." />
+          ) : (
+            <Diff style={{ flexGrow: 1 }} oldValue={d.text} newValue={now()} language={language} layout="unified" indicators="classic" />
+          )}
         </View>
       ) : (
         <Editor style={{ flexGrow: 1 }} value={d.text} readOnly language={language} softWrap />
@@ -595,6 +612,12 @@ function Versions<T>(p: {
     p.got();
     untracked(() => picked.set(-1));
   });
+  if (p.panel.big)
+    return (
+      <Frame title={p.title} onClose={p.panel.onClose}>
+        <Empty text={`No ${p.title.toLowerCase()} over 4 MB`} icon="clock" body={`Its text is too long to compare with a version's. ${p.title === "History" ? "Run git log in the session's terminal." : "The copies are in the folder's .orrery/history."}`} />
+      </Frame>
+    );
   return (
     <Frame title={p.title} note={p.note} onClose={p.panel.onClose} hint={p.hint}>
       {failure(p.got(), p.what, p.read)}

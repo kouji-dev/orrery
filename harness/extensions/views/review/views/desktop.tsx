@@ -49,6 +49,10 @@ import {
   commentCounts,
   discardQuestion,
   filePatch,
+  hasLongLine,
+  lineInFile,
+  lineInPatch,
+  lineKey,
   lineOfComment,
   lineText,
   loadList,
@@ -80,6 +84,8 @@ import {
 } from "./review";
 import { diffLayout } from "./layout";
 
+/** An older app's kit has no `DiffStay`; there a patch read again keeps the scroll, not the change that is read. */
+const Diff = (kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView;
 const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const dir = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/") + 1));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -108,7 +114,8 @@ export default function DesktopReview() {
   // The list is git's numstat only; a file's patch is read when it is shown, and kept until the list is read again.
   const list = signal<Listing | undefined>(undefined);
   const picked = signal("");
-  const draft = signal<{ side: Side; line: number; text: string } | undefined>(undefined);
+  /** The comment being written; `of`: the patch it was begun on, whose line it quotes whatever is read since. */
+  const draft = signal<{ side: Side; line: number; text: string; of: FilePatch } | undefined>(undefined);
   const layout = diffLayout();
   const problems = signal<Record<string, Problem>>({});
   const sending = signal(false);
@@ -127,10 +134,25 @@ export default function DesktopReview() {
   /** A string: each row reads it, and only a change of the shown file reaches them. */
   const shown = computed(() => file()?.path ?? "");
   const patchState = (path: string) => (version(), cache.get(path));
-  const patchOf = () => {
+  /** The folder the list was read in: another one may hold a file of the same path. */
+  const folder = signal("");
+  const kept = computed<{ dir: string; file: FilePatch } | undefined>((prev) => {
     const s = patchState(shown());
-    return s?.state === "ok" ? s.file : undefined;
+    if (s?.state === "ok") return { dir: folder(), file: s.file };
+    return s?.state !== "failed" && prev?.file.path === shown() && prev.dir === folder() ? prev : undefined;
+  });
+  /** The shown file's patch; a live read drops the patches: the one drawn stays until its new one is read. */
+  const shownPatch = () => kept()?.file;
+  /** A string: the same patch read again makes no new diff. */
+  const patchText = computed(() => (shownPatch() ? filePatch(shownPatch()!) : ""));
+  /** Empty is no language; none given is each file's own. */
+  const language = computed(() => (hasLongLine(patchText()) ? "" : undefined));
+  /** Between a line of the file and the diff's own count (`lineInPatch`). */
+  const inPatch = <T extends { side: Side; line: number }>(a: T): T[] => {
+    const line = shownPatch() && lineInPatch(shownPatch()!, a.side, a.line);
+    return line === undefined ? [] : [{ ...a, line }];
   };
+  const inFile = (side: Side, at: number) => (shownPatch() ? lineInFile(shownPatch()!, side, at) : at);
   const mine = () => readQueue()[agent()?.id ?? ""];
   const comments = () => mine()?.comments ?? [];
   const note = () => mine()?.note ?? "";
@@ -184,6 +206,11 @@ export default function DesktopReview() {
     (l, dir) =>
       batch(() => {
         cache.drop(dir);
+        if (dir !== folder()) {
+          folder.set(dir);
+          asked = undefined;
+          whole.set(undefined);
+        }
         list.set(l);
       }),
     WORKTREE_WATCH,
@@ -199,24 +226,24 @@ export default function DesktopReview() {
   // Another file shown (picked, or the picked one gone after a refresh) drops the draft: its line was in the old one.
   effect(() => {
     shown();
+    folder();
     untracked(() => draft.set(undefined));
   });
 
   const keep = () => {
     const d = draft();
-    const f = patchOf();
-    if (d && f) setMine(setLineComment(comments(), f, d.side, d.line, d.text));
+    if (d) setMine(setLineComment(comments(), d.of, d.side, d.line, d.text));
     draft.set(undefined);
   };
   /** Where the pointer is: a press on a line's number does not say. */
   let pointer: { x: number; y: number } | undefined;
-  /** Opens the app's box for lines `start` to `end` (from 0) of the shown file, at the press. */
+  /** Opens the app's box for the diff's lines `start` to `end` of the shown file, at the press. */
   const comment = async (t: NonNullable<typeof threads>, side: Side, start: number, end: number, e?: { pagePosition?: { x: number; y: number } }) => {
     const f = file();
-    const p = patchOf();
+    const p = shownPatch();
     if (!f || !p) return;
     const at = e?.pagePosition ?? pointer;
-    const lines: [number, number] = [Math.min(start, end) + 1, Math.max(start, end) + 1];
+    const lines: [number, number] = [inFile(side, Math.min(start, end)) + 1, inFile(side, Math.max(start, end)) + 1];
     const w = await readWhole(f);
     // Not read whole: the lines' own words, without what stands around them.
     const quote = Array.from({ length: lines[1] - lines[0] + 1 }, (_, i) => lineText(p, side, lines[0] - 1 + i) ?? "").join("\n");
@@ -224,16 +251,16 @@ export default function DesktopReview() {
     if (!r.ok) notify("refused" in r ? said(r.refused) : `The comment box did not open: ${r.error}`);
   };
   const begin = (side: Side, line: number) => {
-    const f = patchOf();
+    const f = shownPatch();
     if (!f) return;
     const had = comments().find((c) => c.path === f.path && c.header === `L:${side}:${line}`);
-    draft.set({ side, line, text: had?.text ?? "" });
+    draft.set({ side, line, text: had?.text ?? "", of: f });
   };
   /** The commented files of a queue, read now (new files against empty): what its comments are checked against. */
   const readCommented = (cwd: string, cs: Comment[]) => loadCommented(cwd, [...new Set(cs.map((c) => c.path))]);
   /** Whether the focused agent's comment's line moved, from the patches already read: unknown until its file is. */
   const staleHere = (c: Comment) => {
-    if (!lineOfComment(c) || !c.quote) return false;
+    if (!lineOfComment(c)) return false;
     if (!files().some((f) => f.path === c.path)) return true;
     const p = patchState(c.path);
     return p?.state === "ok" ? moved(c, [p.file]) : false;
@@ -337,8 +364,6 @@ export default function DesktopReview() {
   // `lst` is set once the List answers: nsh's other copies never do.
   let lst: any;
   let pressed = "";
-  /** The shown file's last patch read: drawn while a live read reads it again. */
-  let kept: FilePatch | undefined;
   const showFile = () => {
     const i = files().findIndex((f) => f.path === shown());
     if (lst && i >= 0) reveal(lst, i, 28).catch(() => {});
@@ -358,6 +383,19 @@ export default function DesktopReview() {
       {(f: () => ListFile) => fileRow(f)}
     </List>
   );
+
+  // What the pane shows, as one word: with the shown file, all that makes it anew. A patch read again reaches the diff
+  // drawn, which keeps its place (`DiffStay`), its marked lines, its unfolded threads and the comment being typed.
+  const shows = computed(() => {
+    const f = file();
+    if (!f) return "none";
+    // A new file is known to be binary only once its patch is read.
+    if (f.binary || shownPatch()?.binary) return "binary";
+    if (shownPatch()) return "diff";
+    return patchState(f.path)?.state === "failed" ? "failed" : "reading";
+  });
+  // Another folder's file of the same path is another file: made anew, from its top.
+  const content = computed(() => (folder(), patchPane(shows(), shown())));
 
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.bg }}>
@@ -475,7 +513,10 @@ export default function DesktopReview() {
           {fileList}
           {newFiles() ? <View style={{ padding: 8 }}>{newFiles()}</View> : null}
         </View>
-        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>{pane()}</View>
+        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
+          {title()}
+          {content()}
+        </View>
       </View>
     );
   }
@@ -488,35 +529,32 @@ export default function DesktopReview() {
     return f.from ? `${cutMiddle(f.from, 40)} → ${cutMiddle(f.path, 40)}` : cutMiddle(f.path, 60);
   }
 
-  /** The shown file: its name, then its patch once read. */
-  function pane() {
+  /** The shown file's name, over its diff. */
+  function title() {
     const f = file();
     if (!f) return null;
     return (
-      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", height: 30, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
-          <Icon name="file" size={14} />
-          <Text tooltip={tip(shownPath(f) === fullPath(f) ? undefined : fullPath(f))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
-            {shownPath(f)}
-          </Text>
-          <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>{threads ? "Press + beside a line, or drag over several" : "Click a line number to comment"}</Text>
-        </View>
-        {f.binary ? quiet("file", "Binary file: no lines to show.", f.path) : patchPane(f)}
+      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 30, gap: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
+        <Icon name="file" size={14} />
+        <Text tooltip={tip(shownPath(f) === fullPath(f) ? undefined : fullPath(f))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>
+          {shownPath(f)}
+        </Text>
       </View>
     );
   }
 
-  function patchPane(f: ListFile) {
-    const s = patchState(f.path);
-    if (s?.state === "ok") kept = s.file;
-    // A live read drops the patches: the one shown stays until its new one is read, so a save does not flash.
-    if ((!s || s.state === "loading") && kept?.path === f.path) return fileDiff(kept);
-    if (!s || s.state === "loading") return reading("Reading the file's diff…");
-    if (s.state === "failed") return quiet(undefined, s.why, s.fix, <Button size="sm" text="Try again" onPress={() => void cache.want(f, true)} />, "error");
-    // A new file is known to be binary only once its patch is read.
-    if (s.file.binary) return quiet("file", "Binary file: no lines to show.", f.path);
-    return fileDiff(s.file);
+  /** The shown file's diff, or what stands for it. Reads its signals in props and child expressions only: it is made once per file and per `shows()`. */
+  function patchPane(what: ReturnType<typeof shows>, path: string) {
+    if (what === "none") return null;
+    if (what === "binary") return quiet("file", "Binary file: no lines to show.", path);
+    if (what === "reading") return reading("Reading the file's diff…");
+    if (what === "failed") return <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column" }}>{unread(path)}</View>;
+    return threads ? threadDiff(threads) : queueDiff(path);
+  }
+  function unread(path: string) {
+    const s = patchState(path);
+    if (s?.state !== "failed") return null;
+    return quiet(undefined, s.why, s.fix, <Button size="sm" text="Try again" onPress={() => file() && void cache.want(file()!, true)} />, "error");
   }
 
   /** The row menu's items for `f`, in order; `"rule"` between groups. Nothing in it changes a file. */
@@ -591,22 +629,19 @@ export default function DesktopReview() {
     );
   }
 
-  function fileDiff(f: FilePatch) {
-    return threads ? threadDiff(f, threads) : queueDiff(f);
-  }
-
   /** The file's diff with its threads between the lines. */
-  function threadDiff(f: FilePatch, t: NonNullable<typeof threads>) {
+  function threadDiff(t: NonNullable<typeof threads>) {
     return (
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {whole()?.path === shown() ? <kit.ThreadsLost of={here()} found={spots().map((x) => x.id)} onPress={(e) => void t.open(undefined, e)} /> : null}
         <View onMouseMove={(e: { pagePosition?: { x: number; y: number } }) => void (pointer = e?.pagePosition)} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-        <DiffView
+        <Diff
           style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-          patch={filePatch(f)}
+          patch={patchText()}
+          language={language()}
           layout={layout.form()}
           fontFamily={ds.mono}
-          annotations={spots().map(({ id, side, line }) => ({ id, side, line }))}
+          annotations={spots().flatMap(({ id, side, line }) => inPatch({ id, side, line }))}
           onLineNumberPress={({ line }: { line: { side: Side; line: number } }) => void comment(t, line.side, line.line, line.line)}
           renderAddAnnotation={(r: { side: Side; start: number; end: number }) => (
             <View accessibilityLabel="Comment on these lines" onPress={(e: any) => void comment(t, r.side, r.start, r.end, e)} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
@@ -625,65 +660,77 @@ export default function DesktopReview() {
   }
 
   /** The same with Review's own queue: an app with no threads. */
-  function queueDiff(f: FilePatch) {
-    const notes = comments()
-      .filter((c) => c.path === f.path)
-      .flatMap((c) => {
-        const at = lineOfComment(c);
-        return at && !(draft()?.side === at.side && draft()?.line === at.line) ? [{ id: c.header, ...at }] : [];
-      });
-    const d = draft();
-    const annotations = d ? [...notes, { id: "draft", side: d.side, line: d.line }] : notes;
+  function queueDiff(path: string) {
+    // Where the draft is, never its words: a key typed in it makes no annotation anew.
+    const drafted = computed(() => (draft() ? lineKey(draft()!.side, draft()!.line) : ""));
+    const at = (id: string, header: string) => {
+      const line = lineOfComment({ header });
+      return line ? inPatch({ id, ...line }) : [];
+    };
+    const annotations = computed(() => [
+      ...comments().flatMap((c) => (c.path === path && c.header !== drafted() ? at(c.header, c.header) : [])),
+      ...at(`draft ${drafted()}`, drafted()),
+    ]);
+    /** A save took the draft's line out of the hunks: its box goes over the diff, words and all. */
+    const adrift = computed(() => !!drafted() && !at("", drafted()).length);
     return (
-      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
-        <DiffView
+      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
+        {adrift() ? (
+          <View style={{ flexShrink: 0, borderBottomWidth: 1, borderColor: ds.hair }}>
+            <Text style={{ paddingHorizontal: 12, paddingTop: 6, fontSize: 12, color: palette.d2 }}>The file changed: this line is not in its diff now. The comment keeps the line's words.</Text>
+            {editor()}
+          </View>
+        ) : null}
+        <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
+        <Diff
           style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-          patch={filePatch(f)}
+          patch={patchText()}
+          language={language()}
           layout={layout.form()}
           fontFamily={ds.mono}
-          annotations={annotations}
-          onLineNumberPress={({ line }: { line: { side: Side; line: number } }) => begin(line.side, line.line)}
+          annotations={annotations()}
+          onLineNumberPress={({ line }: { line: { side: Side; line: number } }) => begin(line.side, inFile(line.side, line.line))}
           renderAddAnnotation={(r: { side: Side; end: number }) => (
-            <View onPress={() => begin(r.side, r.end)} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
+            <View onPress={() => begin(r.side, inFile(r.side, r.end))} focusVisibleStyle={focusRing()} style={{ width: 16, height: 16, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: palette.pri, cursor: "pointer" }}>
               <Text style={{ fontSize: 12, fontWeight: "700", color: palette.onPri }}>+</Text>
             </View>
           )}
-          renderAnnotation={(a: { id: string; side: Side; line: number }) => (a.id === "draft" ? editor() : saved(f, a.id))}
+          // Called once and untracked: what changes is looked up inside the props.
+          renderAnnotation={(a: { id: string }) => (a.id.startsWith("draft") ? editor() : saved(path, a.id))}
         />
+        </View>
       </View>
     );
   }
 
   /** A comment under its line, on the board's well: its text, a press edits it, ✕ removes it. */
-  function saved(f: FilePatch, header: string) {
-    const c = comments().find((x) => x.path === f.path && x.header === header);
-    if (!c) return <View />;
-    const at = lineOfComment(c)!;
+  function saved(path: string, header: string) {
+    const c = () => comments().find((x) => x.path === path && x.header === header);
+    const at = lineOfComment({ header });
+    if (!at) return <View />;
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, margin: 6, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
         <Icon name="feedback" size={14} tone="ac" />
-        <Text onPress={() => begin(at.side, at.line)} focusVisibleStyle={focusRing()} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink, cursor: "pointer" }}>{c.text}</Text>
-        <Close onPress={() => setMine(setLineComment(comments(), f, at.side, at.line, ""))} />
+        <Text onPress={() => begin(at.side, at.line)} focusVisibleStyle={focusRing()} style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink, cursor: "pointer" }}>{c()?.text ?? ""}</Text>
+        <Close onPress={() => setMine(comments().filter((x) => x !== c()))} />
       </View>
     );
   }
 
   /** The comment box: enter or Comment keeps it, esc or Cancel drops the edit. */
   function editor() {
-    const d = draft();
-    if (!d) return <View />;
     return (
       <View style={{ flexDirection: "column", gap: 8, margin: 6, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: palette.pri, backgroundColor: ds.panel }}>
         <Field
-          value={d.text}
-          onChange={({ value }: { value: string }) => draft.set({ ...d, text: value })}
+          value={draft()?.text ?? ""}
+          onChange={({ value }: { value: string }) => draft.update((d) => d && { ...d, text: value })}
           onSubmit={keep}
-          placeholder={`Comment on ${d.side === "old" ? "deleted " : ""}line ${d.line + 1}`}
+          placeholder={`Comment on ${draft()?.side === "old" ? "deleted " : ""}line ${(draft()?.line ?? 0) + 1}`}
           autoFocus
         />
         <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
           <Button text="Cancel" kind="ghost" onPress={() => draft.set(undefined)} />
-          <Button text="Comment" kind="primary" disabled={!d.text.trim()} onPress={keep} />
+          <Button text="Comment" kind="primary" disabled={!draft()?.text.trim()} onPress={keep} />
         </View>
       </View>
     );

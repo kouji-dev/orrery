@@ -6,8 +6,8 @@ program must receive. Each step says how it is proved:
 - **H**: a headless test (`harness/clients/desktop/tests/terminals.rs`, named in brackets) checks the bytes sent,
   the clipboard or the screen.
 - **W**: the real dev window, by posted mouse and the byte-logging program below; no keystroke is ever posted.
-- **M**: by hand. Held modifiers with a real selection, and the real agents (their sign-in and their model are
-  the person's: Claude never starts one).
+- **M**: by hand. Held modifiers with a real selection, and the real agents on the person's
+  own sign-in: Claude never starts one that way. Section J starts the real one on a mock.
 
 ## The byte-logging program (W)
 
@@ -106,6 +106,31 @@ nsh takes file drops only (`onFileDrop`): text, links or images dragged from a b
 - [ ] M Claude Code: `ctrl+r` searches history, `ctrl+o` shows the transcript, `ctrl+t` the todo list, `ctrl+g` opens
       the editor, `esc esc` rewinds, `!` runs a shell command, `@` completes a file, `/` lists commands
 - [ ] M Codex: `ctrl+t` the transcript, `esc` edits the previous message, `ctrl+c` twice quits
+
+## J. Everything the app does with an agent (R: the real Claude Code, by a test)
+
+These start the `claude` on the PATH against a mock on this computer: no account, no cost, nothing leaves it. Run them
+after a change of the launcher (`orrery-ext-provider-claude-code/orrery.toml`) and with a new version of Claude Code:
+
+```bash
+cargo test -p orrery-app --test agent_ask -- --ignored real_claude
+cargo test -p orrery-cli --test real_claude -- --ignored
+```
+
+| What uses an agent | H, over a fake one | R |
+|---|---|---|
+| The line of a session, the description of a folder | `app/tests/agent_ask.rs`, `desktop/tests/written_lines.rs` | yes |
+| Settings › Your agent, every model and effort, Cost | `settings_agent.rs`, `settings_cost.rs` | yes, the page by hand |
+| The words a line is written from, the state on a tab | `orrery-node/tests/terminals.rs` | yes |
+| Allow and Deny in Needs you | `needs_answer.rs`, `terminals.rs` | yes, in `manual` mode |
+| Text sent to a session: a comment, a review, a ticket, a first prompt | `send_text.rs`, `threads.rs`, `new_agent.rs`, the views' own tests | yes: one paste, refused while it asks |
+| New session's Model and Effort, Start of a stopped session, a saved agent | `new_agent.rs`, `lifecycle.rs`, `view_runs.rs` | yes |
+| Sessions an agent creates and removes | `session_create_remove.rs`, `session_actions.rs` | no |
+| Orrery's own agent as a session | `orrery_session.rs` | no: the fixture provider |
+
+- [ ] Whether the lines are any good, read by a person. It asks the real model on `ANTHROPIC_API_KEY`, under a cent:
+      `cargo test -p orrery-app --test agent_ask -- --ignored --nocapture paid`
+- [ ] M Codex, Gemini CLI, Copilot, Cursor and pi: no test starts them. They write no line and get no Allow or Deny.
 
 ## F. The real agents (M, by the person)
 

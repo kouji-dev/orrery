@@ -1947,6 +1947,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         started_ms: unix_ms(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         workspace: hosting.workspace.clone(),
+        born: Os::birth_mark(std::process::id()).ok().flatten(),
     };
     let written = serde_json::to_string_pretty(&file)
         .map_err(std::io::Error::other)

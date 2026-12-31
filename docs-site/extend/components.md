@@ -278,6 +278,18 @@ export function Diff(p: { file: string; old: string; now: string }) {
 }
 ```
 
+When the texts can change while they are read (an agent saves the file), draw `DiffStay` in place of `DiffView`. It takes
+the same props and `ref`, and new texts leave the change being read at its height; `DiffView` keeps the distance from the
+top, so a line added above moves it. It also fills its box when the
+texts are short, so the bar for long lines is at the bottom; `DiffView` ends under its last line. An app from before it has none, so ask the kit by name:
+
+```tsx
+import * as kit from "@getorrery/app/ui";
+import { DiffView } from "@getorrery/app/ui";
+
+const Diff = (kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView;
+```
+
 Beside them, `threadPlace(place, at?)` is a place in words (`src/cart.ts · line 40`), `whoTone(tone)` the colour of a
 writer and `clockText(at, now)` the time of a comment (`14:32`, with the date when it is not today).
 
@@ -292,6 +304,18 @@ Limits:
 - **For the desktop.** A terminal draws the count in brackets and the place.
 - **`ThreadsLost` counts open threads on lines only:** a resolved one, or one on the whole file, is not lost.
 - **An older app's kit has none of them:** `import * as kit from "@getorrery/app/ui"` and use them only where `threads` is.
+- **`DiffStay` keeps a place in one file's texts.** Make one per file, outside any expression that reads the texts, or a new
+  one starts at its top. The change read is found again by its line in the old text: lines added inside it, above your
+  line, still move it. New texts also drop the lines marked and unfolded, as in `DiffView`.
+- **In a diff taller than its box the sideways bar is at the end of the diff,** in both: scroll down to reach it, or use shift and
+  the wheel.
+- **Syntax colours hold your view when lines are long:** a screen of JSON lines of 5,000 characters did for more than 8 seconds,
+  a megabyte on one line for good. Give a text with a line over 2,000 characters `language=""`, no colours. With `patch` too: with no `language`, the file's name in it decides.
+- **A patch that cannot be read is drawn empty,** with no error: a hunk cut short, or a `\r` alone turned into a line end.
+- **A diff has no time limit and runs on your view's thread.** 1 MB of short repeated lines took a minute (measured in a debug build): with large
+  texts give `patch`, git's own diff, instead of `oldValue` and `newValue`.
+- **With `patch`, the line of an annotation, a press or the `+` is counted through the patch's hunks,** from 0, though the
+  number drawn is the file's: turn it into the file's with each `@@` before you give it to `threads.place`.
 
 ### Limits of `If`, `Each` and `Markdown`
 

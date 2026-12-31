@@ -10,7 +10,7 @@
 use nsh_engine::{Bundle, HostChannel};
 use serde_json::{Value, json};
 
-use super::{Look, Rect};
+use super::{Cut, Look, Rect};
 use crate::{
     host::{Core, Screen},
     layout::AdeConfig,
@@ -87,8 +87,8 @@ pub trait Surface {
     fn place(&mut self, at: Option<Rect>);
     /// Over every other view (the popup's).
     fn raise(&mut self);
-    /// Its rectangle with these parts cut away (the shell draws there: a popup's frame, a menu); whole with none.
-    fn clip(&mut self, cut: Option<&(Rect, Vec<Rect>)>);
+    /// Its rectangle less its round corners and what the shell draws over it (a popup's frame, a menu, a card); whole with none.
+    fn clip(&mut self, cut: Option<&Cut>);
     /// Stopped and gone.
     fn close(self);
 }
@@ -364,19 +364,21 @@ impl<S: Sys> Pass<S> {
         if popup_key.is_none() {
             self.raised = None;
         }
-        let menu_px: Vec<super::Rect> = menus.iter().map(|m| super::pixels(m, dpi)).collect();
+        let frame_round = popup.as_ref().map_or([0; 4], |p| super::corners(p, dpi));
+        let menu_px: Vec<(Rect, super::Corners)> = menus
+            .iter()
+            .map(|m| (super::pixels(m, dpi), super::corners(m, dpi)))
+            .collect();
         let seen = sys.seen();
         for view in &mut self.views {
-            let at = blocks
-                .iter()
-                .find(|b| b.key == view.key)
-                .filter(|_| {
-                    matches!(
-                        view.status,
-                        Status::Ready | Status::Stale(_) | Status::Building
-                    )
-                })
-                .map(|b| super::pixels(b, dpi));
+            let block = blocks.iter().find(|b| b.key == view.key).filter(|_| {
+                matches!(
+                    view.status,
+                    Status::Ready | Status::Stale(_) | Status::Building
+                )
+            });
+            let at = block.map(|b| super::pixels(b, dpi));
+            let round = block.map_or([0; 4], |b| super::corners(b, dpi));
             if at != view.shown {
                 view.app.place(at);
                 view.shown = at;
@@ -399,15 +401,21 @@ impl<S: Sys> Pass<S> {
             }
             // An open menu is cut out of every view (the popup's too): the shell draws it over them all.
             let cut = at.and_then(|r| {
-                let mut holes: Vec<super::Rect> =
-                    menu_px.iter().filter_map(|m| super::hole(r, *m)).collect();
+                let mut holes: Vec<(Rect, super::Corners)> = menu_px
+                    .iter()
+                    .filter_map(|(m, c)| Some((super::hole(r, *m)?, *c)))
+                    .collect();
                 if !is_popup
                     && !footers.contains(&view.key)
                     && let Some(h) = self.frame.and_then(|f| super::hole(r, f))
                 {
-                    holes.push(h);
+                    holes.push((h, frame_round));
                 }
-                (!holes.is_empty()).then_some((r, holes))
+                (!holes.is_empty() || round != [0; 4]).then_some(Cut {
+                    size: (r.2, r.3),
+                    round,
+                    holes,
+                })
             });
             if cut != view.clipped {
                 view.app.clip(cut.as_ref());
@@ -479,7 +487,7 @@ impl Surface for Never {
     fn raise(&mut self) {
         match *self {}
     }
-    fn clip(&mut self, _cut: Option<&(Rect, Vec<Rect>)>) {
+    fn clip(&mut self, _cut: Option<&Cut>) {
         match *self {}
     }
     fn close(self) {
@@ -642,6 +650,7 @@ mod tests {
             y: 0,
             w: 20,
             h: 10,
+            ..Default::default()
         };
         core.shared.lock().screen_mut().menus = vec![block];
         for (in_front, told) in [(true, false), (false, true), (false, true), (true, false)] {
@@ -891,6 +900,7 @@ mod tests {
             y: 0,
             w: 20,
             h: 10,
+            ..Default::default()
         }];
         assert!(pass.tick(&mut sys, &core, &config, &look));
         assert_eq!(
@@ -951,6 +961,7 @@ mod tests {
             y: 0,
             w: 20,
             h: 10,
+            ..Default::default()
         };
         let writes: [(&str, Box<dyn Fn(&mut Screen)>); 6] = [
             ("blocks", Box::new(move |s| s.blocks = vec![block()])),
@@ -993,7 +1004,7 @@ mod tests {
         }
         fn place(&mut self, _at: Option<Rect>) {}
         fn raise(&mut self) {}
-        fn clip(&mut self, _cut: Option<&(Rect, Vec<Rect>)>) {}
+        fn clip(&mut self, _cut: Option<&Cut>) {}
         fn close(self) {}
     }
 

@@ -37,6 +37,20 @@ a press on it opens the app's list.
 **Limits** of the desktop dialog:
 
 - **An app from before `threads`** has no comment here. A thread in a folded or large diff shows once its line does.
+- **A file over 4 MB** is drawn from git's patch: its changed lines and 3 around each, said over the diff, with nothing to
+  unfold and no comment (nsh counts a patch's lines its own way; the file's comments are in the app's list). The same when too
+  many lines changed to compare the whole file: changed lines times the file's lines over 400 million, 3,000 in a file of
+  130,000. nsh's diff has no time limit, and 1 MB of short repeated lines took it a minute.
+- **Not drawn, with why and Open in Files:** a new file over 4 MB; a patch over 4 MB, or whose changes times its lines are over
+  100 million (about a second or two of nsh's diff); a file over 4 MB of which only the name changed.
+- **No syntax colours** in a file with a line over 2,000 characters, such as a build's JSON on one line: nsh would hold the dialog.
+- **The size of a file on disk** is asked with `readTextPart`: an older app, or a machine with an older Orrery, cannot say
+  it, and a file over 4 MB there says to update Orrery.
+- **The shown file's texts are read again** only when its row, its version in `HEAD`, or its size or time on disk changed; each
+  read is of both texts, up to 4 MB each. **Refresh** (`r`) always reads them. On an older app or machine each change in the folder does.
+- **The place in the diff** is kept while files change: the change you read stays at its height when lines come or go
+  above it. When the file you read changes itself, marked and unfolded lines are lost, and lines added inside the change
+  you read, above your line, still move it. The place is not kept per file, and an older app keeps the distance from the top only.
 - **Shows, does not stage.** Stage, commit and conflicts are done in the terminal or by the agent; the terminal panel above keeps its keys. Discard changes on a conflicted file is refused.
 - **The list's width** goes from 240 points to what leaves the diff 320, and shrinks with the dialog (the width dragged comes back with the room). It is kept in the app's state (`state/views/changes.json`, `listWidth`), not in `config.toml`: a view may write only listed words there. The border is dragged with the pointer only.
 - **Delete and Discard changes take files only**, inside the session's folder: a folder on disk (a repository inside the project, a submodule) is refused, as is a rename whose old name is taken, and a file with a file or a link where one of its folders was. What they are is read from the disk, not from the list.
@@ -117,12 +131,13 @@ staging, branch rename or delete, conflict resolution and creating a pull reques
   resolves it.
 - **Merge or rebase onto the default branch** uses `origin`'s (else main, then master), fetches it first (offline,
   it stops) and never autostashes.
-- `views/conflicts.ts`: the operation, the marker parser, taking a side, Continue and Abort, update from the
-  default branch and the agent's prompt; `test/conflicts.test.ts` runs them against real git in temp repositories.
+- `views/conflicts.ts`: the operation, the marker parser, taking a side, Continue and Abort, and update from
+  the default branch; `test/conflicts.test.ts` runs them against real git in temp repositories.
 - **Push, pull and fetch show no progress**, only that they run, until git ends.
 - **A hunk is staged from a patch written into the repository's git folder.** In a worktree that folder is outside
   the agent's folder, so the write is refused and the hunk actions say so: stage the whole file there.
-- **A binary file and a file over 1 MB** are not drawn in the diff; the view says so.
+- **A binary file** is not drawn in the diff; the view says so. The terminal panel draws no change whose lines are over
+  1 MB together, however large its file is.
 - **Open PR needs `gh`**, signed in. Without it the button says what to install.
 - **A confirm covers this view only**, not the whole window.
 - Which folders are folded lasts as long as the dialog: it opens with every folder open. Tree or flat is saved;

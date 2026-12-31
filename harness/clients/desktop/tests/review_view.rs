@@ -3,12 +3,15 @@
 //! is shown, cached per path and dropped on `r`. git's answers come from a fake repository. Its comments are the app's
 //! threads (decision 0217), drawn between the lines.
 
+mod common;
+
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+use common::rect;
 use nsh_core::{Points, Size};
 use nsh_engine::{EngineConfig, HostChannel};
 use nsh_testing::Headless;
@@ -26,9 +29,18 @@ struct Repo {
     threads: Vec<Value>,
     /// Pictures the view asked its node for.
     images: usize,
+    /// A file's patch when it is not `patch()`'s, and the same with every line of the file.
+    patches: Vec<(String, String)>,
+    whole: Vec<(String, String)>,
 }
 
 const ROOT: &str = "C:/p/pay";
+
+/// The app's state: a session of this folder in front.
+fn state_in(cwd: &str) -> Value {
+    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": cwd, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "branch": "main" });
+    json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "pay", "sessionId": "s-pay", "name": "pay", "dir": cwd, "machine": orrery_app::machines::LOCAL, "running": true }] } })
+}
 
 /// A file's patch as `git diff HEAD -M -- <path>` prints it: one added line, `changed_<file stem>`.
 fn patch(path: &str) -> String {
@@ -44,25 +56,36 @@ fn patch(path: &str) -> String {
     )
 }
 
+fn review_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/review")
+}
+
 fn start(repo: Arc<Mutex<Repo>>) -> Headless {
+    start_from(&review_dir(), repo)
+}
+
+fn start_from(dir: &Path, repo: Arc<Mutex<Repo>>) -> Headless {
     let channel = HostChannel::new();
     let mut params = serde_json::Map::new();
     params.insert("window".into(), json!(true));
     params.insert("desktop".into(), json!(true));
     channel.set_params(params);
-    let tab = json!({ "terminal": "t-01", "name": "pay", "command": "claude", "cwd": ROOT, "machine": orrery_app::machines::LOCAL, "state": "running", "kind": "agent", "branch": "main" });
     let app = Arc::clone(&repo);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
         if d["op"] == "threads" {
             let mut repo = app.lock().unwrap();
             repo.threads.push(d.clone());
-            let answer = if d["ask"] == "of" { json!({ "session": d["session"], "marks": repo.marks }) } else { json!({}) };
+            let answer = if d["ask"] == "of" {
+                json!({ "session": d["session"], "marks": repo.marks })
+            } else {
+                json!({})
+            };
             drop(repo);
             return call.resolve(answer);
         }
         match d["op"].as_str().unwrap_or_default() {
-            "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true }, "settings": {}, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "pay", "sessionId": "s-pay", "name": "pay", "dir": ROOT, "machine": orrery_app::machines::LOCAL, "running": true }] } })),
+            "state" => call.resolve(state_in(ROOT)),
             "props" => call.resolve(json!({})),
             _ => call.resolve(Value::Null),
         }
@@ -85,7 +108,8 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
                         repo.fail_once.remove(k);
                         json!({ "code": 1, "stdout": "", "stderr": "fatal: bad object 2222222\n", "truncated": false })
                     } else {
-                        ok(&paths.iter().map(|p| patch(p)).collect::<String>())
+                        let own = if args.iter().any(|a| a == "-U1000000") { &repo.whole } else { &repo.patches };
+                        ok(&paths.iter().map(|p| own.iter().find(|(k, _)| k == p).map_or_else(|| patch(p), |(_, t)| t.clone())).collect::<String>())
                     }
                 } else {
                     ok("")
@@ -101,8 +125,7 @@ fn start(repo: Arc<Mutex<Repo>>) -> Headless {
         };
         call.resolve(answer);
     });
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/views/review");
-    let bundle = orrery_app::bundles::view(&dir, "views/panel.tsx").expect("the view compiles");
+    let bundle = orrery_app::bundles::view(dir, "views/panel.tsx").expect("the view compiles");
     let mut config = EngineConfig::new(bundle);
     config.host = channel;
     config.ui_sets = vec![nsh_base::registry()];
@@ -364,6 +387,215 @@ fn a_thread_drawn_between_the_lines_shows_what_changes_in_it() {
     );
     app.wait_for("text:✓").unwrap();
     assert!(!app.shows("Say why"), "a resolved thread folds");
+}
+
+// ── The place in the diff ─────────────────────────────────────────────────────────────────────────────────────────
+
+/// The patch of a file of 400 lines with `word 020` to `word 380` added after each 20th, a hunk each, and with `fresh`
+/// lines added at its top; then the same with every line of the file.
+fn long(path: &str, word: &str, fresh: usize) -> (String, String) {
+    let head = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n");
+    let line = |i: usize| format!(" line {i:03}\n");
+    let top: String = (0..fresh).map(|i| format!("+fresh {i}\n")).collect();
+    let mut hunks = String::new();
+    if fresh > 0 {
+        hunks += &format!("@@ -1,3 +1,{} @@\n{top}", fresh + 3);
+        hunks.extend((1..=3).map(line));
+    }
+    let mut whole = format!("@@ -1,400 +1,{} @@\n{top}", 400 + 19 + fresh);
+    for i in 1..=400 {
+        whole += &line(i);
+        if i % 20 == 0 && i < 400 {
+            let added = format!("+{word} {i:03}\n");
+            whole += &added;
+            let start = i - 2;
+            hunks += &format!("@@ -{start},6 +{},7 @@\n", start + fresh + i / 20 - 1);
+            hunks.extend((start..=i).map(line));
+            hunks += &added;
+            hunks.extend((i + 1..=i + 3).map(line));
+        }
+    }
+    (format!("{head}{hunks}"), format!("{head}{whole}"))
+}
+
+/// Review on `src/a.ts` and `src/b.ts`, both long, scrolled down in the first; a row of it in view, as a selector.
+fn scrolled() -> (Arc<Mutex<Repo>>, Headless, String) {
+    let repo = repo("19\t0\tsrc/a.ts\x0019\t0\tsrc/b.ts\0");
+    repo.lock().unwrap().patches = vec![
+        ("src/a.ts".to_owned(), long("src/a.ts", "alpha", 0).0),
+        ("src/b.ts".to_owned(), long("src/b.ts", "bravo", 0).0),
+    ];
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:alpha 020").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.wheel(
+        "text:alpha 020",
+        nsh_core::geometry::point(Points(0.0), Points(1500.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let row = app
+        .screen()
+        .texts()
+        .iter()
+        .map(|t| format!("text:{}", t.trim()))
+        .filter(|s| s.starts_with("text:alpha "))
+        .find(|s| (200.0..600.0).contains(&rect(&app, s).y))
+        .unwrap_or_else(|| panic!("no added line in view: {:?}", app.screen().texts()));
+    (repo, app, row)
+}
+
+#[test]
+fn another_files_change_keeps_the_scroll_and_the_diff_drawn() {
+    let (repo, mut app, row) = scrolled();
+    let (y, node) = (rect(&app, &row).y, app.screen().id(&row).unwrap());
+    repo.lock().unwrap().numstat = "19\t0\tsrc/a.ts\x0026\t0\tsrc/b.ts\0".to_owned();
+    app.press_key("r").unwrap();
+    app.wait_for("text:+26").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert_eq!(
+        app.screen().id(&row).unwrap(),
+        node,
+        "the diff was made anew"
+    );
+    assert_eq!(rect(&app, &row).y, y);
+}
+
+#[test]
+fn its_own_change_keeps_the_place() {
+    let (repo, mut app, row) = scrolled();
+    let y = rect(&app, &row).y;
+    {
+        let mut repo = repo.lock().unwrap();
+        repo.numstat = "29\t0\tsrc/a.ts\x0019\t0\tsrc/b.ts\0".to_owned();
+        repo.patches[0].1 = long("src/a.ts", "alpha", 10).0;
+    }
+    app.press_key("r").unwrap();
+    app.wait_for("text:+29").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    let back = rect(&app, &row).y;
+    assert!((back - y).abs() < 1.0, "{row} was at {y}, is at {back}");
+    // The new lines were drawn, above.
+    app.wheel(
+        &row,
+        nsh_core::geometry::point(Points(0.0), Points(-9000.0)),
+    )
+    .unwrap();
+    app.wait_for("text:fresh 0").unwrap();
+    // The place is this file's: another one opens at its top.
+    app.wheel(
+        "text:fresh 0",
+        nsh_core::geometry::point(Points(0.0), Points(1500.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    app.press("text:b.ts").unwrap();
+    app.wait_for("text:bravo 020").unwrap();
+}
+
+/// Two sessions with a change in a file of the same path: the second one's is another file, read from its top.
+#[test]
+fn another_sessions_file_of_the_same_path_opens_at_its_top() {
+    let (repo, mut app, row) = scrolled();
+    repo.lock().unwrap().patches[0].1 = long("src/a.ts", "charlie", 0).0;
+    app.send_host_event("app.state", state_in("C:/p/other"))
+        .unwrap();
+    app.wait_for("text:charlie 020").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert!(app.shows("charlie 020"), "{:?}", app.screen().texts());
+    assert!(app.screen().id(&row).is_err(), "the other session's patch");
+}
+
+/// nsh draws nothing of a patch cut in a hunk, and says nothing: the pane says it.
+#[test]
+fn a_patch_cut_short_says_so() {
+    let repo = repo(THREE);
+    repo.lock().unwrap().patches = vec![(
+        "src/a.ts".to_owned(),
+        "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,9 +1,9 @@\n one\n"
+            .to_owned(),
+    )];
+    let mut app = start(Arc::clone(&repo));
+    wait_containing(&mut app, "cannot be read whole here");
+}
+
+/// nsh counts a patch's lines through its hunks: a thread in the second one stands under its own line all the same.
+#[test]
+fn a_thread_in_a_later_hunk_stands_under_its_line() {
+    let repo = repo("19\t0\tsrc/a.ts\0");
+    let (patch, whole) = long("src/a.ts", "alpha", 0);
+    {
+        let mut repo = repo.lock().unwrap();
+        repo.patches = vec![("src/a.ts".to_owned(), patch)];
+        repo.whole = vec![("src/a.ts".to_owned(), whole)];
+        let mut mark = mark("th-1", "alpha 040", "open", &[("Say why", false)]);
+        // 40 lines of the file and the one added before it.
+        mark["place"]["lines"] = json!([42, 42]);
+        repo.marks = vec![mark];
+    }
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:Say why").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let y = |s: &str| rect(&app, s).y;
+    assert!(
+        y("text:alpha 040") < y("text:Say why") && y("text:Say why") < y("text:line 041"),
+        "{:?}",
+        app.screen().texts()
+    );
+}
+
+/// Review in an app from before its comments (decision 0217): the view's files, without `threads` and `DiffStay`.
+#[test]
+fn a_draft_keeps_its_field_and_its_words_while_it_is_typed_and_when_its_line_leaves_the_diff() {
+    let dir = std::env::temp_dir().join(format!("orrery-review-queue-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("views")).unwrap();
+    for f in std::fs::read_dir(review_dir().join("views")).unwrap() {
+        let f = f.unwrap();
+        let text = std::fs::read_to_string(f.path()).unwrap();
+        let own = "export const threads = (app as { threads?: typeof app.threads }).threads;";
+        assert_eq!(text.contains(own), f.file_name() == "review.ts");
+        let text = text.replace(
+            own,
+            "export const threads = undefined as typeof app.threads | undefined;",
+        );
+        let stay = "(kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView";
+        assert_eq!(text.contains(stay), f.file_name() == "desktop.tsx");
+        let text = text.replace(stay, "DiffView");
+        std::fs::write(dir.join("views").join(f.file_name()), text).unwrap();
+    }
+    let repo = repo("1\t0\tsrc/a.ts\0");
+    repo.lock().unwrap().patches = vec![(
+        "src/a.ts".to_owned(),
+        "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n one\n two\n@@ -700,1 +700,2 @@\n keep\n+changed_a\n".to_owned(),
+    )];
+    let mut app = start_from(&dir, Arc::clone(&repo));
+    app.wait_for("text:changed_a").unwrap();
+    app.press("text:701").unwrap();
+    // The file's line, not the diff's count of it.
+    app.wait_for("text:Comment on line 701").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let diff = app.screen().id("text:changed_a").unwrap();
+    let field = app.screen().id("text:Comment on line 701").unwrap();
+    app.type_text("text:Comment on line 701", "Say why")
+        .unwrap();
+    app.wait_for("text:Say why").unwrap();
+    assert_eq!(app.screen().id("text:changed_a").unwrap(), diff);
+    assert_eq!(app.screen().id("text:Say why").unwrap(), field);
+    // The agent takes that change back while the comment is typed.
+    repo.lock().unwrap().patches[0].1 = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,3 @@\n one\n two\n+three\n".to_owned();
+    app.send_host_event(
+        "view.changed",
+        json!({ "watch": "w-1", "path": format!("{ROOT}/src/a.ts") }),
+    )
+    .unwrap();
+    app.wait_for("text:three").unwrap();
+    wait_containing(&mut app, "this line is not in its diff now");
+    app.wait_for("text:Say why").unwrap();
+    app.press("text:Comment").unwrap();
+    app.wait_for("text:Review · 1 comment in 1 file").unwrap();
+    // It quotes the line it was begun on.
+    app.wait_for("text:“changed_a”").unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Threads whose lines are gone are counted over the diff, open ones only; a press asks for the session's list.

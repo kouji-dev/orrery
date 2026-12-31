@@ -188,8 +188,6 @@ fn a_stopped_shell_shows_start_and_the_placeholder_and_no_continue() {
     app.wait_for("label:Start session").unwrap();
     app.wait_for("text:Stopped").unwrap();
     app.wait_for("text:C:/p/infra").unwrap();
-    app.wait_for("text:Start opens a shell in this directory again")
-        .unwrap();
     app.wait_for_gone("label:Stop session", GONE).unwrap();
     app.wait_for_gone("label:Continue the last conversation", GONE)
         .unwrap();

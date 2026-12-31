@@ -80,6 +80,8 @@ export const PANE_HEAD = 28;
 /** The panes are cards 4 points in from the body (`.ss-main`'s padding), 4 apart, each with 1 of border. */
 export const INSET = 4;
 export const EDGE = 1;
+/** The corners inside a pane's card (`radius.md`, less its edge). */
+const CARD_IN = 8 - EDGE;
 export const RAIL_HEAD = 28;
 /** The one bottom strip: the status items, then the footer views (`--desk-status-h`). */
 export const STATUS = 22;
@@ -98,7 +100,11 @@ export interface Rect {
 }
 export interface Block extends Rect {
   key: string;
+  /** Its corners' radii, from the top left on, clockwise, where it fills a round frame (`CARD_IN`). */
+  round?: [number, number, number, number];
 }
+/** A view over the whole foot of a pane's card. */
+const FOOT: Block["round"] = [0, 0, CARD_IN, CARD_IN];
 
 export const W = computed(() => Math.max(640, Math.floor(windowSize().width)));
 export const H = computed(() => Math.max(400, Math.floor(windowSize().height)));
@@ -396,10 +402,12 @@ export function innerOfRect(b: Rect): Rect {
 }
 /** An extension pane's strip of items (decision 0184 §3), under its header. */
 export const ITEM_STRIP = 32;
+/** Whether a pane is in a place (decision 0215), which draws no card. */
+const cardless = (p: Pane) => deskTabs().some((t) => t.panes.some((x) => x.id === p.id) && inPlace(t));
 /** Where an extension pane's copy draws (its block): inside its card, under its header and its strip of items; a place has neither card nor header. */
 export function extContent(p: Pane): Rect {
   const box = paneRect(p.id);
-  const r = deskTabs().some((t) => t.panes.some((x) => x.id === p.id) && inPlace(t)) ? box : innerOfRect(box);
+  const r = cardless(p) ? box : innerOfRect(box);
   const s = itemed(p) ? ITEM_STRIP : 0;
   return { x: r.x, y: r.y + s, w: r.w, h: r.h - s };
 }
@@ -466,17 +474,17 @@ export const viewBlocks = computed<Block[]>(() => {
   const tab = current();
   // A view's tab: the view, where a pane's terminal would be.
   const shownView = viewKeyOf(shownDesk());
-  if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab) });
+  if (shownView && tab?.kind === "view" && tab.viewKey === shownView) out.push({ key: shownView, ...innerOf(tab), round: FOOT });
   // A stopped session's panel too: its stand-in has its pane's box (a view's own tab has no session panes).
   // The shown tab's extension panes: the copy that draws in its pane, unless the shell draws why it does not (`ExtPane`).
   // A hidden tab's have no block: the host hides them, and they keep running.
-  if (!shownView) for (const p of shownPanes()) if (isExt(p) && !extOff(p, drawKey(p))) out.push({ key: drawKey(p), ...extContent(p) });
+  if (!shownView) for (const p of shownPanes()) if (isExt(p) && !extOff(p, drawKey(p))) out.push({ key: drawKey(p), ...extContent(p), ...(cardless(p) ? {} : { round: FOOT }) });
   for (const t of shownView ? panes() : shownPanes().filter((p) => paneKind(p) === "terminal").map((p) => sessionTab(p.session))) {
     const v = panelShownIn(t);
     if (!v) continue;
     const r = innerOf(t);
     const pw = panelWidth(t);
-    out.push({ key: v.key, x: r.x + r.w - pw + GRIP, y: r.y + PANE_HEAD, w: pw - GRIP, h: r.h - PANE_HEAD });
+    out.push({ key: v.key, x: r.x + r.w - pw + GRIP, y: r.y + PANE_HEAD, w: pw - GRIP, h: r.h - PANE_HEAD, round: [0, 0, CARD_IN, 0] });
   }
   const below = belowView();
   if (below) out.push({ key: below.key, x: c.x, y: c.y + c.h + GRIP + PANE_HEAD, w: c.w, h: belowH() - GRIP - PANE_HEAD });

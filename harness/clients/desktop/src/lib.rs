@@ -140,6 +140,40 @@ pub fn dev_commands() -> PathBuf {
         .join("do.txt")
 }
 
+/// The app's id for the system. A debug build has its own: Windows starts the program that last registered an id when
+/// one of its notifications is pressed, so a shared id made the installed app's notifications open the build under test.
+// shortcut: a release build made by hand still shares the installed app's id, tell them apart by the install if one is run.
+pub const APP_ID: &str = if cfg!(debug_assertions) {
+    "dev.getorrery.desktop.debug"
+} else {
+    "dev.getorrery.desktop"
+};
+
+/// The Orrery home to start with: the one given, else `~/.orrery-dev` for a debug build. It never falls back to the
+/// installed app's `~/.orrery`, also when Windows starts it with none of the variables it was first run with.
+pub fn home(given: Option<PathBuf>) -> Option<PathBuf> {
+    given.filter(|dir| !dir.as_os_str().is_empty()).or_else(|| {
+        cfg!(debug_assertions)
+            .then(<orrery_platform::Os as orrery_platform::Paths>::home)
+            .flatten()
+            .map(|dir| dir.join(".orrery-dev"))
+    })
+}
+
+#[cfg(all(test, debug_assertions))]
+mod debug_build {
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_debug_build_is_apart_from_the_installed_app() {
+        assert_ne!(super::look(None).app_id, "dev.getorrery.desktop");
+        for none in [None, Some(PathBuf::new())] {
+            assert!(super::home(none).unwrap().ends_with(".orrery-dev"));
+        }
+        assert_eq!(super::home(Some("x".into())), Some(PathBuf::from("x")));
+    }
+}
+
 /// The window as the desktop client opens it: with `dev`, the shell compiled from that checkout and loaded again when it is saved.
 pub fn look(dev: Option<PathBuf>) -> Look {
     let base = Look {
@@ -156,7 +190,7 @@ pub fn look(dev: Option<PathBuf>) -> Look {
                     })
                     .filter(|ico| ico.is_file())
             }),
-        ..Look::new("dev.getorrery.desktop", Arc::new(|| Ok(shell())))
+        ..Look::new(APP_ID, Arc::new(|| Ok(shell())))
     };
     match dev {
         None => base,

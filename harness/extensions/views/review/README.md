@@ -32,7 +32,13 @@ await run("review.comment", [agent.id, "docs/readme.md", "line 12", "Say why thi
 
 - Threads: the shown file is read a second time, whole (`git diff -U1000000`), only when it has a thread or a comment
   begins; over 4 MiB of diff it is not, and its threads are in the app's list only. A thread that cannot be found has no
-  circle here: a line over the diff counts them, and a press on it opens the app's list. The pointer's place is used when a line's number is pressed: a press says no place of its own.
+  circle here: a line over the diff counts them, and a press on it opens the app's list. One found on a line no hunk
+  holds shows only in the app's list. The pointer's place is used when a line's number is pressed: a press says no place of its own.
+- The place in the diff is kept while files change, as in Changes: the change you read stays at its height when lines come or
+  go above it. When the file you read changes itself, marked lines are lost, and lines added inside the change you read,
+  above your line, still move it. The place is not kept per file, and an older app keeps the distance from the top only.
+- A patch over 4 MB, or with too many changes for nsh's diff (its changes times its lines over 100 million: a second or two),
+  is not drawn, and says why. A patch with a line over 2,000 characters has no syntax colours.
 
 The rest is of Review's own queue, in an older app:
 
@@ -46,8 +52,12 @@ The rest is of Review's own queue, in an older app:
   the command, so the caller cannot tell it failed.
 - The same path, place and text twice is kept once while the first still waits; a place comment is never marked "moved", since it has no line to
   follow.
+- A comment being typed stays when the agent changes its file: over the diff when its line is no longer in it, with the words
+  of the line it was begun on. It is dropped when another file or folder is shown.
+- A comment Review 0.1.2 or older put on a change further down a file may name another line. It is marked "moved" when no line
+  of the diff has its number; else nothing tells it apart: check its line before you send it.
 - Desktop: the file list is `git diff --numstat` only; a file's patch is read when it is shown and kept until the
-  diff is read again (r, ↻, another folder). A huge patch is read and drawn whole: there is no limit.
+  diff is read again (r, ↻, another folder).
 - Desktop: on the Review card, "moved" shows only for files whose patch has been read; Send and Feedback read the
   commented files first, so the message is always checked.
 - Desktop: the file list makes only the rows in view and recycles them as it scrolls, so 50 or 10,000 files cost the

@@ -1,8 +1,8 @@
 // Conflicts in the Changes dialog: which operation stopped (merge, rebase, cherry-pick), read from the git folder;
-// a conflicted file's markers as hunks and Ours / Theirs / Both written into it; the git that ends the operation;
-// merging or rebasing onto the default branch; and the prompt that asks the session's agent to resolve them.
+// a conflicted file's markers as hunks and Ours / Theirs / Both written into it; the git that ends the operation; and
+// merging or rebasing onto the default branch.
 
-import { exec, readTextFile, run, writeTextFile } from "@getorrery/app";
+import { exec, readTextFile, writeTextFile } from "@getorrery/app";
 import { absolute, act, failure, LITERAL, QUIET, repoRoot, type ConflictKind, type Done, type FileChange } from "./changes";
 
 export type OpKind = "merge" | "rebase" | "cherry-pick";
@@ -265,22 +265,4 @@ export async function updateFrom(cwd: string, how: "merge" | "rebase", base: Bas
   }
   const args = how === "merge" ? ["merge", "--no-edit", "--no-autostash", base.ref] : ["rebase", "--no-autostash", base.ref];
   return landing(cwd, ["-c", "merge.conflictStyle=diff3", ...args]);
-}
-
-// ── Ask the agent ────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** What the session's agent is asked: the operation, the files, and how to end it; never to abort or push. */
-export function resolvePrompt(op: Operation | undefined, files: string[]): string {
-  const what = !op ? "A merge" : op.kind === "merge" ? `Merging ${op.from} into ${op.into}` : op.kind === "rebase" ? `Rebasing ${op.into}` : `Cherry-picking ${op.from} onto ${op.into}`;
-  const next = op?.kind === "rebase" ? "git rebase --continue (again each time it stops, until the rebase ends)" : `git ${op?.kind ?? "merge"} --continue`;
-  const n = files.length;
-  return `${what} stopped on conflicts in ${n} file${n === 1 ? "" : "s"}: ${files.join(", ")}. Resolve each conflict so both sides' changes are kept where they can be, remove every conflict marker, stage each file with git add, then run ${next}. Do not abort and do not push.`;
-}
-
-/** Type the prompt into the agent's terminal (`agent.send`: the app asks the person first). */
-export async function askAgent(agent: string, text: string): Promise<Done> {
-  const r = await run("agent.send", [agent, text]);
-  if (r.ok) return { ok: true };
-  if ("refused" in r) return { ok: false, ...r.refused };
-  return { ok: false, why: `The prompt was not sent: ${r.error}`, fix: "Try again, or resolve the files here." };
 }

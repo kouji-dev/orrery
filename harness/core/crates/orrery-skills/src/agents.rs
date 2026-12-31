@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use orrery_config::skills_install::{self, SkillsInstall};
+use sha2::{Digest, Sha256};
 
 /// The line that opens Orrery's block in an instructions file.
 pub const START: &str = "<!-- orrery:start -->";
@@ -29,10 +30,19 @@ When `ORRERY_SESSION` is set you run inside the Orrery app; when it is not, igno
 - `orrery command list` lists the app's actions you may run; `orrery command show <id>`, then `orrery command run <id>`.
 - `orrery --help` for the rest.";
 
-/// Earlier texts of [`SKILL`], newest last: one of these on disk is ours and only old, so update
-/// replaces it; any other text is the person's and is kept.
-// When SKILL changes, its old text goes here.
-const PAST_SKILLS: &[&str] = &[];
+/// The SHA-256 of every text [`SKILL`] ever had, with LF line ends, today's last: one of these on disk
+/// is ours, so update replaces it; any other text is the person's and is kept.
+// When SKILL changes, add its hash; never replace one.
+const SKILL_HASHES: &[&str] = &[
+    // Released: v0.30.17 to v0.30.21, harness-v0.6.0 and v0.6.1.
+    "4f58244d5fb24cbc2e5180862bbbd38ecdcd828dbfd622bea3f3f8da6e4b3269",
+    "6275ab625499df9132824824360b749ca7c5a68e988decefef1fed43a00af845",
+    "ad394211d2df28a77394699eab72470eacb794a81c7704e8b59c990ac1241372",
+];
+
+fn hash(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text))
+}
 
 /// [`SKILL`] with LF line ends, whatever the checkout did to the file it is read from.
 fn skill_text() -> String {
@@ -209,7 +219,7 @@ fn skill_state(path: &Path) -> Result<Skill, String> {
     let text = text.replace("\r\n", "\n");
     Ok(if text == skill_text() {
         Skill::Current
-    } else if PAST_SKILLS.contains(&text.as_str()) {
+    } else if SKILL_HASHES.contains(&hash(&text).as_str()) {
         Skill::Old
     } else {
         Skill::Theirs
@@ -619,6 +629,57 @@ mod tests {
         let gone = uninstall(claude, home.path()).unwrap();
         assert_eq!(gone.kept.len(), 1, "{gone:?}");
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own words\n");
+    }
+
+    /// The only text released so far.
+    const RELEASED: &str = include_str!("../tests/fixtures/released/orrery_skill-v0.30.21.md");
+
+    #[test]
+    fn todays_text_is_known() {
+        let today = hash(&skill_text());
+        assert!(
+            SKILL_HASHES.contains(&today.as_str()),
+            "the skill changed: add \"{today}\" at the end of SKILL_HASHES; add this line, never replace one"
+        );
+        let released = "4f58244d5fb24cbc2e5180862bbbd38ecdcd828dbfd622bea3f3f8da6e4b3269";
+        assert!(SKILL_HASHES.contains(&released), "people have this text");
+        assert_eq!(hash(&RELEASED.replace("\r\n", "\n")), released);
+    }
+
+    /// A home where Claude Code has the released skill, once with each line end.
+    fn homes_with_the_released_skill() -> [tempfile::TempDir; 2] {
+        let lf = RELEASED.replace("\r\n", "\n");
+        [lf.replace('\n', "\r\n"), lf].map(|text| {
+            let home = home_with_claude();
+            let claude = agent("claude").unwrap();
+            install(claude, home.path()).unwrap();
+            std::fs::write(claude.skill_file(home.path()).unwrap(), text).unwrap();
+            home
+        })
+    }
+
+    #[test]
+    fn a_released_text_is_old_and_replaced() {
+        let claude = agent("claude").unwrap();
+        for home in homes_with_the_released_skill() {
+            let skill = claude.skill_file(home.path()).unwrap();
+            assert_eq!(status_of(claude, home.path()).state, State::UpdateAvailable);
+            let done = install(claude, home.path()).unwrap();
+            assert_eq!(done.changed, std::slice::from_ref(&skill), "{done:?}");
+            assert!(done.kept.is_empty(), "{done:?}");
+            assert_eq!(std::fs::read_to_string(&skill).unwrap(), skill_text());
+            assert_eq!(status_of(claude, home.path()).state, State::Installed);
+        }
+    }
+
+    #[test]
+    fn a_released_text_is_removed_by_uninstall() {
+        let claude = agent("claude").unwrap();
+        for home in homes_with_the_released_skill() {
+            let gone = uninstall(claude, home.path()).unwrap();
+            assert!(gone.kept.is_empty(), "{gone:?}");
+            assert!(!claude.skill_file(home.path()).unwrap().exists());
+        }
     }
 
     #[test]

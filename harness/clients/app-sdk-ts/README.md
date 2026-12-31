@@ -5,7 +5,7 @@ What a view of Orrery Desktop imports (harness decisions
 [0143](../../docs/decisions/0143-the-client-runtime-getorrery-app.md)):
 
 - `@getorrery/app`: state (`agents`, `tabs`, `focused`, `machines`, `theme`, `settings`), commands (`run`,
-  `command`, `openTab`), machine calls (`exec`, `readTextFile`, `writeTextFile`, `listDir`, `watch`) and the
+  `command`, `openTab`), machine calls (`exec`, `readTextFile`, `readTextPart`, `writeTextFile`, `listDir`, `watch`) and the
   extension's own (`call`, `shared`, `setShared`, `notify`). Every machine call answers a `Result`: a value, a
   `refused` with its fix, or an `error`. Nothing throws for a denial.
 - `@getorrery/app/ui`: the nsh components, re-exported from the nsh the app pins (`0.6.1`).

@@ -78,10 +78,12 @@ function watchAdded() {
   });
 }
 
-/** The shell's other menu-like layers that must show over the views (the icons rail's folder flyout), by name. */
-export const flyouts = signal<Record<string, { x: number; y: number; w: number; h: number }>>({});
+/** A card's place and the radius of its corners: the views under it are cut to that shape. */
+type Card = { x: number; y: number; w: number; h: number; r: number };
+/** The shell's other menu-like layers that must show over the views (the comments' card), by name. */
+export const flyouts = signal<Record<string, Card>>({});
 /** A flyout's place (null: gone), for `watchMenus`. */
-export const flyoutAt = (name: string, r: { x: number; y: number; w: number; h: number } | null) =>
+export const flyoutAt = (name: string, r: Card | null) =>
   flyouts.update((f) => {
     const { [name]: _, ...rest } = f;
     return r ? { ...rest, [name]: r } : rest;
@@ -95,7 +97,8 @@ export const flyoutAt = (name: string, r: { x: number; y: number; w: number; h: 
 export function watchMenus() {
   let sent = "";
   effect(() => {
-    const rects = [...menuRects(), ...Object.values(flyouts())].map((r) => ({ key: "menu", x: Math.max(0, r.x), y: Math.max(0, r.y), w: r.w, h: r.h }));
+    const cards: Card[] = [...menuRects().map((m) => ({ ...m, r: radius.md })), ...Object.values(flyouts())];
+    const rects = cards.map((c) => ({ key: "menu", x: Math.max(0, c.x), y: Math.max(0, c.y), w: c.w, h: c.h, round: [c.r, c.r, c.r, c.r] }));
     const json = JSON.stringify(rects);
     if (json === sent) return;
     sent = json;
@@ -114,8 +117,10 @@ export interface Question {
   act: (ticked: boolean) => void;
   /** Cancel, Esc or a press outside: whoever asked hears no. */
   no?: () => void;
-  /** A tick under the text, off by default: a further step the yes also takes (Delete session's worktree). */
-  tick?: string;
+  /** More under the text, and a tick under it, off by default: a further step the yes also takes (Delete session's
+   *  worktree). Functions: what they say can come while the question is open. */
+  more?: () => string | undefined;
+  tick?: () => string | undefined;
   /** An agent or an extension asks; and when it showed (both: `asking.ts`). */
   caller?: boolean;
   since?: number;
@@ -135,7 +140,7 @@ export function Confirm() {
     // A press already under way was meant for what was there before (another question, a menu's item): as the Send question.
     if (tooSoon(q()?.since)) return;
     const act = q()?.act;
-    const on = !!q()?.tick && ticked();
+    const on = !!q()?.tick?.() && ticked();
     question.set(null);
     ticked.set(false);
     act?.(on);
@@ -150,7 +155,8 @@ export function Confirm() {
     <View style={{ position: "fixed", left: 0, top: 0, width: W(), height: H() }}>
       <Modal title={q()?.title ?? ""} size="sm" onClose={no} footer={[<Button text="Cancel" size="sm" onPress={no} />, <Button text={q()?.yes ?? "Yes"} kind="danger" size="sm" onPress={yes} />]}>
         <Text style={{ color: palette.d2 }}>{q()?.text ?? ""}</Text>
-        {q()?.tick ? <View style={{ marginTop: 10 }}><Check checked={ticked()} label={q()!.tick} onChange={(v) => ticked.set(v)} /></View> : null}
+        {q()?.more?.() ? <Text style={{ marginTop: 10, color: palette.d2 }}>{q()?.more?.() ?? ""}</Text> : null}
+        {q()?.tick?.() ? <View style={{ marginTop: 10 }}><Check checked={ticked()} label={q()?.tick?.() ?? ""} onChange={(v) => ticked.set(v)} /></View> : null}
         {/* An agent's terminal is a real control: the dialog takes the keys from it. */}
         <View focusable autoFocus ref={(r: any) => [0, 50, 200].forEach((ms) => setTimeout(() => r?.focus?.(), ms))} style={{ width: 1, height: 1, opacity: 0 }} />
       </Modal>
@@ -252,6 +258,9 @@ export function openSession(name: string) {
   if (i >= 0) active.set(i);
   else say(`✗ ${name} is not running, and this window cannot start it: reopen the window, then open it again.`);
 }
+
+/** The sessions being deleted, by name, each with what is going on: from the yes until it is over. `lifecycle.ts` sets it. */
+export const deleting = signal<Record<string, string>>({});
 
 /** A state's mark: the window's one (`StateMark`), one size; `size` is no longer read (UX C7) and goes with its last caller. */
 export const Dot = (p: { status: Status; size?: number }) => <StateMark state={() => p.status} />;

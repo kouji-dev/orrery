@@ -204,7 +204,7 @@ export default function DesktopSearch() {
   function body() {
     if (!cwd()) return <Empty icon="search" text="No session open" body="Open a session to search its folder." />;
     const f = found();
-    if (!f) return <Empty icon="search" text="Search in files" body="Type a text and press enter. Click a line to open it." />;
+    if (!f) return <Empty icon="search" text="Search in files" />;
     if (f === "searching") return <View style={{ padding: 12 }}><Loading rows={4} /></View>;
     if (f === "stopped") return <Empty icon="stop" text="Stopped" body="Press enter to search again." />;
     if (!f.ok) return <Empty tone="error" text={f.why} body={f.fix} action={<Button text="Try again" icon="refresh" onPress={() => void go()} />} />;

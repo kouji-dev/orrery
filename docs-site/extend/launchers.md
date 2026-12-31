@@ -286,7 +286,7 @@ CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1"   # and more: a text with @/path must no
 | `args` | Yes | What makes the CLI answer one question **with every tool off**. The launcher's own `args` and `env` are not used: its hooks must not run. Its `model` and `effort` arguments are added after. |
 | `sends-to` | Yes | The company the text goes to, 2 to 40 characters. The person reads it before they say yes. |
 | `system` | No | Where Orrery's fixed instruction goes, `{system}` replaced. Left out, it is the first thing on standard input. |
-| `format` | No | `"text"` (default): the whole output is the answer. `"json"`: one JSON object. |
+| `format` | No | `"text"` (default): the whole output is the answer. `"json"`: one JSON object, or a list whose last one holds the answer. |
 | `text` · `error` | With `json` | JSON pointers to the answer, and to the true or false that marks an error. |
 | `usage` | No | With `json`, pointers to `input`, `cached`, `written` and `output` tokens, and to `cost` in dollars. The three input counts must not overlap. Left out, Orrery counts the tokens from the text's length and shows no price. |
 | `ready` | No | Arguments that exit with 0 when the person is signed in. Not the program's name: it is always `command`. Left out, it is taken as signed in. |

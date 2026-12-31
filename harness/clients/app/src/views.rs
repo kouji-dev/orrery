@@ -126,7 +126,7 @@ pub struct View<A> {
     /// Where the window placed it, in pixels.
     pub(crate) shown: Option<Rect>,
     /// Its rectangle and what is cut out of it: the popup's frame, an open menu (the window's).
-    pub(crate) clipped: Option<(Rect, Vec<Rect>)>,
+    pub(crate) clipped: Option<crate::window::Cut>,
     /// A pane copy's `[requires] web` schemes (decision 0184 §9): its engine gets a web view for them. Empty for a
     /// surface's view, which never gets one.
     pub(crate) web: Vec<String>,
@@ -533,7 +533,7 @@ mod tests {
         }
         fn place(&mut self, _at: Option<Rect>) {}
         fn raise(&mut self) {}
-        fn clip(&mut self, _cut: Option<&(Rect, Vec<Rect>)>) {}
+        fn clip(&mut self, _cut: Option<&crate::window::Cut>) {}
         fn close(self) {}
     }
 

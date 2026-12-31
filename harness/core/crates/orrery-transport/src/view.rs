@@ -376,9 +376,14 @@ impl Views {
                 )?;
                 exec(cmd, args, cwd.as_deref().map(Path::new)).await
             }
-            ViewRequest::Read { path, cwd, .. } => {
+            ViewRequest::Read {
+                path, from, cwd, ..
+            } => {
                 let path = reach(&resolve(path, cwd.as_deref())?, false)?;
-                read(&path).await
+                match from {
+                    Some(from) => read_part(&path, *from).await,
+                    None => read(&path).await,
+                }
             }
             ViewRequest::Image { path, cwd, .. } => {
                 let path = reach(&resolve(path, cwd.as_deref())?, false)?;
@@ -957,6 +962,7 @@ async fn read(path: &Path) -> Result<Value, ViewFailure> {
             format!("could not read `{shown}`: {e}; check it exists"),
         )
     })?;
+    a_file(&meta, path)?;
     if meta.len() > VIEW_CAP_BYTES as u64 {
         return Err(format!(
             "`{shown}` is {} bytes, more than a view reads (4 MiB): open it in a terminal",
@@ -972,6 +978,122 @@ async fn read(path: &Path) -> Result<Value, ViewFailure> {
         Ok(text) => json!({ "text": text }),
         Err(e) => json!({ "text": String::from_utf8_lossy(e.as_bytes()), "lossy": true }),
     })
+}
+
+/// Asked before the file is opened: a pipe or a device may never answer, or never end.
+fn a_file(meta: &std::fs::Metadata, path: &Path) -> Result<(), ViewFailure> {
+    if meta.is_file() {
+        return Ok(());
+    }
+    let shown = path.display();
+    Err(
+        format!("`{shown}` is a folder, a pipe or a device, not a file: open it in a terminal")
+            .into(),
+    )
+}
+
+/// `view.read` with `from`: the part that starts there, found by seeking. It ends after its last line end, or at a
+/// whole character when it holds none, so the parts read one after the other join to the file.
+async fn read_part(path: &Path, from: u64) -> Result<Value, ViewFailure> {
+    use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
+    let shown = path.display();
+    let failed = |e: std::io::Error| {
+        ViewFailure::io(
+            &e,
+            format!("could not read `{shown}`: {e}; check it exists"),
+        )
+    };
+    a_file(&tokio::fs::metadata(path).await.map_err(failed)?, path)?;
+    let mut file = tokio::fs::File::open(path).await.map_err(failed)?;
+    let meta = file.metadata().await.map_err(failed)?;
+    let from = from.min(meta.len());
+    // With the three bytes before it, which say whether it is in the middle of a character.
+    let back = from.min(3);
+    file.seek(std::io::SeekFrom::Start(from - back))
+        .await
+        .map_err(failed)?;
+    let mut before = Vec::new();
+    (&mut file)
+        .take(back)
+        .read_to_end(&mut before)
+        .await
+        .map_err(failed)?;
+    let mut bytes = Vec::new();
+    file.take(VIEW_CAP_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(failed)?;
+    bytes.truncate(fits(&bytes));
+    if from + (bytes.len() as u64) < meta.len() {
+        let line = bytes.iter().rposition(|b| *b == b'\n').map(|i| i + 1);
+        bytes.truncate(line.unwrap_or_else(|| whole(&bytes)));
+    }
+    let to = from + bytes.len() as u64;
+    // Asked for in the middle of a character: it starts at the next one.
+    let cut = begun(&before, &bytes);
+    bytes.drain(..cut);
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let (text, lossy) = match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
+    };
+    let mut part = json!({ "text": text, "from": from + cut as u64, "to": to, "size": meta.len().max(to), "modified": modified });
+    if lossy {
+        part["lossy"] = json!(true);
+    }
+    Ok(part)
+}
+
+/// How many of `bytes` an answer has room for, written as JSON in a frame of 16 MiB: a control character takes six
+/// bytes there, a byte that is not UTF-8 three.
+fn fits(bytes: &[u8]) -> usize {
+    let mut room = 3 * VIEW_CAP_BYTES;
+    for (i, b) in bytes.iter().enumerate() {
+        let takes = match b {
+            b'\n' | b'\r' | b'\t' | b'"' | b'\\' => 2,
+            0..=0x1F => 6,
+            0x80.. => 3,
+            _ => 1,
+        };
+        if takes > room {
+            return i;
+        }
+        room -= takes;
+    }
+    bytes.len()
+}
+
+/// How many of the first `bytes` end a character begun in `before`, the bytes ahead of them. One that ends none is not
+/// UTF-8 and stays.
+fn begun(before: &[u8], bytes: &[u8]) -> usize {
+    let Some(start) = before.iter().rposition(|b| b & 0xC0 != 0x80) else {
+        return 0;
+    };
+    let mut one = before[start..].to_vec();
+    for (i, b) in bytes.iter().take(3).enumerate() {
+        one.push(*b);
+        if std::str::from_utf8(&one).is_ok_and(|s| s.chars().count() == 1) {
+            return i + 1;
+        }
+    }
+    0
+}
+
+/// The length of `bytes` without a character cut at their end.
+fn whole(bytes: &[u8]) -> usize {
+    let tail = bytes.len().saturating_sub(3);
+    match bytes[tail..].iter().rposition(|b| b & 0xC0 != 0x80) {
+        Some(i)
+            if std::str::from_utf8(&bytes[tail + i..]).is_err_and(|e| e.error_len().is_none()) =>
+        {
+            tail + i
+        }
+        _ => bytes.len(),
+    }
 }
 
 /// `view.image`: `{ mime, base64 }` of an image whose name and first bytes agree, up to 5 MiB.
@@ -1408,6 +1530,134 @@ mod tests {
             assert!(refused(ask("view.write", &ws.join("out").join("new.txt"))));
             assert!(!outside.join("new.txt").exists());
         }
+    }
+
+    /// The parts of `path`, each from the last one's `to`.
+    fn parts(views: &Arc<Views>, ws: &Path, path: &Path) -> Vec<Value> {
+        let rt = runtime();
+        let (mut all, mut from) = (Vec::new(), 0);
+        loop {
+            let r = json!({ "t": "view.read", "ext": "files", "surface": "file", "path": path.to_string_lossy(), "from": from });
+            let part = rt
+                .block_on(views.answer(&r, &[ws.to_path_buf()], None))
+                .unwrap();
+            assert_eq!(part["from"], from);
+            let to = part["to"].as_u64().unwrap();
+            assert!(to > from && to - from <= VIEW_CAP_BYTES as u64, "{to}");
+            let done = part["to"] == part["size"];
+            all.push(part);
+            if done {
+                return all;
+            }
+            from = to;
+        }
+    }
+
+    #[test]
+    fn a_large_file_is_read_in_parts_that_join_to_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let views = views_requiring("read = [\"workspace\"]");
+        let file = ws.join("big.json");
+        let lines = |end: &str| format!("  \"key\": \"a value of the file\",{end}").repeat(200_000);
+        // One line of 9 MB; characters of three bytes, one of them cut by each 4 MiB.
+        let one = "x".repeat(9_000_000);
+        let wide = format!("x{}", "\u{20AC}".repeat(3_000_000));
+        for text in [lines("\n"), lines("\r\n"), one, wide] {
+            std::fs::write(&file, &text).unwrap();
+            let all = parts(&views, ws, &file);
+            assert!(all.len() > 1, "{}", all.len());
+            let joined: String = all.iter().map(|p| p["text"].as_str().unwrap()).collect();
+            assert!(joined == text, "{} is not {}", joined.len(), text.len());
+            for p in &all {
+                assert_eq!(p["size"], text.len());
+                assert!(p.get("lossy").is_none() && p["modified"].as_u64().unwrap() > 0);
+            }
+            if text.contains('\n') {
+                assert!(
+                    all.iter()
+                        .all(|p| p["text"].as_str().unwrap().ends_with('\n')),
+                    "a part ends after a line"
+                );
+            }
+        }
+    }
+
+    /// What is asked past the end (a file cut meanwhile), inside a character, of a file that is not text, and of one
+    /// that would not fit a frame.
+    #[test]
+    fn a_part_past_the_end_is_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let views = views_requiring("read = [\"workspace\"]");
+        let rt = runtime();
+        let file = ws.join("a.txt");
+        let ask = |from: u64| {
+            let r = json!({ "t": "view.read", "ext": "files", "surface": "file", "path": file.to_string_lossy(), "from": from });
+            rt.block_on(views.answer(&r, &[ws.to_path_buf()], None))
+                .unwrap()
+        };
+        std::fs::write(&file, "a\u{20AC}b").unwrap();
+        for from in [5, 6, u64::MAX] {
+            let p = ask(from);
+            assert_eq!(
+                (&p["text"], &p["to"], &p["size"]),
+                (&json!(""), &json!(5), &json!(5))
+            );
+        }
+        let p = ask(2);
+        assert_eq!((&p["text"], &p["from"]), (&json!("b"), &json!(4)));
+        assert!(p.get("lossy").is_none());
+        std::fs::write(&file, b"caf\xE9\n").unwrap();
+        assert_eq!(ask(0)["lossy"], true);
+        // Not UTF-8, and alike the middle of a character: none was begun before it, so it is not dropped.
+        std::fs::write(&file, b"\x92a\xE2\x82\xAC\x92b").unwrap();
+        for (from, text) in [(0, "\u{FFFD}a\u{20AC}\u{FFFD}b"), (5, "\u{FFFD}b")] {
+            let p = ask(from);
+            assert_eq!(
+                (&p["text"], &p["from"], &p["lossy"]),
+                (&json!(text), &json!(from), &json!(true))
+            );
+        }
+        // A character's middle is cut, in a file that is not UTF-8 further on too.
+        assert_eq!(
+            (&ask(3)["text"], &ask(3)["from"]),
+            (&json!("\u{FFFD}b"), &json!(5))
+        );
+        std::fs::write(&file, vec![0; 2 * VIEW_CAP_BYTES]).unwrap();
+        let p = ask(0);
+        assert!(
+            serde_json::to_vec(&p).unwrap().len() < 13 * 1024 * 1024,
+            "fits a frame"
+        );
+        assert!(p["to"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_folder_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let views = views_requiring("read = [\"workspace\"]");
+        let whole = json!({ "t": "view.read", "ext": "files", "surface": "file", "path": tmp.path().to_string_lossy() });
+        let mut part = whole.clone();
+        part["from"] = json!(0);
+        for r in [whole, part] {
+            let answer = runtime().block_on(views.answer(&r, &[tmp.path().to_path_buf()], None));
+            assert!(
+                matches!(&answer, Err(ViewFailure::Error(why)) if why.contains("not a file")),
+                "{answer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_file_outside_is_refused() {
+        let (ws, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let secret = elsewhere.path().join("secret.txt");
+        std::fs::write(&secret, "s").unwrap();
+        let views = views_requiring("read = [\"workspace\"]");
+        let r = json!({ "t": "view.read", "ext": "files", "surface": "file", "path": secret.to_string_lossy(), "from": 0 });
+        let answer = runtime().block_on(views.answer(&r, &[ws.path().to_path_buf()], None));
+        assert!(matches!(answer, Err(ViewFailure::Refused(_))));
     }
 
     /// S13: `view.fetch` never reaches the node's own listener; another local port still goes out.

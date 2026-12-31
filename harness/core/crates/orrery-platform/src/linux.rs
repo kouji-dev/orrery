@@ -174,6 +174,14 @@ mod here {
                 Err(e) => Err(e),
             }
         }
+        /// The start counts from the boot, so the boot is named too.
+        fn birth_mark(pid: u32) -> io::Result<Option<String>> {
+            let Some(born) = Self::born(pid)? else {
+                return Ok(None);
+            };
+            let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+            Ok(Some(format!("{}:{}", boot.trim_end(), born.started)))
+        }
         fn end_process(pid: u32, started: u64, now: bool) -> io::Result<()> {
             unix::end_process::<Self>(pid, started, now)
         }
@@ -277,6 +285,19 @@ mod tests {
         );
         assert_eq!(stat_born(&line("Z")), None);
         assert_eq!(stat_born("812 (a"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_mark_names_the_boot() {
+        use crate::Processes as _;
+        let me = std::process::id();
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let born = Linux::born(me).unwrap().expect("it runs");
+        assert_eq!(
+            Linux::birth_mark(me).unwrap(),
+            Some(format!("{}:{}", boot.trim_end(), born.started))
+        );
     }
 
     #[test]
