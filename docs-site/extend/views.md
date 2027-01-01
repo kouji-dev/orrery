@@ -511,6 +511,17 @@ export function Ticket(p: { id: string; title: string; body: string }) {
 - **`session`** is a `DeskSession.sessionId` or an `Agent.id`; left out, the session `followed()` names.
 - **In a diff,** give `DiffView` an `annotations` entry per thread and draw `ThreadNote` in `renderAnnotation`;
   **beside a line,** float a `ThreadNote` with `onClose` ([Comments in your view](components.md#comments-in-your-view)).
+- **To show your own thing from the app's list,** add the command `<your extension's id>.show-comment` in a view that always
+  runs. The app shows the session first, then calls it with the session's name and the place as JSON, `{ at, label, quote }`,
+  and never a word of the comment. An agent can begin a thread with any `at` (`orrery.thread.add` with `in`), so check it:
+
+  ```ts
+  command("board.show-comment", ([session, place]) => {
+    const { at } = JSON.parse(place);
+    void showTicket(session, String(at));
+  });
+  ```
+
 - **In a test,** the double's `state.threads` (by `sessionId`, with that session in `state.desk`) is what `of` lists.
   `write` adds one, or answers the table's `threads.write` (`null`: the person closed the box).
 
@@ -526,8 +537,7 @@ Limits:
   on this computer, not to the repository: a colleague does not see them, and deleting the session deletes them.
 - **A place is found by its text,** never by its number alone. A renamed file loses its circles until it has its old name.
   A text over 2 MB is not searched: a comment there shows only while its lines have not moved.
-- **Pressing a ticket's thread in the app's list opens its card, not the ticket:** an extension cannot say yet how to
-  show its own thing.
+- **Without `<id>.show-comment`** a thread pressed in the app's list opens its card, and the card has no **Open**.
 - **`view` in an `at` place is written by the app** and dropped from what you send.
 - **Not in a Rust view** yet, and not in the terminal.
 - **An older app has no `threads`,** and a view that names it in `import { threads }` does not load there. To support

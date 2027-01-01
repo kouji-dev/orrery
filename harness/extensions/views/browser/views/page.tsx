@@ -6,7 +6,10 @@
 // (`desk.self.setTitle`).
 //
 // Keys, while the pane has the keyboard: Ctrl+L selects the address, Ctrl+R reloads, Ctrl+H opens History, Alt+Left and
-// Alt+Right go back and forward, Esc puts the page's address back, closes History or stops a load.
+// Alt+Right go back and forward, Ctrl+M turns comment mode on and off, Esc puts the page's address back, closes History,
+// ends comment mode or stops a load.
+//
+// Comments on the page (decision 0225) are `comment.tsx`: this gives it the web view and draws its parts.
 //
 // In a folder of its own (`[app.folder]`, decision 0215) the same view has the whole folder: no folder button there, "this page" where
 // a pane says "this pane", and its title never holds the address's query, since every view and agent can read titles.
@@ -15,16 +18,17 @@
 //
 // Limits: the keys are fixed (not in `[keys.bind]`) and a page that uses one of them keeps it while it has the keyboard;
 // a page stays loaded while its pane is hidden, so each open web page holds its memory (a VM and a web view); History is
-// this pane's, for the run (12 pages); no downloads, no developer tools, no find in page. http and https addresses load
+// this pane's, for the run (12 pages); a page that has the keyboard keeps Ctrl+M too; no downloads, no developer tools, no find in page. http and https addresses load
 // here, and a file or folder of this computer: the app serves its folder on loopback (`orrery.serveLocal`) and the bar
 // shows its `file:///…` address; another scheme typed in the bar is refused with the reason. Where the app has no web
 // view the pane says so in the page's place.
 import * as nsh from "nsh";
 import { cleanup, effect, keymap, signal, Text, untracked, View, WebView } from "nsh";
 import { desk, notify, openUrl, setShared, shared } from "@getorrery/app";
-import { inFolder, KIND, keys as mail, makesFolders, why, type Ans, type Cmd, type PageState } from "./actions";
+import { inFolder, KIND, keys as mail, makesFolders, why, type Ans, type Cmd, type PageState, type Shown } from "./actions";
 import { Button, cutMiddle, Empty, focusRing, fs, Icon, IconButton, Input, ds, palette, tip } from "@getorrery/app/ui";
 import { ago, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, plainTitle, toUrl, webName, type Seen } from "./address";
+import * as comment from "./comment";
 
 /** `orrery.serveLocal`: the app's, reached by this pane because its extension lists `file` under `[requires] web`. */
 const host = (nsh as any).host as { call(name: string, data: unknown): Promise<any> };
@@ -54,6 +58,10 @@ const first = signal("");
 /** What is typed and not yet entered; null shows the page's address. */
 const draft = signal<string | null>(null);
 const loading = signal(false);
+/** The web view's own address: loopback for a file of this computer. */
+const raw = signal("");
+/** How many loads ended well since the page was last sent somewhere. */
+const loads = signal(0);
 /** Why the last load failed. */
 const failed = signal("");
 const back = signal(false);
@@ -82,6 +90,8 @@ function remember(shown: string, title = "") {
 /** Loads `src` in the web view; `shown` is what the bar, History and `[[tabs]]` get. */
 function show(src: string, shown: string) {
   failed.set("");
+  raw.set(src);
+  loads.set(0);
   // Listed at once: a page that never answers reports no move, and is still where the pane went.
   hist.update((h) => [{ url: shown, title: h.find((x) => x.url === shown)?.title ?? "", at: Date.now() }, ...h.filter((x) => x.url !== shown)].slice(0, HIST_MAX));
   if (!untracked(first)) first.set(src);
@@ -109,9 +119,12 @@ function moved(e: any) {
   if (typeof s.loading === "boolean") loading.set(s.loading);
   back.set(!!s.canGoBack);
   forward.set(!!s.canGoForward);
-  const raw = String(s.url ?? "");
-  if (!/^https?:/i.test(raw)) return;
-  const at = fromLoopback(raw, served);
+  const now = String(s.url ?? "");
+  if (!/^https?:/i.test(now)) return;
+  raw.set(now);
+  // A move inside one page ends with no load.
+  if (s.loading === false) loads.update((n) => n || 1);
+  const at = fromLoopback(now, served);
   const title = String(s.title ?? "");
   // A page that is still loading reports the address it is going to with the last page's title.
   remember(at, s.loading ? "" : title);
@@ -125,7 +138,7 @@ function history() {
   if (untracked(histOn)) input?.focus?.();
 }
 /** A local page that failed to be served is served again; anything else is the web view's reload. */
-const reload = () => (untracked(failed) && isLocal(untracked(url)) ? go(untracked(url)) : (failed.set(""), ref?.reload?.()));
+const reload = () => (untracked(failed) && isLocal(untracked(url)) ? go(untracked(url)) : (failed.set(""), loads.set(0), ref?.reload?.()));
 function select() {
   histOn.set(false);
   input?.focus?.();
@@ -133,6 +146,7 @@ function select() {
 }
 function escape() {
   if (untracked(draft) !== null || untracked(histOn)) return draft.set(null), histOn.set(false), input?.blur?.();
+  if (comment.escape()) return;
   ref?.stopLoading?.();
 }
 function outside() {
@@ -151,7 +165,20 @@ async function giveFolder() {
   if (!r.ok) notify(`✗ ${why(r)}`);
 }
 
+/** An agent's `browser.read`: the order is answered only when the page is read, or cannot be. */
+async function read(pane: string, n: string) {
+  const r = await comment.readPage();
+  if (r === null) return;
+  const { ans } = mail(pane);
+  if (typeof r === "string") return setShared(ans, { n, ok: false, error: r } satisfies Ans);
+  setShared(ans, { n, ok: true, data: r } satisfies Ans);
+  // The action takes the text out as it reads it: one that stopped waiting leaves it here.
+  await new Promise((done) => setTimeout(done, 5000));
+  if (shared<Ans>(ans)?.n === n && shared<Ans>(ans)?.data) setShared(ans, { n, ok: true } satisfies Ans);
+}
+
 export default function Page() {
+  comment.begin({ inject: (js) => ref?.injectJavaScript?.(js), url, raw, told: (at) => fromLoopback(at, served), loading, failed, loads });
   // The saved address (a restored pane, or `openPane`'s `state`): loaded once, when the pane first knows it, unless an
   // address was already entered here (its own save comes back as the saved one).
   let started = false;
@@ -168,16 +195,21 @@ export default function Page() {
     const s: PageState = { url: url(), title: desk.pane()?.title ?? "", loading: loading(), error: failed(), back: back(), forward: forward(), visits: hist() };
     untracked(() => setShared(mail(pane).state, s));
   });
+  let ran = "";
   effect(() => {
     const pane = desk.pane()?.id;
     const c = pane ? shared<Cmd>(mail(pane).cmd) : undefined;
     if (!pane || !c) return;
     untracked(() => {
-      // An order already answered (this pane restarted with it still stored) is not run again.
-      if (shared<Ans>(mail(pane).ans)?.n === c.n) return;
+      // An order already answered (this pane restarted with it still stored) is not run again, nor one still at work.
+      if (ran === c.n || shared<Ans>(mail(pane).ans)?.n === c.n) return;
+      ran = c.n;
+      comment.endRead();
+      if (c.op === "read") return void read(pane, c.n);
       let error = "";
       if (c.op === "go") go(c.arg);
       else if (c.op === "reload") reload();
+      else if (c.op === "show") comment.showPlace(JSON.parse(c.arg) as Shown);
       else if (!(c.op === "back" ? back() : forward())) error = `Nothing to go ${c.op === "back" ? "back" : "forward"} to.`;
       else c.op === "back" ? ref?.goBack?.() : ref?.goForward?.();
       setShared(mail(pane).ans, { n: c.n, ok: !error, ...(error ? { error } : {}) } satisfies Ans);
@@ -188,9 +220,12 @@ export default function Page() {
   effect(() => {
     unbind?.();
     const keys: Record<string, () => void> = { "ctrl+l": select, "ctrl+r": reload, "ctrl+h": history, "alt+left": () => ref?.goBack?.(), "alt+right": () => ref?.goForward?.() };
-    if (draft() !== null || histOn() || loading()) keys.escape = escape;
+    if (comment.offers()) keys["ctrl+m"] = comment.toggle;
+    if (draft() !== null || histOn() || loading() || comment.open()) keys.escape = escape;
+    // A press in the page that still waits for its answer ends at the next key.
+    const heard = Object.fromEntries(Object.entries(keys).map(([key, run]) => [key, () => (comment.forget(), run())]));
     try {
-      unbind = keymap.bind(keys, { when: "always" });
+      unbind = keymap.bind(heard, { when: "always" });
     } catch (e) {
       unbind = undefined;
       notify(`✗ The web page's keys are not bound (${String(e)})`);
@@ -219,9 +254,9 @@ export default function Page() {
             submitBehavior="submit"
             onSubmit={(e: any) => go(String(payload(e).value ?? untracked(draft) ?? untracked(url)))}
             onChange={({ value }: any) => (histOn.set(false), draft.set(value))}
-            onFocus={() => input?.setSelection?.(0, untracked(url).length)}
+            onFocus={() => (comment.forget(), input?.setSelection?.(0, untracked(url).length))}
             // Esc in the field is the field's own key: the pane's binding never hears it there.
-            onKeyDown={(e: any) => /^esc/i.test(String(payload(e).key ?? "")) && escape()}
+            onKeyDown={(e: any) => (comment.forget(), /^esc/i.test(String(payload(e).key ?? "")) && escape())}
             onBlur={() => draft.set(null)}
             hoverStyle={{ borderColor: ds.hair2 }}
             focusStyle={{ borderColor: ds.ind }}
@@ -234,15 +269,19 @@ export default function Page() {
         <IconButton icon="history" size={24} title="History · Ctrl+H" label="History" active={histOn()} onPress={history} />
         {makesFolders() && !alone() ? <IconButton icon="folder" size={24} title="Give this page a folder" label="Give this page a folder" tone={url() ? "d" : "dd"} onPress={() => void giveFolder()} /> : null}
         <IconButton icon="external" size={24} title="Open in your browser" label="Open in your browser" tone={url() && !isLocal(url()) ? "d" : "dd"} onPress={outside} />
+        {comment.offers() ? <comment.CommentButton /> : null}
       </View>
+      <comment.CommentBar />
       {loading() ? <View style={{ height: 2, backgroundColor: ds.ind, flexShrink: 0 }} /> : null}
-      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, alignItems: "center", justifyContent: "center" }}>
+      <View onLayout={(e: any) => comment.laid(payload(e))} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, alignItems: "center", justifyContent: "center" }}>
         {first() ? (
           <WebView
+            testID="page"
             ref={(r: any) => (ref = r)}
             src={untracked(first)}
             onLoadStart={() => (loading.set(true), failed.set(""))}
-            onLoad={() => loading.set(false)}
+            onLoad={() => (loading.set(false), loads.update((n) => n + 1))}
+            onMessage={comment.heard}
             onError={(e: any) => (loading.set(false), failed.set(String(payload(e).description ?? payload(e).message ?? "The page did not load")))}
             onNavigationStateChange={moved}
             style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "#ffffff" }}
@@ -250,8 +289,9 @@ export default function Page() {
         ) : (
           <Empty icon="globe" text="No page yet" />
         )}
-        {/* The last page, dimmed while the next one loads (`.ss-webpage[data-loading]`). */}
-        {loading() && first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrim }} /> : null}
+        <comment.CommentLayer />
+        {/* The last page, dimmed while the next one loads (`.ss-webpage[data-loading]`). Comment mode's layer under it still says so at a press. */}
+        {loading() && first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrim, ...(comment.open() ? { pointerEvents: "none" } : {}) }} /> : null}
         {failed() ? (
           <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.bg, alignItems: "center", justifyContent: "center" }}>
             {isLocal(url()) ? (

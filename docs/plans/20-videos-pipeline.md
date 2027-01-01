@@ -427,6 +427,8 @@ each clip `docs-site/media/<id>.mp4`, embedded in the page named. Surveyed 2026-
   by who asked, then by model, and the list of questions.
 - `desktop-extension-folder` (use/desktop.md, A folder an extension fills): not recordable yet (the desktop app): Browser's
   folder filling the window, a page beside a session given a folder of its own, then Undo.
+- `desktop-page-comments` (use/desktop.md, Comment on a page): not recordable yet (the desktop app): Comment pressed, the
+  frame following the pointer, a comment on a button sent to the agent, its answer, then the circle opened from Comments.
 - `desktop-stop-leaves` (use/desktop.md, What a Stop leaves running): not recordable yet (the desktop app): a dev server
   ending with its session, and a detached one named in the footer, then ended with End them.
 - `desktop-table-text` (use/desktop.md, Table and Text): not recordable yet (the desktop app): a CSV opened as a table,

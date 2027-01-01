@@ -160,6 +160,21 @@ fn window_in(
     stopped: bool,
     high: f32,
 ) -> (Node, Kept, Headless) {
+    let files = json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]);
+    window_of(threads, problems, left, stopped, high, files)
+}
+/// The same window, its extensions with these `commands`.
+fn window_commands(threads: Value, commands: Value) -> (Node, Kept, Headless) {
+    window_of(threads, json!([]), json!([]), false, 800.0, commands)
+}
+fn window_of(
+    threads: Value,
+    problems: Value,
+    left: Value,
+    stopped: bool,
+    high: f32,
+    commands: Value,
+) -> (Node, Kept, Headless) {
     let node = Node::new();
     let kept = Kept::serve(&node, threads, problems, left);
     node.channel.handle("orrery.sessions", |call| {
@@ -168,10 +183,7 @@ fn window_in(
             { "id": "s-2", "name": "refunds-api", "folder": "home", "dir": "C:/p/refunds", "run": "claude" },
         ], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.answer(
-        "viewCommands",
-        json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]),
-    );
+    node.answer("viewCommands", commands);
     if !stopped {
         node.terminals(json!([agent(
             "t-01",
@@ -789,6 +801,43 @@ fn a_thread_pressed_in_the_top_list_shows_its_session_and_its_line() {
     app.press_key("escape").unwrap();
     gone(&mut app, LIST);
     node.wait_call(&mut app, "viewFocus", |d| d["key"] == "files:tree@9");
+}
+
+/// A comment on a thing of an extension: the session comes to the front and the extension's own `<id>.show-comment` is told
+/// the place, from the list and with Open, never a word of the comment. Another extension's command of that name is not
+/// called, and the card has no Open then.
+#[test]
+fn a_thread_on_an_extensions_thing_opens_there() {
+    let place = json!({ "view": "maps", "at": "pin 4", "label": "Pin 4", "quote": "Near: the bridge" });
+    let one = json!({ "id": "c-9", "place": place, "state": "open", "comments": [comment("k-9", 9, "Move this pin.", true)] });
+    for (ext, opens) in [("maps", true), ("other", false)] {
+        let (node, _kept, mut app) = window_commands(
+            json!([entry("s-2", "refunds-api", true, json!([one]))]),
+            json!([{ "key": format!("{ext}:open"), "ext": ext, "name": "maps.show-comment" }]),
+        );
+        open_list(&mut app);
+        app.press("text:Move this pin.").unwrap();
+        app.wait_for(CARD).unwrap();
+        app.wait_for("label:Pane refunds-api").unwrap();
+        if !opens {
+            app.wait(Duration::from_millis(300)).unwrap();
+            assert!(app.screen().id("text:Open").is_err(), "an Open that opens nothing");
+            assert!(node.calls("viewCommand").is_empty());
+            continue;
+        }
+        node.wait_call(&mut app, "viewCommand", |d| d["name"] == "maps.show-comment");
+        app.press("text:Open").unwrap();
+        app.wait(Duration::from_millis(200)).unwrap();
+        let told = node.calls("viewCommand");
+        assert_eq!(told.len(), 2, "{told:?}");
+        for d in told {
+            assert_eq!(d["key"], "maps:open");
+            assert_eq!(d["args"][0], "refunds-api");
+            let given: Value = serde_json::from_str(d["args"][1].as_str().unwrap()).unwrap();
+            assert_eq!(given, json!({ "at": "pin 4", "label": "Pin 4", "quote": "Near: the bridge" }));
+            assert!(!d.to_string().contains("Move this pin"), "{d}");
+        }
+    }
 }
 
 /// A terminal is given the keys under the list (a thread's session shown): the view that had them may be hidden by now,
