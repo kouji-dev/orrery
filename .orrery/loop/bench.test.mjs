@@ -23,6 +23,10 @@ const TREE = {
   'crates/a/tests/flow.rs': '', 'crates/a/tests/common/mod.rs': '', 'crates/a/tests/fixtures/f/Cargo.toml': '[package]\nname = "fixture"\n',
   'tool/Cargo.toml': '[package]\nname = "tool"\n\n[[bin]]\nname = "other"\n', 'tool/src/main.rs': '', 'tool/src/y.rs': '',
   'alone/Cargo.toml': '[package]\nname = "alone"\n', 'alone/src/lib.rs': '',
+  // One test program that lists the other files, as the desktop app has
+  'crates/d/Cargo.toml': '[package]\nname = "desk"\nautotests = false\n\n# one program\n[[test]]\nname = "it"\n\n[[test]]\nname = "solo"\n\n[dependencies]\n', 'crates/d/src/lib.rs': '',
+  'crates/d/tests/it.rs': 'mod common;\nmod keys;\n\n#[test]\nfn every_file_is_listed() {}\n', 'crates/d/tests/keys.rs': '#[test]\nfn a() {}\n', 'crates/d/tests/common/mod.rs': 'pub fn help() {}\n',
+  'crates/d/tests/solo.rs': 'mod common;\n#[test]\nfn b() {}\n', 'crates/d/tests/lost.rs': '#[test]\nfn c() {}\n',
   'web/package.json': '{"devDependencies":{"vitest":"1"}}', 'web/tsconfig.json': '{}', 'web/src/a.ts': '', 'web/test/a.spec.ts': '', 'web/e2e/b.spec.ts': '',
   'scripts/s.test.mjs': '', 'scripts/s.mjs': '', 'docs-site/p.md': '', 'docs-site/q.md': '',
   'harness/clients/app-sdk-ts/package.json': '{}', 'harness/clients/desktop/ui/tsconfig.json': '{}', 'harness/clients/desktop/ui/k.test.ts': 'import { test } from "node:test"',
@@ -45,6 +49,12 @@ test('plan: Rust', t => {
   assert.deepEqual(lines(root, p('crates/a/tests/fixtures/f/Cargo.toml').check), cargo('check', '-p', 'a-lib', '--tests', ...J))
   assert.match(p('alone/src/lib.rs').skipped[0].why, /no crate of the root workspace/)
   assert.deepEqual(plan([{ path: 'crates/a/tests/old.rs', status: 'D' }], { root }).test, [])
+  // A crate that names its test programs: a listed file runs through its program, and the list runs its own tests only
+  assert.deepEqual(tests('crates/d/tests/keys.rs'), cargo('test', '-p', 'desk', '--test', 'it', ...J, ...T, 'keys::'))
+  assert.deepEqual(tests('crates/d/tests/it.rs'), cargo('test', '-p', 'desk', '--test', 'it', ...J, ...T, 'every_file_is_listed'))
+  assert.deepEqual(tests('crates/d/tests/solo.rs'), cargo('test', '-p', 'desk', '--test', 'solo', ...J, ...T))
+  assert.match(p('crates/d/tests/common/mod.rs').skipped[0].why, /shared by several tests/)
+  assert.match(p('crates/d/tests/lost.rs').skipped[0].why, /no test program of its crate lists it/)
 })
 
 test('plan: JS, docs and the rest', t => {

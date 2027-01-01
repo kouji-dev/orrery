@@ -150,9 +150,15 @@ export function unreviewed() {
 }
 
 const sum = (l, f) => l.reduce((n, x) => n + (f(x) || 0), 0), k = n => n ? (n / 1000).toFixed(1) + 'k' : '-'
+/** What these stage records cost, in USD. A session that is resumed reports its cost since it began, so a session counts once, at its highest. */
+export function spent(stages) {
+  const bySession = new Map()
+  for (const s of stages) if (s.costUsd) bySession.set(s.sessionId ?? s.at, Math.max(bySession.get(s.sessionId ?? s.at) ?? 0, s.costUsd))
+  return sum([...bySession.values()], n => n)
+}
 export function card(run) {
   const { design, build, review } = run.answers ?? {}, section = (title, ...l) => l.flat().filter(Boolean).length ? [`## ${title}`, '', ...l.flat().filter(Boolean), ''] : []
-  const row = (name, l) => `| ${name} | ${l.length} | ${sum(l, s => s.costUsd).toFixed(2)} | ${k(sum(l, s => s.usage?.in + s.usage?.cacheRead + s.usage?.cacheWrite))} | ${k(sum(l, s => s.usage?.out))} | ${(sum(l, s => s.ms) / 60000).toFixed(1)} |`
+  const row = (name, l) => `| ${name} | ${l.length} | ${spent(l).toFixed(2)} | ${k(sum(l, s => s.usage?.in + s.usage?.cacheRead + s.usage?.cacheWrite))} | ${k(sum(l, s => s.usage?.out))} | ${(sum(l, s => s.ms) / 60000).toFixed(1)} |`
   const stages = [...new Set(run.stages.map(s => s.stage))].map(n => [n, run.stages.filter(s => s.stage === n)]), me = `node .orrery/loop.mjs`, held = run.sha && run.status !== 'dropped'
   return [`# ${run.id}: ${run.subject}`, '', `**${run.status}**${run.reason ? `: ${run.reason}` : ''}`, '',
     ...section('Items', run.items.map(i => `- ${i.id}, ${i.kind}, P${i.priority}${i.kept ? ', you kept it' : ''}: ${i.title}`)),

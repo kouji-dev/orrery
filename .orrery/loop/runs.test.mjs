@@ -45,6 +45,8 @@ test('a landed run is one commit with its trailers and bucket lines, on its own 
   assert.match(card, /git diff main\.\.\.run\/run1/)
   assert.equal(runs.loadRun('run1').sessions.build, 's1')
   assert.equal(runs.nextRunId(), 'run2')
+  // Claude Code gives a resumed session's cost since it began: 0.5 and then 0.75 is 0.75 spent, not 1.25
+  assert.equal(runs.spent([{ sessionId: 's1', costUsd: 0.5 }, { stage: 'prove', ms: 9 }, { sessionId: 's1', costUsd: 0.75 }, { sessionId: 's2', costUsd: 0.25 }]), 1)
 })
 
 test('a security problem is marked in the private file only, and opens again when its run is dropped', async (t) => {

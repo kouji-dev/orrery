@@ -104,6 +104,7 @@ land(run, { subject, body }) -> sha        // bucket lines + one commit on the b
 park(run, reason)                          // card with the reason; worktree removed; branch deleted when it holds no commit of its own
 drop(run, reason)
 card(run) -> markdown
+spent(stages) -> number                    // USD of these records. A resumed session reports its cost since it began, so a session counts once
 unreviewed() -> string[]                   // run branches not merged into conf.base
 // run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
 
@@ -139,6 +140,8 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
 - **The bench is one folder:** two proofs never run at once on a computer.
+- **A crate that names its test programs** (`autotests = false`, as the desktop app) has a test file run through the program that lists it: `--test it -- keys::`. The list itself runs only the tests written in it. A program placed with `path =` is not followed, and a file no program lists is named on the card as never run.
+- **The cost on a card is Claude Code's own figure at API prices,** not a charge. A round that resumes a session adds only what that round cost.
 - **The bench sets no processor affinity.** Cargo and tests inherit it from the shell that starts the script: set it there when Windows puts builds on the slow cores.
 - **No key in the environment.** The script removes `ANTHROPIC_API_KEY` before it starts a session, so runs use your login.
 - **End-to-end specs are named, not run,** unless `loop.bench.e2e` is true: they need a built app.

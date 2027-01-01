@@ -39,8 +39,25 @@ export function plan(changes, { root, e2e = conf.bench.e2e }) {
     add(check, p, '', 'cargo', 'check', '-p', name, '--tests', '-j', J)
     if (gone || !f.endsWith('.rs')) return
     const target = f.match(/^tests\/([^/]+?)(?:\.rs$|\/)/)?.[1]
-    if (target) return has(at(dir, `tests/${target}.rs`)) || has(at(dir, `tests/${target}/main.rs`)) ? cargo(['--test', target])
-      : 'shared by several tests: only those the run changed are run'
+    if (target) {
+      const shared = 'shared by several tests: only those the run changed are run'
+      const src = (...names) => { const found = names.map(n => at(dir, n)).find(has); return found ? read(`${root}/${found}`) : '' }
+      if (!/^autotests\s*=\s*false/m.test(src('Cargo.toml'))) return has(at(dir, `tests/${target}.rs`)) || has(at(dir, `tests/${target}/main.rs`)) ? cargo(['--test', target]) : shared
+      // The crate names its test programs, and a program lists other files as its modules: such a file is no target, it runs through its program.
+      // shortcut: a program is read at tests/<name>.rs, follow `path` when a crate sets one
+      const programs = src('Cargo.toml').split(/^(?=\[)/m).filter(t => t.startsWith('[[test]]')).map(t => t.match(/^name\s*=\s*"([^"]+)"/m)?.[1]).filter(Boolean)
+      const mods = n => [...src(`tests/${n}.rs`).matchAll(/^\s*(?:pub\s+)?mod\s+(\w+)\s*;/gm)].map(m => m[1])
+      const tested = text => /#\[[^\]\n]*test/.test(text)
+      if (programs.includes(target)) {
+        if (f !== `tests/${target}.rs` || !mods(target).some(m => tested(src(`tests/${m}.rs`, `tests/${m}/mod.rs`)))) return cargo(['--test', target])
+        // The whole program is every file it lists: only the tests written in the list itself
+        const own = [...src(f).matchAll(/^#\[[^\]\n]*test.*\n(?:#\[.*\n)*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/gm)].map(m => m[1])
+        return own.length ? cargo(['--test', target], ...own) : 'it lists the test files: those the run changed are run'
+      }
+      const by = programs.filter(n => mods(n).includes(target))
+      if (!by.length) return `no test program of its crate lists it, so it never runs: add \`mod ${target};\` to the program that should run it`
+      return tested(src(f)) ? by.forEach(n => cargo(['--test', n], `${target}::`)) : shared
+    }
     if (!f.startsWith('src/')) return
     const bin = /^src\/(main\.rs$|bin\/)/.test(f), pick = [bin || !has(at(dir, 'src/lib.rs')) ? '--bins' : '--lib']
     if (bin || f === 'src/lib.rs') return cargo(pick)

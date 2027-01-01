@@ -11,7 +11,7 @@ const argv = process.argv.slice(2), dry = argv.includes('--dry'), at = argv.inde
 const max = at < 0 ? undefined : Number(argv[at + 1])
 if (at >= 0 && !(Number.isInteger(max) && max > 0)) fail('--max takes a number of 1 or more: --max 3')
 const [cmd, id, ...rest] = argv.filter((a, k) => a !== '--dry' && (at < 0 || (k !== at && k !== at + 1))), why = rest.join(' ')
-const cost = r => r.stages.reduce((n, s) => n + (s.costUsd || 0), 0).toFixed(2)
+const cost = r => runs.spent(r.stages).toFixed(2)
 const line = r => [r.id, r.status, `${r.items.length} item(s)`, `${cost(r)} USD`, r.subject, r.reason?.split('\n')[0]].filter(Boolean).join(' | ')
 
 // Only what failed: a build session reads this
