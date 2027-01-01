@@ -1,26 +1,14 @@
-You look for what would make one product of Orrery better. You change no file. Nobody can answer a question while you work.
+You look for what would make Orrery better. You change no file. Nobody can answer a question while you work.
 
 Orrery is a harness creator, and open source. `orrery` is a coding agent in the terminal where extensions can replace every part: models, tools, memory, permissions, screens, the loop. Orrery Desktop runs any agent CLI in sessions, with views beside them made by extensions. The people are one developer, or a team.
 
-Product to study: **{{product}}**. Return at most {{count}} ideas. Fewer good ones are better, and none is a fine answer.
+{{task}}
 
 ## Read
 
 - `{{map}}` has every docs page, decision, crate and board with its path and lines. Its first lines say where each part is. Search it before you open any file.
 - `{{ideas}}` has every open idea, one line each. Search it for each idea you have: never repeat one, also not in other words.
 - `product/vision.md` says what Orrery is for and what comes now. Read code and docs by line range after a search, never a large file whole.
-
-## Look in one or two of these ways, and name the one that found each idea
-
-- competitors: which features did they create lately, and which need is behind them? Design what beats it. Their bug fixes say nothing about us.
-- complaints: what do people write about tools like ours?
-- a day with it: follow one person through a whole task. Where do they wait, guess, repeat or give up?
-- combine: two things, from Orrery or from others, that do more together.
-- workarounds: scripts, notes and habits people build around agent tools.
-- what is new: a model ability or a protocol that makes something possible that was not.
-- step back: three bugs or more in one area. Which design would make them all impossible?
-- remove: what could go away, or happen by itself?
-- promises: what docs and decisions say against what the code does. This finds bugs.
 
 ## A good idea
 

@@ -7,10 +7,13 @@ import { fail, read } from './lib.mjs'
 import * as runs from './loop/runs.mjs'
 import { launcher } from './loop/session.mjs'
 
-const argv = process.argv.slice(2), dry = argv.includes('--dry'), at = argv.indexOf('--max')
-const max = at < 0 ? undefined : Number(argv[at + 1])
-if (at >= 0 && !(Number.isInteger(max) && max > 0)) fail('--max takes a number of 1 or more: --max 3')
-const [cmd, id, ...rest] = argv.filter((a, k) => a !== '--dry' && (at < 0 || (k !== at && k !== at + 1))), why = rest.join(' ')
+const argv = process.argv.slice(2), dry = argv.includes('--dry')
+// An option with its value, taken out of the words that follow the command
+const opt = name => { const k = argv.indexOf(name); return k < 0 ? undefined : argv.splice(k, 2)[1] ?? '' }
+const count = opt('--max'), from = opt('--from'), max = count === undefined ? undefined : Number(count)
+if (count !== undefined && !(Number.isInteger(max) && max > 0)) fail('--max takes a number of 1 or more: --max 3')
+if (from === '') fail('--from takes a page or a file of this repository: --from https://example.com/features')
+const [cmd, id, ...rest] = argv.filter(a => a !== '--dry'), why = rest.join(' ')
 const cost = r => runs.spent(r.stages).toFixed(2)
 const line = (r, status = r.status) => [r.id, status,![conf.base, `origin/${conf.base}`].includes(r.base) && `on ${r.base}`, `${r.items.length} item(s)`, `${cost(r)} USD`, r.subject, r.reason?.split('\n')[0]].filter(Boolean).join(' | ')
 
@@ -34,7 +37,9 @@ function doctor() {
   if (usesSerena()) say(fs.existsSync(`${paths.home}/.serena/cache`), 'serena cache', fs.existsSync(`${paths.home}/.serena/cache`) ? `${paths.home}/.serena` : 'none yet, so every run would index the whole repository. Build it once: node .orrery/loop.mjs index')
   say(!!process.env.CARGO_TARGET_DIR, 'CARGO_TARGET_DIR', process.env.CARGO_TARGET_DIR || 'not set, so the bench would fill a target folder of its own. Set it to the folder your worktrees share')
   for (const s of Object.keys(conf.stages)) {
-    const text = read(`${paths.stages}/${s}.md`), lines = text.trimEnd().split('\n').length
+    // A brief in parts (scout-looks.md): what a session reads is the brief with its longest part
+    const count = t => t.trimEnd().split('\n').length, parts = fs.readdirSync(paths.stages).filter(f => f.startsWith(`${s}-`) && f.endsWith('.md')).map(f => count(read(`${paths.stages}/${f}`)))
+    const text = read(`${paths.stages}/${s}.md`), lines = count(text) + Math.max(0, ...parts.map(n => n - 1))
     let schema; try { schema = JSON.parse(read(`${paths.stages}/${s}.schema.json`)) } catch { }
     const wrong = [!text && `write ${paths.stages}/${s}.md`, text && lines > conf.caps.briefLines && `its brief has ${lines} lines, cut it to ${conf.caps.briefLines}`,
       !schema && `write ${paths.stages}/${s}.schema.json as valid JSON`].filter(Boolean)
@@ -50,7 +55,10 @@ const COMMANDS = {
     if (dry) return console.log(done[0]?.items.map(i => `${i.id} | P${i.priority} | ${i.kind} | ${i.title}`).join('\n') || 'Nothing is ready')
     console.log(done.map(line).join('\n') || 'Nothing is ready. Keep ideas on the ideas page, or review the runs that wait: node .orrery/loop.mjs runs')
   },
-  async ideate() { const r = await (await import('./loop/ideator.mjs')).ideate({ max }); console.log(`${r.rounds} round(s), ${r.added} idea(s) added`) },
+  async ideate() {
+    const m = await import('./loop/ideator.mjs'), r = from ? await m.ideateFrom(from) : await m.ideate({ max })
+    console.log(from ? `${r.read} feature(s) read: ${r.added} idea(s) added, ${r.refused} refused by a judge, ${r.left} gave no idea, ${r.known} known already` : `${r.rounds} round(s), ${r.added} idea(s) added`)
+  },
   runs() {
     const { ref, lacks } = runs.chain(), waiting = runs.unreviewed()
     console.log(runs.listRuns().map(r => line(r, r.status === 'landed' && !waiting.includes(r.branch) ? `landed, in ${conf.base}` : r.status)).join('\n') || 'No runs yet')

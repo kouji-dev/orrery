@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["features", "missed"],
+  "properties": {
+    "features": { "type": "array", "description": "Every feature of the source, in the source's order. None left out.", "items": { "type": "object", "additionalProperties": false,
+      "required": ["name", "gives", "where"],
+      "properties": {
+        "name": { "type": "string", "description": "Its name as the source writes it." },
+        "gives": { "type": "string", "description": "What a person gets from it, in one plain sentence." },
+        "where": { "type": "string", "description": "The URL of the page that describes it, or path:line in a file." }
+      } } },
+    "missed": { "type": "string", "description": "What you could not open or read, and why. Empty when you read all of it." }
+  }
+}

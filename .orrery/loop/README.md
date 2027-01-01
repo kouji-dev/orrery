@@ -7,6 +7,7 @@ stage, and lands the result. No skill, no CLAUDE.md and no memory reach a stage 
 node .orrery/loop.mjs doctor              is this computer ready
 node .orrery/loop.mjs build [--max N]     builder: runs until nothing is ready (or N runs)
 node .orrery/loop.mjs ideate [--max N]    ideator: rounds until 40 ideas wait for you (or N rounds)
+node .orrery/loop.mjs ideate --from PAGE  ideator: an idea for each feature of a page you name, however many ideas wait
 node .orrery/loop.mjs runs                the runs and where each one stands
 node .orrery/loop.mjs show RUN            one run's card
 node .orrery/loop.mjs deliver RUN         you accept it: it goes to main on origin, with the runs it is built on
@@ -63,7 +64,14 @@ A stage whose row says `"mcp": "serena"` gets five tools: `get_symbols_overview`
 
 ## Ideator
 
-`scout -> screen -> validate -> bucket`. It rests while `inbox` ideas wait for your verdict. See `ideator.mjs`.
+`scout -> screen -> validate -> bucket`. See `ideator.mjs`.
+
+- **By itself** (`ideate`): products take turns. A scout looks where it chooses and returns `ideasPerScout` ideas at most (`stages/scout-looks.md`). It rests while `inbox` ideas wait for your verdict.
+- **From a source you name** (`ideate --from https://example.com/features`, or a file of this repository): `survey` lists every feature of the source, and scouts take them `ideasPerScout` at a time (`stages/scout-source.md`). Each feature gives an idea, or a line that says why not. Then the same two judges.
+  - `inbox` does not hold it, and no number bounds the ideas: you asked for them.
+  - It prints a line for each feature that gave no idea, each idea known already and each idea a judge refused, then the count of each.
+  - Stopped halfway, the same command goes on where it was.
+- An idea whose title says almost the same as an open idea, or as one you dropped, stops before any judge.
 
 ## Rewriting the loops
 
@@ -87,7 +95,7 @@ The old guard (`.orrery/guard.mjs`) asks before a change of the loops' own files
 | `loop/guard.mjs` | the hook before every tool call of a stage session: refuses, and says what to type instead |
 | `loop/index.mjs` | `ideas.idx` and `map.md` |
 | `loop/serena-read.yml` | which of Serena's tools a session sees |
-| `loop/stages/<stage>.md`, `<stage>.schema.json` | a stage's job (40 lines at most) and the shape of its answer |
+| `loop/stages/<stage>.md`, `<stage>.schema.json` | a stage's job (40 lines at most) and the shape of its answer. `<stage>-<task>.md`: the part of a brief that differs by task, counted with it |
 | `.orrery/runs/<id>/` | `run.json`, `design.md`, `prove.json`, `card.md`. Not in git |
 | `.orrery/index/` | generated. Not in git |
 
@@ -149,6 +157,7 @@ take(all, { unreviewed, taken, built }) -> { items, subject } | null     // pure
 build({ max }) -> Promise<run[]>
 // ideator.mjs
 ideate({ max }) -> Promise<{ rounds, added }>
+ideateFrom(source) -> Promise<{ read, added, refused, left, known }>                 // counts: features read, ideas added, refused by a judge, features with no idea, ideas known already
 ```
 
 ## Limits
@@ -185,6 +194,11 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **Serena's cache is copied into every run:** 129 MB here, deleted with the run's folder. Without the copy the first symbol search indexes the whole repository (181 s here, 24 s with it).
 - **Serena's REPL is off** (`--agent-interface tools`): it runs Python, which the guard cannot read.
 - **The validator has no web tools.** It checks an idea against the code, not its links: those are listed under "Not checked" in the idea's detail.
+- **A source has no cap.** It costs one scout session for each `ideasPerScout` features and two judge sessions for each idea: a page of 55 features is about 10 scouts and up to 110 judges. The first line says how many features there are: stop it then if that is too many, and the place is kept.
+- **What a scout leaves out of a source is printed, not stored:** keep the output. Ideas that a judge refused are in the private pool, with the reason.
+- **The survey reads what the page shows.** A feature behind a login, drawn by a script, or on a page nothing links to is missed, and a session has `caps.webCalls` web calls (30). What it could not open is printed.
+- **A second source replaces an unfinished one,** and says how many of its features stay unread.
+- **"Almost the same" is measured on titles** (8 words of 10). An idea you dropped can come back under other words: the scout reads open ideas only.
 - **The ideator has no tournament.** Every feature that passes the four tests and the validator reaches you: nothing ranks good features against each other.
 - **One run at a time.** Two `build` commands at once would take the same items.
 - **The old loop is still here** (`workflow.md`, `step.mjs`, the skills). Both must not run on the same bucket at once.

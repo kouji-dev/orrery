@@ -22,6 +22,7 @@
       "design": { "model": "opus", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "mcp": "serena", "budget": 6, "writes": false },
       "build": { "model": "opus", "effort": "medium", "tools": "Read,Edit,Write,Grep,Glob,Bash", "mcp": "serena", "budget": 15, "writes": true },
       "review": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "budget": 3, "writes": false },
+      "survey": { "model": "sonnet", "effort": "medium", "tools": "Read,WebSearch,WebFetch", "budget": 2, "writes": false },
       "scout": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash,WebSearch,WebFetch", "budget": 3, "writes": false },
       "screen": { "model": "sonnet", "effort": "low", "tools": "", "budget": 0.5, "writes": false },
       "validate": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "budget": 2, "writes": false }

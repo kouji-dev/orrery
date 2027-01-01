@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 
 const from = path.resolve(import.meta.dirname, '..')
 const idea = o => ({ title: 'Replay a session from any step', kind: 'feature', products: ['harness', 'desktop'], look: 'combine', problem: 'Someone loses an hour.', withIt: 'They press Replay.',
-  smallest: 'One session.', way: 'store.rs:12', evidence: [{ claim: 'People ask', where: 'https://example.com/a' }], whyUs: 'Sessions.', against: 'Cost.', needs: [], priority: 3, size: 'normal', ...o })
+  smallest: 'One session.', way: 'store.rs:12', evidence: [{ claim: 'People ask', where: 'https://example.com/a' }], whyUs: 'Sessions.', against: 'Cost.', needs: [], priority: 3, size: 'normal', feature: '', ...o })
 const YES = { story: true, newAbility: true, ownPlace: true, needsNoFlaw: true, changesWork: true, bold: false, noticed: true, usedAgain: true, wouldTell: true, wouldMiss: true, staysSimple: true, reason: 'Clear.' }
 const VALID = { exists: false, factsRight: true, buildable: true, invariant: '', decisions: '', kind: 'feature', priority: 2, size: 'big', corrections: 'store.rs:14', unchecked: '', reason: 'store.rs:12 has it.' }
 
@@ -20,7 +20,7 @@ async function setup(t, { bucket = [], loop = {}, stages = {} } = {}) {
   for (const f of ['lib.mjs', 'loop/conf.mjs', 'loop/index.mjs', 'loop/ideator.mjs']) fs.copyFileSync(`${from}/${f}`, `${top}/.orrery/${f}`)
   fs.writeFileSync(`${top}/.orrery/config.json`, JSON.stringify({ loop: { products: ['harness', 'desktop'], inbox: 3, ...loop } }))
   fs.writeFileSync(`${top}/product/bucket.jsonl`, bucket.map((i, k) => JSON.stringify({ id: 'F' + k, time: '2026-12-01', at: '2026-12-01', priority: 3, status: 'new', kind: 'bug', ...i }) + '\n').join(''))
-  const { ideate } = await import(pathToFileURL(`${top}/.orrery/loop/ideator.mjs`).href), calls = []
+  const { ideate, ideateFrom } = await import(pathToFileURL(`${top}/.orrery/loop/ideator.mjs`).href), calls = []
   const answers = { scout: { ideas: [] }, screen: YES, validate: VALID, ...stages }
   const run = async ({ stage, prompt }) => {
     calls.push({ stage, vars: prompt })
@@ -28,7 +28,8 @@ async function setup(t, { bucket = [], loop = {}, stages = {} } = {}) {
     return output ? { ok: true, output } : { ok: false, error: 'it broke' }
   }
   const lines = f => fs.existsSync(`${top}/${f}`) ? fs.readFileSync(`${top}/${f}`, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
-  return { calls, go: max => ideate({ max, run, prompt: (_, vars) => vars }), public: () => lines('product/bucket-ideator.jsonl'),
+  return { calls, go: max => ideate({ max, run, prompt: (_, vars) => vars }), from: source => ideateFrom(source, { run, prompt: (_, vars) => vars }), public: () => lines('product/bucket-ideator.jsonl'),
+    state: () => JSON.parse(fs.readFileSync(`${top}/.orrery/index/ideator.json`, 'utf8')),
     pool: () => lines('.git/orrery-loops/pool.jsonl'), security: () => lines('.git/orrery-loops/security.jsonl') }
 }
 
@@ -97,10 +98,40 @@ test('an idea whose judge failed is tried again, then put aside', async t => {
   assert.match(s.pool()[0].reason, /failed twice: it broke/)
 })
 
+test('a source the user names: each feature gives an idea or a reason, and the ideas that wait do not hold it', async t => {
+  const features = ['Caching', 'Routing', 'Keys', 'Logs'].map(name => ({ name, gives: `It does ${name}.`, where: `https://example.com/${name}` }))
+  const s = await setup(t, { loop: { ideasPerScout: 3 }, bucket: [{ title: 'a' }, { title: 'b' }, { title: 'c' }, { title: 'Show budgets for every key in the sidebar', status: 'skipped', held: true }],
+    stages: { survey: { features, missed: '' }, scout: v => v.features.includes('Caching')
+      // Keys gets no answer, and Routing gives what the user dropped, in other words
+      ? { ideas: [idea({ title: 'Answers kept', feature: 'Caching' }), idea({ title: 'Show budgets for each key in the sidebar', feature: 'Routing' })], left: [] }
+      : { ideas: [], left: [{ feature: 'Logs', why: 'Orrery has it: log.rs:3' }] } } })
+  assert.deepEqual(await s.go(5), { rounds: 0, added: 0 }, 'three wait and the limit is three: the search by itself rests')
+  assert.deepEqual(await s.from('https://example.com/features'), { read: 4, added: 1, refused: 0, left: 2, known: 1 })
+  assert.deepEqual(s.calls.filter(c => c.stage === 'scout').map(c => [c.vars.count, c.vars.features.split('\n'), c.vars.task.source]),
+    [['3', ['- Caching: It does Caching. (https://example.com/Caching)', '- Routing: It does Routing. (https://example.com/Routing)', '- Keys: It does Keys. (https://example.com/Keys)'], 'https://example.com/features'],
+      ['1', ['- Logs: It does Logs. (https://example.com/Logs)'], 'https://example.com/features']])
+  assert.deepEqual(s.public().map(i => i.title), ['Answers kept'])
+  assert.deepEqual([s.state().from, s.state().left], [undefined, []])
+})
+
+test('a source stopped halfway goes on where it was, and is listed once', async t => {
+  let broken = true
+  const s = await setup(t, { stages: { survey: { features: [{ name: 'Caching', gives: 'x', where: 'https://example.com/c' }], missed: '' }, scout: () => broken ? undefined : { ideas: [idea({ feature: 'Caching' })], left: [] } } })
+  await assert.rejects(s.from('https://example.com/f'), /failed twice on Caching\. Nothing is lost: run the same command again.* The error: it broke$/)
+  broken = false
+  assert.deepEqual(await s.from('https://example.com/f'), { read: 1, added: 1, refused: 0, left: 0, known: 0 })
+  assert.deepEqual(s.calls.map(c => c.stage), ['survey', 'scout', 'scout', 'scout', 'screen', 'validate'])
+  const none = await setup(t, { stages: { survey: { features: [], missed: 'The page asks for a login.' } } })
+  await assert.rejects(none.from('https://example.com/f'), /No feature was read from https:\/\/example.com\/f\. Check that it opens.* The session said: The page asks for a login\.$/)
+})
+
 test('the briefs are short and hold the names the script fills', () => {
-  for (const [stage, names] of Object.entries({ scout: ['count', 'ideas', 'map', 'product'], screen: ['idea'], validate: ['idea', 'map'] })) {
+  const size = stage => fs.readFileSync(`${from}/loop/stages/${stage}.md`, 'utf8').trimEnd().split('\n').length
+  // What a scout reads is its brief with one of the two tasks in it
+  for (const task of ['scout-looks', 'scout-source']) assert.ok(size('scout') + size(task) - 1 <= 40, `scout.md with ${task}.md is over 40 lines`)
+  for (const [stage, names] of Object.entries({ scout: ['ideas', 'map', 'task'], 'scout-looks': ['count', 'product'], 'scout-source': ['count', 'features', 'source'], survey: ['source'], screen: ['idea'], validate: ['idea', 'map'] })) {
     const text = fs.readFileSync(`${from}/loop/stages/${stage}.md`, 'utf8')
-    assert.ok(text.trimEnd().split('\n').length <= 40, `${stage}.md is over 40 lines`)
+    assert.ok(size(stage) <= 40, `${stage}.md is over 40 lines`)
     assert.deepEqual([...new Set([...text.matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]))].sort(), names)
   }
 })

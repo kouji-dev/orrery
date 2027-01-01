@@ -1,10 +1,10 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["ideas"],
+  "required": ["ideas", "left"],
   "properties": {
     "ideas": { "type": "array", "description": "Best first. May be empty.", "items": { "type": "object", "additionalProperties": false,
-      "required": ["title", "kind", "products", "look", "problem", "withIt", "smallest", "way", "evidence", "whyUs", "against", "needs", "priority", "size"],
+      "required": ["title", "kind", "products", "look", "problem", "withIt", "smallest", "way", "evidence", "whyUs", "against", "needs", "priority", "size", "feature"],
       "properties": {
         "title": { "type": "string", "description": "What the person gets, in plain words, 110 characters at most." },
         "kind": { "type": "string", "enum": ["crash", "security", "bug", "improvement", "enhancement", "feature"] },
@@ -20,7 +20,11 @@
         "against": { "type": "string", "description": "The strongest reason not to do it." },
         "needs": { "type": "array", "description": "Ids of open ideas that must be built first. Usually empty.", "items": { "type": "string" } },
         "priority": { "type": "integer", "enum": [1, 2, 3, 4, 5], "description": "1 is first." },
-        "size": { "type": "string", "enum": ["normal", "big"] }
-      } } }
+        "size": { "type": "string", "enum": ["normal", "big"] },
+        "feature": { "type": "string", "description": "The feature of the source it comes from, by its name as you were given it. Empty when no source was given." }
+      } } },
+    "left": { "type": "array", "description": "The features of the source that give no idea. Empty when no source was given.", "items": { "type": "object", "additionalProperties": false,
+      "required": ["feature", "why"],
+      "properties": { "feature": { "type": "string", "description": "Its name as you were given it." }, "why": { "type": "string", "description": "One sentence, with the file and line or the id of the idea." } } } }
   }
 }
