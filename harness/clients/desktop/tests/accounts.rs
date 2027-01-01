@@ -77,7 +77,16 @@ fn host(node: &Node, folders: Value, sessions: Value, accounts: Value) -> Arc<Mu
                         rows.push(json!({ "agent": d["agent"], "name": usual }));
                     }
                     if !rows.iter().any(|a| a["agent"] == d["agent"] && a["name"] == d["name"]) {
-                        rows.push(json!({ "agent": d["agent"], "name": d["name"], "folder": d["folder"] }));
+                        let mut row = json!({ "agent": d["agent"], "name": d["name"], "folder": d["folder"] });
+                        // As the file has it: a typed command is its words.
+                        match &d["key"] {
+                            Value::Null => {}
+                            Value::String(line) if !line.starts_with('$') => {
+                                row["key"] = line.split(' ').collect();
+                            }
+                            key => row["key"] = key.clone(),
+                        }
+                        rows.push(row);
                     }
                     return Ok(json!({ "account": d["name"], "signedIn": false }));
                 }
@@ -96,6 +105,16 @@ fn host(node: &Node, folders: Value, sessions: Value, accounts: Value) -> Arc<Mu
 
 /// New session on Claude Code, in the folder `payments`, with these accounts; the folder remembers `kept`.
 fn dialog(node: &Node, accounts: Value, kept: Value) -> Headless {
+    dialog_in(node, accounts, kept, start)
+}
+
+/// As `dialog`, in the app that `begin` starts.
+fn dialog_in(
+    node: &Node,
+    accounts: Value,
+    kept: Value,
+    begin: impl FnOnce(&Node) -> Headless,
+) -> Headless {
     launchers(node);
     host(
         node,
@@ -103,8 +122,8 @@ fn dialog(node: &Node, accounts: Value, kept: Value) -> Headless {
         json!([]),
         accounts,
     );
-    let mut app = start(node);
-    app.wait_for("text:No session open").unwrap();
+    let mut app = begin(node);
+    app.wait_for("text:No session open in this folder").unwrap();
     app.press("id:rail >> label:New session").unwrap();
     app.press("text:Claude Code").unwrap();
     app
@@ -193,13 +212,26 @@ fn another_pick_is_remembered_and_the_usual_one_is_no_entry() {
 #[test]
 fn the_arrows_move_the_pick() {
     let node = Node::new();
-    let mut app = dialog(&node, json!([work()]), json!({}));
+    // On Linux: the driver hands a view its raw keys there only (`onKeyDown`), as the boxes read the arrows.
+    let mut app = dialog_in(&node, json!([work()]), json!({}), |node| {
+        start_with(node, |config| {
+            config.environment.os = nsh_core::platform::Os::Linux;
+            config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        })
+    });
     app.wait_for("label:Account, Usual").unwrap();
-    // One `tab` stop for them all, somewhere after the name.
+    // From Directory, the field before Run: few stops are between it and the boxes.
+    let dir = field_after(&app, "text:DIRECTORY");
+    app.type_text(&dir, "C:/p/api").unwrap();
+    // One `tab` stop for them all, past that field's own button.
     let mut stops = 0;
     while app.screen().id("label:Account, Work").is_err() {
         stops += 1;
-        assert!(stops < 30, "no `tab` reaches the boxes");
+        assert!(
+            stops < 6,
+            "no `tab`, then `right`, moves the pick: {:?}",
+            app.screen().texts()
+        );
         app.press_key("tab").unwrap();
         app.press_key("right").unwrap();
         app.wait(Duration::from_millis(50)).unwrap();
@@ -324,7 +356,7 @@ fn a_picked_account_not_signed_in_says_so_and_create_works() {
     );
     node.answer("accountState", json!({ "signedIn": false }));
     let mut app = start(&node);
-    app.wait_for("text:No session open").unwrap();
+    app.wait_for("text:No session open in this folder").unwrap();
     app.press("id:rail >> label:New session").unwrap();
     app.press("text:Claude Code").unwrap();
     app.press("label:Work").unwrap();
@@ -504,6 +536,89 @@ fn what_is_taken_away_is_said_once() {
     assert!(app.screen().id(line).is_err(), "said once for Work");
 }
 
+/// GitHub Copilot's sign-in does not move with its folder: its dialog asks where the key comes from, in a window of any
+/// width, and the line of an added one says it.
+#[test]
+fn an_agent_with_a_key_asks_where_it_comes_from() {
+    const DIALOG: &str = "text:Add an account of GitHub Copilot";
+    const KEY: &str = "label:Where its key comes from";
+    for width in [1280.0, 700.0] {
+        let node = Node::new();
+        host(
+            &node,
+            json!([{ "name": "payments", "open": true, "shown": true }]),
+            json!([]),
+            json!([]),
+        );
+        node.answer("launchers", json!([
+            { "ext": "copilot", "id": "copilot", "title": "GitHub Copilot", "command": "copilot", "args": [], "install": null, "glyph": "G", "account": { "usual": "~/.copilot", "key": { "variable": "COPILOT_GITHUB_TOKEN", "example": "gh auth token --user NAME" } }, "found": true },
+        ]));
+        // Nobody can ask it whether an added account is signed in.
+        node.answer("accountState", json!({ "signedIn": null }));
+        let mut app = start(&node);
+        app.wait_for("text:No session open in this folder").unwrap();
+        app.press("id:rail >> label:New session").unwrap();
+        app.press("text:GitHub Copilot").unwrap();
+        app.press("text:Add an account").unwrap();
+        app.wait_for(DIALOG).unwrap();
+        app.set_viewport(nsh_core::Size::new(
+            nsh_core::Points(width),
+            nsh_core::Points(800.0),
+        ))
+        .unwrap();
+        app.wait_for(KEY).unwrap();
+        let field = rect(&app, KEY);
+        assert!(
+            field.x >= 0.0 && field.x + field.w <= width,
+            "{field:?} in {width}"
+        );
+        app.type_text("label:Account name", "Work").unwrap();
+        // No sign-in follows: the button says what it does. Without a key's place nothing is asked of the host.
+        app.press("text:Add account").unwrap();
+        app.wait_for(
+            "text:Type where its key comes from, like gh auth token --user NAME.",
+        )
+        .unwrap();
+        node.never(&mut app, "accountAdd", |_| true);
+        app.type_text(KEY, "gh auth token --user me-work").unwrap();
+        app.press("text:Add account").unwrap();
+        assert_eq!(
+            node.wait_call(&mut app, "accountAdd", |_| true),
+            json!({ "agent": "copilot", "name": "Work", "folder": "~/.copilot-work", "key": "gh auth token --user me-work" })
+        );
+        app.wait_for_gone(DIALOG, GONE).unwrap();
+        app.wait_for("label:Account, Work").unwrap();
+        app.wait_for("text:~/.copilot-work · key from gh").unwrap();
+    }
+}
+
+/// The reason is the host's, and Start session asks for the key again.
+#[test]
+fn a_key_that_fails_is_said_in_the_pane() {
+    let node = Node::new();
+    let mut row = work();
+    row["key"] = json!(["gh", "auth", "token"]);
+    let mut app = session(&node, json!([row]), json!({ "account": "Work" }), None);
+    let why = "Work's key could not be had: `gh` ended with an error: no oauth token found";
+    node.on("request:terminal.open", move |_| {
+        Err(no_account("account-key", why))
+    });
+    app.press("label:Start session").unwrap();
+    app.wait_for("label:api is not started").unwrap();
+    app.wait_for(&format!("text:{why}.")).unwrap();
+    app.wait_for("text:/^Edit session$/").unwrap();
+    app.wait_for("text:Open config-ade.toml").unwrap();
+    node.answer("request:terminal.open", json!({ "terminal": "t-11" }));
+    app.press("text:Start session").unwrap();
+    app.wait_for_gone("label:api is not started", GONE).unwrap();
+    assert!(
+        node.calls("request:terminal.open")
+            .iter()
+            .all(|o| o["account"] == "Work"),
+        "never on another one"
+    );
+}
+
 /// The host's list with `api` (`row` put over it) and these accounts, for the next read.
 fn listed(node: &Node, row: Value, accounts: Value) {
     let mut api = json!({ "id": "s-api00000", "name": "api", "folder": "payments", "dir": "C:/p/api", "run": "claude" });
@@ -539,7 +654,8 @@ fn a_remembered_account_that_cannot_be_used_is_not_replaced() {
         app.wait_for("label:Account, none picked").unwrap();
         app.wait_for("label:Work, cannot be used").unwrap();
         // It is no box to press.
-        app.press("label:Work, cannot be used").unwrap();
+        let off = app.press("label:Work, cannot be used").unwrap_err();
+        assert!(off.to_string().contains("is disabled"), "{off}");
         app.press("text:Create").unwrap();
         app.wait_for("text:/^Pick an account under Run/").unwrap();
         node.never(&mut app, "sessionSave", |_| true);
@@ -570,7 +686,7 @@ fn an_extension_that_lost_its_accounts_is_said() {
         json!([{ "agent": "codex", "name": "Lab", "folder": "~/.codex-lab" }]),
     );
     let mut app = start(&node);
-    app.wait_for("text:No session open").unwrap();
+    app.wait_for("text:No session open in this folder").unwrap();
     app.press("id:rail >> label:New session").unwrap();
     app.press("text:Codex").unwrap();
     app.wait_for(
@@ -676,15 +792,38 @@ fn an_account_with_no_agent_does_not_start_a_shell() {
 #[test]
 fn an_older_service_is_restarted_first() {
     let node = Node::new();
-    node.answer("boot", json!({ "phase": "ready", "seq": 1 }));
+    // As the host says it of a service of another build, which waits for the person here (`[updates] service = "ask"`).
+    node.answer("boot", json!({ "phase": "ready", "older": true, "seq": 1 }));
+    node.answer(
+        "update:state",
+        json!({ "state": "none", "current": "0.30.0", "service": "ask" }),
+    );
+    node.channel
+        .handle("orrery.heal", |call| call.resolve(Value::Null));
+    let replaced = Arc::new(Mutex::new(false));
+    let asked = replaced.clone();
+    node.channel.handle("orrery.bootReplace", move |call| {
+        *asked.lock().unwrap() = true;
+        call.resolve(Value::Null);
+    });
     let mut app = session(&node, json!([work()]), json!({ "account": "Work" }), None);
+    // The boot screen fades over the shell first, and takes the presses meanwhile.
+    app.wait_for_gone("text:/^Orrery$/", Duration::from_secs(3))
+        .unwrap();
     node.on("request:terminal.open", |_| {
         Err(json!({ "code": "account-service", "refused": { "why": "This computer's Orrery service is older than the app and would use your usual account", "fix": "Restart the service, then start api again" } }).to_string())
     });
     app.press("label:Start session").unwrap();
     app.wait_for("text:This computer's Orrery service is older than the app and would use your usual account. Restart the service, then start api again").unwrap();
+    assert!(!*replaced.lock().unwrap(), "nothing restarts unasked");
     app.press("text:Restart service").unwrap();
-    node.wait_call(&mut app, "bootReplace", |_| true);
+    for _ in 0..100 {
+        if *replaced.lock().unwrap() {
+            break;
+        }
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    assert!(*replaced.lock().unwrap(), "the press asked for no restart");
     node.channel
         .send("boot", json!({ "phase": "ready", "seq": 2 }))
         .unwrap();
@@ -804,6 +943,7 @@ fn undo_of_a_deleted_folder_brings_its_accounts_back() {
         json!([work()]),
     );
     let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> text:payments").unwrap();
     app.right_click("id:rail >> text:payments").unwrap();
     app.press("id:menu >> label:Delete folder").unwrap();
     app.wait_for_gone("id:rail >> text:payments", GONE).unwrap();
@@ -835,7 +975,8 @@ fn settings_lists_the_accounts_and_removes_one() {
     app.wait_for("text:1 session is on Work. It will not start until you pick another account for it. Its folder and its sign-in stay on your disk.").unwrap();
     node.never(&mut app, "accountRemove", |_| true);
     settled(&mut app);
-    app.press("text:/^Remove$/ >> nth=-1").unwrap();
+    // The dialog's, drawn after the row's.
+    app.press("text:/^Remove$/ >> nth=1").unwrap();
     assert_eq!(
         node.wait_call(&mut app, "accountRemove", |_| true),
         json!({ "agent": "claude", "name": "Work" })
@@ -845,6 +986,26 @@ fn settings_lists_the_accounts_and_removes_one() {
     assert_eq!(
         node.wait_call(&mut app, "accountAdd", |_| true),
         json!({ "agent": "claude", "name": "Work", "folder": "~/.claude-work", "back": true })
+    );
+}
+
+#[test]
+fn undo_of_a_removed_account_gives_its_key_back() {
+    let node = Node::new();
+    let mut row = work();
+    row["key"] = json!(["gh", "auth", "token"]);
+    let mut app = session(&node, json!([row]), json!({}), None);
+    app.press(&bar_icon(&app, SETTINGS)).unwrap();
+    app.wait_for("text:[keys] leader").unwrap();
+    app.press("text:/^New session$/ >> nth=0").unwrap();
+    app.wait_for("text:Claude Code · ~/.claude-work · key from gh")
+        .unwrap();
+    app.press("text:/^Remove$/").unwrap();
+    node.wait_call(&mut app, "accountRemove", |_| true);
+    app.press("text:Undo").unwrap();
+    assert_eq!(
+        node.wait_call(&mut app, "accountAdd", |_| true),
+        json!({ "agent": "claude", "name": "Work", "folder": "~/.claude-work", "key": ["gh", "auth", "token"], "back": true })
     );
 }
 
@@ -867,7 +1028,7 @@ fn a_usual_folder_that_may_be_another_one_is_said() {
     );
     unsure(&node);
     let mut app = start(&node);
-    app.wait_for("text:No session open").unwrap();
+    app.wait_for("text:No session open in this folder").unwrap();
     app.press("id:rail >> label:New session").unwrap();
     app.press("text:Claude Code").unwrap();
     app.wait_for(said).unwrap();

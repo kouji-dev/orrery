@@ -326,21 +326,35 @@ unset  = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
 
 | Key | Required | Meaning |
 |---|---|---|
-| `folder` | Yes | The variable that moves the folder, **the sign-in included**. A CLI whose sign-in stays elsewhere would show two names for one account: leave `account` out. |
+| `folder` | Yes | The variable that moves the folder, **the sign-in included**. A CLI whose sign-in stays elsewhere would show two names for one account: give it `key`, or leave the table out when it reads none. |
 | `usual` | Yes | The folder without the variable, from the home folder: `~/…`. No account may use it, be in it or hold it. |
 | `ready` | No | Arguments that exit with 0 when that folder is signed in, cost nothing and change nothing. Not the program's name: it is always `command`. Left out, nobody knows before it runs. |
 | `signed-out` | With `ready` | What `ready` prints when that folder is signed out, whatever the spaces between. A failure that does not print it is no answer: Orrery says it could not check, and adds no account on it. |
 | `unset` | No | The variables that would win over the folder's sign-in, 64 at most. They are taken away from a session on an added account, never from one on the usual account. |
+| `key` | No | The variable the CLI reads a key from, before any sign-in it keeps. With it each added account says where its own key comes from, and Orrery puts the key in this variable at each start. `ready` is then never asked of an added account: what it says of a folder is not what a key signs in to. |
+| `key-example` | No | What the dialog shows in the empty field, one line of 80 characters at most: `gh auth token --user NAME`. Only with `key`. |
 
-`PATH`, `HOME`, `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `ORRERY_*` are refused in `folder` and `unset`, and so is a name that is in `env` too. The manifest names no
-account: the accounts are the person's, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml).
+GitHub Copilot's, shortened:
 
-| Launcher | `folder` | `ready` | `unset` |
-|---|---|---|---|
-| Claude Code | `CLAUDE_CONFIG_DIR` | `auth status` | Its keys, tokens and base address, and the switches to a cloud's sign-in |
-| Codex | `CODEX_HOME` | `login status` | Its two keys and its two federation variables; read in its source, not tried |
-| pi | `PI_CODING_AGENT_DIR` | None: it has no such command | The key variables of its providers page |
-| Orrery · Cursor · Gemini CLI · GitHub Copilot | None | | |
+```toml
+[provides.accounts.copilot]
+folder = "COPILOT_HOME"
+usual  = "~/.copilot"
+key    = "COPILOT_GITHUB_TOKEN"
+key-example = "gh auth token --user NAME"
+```
+
+`PATH`, `HOME`, `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `ORRERY_*` are refused in `folder`, `key` and `unset`, and so is a name that is in `env` too. The manifest names no
+account and holds no key: the accounts are the person's, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml).
+
+| Launcher | `folder` | `ready` | `key` | `unset` |
+|---|---|---|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` | `auth status` | None | Its keys, tokens and base address, and the switches to a cloud's sign-in |
+| Codex | `CODEX_HOME` | `login status` | None | Its two keys and its two federation variables; read in its source, not tried |
+| pi | `PI_CODING_AGENT_DIR` | None: it has no such command | None | The key variables of its providers page |
+| GitHub Copilot | `COPILOT_HOME` | None | `COPILOT_GITHUB_TOKEN` | The variables of a model provider of your own; not tried |
+| Gemini CLI | `GEMINI_CLI_HOME` | None | `GEMINI_API_KEY` | Its other key, and the switches to Google Cloud's sign-in; not tried |
+| Orrery · Cursor | None | | | |
 
 ## What New session lists
 
@@ -357,7 +371,9 @@ A launcher never opens a terminal by itself: the person picks it in New session,
   has one account, or misses what the key gives. Orrery 0.6.1 and older drop one such key of a launcher and refuse the
   manifest when it has two. `[provides.accounts]` is a table of its own for that reason, and does not count.
 - **A key that `[provides.accounts.<launcher>]` does not know drops that whole table,** with a warning: the agent then has one
-  account. A misspelled `unset` kept aside alone would let the shell's own key pay under the other account's name.
+  account. A misspelled `unset` kept aside alone would let the shell's own key pay under the other account's name. An Orrery from before `key` drops the table of a launcher that has it.
+- **A key is in the environment of everything the agent runs.** A CLI that reads its key from a file or a prompt alone cannot
+  have accounts this way.
 - **`unset` is a list you keep:** a CLI that starts to read a new variable wins over the folder until the list has it. A
   sign-in of the computer (AWS, Google Cloud, Azure) is not taken away.
 - **`ask` needs the Orrery release that has it** (Orrery Desktop 0.30.22): an older one never asks it.

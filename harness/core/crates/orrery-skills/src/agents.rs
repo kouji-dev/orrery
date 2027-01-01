@@ -62,6 +62,8 @@ pub struct Agent {
     pub title: &'static str,
     /// Its own folder: the agent is found when it exists.
     root: &'static str,
+    /// The folder it makes inside the one its override variable names; empty: it uses that one itself.
+    inside: &'static str,
     /// Its user skills folder, when it reads skills.
     skills: Option<&'static str>,
     /// Its user instructions file, when it reads one.
@@ -71,7 +73,7 @@ pub struct Agent {
 /// The agent CLIs Orrery writes into. Each place is the one the agent's own documentation names
 /// (checked 2026-12-16); an agent whose user-level places are not known for sure is left out (Cursor:
 /// its user rules live in its settings, not a file, and its user skills folder is not documented).
-/// Each ignores its own override variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`): the
+/// Each ignores its own override variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GEMINI_CLI_HOME`): the
 /// default folder is the one written, and that of each account the person added ([`Agent::account_place`]).
 ///
 /// Codex reads user skills only from the shared `~/.agents/skills`, which pi and Gemini CLI also
@@ -81,6 +83,7 @@ pub const AGENTS: &[Agent] = &[
         id: "claude",
         title: "Claude Code",
         root: ".claude",
+        inside: "",
         skills: Some(".claude/skills"),
         instructions: Some(".claude/CLAUDE.md"),
     },
@@ -88,6 +91,7 @@ pub const AGENTS: &[Agent] = &[
         id: "codex",
         title: "Codex",
         root: ".codex",
+        inside: "",
         skills: Some(".agents/skills"),
         instructions: Some(".codex/AGENTS.md"),
     },
@@ -95,6 +99,7 @@ pub const AGENTS: &[Agent] = &[
         id: "copilot",
         title: "GitHub Copilot",
         root: ".copilot",
+        inside: "",
         skills: Some(".copilot/skills"),
         instructions: Some(".copilot/copilot-instructions.md"),
     },
@@ -102,6 +107,7 @@ pub const AGENTS: &[Agent] = &[
         id: "pi",
         title: "pi",
         root: ".pi/agent",
+        inside: "",
         skills: Some(".pi/agent/skills"),
         instructions: Some(".pi/agent/AGENTS.md"),
     },
@@ -109,6 +115,7 @@ pub const AGENTS: &[Agent] = &[
         id: "gemini",
         title: "Gemini CLI",
         root: ".gemini",
+        inside: ".gemini",
         skills: Some(".gemini/skills"),
         instructions: Some(".gemini/GEMINI.md"),
     },
@@ -169,8 +176,12 @@ impl Agent {
     #[must_use]
     pub fn account_place(&'static self, account: &Account) -> Option<Place> {
         let root = account.path()?;
+        let own = match self.inside {
+            "" => root.clone(),
+            inside => root.join(inside),
+        };
         let moved = |usual: Option<&'static str>| {
-            Some(root.join(usual?.strip_prefix(self.root)?.strip_prefix('/')?))
+            Some(own.join(usual?.strip_prefix(self.root)?.strip_prefix('/')?))
         };
         Some(Place {
             agent: self,
@@ -897,6 +908,7 @@ mod tests {
             name: "Work".to_owned(),
             folder: Some(folder.display().to_string()),
             usual: false,
+            key: None,
         }
     }
 
@@ -959,6 +971,36 @@ mod tests {
         assert_eq!(status_at(&place).state, State::Installed);
         let pi = agent("pi").unwrap().account_place(&account("pi", &work));
         assert_eq!(pi.unwrap().skill, Some(work.join("skills/orrery/SKILL.md")));
+    }
+
+    /// Gemini CLI makes its `.gemini` in the folder its variable names.
+    #[test]
+    fn a_gemini_account_gets_the_skill_where_gemini_reads_it() {
+        let home = tempfile::tempdir().unwrap();
+        for (id, skill, block) in [
+            (
+                "gemini",
+                ".gemini/skills/orrery/SKILL.md",
+                ".gemini/GEMINI.md",
+            ),
+            (
+                "copilot",
+                "skills/orrery/SKILL.md",
+                "copilot-instructions.md",
+            ),
+        ] {
+            let work = home.path().join(id);
+            std::fs::create_dir(&work).unwrap();
+            let place = agent(id)
+                .unwrap()
+                .account_place(&account(id, &work))
+                .unwrap();
+            let files = [work.join(skill), work.join(block)];
+            assert_eq!(install_at(&place).unwrap().changed, files);
+            assert!(files.iter().all(|f| f.is_file()), "{files:?}");
+            uninstall_at(&place).unwrap();
+            assert!(files.iter().all(|f| !f.exists()), "{files:?}");
+        }
     }
 
     #[test]

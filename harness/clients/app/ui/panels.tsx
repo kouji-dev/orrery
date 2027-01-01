@@ -39,8 +39,9 @@ export interface Launcher {
   /** Declared by an extension of the repository, not one the person installed: only the person's own press starts it. */
   workspace?: boolean;
   /** It can have several accounts, each a folder; `usual` is where the one of today is. None: one account.
-   * `unsure`: the variable that would have named another one, taken out as the app was opened from a session on an added account. */
-  account?: { usual: string; unsure?: string } | null;
+   * `unsure`: the variable that would have named another one, taken out as the app was opened from a session on an added account.
+   * `key`: its sign-in does not move with the folder, so each added account says where the key in `variable` comes from. */
+  account?: { usual: string; unsure?: string; key?: { variable: string; example?: string } } | null;
   /** It says how to ask it for a text (decision 0213): it can describe folders and sessions. Never on a repository's. */
   asks?: true;
   found: boolean;

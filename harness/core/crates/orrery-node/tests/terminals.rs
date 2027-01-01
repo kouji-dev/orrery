@@ -241,9 +241,9 @@ async fn proof_in(table: &TerminalTable, more: Value) -> (String, String) {
 /// it is not set.
 async fn var_in(table: &TerminalTable, name: &str, more: Value) -> (Value, String) {
     let (command, flag, line) = if cfg!(windows) {
-        ("cmd", "/c", format!("echo [%{name}%]"))
+        ("cmd", "/c", format!("echo {{%{name}%}}"))
     } else {
-        ("sh", "-c", format!("echo [${name}]"))
+        ("sh", "-c", format!("echo \"{{${name}}}\""))
     };
     let mut ask = json!({ "t": "terminal.open", "command": command, "args": [flag, line],
                           "cwd": std::env::temp_dir(), "cols": 200, "rows": 24 });
@@ -252,9 +252,10 @@ async fn var_in(table: &TerminalTable, name: &str, more: Value) -> (Value, Strin
     }
     let opened = table.answer(&ask, None).expect("opened");
     let (out, _, _) = until_exit(&mut attach(table, opened["terminal"].as_str().unwrap())).await;
+    // Braces: the escapes a Windows console starts with hold `[`, and a title's `]`.
     let value = out
-        .split_once('[')
-        .and_then(|(_, rest)| rest.split_once(']'))
+        .split_once('{')
+        .and_then(|(_, rest)| rest.split_once('}'))
         .map(|(value, _)| value.to_owned())
         .unwrap_or_else(|| panic!("a value: {out:?}"));
     (opened, value)
@@ -292,6 +293,43 @@ async fn an_account_moves_the_folder_of_its_program_only() {
         );
     }
     assert!(std::env::var_os("ACME_HOME").is_none(), "nor this process");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_reaches_its_program_only() {
+    let table = TerminalTable::new();
+    let keyed = json!({
+        "account": { "name": "Work", "env": { "ACME_HOME": work(), "ACME_TOKEN": "planted-key" }, "key": "ACME_TOKEN" },
+    });
+    for (name, has) in [
+        ("ACME_TOKEN", "planted-key".to_owned()),
+        ("ACME_HOME", work()),
+        ("ORRERY_ACCOUNT_VARS", "ACME_HOME,ACME_TOKEN".to_owned()),
+    ] {
+        let (opened, value) = var_in(&table, name, keyed.clone()).await;
+        assert_eq!(value, has);
+        assert!(!opened.to_string().contains("planted-key"), "{opened}");
+        let (_, beside) = var_in(&table, name, json!({})).await;
+        assert!(
+            beside.is_empty() || beside == format!("%{name}%"),
+            "{beside}"
+        );
+        assert!(std::env::var_os(name).is_none(), "nor this process");
+    }
+    // One that still runs, so the list and the table hold it.
+    let (command, args) = long();
+    let mut ask = json!({ "t": "terminal.open", "command": command, "args": args,
+                          "cwd": std::env::temp_dir(), "cols": 80, "rows": 24 });
+    ask["account"] = keyed["account"].clone();
+    let id = table.answer(&ask, None).expect("opened")["terminal"].clone();
+    let listed = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap()
+        .to_string();
+    for shown in [listed, format!("{table:?}")] {
+        assert!(!shown.contains("planted-key"), "{shown}");
+    }
+    let _ = table.answer(&json!({ "t": "terminal.close", "terminal": id }), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

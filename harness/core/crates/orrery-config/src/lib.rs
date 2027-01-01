@@ -584,9 +584,53 @@ fn layer_roots(ctx: &StartupCtx, trust: TrustState) -> Vec<LayerRoot> {
     roots
 }
 
+/// A command line as words: whitespace splits, double quotes group.
+#[must_use]
+pub fn split_command(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            c => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(word);
+    }
+    out
+}
+
 #[cfg(test)]
 mod startup {
     use super::*;
+
+    #[test]
+    fn a_typed_command_splits_into_words() {
+        assert_eq!(
+            split_command(r#"npx -y "@scope/server files" ."#),
+            ["npx", "-y", "@scope/server files", "."]
+        );
+        assert!(split_command("   ").is_empty());
+        assert_eq!(
+            split_command(r#""C:\My Tools\key.exe"  C:\keys\work"#),
+            [r"C:\My Tools\key.exe", r"C:\keys\work"]
+        );
+    }
 
     /// A sandbox whose user directory sits beside the workspace, never in it.
     fn sandbox() -> (tempfile::TempDir, ConfigPaths) {

@@ -1,12 +1,15 @@
 //! The person's accounts of one agent, side by side: a name and a folder in `[[new-session.accounts]]`, and here what
-//! makes it the account of a session ([`fill`]) and what adds one, asks after it and takes it away ([`serve`]).
+//! makes it the account of a session ([`fill`]) and what adds one, asks after it and takes it away ([`serve`]). One of an
+//! agent whose sign-in does not move with its folder has a `key` too, which says where its key comes from
+//! ([`crate::account_key`]).
 //!
-//! - `orrery.accountAdd { agent, name, folder?, usual?, back? }` -> `{ account, signedIn }`: asks the agent about an empty
+//! - `orrery.accountAdd { agent, name, folder?, key?, usual?, back? }` -> `{ account, signedIn }`: asks the agent about an empty
 //!   folder first (a sign-in it finds there is one that does not follow the folder, and nothing is added), makes the folder
 //!   when it is missing, then writes the row. A row that is there already only gets its folder. No `folder`: the row names
 //!   the usual account, never by a name that sessions or folders already use: it is one of an account that went, and they
 //!   would start on the usual one, unsaid. `usual`: a name for that one, in the same write. `back`: a removed row again, which was asked about
-//!   when it was added: the agent is not. `signedIn` is null when nobody says.
+//!   when it was added: the agent is not. `signedIn` is null when nobody says. `key`: as in the file, or a line as typed;
+//!   in place of the question it must be had, and be neither the usual account's key nor another account's.
 //! - `orrery.accountState { agent, name? }` -> `{ signedIn }`, a yes kept for a minute, a no never.
 //! - `orrery.accountRemove { agent, name }` -> `{}`: the row goes, the folder stays.
 //!
@@ -19,6 +22,7 @@
 //! `signed-out` and dropped. What an account took away (a key of the person's) is not given back to an app started there.
 //! Which folder was the person's usual one, when they had set the variable, is not known there either: the default is used,
 //! and said (`unsure`).
+//! The usual account's key is known only when it is in the variable its agent reads, never the sign-in the agent keeps.
 //! What the folder is signed in to is not known. A new folder is its owner's alone; one that is there keeps its rights.
 //! Accounts are for this computer. A launcher a repository declares has none, nor one it stands in for.
 
@@ -26,16 +30,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use orrery_config::ade::{self, Account, Accounts, AdeConfig, Session};
+use futures_util::future::join_all;
+use orrery_config::ade::{self, Account, Accounts, AdeConfig, Key, Session};
 use orrery_config::atomic;
 use orrery_ext_api::LauncherDecl;
 use orrery_ext_api::manifest::LauncherAccount;
 use orrery_platform::Files as _;
-use orrery_proto::terminal::{ACCOUNT_VARS_ENV, TERMINAL_OPEN_ACCOUNT, account_variable};
+use orrery_proto::terminal::{
+    ACCOUNT_VARS_ENV, TERMINAL_OPEN_ACCOUNT, TERMINAL_OPEN_ACCOUNT_KEY, account_variable,
+};
 use parking_lot::Mutex;
+use serde::Deserialize as _;
 use serde_json::{Value, json};
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table};
 
+use crate::account_key::{self, No};
 use crate::agent_ask::{self, End};
 use crate::host::{Core, Exts};
 use crate::node::Node;
@@ -74,9 +83,37 @@ pub fn leave_a_session() {
     }
 }
 
-/// The person's accounts, each checked against its agent's usual folder.
+/// The person's accounts, each checked against its agent's usual folder and whether that agent wants a key.
 pub(crate) fn all(exts: &Exts) -> Accounts {
-    ade::accounts(|agent| usual(exts, agent))
+    fitting(exts, ade::accounts(|agent| usual(exts, agent)))
+}
+
+/// `found` with each row whose `key` does not fit its agent among the wrong ones.
+fn fitting(exts: &Exts, mut found: Accounts) -> Accounts {
+    for row in std::mem::take(&mut found.rows) {
+        match unfit(exts, &row) {
+            None => found.rows.push(row),
+            Some(why) => found.wrong.push((row, why)),
+        }
+    }
+    found
+}
+
+/// Why `row` cannot be an account of its agent: it lacks the key that one wants, or has one that would be read by nobody.
+fn unfit(exts: &Exts, row: &Account) -> Option<String> {
+    row.folder.as_ref()?;
+    let (l, _) = launcher(exts, &row.agent)?;
+    match (&l.account.as_ref()?.key, &row.key) {
+        (Some(_), None) => Some(format!(
+            "it has no `key`: the sign-in of {} does not move with the folder, so say where this account's key comes from, like key = \"$WORK_KEY\"",
+            l.title
+        )),
+        (None, Some(_)) => Some(format!(
+            "it has a `key`, and {} keeps its sign-in in the folder: remove `key`",
+            l.title
+        )),
+        _ => None,
+    }
 }
 
 /// Whether `s` is on an account of its own. A name that is in no row counts: it is not known to be the usual one.
@@ -127,11 +164,18 @@ fn usual_folder(a: &LauncherAccount) -> String {
         .unwrap_or_else(|| a.usual.clone())
 }
 
-/// A launcher's `account` as the window reads it: its usual folder, and with `unsure` the variable of it that was taken out.
+/// A launcher's `account` as the window reads it: its usual folder, with `unsure` the variable of it that was taken out, and
+/// with `key` that each added account says where its key comes from.
 pub(crate) fn told(a: &LauncherAccount) -> Value {
     let mut account = json!({ "usual": usual_folder(a) });
     if TAKEN.lock().contains(&a.folder) {
         account["unsure"] = json!(a.folder);
+    }
+    if let Some(variable) = &a.key {
+        account["key"] = json!({ "variable": variable });
+        if let Some(example) = &a.key_example {
+            account["key"]["example"] = json!(example);
+        }
     }
     account
 }
@@ -158,7 +202,7 @@ fn written(path: &Path) -> Result<String, String> {
 }
 
 /// A `terminal.open` that names an account, with what `node` takes in its place: the variable that moves the agent's
-/// folder and the ones that would win over it.
+/// folder, the ones that would win over it, and its key when it has one.
 ///
 /// # Errors
 ///
@@ -206,7 +250,12 @@ pub(crate) fn fill(core: &Core, node: Option<&Node>, mut request: Value) -> Resu
             "Make it and sign in again, or pick another account in Edit session",
         ));
     }
-    if node.is_some_and(|n| !n.lists(TERMINAL_OPEN_ACCOUNT)) {
+    // Before its key is got: no command runs for a session that cannot start.
+    let lacks = |n: &Node| {
+        !n.lists(TERMINAL_OPEN_ACCOUNT)
+            || (row.key.is_some() && !n.lists(TERMINAL_OPEN_ACCOUNT_KEY))
+    };
+    if node.is_some_and(lacks) {
         return Err(no(
             "account-service",
             "This computer's Orrery service is older than the app and would use your usual account",
@@ -215,10 +264,20 @@ pub(crate) fn fill(core: &Core, node: Option<&Node>, mut request: Value) -> Resu
     }
     let folder =
         written(&path).map_err(|why| no("account-folder", why, "Give it another folder"))?;
-    fields.insert(
-        "account".to_owned(),
-        json!({ "name": name, "env": { &a.folder: folder }, "unset": a.unset }),
-    );
+    let mut account = json!({ "name": name, "env": { &a.folder: folder }, "unset": a.unset });
+    if let (Some(variable), Some(key)) = (&a.key, &row.key) {
+        let got = core.rt.block_on(account_key::get(key, variable));
+        let got = got.map_err(|why| {
+            no(
+                "account-key",
+                format!("{name}'s key could not be had: {why}"),
+                "Put its `key` right in config-ade.toml, or pick another account in Edit session",
+            )
+        })?;
+        account["env"][variable.as_str()] = json!(got.expose());
+        account["key"] = json!(variable);
+    }
+    fields.insert("account".to_owned(), account);
     Ok(request)
 }
 
@@ -340,6 +399,52 @@ fn apart(core: &Core, l: &LauncherDecl, dir: &Path, a: &LauncherAccount) -> Resu
     }
 }
 
+/// Whether the key `key` names can be had and is `row`'s alone: neither the one `variable` gives the usual account, called
+/// `usual`, nor that of another account of its agent. All are got at the same time.
+fn key_apart(
+    core: &Core,
+    exts: &Exts,
+    row: &Account,
+    key: &Key,
+    variable: &str,
+    usual: Option<&str>,
+) -> Result<(), String> {
+    let rows = all(exts).rows;
+    let of_agent = || rows.iter().filter(|r| r.agent == row.agent);
+    let others: Vec<(&str, &Key)> = of_agent()
+        .filter(|r| r.name != row.name)
+        .filter_map(|r| Some((r.name.as_str(), r.key.as_ref()?)))
+        .collect();
+    let asked = others.iter().map(|(_, k)| *k).chain([key]);
+    let asked = asked.map(|k| account_key::get(k, variable));
+    let mut got = core.rt.block_on(join_all(asked));
+    let mine = match got.pop() {
+        Some(Ok(mine)) => mine,
+        Some(Err(No::Start(_))) | None => {
+            return Err("That command was not found. If you pasted a key, put it in a variable and type its name, like $WORK_KEY".to_owned());
+        }
+        Some(Err(No::Said(why))) => return Err(why),
+    };
+    let same =
+        |of: &str| Err(format!("This key is the one of {of}, so both would be one account"));
+    for ((name, _), theirs) in others.iter().zip(got) {
+        match theirs {
+            Ok(theirs) if theirs == mine => return same(name),
+            Ok(_) => {}
+            Err(why) => {
+                return Err(format!(
+                    "The key of {name} could not be had, so whether both are one account is not known: {why}"
+                ));
+            }
+        }
+    }
+    if std::env::var(variable).is_ok_and(|v| v.trim() == mine.expose()) {
+        let named = of_agent().find(|r| r.usual).map(|r| r.name.as_str());
+        return same(usual.or(named).unwrap_or("Usual"));
+    }
+    Ok(())
+}
+
 /// Those of `new` that `text`, the person's file, does not have. `back`: they were there, and what is on them stays.
 ///
 /// # Errors
@@ -350,9 +455,10 @@ fn missing(text: &str, new: &[Account], back: bool, exts: &Exts) -> Result<Vec<A
         AdeConfig::parse_noting(text, "config-ade.toml").map_err(|e| e.message)?;
     let same = |a: &Account, b: &Account| a.agent == b.agent && a.name == b.name;
     let have = &mut config.new_session.accounts;
+    let there = |h: &Account, n: &Account| same(h, n) && h.path() == n.path() && h.key == n.key;
     let left: Vec<Account> = new
         .iter()
-        .filter(|n| !have.iter().any(|h| same(h, n) && h.path() == n.path()))
+        .filter(|n| !have.iter().any(|h| there(h, n)))
         .cloned()
         .collect();
     have.extend(left.iter().cloned());
@@ -375,7 +481,8 @@ fn missing(text: &str, new: &[Account], back: bool, exts: &Exts) -> Result<Vec<A
             a.name
         ));
     }
-    let wrong = ade::accounts_of(&config, &unknown, |agent| usual(exts, agent)).wrong;
+    let found = ade::accounts_of(&config, &unknown, |agent| usual(exts, agent));
+    let wrong = fitting(exts, found).wrong;
     match wrong.iter().find(|(w, _)| new.iter().any(|n| same(n, w))) {
         Some((w, why)) => Err(format!("{} does not hold: {why}", w.name)),
         None => Ok(left),
@@ -406,6 +513,17 @@ fn put(doc: &mut DocumentMut, rows: Vec<Account>) -> Result<(), String> {
             Some(folder) => row.insert("folder", toml_edit::value(folder)),
             None => row.insert("usual", toml_edit::value(true)),
         };
+        match a.key {
+            Some(Key::Variable(name)) => {
+                row.insert("key", toml_edit::value(format!("${name}")));
+            }
+            Some(Key::Command(words)) => {
+                let words: Array = words.into_iter().collect();
+                row.insert("key", toml_edit::value(words));
+            }
+            // A wrong one does not get here: `missing` refuses it.
+            Some(Key::Wrong) | None => {}
+        }
         list.push(row);
     }
     Ok(())
@@ -431,24 +549,36 @@ fn add(core: &Core, told: &Told, d: &Value) -> Result<Value, String> {
         name: name.clone(),
         usual: text("folder").is_none(),
         folder: text("folder"),
+        key: match &d["key"] {
+            Value::Null => None,
+            Value::String(_) => text("key").map(|line| Key::typed(&line)),
+            written => Some(Key::deserialize(written).unwrap_or(Key::Wrong)),
+        },
     };
     let named = text("usual").map(|name| Account {
         agent,
         name,
-        folder: None,
         usual: true,
+        ..Account::default()
     });
     let new: Vec<Account> = named.into_iter().chain([row.clone()]).collect();
     let file = person_file()?;
     let back = d["back"] == true;
     let left = missing(&config_watch::writable(&file)?, &new, back, &exts).map_err(not_added)?;
 
-    let asks = !a.ready.is_empty() && !back;
+    // What `ready` says of a folder is not what a key signs in to.
+    let asks = !a.ready.is_empty() && a.key.is_none() && !back;
     let mut signed_in = None;
     let mut made = None;
     if let Some(folder) = row.path() {
-        if asks && left.contains(&row) {
-            apart(core, &l, &dir, a).map_err(not_added)?;
+        if left.contains(&row) && !back {
+            if let (Some(variable), Some(key)) = (&a.key, &row.key) {
+                let usual = text("usual");
+                key_apart(core, &exts, &row, key, variable, usual.as_deref())
+                    .map_err(not_added)?;
+            } else if asks {
+                apart(core, &l, &dir, a).map_err(not_added)?;
+            }
         }
         let was = folder.is_dir();
         orrery_platform::Os::create_private_dir(&folder)
@@ -504,7 +634,7 @@ fn state(core: &Core, d: &Value) -> Result<Value, String> {
             })?
             .path(),
     };
-    if a.ready.is_empty() {
+    if a.ready.is_empty() || (on.is_some() && a.key.is_some()) {
         return Ok(json!({ "signedIn": null }));
     }
     // Asked, an agent could make it.

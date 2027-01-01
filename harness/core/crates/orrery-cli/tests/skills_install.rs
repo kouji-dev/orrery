@@ -98,17 +98,39 @@ fn install_yes_json_installs_every_agent_found_and_uninstall_takes_it_back() {
 fn an_accounts_folder_gets_the_skill_and_gives_it_back() {
     let home = tempfile::tempdir().unwrap();
     let work = home.path().join(".claude-work");
-    for dir in [&home.path().join(".claude"), &work] {
+    // Gemini CLI keeps its own folder inside the one of an account.
+    let lab = home.path().join(".gemini-lab");
+    for dir in [
+        &home.path().join(".claude"),
+        &work,
+        &home.path().join(".gemini"),
+        &lab,
+    ] {
         std::fs::create_dir_all(dir).unwrap();
     }
     std::fs::create_dir_all(home.path().join(".orrery")).unwrap();
+    // The key's command would leave a file: no command of the CLI's runs it.
+    let asked = home.path().join("asked");
+    let key = if cfg!(windows) {
+        "['cmd', '/c', 'echo planted> \"%USERPROFILE%\\asked\"']"
+    } else {
+        "['sh', '-c', 'echo planted > \"$HOME/asked\"']"
+    };
     std::fs::write(
         home.path().join(".orrery/config-ade.toml"),
-        "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = \"~/.claude-work\"\n\
-         [[new-session.accounts]]\nagent = \"claude\"\nname = \"Same\"\nfolder = \"~/.claude\"\n",
+        format!(
+            "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = \"~/.claude-work\"\n\
+             [[new-session.accounts]]\nagent = \"claude\"\nname = \"Same\"\nfolder = \"~/.claude\"\n\
+             [[new-session.accounts]]\nagent = \"gemini\"\nname = \"Lab\"\nfolder = \"~/.gemini-lab\"\nkey = {key}\n"
+        ),
     )
     .unwrap();
     let out = orrery(home.path(), &["--json", "skills", "install", "--yes"]);
+    let (skill, told) = (
+        lab.join(".gemini/skills/orrery/SKILL.md"),
+        lab.join(".gemini/GEMINI.md"),
+    );
+    assert!(skill.is_file() && told.is_file());
     let accounts = |out: &Output| -> Vec<serde_json::Value> {
         lines(out)
             .into_iter()
@@ -135,4 +157,6 @@ fn an_accounts_folder_gets_the_skill_and_gives_it_back() {
 
     orrery(home.path(), &["skills", "uninstall", "--yes"]);
     assert!(!work.join("skills").exists() && !work.join("CLAUDE.md").exists());
+    assert!(!skill.exists() && !told.exists());
+    assert!(!asked.exists());
 }

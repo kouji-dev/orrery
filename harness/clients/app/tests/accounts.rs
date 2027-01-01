@@ -2,13 +2,16 @@
 //! `auth status` says yes when the folder it is given holds `signed-in` (always, when `mixed` lies beside the script; it
 //! fails with no answer, when `lost` does). It
 //! prints a word that must be kept nowhere, and notes the folder and the names of the variables it saw. One Orrery home at
-//! a time, since the app reads it from its environment.
+//! a time, since the app reads it from its environment. A second script gives the keys, and no key here is a real one: each
+//! begins with `planted`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use nsh_engine::{EngineConfig, HostChannel};
 use nsh_testing::Headless;
+use orrery_app::account_key::LIMIT;
 use orrery_app::accounts;
 use orrery_app::host::Core;
 use orrery_app::node::Node;
@@ -64,6 +67,34 @@ echo "$STANDIN_DIR" >>"$here/seen"
 exit 1
 "#;
 
+/// What gives keys, in place of `gh`: it notes its words, its folder and the variables of Orrery's it has in
+/// `<first word>.given` (one file each: several run at once, and Windows lets one write), then says what lies beside it in
+/// `<first word>.out` and `.err`, fails when `.fail` is there and never ends when `.hang` is.
+const GIVER_CMD: &str = "@echo off\r
+>>\"%~dp0%~1.given\" echo word %~1\r
+>>\"%~dp0%~1.given\" echo word %~2\r
+>>\"%~dp0%~1.given\" echo cwd %CD%\r
+set ORRERY_ >>\"%~dp0%~1.given\" 2>nul\r
+if exist \"%~dp0%~1.hang\" ping -n 60 127.0.0.1 >nul\r
+if exist \"%~dp0%~1.out\" type \"%~dp0%~1.out\"\r
+if exist \"%~dp0%~1.err\" type \"%~dp0%~1.err\" 1>&2\r
+if exist \"%~dp0%~1.fail\" exit /b 1\r
+exit /b 0\r
+";
+
+const GIVER_SH: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "word $1" >>"$here/$1.given"
+echo "word $2" >>"$here/$1.given"
+echo "cwd $(pwd)" >>"$here/$1.given"
+env | grep '^ORRERY_' >>"$here/$1.given"
+[ -e "$here/$1.hang" ] && sleep 60
+[ -e "$here/$1.out" ] && cat "$here/$1.out"
+[ -e "$here/$1.err" ] && cat "$here/$1.err" >&2
+[ -e "$here/$1.fail" ] && exit 1
+exit 0
+"#;
+
 const SHELL: &str = r#"import { host, signal, Text } from "nsh";
 const calls: [string, unknown][] = CALLS;
 export default function Shell() {
@@ -94,6 +125,32 @@ fn world() -> World {
 
 /// The world of an agent whose folder is in the variable `folder`.
 fn world_of(folder: &str) -> World {
+    world_from(folder, MANIFEST)
+}
+
+/// The world of an agent whose sign-in does not move: each account has its key in `STANDIN_TOKEN`.
+fn keyed_world() -> World {
+    let ready = "ready  = [\"auth\", \"status\"]\nsigned-out = '\"in\": false'\n";
+    let key = "key = \"STANDIN_TOKEN\"\nkey-example = \"$WORK_KEY\"\n";
+    assert!(MANIFEST.contains(ready));
+    let w = world_from("STANDIN_DIR", &MANIFEST.replace(ready, key));
+    let giver = w.at("giver.cmd");
+    std::fs::write(&giver, if cfg!(windows) { GIVER_CMD } else { GIVER_SH }).unwrap();
+    runs(&giver);
+    w
+}
+
+/// Makes `script` a program.
+fn runs(script: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(script.is_file());
+}
+
+fn world_from(folder: &str, manifest: &str) -> World {
     static ONE: Mutex<()> = Mutex::new(());
     let one = ONE.lock();
     let dir = tempfile::tempdir().unwrap();
@@ -101,14 +158,10 @@ fn world_of(folder: &str) -> World {
     std::fs::create_dir_all(&ext).unwrap();
     std::fs::create_dir_all(dir.path().join("ws")).unwrap();
     let named = |text: &str| text.replace("STANDIN_DIR", folder);
-    std::fs::write(ext.join("orrery.toml"), named(MANIFEST)).unwrap();
+    std::fs::write(ext.join("orrery.toml"), named(manifest)).unwrap();
     let script = ext.join("standin.cmd");
     std::fs::write(&script, named(if cfg!(windows) { CMD } else { SH })).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    runs(&script);
     // SAFETY: the tests of this file hold `ONE`.
     unsafe {
         std::env::set_var("ORRERY_HOME", dir.path().join("home"));
@@ -116,7 +169,9 @@ fn world_of(folder: &str) -> World {
         std::env::set_var("ORRERY_HARNESS_BIN", dir.path().join("none"));
         std::env::set_var("ORRERY_SESSION", "s-outer");
         std::env::set_var("STANDIN_KEY", "a-key");
-        std::env::remove_var(folder);
+        for name in [folder, "STANDIN_TOKEN", "WORK_KEY"] {
+            std::env::remove_var(name);
+        }
     }
     // An answer of the test before, for another folder of the same name.
     orrery_app::extensions::forget_detected();
@@ -167,6 +222,48 @@ impl World {
         std::fs::write(self.file(), row).unwrap();
     }
 
+    /// The command of the script that gives keys, asked for `what`.
+    fn giver(&self, what: &str) -> Value {
+        json!([self.typed("giver.cmd"), what, "two words $HOME"])
+    }
+
+    /// What that script says for `what`: on its output, on its error output, and whether it fails.
+    fn gives(&self, what: &str, out: &str, err: &str, fails: bool) {
+        std::fs::write(self.at(&format!("{what}.out")), out).unwrap();
+        std::fs::write(self.at(&format!("{what}.err")), err).unwrap();
+        let fail = self.at(&format!("{what}.fail"));
+        if fails {
+            std::fs::write(fail, "").unwrap();
+        } else {
+            let _ = std::fs::remove_file(fail);
+        }
+    }
+
+    /// What the script noted since the last look: nothing when it did not run.
+    fn given(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for file in std::fs::read_dir(self.dir.path()).unwrap().flatten() {
+            let file = file.path();
+            if file.extension().is_some_and(|e| e == "given") {
+                let text = std::fs::read_to_string(&file).unwrap();
+                lines.extend(text.lines().map(|l| l.trim_end().to_owned()));
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+        lines
+    }
+
+    /// Adds the account `name` to the file by hand, in a folder of that name which is there; `key` as in the file.
+    fn keyed(&self, name: &str, key: &Value) {
+        std::fs::create_dir_all(self.at(name)).unwrap();
+        let mut text = std::fs::read_to_string(self.file()).unwrap_or_default();
+        text += &format!(
+            "[[new-session.accounts]]\nagent = \"standin\"\nname = \"{name}\"\nfolder = '{}'\nkey = {key}\n",
+            self.typed(name)
+        );
+        std::fs::write(self.file(), text).unwrap();
+    }
+
     fn beside_script(&self, name: &str) -> PathBuf {
         self.at("home/extensions/standin").join(name)
     }
@@ -205,7 +302,7 @@ impl World {
         config.viewport = nsh_core::Size::new(nsh_core::Points(400.0), nsh_core::Points(200.0));
         let mut app = Headless::start(config).expect("the script starts");
         app.wait_for("text:done").unwrap();
-        let out = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let out = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         out.as_array()
             .unwrap()
             .iter()
@@ -289,6 +386,27 @@ fn current() -> Option<Value> {
         "terminal.open",
         "terminal.open.account"
     ]))
+}
+
+/// One that takes their keys too.
+fn takes_keys() -> Option<Value> {
+    let mut all = current().unwrap();
+    all.as_array_mut()
+        .unwrap()
+        .push(json!("terminal.open.account.key"));
+    Some(all)
+}
+
+/// Whether a file under `dir` holds `word`, the agent's own script aside.
+fn holds(dir: &Path, word: &str) -> bool {
+    std::fs::read_dir(dir).unwrap().flatten().any(|e| {
+        let p = e.path();
+        if p.is_dir() {
+            return holds(&p, word);
+        }
+        let script = p.ends_with("standin.cmd");
+        !script && String::from_utf8_lossy(&std::fs::read(p).unwrap()).contains(word)
+    })
 }
 
 /// The refusal's code and its whole words.
@@ -522,16 +640,6 @@ fn adding_makes_the_folder_and_keeps_one_that_is_there() {
 
 #[test]
 fn a_probes_output_is_not_kept() {
-    fn holds(dir: &Path, word: &str) -> bool {
-        std::fs::read_dir(dir).unwrap().flatten().any(|e| {
-            let p = e.path();
-            if p.is_dir() {
-                return holds(&p, word);
-            }
-            let script = p.ends_with("standin.cmd");
-            !script && String::from_utf8_lossy(&std::fs::read(p).unwrap()).contains(word)
-        })
-    }
     let w = world();
     let log = w.at("home/desktop.log");
     orrery_app::log::init(log, Vec::new());
@@ -574,6 +682,269 @@ fn a_no_is_asked_again_and_a_yes_is_kept_a_minute() {
     let made = json!({ "agent": "standin", "name": "Work", "folder": w.typed("work") });
     w.add(made).unwrap();
     assert_eq!(w.signed_in(Some("Work")), false);
+}
+
+#[test]
+fn a_command_gives_the_session_its_key() {
+    let w = keyed_world();
+    w.keyed("Work", &w.giver("work"));
+    w.gives("work", "planted-one\n", "a note of its own\n", false);
+    let opened = w.node(takes_keys());
+    w.call("orrery.request", open(Some("Work"))).unwrap();
+    let account = opened.lock().pop().unwrap()["account"].take();
+    let folder = w.typed("Work").replace('\\', "/");
+    assert_eq!(
+        account,
+        json!({
+            "name": "Work", "env": { "STANDIN_DIR": folder, "STANDIN_TOKEN": "planted-one" },
+            "unset": ["STANDIN_KEY"], "key": "STANDIN_TOKEN",
+        })
+    );
+    // Its words as they are, in an empty folder of Orrery's, with no variable of Orrery's.
+    let given = w.given();
+    assert_eq!(given[..2], ["word work", "word two words $HOME"]);
+    assert_eq!(given.len(), 3, "{given:?}");
+    let cwd = Path::new(given[2].strip_prefix("cwd ").unwrap());
+    let real = |p: &Path| p.canonicalize().unwrap();
+    assert!(real(cwd).starts_with(real(&w.at("home"))), "{cwd:?}");
+    assert!(std::fs::read_dir(cwd).unwrap().next().is_none());
+    // The next start asks again.
+    w.gives("work", "planted-two\n", "", false);
+    w.call("orrery.request", open(Some("Work"))).unwrap();
+    let again = opened.lock().pop().unwrap();
+    assert_eq!(again["account"]["env"]["STANDIN_TOKEN"], "planted-two");
+    w.given();
+    // The usual account has no key to get.
+    w.call("orrery.request", open(None)).unwrap();
+    assert!(opened.lock()[0].get("account").is_none() && w.given().is_empty());
+    let launchers = w
+        .call("orrery.launchers", json!({ "probe": false }))
+        .unwrap();
+    assert_eq!(
+        launchers[0]["account"],
+        json!({ "usual": "~/.standin-of-a-test", "key": { "variable": "STANDIN_TOKEN", "example": "$WORK_KEY" } })
+    );
+}
+
+#[test]
+fn a_variable_gives_the_session_its_key() {
+    let w = keyed_world();
+    w.keyed("Work", &json!("$WORK_KEY"));
+    // SAFETY: the tests of this file hold `ONE`.
+    unsafe { std::env::set_var("WORK_KEY", "planted-one") };
+    let opened = w.node(takes_keys());
+    w.call("orrery.request", open(Some("Work"))).unwrap();
+    let opened = opened.lock();
+    let account = &opened[0]["account"];
+    assert_eq!(account["env"]["STANDIN_TOKEN"], "planted-one");
+    assert_eq!(account["key"], "STANDIN_TOKEN");
+}
+
+#[test]
+fn a_key_that_cannot_be_had_opens_nothing() {
+    let w = keyed_world();
+    w.gives(
+        "fails",
+        "planted-key\n",
+        "\nno token for ghp_abcDEF123.\nplanted-second\n",
+        true,
+    );
+    w.gives("silent", "", "", false);
+    w.gives("lines", "planted-key\nplanted-more\n", "", false);
+    w.gives("much", &"planted-key".repeat(100_000), "", false);
+    w.gives("hangs", "planted-key\n", "", false);
+    std::fs::write(w.at("hangs.hang"), "").unwrap();
+    let cases = [
+        (
+            "fails",
+            w.giver("fails"),
+            "`giver.cmd` ended with an error: no token for",
+        ),
+        ("silent", w.giver("silent"), "`giver.cmd` printed nothing"),
+        ("lines", w.giver("lines"), "`giver.cmd` printed no key"),
+        ("much", w.giver("much"), "`giver.cmd` said too much"),
+        (
+            "hangs",
+            w.giver("hangs"),
+            "`giver.cmd` did not answer in 1 s and was ended",
+        ),
+        (
+            "gone",
+            json!(["orrery-no-such-program", "x"]),
+            "`orrery-no-such-program` was not found",
+        ),
+        ("unset", json!("$WORK_KEY"), "$WORK_KEY is not set"),
+        (
+            "own",
+            json!("$STANDIN_TOKEN"),
+            "$STANDIN_TOKEN is what your usual account uses",
+        ),
+    ];
+    for (name, key, _) in &cases {
+        w.keyed(name, key);
+    }
+    let opened = w.node(takes_keys());
+    for (name, _, why) in &cases {
+        let was = *LIMIT.lock();
+        if *name == "hangs" {
+            *LIMIT.lock() = Duration::from_secs(1);
+        }
+        let r = w.call("orrery.request", open(Some(name)));
+        *LIMIT.lock() = was;
+        let (code, words) = no(r);
+        assert_eq!(code, "account-key", "{name}: {words}");
+        let begins = format!("{name}'s key could not be had: {why}");
+        assert!(words.starts_with(&begins), "{words}");
+        assert!(words.ends_with("in Edit session"), "{words}");
+        for kept_back in ["planted", "abcDEF123"] {
+            assert!(!words.contains(kept_back), "{words}");
+        }
+    }
+    assert!(opened.lock().is_empty());
+}
+
+/// It would drop the key's name, and keep the key where it keeps what a terminal was opened with.
+#[test]
+fn a_node_that_takes_no_key_opens_nothing() {
+    let w = keyed_world();
+    w.keyed("Work", &w.giver("work"));
+    w.gives("work", "planted-one\n", "", false);
+    let opened = w.node(current());
+    let (code, words) = no(w.call("orrery.request", open(Some("Work"))));
+    assert_eq!(code, "account-service", "{words}");
+    assert!(opened.lock().is_empty());
+    assert!(w.given().is_empty(), "nor is its key asked for");
+}
+
+#[test]
+fn an_account_with_the_key_of_another_is_not_added() {
+    let w = keyed_world();
+    w.keyed("Work", &w.giver("work"));
+    w.gives("work", "planted-one\n", "", false);
+    w.gives("same", "planted-one\n", "", false);
+    w.gives("fails", "", "no oauth token found.\n", true);
+    w.gives("other", "planted-other\n", "", false);
+    // SAFETY: the tests of this file hold `ONE`.
+    unsafe {
+        std::env::set_var("STANDIN_TOKEN", "planted-usual");
+        std::env::set_var("WORK_KEY", "planted-usual");
+    }
+    let before = std::fs::read_to_string(w.file()).unwrap();
+    let new = |key: Value| {
+        json!({ "agent": "standin", "name": "Other", "folder": w.typed("other"), "key": key, "usual": "Personal" })
+    };
+    let refused = |key: Value| {
+        let words = no(w.add(new(key))).1;
+        assert!(!w.at("other").exists(), "{words}");
+        assert_eq!(std::fs::read_to_string(w.file()).unwrap(), before);
+        words
+    };
+    assert_eq!(
+        refused(w.giver("same")),
+        "This key is the one of Work, so both would be one account. Nothing was added"
+    );
+    assert_eq!(
+        refused(json!(" $WORK_KEY ")),
+        "This key is the one of Personal, so both would be one account. Nothing was added"
+    );
+    assert_eq!(
+        refused(w.giver("fails")),
+        "`giver.cmd` ended with an error: no oauth token found. Nothing was added"
+    );
+    // Pasted in place of where it comes from: it is not said back.
+    assert_eq!(
+        refused(json!("planted-pasted")),
+        "That command was not found. If you pasted a key, put it in a variable and type its name, like $WORK_KEY. Nothing was added"
+    );
+    assert!(refused(Value::Null).contains("no `key`"));
+    // With that of Work unknown, nobody can say that they are two.
+    w.gives("work", "", "no oauth token found.\n", true);
+    let words = refused(w.giver("other"));
+    assert!(
+        words.starts_with("The key of Work could not be had"),
+        "{words}"
+    );
+    w.gives("work", "planted-one\n", "", false);
+    assert!(w.told.lock().is_empty());
+
+    assert_eq!(
+        w.add(new(w.giver("other"))).unwrap(),
+        json!({ "account": "Other", "signedIn": null })
+    );
+    assert!(w.at("other").is_dir());
+    let c = orrery_config::ade::AdeConfig::read(&w.file()).unwrap();
+    let row = c.new_session.accounts.last().unwrap();
+    assert_eq!(json!(row)["key"], w.giver("other"));
+    assert!(w.seen().is_empty(), "its agent is asked nothing");
+    // The folder of a row that is there, and a removed row again: no key is asked for.
+    w.given();
+    std::fs::remove_dir(w.at("other")).unwrap();
+    let there = std::fs::read_to_string(w.file()).unwrap();
+    w.add(new(w.giver("other"))).unwrap();
+    assert!(w.at("other").is_dir());
+    assert_eq!(std::fs::read_to_string(w.file()).unwrap(), there);
+    let other = json!({ "agent": "standin", "name": "Other" });
+    w.call("orrery.accountRemove", other).unwrap();
+    let mut back = new(w.giver("other"));
+    back["back"] = json!(true);
+    w.add(back).unwrap();
+    assert_eq!(std::fs::read_to_string(w.file()).unwrap(), there);
+    assert!(w.given().is_empty());
+}
+
+#[test]
+fn a_key_is_kept_nowhere() {
+    let w = keyed_world();
+    orrery_app::log::init(w.at("home/desktop.log"), Vec::new());
+    orrery_app::log::set_trace(true);
+    w.gives("work", "planted-one\n", "", false);
+    // SAFETY: the tests of this file hold `ONE`.
+    unsafe { std::env::set_var("WORK_KEY", "planted-two") };
+    let new = |name: &str, key: Value| json!({ "agent": "standin", "name": name, "folder": w.typed(name), "key": key });
+    let opened = w.node(takes_keys());
+    let said = w.calls(&json!([
+        ["orrery.accountAdd", new("Work", w.giver("work"))],
+        ["orrery.accountAdd", new("Client", json!("$WORK_KEY"))],
+        ["orrery.request", open(Some("Work"))],
+        ["orrery.request", open(Some("Client"))],
+        [
+            "orrery.accountState",
+            json!({ "agent": "standin", "name": "Work" })
+        ],
+        ["orrery.sessions", null],
+    ]));
+    assert_eq!(opened.lock().len(), 2, "{said:?}");
+    for answer in &said {
+        let answer = answer.as_ref().unwrap().to_string();
+        assert!(!answer.contains("planted"), "{answer}");
+    }
+    for dir in ["home", "Work", "Client"] {
+        assert!(!holds(&w.at(dir), "planted"), "{dir}");
+    }
+    // Another test of this process may have been the first to say where the log is.
+    let log = orrery_app::log::path().unwrap();
+    let log = std::fs::read_to_string(log).unwrap_or_default();
+    assert!(!log.contains("planted"));
+}
+
+#[test]
+fn a_key_row_that_does_not_fit_its_agent_starts_nothing() {
+    for (keyed, why) in [(true, "it has no `key`"), (false, "remove `key`")] {
+        let w = if keyed { keyed_world() } else { world() };
+        if keyed {
+            w.work(true);
+        } else {
+            w.keyed("Work", &json!("$WORK_KEY"));
+        }
+        let opened = w.node(takes_keys());
+        let (code, words) = no(w.call("orrery.request", open(Some("Work"))));
+        assert_eq!(code, "account-unknown");
+        assert!(words.contains(why), "{words}");
+        assert!(opened.lock().is_empty());
+        let list = w.call("orrery.sessions", Value::Null).unwrap();
+        let said = list["ownDefaults"]["accounts"][0]["why"].as_str();
+        assert!(said.unwrap().contains(why), "{list}");
+    }
 }
 
 /// Work was removed with sessions on it: a usual account called Work would take them.

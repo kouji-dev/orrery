@@ -331,6 +331,22 @@ a folder of its own, and a private and a work session run at the same time.
    to use a folder you have already. **The one you use now is called** is optional, and is **Usual** when empty.
 3. **Sign in** adds the account and picks it. **Create** opens the agent, which asks you to sign in, in its own terminal.
 
+GitHub Copilot and Gemini CLI keep their settings and conversations in the folder, but their sign-in does not move with it. Their
+added accounts use a **key** of their own. Orrery asks for it at each start and never keeps it, so you type where it comes
+from, in **Where its key comes from**:
+
+| Type | Example | Then |
+|---|---|---|
+| A command that prints the key | `gh auth token --user me-work` | For GitHub Copilot, with the accounts you signed `gh` in to. A password manager's command works too |
+| `$NAME` of a variable | `$WORK_GEMINI_KEY` | For a key from Google AI Studio, say. Set the variable for your user, then close Orrery and open it again |
+
+Type the variable's name, never the key itself. **Add account** asks for the key once, and adds nothing when it does not
+come, or when it is the key of another account. Under the boxes you then read its folder and its source:
+`~/.copilot-work · key from gh`.
+
+The first time Gemini CLI starts in a new folder it asks how to sign in: **pick the API key**. Its Google sign-in is one
+for the whole computer, so the session would not be on the account its header names.
+
 From then on New session shows a box for each account (arrows move the pick), and the folder picks the one it used last.
 
 - **Which account a session uses** is in a tag in its pane's header, in its tab's tooltip, beside **Edit session…** in its
@@ -354,6 +370,7 @@ reason goes when what it names has changed:
 |---|---|
 | The account's folder is not there | **Make it** (empty: you sign in again), or **Edit session** |
 | Your file has no account of that name | **Edit session**, or **Open config-ade.toml** |
+| The account's key could not be had: its command failed, printed no key or took over 10 seconds, or its variable is not set | Put right what it says, then **Start session**; or **Edit session**, or **Open config-ade.toml** |
 | The agent's extension does not know accounts | **Add-ons** |
 | The session is on another machine | **Edit session** |
 | A repository's own file names the account | **Open the file** |
@@ -366,6 +383,12 @@ By hand, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml):
 agent  = "claude"
 name   = "Work"
 folder = "~/.claude-work"
+
+[[new-session.accounts]]   # an agent whose account needs a key
+agent  = "copilot"
+name   = "Work"
+folder = "~/.copilot-work"
+key    = ["gh", "auth", "token", "--user", "me-work"]   # or "$WORK_KEY", a variable
 
 [[new-session.accounts]]   # optional: a name for the usual one
 agent  = "claude"
@@ -385,8 +408,18 @@ account = "Work"
 
 **Limits:**
 
-- Claude Code, Codex and pi only, on this computer, in the desktop app.
-- **Orrery keeps the name and the folder.** It never reads the sign-in: "signed in" is what the agent says of itself. Two
+- Claude Code, Codex, pi, GitHub Copilot and Gemini CLI, on this computer, in the desktop app. Cursor has no accounts.
+- **GitHub Copilot and Gemini CLI were not tried with two accounts.** What Orrery sets for them comes from what is known of
+  their variables. Check the first session of an account in the agent itself.
+- **A key is in the environment of everything its agent runs,** tests and scripts too.
+- **Two keys of one person are not noticed,** nor a key of the person your usual account is signed in as: Orrery cannot read
+  the sign-in Copilot and Gemini CLI store. Only the same key twice is refused.
+- Nothing says before a first prompt whether the key is accepted: the agent says it.
+- **A key that changes reaches a session at its next start.** A variable set after Orrery was opened is seen once Orrery is
+  opened again.
+- A key's command runs without a shell (no pipe, no `$NAME` in it), in an empty folder, for 10 seconds at most.
+- If you set `GEMINI_CLI_HOME` yourself, an account's folder must be outside that one.
+- **Orrery keeps the name, the folder and where a key comes from,** never the key. It never reads the sign-in: "signed in" is what the agent says of itself. Two
   folders signed in to the same person are not noticed.
 - **An account is a whole folder.** Settings, permissions, MCP servers and conversations of one are not in the other. A new
   one starts empty.
@@ -397,7 +430,7 @@ account = "Work"
   (AWS, Google Cloud, Azure) is not taken away.
 - **A Console sign-in without a key is not kept apart by Claude Code.** Adding an account refuses when it sees one; making one
   later, in either account, reaches both and signs the claude.ai one out.
-- **pi does not say whether it is signed in:** nothing warns you before a first prompt.
+- **pi, GitHub Copilot and Gemini CLI do not say whether they are signed in:** nothing warns you before a first prompt.
 - A name has 1 to 32 characters, and is used once for each agent. **Usual** is the word for the account you had before: no
   added one takes it. A name for that one cannot be one that sessions or folders still use: they would move to it. A folder cannot be the usual one, another account's, or
   inside or around one of those.
@@ -407,7 +440,7 @@ account = "Work"
 - A folder of a repository's own list does not remember an account.
 - `claude --continue` typed by you in a shell reads the usual folder.
 - **Orrery opened from a session on an added account does not know a `CLAUDE_CONFIG_DIR` (`CODEX_HOME`,
-  `PI_CODING_AGENT_DIR`) you had set yourself:** that session replaced it. The usual account is then the agent's default
+  `PI_CODING_AGENT_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`) you had set yourself:** that session replaced it. The usual account is then the agent's default
   folder, and its row says so; an added account on your own folder is not noticed. Open Orrery from outside its sessions.
 - **Before going back to an older version:** it does not start a session on an added account. Remove its `account` line there.
 
@@ -1635,7 +1668,7 @@ Limits:
 - **An account gets the skill when you add it**, if the agent's usual folder has it, and never at a start: `skills.install` does not name accounts. One you write in the file by hand waits for **Install** on its row.
 - **An agent installed later** is picked up at a start only when the key is `"all"`; with a list or `"off"`, use Settings › Skill.
 - **With Codex installed,** pi and Gemini CLI see the skill twice, under one name: they also read Codex's folder.
-- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like are ignored: the usual folders
+- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME` and the like are ignored: the usual folders
   are written, and those of [the accounts you added](#two-accounts-of-one-agent).
 
 ### Coming from another app
