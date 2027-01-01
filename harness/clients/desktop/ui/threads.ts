@@ -5,6 +5,7 @@
 export type Place =
   | { file: string; lines?: [number, number]; side?: "new" | "old"; quote?: string; before?: string; after?: string; label?: string }
   | { view: string; at: string; label: string; quote?: string }
+  | { file?: string; label?: string; picture: { id: string; x: number; y: number; n?: number } }
   | Record<string, never>;
 export type By = { kind: "person" } | { kind: "agent"; session: string; name: string; agent: string } | { kind: "extension"; ext: string; title: string };
 export interface Comment {
@@ -207,8 +208,9 @@ export function rowsOf(all: readonly Entry[], f: Filter, o: { only?: string; sto
   return out;
 }
 
-const spot = (t: Thread): [string, number] => ("file" in t.place ? [String(t.place.file), t.place.lines?.[0] ?? 0] : ["", 0]);
-/** The open thread after `last`, the session's own order: by file, then by line; after the last one, the first. */
+const spot = ({ place: p }: Thread): [string, number] =>
+  "picture" in p ? [p.file ?? p.label ?? "", p.picture.n ?? 0] : "file" in p ? [String(p.file), p.lines?.[0] ?? 0] : ["", 0];
+/** The open thread after `last`, the session's own order: by file, then by line or a picture's number; after the last one, the first. */
 export function nextOpen(all: readonly Entry[], last?: string): { session: string; thread: string } | null {
   const line = inOrder(all).flatMap((e) =>
     e.threads
@@ -253,7 +255,8 @@ export class Drafts {
     else this.kept.delete(key);
   }
 }
-const spotKey = (p: Place): unknown => ("file" in p ? [p.file, p.side ?? "new", ...(p.lines ?? []), p.label ?? ""] : "at" in p ? [p.view, p.at] : []);
+const spotKey = (p: Place): unknown =>
+  "picture" in p ? [p.picture.id, p.picture.x, p.picture.y] : "file" in p ? [p.file, p.side ?? "new", ...(p.lines ?? []), p.label ?? ""] : "at" in p ? [p.view, p.at] : [];
 
 /**
  * One of the four colours of a session or an extension, picked from its id (ASCII) as the host picks it for the views

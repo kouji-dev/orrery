@@ -16,7 +16,7 @@ import { Canvas, cleanup, computed, effect, host, Image, keymap, Scroll, signal,
 import { fileIconDrawing, fileIconId } from "./file-icons.js";
 import { clockText, keyText as keyTextOn } from "./text.js";
 // Types only: the compiler drops the line, as in `app.ts`.
-import type { Found, Mark as ThreadInfo, MarkBy, Place } from "../../../app-sdk-ts/src/index";
+import type { Found, Mark as ThreadInfo, MarkBy, PicturePlace, Place } from "../../../app-sdk-ts/src/index";
 export { clockText, cutMiddle } from "./text.js";
 import { ContextMenu as NshContextMenu, DataTable, DiffView, Input, Menu as NshMenu, MenuItem as NshMenuItem, MenuSeparator as NshMenuSeparator, Submenu as NshSubmenu, TextView, Tree as NshTree } from "nsh/base";
 
@@ -2446,12 +2446,13 @@ const comments = (n: number) => (n === 1 ? "1 comment" : `${n} comments`);
 
 /**
  * A thread's circle (`.th-pin`): how many comments it has, in the colour of who began it; `✓` on a quiet ground once
- * resolved. `size` is its width (24); `on` rings it, its card open. A terminal draws `(3)`.
+ * resolved. `size` is its width (24); `on` rings it, its card open; `text` stands in it in place of the count, the number
+ * of a spot on a picture. A terminal draws `(3)`.
  */
-export function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; onPress?: (e?: any) => void }) {
+export function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; text?: string; onPress?: (e?: any) => void }) {
   const done = () => p.of.state === "resolved";
-  const text = () => (done() ? "✓" : countText(p.of.comments));
-  const said = () => `${comments(p.of.comments)}, begun by ${p.of.by.label}${done() ? ", resolved" : p.of.toSend ? `, ${p.of.toSend} to send` : ""}`;
+  const text = () => (done() ? "✓" : (p.text ?? countText(p.of.comments)));
+  const said = () => `${p.text ? `Number ${p.text}, ` : ""}${comments(p.of.comments)}, begun by ${p.of.by.label}${done() ? ", resolved" : p.of.toSend ? `, ${p.of.toSend} to send` : ""}`;
   const who = () => (done() ? undefined : whoTone(p.of.by.tone));
   if (!desktop) return <Text onPress={p.onPress} style={{ color: who() ?? tone("d") }}>{`(${text()})`}</Text>;
   const z = () => p.size ?? 24;
@@ -2478,8 +2479,13 @@ export function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; onP
   );
 }
 
-/** Where a thread stands, in words: `src/cart.ts · line 40`; `at` is where `threads.find` found it now. */
+/** Where a thread stands, in words: `src/cart.ts · line 40`, `shots/login.png · number 2`; `at` is where `threads.find` found it now. */
 export function threadPlace(place: Place, at?: Found | null): string {
+  if ("picture" in place && place.picture) {
+    const { n, x, y } = (place as PicturePlace).picture;
+    // No number before it is written.
+    return `${place.file ?? place.label ?? "A picture"} · ${n ? `number ${n}` : `${x} % from the left, ${y} % from the top`}`;
+  }
   if (!("file" in place)) return String((place as { label?: string }).label ?? "The whole work");
   const l = at?.lines ?? place.lines;
   const where = !l ? place.label : `${place.side === "old" ? "deleted " : ""}${l[0] === l[1] ? `line ${l[0]}` : `lines ${l[0]} to ${l[1]}`}`;
@@ -2597,10 +2603,10 @@ export function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: 
 
 /**
  * Over a file or its diff: how many of its open threads (`of`) stand on no line of it now, their ids not in `found`.
- * Nothing when each has its line, or was never on one. A press is `threads.open(undefined, at)`, the session's list.
+ * So for a picture: those on an earlier one of that file. Nothing when each has its line, or was never on one. A press is `threads.open(undefined, at)`, the session's list.
  */
 export function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: any) => void }) {
-  const n = () => p.of.filter((m) => m.state === "open" && "file" in m.place && m.place.lines && !p.found.includes(m.thread)).length;
+  const n = () => p.of.filter((m) => m.state === "open" && "file" in m.place && (m.place.lines || "picture" in m.place) && !p.found.includes(m.thread)).length;
   const said = () => `${comments(n())} cannot be found here now`;
   return (
     <View style={{ flexDirection: "column", flexShrink: 0 }}>

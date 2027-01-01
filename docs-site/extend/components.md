@@ -239,7 +239,7 @@ The app keeps the comments of a session; a view draws where they are ([Comments]
 
 | Part | Draws | Props |
 |---|---|---|
-| `ThreadMark` | The circle: the number of comments, in the colour of who began the thread, `✓` once resolved. Its tooltip says it in words | `of`, `size` (24; 17 in a list's row), `on` (ringed, its card open), `onPress(e)` |
+| `ThreadMark` | The circle: the number of comments, in the colour of who began the thread, `✓` once resolved. Its tooltip says it in words | `of`, `size` (24; 17 in a list's row), `on` (ringed, its card open), `text` (stands in it in place of the count: the number of a spot on a picture), `onPress(e)` |
 | `ThreadNote` | The words: who, when, the text, what is not sent yet, *says it is done* for an agent that did (`words[].done`), then **Reply** and **Resolve…**. Between lines it folds to its circle; with `onClose` it is a card 360 points wide to float beside a line | `of`, `at` (what `threads.find` answered: it says when the place moved or changed), `onOpen(at)`, `onClose` |
 | `ThreadsLost` | Over the file: "2 comments cannot be found here now", how many open threads stand on no line of it. Nothing when each has its line | `of` (the file's threads), `found` (the ids `threads.find` placed), `onPress(e)`: pass it to `threads.open` with no thread, the session's list |
 

@@ -70,17 +70,19 @@ export function askPicked(text: string) {
   return true;
 }
 
-/** The threads whose words float beside a line, and where (the view's points). */
+/** A thread to read, at its lines or on a picture (no `at`). */
+type Noted = Pick<Spot, "of"> & Partial<Spot>;
+/** The threads whose words float beside a line or a picture's number, and where (the view's points). */
 export const reading = signal<{ path: string; ids: string[]; at: Point } | null>(null);
 /** Float the words of `of` at the press; with nowhere to, the app's card. */
-export function read(a: { root: string; path: string }, of: Spot[], at?: Point) {
+export function read(a: { root: string; path: string }, of: Noted[], at?: Point) {
   if (!of.length) return;
   if (at) reading.set({ path: a.path, ids: of.map((s) => s.of.thread), at });
   else void threads?.open(of[0].of.thread, undefined, session(a));
 }
 
-/** The threads being read, beside their line: kept inside the view (`size`), above the line in its lower half. Esc closes. */
-export function Reading(p: { path: string; root: string; spots: () => Spot[]; size: () => { width: number; height: number } }) {
+/** The threads being read, beside their line: kept inside the view (`size`), above the line in its lower half. Esc closes. `session`: theirs, where the file's folder does not say it. */
+export function Reading(p: { path: string; root: string; session?: string; spots: () => Noted[]; size: () => { width: number; height: number } }) {
   const r = reading()!;
   const close = () => reading.set(null);
   cleanup(keymap.bind("escape", close, { when: "always" }));
@@ -92,7 +94,7 @@ export function Reading(p: { path: string; root: string; spots: () => Spot[]; si
         .spots()
         .filter((s) => r.ids.includes(s.of.thread))
         .map((s) => (
-          <kit.ThreadNote of={s.of} at={s.at} onClose={close} onOpen={(at) => (close(), void threads?.open(s.of.thread, at, session(p)))} />
+          <kit.ThreadNote of={s.of} at={s.at} onClose={close} onOpen={(at) => (close(), void threads?.open(s.of.thread, at, p.session ?? session(p)))} />
         ))}
     </View>
   );

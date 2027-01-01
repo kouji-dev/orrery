@@ -382,8 +382,15 @@ export declare function whoTone(tone: number): string | undefined;
  * `Mark` of `threads.of()`; the press's event is what `threads.open(of.thread, event)` takes. `size` is its width
  * (24); `on` rings it, its card open. An app before decision 0217 has none: read it from `import * as kit`.
  */
-export declare function ThreadMark(p: { of: ThreadInfo; size?: number; on?: boolean; onPress?: (e?: PressAt) => void }): El;
-/** Where a thread stands, in words: `src/cart.ts · line 40`; `at` is where `threads.find` found it now. */
+export declare function ThreadMark(p: {
+  of: ThreadInfo;
+  size?: number;
+  on?: boolean;
+  /** Stands in it in place of the count, and is said in its label: the number of a spot on a picture. An older app draws the count. */
+  text?: string;
+  onPress?: (e?: PressAt) => void;
+}): El;
+/** Where a thread stands, in words: `src/cart.ts · line 40`, `shots/login.png · number 2`; `at` is where `threads.find` found it now. */
 export declare function threadPlace(place: Place, at?: Found | null): string;
 /**
  * A thread's words between the lines of a diff (a `DiffView` annotation), folding to its circle; or, with `onClose`,
@@ -394,7 +401,7 @@ export declare function threadPlace(place: Place, at?: Found | null): string;
 export declare function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: { x: number; y: number }) => void; onClose?: Press }): El;
 /**
  * Over a file or its diff: "2 comments cannot be found here now", how many of its open threads (`of`) stand on no line
- * of it, their ids not in `found`. Nothing when each has its line. A press is `threads.open(undefined, at)`.
+ * of it, their ids not in `found`; for a picture, those on an earlier one of that file. Nothing when each has its line. A press is `threads.open(undefined, at)`.
  */
 export declare function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: PressAt) => void }): El;
 /**

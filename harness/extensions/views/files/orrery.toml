@@ -11,12 +11,13 @@
 # save written to `.orrery/history/` in the session's folder (a `write`, its folders `fs.mkdir`, old copies `fs.remove`).
 # The Markdown preview opens web and mail links (`openUrl`, `ui = ["links"]`). A comment is the app's (`threads`, decision
 # 0217); in an app from before it goes into Review's queue (`run("review.comment", ...)`, `ui = ["run:review.comment"]`).
+# A png or jpg takes comments spot by spot (`threads.picture`, decision 0227), and the app opens one with `open-picture`.
 api = "orrery-ext/2"
 runtime = "none"
 
 [extension]
 id = "files"
-version = "0.2.5"
+version = "0.2.6"
 
 [listing]
 title       = "Files"

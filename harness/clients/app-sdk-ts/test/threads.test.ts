@@ -88,6 +88,22 @@ describe("threads", () => {
     expect(threads.find(place, "zero()\none()\ntwo()\nthree()")).toEqual({ lines: [3, 3], as: "moved" });
   });
 
+  it("picture_names_the_session_and_answers_what_the_app_says", async () => {
+    const picture = { id: "abcdefgh234567ab", src: "data:image/png;base64,AA==", width: 4, height: 2, file: "a.png", kept: false, session: "s-api" };
+    app.answers["threads.picture /shop/a.png"] = picture;
+    expect(await threads.picture("/shop/a.png", "t-01")).toEqual({ ok: true, value: picture });
+    app.answers["threads.picture /shop/b.png"] = refuse("the picture is over 5 MB", "save it smaller");
+    expect(await threads.picture("/shop/b.png")).toMatchObject({ ok: false, refused: { fix: "save it smaller" } });
+    // With no session open the app decides: a copy of its own says its session by its path.
+    app.setState({ desk: { ...DESK, sessions: [] } });
+    await threads.picture("/home/a.png");
+    expect(asks()).toEqual([
+      ["picture", { path: "/shop/a.png", session: "s-api" }],
+      ["picture", { path: "/shop/b.png", session: "s-api" }],
+      ["picture", { path: "/home/a.png" }],
+    ]);
+  });
+
   it("the package and the app find places with the same code", () => {
     const at = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
     expect(at("../src/places.ts")).toBe(at("../../app/ui/sdk/places.ts"));

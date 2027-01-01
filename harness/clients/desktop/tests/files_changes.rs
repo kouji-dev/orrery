@@ -102,6 +102,8 @@ struct Disk {
     committed: Vec<(String, String)>,
     settings: Value,
     calls: Vec<Value>,
+    /// The app refuses `threads.picture`.
+    no_picture: bool,
 }
 
 /// The view `entry` of Files, as the desktop window loads it (`window.rs`: `window` and `desktop` set), its host
@@ -116,14 +118,17 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     let calls = Arc::clone(&disk);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
-        let settings = {
+        let (settings, no_picture) = {
             let mut disk = calls.lock().unwrap();
             disk.calls.push(json!({ "app": d }));
-            disk.settings.clone()
+            (disk.settings.clone(), disk.no_picture)
         };
         match d["op"].as_str().unwrap_or_default() {
             "state" => call.resolve(json!({ "focused": tab, "tabs": [tab], "theme": { "colour": true, "look": "dark" }, "settings": settings, "shared": {}, "desk": { "folders": [], "tabs": [], "panes": [], "sessions": [{ "id": "api", "sessionId": "s-api", "name": "api", "dir": ROOT, "machine": orrery_app::machines::LOCAL, "running": true }] } })),
             "props" => call.resolve(props.clone()),
+            "threads" if no_picture && d["ask"] == "picture" => {
+                call.reply(Err(refused("it has too many pixels", "Make it smaller")))
+            }
             _ => call.resolve(Value::Null),
         }
     });
@@ -654,31 +659,42 @@ fn a_file_dragged_onto_a_folder_moves_into_it() {
 /// A tiny png: one pixel.
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/// An image opened in a file tab shows as an Image, with its file size, and no editor reads it as text.
+/// An image opened in a file tab shows as an Image, with its file size, and no editor reads it as text. So it does in an
+/// app that gives no picture to comment on, and when the app refuses it: alt+m then says why.
 #[test]
 fn an_image_opens_as_a_picture() {
-    let disk = shop();
-    let path = format!(r"{ROOT}\logo.png");
-    disk.lock()
-        .unwrap()
-        .images
-        .push((path.clone(), PNG.to_owned()));
-    let mut app = files_view(
-        "views/file.tsx",
-        Arc::clone(&disk),
-        pane_props(&path, Some(ROOT)),
-    );
-    app.wait_for("id:file-image").unwrap();
-    app.wait_for("text:/ B/").unwrap();
-    let reads: Vec<Value> = disk
-        .lock()
-        .unwrap()
-        .calls
-        .iter()
-        .filter(|c| c["t"] == "view.read")
-        .cloned()
-        .collect();
-    assert!(reads.is_empty(), "an image was read as text: {reads:?}");
+    for refuses in [false, true] {
+        let disk = shop();
+        let path = format!(r"{ROOT}\logo.png");
+        {
+            let mut d = disk.lock().unwrap();
+            d.images.push((path.clone(), PNG.to_owned()));
+            d.no_picture = refuses;
+        }
+        let mut app = files_view(
+            "views/file.tsx",
+            Arc::clone(&disk),
+            pane_props(&path, Some(ROOT)),
+        );
+        app.wait_for("id:file-image").unwrap();
+        app.wait_for("text:/ B/").unwrap();
+        app.press_key("alt+m").unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        assert!(!app.shows("Done"), "no comments on it");
+        let calls = disk.lock().unwrap().calls.clone();
+        if refuses {
+            assert!(
+                calls
+                    .iter()
+                    .any(|c| c["app"]["op"] == "notify" && c.to_string().contains("too many pixels")),
+                "not said why: {calls:?}"
+            );
+        }
+        assert!(
+            calls.iter().all(|c| c["t"] != "view.read"),
+            "an image was read as text: {calls:?}"
+        );
+    }
 }
 
 /// `autosave = "delay"`: a second after the last edit the file is written, once.

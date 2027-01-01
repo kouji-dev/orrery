@@ -1400,6 +1400,10 @@ reads it: PowerShell's single quotes, cmd's double quotes, a POSIX shell's singl
 double quotes only when it has a space. Text pastes as one bracketed paste when the program asked for
 one.
 
+After a pasted image the bottom of the window says **Picture pasted** for 8 seconds, with **Comment on it**: the picture opens in
+Files, and you [press the places you mean](desktop-extensions.md#comment-on-a-picture). Without Files, or with an older one, only the
+path is typed.
+
 What you paste or drop is only text: control characters are taken out, tabs and line breaks stay, so nothing hidden in
 it can press a key or end the paste early.
 
@@ -1438,7 +1442,8 @@ one waits for your answer, another text is refused and its extension keeps it.
   or save the image and drop the file). Images over 20 MB are refused.
 - **The program must ask for bracketed paste:** agent CLIs, bash and zsh do; a program that does not hears nothing
   of an image paste.
-- **Kept for 7 days:** pasted images older than that are removed when Orrery starts and at the next paste.
+- **Kept for 7 days:** pasted images older than that are removed when Orrery starts and at the next paste. One you commented
+  on stays until its comments are cleared.
 - **On this computer only:** in a session on another machine a paste of an image or a drop is refused (the file is
   here, not there).
 
@@ -1495,7 +1500,7 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 
 ### Comments
 
-What you write beside a line in Changes, Files or Review, on a ticket in Backlog or on a part of a web page, is a **comment** of that session
+What you write beside a line in Changes, Files or Review, on a spot of a picture, on a ticket in Backlog or on a part of a web page, is a **comment** of that session
 ([where to press](desktop-extensions.md#comments-for-the-agent)). It stays, sent or not, through a restart and a rename,
 until you resolve it.
 
@@ -1509,8 +1514,8 @@ Both buttons are there only while a comment is open. The top bar's also shows wh
 or belong to a session that is gone.
 
 - **The list:** **Open**, **To send** and **Resolved** filter it. `↑` `↓` walk, `enter` opens, `esc` closes. A press
-  brings the session to the front, opens the file at its line (a deleted line opens Changes) and shows the comment
-  over it. Where an agent wrote last the row says **your turn**, or **says it is done**; where it was sent the last
+  brings the session to the front, opens the file at its line (a deleted line opens Changes) or the picture, and shows
+  the comment over it. Where an agent wrote last the row says **your turn**, or **says it is done**; where it was sent the last
   comment and stopped without an answer, **the agent stopped**. Those rows come first in their session.
 - **A comment and its answers:** who wrote each one, when, and whether it was sent. You are **You**. An agent has its
   session's name and the tag `agent`, an extension its title and the tag `extension`. Write in the field at the
@@ -1581,7 +1586,8 @@ or belong to a session that is gone.
 - **`esc`, ✕ or a press elsewhere in Orrery closes it.** Another app in front leaves it open, and so does a press inside a web page: the keys stay with the comment until you close it. Words you had not written yet
   come back at the same place, until you close Orrery's window: they are not on disk.
 - **The list and the card cover part of what is under them.** Nothing is resized for them.
-- **Text only:** your words are Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its
+- **Text only:** your words are Markdown, with no picture in them and no HTML. To show a picture,
+  [comment on it](desktop-extensions.md#comment-on-a-picture). Rest the pointer on a link to see its address: its
   words can say anything. An agent's words are plain text: a link in them is not one to press.
 - **On a web page** the list shows the session, then the page at the part
   ([Comment on a page](#comment-on-a-page)). **On a ticket** it opens the comment, not the ticket.

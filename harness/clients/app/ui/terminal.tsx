@@ -8,7 +8,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 
 /** The terminals, by tab id, drawn at another client's size: their pane says so. */
 export const sizedElsewhere = signal<Record<string, boolean>>({});
-import { alive, CH, CW, askFrom, fromNode, LOCAL, pressing, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { alive, CH, CW, askFrom, desktopCommands, fromNode, LOCAL, pressing, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
 import { ANSI_DARK, ANSI_LIGHT, asText, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, isKey, MATCH_CAP, pathOfUri, quotePath, textBetween, titles, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
@@ -546,8 +546,12 @@ export function AgentTerminal(p: {
   // shortcut: a program that asked for no bracketed paste hears nothing of an empty paste, so it gets no image.
   const pasteImage = () => {
     if (away()) return;
-    call<{ path: string | null }>("pasteImage").then(
-      (r) => (r?.path ? typePaths([r.path]) : say("✗ The clipboard holds no text and no image: copy what to paste first", "mistake")),
+    call<{ path: string | null; comments?: boolean }>("pasteImage").then(
+      (r) => {
+        if (!r?.path) return say("✗ The clipboard holds no text and no image: copy what to paste first", "mistake");
+        typePaths([r.path]);
+        if (r.comments) desktopCommands.pasted?.(tab, r.path);
+      },
       (e) => say(`✗ The image was not pasted: ${explain(e)}`),
     );
   };

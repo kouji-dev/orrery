@@ -25,8 +25,23 @@ export interface OwnPlace {
   label: string;
   quote?: string;
 }
-/** What a thread is about: lines of a file, a thing of an extension's own, or `{}`, the session's whole work. */
-export type Place = FilePlace | OwnPlace | Record<string, never>;
+/**
+ * A spot of a png or jpg, as `threads.picture` gave it. With `file`, a picture of the session's folder; with `label`, its
+ * name, one the app alone keeps. Never both.
+ */
+export interface PicturePlace {
+  file?: string;
+  label?: string;
+  /** `id` is the picture's own, as it was answered; `x` and `y` are percent from its top left, 0 to 100, kept to one decimal. */
+  picture: { id: string; x: number; y: number; /** The number of the spot on that picture, from 1. The app gives it. */ readonly n?: number };
+  lines?: never;
+  side?: never;
+  quote?: never;
+  before?: never;
+  after?: never;
+}
+/** What a thread is about: lines of a file, a spot of a picture, a thing of an extension's own, or `{}`, the session's whole work. */
+export type Place = FilePlace | PicturePlace | OwnPlace | Record<string, never>;
 
 /** Where a place stands in a text now: `moved` from its lines, or `changed`, the text between its neighbours. */
 export interface Found {

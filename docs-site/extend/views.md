@@ -476,6 +476,8 @@ A **place** is what the comment is about:
 - **lines of a file:** `{ file, lines, side?, quote?, before?, after?, label? }`. `file` is from the repository's top (no
   repository: from the session's folder). `threads.place(file, text, [12, 14])` makes one from the file's text.
   `side: "old"` is a deleted line of a diff, numbered in the text before the change;
+- **a spot of a picture:** `{ file, picture: { id, x, y } }`, or `label` in place of `file` for a picture that is in no folder of the
+  session. `x` and `y` are percents from the top left, 0 to 100. The app adds `n`, the number of the spot on that picture;
 - **a thing of your own:** `{ at, label, quote? }`. `at` is its id in your extension, `label` its name for the person;
 - **`{}`:** the session's whole work.
 
@@ -508,6 +510,17 @@ export function Ticket(p: { id: string; title: string; body: string }) {
 - **`open`** shows a thread's card; with no thread, the session's list.
 - **`find`** looks for a file's place in the text as it is now: `{ lines, as }`, where `as` is `same`, `moved` or
   `changed` (its text went, the lines around it did not). `null`: nowhere, or in two places it cannot tell apart.
+- **`picture`** gives a png or a jpg to comment on: `{ id, src, width, height, file, kept, session }`. Draw `src`, and give `id` back in
+  the place. `file` is the name its places have, from the top of the session's repository. In `write` you can give that or the
+  absolute path. A photo that its EXIF data turns comes upright, and the percents are of that. Draw the spots of the threads
+  whose `place.picture.id` is this `id`: the others are on an earlier picture of the same file. `kept` says it is the app's own copy,
+  which has no `file`, never changes and which `watch` refuses. It needs `[requires] read`:
+
+  ```ts
+  const r = await threads.picture(path);
+  if (r.ok) await threads.write({ file: path, picture: { id: r.value.id, x: 41.2, y: 18.5 } }, e);
+  ```
+
 - **`session`** is a `DeskSession.sessionId` or an `Agent.id`; left out, the session `followed()` names.
 - **In a diff,** give `DiffView` an `annotations` entry per thread and draw `ThreadNote` in `renderAnnotation`;
   **beside a line,** float a `ThreadNote` with `onClose` ([Comments in your view](components.md#comments-in-your-view)).
@@ -522,8 +535,12 @@ export function Ticket(p: { id: string; title: string; body: string }) {
   });
   ```
 
+- **To open the pictures the person comments on,** add the command `open-picture` in a view that always runs, as Files does.
+  The app calls it with the picture's path, the session's folder, and `"comment"` when the next press is to comment. After a
+  paste and from the list, it runs the first one it finds; with none, it offers nothing.
 - **In a test,** the double's `state.threads` (by `sessionId`, with that session in `state.desk`) is what `of` lists.
-  `write` adds one, or answers the table's `threads.write` (`null`: the person closed the box).
+  `write` adds one, or answers the table's `threads.write` (`null`: the person closed the box). `picture` answers the
+  table's `threads.picture <path>`.
 
 Limits:
 
@@ -537,6 +554,9 @@ Limits:
   on this computer, not to the repository: a colleague does not see them, and deleting the session deletes them.
 - **A place is found by its text,** never by its number alone. A renamed file loses its circles until it has its old name.
   A text over 2 MB is not searched: a comment there shows only while its lines have not moved.
+- **A picture is a png or a jpg,** up to 5 MB and 40 million pixels, in the folder of a session of this computer. Any other is
+  refused with the fix, and so is the 21st picture of a session. A `write` on a file that changed since `picture` gave it is
+  refused: ask for it again. An app from before this has `threads` without `picture`: look before you call.
 - **Without `<id>.show-comment`** a thread pressed in the app's list opens its card, and the card has no **Open**.
 - **`view` in an `at` place is written by the app** and dropped from what you send.
 - **Not in a Rust view** yet, and not in the terminal.

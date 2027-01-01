@@ -4,7 +4,7 @@
 // The names are the extension API: invariant 10 (stable by rule) applies from their first release.
 
 import { findPlace, placeIn, type FilePlace, type Found, type Place } from "./places";
-export type { FilePlace, Found, OwnPlace, Place } from "./places";
+export type { FilePlace, Found, OwnPlace, PicturePlace, Place } from "./places";
 
 /** Why a machine call did not run, and what to do (invariant 11: a denial is a value, never a throw). */
 export interface Refusal {
@@ -509,6 +509,22 @@ export interface PressAt {
   y?: number;
   pagePosition?: { x: number; y: number };
 }
+/** A picture to comment on, as the person sees it: a photo whose EXIF turns it comes upright, and percents are of that. */
+export interface Picture {
+  /** What a place names (`PicturePlace.picture.id`): another one as soon as the file changes. */
+  id: string;
+  /** A `data:` URL. */
+  src: string;
+  /** In pixels. */
+  width: number;
+  height: number;
+  /** What the places on it name it by (`PicturePlace.file`), from the top of the session's repository; none for a `kept` one. */
+  file?: string;
+  /** The app's own copy of a picture that was commented on, not the file: it never changes, and `watch` refuses it. */
+  kept: boolean;
+  /** The `sessionId` its comments go to. */
+  session: string;
+}
 
 /**
  * The comments of a session, from any view. The app draws the box, the list, Resolve and Send, and keeps the words; a
@@ -525,6 +541,13 @@ export interface Threads {
   write(place: Place, at?: PressAt, session?: string): Promise<Result<{ thread: string } | null>>;
   /** Shows a thread's card at the press, where it is read, answered and resolved; with no thread, the session's list. */
   open(thread?: string, at?: PressAt, session?: string): Promise<Result<void>>;
+  /**
+   * The png or jpg at `path`, to comment on a spot of it: `write({ file, picture: { id, x, y } })`. `path` is absolute, in
+   * the session's folder, or the one the app handed to `open-picture`. Needs `[requires] read`. Refused for any other
+   * kind, over 5 MB or 40 million pixels, and for a session of another computer. An app before decision 0227 has none:
+   * look before you call.
+   */
+  picture(path: string, session?: string): Promise<Result<Picture>>;
   /** Where a place stands in `text` now, or null when it cannot be told: gone, or there twice. Pure. */
   find(place: Place, text: string): Found | null;
   /** The place of `lines` (from 1, both ends in) of `file`, whose text is `text`, with what `find` needs later. Pure. */
@@ -577,8 +600,8 @@ export interface AppBridge {
   worktreePath(top: string, branch: string): Promise<Result<string>>;
   /** The threads of the session with this lasting id. Reactive. */
   threadsOf(session: string): Mark[];
-  /** One ask of the `threads` op; `args.session` is always there. */
-  threadsAsk(ask: "write" | "open", args: Record<string, unknown>): Promise<Result<unknown>>;
+  /** One ask of the `threads` op; `args.session` is always there, but for a `picture` asked with no session open. */
+  threadsAsk(ask: "write" | "open" | "picture", args: Record<string, unknown>): Promise<Result<unknown>>;
 }
 
 const KEY = Symbol.for("orrery.app.bridge");
@@ -1025,6 +1048,11 @@ export const threads: Threads = {
     const id = lasting(session);
     if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
     return bridge().threadsAsk("open", { ...(thread ? { thread } : {}), ...(at ? { at: pointOf(at) } : {}), session: id }) as Promise<Result<void>>;
+  },
+  picture: (path, session) => {
+    const id = lasting(session);
+    // With no session the app still answers its own copies, whose path says theirs.
+    return bridge().threadsAsk("picture", { path, ...(id ? { session: id } : {}) }) as Promise<Result<Picture>>;
   },
   find: findPlace,
   place: placeIn,

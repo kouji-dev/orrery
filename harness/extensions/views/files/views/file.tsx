@@ -37,7 +37,7 @@
 // (`desk.pane().drawnBy`), and Text, in the file strip, shows it here, where it was left.
 //
 // On the desktop an image (png, jpg, jpeg, gif, webp, svg) shows as itself, fitted and never drawn larger than its
-// pixels, with its pixel and file size in the header; no editor. Autosave (`[extensions.files] autosave`): off, focus
+// pixels, with its pixel and file size in the header; no editor. A png or jpg takes comments (`image.tsx`). Autosave (`[extensions.files] autosave`): off, focus
 // (the text or its tab loses the focus) or delay (a second after the last edit); quiet when it works.
 //
 // Limits:
@@ -86,7 +86,8 @@
 //   256 MB, and a text is held twice while its parts are joined.
 // - An image over 5 MiB is not shown: its size and why. A remote image comes whole over the relay or SSH. Its size
 //   is in points: on a screen scaled over 100% a small image is drawn at its pixel count in points, not upscaled
-//   beyond that. A terminal shows an image as a binary file.
+//   beyond that. A terminal shows an image as a binary file. Comments on a png or jpg are on points, with a pointer;
+//   there is no zoom: a wider pane shows a large picture larger.
 // - Autosave never writes a file read lossy (not UTF-8), over 2 MB, changed on disk since it was read or deleted (the
 //   tab asks which to keep, as for any change on disk), and reads the file once before each write to know. Each autosave
 //   is a local history copy (30 kept). The setting is read when the view starts: reload it after changing it. A
@@ -112,7 +113,6 @@ import {
   Empty,
   Field,
   focusRing,
-  Image,
   keymap,
   MenuList,
   MenuRow,
@@ -139,6 +139,7 @@ import {
   foundText,
   isDeleted,
   isImage,
+  isKept,
   isModified,
   lf,
   hasLongLine,
@@ -148,7 +149,7 @@ import {
   loadChangedLines,
   loadCommitted,
   loadFile,
-  loadImage,
+  loadPicture,
   losesEdits,
   nextChange,
   openInPane,
@@ -161,7 +162,6 @@ import {
   samePath,
   saveText,
   serialByKey,
-  sizeText,
   toDisk,
   tooLarge,
   tooMany,
@@ -182,6 +182,8 @@ import { autosaveOf, autosaver } from "./autosave";
 // `commenting`: the comment dialog's question, named apart from the other questions here.
 import { isJson, jsonKeyDecorations } from "./syntax";
 import { ask, askPicked, asking as commenting, CommentDialog, decorationsOf, picked, PlusColumn, Reading, reading } from "./comment";
+import { marking, Picture, toggleMarking } from "./image";
+import { PICTURE, pinsOn } from "./picture";
 import { openOn, selectedLines, session as sessionFor, spotsIn, threadFile, threads, threadsAt } from "./review";
 import { fitted, remember, type ViewState } from "./viewstate";
 import { canTurn, loadLarge, loadPart, mb, movedOn, partText, type Turn } from "./parts";
@@ -504,7 +506,7 @@ export default function File() {
     }
     // An image is shown, never compared nor edited (the desktop: a terminal shows why it cannot).
     const img = desktop && isImage(p);
-    const [d, git] = await Promise.all([img ? loadImage(p) : readFile(p), img ? undefined : askGit(p)]);
+    const [d, git] = await Promise.all([img ? loadPicture(p, untracked(() => sessionFor({ path: p, root: root() })), threads?.picture) : readFile(p), img ? undefined : askGit(p)]);
     if (!d || !inEditor(p)) return; // a file picked meanwhile wins, and a viewer's is not held here
     // A pane restored while the node restarts (after an update) reads too early: try again, up to 5 times.
     if (!d.ok && /not connected/.test(d.why) && tries < 5) {
@@ -926,6 +928,9 @@ export default function File() {
       return void place.then(() => untracked(() => path() === p && drawn()) && doc.set(undefined));
     }
     up = p;
+    // Another file ends the comments on a picture, unless it was opened for them.
+    marking.set(p && pendingForm === "comment" ? p : null);
+    if (pendingForm === "comment") pendingForm = undefined;
     if (!p) return;
     // Another file: its changes are placed on their first one again (the last file's scroll is past a shorter one's end).
     placed = false;
@@ -962,11 +967,13 @@ export default function File() {
     }
     let unwatch: Unwatch | undefined;
     let over = false;
-    void watch(p, () => void changed(p)).then((r) => {
-      if (!r.ok) return;
-      if (over) r.value();
-      else unwatch = r.value;
-    });
+    // The app's copy of a picture never changes, and the node watches no folder of the app's.
+    if (!isKept(p))
+      void watch(p, () => void changed(p)).then((r) => {
+        if (!r.ok) return;
+        if (over) r.value();
+        else unwatch = r.value;
+      });
     cleanup(() => {
       over = true;
       unwatch?.();
@@ -1010,8 +1017,9 @@ export default function File() {
     });
   };
 
-  /** An agent's `files.show-*` for the file shown: its changes, its preview, or the blame or history panel. */
+  /** An agent's `files.show-*` for the file shown: its changes, its preview, or the blame or history panel; or its comments, for a picture. */
   function showForm(f: Form) {
+    if (f === "comment") return marking.set(untracked(path) ?? null);
     if (f === "changes") return setMode("changes");
     if (f === "preview") {
       if (!isMarkdown(untracked(path) ?? "")) return;
@@ -1110,6 +1118,7 @@ export default function File() {
   };
   const close = () => {
     if (untracked(recentShown)) return recentShown.set(false);
+    if (untracked(marking)) return marking.set(null);
     if (!untracked(bar)) return;
     bar.set(null);
     ed?.focus?.();
@@ -1136,9 +1145,11 @@ export default function File() {
       syncShown();
     });
 
-  /** alt+m: a comment on the preview's selection while the preview shows, else on the caret's line or the selected lines. */
+  /** alt+m: a comment on the preview's selection while the preview shows, else on the caret's line or the selected lines; on a picture, its Comment. */
   const commentKey = async () => {
     const p = path();
+    const i = untracked(image);
+    if (p && i) return toggleMarking({ path: p, root: untracked(root) }, i);
     if (!p || showing() !== "file" || untracked(doc)?.ok !== true || untracked(commenting)) return;
     if (untracked(big)) return notify("A file over 4 MB takes no comment: copy the lines into the session instead.");
     const form = isMarkdown(p) ? untracked(md) : "source";
@@ -1150,26 +1161,50 @@ export default function File() {
     const box = (await ed.rangeBounds({ start: s.head, end: s.head }))?.[0]?.pageBounds;
     ask({ path: p, root: untracked(root), ...selectedLines(s) }, untracked(text), box && { x: box.origin.x, y: box.origin.y + box.size.height });
   };
+  /** The picture shown, when the file is one. */
+  const image = computed(() => {
+    const d = doc();
+    return d?.ok ? d.image : undefined;
+  });
   /** The shown file's threads where they stand now: looked for at a save, and as the pointer comes over the + column. */
   const over = signal(0);
   /** The shown file as threads name it: asked of git once the session has a thread. */
   const named = signal<{ path: string; file: string } | undefined>(undefined);
   effect(() => {
     const p = path();
-    if (!p || named()?.path === p) return;
+    if (!p || isImage(p) || named()?.path === p) return;
     const a = { path: p, root: root() };
     if (threadsAt(a).length) void threadFile(a).then((file) => p === untracked(path) && named.set({ path: p, file }));
   });
   const mine = computed(() => {
     const p = path();
     const n = named();
+    const i = image();
+    // The app says what a picture's threads name it.
+    if (i) return threads && i.file ? openOn(threads.of(i.session), i.file) : [];
     if (isBig()) return [];
     return p && n?.path === p ? openOn(threadsAt({ path: p, root: root() }), n.file) : [];
   });
   const spots = computed(() => {
     base();
     over();
-    return mine().length && doc()?.ok ? spotsIn(mine(), named()!.file, () => untracked(text)) : [];
+    return mine().length && doc()?.ok && !image() ? spotsIn(mine(), named()!.file, () => untracked(text)) : [];
+  });
+  /** The shown picture's comments, by number. */
+  const pins = computed(() => {
+    const i = image();
+    return threads && i?.id ? pinsOn(threads.of(i.session), i.id) : [];
+  });
+  effect(() => {
+    const p = path();
+    const i = image();
+    if (!p || !i || i.id) return;
+    const a = { path: p, root: root() };
+    // Asked to open with comments on, and it takes none: say why.
+    if (marking() === p) return untracked(() => (marking.set(null), toggleMarking(a, i)));
+    // Its session was found after the picture was read (a restored tab, a session started since): asked again.
+    const id = sessionFor(a);
+    if (id && id !== i.session && PICTURE.test(p) && threads?.picture) untracked(() => void load(p));
   });
   const size = signal({ width: 0, height: 0 });
 
@@ -1229,7 +1264,7 @@ export default function File() {
   return (
     <View onLayout={(e: { bounds?: { size?: { width: number; height: number } } }) => e?.bounds?.size && size.set(e.bounds.size)} style={{ flexGrow: 1, flexDirection: "column", ...(desktop ? { backgroundColor: ds.bg, fontFamily: ds.ui } : {}) }}>
       {view()}
-      {reading() && reading()!.path === path() ? <Reading path={path()!} root={root()} spots={spots} size={size} /> : null}
+      {reading() && reading()!.path === path() ? <Reading path={path()!} root={root()} session={image()?.session} spots={() => (image() ? pins().map((of) => ({ of })) : spots())} size={size} /> : null}
       {recentShown() ? recentModal() : null}
       {restoring() ? restoreModal() : null}
       {commenting() ? <CommentDialog /> : null}
@@ -1530,40 +1565,6 @@ export default function File() {
     );
   }
 
-  /**
-   * An image (the desktop): fitted to the tab and never drawn larger than its own pixels, on the page's background
-   * as the old ADE showed it; its pixel size (once decoded) and file size in the header. No editor.
-   */
-  function imageForm(t: Open, src: string, bytes: number) {
-    const px = signal<{ width: number; height: number } | null>(null);
-    const broken = signal(false);
-    return (
-      <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, height: 28, gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
-          {crumbLine(t)}
-          <View style={{ flexGrow: 1 }} />
-          <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d }}>{px() ? `${px()!.width} × ${px()!.height} px · ${sizeText(bytes)}` : sizeText(bytes)}</Text>
-        </View>
-        {broken() ? (
-          <View style={{ flexGrow: 1, justifyContent: "center" }}>
-            <Empty text="Cannot show this image" icon="file" body={`${relative(t.root, t.path)} did not decode: it may be damaged. Open it in the system's app.`} />
-          </View>
-        ) : (
-          <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: ds.bg }}>
-            <Image
-              testID="file-image"
-              src={src}
-              accessibilityLabel={baseName(t.path)}
-              onLoad={(e: { size?: { width: number; height: number } }) => (e?.size?.width && e.size.height ? px.set(e.size) : broken.set(true))}
-              onError={() => broken.set(true)}
-              style={px() ? { width: "100%", height: "100%", maxWidth: px()!.width, maxHeight: px()!.height, objectFit: "contain" } : { width: 1, height: 1, opacity: 0 }}
-            />
-          </View>
-        )}
-      </View>
-    );
-  }
-
   /** Which part of the file is shown, and the way to the others. It wraps in a narrow pane. */
   function partRow(b: Big) {
     const busy = () => turning() === path();
@@ -1633,7 +1634,7 @@ export default function File() {
       return desktop ? <Text style={{ padding: 16, color: palette.d }}>{said()}</Text> : <Text>{said()}</Text>;
     }
     const deleted = gone();
-    if (d.ok && d.image) return imageForm(t, d.image.src, d.image.bytes);
+    if (d.ok && d.image) return <Picture path={t.path} root={t.root} of={d.image} crumb={() => crumbLine(t)} pins={pins} mine={mine} width={() => size().width} />;
     if (!d.ok && !deleted && desktop && cannotShow(d))
       return (
         <View style={{ flexGrow: 1, justifyContent: "center" }}>

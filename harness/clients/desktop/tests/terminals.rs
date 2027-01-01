@@ -491,6 +491,70 @@ fn a_paste_with_an_image_saves_it_and_types_its_path_bracketed() {
     node.wait_call(&mut app, "input", |d| d["text"] == "\x1b[200~hi\x1b[201~");
 }
 
+/// A picture pasted into a session: its path is typed as ever, then the footer offers to comment on it. The press keeps
+/// the picture and opens the copy. With no Files that opens one, or an app that keeps none, the path alone.
+#[test]
+fn a_pasted_picture_offers_comment_on_it() {
+    const PASTED: &str = "C:/Users/me/.orrery/tmp/paste/paste-1.png";
+    const COPY: &str = "C:/Users/me/.orrery/state/threads/pictures/s-1/abcdefgh234567ab/paste-1.png";
+    for (command, comments) in [
+        ("open-picture", true),
+        ("open-file", true),
+        ("open-picture", false),
+    ] {
+        let node = Node::new();
+        node.channel.handle("orrery.pasteImage", move |call| {
+            call.resolve(json!({ "path": PASTED, "comments": comments }))
+        });
+        node.answer(
+            "viewCommands",
+            json!([{ "key": "files:tree", "ext": "files", "name": command }]),
+        );
+        let keeps = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let asked = std::sync::Arc::clone(&keeps);
+        node.channel.handle("orrery.threads", move |call| {
+            let d = call.data().clone();
+            if d["op"] != "keep" {
+                return call.resolve(json!({ "sessions": [], "problems": [], "left": [] }));
+            }
+            asked.lock().unwrap().push(d);
+            call.resolve(json!({ "path": COPY }));
+        });
+        node.terminals(json!([agent("t-01", "claude · api", "C:/p/shop/api", "running")]));
+        let session = json!({ "id": "s-1", "name": "claude · api", "dir": "C:/p/shop/api", "run": "claude" });
+        node.answer("sessions", json!({ "folders": [{ "name": "home", "open": true }], "sessions": [session], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }));
+        let mut app = start_desktop(&node);
+        app.wait_for("label:Tab claude · api").unwrap();
+        node.wait_call(&mut app, "request:terminal.attach", |r| {
+            r["terminal"] == "t-01"
+        });
+        app.send_host_event(
+            "terminal.output",
+            json!({ "terminal": "t-01", "seq": 1, "text": "\x1b[?2004h$ " }),
+        )
+        .unwrap();
+        app.wait(std::time::Duration::from_millis(300)).unwrap();
+        app.paste(SINK, &nsh_core::PasteEvent::new("")).unwrap();
+        node.wait_call(&mut app, "input", |d| {
+            d["text"] == format!("\x1b[200~{PASTED} \x1b[201~")
+        });
+        if command == "open-file" || !comments {
+            app.wait(std::time::Duration::from_millis(300)).unwrap();
+            assert!(!app.shows("Picture pasted"), "{command}, {comments}");
+            continue;
+        }
+        app.wait_for("text:Picture pasted").unwrap();
+        assert!(keeps.lock().unwrap().is_empty(), "kept before the press");
+        app.press("text:Comment on it").unwrap();
+        let open = node.wait_call(&mut app, "viewCommand", |d| d["name"] == "open-picture");
+        assert_eq!(open["args"], json!([COPY, "C:/p/shop/api", "comment"]));
+        assert_eq!(
+            *keeps.lock().unwrap(),
+            [json!({ "op": "keep", "session": "s-1", "path": PASTED })]
+        );
+    }
+}
+
 #[test]
 fn files_dropped_on_a_session_type_their_paths_space_separated() {
     let node = Node::new();

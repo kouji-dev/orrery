@@ -13,16 +13,32 @@ import {
   run,
   writeTextFile,
   type DirEntry,
+  type Picture,
   type Result,
 } from "@getorrery/app";
+import { PICTURE } from "./picture";
 
 export type Problem = { why: string; fix: string };
 export type Listing = { ok: true; entries: DirEntry[] } | ({ ok: false } & Problem);
 /** `lossy`: not UTF-8, its bad bytes shown as U+FFFD; kept read-only, as a save would re-encode it. */
 /** `image`: shown as a picture, never edited (its text is empty). */
+export interface Shown {
+  src: string;
+  bytes: number;
+  /** What its comments name it by; none: it takes no comment, and `why` is what the app said. */
+  id?: string;
+  why?: string;
+  /** The name its comments have for its file, from the session's top: not the one `threadFile` gives in a repository inside the session's folder. */
+  file?: string;
+  size?: { width: number; height: number };
+  /** The app's own copy of it (a pasted picture, or one that changed since its comment), not the file. */
+  kept?: boolean;
+  /** The session its comments go to; while it has no `id`, the one that was asked. */
+  session?: string;
+}
 /** `big`: more than one call reads, so it was read in parts (`parts.ts`); kept read-only. */
 /** `edited`: its unsaved text came back after a reload of the view; it stays editable whatever its size. */
-export type Doc = { ok: true; text: string; lossy?: true; image?: { src: string; bytes: number }; big?: Big; edited?: true } | ({ ok: false } & Problem);
+export type Doc = { ok: true; text: string; lossy?: true; image?: Shown; big?: Big; edited?: true } | ({ ok: false } & Problem);
 
 /** What reading a file in parts told of it. */
 export interface Big {
@@ -53,13 +69,13 @@ export interface Open {
   line?: number;
   /** When it was asked: the same file asked again is shown again. */
   at?: number;
-  /** How it is shown: its changes since the last commit, the Markdown preview, or the blame or history panel. */
+  /** How it is shown: its changes since the last commit, the Markdown preview, the blame or history panel, or a picture to comment on. */
   form?: Form;
 }
 
-/** What `files.show-*` asks the pane to show beside a file (`openInPane`'s `form`). */
-export type Form = "changes" | "preview" | "blame" | "history";
-export const isForm = (v: unknown): v is Form => v === "changes" || v === "preview" || v === "blame" || v === "history";
+/** What `files.show-*` and `open-picture` ask the pane to show beside a file (`openInPane`'s `form`). */
+export type Form = "changes" | "preview" | "blame" | "history" | "comment";
+export const isForm = (v: unknown): v is Form => v === "changes" || v === "preview" || v === "blame" || v === "history" || v === "comment";
 
 const HIDDEN = new Set([".git"]);
 
@@ -217,6 +233,22 @@ export function sizeText(bytes: number): string {
 export async function loadImage(path: string): Promise<Doc> {
   const r = await readImage(path);
   return r.ok ? { ok: true, text: "", image: { src: r.value, bytes: dataBytes(r.value) } } : { ok: false, ...problem(r, "Open it in the system's app.") };
+}
+
+/** Whether `path` is the app's own copy of a picture that was commented on: it never changes, and it is in no project. */
+export const isKept = (path: string) => /[\\/]threads[\\/]pictures[\\/][^\\/]+[\\/][a-z2-7]{16}[\\/][^\\/]+$/.test(path);
+
+/** A png or a jpg as the app gives it to comment on (`ask`), for `session`; else as any image, with why it takes no comment. */
+export async function loadPicture(path: string, session: string | undefined, ask?: (path: string, session?: string) => Promise<Result<Picture>>): Promise<Doc> {
+  if (!ask || !PICTURE.test(path)) return loadImage(path);
+  const r = await ask(path, session);
+  const v = r.ok ? r.value : undefined;
+  if (v?.id && v.src) return { ok: true, text: "", image: { src: v.src, bytes: dataBytes(v.src), id: v.id, file: v.file, size: { width: v.width, height: v.height }, kept: v.kept, session: v.session } };
+  const d = await loadImage(path);
+  // The node reads no copy of the app's: what the app said of it is what to act on.
+  if (!d.ok) return !r.ok && isKept(path) ? { ok: false, ...problem(r) } : d;
+  const why = r.ok ? undefined : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error;
+  return { ...d, image: { ...d.image!, session, why } };
 }
 
 /** A read as a Doc: binary (a NUL in its first 8000 characters) is not shown; `lossy` (not UTF-8) is kept. */
@@ -540,6 +572,15 @@ export function serveOpenFile(fallbackRoot: () => string | undefined): () => voi
   return command(OPEN_FILE, async ([path, root, line]) => {
     const own = path && !(root && inside(root, path)) ? ownerOf(path, agents())?.cwd : undefined;
     await openInPane(path, own || root || fallbackRoot(), Number(line) || undefined);
+  });
+}
+
+/** The command the app runs to show a picture with its comments. */
+export const OPEN_PICTURE = "open-picture";
+/** Serve `open-picture [path, folder, "comment"?]`: the picture in its session's folder; `"comment"` has the next press comment on it. */
+export function serveOpenPicture(fallbackRoot: () => string | undefined): () => void {
+  return command(OPEN_PICTURE, async ([path, root, how]) => {
+    await openInPane(path, root || fallbackRoot(), undefined, how === "comment" ? "comment" : undefined);
   });
 }
 

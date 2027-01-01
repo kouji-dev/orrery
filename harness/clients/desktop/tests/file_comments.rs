@@ -1,7 +1,7 @@
 //! Commenting on a file in the Files extension's File tab (`harness/extensions/views/files/views/comment.tsx`), as the
 //! old ADE took one: the + beside the line numbers (hover, press, drag, release), alt+m on the caret's line, and
 //! Comment at a selection in the Markdown preview. Each opens the app's box with `threads` (decision 0217), and a
-//! thread's circle shows beside its line. An app with no `threads` is tested in `extensions/views/files/test`.
+//! thread's circle shows beside its line. On a picture a press takes the place (decision 0227). An app with no `threads` is tested in `extensions/views/files/test`.
 //!
 //! What the headless harness cannot drive, and how these tests stand in for it:
 //! - `hover(selector)` puts the mouse at the middle of a view only, and `drag` is a finger (touches, `onPressDown`),
@@ -46,6 +46,8 @@ struct Disk {
     files: Vec<(String, String)>,
     /// What `threads.of` lists.
     marks: Vec<Value>,
+    /// What `threads.picture` answers.
+    picture: Value,
     calls: Vec<Value>,
     /// The session in front is stopped: its tab is a stand-in, and no agent runs.
     stopped: bool,
@@ -88,10 +90,10 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
     let calls = Arc::clone(&disk);
     channel.handle("orrery.app", move |call| {
         let d = call.data().clone();
-        let (marks, stopped) = {
+        let (marks, picture, stopped) = {
             let mut disk = calls.lock().unwrap();
             disk.calls.push(json!({ "app": d }));
-            (disk.marks.clone(), disk.stopped)
+            (disk.marks.clone(), disk.picture.clone(), disk.stopped)
         };
         match d["op"].as_str().unwrap_or_default() {
             // The sessions come after the views (`stopped_in_front`), as when the app opens.
@@ -100,6 +102,7 @@ fn files_view(entry: &str, disk: Arc<Mutex<Disk>>, props: Value) -> Headless {
             "threads" if d["ask"] == "of" => {
                 call.resolve(json!({ "session": d["session"], "marks": marks }))
             }
+            "threads" if d["ask"] == "picture" => call.resolve(picture),
             "props" => call.resolve(props.clone()),
             _ => call.resolve(Value::Null),
         }
@@ -369,6 +372,113 @@ fn a_thread_that_stands_nowhere_now_is_counted_over_the_file() {
     app.wait_for("text:1 comment cannot be found here now")
         .unwrap();
     app.press("text:1 comment cannot be found here now")
+        .unwrap();
+    let open = wait_ask(&mut app, &disk, "open");
+    assert_eq!(open["session"], "s-api");
+    assert!(open["thread"].is_null(), "the list, not a card: {open}");
+}
+
+/// `docs\login.png`, 200 by 100, open in the File tab, its session having the threads `marks`.
+fn picture_tab(marks: Vec<Value>) -> (Arc<Mutex<Disk>>, Headless) {
+    const SRC: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let path = format!(r"{ROOT}\docs\login.png");
+    let disk = Arc::new(Mutex::new(Disk {
+        marks,
+        picture: json!({ "id": "now", "src": SRC, "width": 200, "height": 100, "file": "app/docs/login.png", "kept": false, "session": "s-api" }),
+        ..Disk::default()
+    }));
+    let app = files_view(
+        "views/file.tsx",
+        Arc::clone(&disk),
+        pane(&path, "login.png"),
+    );
+    (disk, app)
+}
+
+/// One of the person's threads on a spot of that picture, while it was the picture `id`. Its file has the name the app
+/// gave with the picture, which the view cannot work out from the path.
+fn pin(thread: &str, id: &str, n: u32) -> Value {
+    let mut m = mark("login.png", thread, "");
+    m["place"] = json!({ "file": "app/docs/login.png", "picture": { "id": id, "x": 41.2, "y": 18.5, "n": n } });
+    m
+}
+
+const PICTURE: &str = "id:file-picture";
+const MODE: &str = "text:Press a place to comment · to api";
+
+/// The picture pressed at (`x`, `y`), in its own points.
+fn press_picture(app: &mut Headless, x: f32, y: f32) {
+    app.press_at(PICTURE, point(Points(x), Points(y))).unwrap();
+}
+
+/// alt+m, then a press: the app's box for that place in percent. The number it is given shows, its words open with a
+/// press, and the next press on the picture asks again, until Esc ends the mode.
+#[test]
+fn a_press_on_a_picture_opens_the_box_at_its_percent() {
+    let (disk, mut app) = picture_tab(Vec::new());
+    app.wait_for("text:/200 × 100 px/").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    press_picture(&mut app, 20.0, 20.0);
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(
+        asks(&disk, "write").is_empty(),
+        "a press with the mode off asks nothing"
+    );
+    app.press_key("alt+m").unwrap();
+    app.wait_for(MODE).unwrap();
+    press_picture(&mut app, 82.4, 18.5);
+    let w = wait_ask(&mut app, &disk, "write");
+    assert_eq!(w["session"], "s-api");
+    assert_eq!(
+        w["place"],
+        json!({ "file": format!(r"{ROOT}\docs\login.png"), "picture": { "id": "now", "x": 41.2, "y": 18.5 } })
+    );
+    app.send_host_event(
+        "app.threads",
+        json!({ "session": "s-api", "marks": [pin("th-1", "now", 1)], "gone": [] }),
+    )
+    .unwrap();
+    app.wait_for("label:/Number 1, 1 comment/").unwrap();
+    assert!(app.shows("Done"), "the mode stays on");
+    press_picture(&mut app, 100.4, 90.2);
+    app.wait(Duration::from_millis(300)).unwrap();
+    let all = asks(&disk, "write");
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(
+        all[1]["place"]["picture"],
+        json!({ "id": "now", "x": 50.2, "y": 90.2 })
+    );
+    app.press("label:/Number 1, 1 comment/").unwrap();
+    app.wait_for("text:Rename it").unwrap();
+    // The words first, then the mode.
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:Rename it", Duration::from_secs(2))
+        .unwrap();
+    assert!(app.shows("Done"), "the first Esc closes the words only");
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(MODE, Duration::from_secs(2)).unwrap();
+    press_picture(&mut app, 20.0, 20.0);
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(
+        asks(&disk, "write").len(),
+        2,
+        "nothing asked after the mode"
+    );
+}
+
+/// The file holds another picture than the one commented on: no number is drawn, and a line opens the session's list.
+#[test]
+fn a_picture_that_changed_says_how_many_comments_are_on_the_earlier_one() {
+    let (disk, mut app) = picture_tab(vec![
+        pin("th-1", "before", 1),
+        pin("th-2", "before", 2),
+        pin("th-3", "now", 1),
+    ]);
+    app.wait_for("text:2 comments cannot be found here now")
+        .unwrap();
+    app.wait_for("label:/Number 1, 1 comment/").unwrap();
+    assert!(app.screen().id("label:/Number 2, 1 comment/").is_err());
+    app.press("text:2 comments cannot be found here now")
         .unwrap();
     let open = wait_ask(&mut app, &disk, "open");
     assert_eq!(open["session"], "s-api");
