@@ -382,6 +382,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0223](decisions/0223-the-sidebar-has-groups.md) | Proposed. The sidebar has three groups, Pinned, Apps and Others, and that order is the app's one order of folders; a drag into Pinned pins; a folder's and a session's menu offer Describe it with your agent, whose first press asks. Amends 0208, 0210 §3, 0213 and 0215. |
 | [0224](decisions/0224-a-session-of-the-app-opens-in-any-terminal.md) | Proposed. `orrery attach <name>` opens a session of the app live in any terminal, through the relay or over SSH; one size, the last who typed has it, and a client that leaves gives it back; Ctrl+Q leaves it running. Amends 0161 §1 and 0166 §6. |
 | [0225](decisions/0225-comments-on-a-page-and-an-agent-reads-it.md) | Proposed. The person comments on a part of a page of this computer, through a layer of the pane the page cannot reach; the page is asked and never believed. An extension's thing opens from Comments through `<ext>.show-comment`, `orrery.thread.add` takes one, and `browser.read` gives an agent the page beside it, under the proof. Extends 0178, 0184 and 0217; amends 0218. |
+| [0226](decisions/0226-a-thread-can-be-sent-to-another-session.md) | Proposed. A thread can be sent to another session of the same checkout, by the person, each time; it stays with its session, each agent sees what was sent to it and its own words, no agent wakes another, and only the person resolves. Amends 0218 point 4, adds to 0217 point 3. |
 
 ## 6 · Open questions
 
