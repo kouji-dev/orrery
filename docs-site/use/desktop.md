@@ -1420,7 +1420,7 @@ until you resolve it.
 
 | Where | What it shows |
 |---|---|
-| **Comments** in the top bar | The number that waits to be sent, else the number where it is your turn (an agent wrote last), else the number open; its tooltip says which. A press lists every session's, the newest comment first, one part for each session |
+| **Comments** in the top bar | The number that waits to be sent, else the number where it is your turn (an agent wrote last, or stopped without an answer), else the number open; its tooltip says which. A press lists every session's, the newest comment first, one part for each session |
 | **Comments** in a session's header, and in the Changes dialog's title | That session's only, from every view |
 | **Commands** (`ctrl+space`, then `:`): **Comments**, **Next open comment** | The first list; the open comment after the last one shown, by file and line |
 
@@ -1429,12 +1429,17 @@ or belong to a session that is gone.
 
 - **The list:** **Open**, **To send** and **Resolved** filter it. `↑` `↓` walk, `enter` opens, `esc` closes. A press
   brings the session to the front, opens the file at its line (a deleted line opens Changes) and shows the comment
-  over it. Where an agent wrote last the row says **your turn**, or **says it is done**, and comes first in its session.
+  over it. Where an agent wrote last the row says **your turn**, or **says it is done**; where it was sent the last
+  comment and stopped without an answer, **the agent stopped**. Those rows come first in their session.
 - **A comment and its answers:** who wrote each one, when, and whether it was sent. You are **You**. An agent has its
   session's name and the tag `agent`, an extension its title and the tag `extension`. Write in the field at the
   bottom; `ctrl+enter` writes it. While one of yours was not sent, it has **Edit** and **Delete**.
 - **Send:** each session has its own **Send**. A question shows the whole message; `enter` or **Send** types it into
   the agent and presses Enter. Orrery's own agent gets it as a turn. The comments stay in the list and read **sent**.
+- **Send to…,** beside **Reply**, asks another agent about one comment and its answers. It lists the agents that run in the
+  same checkout; press one and read the question, as for every send. What you typed in the field is written first and
+  goes with it. The answers of other agents go under their session's name, marked with `>`. The comment stays where it
+  was and reads **sent 14:10 to web**; the other agent answers there, and **Show** opens it there.
 - **The agent answers in the thread,** in its session's name, when you sent it the comment from this computer: the end of
   the message says how. Under the lines as they were, **Now** shows them as they are, or says that they did not change,
   are gone or cannot be found. When the answer comes in while the thread is open, nothing you read or type moves:
@@ -1455,16 +1460,28 @@ or belong to a session that is gone.
   the file says when they moved. When it cannot find them, Changes, Review and Files say
   *2 comments cannot be found here now*: press it for the list. One in a resolved thread that was not sent reads
   **not sent**: open the thread again to change it or send it.
-- **Now is read as you open the card, and after each answer,** not while the file changes. It shows 12 lines at most, and
+- **The agent stopped is not “it failed”.** It ended its turn, was stopped or exited after your send. It may have answered
+  in its terminal, or worked on something else meanwhile: look there.
+- **An agent that does not say what it does** (a program that only rings, or says nothing) is not seen to stop: 10
+  seconds after a send its comment reads *This agent does not say when it stops*, and no number counts it. Codex and
+  Copilot were not tried. After you close and open Orrery's window, an agent that only reads as running has no stop
+  known: the comment says **sent**.
+- **Send to… reaches the agents that run in the same checkout on this computer:** no other worktree, no other computer. When
+  none does, it says so.
+- **What you sent to another agent is not sent to the comment's own one** until your next comment there, or until you pick it
+  under **Send to…**.
+- **Two agents never talk by themselves.** Each step is your send.
+- **Now is read as you open the card, when the agent stopped without an answer, and after each answer,** not while the file changes. It shows 12 lines at most, and
   is not there for a deleted line, a file over 512 KB or one that is gone. Of a comment
   on more than 40 lines or 2,000 characters only that start is compared: it says so. In a low window it starts folded.
 - **Between the lines of Changes and Review** an agent's answer shows 6 lines or 400 characters; **More** opens the thread.
-- **Your turn stays until you write or resolve:** opening the thread does not end it. There is no notification for an
+- **Your turn stays until you write or resolve:** opening the thread does not end it. **The agent stopped** ends also when it works again. There is no notification for an
   answer; the agent's own *done* or *needs you* makes one.
-- **An agent writes 3 times at most** in one thread before you send it another comment, and keeps 20 threads of its own open at most.
+- **An agent writes 3 times at most** in one thread before you send something of it again, and keeps 20 threads of its own open at most.
   [What it can do](../automate/agents-in-the-app.md) has the rest.
 - **No answer comes back** from a session on another computer, from a terminal that is in no list of sessions, or while
-  Orrery's background service is older than the app: the comment stays **sent**, and the agent answers in its terminal.
+  Orrery's background service is older than the app: the agent answers in its terminal. For one on another
+  computer the comment says so.
 - **The name on an answer stops mistakes, not a hostile program:** one that runs with your rights can write in a
   session's name. Do not take an answer as evidence.
 - **A renamed file** loses its circles until it has its old name back. The comment stays in the list.
@@ -1473,11 +1490,12 @@ or belong to a session that is gone.
   something takes none either: answer it, then send. When a send is refused, the list says why and the comments stay
   **to send**.
 - **A long message is cut at whole comments:** 20,000 characters or 2,000 lines, so the question can say *Send 34 of
-  50*. Send again for the rest.
+  50*. Send again for the rest. Of one long comment for another agent, the first and the newest words go, and the question
+  says how many older ones do not.
 - **When a comment comes in while the question is open,** nothing is typed and the question shows the new message.
   Two windows that press **Send** at the same moment can still send the same comments twice, and the app closing right
   after a send can leave a comment that reads **to send** though it was sent.
-- **Lines marked `>`** in the message are copied, from a file or from what the agent wrote before. The mark tells the agent they
+- **Lines marked `>`** in the message are copied, from a file or from what an agent wrote before. The mark tells the agent they
   are not your words; it does not make them harmless. Read the message before **Send**.
 - **`esc`, ✕ or a press elsewhere in Orrery closes it.** Another app in front leaves it open, and so does a press inside a web page: the keys stay with the comment until you close it. Words you had not written yet
   come back at the same place, until you close Orrery's window: they are not on disk.

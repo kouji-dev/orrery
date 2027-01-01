@@ -326,8 +326,8 @@ comments of the session, in one list in the app, from which you send them to its
 - **In Changes and Review** a comment shows only while its line is on screen: lines far from a change are folded. A
   resolved comment is folded to its `✓`.
 - **Pressing a ticket's comment in the app's list does not open the ticket** yet: it opens the comment's card.
-- **An agent answers and adds comments** in its own session's list, with the tag `agent`
-  ([Comments](desktop.md#comments)); it cannot send or resolve one.
+- **An agent adds comments** in its own session's list, with the tag `agent`, and answers there and in a comment you sent
+  it from another session ([Comments](desktop.md#comments)); it cannot send or resolve one.
 - **An Orrery Desktop from before comments** has none of this: there Review keeps its own queue, sent from its
   **Feedback** button, and Files adds to it. Update the app: comments still queued in Review move into the session's list.
 

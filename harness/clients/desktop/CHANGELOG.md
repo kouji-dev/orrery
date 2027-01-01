@@ -7,6 +7,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 - Two accounts of Claude Code, Codex or pi at the same time: add one in **New session**, and each session says which it uses. Orrery never reads the sign-in. Before going back to an older version: it does not start a session on an added account.
 - Agents answer your comments in their threads, and say when they are done. You see the lines before and now, and only you resolve. A number, **your turn** and a line at the bottom of the window say where an answer waits. Update **Review**, **Changes** and **Files** from **Extensions**.
+- A comment whose agent stopped without an answer says so, and counts as your turn. **Send to…** in a comment asks another agent of the same folder: you read the whole message first, and its answer comes back in the same place.
 - A session on a machine that is away says **not connected** in its header and in **Go to**, with **Reconnect** in place of Start and Stop. Its mark is a grey bar, and the count of what runs leaves it out. What you type there is no longer lost without a word.
 - **Review**, **Git graph** and **Pull requests** follow the folder again: they stopped seeing new changes until **Refresh**, once anything else in the app had changed.
 - The icons of `README`, `CHANGELOG`, `.log`, `.diff`, settings and document files have no black square behind them.
