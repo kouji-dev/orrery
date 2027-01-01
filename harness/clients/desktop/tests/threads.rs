@@ -20,6 +20,8 @@ const CARD: &str = "label:Comment thread";
 const LIST: &str = "label:Comments list";
 const NOW: &str = "label:The lines as they are now";
 const SAID: &str = "label:Comments of the thread";
+/// The comment itself: the card's title has the same words.
+const KEEP: &str = "label:Comments of the thread >> text:Keep it.";
 
 /// The host's comments: what `list` answers, and every call but that one, in order.
 #[derive(Clone, Default)]
@@ -102,6 +104,7 @@ impl Kept {
                 "resolve" => {
                     json!({ "state": if d["open"] == true { "open" } else { "resolved" } })
                 }
+                "targets" => json!([{ "session": "s-2", "name": "refunds-api" }]),
                 "clear" => json!({ "gone": [] }),
                 "now" => match &*me.file.lock().unwrap() {
                     Some(text) => json!({ "text": text }),
@@ -160,6 +163,29 @@ fn window_in(
     stopped: bool,
     high: f32,
 ) -> (Node, Kept, Headless) {
+    let files = json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]);
+    let running = if stopped {
+        vec![]
+    } else {
+        vec![agent("t-01", "checkout-fix", "C:/p/shop", "running")]
+    };
+    window_of(threads, problems, left, running, high, files)
+}
+/// The same window, its extensions with these `commands`.
+fn window_commands(threads: Value, commands: Value) -> (Node, Kept, Headless) {
+    let running = vec![agent("t-01", "checkout-fix", "C:/p/shop", "running")];
+    window_of(threads, json!([]), json!([]), running, 800.0, commands)
+}
+/// `running`: the terminals of the sessions that run, checkout-fix's first.
+fn window_of(
+    threads: Value,
+    problems: Value,
+    left: Value,
+    running: Vec<Value>,
+    high: f32,
+    commands: Value,
+) -> (Node, Kept, Headless) {
+    let stopped = running.is_empty();
     let node = Node::new();
     let kept = Kept::serve(&node, threads, problems, left);
     node.channel.handle("orrery.sessions", |call| {
@@ -168,17 +194,9 @@ fn window_in(
             { "id": "s-2", "name": "refunds-api", "folder": "home", "dir": "C:/p/refunds", "run": "claude" },
         ], "shells": [], "shell": null, "home": "C:/Users/me", "found": [] }))
     });
-    node.answer(
-        "viewCommands",
-        json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]),
-    );
+    node.answer("viewCommands", commands);
     if !stopped {
-        node.terminals(json!([agent(
-            "t-01",
-            "checkout-fix",
-            "C:/p/shop",
-            "running"
-        )]));
+        node.terminals(json!(running));
     }
     let mut app = start_with(&node, |config| {
         config.environment.os = nsh_core::platform::Os::Windows;
@@ -257,15 +275,48 @@ fn card_of(t: Value, file: Option<String>, high: f32) -> (Node, Kept, Headless) 
         high,
     );
     *kept.file.lock().unwrap() = file;
+    open_card(&mut app);
+    (node, kept, app)
+}
+/// The card of checkout-fix's `c-1`.
+fn open_card(app: &mut Headless) {
     ask(
-        &mut app,
+        app,
         "open",
         "a1",
         json!({ "session": "s-1", "thread": "c-1", "at": { "x": 10, "y": 20 } }),
     );
     app.wait_for(CARD).unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
+}
+/// The same card, while the agent of refunds-api runs too.
+fn card_beside_another(comments: Value) -> (Node, Kept, Headless) {
+    let (node, kept, mut app) = window_of(
+        json!([entry(
+            "s-1",
+            "checkout-fix",
+            true,
+            json!([thread("c-1", "a.ts", 2, comments)])
+        )]),
+        json!([]),
+        json!([]),
+        vec![
+            agent("t-01", "checkout-fix", "C:/p/shop", "running"),
+            agent("t-02", "refunds-api", "C:/p/refunds", "running"),
+        ],
+        800.0,
+        json!([{ "key": "files:tree", "ext": "files", "name": "open-file" }]),
+    );
+    open_card(&mut app);
     (node, kept, app)
+}
+fn state(app: &mut Headless, state: &str) {
+    app.send_host_event(
+        "terminal.state",
+        json!({ "terminal": "t-01", "state": state }),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
 }
 fn open_list(app: &mut Headless) {
     app.wait_for(BAR).unwrap();
@@ -791,6 +842,43 @@ fn a_thread_pressed_in_the_top_list_shows_its_session_and_its_line() {
     node.wait_call(&mut app, "viewFocus", |d| d["key"] == "files:tree@9");
 }
 
+/// A comment on a thing of an extension: the session comes to the front and the extension's own `<id>.show-comment` is told
+/// the place, from the list and with Open, never a word of the comment. Another extension's command of that name is not
+/// called, and the card has no Open then.
+#[test]
+fn a_thread_on_an_extensions_thing_opens_there() {
+    let place = json!({ "view": "maps", "at": "pin 4", "label": "Pin 4", "quote": "Near: the bridge" });
+    let one = json!({ "id": "c-9", "place": place, "state": "open", "comments": [comment("k-9", 9, "Move this pin.", true)] });
+    for (ext, opens) in [("maps", true), ("other", false)] {
+        let (node, _kept, mut app) = window_commands(
+            json!([entry("s-2", "refunds-api", true, json!([one]))]),
+            json!([{ "key": format!("{ext}:open"), "ext": ext, "name": "maps.show-comment" }]),
+        );
+        open_list(&mut app);
+        app.press("text:Move this pin.").unwrap();
+        app.wait_for(CARD).unwrap();
+        app.wait_for("label:Pane refunds-api").unwrap();
+        if !opens {
+            app.wait(Duration::from_millis(300)).unwrap();
+            assert!(app.screen().id("text:Open").is_err(), "an Open that opens nothing");
+            assert!(node.calls("viewCommand").is_empty());
+            continue;
+        }
+        node.wait_call(&mut app, "viewCommand", |d| d["name"] == "maps.show-comment");
+        app.press("text:Open").unwrap();
+        app.wait(Duration::from_millis(200)).unwrap();
+        let told = node.calls("viewCommand");
+        assert_eq!(told.len(), 2, "{told:?}");
+        for d in told {
+            assert_eq!(d["key"], "maps:open");
+            assert_eq!(d["args"][0], "refunds-api");
+            let given: Value = serde_json::from_str(d["args"][1].as_str().unwrap()).unwrap();
+            assert_eq!(given, json!({ "at": "pin 4", "label": "Pin 4", "quote": "Near: the bridge" }));
+            assert!(!d.to_string().contains("Move this pin"), "{d}");
+        }
+    }
+}
+
 /// A terminal is given the keys under the list (a thread's session shown): the view that had them may be hidden by now,
 /// and what is typed next would go into its file.
 #[test]
@@ -989,7 +1077,7 @@ fn an_answer_moves_neither_the_field_nor_what_is_read() {
     let one = comment("k-1", 9, "Keep it.", true);
     let (_node, _kept, mut app) = card(json!([one]));
     let places = |app: &Headless| {
-        ["text:Keep it.", "label:Your reply", "text:Reply", CARD].map(|s| {
+        [KEEP, "label:Your reply", "text:Reply", CARD].map(|s| {
             let at = rect(app, s);
             (at.y, at.h)
         })
@@ -1132,8 +1220,7 @@ fn now_says_nothing_changed() {
 fn now_comes_in_and_nothing_moves() {
     let (_node, kept, mut app) = card_of(placed(0), file("  retries: number\n"), 800.0);
     app.type_text("label:Your reply", "half a thought").unwrap();
-    let still =
-        |app: &Headless| ["text:Keep it.", "label:Your reply", CARD].map(|s| rect(app, s).y);
+    let still = |app: &Headless| [KEEP, "label:Your reply", CARD].map(|s| rect(app, s).y);
     let opened = still(&app);
     *kept.hold.lock().unwrap() = Some("now");
     changed(&mut app, "s-1", json!([placed(1)]), json!([]));
@@ -1141,7 +1228,7 @@ fn now_comes_in_and_nothing_moves() {
     app.wait(Duration::from_millis(300)).unwrap();
     assert_eq!(still(&app), opened, "the answer itself");
     let places = |app: &Headless| {
-        ["text:Keep it.", "text:Answer 0", "label:Your reply", CARD].map(|s| rect(app, s).y)
+        [KEEP, "text:Answer 0", "label:Your reply", CARD].map(|s| rect(app, s).y)
     };
     let before = places(&app);
     kept.release(json!({ "text": file("  retries: number\n").unwrap() }));
@@ -1287,6 +1374,175 @@ fn no_line_while_its_card_is_open() {
     app.wait_for(LIST).unwrap();
     answered(&mut app, &["c-1", "c-2"], 0);
     assert!(app.screen().id("label:Show").is_err(), "its list is open");
+}
+
+const STOPPED: &str = "text:· the agent stopped without an answer";
+
+#[test]
+fn an_agent_that_stops_without_an_answer_is_said() {
+    let (_node, kept, mut app) = card_of(placed(0), file("  retries: number\n"), 800.0);
+    state(&mut app, "working");
+    assert!(app.screen().id(STOPPED).is_err(), "it works");
+    assert_eq!(kept.count("now"), 0);
+    let field = rect(&app, "label:Your reply").y;
+    state(&mut app, "idle");
+    app.wait_for(STOPPED).unwrap();
+    app.wait_for("text:Now · line 3").unwrap();
+    assert_eq!(rect(&app, "label:Your reply").y, field, "nothing moved");
+    app.press_key("escape").unwrap();
+    gone(&mut app, CARD);
+    open_list(&mut app);
+    app.wait_for(&format!("{LIST} >> text:the agent stopped"))
+        .unwrap();
+    app.wait_for(&format!("{LIST} >> text:your turn on 1"))
+        .unwrap();
+    state(&mut app, "working");
+    gone(&mut app, &format!("{LIST} >> text:the agent stopped"));
+}
+
+/// It shows nothing but that it runs, 10 s after the send: the card says so, and no number counts it.
+#[test]
+fn a_silent_agent_is_said_and_not_counted() {
+    const SILENT: &str = "text:Sent. This agent does not say when it stops.";
+    let (_node, kept, mut app) = window(
+        json!([entry(
+            "s-1",
+            "checkout-fix",
+            true,
+            json!([placed(0), {
+                "id": "c-2", "state": "open", "at": 1, "place": {},
+                "comments": [comment("k-2", 9, "And that.", false)],
+            }])
+        )]),
+        false,
+    );
+    *kept.messages.lock().unwrap() = vec![message("And that.", &["k-2"], 0)];
+    open_list(&mut app);
+    app.press("text:Send").unwrap();
+    app.wait_for("text:Send 1 comment to checkout-fix?")
+        .unwrap();
+    settled(&mut app);
+    app.press_key("enter").unwrap();
+    kept.wait(&mut app, "sent");
+    open_card(&mut app);
+    assert!(app.screen().id(SILENT).is_err(), "it may still start");
+    app.wait(Duration::from_secs(10)).unwrap();
+    app.wait_for(SILENT).unwrap();
+    app.press_key("escape").unwrap();
+    gone(&mut app, CARD);
+    open_list(&mut app);
+    assert!(
+        app.screen()
+            .id(&format!("{LIST} >> text:your turn on 1"))
+            .is_err()
+    );
+    open_card(&mut app);
+    state(&mut app, "working");
+    gone(&mut app, SILENT);
+}
+
+/// The words in the field go with it; the question names the other session, whose terminal gets the text.
+#[test]
+fn a_thread_goes_to_another_session() {
+    let (node, kept, mut app) = card_beside_another(json!([comment("k-1", 9, "Keep it.", true)]));
+    *kept.messages.lock().unwrap() =
+        vec![message("The whole thread.", &["k-1", "k-new"], 2)];
+    app.type_text("label:Your reply", "Do you agree?").unwrap();
+    app.press("text:Send to…").unwrap();
+    app.wait_for("label:Send to refunds-api").unwrap();
+    app.press("label:Send to refunds-api").unwrap();
+    app.wait_for("text:Send this thread to refunds-api?")
+        .unwrap();
+    assert!(app.screen().id("text:Always for Comments").is_err());
+    app.wait_for("text:/^2 older comments of it are not sent/")
+        .unwrap();
+    assert_eq!(kept.wait(&mut app, "write")["text"], "Do you agree?");
+    let asked = kept.wait(&mut app, "compose");
+    assert_eq!(
+        (&asked["session"], &asked["thread"], &asked["to"]),
+        (&json!("s-1"), &json!("c-1"), &json!("s-2"))
+    );
+    settled(&mut app);
+    app.press_key("enter").unwrap();
+    let typed = node.wait_call(&mut app, "terminalSend", |_| true);
+    assert_eq!(typed["terminal"], "t-02");
+    assert!(
+        typed["text"].as_str().unwrap().contains("The whole thread."),
+        "{typed}"
+    );
+    let sent = kept.wait(&mut app, "sent");
+    assert_eq!(
+        (&sent["session"], &sent["comments"], &sent["to"]),
+        (&json!("s-1"), &json!(["k-1", "k-new"]), &json!("s-2"))
+    );
+    let mut mine = comment("k-new", 10, "Do you agree?", false);
+    mine["sent"] = json!([{ "to": "s-2", "at": 11 }]);
+    let all = json!([comment("k-1", 9, "Keep it.", true), mine]);
+    changed(
+        &mut app,
+        "s-1",
+        json!([thread("c-1", "a.ts", 2, all)]),
+        json!([]),
+    );
+    app.wait_for(&format!("{CARD} >> text:/^sent .* to refunds-api$/"))
+        .unwrap();
+}
+
+#[test]
+fn a_declined_send_to_another_session_leaves_the_words_to_send() {
+    let (node, kept, mut app) = card_beside_another(json!([comment("k-1", 9, "Keep it.", true)]));
+    *kept.messages.lock().unwrap() = vec![message("The whole thread.", &["k-1", "k-new"], 0)];
+    app.type_text("label:Your reply", "Do you agree?").unwrap();
+    app.press("text:Send to…").unwrap();
+    app.wait_for("label:Send to refunds-api").unwrap();
+    app.press("label:Send to refunds-api").unwrap();
+    app.wait_for("text:Send this thread to refunds-api?")
+        .unwrap();
+    settled(&mut app);
+    app.press("text:Cancel").unwrap();
+    app.wait_for(CARD).unwrap();
+    let all = json!([
+        comment("k-1", 9, "Keep it.", true),
+        comment("k-new", 10, "Do you agree?", false)
+    ]);
+    changed(
+        &mut app,
+        "s-1",
+        json!([thread("c-1", "a.ts", 2, all)]),
+        json!([]),
+    );
+    app.wait_for(&format!("{CARD} >> text:to send")).unwrap();
+    assert_eq!((kept.count("write"), kept.count("sent")), (1, 0));
+    assert!(node.calls("terminalSend").is_empty());
+}
+
+/// refunds-api is stopped. Esc closes the list, then the card.
+#[test]
+fn no_other_session_says_what_to_do() {
+    const NONE: &str = "text:No other agent runs in this folder. Start one, then send.";
+    let (_node, _kept, mut app) = card(json!([comment("k-1", 9, "Keep it.", true)]));
+    app.press("text:Send to…").unwrap();
+    app.wait_for(NONE).unwrap();
+    app.press_key("escape").unwrap();
+    gone(&mut app, NONE);
+    app.wait_for(CARD).unwrap();
+    app.press_key("escape").unwrap();
+    gone(&mut app, CARD);
+}
+
+#[test]
+fn another_sessions_answer_opens_the_thread_where_it_is() {
+    let (_node, _kept, mut app) = window(two_threads(), false);
+    app.send_host_event(
+        "threads.answered",
+        json!({ "session": "s-1", "by": "s-2", "name": "refunds-api", "threads": ["c-1"], "begun": 0 }),
+    )
+    .unwrap();
+    app.wait_for("text:Session “refunds-api” answered 1 comment")
+        .unwrap();
+    app.press("label:Show").unwrap();
+    app.wait_for(CARD).unwrap();
+    app.wait_for(&format!("{CARD} >> text:Answer 0")).unwrap();
 }
 
 /// No comment is open, and the button is there all the same: it is the only place that says it.

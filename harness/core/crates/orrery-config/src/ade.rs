@@ -129,6 +129,12 @@
 //! name = "Work"                 # 1 to 32 characters, one of a kind for the agent
 //! folder = "~/.claude-work"     # its own folder; or `usual = true`: a name of the usual account
 //!
+//! [[new-session.accounts]]      # an agent whose sign-in does not move with its folder
+//! agent = "copilot"
+//! name = "Work"
+//! folder = "~/.copilot-work"
+//! key = ["gh", "auth", "token"] # a command that prints its key, run without a shell; or "$NAME" of a variable
+//!
 //! # The questions the app asks one of your agents (decision 0213). Your file only, and nothing is asked without `agent`
 //! [new-session.ask]
 //! on = true                     # the default; false: nothing is asked
@@ -169,7 +175,8 @@
 //!   it, so the whole table reads as `on = false`, with a note that says why. Read it with [`asking`], never from
 //!   [`in_force`] of a workspace. `[[folders]] ask` with a wrong value fails the file, as every other key.
 //! - A wrong row of `[[new-session.accounts]]` does not fail the file: it is left out, with a note. Read them with
-//!   [`accounts`]. Whether a session's or a folder's `account` is one of them is the app's to check, at each start.
+//!   [`accounts`]. Whether a session's or a folder's `account` is one of them is the app's to check, at each start, and
+//!   whether its agent wants a `key`.
 //! - `[[folders]] view` that is no `"<extension>:<pane>"` is noted, and the folder is an ordinary one.
 
 use std::collections::BTreeMap;
@@ -177,7 +184,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::accounts::{AGENT_FOLDERS, Account, Accounts, accounts, accounts_of};
+pub use crate::accounts::{AGENT_FOLDERS, Account, Accounts, Key, accounts, accounts_of};
 pub use crate::kept::{InForce, Trouble, in_force, keep, put_back, text_in_force};
 
 /// The file's name, in `~/.orrery/` and `<workspace>/.orrery/`.
@@ -3004,6 +3011,7 @@ trace = \"yes\"
                     name: format!("Work{n}"),
                     folder: Some(format!("~/.claude-work{n}")),
                     usual: false,
+                    key: Some(Key::Command(vec!["gh".to_owned(), format!("me{n}")])),
                 }],
             },
         }

@@ -26,7 +26,7 @@ import { Cost, bodyWidth, narrow } from "./cost.js";
 import { openMigration } from "./migrate.js";
 import { SkillStatus, skillHint, skills, skillsOp, type SkillAgent } from "../skills.js";
 import { accounts, addAccount, defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeAccount, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
-import { accountUnsure, type Account } from "../spawn.js";
+import { accountUnsure, keyFrom, type Account } from "../spawn.js";
 
 /** What `orrery.about` replies: where this Orrery's setup is, and what the file says now. */
 interface AboutInfo {
@@ -445,7 +445,7 @@ function NewSession() {
 function Accounts() {
   const failed = signal<string | null>(null);
   const users = (a: Account) => sessions().filter((s) => s.run === a.agent && s.account === a.name).length;
-  const back = (a: Account) => addAccount({ agent: a.agent, name: a.name, folder: a.folder ?? undefined, back: true }).then(() => say(`✓ ${a.name} is back`), (e) => say(`✗ ${a.name} is not back: ${explain(e)}`));
+  const back = (a: Account) => addAccount({ agent: a.agent, name: a.name, folder: a.folder ?? undefined, ...(a.key ? { key: a.key } : {}), back: true }).then(() => say(`✓ ${a.name} is back`), (e) => say(`✗ ${a.name} is not back: ${explain(e)}`));
   const remove = (a: Account) => {
     const go = () => void removeAccount(a.agent, a.name).then(() => (failed.set(null), offerUndo(`Removed the account ${a.name}`, () => void back(a), "Undo", "Dismiss · it stays removed")), (e) => failed.set(explain(e)));
     const n = a.folder ? users(a) : 0;
@@ -457,9 +457,9 @@ function Accounts() {
   return (
     <View>
       <Group text="Accounts" />
-      {accounts().length ? null : <SetRow first label="No accounts" config="[[new-session.accounts]]" tip="Added in New session, under Run: Claude Code, Codex or pi" />}
+      {accounts().length ? null : <SetRow first label="No accounts" config="[[new-session.accounts]]" tip="Added in New session, under Run: Claude Code, Codex, GitHub Copilot, pi or Gemini CLI" />}
       {accounts().map((a, i) => (
-        <SetRow first={i === 0} label={a.name} config={[launcher(a)?.title ?? a.agent, a.folder ?? launcher(a)?.account?.usual].filter(Boolean).join(" · ")} hint={says(a)} bad={!!a.why}>
+        <SetRow first={i === 0} label={a.name} config={[launcher(a)?.title ?? a.agent, a.folder ?? launcher(a)?.account?.usual, keyFrom(a.key)].filter(Boolean).join(" · ")} hint={says(a)} bad={!!a.why}>
           {a.why ? <Button text="Open config-ade.toml" kind="ghost" size="sm" onPress={openFile} /> : <Button text="Remove" kind="ghost" size="sm" onPress={() => remove(a)} />}
         </SetRow>
       ))}

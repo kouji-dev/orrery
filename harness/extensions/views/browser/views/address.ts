@@ -44,6 +44,33 @@ export function plainTitle(url: string, title: string): string {
   const [, , user = "", , tail = ""] = PARTS.exec(url) ?? [];
   return (title === webName(url) ? "" : title.replaceAll(user, "").replaceAll(tail, "").trim()) || webName(bare(url));
 }
+/** A web address's scheme, host and port, split as a browser does (a `\` ends the host too). Not `new URL`: a view's VM may have none, and a host this does not read is refused. */
+const SITE = /^(https?):\/\/(?:[^/?#\\\s]*@)?(\[[0-9a-f:.]+\]|[^/?#\\@\s:[\]]+)(?::(\d{1,5}))?(?=[/?#\\]|$)/i;
+/** What answers on this computer alone. */
+const OWN_HOST = /^(localhost|([a-z0-9-]+\.)+localhost|127(\.\d{1,3}){3}|\[::1\])$/;
+/** Where a page comes from, as its `location.origin` says it: "" for what is no web address, `file://` for the disk. */
+export function originOf(url: string): string {
+  if (isLocal(url)) return "file://";
+  const [, scheme, host, port] = SITE.exec(url) ?? [];
+  if (!scheme) return "";
+  const own = scheme.toLowerCase();
+  const usual = own === "https" ? 443 : 80;
+  return `${own}://${host.toLowerCase()}${port && Number(port) !== usual ? `:${Number(port)}` : ""}`;
+}
+/** A page of this computer: told by its host alone, or a file the app serves. */
+export const ownPage = (url: string) => isLocal(url) || OWN_HOST.test(SITE.exec(url)?.[2].toLowerCase() ?? "");
+const URL_MAX = 1000;
+/** A query's name that is a name: a token alone after the `?` is none. */
+const QUERY_NAME = /^[\w.[\]%-]{1,40}$/;
+/** An address as a comment keeps it: no password, the query's names without their values, a fragment only when it is a route. Past 1,000 characters it is the origin alone, with no path. */
+export function cleanUrl(url: string): string {
+  const [, scheme = "", , rest = url, tail = ""] = PARTS.exec(url) ?? [];
+  const [query, hash] = [/^\?[^#]*/.exec(tail)?.[0] ?? "", /#.*$/s.exec(tail)?.[0] ?? ""];
+  const names = query.slice(1).split("&").map((p) => p.split("=")[0]).filter((n) => QUERY_NAME.test(n));
+  const path = scheme && !/^file/i.test(scheme) && !rest.includes("/") ? `${rest}/` : rest;
+  const clean = `${scheme}${path}${names.length ? `?${names.map((n) => `${n}=`).join("&")}` : ""}${/^#\/[^=?]*$/.test(hash) ? hash : ""}`.replace(/[\s\p{Cc}\p{Cf}]/gu, encodeURIComponent);
+  return clean.length > URL_MAX ? originOf(url) : clean;
+}
 /** A page visited, as History lists it. */
 export interface Seen {
   url: string;

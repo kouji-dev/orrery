@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use orrery_config::split_command;
 use orrery_proto::{Choice, Field, FieldKind, Surface, SurfaceKind, TextStyle};
 
 use super::{FlowError, Flows};
@@ -1006,36 +1007,6 @@ fn profile_keys(
     Ok(keys)
 }
 
-/// A command line as words: whitespace splits, double quotes group.
-fn split_command(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut word = String::new();
-    let mut quoted = false;
-    let mut any = false;
-    for c in line.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                any = true;
-            }
-            c if c.is_whitespace() && !quoted => {
-                if any {
-                    out.push(std::mem::take(&mut word));
-                    any = false;
-                }
-            }
-            c => {
-                word.push(c);
-                any = true;
-            }
-        }
-    }
-    if any {
-        out.push(word);
-    }
-    out
-}
-
 /// What `resources/read` answered, as text: each content's `text`, a blob
 /// named by its type and size.
 pub(crate) fn resource_text(read: &serde_json::Value) -> String {
@@ -1060,9 +1031,7 @@ pub(crate) fn resource_text(read: &serde_json::Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        FlowError, ago, compact_said, parse_compact, profile_keys, short, split_command, title_of,
-    };
+    use super::{FlowError, ago, compact_said, parse_compact, profile_keys, short, title_of};
 
     /// `/resume`'s rows: a prompt's first line, an age, an id short enough to type.
     #[test]
@@ -1148,14 +1117,5 @@ mod tests {
         assert_eq!(a, b, "{flowed}");
         assert!(profile_keys("no spaces", &answer).is_err());
         assert!(profile_keys("w", &serde_json::json!({ "env": "NOEQUALS" })).is_err());
-    }
-
-    #[test]
-    fn a_command_line_splits_on_spaces_and_keeps_quoted_words() {
-        assert_eq!(
-            split_command(r#"npx -y "@scope/server files" ."#),
-            ["npx", "-y", "@scope/server files", "."]
-        );
-        assert!(split_command("   ").is_empty());
     }
 }

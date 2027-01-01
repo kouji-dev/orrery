@@ -1,5 +1,6 @@
 //! Which client decides a terminal's size (decision 0166 §6): the last one
-//! that typed. Another client's size is kept until it types.
+//! that typed. Another client's size is kept until it types, or until the one
+//! that decides leaves (decision 0224).
 //!
 //! Knows nothing but sizes and who asked: `Id` is whatever names a client.
 
@@ -26,7 +27,7 @@ impl TerminalSize {
 /// The size rule's state for one terminal.
 pub struct SizeRule<Id> {
     current: TerminalSize,
-    /// The client that typed last.
+    /// The client that typed last, or the one it left the size to.
     typist: Option<Id>,
     /// What each client asked for last.
     wanted: Vec<(Id, TerminalSize)>,
@@ -75,12 +76,34 @@ impl<Id: Copy + PartialEq> SizeRule<Id> {
         self.set(wanted)
     }
 
-    /// `who` left: what it asked for is forgotten.
-    pub fn gone(&mut self, who: Id) {
-        self.wanted.retain(|(w, _)| *w != who);
-        if self.typist == Some(who) {
-            self.typist = None;
+    /// The client that decides now, if any does.
+    #[must_use]
+    pub fn typist(&self) -> Option<Id> {
+        self.typist
+    }
+
+    /// `old` goes on as `new`: what it asked for and whether it decides stay.
+    pub fn renewed(&mut self, old: Id, new: Id) {
+        for (who, _) in &mut self.wanted {
+            if *who == old {
+                *who = new;
+            }
         }
+        if self.typist == Some(old) {
+            self.typist = Some(new);
+        }
+    }
+
+    /// `who` left: what it asked for is forgotten. When it decided, the client that asked last among those left decides
+    /// now: its size, for the caller to ask for.
+    pub fn gone(&mut self, who: Id) -> Option<TerminalSize> {
+        self.wanted.retain(|(w, _)| *w != who);
+        if self.typist != Some(who) {
+            return None;
+        }
+        let next = self.wanted.last().copied();
+        self.typist = next.map(|(id, _)| id);
+        next.map(|(_, size)| size)
     }
 
     fn set(&mut self, size: TerminalSize) -> Option<TerminalSize> {
@@ -120,6 +143,36 @@ mod tests {
             None,
             "no change, nothing to say"
         );
+    }
+
+    #[test]
+    fn who_leaves_gives_the_size_back() {
+        const C: u8 = 3;
+        let mut rule = SizeRule::new(s(80, 24));
+        rule.ask(Some(A), s(160, 48));
+        rule.ask(Some(C), s(100, 30));
+        rule.ask(Some(B), s(60, 20));
+        rule.typed(B);
+        assert_eq!(rule.typist(), Some(B));
+        // One that did not decide leaves: nothing moves.
+        assert_eq!(rule.gone(C), None);
+        assert_eq!(rule.current(), s(60, 20));
+        // The same client under a new name still decides.
+        rule.renewed(B, C);
+        assert_eq!(rule.typist(), Some(C));
+        assert_eq!(rule.gone(B), None);
+        assert_eq!(rule.gone(C), Some(s(160, 48)), "the last other ask");
+        assert_eq!(rule.typist(), Some(A), "it decides again");
+        assert_eq!(rule.ask(None, s(160, 48)), Some(s(160, 48)));
+        assert_eq!(
+            rule.ask(Some(B), s(70, 20)),
+            None,
+            "a newcomer waits until it types"
+        );
+        rule.gone(B);
+        assert_eq!(rule.gone(A), None, "nobody left to ask");
+        assert_eq!(rule.typist(), None);
+        assert_eq!(rule.current(), s(160, 48));
     }
 
     #[test]

@@ -38,7 +38,8 @@ These work on every subcommand.
 | `orrery run -p <prompt> [--attach <path>]… [--until <command> [--tries <n>]]` | One turn, print the final text, exit. With `--until`, go on until the command passes, at most `--tries` times (10): exit 0 once it did, 1 when it never did ([how](../automate/run.md#go-on-until-a-command-passes)). A prompt that starts `/mcp.<server>.<prompt>` is filled in by that MCP server first. One that starts `/skill:<name>` or `/mods:create` loads that skill, the words after it as the message; a skill that is not there exits 2 before any request. With `--json`, an extension's notice is `CUSTOM orrery.notice`. |
 | `orrery serve [--listen <addr>]` | Start a kernel, print its endpoints, keep running. |
 | `orrery acp` | Serve the Agent Client Protocol (v1) on stdin and stdout, for an editor such as Zed or a JetBrains IDE, which starts it. At a terminal it exits 2. See [Orrery in Zed and JetBrains](../use/editors.md). |
-| `orrery attach [<target>] [--token <t>] [--since <seq>] [-p <prompt>]` | Attach to a running kernel. |
+| `orrery attach [<target>] [--token <t>] [--since <seq>] [-p <prompt>]` | Attach to a running kernel, or open [a session of the app](../automate/serve-attach.md#a-session-of-the-app) by its name. |
+| `orrery attach --list [<machine>/ \| <url>]` | List what runs there and can be opened. With `--json`, `{ "terminals": [...], "sessions": [...] }`. Exits 2 when no node runs. |
 | `orrery replay <session>` | Re-emit a stored session as events. |
 | `orrery session list` | List stored sessions. |
 | `orrery session show <id> [--agent <name>]` | Show one session, or a sub-agent's thread. |
@@ -223,8 +224,8 @@ Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refu
 **`skills install` limits**
 - It writes into other tools' folders, in your real home folder even when `ORRERY_HOME` is set: a dev build writes the real agent folders, and only the `skills.install` key stays in `ORRERY_HOME`. An agent is found when its own folder exists there.
 - Where it writes: Claude Code `~/.claude/skills` and `~/.claude/CLAUDE.md`; Codex `~/.agents/skills` and `~/.codex/AGENTS.md`; GitHub Copilot `~/.copilot/skills` and `~/.copilot/copilot-instructions.md`; pi `~/.pi/agent/skills` and `~/.pi/agent/AGENTS.md`; Gemini CLI `~/.gemini/skills` and `~/.gemini/GEMINI.md`. Cursor is not supported.
-- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the like are ignored: the default folders are the ones written, and those of the accounts in your `config-ade.toml`.
-- `install`, `update` and `uninstall` do an agent and all its accounts; `--agent` cannot name one account. In `--json` an account's line has `account`, its name. A Codex account gets its `AGENTS.md` only, as every one reads the same skills folder. An account whose folder is gone is skipped, and one that breaks a rule is named by `status`.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GEMINI_CLI_HOME` and the like are ignored: the default folders are the ones written, and those of the accounts in your `config-ade.toml`.
+- `install`, `update` and `uninstall` do an agent and all its accounts; `--agent` cannot name one account. In `--json` an account's line has `account`, its name. A Codex account gets its `AGENTS.md` only, as every one reads the same skills folder. A Gemini account gets both in `.gemini` inside its folder, where Gemini CLI reads them. An account's key is never asked for. An account whose folder is gone is skipped, and one that breaks a rule is named by `status`.
 - Codex reads user skills only from `~/.agents/skills`, which pi and Gemini CLI also read: with Codex installed, those two see the skill twice, under one name and with the same text.
 - Orrery edits only between one `<!-- orrery:start -->` line and one `<!-- orrery:end -->` line. A file with a marker missing or doubled is refused (that agent only) with the fix; text you wrote inside the markers is overwritten; an instructions file that `uninstall` leaves empty is deleted.
 - A skill file you changed is kept and said, by install, update and uninstall; delete it to get Orrery's text back.

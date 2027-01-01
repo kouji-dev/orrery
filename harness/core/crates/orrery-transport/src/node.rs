@@ -1193,7 +1193,7 @@ impl Sessions {
 
     /// Every request this node answers, for `node.info` (decision 0180): the
     /// table's own, `workspace.*`, `node.stop`, `terminal.*` (and that
-    /// `terminal.open` takes an account) and `view.*` when this listener hosts
+    /// `terminal.open` takes an account, and its key) and `view.*` when this listener hosts
     /// them, and every session request.
     fn requests(&self) -> Vec<String> {
         let mut all: Vec<String> = TABLE
@@ -1207,6 +1207,7 @@ impl Sessions {
             all.extend(tags::<orrery_proto::terminal::TerminalRequest>());
             all.push(orrery_proto::terminal::NODE_PROCESSES.to_owned());
             all.push(orrery_proto::terminal::TERMINAL_OPEN_ACCOUNT.to_owned());
+            all.push(orrery_proto::terminal::TERMINAL_OPEN_ACCOUNT_KEY.to_owned());
         }
         if self.views.is_some() {
             all.extend(tags::<orrery_proto::view::ViewRequest>());
@@ -1902,6 +1903,7 @@ mod tests {
             "terminal.list",
             "terminal.open",
             "terminal.open.account",
+            "terminal.open.account.key",
             "terminal.ack",
             "node.processes",
             "node.stop",

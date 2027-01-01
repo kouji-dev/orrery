@@ -1,10 +1,12 @@
-//! `[[new-session.accounts]]`: the accounts of an agent the person has beside its usual one, each a name and a folder.
+//! `[[new-session.accounts]]`: the accounts of an agent the person has beside its usual one, each a name and a folder, and
+//! for an agent whose sign-in does not move with its folder, where its key comes from ([`Key`]).
 //!
 //! [`accounts`] is the one door to them. A row that breaks a rule is left out and named, never guessed at: a session on it
 //! does not start, where another reading of it could start the agent on the wrong account.
 //!
 //! # Limits
 //!
+//! - Whether a row's agent wants a `key` is its launcher's to say, which this crate does not read: the app checks it.
 //! - A row with neither `folder` nor `usual` breaks a rule: with its `folder` line deleted it would else name the usual
 //!   account, and its sessions start there.
 //! - The person's own file only: a repository's names no account ([`AdeConfig::of_a_repository`]).
@@ -18,8 +20,8 @@
 use std::path::{Path, PathBuf};
 
 use orrery_platform::{Files as _, Os, Paths as _};
-use orrery_proto::terminal::{ACCOUNT_NAME_MAX, plain_line};
-use serde::{Deserialize, Serialize};
+use orrery_proto::terminal::{ACCOUNT_NAME_MAX, account_variable, plain_line};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::ade::{AdeConfig, in_force};
 
@@ -38,6 +40,78 @@ pub struct Account {
     /// In place of `folder`: the row only names the usual account.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usual: bool,
+    /// Where its key comes from: `"$WORK_KEY"`, or `["gh", "auth", "token"]`. Goes with `folder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<Key>,
+}
+
+/// Where the key of an account comes from, never the key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// `"$NAME"`: a variable of the app's environment, by its name alone.
+    Variable(String),
+    /// A program and its arguments, run without a shell. Its output is the key.
+    Command(Vec<String>),
+    /// Neither. What was written is not kept: it may be a key.
+    Wrong,
+}
+
+impl Key {
+    /// A line the person typed: `$` starts a variable, anything else is a command.
+    #[must_use]
+    pub fn typed(line: &str) -> Self {
+        let line = line.trim();
+        match line.strip_prefix('$') {
+            Some(name) => Self::variable(name),
+            None => Self::command(crate::split_command(line)),
+        }
+    }
+
+    fn variable(name: &str) -> Self {
+        if account_variable(name) {
+            Self::Variable(name.to_owned())
+        } else {
+            Self::Wrong
+        }
+    }
+
+    fn command(words: Vec<String>) -> Self {
+        let holds = words.first().is_some_and(|w| !w.trim().is_empty())
+            && !words.iter().any(|w| w.contains('\0'));
+        if holds {
+            Self::Command(words)
+        } else {
+            Self::Wrong
+        }
+    }
+}
+
+impl Serialize for Key {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Variable(name) => s.serialize_str(&format!("${name}")),
+            Self::Command(words) => words.serialize(s),
+            Self::Wrong => s.serialize_none(),
+        }
+    }
+}
+
+/// Takes any value: a wrong one makes its own row wrong, not the file.
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match toml::Value::deserialize(d)? {
+            toml::Value::String(s) => s.strip_prefix('$').map_or(Self::Wrong, Self::variable),
+            toml::Value::Array(words) => words
+                .into_iter()
+                .map(|w| match w {
+                    toml::Value::String(w) => Some(w),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .map_or(Self::Wrong, Self::command),
+            _ => Self::Wrong,
+        })
+    }
 }
 
 impl Account {
@@ -101,7 +175,7 @@ pub fn accounts_of(
     for (i, row) in rows.iter().enumerate() {
         let of_row = format!("new-session.accounts.{i}.");
         let slip = unknown.iter().find_map(|k| k.strip_prefix(&of_row)).map(|key| {
-            format!("`{key}` is no key of an account: write `agent`, `name` and `folder` (or `usual`), or remove it")
+            format!("`{key}` is no key of an account: write `agent`, `name`, `folder` (or `usual`) and `key`, or remove it")
         });
         match slip
             .or_else(|| shape(rows, i))
@@ -146,7 +220,19 @@ pub(crate) fn shape(rows: &[Account], i: usize) -> Option<String> {
             row.agent, row.name
         ));
     }
+    if row.key == Some(Key::Wrong) {
+        return Some(
+            "its `key` is neither a variable nor a command: write key = \"$WORK_KEY\" or key = [\"gh\", \"auth\", \"token\"]. The key itself never goes in this file"
+                .to_owned(),
+        );
+    }
     let Some(folder) = &row.folder else {
+        if row.key.is_some() {
+            return Some(format!(
+                "it has a `key` and no `folder`: write its folder, like folder = \"~/.{}-work\", or remove `key` from a row of the account you had before",
+                row.agent
+            ));
+        }
         if !row.usual {
             return Some(format!(
                 "it has no `folder`: write the one it had, like folder = \"~/.{}-work\", or usual = true for a name of the account you had before",
@@ -428,6 +514,88 @@ mod tests {
         // Which of the two a session means is not guessed.
         let twins = read(home.path(), &[("Work", "a"), ("WORK", "b"), ("Other", "c")]);
         assert_eq!(names(&twins), ["Other"]);
+    }
+
+    /// A row called Work with these lines, and Good beside it.
+    fn with_good(home: &Path, lines: &str) -> Accounts {
+        of(
+            &format!(
+                "[[new-session.accounts]]\nagent = \"gemini\"\nname = \"Work\"\n{lines}\n[[new-session.accounts]]\nagent = \"claude\"\nname = \"Good\"\nfolder = '{}'\n",
+                home.join("good").display()
+            ),
+            home,
+        )
+    }
+
+    #[test]
+    fn a_key_is_a_variable_or_a_command() {
+        let home = home();
+        let row = |key: &str| {
+            let folder = home.path().join("w");
+            with_good(
+                home.path(),
+                &format!("folder = '{}'\nkey = {key}", folder.display()),
+            )
+        };
+        let words = ["gh", "auth", "token"].map(str::to_owned).to_vec();
+        for (key, reads) in [
+            ("\"$WORK_KEY\"", Key::Variable("WORK_KEY".to_owned())),
+            ("[\"gh\", \"auth\", \"token\"]", Key::Command(words)),
+        ] {
+            let got = row(key);
+            assert_eq!(names(&got), ["Work", "Good"], "{got:?}");
+            assert_eq!(got.rows[0].key, Some(reads));
+            let text = toml::to_string(&got.rows[0]).unwrap();
+            assert_eq!(toml::from_str::<Account>(&text).unwrap(), got.rows[0]);
+            let written: toml::Table = toml::from_str(&text).unwrap();
+            let asked: toml::Table = toml::from_str(&format!("key = {key}")).unwrap();
+            assert_eq!(written["key"], asked["key"]);
+        }
+        for key in [
+            "\"planted-secret\"",
+            "\"$\"",
+            "\"$1Aplanted\"",
+            "\"$PATH\"",
+            "[]",
+            "[\" \", \"planted\"]",
+            "[\"gh\", 7]",
+            "7",
+            "{ planted = \"planted\" }",
+            "[\"gh\", \"planted\\u0000\"]",
+        ] {
+            let got = row(key);
+            assert_eq!(names(&got), ["Good"], "{key}");
+            assert!(got.wrong[0].1.contains("its `key`"), "{key}: {got:?}");
+            assert!(!format!("{got:?}").contains("planted"), "{key}: {got:?}");
+            let shown = serde_json::to_value(&got.wrong[0].0).unwrap();
+            assert!(shown["key"].is_null(), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_typed_line_is_a_variable_or_a_command() {
+        assert_eq!(
+            Key::typed(" $WORK_KEY "),
+            Key::Variable("WORK_KEY".to_owned())
+        );
+        let words = ["gh", "auth", "token", "--user", "me"];
+        assert_eq!(
+            Key::typed("gh auth token --user me"),
+            Key::Command(words.map(str::to_owned).to_vec())
+        );
+        for line in ["", "  ", "$", "$1A", "$A b", "$ORRERY_X"] {
+            assert_eq!(Key::typed(line), Key::Wrong, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_key_goes_with_a_folder() {
+        let home = home();
+        for lines in ["usual = true\nkey = \"$WORK_KEY\"", "key = \"$WORK_KEY\""] {
+            let got = with_good(home.path(), lines);
+            assert_eq!(names(&got), ["Good"], "{lines}");
+            assert!(got.wrong[0].1.contains("no `folder`"), "{got:?}");
+        }
     }
 
     #[test]

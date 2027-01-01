@@ -114,10 +114,29 @@ fn answers_orrery(stdout: &[u8]) -> bool {
 /// `ssh <address> <command…>`, with no prompt and a 10 s connect timeout.
 fn over_ssh(ssh: &str, command: &[&str]) -> std::io::Result<std::process::Output> {
     orrery_ext_api::proc::command("ssh")
-        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ssh])
+        .args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", ssh])
         .args(command)
         .stdin(Stdio::null())
         .output()
+}
+
+/// What carries a connection to the node behind `address`: `ssh <address> orrery node --stdio`, as the desktop app runs
+/// it, with no terminal and no prompt.
+///
+/// # Errors
+///
+/// `address` is none, or reads as an option of `ssh`.
+pub(crate) fn ssh_line(address: &str) -> Result<std::process::Command, String> {
+    let address = address.trim();
+    if address.is_empty() || address.starts_with('-') {
+        return Err(format!(
+            "`{address}` is not an SSH address: write one such as `me@box`"
+        ));
+    }
+    let mut line = orrery_ext_api::proc::command("ssh");
+    line.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--"])
+        .args([address, "orrery", "node", "--stdio"]);
+    Ok(line)
 }
 
 /// The relay and the machine name `orrery node status --json` says this

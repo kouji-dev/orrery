@@ -11,7 +11,8 @@
 //! |---|---|
 //! | nothing | this machine's node, its first session |
 //! | `<session>` / `new` | that session on this machine's node (`local/<session>` too) |
-//! | `<machine>/<session>`, `<machine>/` | a session on another machine, through the relay |
+//! | `<name>` | the app's session of that name, live (`terminal.rs`, decision 0224) |
+//! | `<machine>/<session>`, `<machine>/` | a session on another machine, through the relay, or the app's over `[machines] ssh` |
 //! | `http(s)://[token@]host:port` | a node or `serve` listener: its WebSocket, `/ws` |
 //! | `ws(s)://host:port[/path]` | a WebSocket as given (`/ws` when there is no path) |
 //! | `wss://<relay>/client/<machine>/<session>` | a relayed session, by URL |
@@ -36,6 +37,11 @@
 //! Esc cancels, and a consent prompt is answered here (this client draws
 //! consent, so it is on the node's consent board while attached). Anywhere
 //! else (`-p`, `--json`, a pipe) it watches one run and exits, as before.
+//!
+//! # A session of the app
+//!
+//! Any other name is asked of the node's terminals: what the desktop app runs. One that is found passes through to
+//! this terminal as it is, and never comes back here. `--list` says what there is.
 //!
 //! # A session on another machine
 //!
@@ -79,6 +85,10 @@ use crate::render;
 use crate::style::Report;
 use crate::ui;
 
+mod keys;
+mod line;
+mod terminal;
+
 /// What `attach` was pointed at.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
@@ -106,11 +116,12 @@ pub enum Target {
 }
 
 /// The forms `attach` takes, for a message that refuses one.
-const FORMS: [(&str, &str); 4] = [
+const FORMS: [(&str, &str); 5] = [
     (
         "a session on this machine's node",
         "orrery attach <session> | new",
     ),
+    ("the sessions there are", "orrery attach --list"),
     (
         "a session on another machine",
         "orrery attach <machine>/<session>",
@@ -223,6 +234,7 @@ fn is_this_machine(name: &str) -> bool {
 pub fn dispatch(
     cli: &Cli,
     endpoint: Option<&str>,
+    list: bool,
     token: Option<&str>,
     since: Option<u64>,
     submit: Option<&str>,
@@ -232,6 +244,13 @@ pub fn dispatch(
         .or_else(|| std::env::var("ORRERY_NODE_TOKEN").ok())
         .filter(|t| !t.trim().is_empty());
     let target = target(endpoint).unwrap_or_else(|e| refuse_target(&e));
+    terminal::open(&terminal::Asked {
+        cli,
+        target: &target,
+        token: token.as_deref(),
+        list,
+        watches: since.is_some() || submit.is_some(),
+    });
     let (conn, session, token) =
         match target {
             Target::Endpoint(endpoint) => {

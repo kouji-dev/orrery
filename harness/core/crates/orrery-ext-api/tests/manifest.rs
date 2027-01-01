@@ -1081,6 +1081,8 @@ fn our_launchers_still_load_in_0_6_1() {
         "crates/orrery-ext-provider-claude-code",
         "launchers/codex",
         "launchers/pi",
+        "launchers/copilot",
+        "crates/orrery-ext-provider-gemini",
     ] {
         let text = std::fs::read_to_string(root.join(rel).join("orrery.toml")).unwrap();
         let table: toml::Table = toml::from_str(&text).unwrap();
@@ -1144,15 +1146,60 @@ fn a_variable_is_not_both_set_and_taken_away() {
 }
 
 #[test]
-fn the_three_launchers_of_ours_have_accounts() {
+fn a_launcher_names_the_variable_of_its_key() {
+    let of = |lines: &str| {
+        account_of(&format!(
+            "[provides.accounts.claude]\nfolder = \"ACME_HOME\"\nusual = \"~/.acme\"\n{lines}"
+        ))
+    };
+    let m = of("key = \"ACME_KEY\"\nkey-example = \"$WORK_KEY\"").unwrap();
+    let a = m.launchers()[0].account.as_ref().unwrap();
+    assert_eq!(a.key.as_deref(), Some("ACME_KEY"));
+    assert_eq!(a.key_example.as_deref(), Some("$WORK_KEY"));
+    let m = of("key = \"ACME_KEY\"").unwrap();
+    assert!(
+        m.launchers()[0]
+            .account
+            .as_ref()
+            .unwrap()
+            .key_example
+            .is_none()
+    );
+    let long = format!("key = \"ACME_KEY\"\nkey-example = \"{}\"", "x".repeat(81));
+    for (lines, says) in [
+        ("key = \"PATH\"", "`account.key = \"PATH\"`: name a variable"),
+        ("key = \"ORRERY_SESSION\"", "never `PATH`"),
+        ("key = \"acme_home\"", "write the variable its CLI reads"),
+        (
+            "key = \"ACME_KEY\"\nunset = [\"ACME_KEY\"]",
+            "remove it from `unset`",
+        ),
+        ("key-example = \"$WORK_KEY\"", "add `key`"),
+        ("key = \"ACME_KEY\"\nkey-example = \"\"", "shorten it"),
+        ("key = \"ACME_KEY\"\nkey-example = \"a\\nb\"", "shorten it"),
+        (long.as_str(), "shorten it"),
+    ] {
+        let why = of(lines).expect_err(lines);
+        assert!(why.contains(says), "{lines}: {why}");
+    }
+    let why = account_of(
+        "env = { ACME_KEY = \"x\" }\n[provides.accounts.claude]\nfolder = \"ACME_HOME\"\nusual = \"~/.acme\"\nkey = \"ACME_KEY\"",
+    )
+    .unwrap_err();
+    assert!(why.contains("remove it from `env`"), "{why}");
+}
+
+#[test]
+fn our_launchers_that_have_accounts() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
-    for (rel, folder, usual, ready, key) in [
+    for (rel, folder, usual, ready, unset, key) in [
         (
             "crates/orrery-ext-provider-claude-code",
             "CLAUDE_CONFIG_DIR",
             "~/.claude",
             &["auth", "status"][..],
             "ANTHROPIC_API_KEY",
+            None,
         ),
         (
             "launchers/codex",
@@ -1160,6 +1207,7 @@ fn the_three_launchers_of_ours_have_accounts() {
             "~/.codex",
             &["login", "status"][..],
             "CODEX_ACCESS_TOKEN",
+            None,
         ),
         (
             "launchers/pi",
@@ -1167,6 +1215,23 @@ fn the_three_launchers_of_ours_have_accounts() {
             "~/.pi/agent",
             &[][..],
             "OPENAI_API_KEY",
+            None,
+        ),
+        (
+            "launchers/copilot",
+            "COPILOT_HOME",
+            "~/.copilot",
+            &[][..],
+            "COPILOT_PROVIDER_BASE_URL",
+            Some("COPILOT_GITHUB_TOKEN"),
+        ),
+        (
+            "crates/orrery-ext-provider-gemini",
+            "GEMINI_CLI_HOME",
+            "~/.gemini",
+            &[][..],
+            "GOOGLE_API_KEY",
+            Some("GEMINI_API_KEY"),
         ),
     ] {
         let m = ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
@@ -1174,7 +1239,10 @@ fn the_three_launchers_of_ours_have_accounts() {
         assert_eq!((a.folder.as_str(), a.usual.as_str()), (folder, usual));
         assert_eq!(a.ready, ready, "{rel}");
         assert_eq!(a.signed_out.is_empty(), ready.is_empty(), "{rel}");
-        assert!(a.unset.iter().any(|n| n == key), "{rel}");
+        assert!(a.unset.iter().any(|n| n == unset), "{rel}");
+        assert_eq!(a.key.as_deref(), key, "{rel}");
+        assert_eq!(a.key_example.is_some(), key.is_some(), "{rel}");
+        assert!(!a.unset.iter().any(|n| n == "GH_TOKEN"), "{rel}");
         let mut once = a.unset.clone();
         once.sort();
         once.dedup();

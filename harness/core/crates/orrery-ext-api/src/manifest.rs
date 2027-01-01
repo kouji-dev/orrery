@@ -1073,7 +1073,22 @@ pub struct LauncherAccount {
     /// The variables that would win over the folder, taken away on an added account: `["ANTHROPIC_API_KEY"]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unset: Vec<String>,
+    /// For a CLI whose sign-in does not move with its folder: the variable it reads a key from. Each added account then
+    /// says where its key comes from, and a session on it gets that key here: `COPILOT_GITHUB_TOKEN`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// What the person could type for the source of that key, shown in the empty field: `"gh auth token --user NAME"`.
+    /// One line of at most [`KEY_EXAMPLE_MAX`] characters. Goes with `key`.
+    #[serde(
+        default,
+        rename = "key-example",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub key_example: Option<String>,
 }
+
+/// The longest [`LauncherAccount::key_example`], in characters.
+pub const KEY_EXAMPLE_MAX: usize = 80;
 
 /// `[provides.launchers.ask]`: one question, text in and text out. The program is always the launcher's own `command`:
 /// this adds arguments only, and the question itself goes in on standard input, never on the command line.
@@ -2404,12 +2419,14 @@ fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
         table.get_mut("requires")?.as_table_mut()?.remove(&key)?;
         format!("requires.{key}")
     } else {
-        // More than one key its table does not know: the table that knows the most of the others.
+        // The table that knows the most of the others: a smaller one inside it can hold the key too. Of two that know
+        // as many, the one with no other key it does not know.
+        let most = most_known(table, &key, &known);
         remove_in(table, &key, "", &|t| {
-            t.keys().all(|k| *k == key || known.contains(&k.as_str()))
+            known_in(t, &known) == most
+                && t.keys().all(|k| *k == key || known.contains(&k.as_str()))
         })
         .or_else(|| {
-            let most = most_known(table, &key, &known);
             remove_in(table, &key, "", &|t| {
                 most > 0 && known_in(t, &known) == most
             })
@@ -3514,6 +3531,37 @@ fn check_account(l: &LauncherDecl, account: &LauncherAccount) -> Result<(), Stri
                 "launcher `{id}` has `{name}` in `env` and in `account.unset`: remove it from one of them"
             ));
         }
+    }
+    let Some(key) = &account.key else {
+        return match &account.key_example {
+            Some(_) => Err(format!(
+                "launcher `{id}` has `account.key-example` without `account.key`: add `key`, the variable its CLI reads a key from, or remove the example"
+            )),
+            None => Ok(()),
+        };
+    };
+    own(format!("account.key = \"{key}\""), key)?;
+    if key.eq_ignore_ascii_case(folder) {
+        return Err(format!(
+            "launcher `{id}` has `{key}` as `account.folder` and as `account.key`: write the variable its CLI reads a key from in `key`"
+        ));
+    }
+    if account.unset.iter().any(|n| n.eq_ignore_ascii_case(key)) {
+        return Err(format!(
+            "launcher `{id}` has `{key}` in `account.unset` and as `account.key`: remove it from `unset`"
+        ));
+    }
+    if set(key) {
+        return Err(format!(
+            "launcher `{id}` has `{key}` in `env` and as `account.key`, which says it for each account: remove it from `env`"
+        ));
+    }
+    if let Some(example) = &account.key_example
+        && orrery_proto::terminal::plain_line(example, KEY_EXAMPLE_MAX).as_ref() != Some(example)
+    {
+        return Err(format!(
+            "launcher `{id}` has an `account.key-example` that is not one line of 1 to {KEY_EXAMPLE_MAX} characters: shorten it, like `key-example = \"$WORK_KEY\"`"
+        ));
     }
     Ok(())
 }

@@ -1,4 +1,4 @@
-// The rules of Comments (decisions 0217 and 0218, proposed; boards #comments-*), with no drawing and no imports, so node runs
+// The rules of Comments (decisions 0217, 0218 and 0226, proposed; boards #comments-*), with no drawing and no imports, so node runs
 // them as they are (`threads.test.ts`): what each session holds, the rows of the lists, the buttons' number, the words
 // not written yet. The threads and their calls are `thread-store.ts`'s; `comments.tsx` draws them.
 
@@ -36,7 +36,10 @@ export interface Entry {
   toSend: number;
   newest: number;
   threads: Thread[];
+  rests: Rests;
 }
+/** Whether the agent of a session stopped, or waits with nothing to do, since `at`. */
+export type Rests = (session: string, at: number) => boolean;
 /** A session's file of comments that does not read; `why` names it. */
 export interface Problem {
   path: string;
@@ -54,19 +57,72 @@ export type Filter = "open" | "send" | "resolved";
 export const unsent = (c: Comment): boolean => c.by.kind !== "agent" && !c.sent.length;
 /** What Send would take from it: nothing once it is resolved. */
 export const toSendIn = (t: Thread): number => (t.state === "open" ? t.comments.filter(unsent).length : 0);
-/** The tag of an open thread whose last word is an agent's: the person's turn, until they write or resolve. "": it is not. */
-export function turnOf(t: Thread): "" | "your turn" | "says it is done" {
+export const STOPPED = "the agent stopped";
+const never: Rests = () => false;
+/**
+ * The tag of an open thread where it is the person's turn, until they write or resolve: its last word is an agent's, or
+ * was sent to one that stopped without an answer. "": it is not.
+ */
+export function turnOf(t: Thread, rests: Rests = never): "" | "your turn" | "says it is done" | typeof STOPPED {
   const last = t.comments[t.comments.length - 1];
-  if (t.state !== "open" || last?.by.kind !== "agent") return "";
+  if (t.state !== "open" || !last) return "";
+  const sent = last.sent[last.sent.length - 1];
+  if (sent) return rests(sent.to, sent.at) ? STOPPED : "";
+  if (last.by.kind !== "agent") return "";
   return last.done ? "says it is done" : "your turn";
 }
 /** As `turnOf`, for the lists: "" where nothing can be done from this window, as its session is not in the list. */
-export const turnIn = (e: { listed: boolean }, t: Thread): ReturnType<typeof turnOf> => (e.listed ? turnOf(t) : "");
+export const turnIn = (e: { listed: boolean; rests?: Rests }, t: Thread): ReturnType<typeof turnOf> => (e.listed ? turnOf(t, e.rests) : "");
+
+/** What a session did since this window saw it. */
+export interface Run {
+  /** Its mark (`markOf`). */
+  state: string;
+  /** It was at work since its last end. */
+  worked: boolean;
+  /** When it last came to rest, Unix ms. */
+  ended?: number;
+  /** It said no more than that it runs. */
+  silent: boolean;
+}
+export type Runs = ReadonlyMap<string, Run>;
+const GONE = ["stopped", "exited"];
+/**
+ * Takes in the sessions' marks at `at`; the same map when none changed. One seen for the first time at rest ended now,
+ * since nobody saw when. `idle` and `running` are an end only after work (a turn stopped with Esc), never after a bell.
+ */
+export function followRuns(was: Runs, now: readonly { id: string; state: string }[], at: number): Runs {
+  let same = was.size === now.length;
+  const next = new Map<string, Run>();
+  for (const { id, state } of now) {
+    const old = was.get(id);
+    if (old?.state === state) {
+      next.set(id, old);
+      continue;
+    }
+    same = false;
+    const rest = state === "idle" || state === "running";
+    const ends = old ? state === "done" || GONE.includes(state) || (rest && old.worked) : state === "done" || state === "idle";
+    next.set(id, {
+      state,
+      worked: state === "working" || (!ends && !!old?.worked),
+      ended: ends ? at : old?.ended,
+      silent: (old?.silent ?? true) && (state === "running" || state === "away" || GONE.includes(state)),
+    });
+  }
+  return same ? was : next;
+}
+/** Whether a session with this `run` came to rest after `at`, and does nothing now. */
+export function restsSince(run: Run | undefined, at: number): boolean {
+  if (!run) return false;
+  return GONE.includes(run.state) || (["done", "idle", "running"].includes(run.state) && (run.ended ?? 0) > at);
+}
 const newestIn = (t: Thread): number => t.comments.reduce((n, c) => Math.max(n, c.at), t.at);
 
 /** The counts of a session's threads: those where it is the person's turn first, then the newest comment's. */
-export function entryOf(session: string, name: string, listed: boolean, threads: readonly Thread[]): Entry {
-  const sorted = [...threads].sort((a, b) => Number(!!turnIn({ listed }, b)) - Number(!!turnIn({ listed }, a)) || newestIn(b) - newestIn(a));
+export function entryOf(session: string, name: string, listed: boolean, threads: readonly Thread[], rests: Rests = never): Entry {
+  const turn = (t: Thread) => Number(!!turnIn({ listed, rests }, t));
+  const sorted = [...threads].sort((a, b) => turn(b) - turn(a) || newestIn(b) - newestIn(a));
   return {
     session,
     name,
@@ -75,6 +131,7 @@ export function entryOf(session: string, name: string, listed: boolean, threads:
     toSend: sorted.reduce((n, t) => n + toSendIn(t), 0),
     newest: sorted.reduce((n, t) => Math.max(n, newestIn(t)), 0),
     threads: sorted,
+    rests,
   };
 }
 

@@ -20,6 +20,7 @@ const EDIT: Offer = ["Edit session", (s) => sessionAct(s, "edit")];
 const OFFERS: Record<AccountCode, Offer[]> = {
   "account-folder": [["Make it", makeAccountFolder], EDIT],
   "account-unknown": [EDIT, ["Open config-ade.toml", openFile]],
+  "account-key": [EDIT, ["Open config-ade.toml", openFile]],
   "account-launcher": [["Add-ons", () => screen.set("extensions")]],
   "account-machine": [EDIT],
   "account-repository": [["Open the file", openRepos]],

@@ -7,12 +7,12 @@
 use base64::Engine as _;
 pub use orrery_proto::terminal::TerminalSaid;
 use orrery_proto::terminal::{
-    ACCOUNT_NAME_MAX, ACCOUNT_UNSET_MAX, AskKind as WireAskKind, AttachReply, InputGuard, LEFT_MAX,
-    LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE, LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE,
-    StateRoute, TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES,
-    TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, TerminalAccount, TerminalAsk, TerminalFrame,
-    TerminalInfo, TerminalRequest, TerminalState, Words, account_variable, plain_line, plain_text,
-    tool_name,
+    ACCOUNT_KEY_MAX, ACCOUNT_NAME_MAX, ACCOUNT_UNSET_MAX, AskKind as WireAskKind, AttachReply,
+    InputGuard, LEFT_MAX, LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE, LeftProgram, LeftWhy,
+    NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute, TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX,
+    TERMINAL_KEPT_BYTES, TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, TerminalAccount,
+    TerminalAsk, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState, Words, account_key,
+    account_variable, plain_line, plain_text, tool_name,
 };
 use serde_json::{Value, json};
 
@@ -357,12 +357,15 @@ fn state(activity: Activity) -> TerminalState {
 }
 
 /// The account of a `terminal.open`, or why nothing opens: a part of it dropped quietly would start the agent on the usual
-/// account.
+/// account. No value is repeated: one of them may be a key.
 fn account(on: TerminalAccount) -> Result<TerminalAccount, String> {
     let why = if plain_line(&on.name, ACCOUNT_NAME_MAX).as_ref() != Some(&on.name) {
         format!("its `name` is one line of 1 to {ACCOUNT_NAME_MAX} characters")
-    } else if on.env.len() != 1 {
-        "its `env` has one variable, the one that moves the agent to it".to_owned()
+    } else if on.env.len() != 1 + usize::from(on.key.is_some()) {
+        "its `env` has one variable, the one that moves the agent to it, and with `key` the one of that name too"
+            .to_owned()
+    } else if on.key.as_ref().is_some_and(|k| !on.env.contains_key(k)) {
+        "its `key` is the name of the one in `env` that holds the key".to_owned()
     } else if on.unset.len() > ACCOUNT_UNSET_MAX {
         format!("its `unset` has at most {ACCOUNT_UNSET_MAX} names")
     } else if let Some(name) = on
@@ -374,12 +377,17 @@ fn account(on: TerminalAccount) -> Result<TerminalAccount, String> {
         format!(
             "`{name}` is not one it may set or take away: name a variable of the agent, never `PATH`, `HOME` or `ORRERY_*`"
         )
-    } else if let Some((name, folder)) = on
+    } else if let Some(name) = on.key.as_ref().filter(|k| !account_key(&on.env[*k])) {
+        format!(
+            "the key in `{name}` is 1 to {ACCOUNT_KEY_MAX} printable ASCII characters with no space"
+        )
+    } else if let Some((name, _)) = on
         .env
         .iter()
+        .filter(|(name, _)| Some(*name) != on.key.as_ref())
         .find(|(_, v)| v.contains('\0') || !std::path::Path::new(v).is_absolute())
     {
-        format!("`{name}` is the account's folder by its whole path, not \"{folder}\"")
+        format!("`{name}` is the account's folder: send its whole path")
     } else {
         return Ok(on);
     };
@@ -643,6 +651,44 @@ mod tests {
             bad[key] = value.clone();
             let why = open(bad).expect_err(key);
             assert!(why.contains("Nothing was opened"), "{key} {value}: {why}");
+        }
+    }
+
+    #[test]
+    fn an_account_with_a_key_holds_or_opens_nothing() {
+        let open = |account: Value| {
+            read(&json!({ "t": "terminal.open", "command": "acme", "account": account }))
+        };
+        let folder = std::env::temp_dir();
+        let work = json!({ "name": "Work", "env": { "ACME_HOME": folder, "ACME_KEY": "planted-key" }, "key": "ACME_KEY" });
+        assert!(matches!(
+            open(work.clone()),
+            Ok(Ask::Open { account: Some(a), .. }) if a.env["ACME_KEY"] == "planted-key"
+        ));
+        let env = |key: &str| json!({ "ACME_HOME": folder, "ACME_KEY": key });
+        let long = "planted".repeat(ACCOUNT_KEY_MAX / 7 + 1);
+        for (key, value) in [
+            ("key", Value::Null),
+            ("key", json!("ACME_TOKEN")),
+            // The two the other way round: what is then read as the folder is the key.
+            ("key", json!("ACME_HOME")),
+            ("env", env("")),
+            ("env", env(&long)),
+            ("env", env("planted\nkey")),
+            ("env", env("planted key")),
+            ("env", env("planted-é")),
+            ("env", json!({ "ACME_HOME": "w", "ACME_KEY": "planted-key" })),
+            ("env", json!({ "ACME_KEY": "planted-key" })),
+            (
+                "env",
+                json!({ "ACME_HOME": folder, "ACME_KEY": "planted-key", "B": folder }),
+            ),
+        ] {
+            let mut bad = work.clone();
+            bad[key] = value;
+            let why = open(bad.clone()).expect_err(key);
+            assert!(why.contains("Nothing was opened"), "{bad}: {why}");
+            assert!(!why.contains("planted"), "{why}");
         }
     }
 

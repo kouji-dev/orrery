@@ -331,6 +331,22 @@ a folder of its own, and a private and a work session run at the same time.
    to use a folder you have already. **The one you use now is called** is optional, and is **Usual** when empty.
 3. **Sign in** adds the account and picks it. **Create** opens the agent, which asks you to sign in, in its own terminal.
 
+GitHub Copilot and Gemini CLI keep their settings and conversations in the folder, but their sign-in does not move with it. Their
+added accounts use a **key** of their own. Orrery asks for it at each start and never keeps it, so you type where it comes
+from, in **Where its key comes from**:
+
+| Type | Example | Then |
+|---|---|---|
+| A command that prints the key | `gh auth token --user me-work` | For GitHub Copilot, with the accounts you signed `gh` in to. A password manager's command works too |
+| `$NAME` of a variable | `$WORK_GEMINI_KEY` | For a key from Google AI Studio, say. Set the variable for your user, then close Orrery and open it again |
+
+Type the variable's name, never the key itself. **Add account** asks for the key once, and adds nothing when it does not
+come, or when it is the key of another account. Under the boxes you then read its folder and its source:
+`~/.copilot-work · key from gh`.
+
+The first time Gemini CLI starts in a new folder it asks how to sign in: **pick the API key**. Its Google sign-in is one
+for the whole computer, so the session would not be on the account its header names.
+
 From then on New session shows a box for each account (arrows move the pick), and the folder picks the one it used last.
 
 - **Which account a session uses** is in a tag in its pane's header, in its tab's tooltip, beside **Edit session…** in its
@@ -354,6 +370,7 @@ reason goes when what it names has changed:
 |---|---|
 | The account's folder is not there | **Make it** (empty: you sign in again), or **Edit session** |
 | Your file has no account of that name | **Edit session**, or **Open config-ade.toml** |
+| The account's key could not be had: its command failed, printed no key or took over 10 seconds, or its variable is not set | Put right what it says, then **Start session**; or **Edit session**, or **Open config-ade.toml** |
 | The agent's extension does not know accounts | **Add-ons** |
 | The session is on another machine | **Edit session** |
 | A repository's own file names the account | **Open the file** |
@@ -366,6 +383,12 @@ By hand, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml):
 agent  = "claude"
 name   = "Work"
 folder = "~/.claude-work"
+
+[[new-session.accounts]]   # an agent whose account needs a key
+agent  = "copilot"
+name   = "Work"
+folder = "~/.copilot-work"
+key    = ["gh", "auth", "token", "--user", "me-work"]   # or "$WORK_KEY", a variable
 
 [[new-session.accounts]]   # optional: a name for the usual one
 agent  = "claude"
@@ -385,8 +408,18 @@ account = "Work"
 
 **Limits:**
 
-- Claude Code, Codex and pi only, on this computer, in the desktop app.
-- **Orrery keeps the name and the folder.** It never reads the sign-in: "signed in" is what the agent says of itself. Two
+- Claude Code, Codex, pi, GitHub Copilot and Gemini CLI, on this computer, in the desktop app. Cursor has no accounts.
+- **GitHub Copilot and Gemini CLI were not tried with two accounts.** What Orrery sets for them comes from what is known of
+  their variables. Check the first session of an account in the agent itself.
+- **A key is in the environment of everything its agent runs,** tests and scripts too.
+- **Two keys of one person are not noticed,** nor a key of the person your usual account is signed in as: Orrery cannot read
+  the sign-in Copilot and Gemini CLI store. Only the same key twice is refused.
+- Nothing says before a first prompt whether the key is accepted: the agent says it.
+- **A key that changes reaches a session at its next start.** A variable set after Orrery was opened is seen once Orrery is
+  opened again.
+- A key's command runs without a shell (no pipe, no `$NAME` in it), in an empty folder, for 10 seconds at most.
+- If you set `GEMINI_CLI_HOME` yourself, an account's folder must be outside that one.
+- **Orrery keeps the name, the folder and where a key comes from,** never the key. It never reads the sign-in: "signed in" is what the agent says of itself. Two
   folders signed in to the same person are not noticed.
 - **An account is a whole folder.** Settings, permissions, MCP servers and conversations of one are not in the other. A new
   one starts empty.
@@ -397,7 +430,7 @@ account = "Work"
   (AWS, Google Cloud, Azure) is not taken away.
 - **A Console sign-in without a key is not kept apart by Claude Code.** Adding an account refuses when it sees one; making one
   later, in either account, reaches both and signs the claude.ai one out.
-- **pi does not say whether it is signed in:** nothing warns you before a first prompt.
+- **pi, GitHub Copilot and Gemini CLI do not say whether they are signed in:** nothing warns you before a first prompt.
 - A name has 1 to 32 characters, and is used once for each agent. **Usual** is the word for the account you had before: no
   added one takes it. A name for that one cannot be one that sessions or folders still use: they would move to it. A folder cannot be the usual one, another account's, or
   inside or around one of those.
@@ -407,7 +440,7 @@ account = "Work"
 - A folder of a repository's own list does not remember an account.
 - `claude --continue` typed by you in a shell reads the usual folder.
 - **Orrery opened from a session on an added account does not know a `CLAUDE_CONFIG_DIR` (`CODEX_HOME`,
-  `PI_CODING_AGENT_DIR`) you had set yourself:** that session replaced it. The usual account is then the agent's default
+  `PI_CODING_AGENT_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`) you had set yourself:** that session replaced it. The usual account is then the agent's default
   folder, and its row says so; an added account on your own folder is not noticed. Open Orrery from outside its sessions.
 - **Before going back to an older version:** it does not start a session on an added account. Remove its `account` line there.
 
@@ -795,7 +828,7 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - **Open one:** the globe on a session's header (the extension's `browser.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
 - **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Give this page a folder, Open in
-  your browser, close.
+  your browser, Comment, close.
 - **A folder of its own:** the folder button copies the page's address into a new folder, named by its title. The pane stays
   where it is. Right-click the folder and press **Pin** to keep it first ([A folder an extension
   fills](#a-folder-an-extension-fills)).
@@ -809,8 +842,9 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - **History:** the pages this pane showed, newest first, the current one marked; **Clear this pane's history** is
   at the bottom.
 - **Its keys, while the pane is the focused one:** `Ctrl+L` selects the address, `Ctrl+R` reloads, `Ctrl+H` opens
-  History, `Alt+Left` and `Alt+Right` go back and forward, `Esc` puts the page's address back, closes History or
-  stops a load.
+  History, `Alt+Left` and `Alt+Right` go back and forward, `Ctrl+M` turns comments on and off, `Esc` puts the page's
+  address back, closes History, ends comments or stops a load.
+- **Comment on it:** [Comment on a page](#comment-on-a-page).
 - **Its tab:** a web pane alone in a tab names it by the page's title (its address until the page gave one).
 - **A page that did not load:** the pane says which address did not answer and why, with **Try again**. A path that
   does not exist or cannot be read says so with the path.
@@ -857,6 +891,47 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - While the next page loads, the last one is dimmed and takes no press.
 - No downloads, no developer tools, no find in page, no zoom.
 - Views (Files, Changes) keep showing the last session you were on while a web pane has the focus.
+
+### Comment on a page
+
+Press a part of the page your agent builds, and write what is wrong with it. The agent is told which part.
+
+1. Press **Comment** at the end of the web page's bar, or `Ctrl+M`.
+2. Point at the page: a frame and a name show the part, `button "Pay 12.00"`. Press it.
+3. Write in the box, then `Ctrl+Enter`. Press the next part, or **Done**.
+4. Press **Send** in **Comments** ([Comments](#comments)).
+
+- **While it is on, the page gets no press.** The wheel scrolls it. `Esc` closes the box, then ends it; **Done**, the button and
+  `Ctrl+M` end it too. A load of the same page does not.
+- **Whose comment:** the bar says `to api`. That is the session in the tab; with several, or none, a list asks you. Press the
+  name to change it.
+- **Whole page** comments on all of it, also with no mouse.
+- **On empty space** the comment is on the part around it, with the spot in percent.
+- **The agent gets** the page's address, the part's element, its words, the words around it and a CSS path to find it.
+- **A circle** with the number of comments stays beside each part and follows it. Press it to read and answer. **Hide
+  circles** takes them off the page; a resolved comment has none.
+- **From Comments,** press the comment, or **Open** in its card: the session, its page and the part come into view, and the
+  circle is ringed.
+- `2 not on this page now` in the bar: these parts changed or went. Press it for the list.
+
+**Limits**
+
+- **Not tried in a real window yet,** on Windows or on a Mac: that a press does not reach the page, that the box shows over
+  it, and that no letter goes to a page that keeps asking for the keys. Until then, do not press a button that pays or
+  deletes for real.
+- **Pages of this computer only:** `localhost`, `127.0.0.1`, `[::1]` and files. Not on Linux, where no web page shows.
+- **On a Mac** the page is blank while the box or a card is over it: what you comment on is quoted in the box. The press
+  on the next part closes the box, and a second one takes the part.
+- **Pressing Comment may close a menu that is open in the page,** and `Ctrl+M` does not work while the page has the keys. Write
+  on the button that opens the menu.
+- **One part each:** the inside of a frame, of a closed component and of a canvas.
+- **Addresses that differ only by a value** (`?id=1`, `?id=2`) are one page here. A comment keeps no value of an address, and no
+  password: **Open** shows the page without them.
+- **Two equal parts with the same words around them** cannot be told apart: no circle, and the bar counts it.
+- **100 circles on a page,** of one session. The bar counts the rest.
+- **Words only:** no picture, file or line of code goes with the comment.
+- **The page can tell** that some of its parts have a comment, never what it says. What a page says of its parts is its own
+  word: look at the frame and the quote.
 
 ### Start, Stop, Continue
 
@@ -1075,7 +1150,13 @@ own CLI session when Orrery knows it.
 A session shown again (the window reopened, reloaded or reconnected to its machine) draws its screen as the node
 keeps it: the same screen and the last 500 lines of scrollback, never its output twice. When another window or
 client is showing the same session at another size, the session keeps that size and its header says **sized by
-another client**; type in it and it takes this window's size.
+another client**; type in it and it takes this window's size, as it does by itself when the other one leaves.
+
+### From another terminal
+
+A running session also opens in any terminal, here or on another machine: `orrery attach shop`. Ctrl+Q leaves it
+running. `orrery attach --list` says what there is. See
+[A session of the app](../automate/serve-attach.md#a-session-of-the-app).
 
 ### The tray
 
@@ -1414,13 +1495,13 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 
 ### Comments
 
-What you write beside a line in Changes, Files or Review, or on a ticket in Backlog, is a **comment** of that session
+What you write beside a line in Changes, Files or Review, on a ticket in Backlog or on a part of a web page, is a **comment** of that session
 ([where to press](desktop-extensions.md#comments-for-the-agent)). It stays, sent or not, through a restart and a rename,
 until you resolve it.
 
 | Where | What it shows |
 |---|---|
-| **Comments** in the top bar | The number that waits to be sent, else the number where it is your turn (an agent wrote last), else the number open; its tooltip says which. A press lists every session's, the newest comment first, one part for each session |
+| **Comments** in the top bar | The number that waits to be sent, else the number where it is your turn (an agent wrote last, or stopped without an answer), else the number open; its tooltip says which. A press lists every session's, the newest comment first, one part for each session |
 | **Comments** in a session's header, and in the Changes dialog's title | That session's only, from every view |
 | **Commands** (`ctrl+space`, then `:`): **Comments**, **Next open comment** | The first list; the open comment after the last one shown, by file and line |
 
@@ -1429,12 +1510,17 @@ or belong to a session that is gone.
 
 - **The list:** **Open**, **To send** and **Resolved** filter it. `↑` `↓` walk, `enter` opens, `esc` closes. A press
   brings the session to the front, opens the file at its line (a deleted line opens Changes) and shows the comment
-  over it. Where an agent wrote last the row says **your turn**, or **says it is done**, and comes first in its session.
+  over it. Where an agent wrote last the row says **your turn**, or **says it is done**; where it was sent the last
+  comment and stopped without an answer, **the agent stopped**. Those rows come first in their session.
 - **A comment and its answers:** who wrote each one, when, and whether it was sent. You are **You**. An agent has its
   session's name and the tag `agent`, an extension its title and the tag `extension`. Write in the field at the
   bottom; `ctrl+enter` writes it. While one of yours was not sent, it has **Edit** and **Delete**.
 - **Send:** each session has its own **Send**. A question shows the whole message; `enter` or **Send** types it into
   the agent and presses Enter. Orrery's own agent gets it as a turn. The comments stay in the list and read **sent**.
+- **Send to…,** beside **Reply**, asks another agent about one comment and its answers. It lists the agents that run in the
+  same checkout; press one and read the question, as for every send. What you typed in the field is written first and
+  goes with it. The answers of other agents go under their session's name, marked with `>`. The comment stays where it
+  was and reads **sent 14:10 to web**; the other agent answers there, and **Show** opens it there.
 - **The agent answers in the thread,** in its session's name, when you sent it the comment from this computer: the end of
   the message says how. Under the lines as they were, **Now** shows them as they are, or says that they did not change,
   are gone or cannot be found. When the answer comes in while the thread is open, nothing you read or type moves:
@@ -1455,16 +1541,28 @@ or belong to a session that is gone.
   the file says when they moved. When it cannot find them, Changes, Review and Files say
   *2 comments cannot be found here now*: press it for the list. One in a resolved thread that was not sent reads
   **not sent**: open the thread again to change it or send it.
-- **Now is read as you open the card, and after each answer,** not while the file changes. It shows 12 lines at most, and
+- **The agent stopped is not “it failed”.** It ended its turn, was stopped or exited after your send. It may have answered
+  in its terminal, or worked on something else meanwhile: look there.
+- **An agent that does not say what it does** (a program that only rings, or says nothing) is not seen to stop: 10
+  seconds after a send its comment reads *This agent does not say when it stops*, and no number counts it. Codex and
+  Copilot were not tried. After you close and open Orrery's window, an agent that only reads as running has no stop
+  known: the comment says **sent**.
+- **Send to… reaches the agents that run in the same checkout on this computer:** no other worktree, no other computer. When
+  none does, it says so.
+- **What you sent to another agent is not sent to the comment's own one** until your next comment there, or until you pick it
+  under **Send to…**.
+- **Two agents never talk by themselves.** Each step is your send.
+- **Now is read as you open the card, when the agent stopped without an answer, and after each answer,** not while the file changes. It shows 12 lines at most, and
   is not there for a deleted line, a file over 512 KB or one that is gone. Of a comment
   on more than 40 lines or 2,000 characters only that start is compared: it says so. In a low window it starts folded.
 - **Between the lines of Changes and Review** an agent's answer shows 6 lines or 400 characters; **More** opens the thread.
-- **Your turn stays until you write or resolve:** opening the thread does not end it. There is no notification for an
+- **Your turn stays until you write or resolve:** opening the thread does not end it. **The agent stopped** ends also when it works again. There is no notification for an
   answer; the agent's own *done* or *needs you* makes one.
-- **An agent writes 3 times at most** in one thread before you send it another comment, and keeps 20 threads of its own open at most.
+- **An agent writes 3 times at most** in one thread before you send something of it again, and keeps 20 threads of its own open at most.
   [What it can do](../automate/agents-in-the-app.md) has the rest.
 - **No answer comes back** from a session on another computer, from a terminal that is in no list of sessions, or while
-  Orrery's background service is older than the app: the comment stays **sent**, and the agent answers in its terminal.
+  Orrery's background service is older than the app: the agent answers in its terminal. For one on another
+  computer the comment says so.
 - **The name on an answer stops mistakes, not a hostile program:** one that runs with your rights can write in a
   session's name. Do not take an answer as evidence.
 - **A renamed file** loses its circles until it has its old name back. The comment stays in the list.
@@ -1473,18 +1571,20 @@ or belong to a session that is gone.
   something takes none either: answer it, then send. When a send is refused, the list says why and the comments stay
   **to send**.
 - **A long message is cut at whole comments:** 20,000 characters or 2,000 lines, so the question can say *Send 34 of
-  50*. Send again for the rest.
+  50*. Send again for the rest. Of one long comment for another agent, the first and the newest words go, and the question
+  says how many older ones do not.
 - **When a comment comes in while the question is open,** nothing is typed and the question shows the new message.
   Two windows that press **Send** at the same moment can still send the same comments twice, and the app closing right
   after a send can leave a comment that reads **to send** though it was sent.
-- **Lines marked `>`** in the message are copied, from a file or from what the agent wrote before. The mark tells the agent they
+- **Lines marked `>`** in the message are copied, from a file or from what an agent wrote before. The mark tells the agent they
   are not your words; it does not make them harmless. Read the message before **Send**.
 - **`esc`, ✕ or a press elsewhere in Orrery closes it.** Another app in front leaves it open, and so does a press inside a web page: the keys stay with the comment until you close it. Words you had not written yet
   come back at the same place, until you close Orrery's window: they are not on disk.
 - **The list and the card cover part of what is under them.** Nothing is resized for them.
 - **Text only:** your words are Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its
   words can say anything. An agent's words are plain text: a link in them is not one to press.
-- **On a ticket** the list opens the comment, not the ticket.
+- **On a web page** the list shows the session, then the page at the part
+  ([Comment on a page](#comment-on-a-page)). **On a ticket** it opens the comment, not the ticket.
 - **Comments cannot be read** (a damaged file, or one written by a newer Orrery): the list says which file and nothing is
   written over it. Fix or move the file.
 - **A session that is not in this window's list** (a folder whose own setup hides yours, a row renamed by hand) shows
@@ -1635,7 +1735,7 @@ Limits:
 - **An account gets the skill when you add it**, if the agent's usual folder has it, and never at a start: `skills.install` does not name accounts. One you write in the file by hand waits for **Install** on its row.
 - **An agent installed later** is picked up at a start only when the key is `"all"`; with a list or `"off"`, use Settings › Skill.
 - **With Codex installed,** pi and Gemini CLI see the skill twice, under one name: they also read Codex's folder.
-- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like are ignored: the usual folders
+- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME` and the like are ignored: the usual folders
   are written, and those of [the accounts you added](#two-accounts-of-one-agent).
 
 ### Coming from another app

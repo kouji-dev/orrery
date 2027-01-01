@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { Drafts, answeredLine, badge, changed, counts, entryOf, headOf, inOrder, nextOpen, nowOf, rowsOf, sendTitle, toneOf, turnIn, turnOf, type By, type Entry, type Thread } from "./threads.ts";
+import { Drafts, answeredLine, badge, changed, counts, entryOf, followRuns, headOf, inOrder, nextOpen, nowOf, restsSince, rowsOf, sendTitle, toneOf, turnIn, turnOf, type By, type Entry, type Rests, type Runs, type Thread } from "./threads.ts";
 // @ts-ignore node resolves the .ts file itself
 import { findPlace, placeIn } from "../../app/ui/sdk/places.ts";
 
@@ -51,7 +51,7 @@ test("the_buttons_number", () => {
 });
 
 test("your turn is the agent's last word in an open thread", () => {
-  eq([answered("c-1", 1, 2), answered("c-2", 1, 2, true), answered("c-3", 1, 2, true, "resolved"), thread("c-4", 1, { sent: true })].map(turnOf), ["your turn", "says it is done", "", ""], "its word, done or not; not once resolved; not before it answered");
+  eq([answered("c-1", 1, 2), answered("c-2", 1, 2, true), answered("c-3", 1, 2, true, "resolved"), thread("c-4", 1, { sent: true })].map((t) => turnOf(t)), ["your turn", "says it is done", "", ""], "its word, done or not; not once resolved; not before it answered");
   const back = answered("c-1", 1, 2, true);
   back.comments.push({ id: "c-1-3", by: you, at: 3, text: "Not yet", sent: [] });
   eq(turnOf(back), "", "you wrote again");
@@ -83,6 +83,50 @@ test("a session not in the list has no turn", () => {
   const e = entryOf("s-9", "old-api", false, [thread("c-new", 90, { sent: true }), answered("c-1", 1, 10)]);
   eq(e.threads.map((t) => [t.id, turnIn(e, t)]), [["c-new", ""], ["c-1", ""]], "no tag, and not put first");
   eq(headOf(e), "all sent", "nor in its head");
+});
+
+/** The marks of `s-1`, one after the other, at 10, 20, 30… */
+const ran = (...states: string[]): Runs => states.reduce<Runs>((was, state, i) => followRuns(was, [{ id: "s-1", state }], (i + 1) * 10), new Map());
+const since = (runs: Runs): Rests => (session, at) => restsSince(runs.get(session), at);
+
+test("an agent that stopped without an answer is your turn", () => {
+  const sent = thread("c-1", 15, { sent: true });
+  const after = (...states: string[]) => turnOf(sent, since(ran(...states)));
+  eq(after("running", "working", "done"), "the agent stopped", "its turn ended");
+  eq(after("running", "working", "idle"), "the agent stopped", "stopped with Esc");
+  eq(after("running", "working", "needs-you", "running"), "the agent stopped", "it asked meanwhile");
+  eq([after("running", "working"), after("running", "working", "needs-you"), after("running", "working", "away")], ["", "", ""], "at work, asks, out of reach");
+  eq(after("running", "working", "done", "working"), "", "at work again");
+  eq([after("stopped"), after("running", "exited")], ["the agent stopped", "the agent stopped"], "it runs no more");
+  eq(turnOf({ ...sent, comments: [{ ...sent.comments[0], sent: [{ to: "s-1", at: 35 }] }] }, since(ran("running", "working", "done"))), "", "sent after it stopped");
+  eq(turnOf({ ...sent, state: "resolved" }, since(ran("stopped"))), "", "resolved");
+  eq(turnOf(answered("c-2", 15, 16), since(ran("stopped"))), "your turn", "it answered first");
+  const e = entryOf("s-1", "api", true, [thread("c-new", 90), sent], since(ran("stopped")));
+  eq(e.threads.map((t) => t.id), ["c-1", "c-new"], "first in its session");
+  eq(headOf(e), "your turn on 1", "in its head");
+  eq(badge([entryOf("s-1", "api", true, [sent], since(ran("stopped")))]), { n: 1, what: "turn" }, "and in the buttons' number");
+  eq(turnIn({ ...e, listed: false }, sent), "", "not for a session that is not in the list");
+});
+
+test("a state found at the start counts, a silent agent does not", () => {
+  const sent = thread("c-1", 5, { sent: true });
+  const after = (...states: string[]) => turnOf(sent, since(ran(...states)));
+  eq([after("done"), after("idle")], ["the agent stopped", "the agent stopped"], "found at rest");
+  eq([after("running"), after("working"), after("needs-you")], ["", "", ""], "nothing known of a stop");
+  eq(after("running", "needs-you", "running"), "", "a bell is no work");
+  eq(["running", "working"].map((s) => ran("running", s).get("s-1")?.silent), [true, false], "silent until it shows another state");
+  const was = ran("working");
+  eq(followRuns(was, [{ id: "s-1", state: "working" }], 99) === was, true, "the same map when nothing changed");
+  eq(followRuns(was, [], 99).size, 0, "a session that is gone is dropped");
+});
+
+test("a thread sent on waits for the other agent", () => {
+  const t = answered("c-1", 1, 2, true);
+  t.comments[1].sent = [{ to: "s-2", at: 15 }];
+  eq(turnOf(t, since(ran("stopped"))), "", "its own agent's stop says nothing of the other");
+  eq(turnOf(t, since(followRuns(new Map(), [{ id: "s-2", state: "done" }], 20))), "the agent stopped", "the other one's does");
+  t.comments.push({ id: "c-1-3", by: { ...agent, session: "s-2", name: "web" } as By, at: 30, text: "I agree", sent: [] });
+  eq(turnOf(t), "your turn", "it answered");
 });
 
 test("a long quote says what was compared", () => {

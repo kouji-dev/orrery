@@ -102,7 +102,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
 - `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` or `ui/a2ui` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
-- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`, `ask`: an agent CLI New session in Orrery Desktop offers ([Launchers](launchers.md)). `[provides.launchers.ask]` says how it answers a question of the app ([Ask](launchers.md#ask)), and `[provides.accounts.<its id>]` which variable moves it to another account's folder ([Account](launchers.md#account)).
+- `[[provides.launchers]]`: `id`, `title`, `command`, `args`, `detect`, `install`, `state`, `resume`, `glyph`, `color`, `ask`: an agent CLI New session in Orrery Desktop offers ([Launchers](launchers.md)). `[provides.launchers.ask]` says how it answers a question of the app ([Ask](launchers.md#ask)), and `[provides.accounts.<its id>]` which variable moves it to another account's folder, and which one holds that account's key when the sign-in does not move ([Account](launchers.md#account)).
 
 And one top-level table of tables, `[surface.<id>]`: a mod or a view ([below](#surfaceid)).
 

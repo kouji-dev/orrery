@@ -1,6 +1,7 @@
 //! Orrery Desktop's engine (decisions 0140–0148, 0163): the host, the node's connection, extensions' views and the
 //! window. `orrery-desktop` is the program; the headless tests drive the same parts.
 
+pub mod account_key;
 pub mod accounts;
 pub mod agent_ask;
 pub mod agent_lines;

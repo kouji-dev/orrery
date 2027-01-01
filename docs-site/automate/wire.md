@@ -142,14 +142,18 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 | Field | Meaning |
 |---|---|
 | `name` | What the person calls it, 1 to 32 characters. `terminal.list` gives it back as `account`. |
-| `env` | The variables that move it, one at least; put over `env` and over what the node has. |
+| `env` | The variable that moves it, and the one of `key` when there is one; put over `env` and over what the node has. |
 | `unset` | The variables that would win over them, 64 at most; taken away. |
+| `key` | Optional: which variable of `env` holds the account's key, for a CLI whose sign-in does not move with the folder. Its value is one line of 1 to 8192 plain characters with no space. |
 
 The answer's `without` names those of `unset` that had a value: names only.
 
 - **Ask first:** a node that has it lists `terminal.open.account` in `node.info`. An older one ignores `account` and starts the
-  agent on the usual account.
-- An `account` that does not fit is refused whole and nothing is opened: `env` has one variable, whose value is a folder by its whole path, and none of `PATH`, `HOME`,
+  agent on the usual account. One that takes `key` lists `terminal.open.account.key` too: an older one refuses the two
+  variables. Ask before you get the key.
+- **A key is given to the program only.** No answer and no event says it, `terminal.list` neither. It is in the environment of
+  everything the program starts.
+- An `account` that does not fit is refused whole and nothing is opened, without its values in the refusal: `env` has one variable, whose value is a folder by its whole path, and with `key` the variable `key` names too, and none of `PATH`, `HOME`,
   `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `ORRERY_*` is set or taken away. Whether the variable is one the agent reads is
   not checked: the node does not know its launcher.
 - Neither the folder nor the sign-in in it is looked at: send a folder that is there, by its whole path (`~` is not read).
@@ -254,6 +258,9 @@ A client that sends `"v": 2` gets the screen instead of a replay: `snapshot` is 
 - **One stream per connection.** The reply's `sub` names the subscription; every frame to it carries `sub` (`terminal.output`, `terminal.state`, `terminal.renamed`, `terminal.exit`, `terminal.resync`, `terminal.size`). Attaching again on the same connection replaces it: drop frames whose `sub` is not the latest. `terminal.detach` or closing the connection ends it.
 - **Acknowledge what you drew.** Send `terminal.ack` with the last `seq` taken (one ack may cover many chunks). When more than 1 MiB waits unacknowledged, the node drops it and sends one `terminal.resync`: clear, draw its `snapshot` at its `size`, go on from its `seq + 1`. A client that never acknowledges still works: it is resynced every 1 MiB.
 - **One size.** The terminal has one size: the last client that typed (`terminal.input`) on a v2 subscription decides. A `terminal.resize` from another is kept and applied when it types. Every v2 subscription hears `terminal.size` when the size changes; a client at another size draws a cut screen until it types. A connection with no v2 subscription to the terminal resizes it at once, as before.
+- **What takes the size.** Typing, and an input with empty `data`, which types nothing. Focus and mouse reports and a terminal's own answers do not.
+- **One answer.** When a program asks its terminal something (cursor, device, colours), only the answer of the v2 client that has the size is written. Another's gets `{}` and goes nowhere.
+- **Leaving gives it back.** When the client that has the size detaches or closes its connection, the last one still subscribed that asked for a size has it again, decides from then on, and hears `terminal.size`.
 
 ### Limits
 

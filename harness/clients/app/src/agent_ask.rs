@@ -649,6 +649,12 @@ fn command(f: &Found, how: &LauncherAsk, args: &[String], folder: &Path) -> Comm
 pub(crate) fn outside(l: &LauncherDecl, dir: &Path) -> Command {
     let program = extensions::on_path(&extensions::program(&l.command, dir));
     let mut cmd = tokio_command(program);
+    without_ours(&mut cmd);
+    cmd
+}
+
+/// Takes out of `cmd` what says "you run in a session".
+pub(crate) fn without_ours(cmd: &mut Command) {
     for (name, _) in std::env::vars_os() {
         if name
             .to_string_lossy()
@@ -658,7 +664,6 @@ pub(crate) fn outside(l: &LauncherDecl, dir: &Path) -> Command {
             cmd.env_remove(name);
         }
     }
-    cmd
 }
 
 pub(crate) struct Out {

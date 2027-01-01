@@ -122,12 +122,14 @@ fn main() {
         Some(Command::Acp) => cmd::acp::dispatch(&cli),
         Some(Command::Attach {
             endpoint,
+            list,
             token,
             since,
             submit,
         }) => cmd::attach::dispatch(
             &cli,
             endpoint.as_deref(),
+            *list,
             token.as_deref(),
             *since,
             submit.as_deref(),

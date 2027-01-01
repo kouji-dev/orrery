@@ -27,6 +27,17 @@ color   = "#4c8df6"
 models  = ["auto", "gemini-3.1-pro-preview", "gemini-3-pro-preview", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash"]
 model   = ["--model", "{model}"]
 
+# A second account, side by side: the CLI makes its `.gemini` inside the folder this variable names, with its settings and
+# its conversations. Its Google sign-in is one for the whole computer, so an account is a folder and an API key. `unset`:
+# what would pay in place of that key. These names were written from memory, with no page of Google's read and no CLI
+# tried: check them on https://geminicli.com/docs/get-started/authentication/ before you change one.
+[provides.accounts.gemini]
+folder = "GEMINI_CLI_HOME"
+usual  = "~/.gemini"
+key    = "GEMINI_API_KEY"
+key-example = "$WORK_GEMINI_KEY"
+unset  = ["GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"]
+
 # One host, because there is exactly one: Google serves the Gemini API
 # (`/v1beta/models/{model}:streamGenerateContent`, `/v1beta/models`) at
 # `generativelanguage.googleapis.com` and nowhere else. This used to be covered

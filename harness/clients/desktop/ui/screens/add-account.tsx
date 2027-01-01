@@ -1,6 +1,7 @@
 // New session's Account (board `desktop.dc.html`, `#new-session-accounts`): the accounts of the picked agent as boxes,
 // what they say of their sign-in, and the dialog that adds one. An account is a name and a folder; the agent keeps its
-// sign-in there and asks for it in its own terminal: nothing here ever sees one. The rules are `spawn.ts`'s.
+// sign-in there and asks for it in its own terminal: nothing here ever sees one. An agent whose sign-in does not move with
+// the folder takes a key, and the dialog asks where that comes from, never for the key. The rules are `spawn.ts`'s.
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button, Field, Icon, Modal, Notice, Ring, ds, focusRing, palette, radius, tip } from "@getorrery/app/ui";
 import { explain } from "app/orrery.js";
@@ -9,7 +10,7 @@ import { say } from "app/state.js";
 import { PathField } from "../path-field.js";
 import { accounts, addAccount, folders, saveFolder, signedIn, type Session } from "../sessions.js";
 import { W } from "../shell.js";
-import { accountFolder, accountName, accountUnsure, accountProblem, addedAccounts, isUsual, usualName } from "../spawn.js";
+import { accountFolder, accountName, accountUnsure, accountProblem, addedAccounts, isUsual, keyFrom, usualName } from "../spawn.js";
 
 /** A sign-in asked for shows its ring only after this. */
 const RING_MS = 300;
@@ -27,7 +28,8 @@ export function accountModel(p: { launcher: () => Launcher | null; agent: () => 
   const adding = signal(false);
   const agent = () => p.agent() ?? "";
   const shown = () => p.local() && !!p.launcher() && (!!p.launcher()!.account || !!named());
-  const boxes = computed(() => ["", ...addedAccounts(accounts(), agent()).map((a) => a.name)]);
+  /** Those that can be picked: an extension that lost its accounts starts none of the added ones. */
+  const boxes = computed(() => ["", ...(p.launcher()?.account ? addedAccounts(accounts(), agent()).map((a) => a.name) : [])]);
   const plain = (account: string | undefined) => (account && account !== usualName(accounts(), agent()) ? account : "");
   const kept = () => plain(folders().find((f) => f.name === p.folder())?.account?.[agent()]);
   const picked = () => (pick()?.agent === agent() ? pick()!.account : null);
@@ -70,7 +72,8 @@ export function accountModel(p: { launcher: () => Launcher | null; agent: () => 
     if (own() && now() !== named()) return { text: `Its conversation stays in ${called(named())}. It starts a new one in ${called(now())}.` };
     if (!now() && unsure()) return { text: unsure()! };
     if (state() === false) return { text: `${called(now())} is not signed in yet: ${title()} asks you to sign in when the session starts.` };
-    return { text: accounts().find((a) => a.agent === agent() && a.name === now())?.folder ?? p.launcher()?.account?.usual ?? "", path: true };
+    const row = accounts().find((a) => a.agent === agent() && a.name === now());
+    return { text: [row?.folder ?? p.launcher()?.account?.usual, keyFrom(row?.key)].filter(Boolean).join(" · "), path: true };
   };
 
   return {
@@ -209,8 +212,11 @@ export function AccountField(p: { model: AccountModel; launcher: () => Launcher 
 export function AddAccount(p: { launcher: Launcher; onClose: () => void; onAdded: (name: string) => void }) {
   const l = p.launcher;
   const usual = l.account!.usual;
+  const wantsKey = l.account!.key;
+  const example = wantsKey?.example ?? "$WORK_KEY";
   const name = signal("");
   const folder = signal<string | null>(null);
+  const key = signal("");
   const usualIs = signal("");
   const busy = signal(false);
   const failed = signal<string | null>(null);
@@ -224,9 +230,10 @@ export function AddAccount(p: { launcher: Launcher; onClose: () => void; onAdded
     if (!n) return failed.set("Type a name for it, like Work.");
     if (isUsual(n)) return failed.set("Usual is what the account you use now is called: type another name.");
     if (!folderNow().trim()) return failed.set(`Type its folder, like ${accountFolder(usual, n)}.`);
+    if (wantsKey && !key().trim()) return failed.set(`Type where its key comes from, like ${example}.`);
     busy.set(true);
     failed.set(null);
-    addAccount({ agent: l.id, name: n, folder: folderNow().trim(), ...(usualIs().trim() ? { usual: usualIs().trim() } : {}) }).then(
+    addAccount({ agent: l.id, name: n, folder: folderNow().trim(), ...(wantsKey ? { key: key().trim() } : {}), ...(usualIs().trim() ? { usual: usualIs().trim() } : {}) }).then(
       () => (open ? p.onAdded(n) : say(`✓ ${l.title} has the account ${n} now: pick it in New session`)),
       (e) => {
         if (!open) return say(`✗ The account ${n} was not added: ${explain(e)}`);
@@ -238,6 +245,11 @@ export function AddAccount(p: { launcher: Launcher; onClose: () => void; onAdded
   // Made once: a field beside the refusal that comes and goes would be built again and lose the keys.
   const nameField = <Field label="Name" value={name()} onChange={({ value }: any) => name.set(value)} onSubmit={add} placeholder="Work" accessibilityLabel="Account name" />;
   const folderField = <PathField kind="folder" label="Its folder" value={folderNow()} onChange={({ value }: any) => value !== folderNow() && folder.set(value)} onPick={(path) => folder.set(path)} onSubmit={add} placeholder={accountFolder(usual, "Work")} accessibilityLabel="Account folder" />;
+  const keyField = wantsKey ? (
+    <View tooltip={tip("A command that prints the key, or $NAME of a variable. Orrery asks for it at each start and never keeps it.")}>
+      <Field label="Where its key comes from" value={key()} onChange={({ value }: any) => key.set(value)} onSubmit={add} placeholder={example} accessibilityLabel="Where its key comes from" />
+    </View>
+  ) : null;
   const usualField = <Field label="The one you use now is called" value={usualIs()} onChange={({ value }: any) => usualIs.set(value)} onSubmit={add} placeholder="optional, like Personal" accessibilityLabel="Usual account name" />;
   return (
     <Modal
@@ -247,12 +259,13 @@ export function AddAccount(p: { launcher: Launcher; onClose: () => void; onAdded
       footer={
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button text="Cancel" onPress={p.onClose} />
-          <Button text={busy() ? "Checking…" : "Sign in"} kind="primary" disabled={busy()} onPress={add} />
+          <Button text={busy() ? "Checking…" : wantsKey ? "Add account" : "Sign in"} kind="primary" disabled={busy()} onPress={add} />
         </View>
       }
     >
       {nameField}
       {folderField}
+      {keyField}
       {asksUsual ? usualField : null}
       {failed() ? <Notice kind="er" panel text={failed()!} /> : null}
     </Modal>
