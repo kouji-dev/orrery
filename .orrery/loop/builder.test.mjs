@@ -60,7 +60,8 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   for (const f of ['lib.mjs', 'config.json', 'loop']) cpSync(join(import.meta.dirname, '..', f), join(repo, '.orrery', f), { recursive: true })
   writeFileSync(join(repo, '.gitignore'), '/.orrery/runs/\n/.orrery/index/\n')
   writeFileSync(join(repo, 'scripts', 'add.mjs'), 'export const add = (a, b) => a - b\n')
-  writeFileSync(join(repo, 'product', 'bucket.jsonl'), JSON.stringify(item('Fadd', { title: 'add is wrong', kind: 'bug', product: 'harness', source: 'x', kept: true })) + '\n')
+  writeFileSync(join(repo, 'product', 'bucket.jsonl'), [item('Fadd', { title: 'add is wrong', kind: 'bug', product: 'harness', source: 'x', kept: true }),
+    item('Fold', { title: 'add takes two numbers', kind: 'bug', priority: 3, product: 'harness', source: 'x', kept: true })].map(i => JSON.stringify(i)).join('\n') + '\n')
   git('init', '-q', '-b', 'main')
   for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git('config', k, v)
   git('add', '-A'); git('commit', '-qm', 'first')
@@ -68,22 +69,27 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   const built = { done: true, blocked: '', summary: 'add adds.', changed: ['scripts/add.mjs', 'scripts/add.test.mjs'], tests: ['scripts/add.test.mjs'], outside: [], notes: '' }
   writeFileSync(stub, JSON.stringify({
     design: [{ summary: 'add adds', blocked: '', behaviour: false, ui: false, files: [{ path: 'scripts/add.mjs', new: false, change: 'the sign', read: ['1-1'] }],
-      tests: [{ path: 'scripts/add.test.mjs', name: 'adds', proves: 'the sum is right' }], docs: [], decision: '', questions: ['Also subtract?'], design: 'Turn the sign.' }],
+      tests: [{ path: 'scripts/add.test.mjs', name: 'adds', proves: 'the sum is right' }], docs: [], decision: '', questions: ['Also subtract?'], design: 'Turn the sign.' },
+      // The second item is in the code already: nothing is built for it
+      { summary: 'add takes two numbers', blocked: '', built: 'Fold: scripts/add.mjs:1 takes a and b.', behaviour: false, ui: false, files: [], tests: [], docs: [], decision: '', questions: [], design: '' }],
     build: [{ ...built, _write: { 'scripts/add.mjs': 'export const add = (a, b) => a + b\n' } },    // no test yet: the gate refuses
       { ...built, _write: { 'scripts/add.test.mjs': "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { add } from './add.mjs'\n\ntest('adds', () => assert.equal(add(2, 3), 5))\n" } }],
     review: [{ verdict: 'approve', summary: 'Right.', findings: [] }],
   }))
   Object.assign(process.env, { ORRERY_LOOP_CLAUDE: join(repo, '.orrery', 'loop', 'stub-claude.mjs'), ORRERY_STUB_FILE: stub })
   const { build } = await import(pathToFileURL(join(repo, '.orrery', 'loop', 'builder.mjs')).href)
-  const [run, ...more] = await build({ max: 2 })
+  const [run, old, ...more] = await build({ max: 3 })
 
   assert.equal(run.status, 'landed', run.reason)
-  assert.equal(more.length, 0, 'its item is not taken twice')
+  assert.equal(more.length, 0, 'no item is taken twice')
+  assert.equal(old.status, 'landed', old.reason)
+  assert.match(git('log', '-1', '--format=%B', 'run/run2'), /^chore: built already, add takes two numbers\n\nFold: scripts\/add\.mjs:1 takes a and b\.\n\nOrrery-Run: run2\nOrrery-Items: Fold/)
+  assert.equal(git('diff', '--name-only', 'main', 'run/run2'), 'product/bucket-builder.jsonl')
   assert.match(git('log', '-1', '--format=%B', 'run/run1'), /^fix: add is wrong\n\nadd adds\.\n\nOrrery-Run: run1\nOrrery-Items: Fadd/)
   assert.deepEqual(git('diff', '--name-only', 'main', 'run/run1').split('\n'), ['product/bucket-builder.jsonl', 'scripts/add.mjs', 'scripts/add.test.mjs'])
   assert.ok(run.proof.ok && run.proof.commands.length, 'the bench ran the test')
   const calls = JSON.parse(readFileSync(stub + '.calls.json', 'utf8'))
-  assert.deepEqual(calls.map(c => c.stage), ['design', 'build', 'build', 'review'])
+  assert.deepEqual(calls.map(c => c.stage), ['design', 'build', 'build', 'review', 'design'], 'no build and no review for what is built already')
   assert.equal(calls[2].resume, run.sessions.build, 'the same session hears why')
   assert.ok(calls[2].prompt.length < calls[1].prompt.length, 'the reasons, not the brief again')
   const card = readFileSync(join(repo, '.orrery', 'runs', 'run1', 'card.md'), 'utf8')

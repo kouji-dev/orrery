@@ -29,7 +29,9 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 | land | script | | one commit on `run/<id>`, a card | |
 
 - A design that conflicts with a decision is built with a new decision of status proposed, and the card asks you to accept it. A design that would break an invariant is parked.
+- A design that finds every item in the code already fills `built` with the proof, a file and its lines for each item. Nothing is built: the run lands as one commit with the bucket lines alone (`chore: built already, ...`), and the card shows the proof for you to check.
 - A gate that fails sends the work back to the same session with the reason, `rounds` times at most. Then the run is parked with its reason on the card.
+- A parked run that is sent back and lands is still one commit: its `wip: parked` commit is taken into it.
 - A run has its own branch `run/<id>` and its own worktree under `loop.worktrees`. Nothing is pushed.
 - Cargo and tests run only on the bench (`<worktrees>/bench`), one at a time, with `CARGO_TARGET_DIR` as it is set.
 - What needs no Keep from you: a crash, a priority 1 security problem, a bug that names a failing test (`failing`). Everything else needs `kept`.
@@ -139,6 +141,7 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **A fresh session per stage reads again** what the last one read. The design hands over files and line ranges to keep that small.
 - **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
+- **"Built already" is the design session's judgment,** from reading the code: no test runs for it. The gate only checks that the proof names a file that exists. Such a run cannot be sent back: drop it and its items wait again, and write on the idea what is missing, or the next design says the same.
 - **The bench is one folder:** two proofs never run at once on a computer.
 - **A crate that names its test programs** (`autotests = false`, as the desktop app) has a test file run through the program that lists it: `--test it -- keys::`. The list itself runs only the tests written in it. A program placed with `path =` is not followed, and a file no program lists is named on the card as never run.
 - **The cost on a card is Claude Code's own figure at API prices,** not a charge. A round that resumes a session adds only what that round cost.

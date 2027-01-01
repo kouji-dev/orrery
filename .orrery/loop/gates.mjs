@@ -22,6 +22,9 @@ const closed = p => ['loop', 'product'].includes(kindOf(p))
 /** After design. `park` means no other round can help: only the person can settle it. */
 export function designGate(design, { caps, fileExists }) {
   if (design.blocked?.trim()) return { ok: false, park: true, reasons: [design.blocked.trim()] }
+  // Nothing to build: the proof must at least point at code that is there
+  if (design.built?.trim()) return verdict((design.built.match(/[\w./-]+\.\w+/g) ?? []).some(fileExists) ? []
+    : ['"built" names no file that exists: give, for each item, the file and the lines that show it is in the code. If an item is only there in part, empty "built" and design the rest.'])
   const no = [], { files, tests, docs } = design, lines = design.design.trimEnd().split('\n').length
   // The loops build without asking: a conflict with a decision is written down as a proposed one, which the person accepts or not at review
   if (design.decision?.trim() && !files.some(f => f.new && kindOf(f.path) === 'decision'))

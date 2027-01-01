@@ -86,6 +86,7 @@ export function record(run, entry) {
 }
 
 const clip = s => s.length > 72 ? s.slice(0, 71).trimEnd() + '…' : s
+const wip = run => `wip: ${run.id}, parked`
 const commit = (run, ...parts) => { git(run.dir, 'add', '-A'); git(run.dir, 'commit', '-q', ...parts.filter(Boolean).flatMap(p => ['-m', unnamed(p)])) }
 // Windows keeps a folder while a process of the session still holds a file in it. What is left is only a folder: the work is on the branch.
 function removeTree(run) {
@@ -105,6 +106,8 @@ function close(run, change) {
 /** One commit on the run's branch with the run's bucket lines in it. */
 export function land(run, { subject, body = '' }) {
   attach(run)
+  // A run that was parked left its unfinished work as a commit. The run is one commit, so that one is taken back into it
+  while (git(run.dir, 'log', '-1', '--format=%s') === wip(run)) git(run.dir, 'reset', '-q', '--soft', 'HEAD~1')
   const fileOf = i => i.kind === 'security' ? FILE.security : `${run.dir}/${BUCKET.builder}`
   const built = i => append(fileOf(i), { id: i.id, status: 'built', run: run.id, subject: run.subject, reason: body || subject, answered: new Date() })
   const todo = run.items.filter(i => !parseLines(read(fileOf(i))).some(l => l.id === i.id && l.run === run.id && l.status === 'built'))    // sent back: they are there
@@ -122,7 +125,7 @@ export function land(run, { subject, body = '' }) {
 export function park(run, reason) {
   if (isTree(run)) {
     attach(run)
-    if (changed(run.dir).length) commit(run, clip(`wip: ${run.id}, parked`), 'Not finished and not proven. The run card says why.')
+    if (changed(run.dir).length) commit(run, wip(run), 'Not finished and not proven. The run card says why.')
   }
   removeTree(run)
   const held = exists(home, run.branch) && git(home, 'rev-list', '--count', `${run.base}..${run.branch}`) !== '0'
@@ -162,6 +165,7 @@ export function card(run) {
   const stages = [...new Set(run.stages.map(s => s.stage))].map(n => [n, run.stages.filter(s => s.stage === n)]), me = `node .orrery/loop.mjs`, held = run.sha && run.status !== 'dropped'
   return [`# ${run.id}: ${run.subject}`, '', `**${run.status}**${run.reason ? `: ${run.reason}` : ''}`, '',
     ...section('Items', run.items.map(i => `- ${i.id}, ${i.kind}, P${i.priority}${i.kept ? ', you kept it' : ''}: ${i.title}`)),
+    ...section('Built already, says the design', !build && design?.built),
     ...section('What changed', build?.summary ?? design?.summary, build?.notes && `\n${build.notes}`, build?.changed?.length && '\n' + build.changed.map(f => `- ${f}`).join('\n')),
     ...section('How it is proven', run.proof && !run.proof.commands.length && '- No command covers this change. Look at it yourself.', run.proof?.commands.map(c => `- ${c.ok ? 'passed' : 'FAILED'}: \`${c.line}\``), run.proof?.skipped?.map(s => `- not run: ${s.path}, ${s.why}`)),
     ...section('Review', review?.summary, review?.findings?.map(f => `- ${f.severity}: ${f.file}:${f.line}: ${f.what}`)),

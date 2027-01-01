@@ -74,6 +74,11 @@ test('a parked run keeps its work on its branch, and one without work leaves no 
   assert.equal(git('show', `${half.branch}:half.txt`), 'half')
   assert.ok(!existsSync(half.dir))
   assert.deepEqual(runs.unreviewed(), ['run/run2'])
+  // Sent back and landed: the unfinished commit is taken into the run's one commit
+  runs.reopen(half); writeFileSync(join(half.dir, 'rest.txt'), 'rest')
+  const sha = runs.land(half, { subject: 'fix: y' })
+  assert.equal(git('rev-list', '--count', `main..${half.branch}`), '1')
+  assert.deepEqual(git('show', '--name-only', '--format=%s', sha).split('\n').filter(Boolean), ['fix: y', 'half.txt', 'product/bucket-builder.jsonl', 'rest.txt'])
 })
 
 test('a run sent back is seen whole and adds one commit to the first', async (t) => {

@@ -36,6 +36,9 @@ test('designGate: a conflict with a decision plans a proposed one, and a blocked
   assert.match(dg({ decision: 'Against 0091.' }).reasons.join(), /plans no new one/)
   assert.equal(dg({ decision: 'Against 0091.' }).park, undefined, 'the run goes on: the person accepts the new decision at review')
   assert.deepEqual(dg({ blocked: 'Needs a key.', files: [], tests: [] }), { ok: false, park: true, reasons: ['Needs a key.'] })
+  // Every item is in the code already: nothing is designed, and the proof names code that is there
+  assert.ok(dg({ built: 'F1: a/src/x.rs:10-40 does it.', files: [], tests: [] }).ok)
+  fails(dg({ built: 'It is all there, in a/src/gone.rs.', files: [], tests: [] }), /names no file that exists/)
 })
 
 const M = (...paths) => paths.map(path => ({ path, status: 'M' }))

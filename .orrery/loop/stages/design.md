@@ -14,7 +14,7 @@ The map has one line per docs page, decision and crate. It is long: its first li
 
 - Read code by symbol or line range, after a search. Never read a large file whole.
 - Open every decision the change touches, and the invariants: section 4 of `harness/docs/vision.md`.
-- Check each item against the code first. It may be built already, or describe the code wrongly: say so.
+- Check each item against the code first. It may describe the code wrongly: say so. When every item is in the code already, whole and not in part, fill `built` with the proof, a file and its lines for each item, and design nothing.
 
 ## Decide
 

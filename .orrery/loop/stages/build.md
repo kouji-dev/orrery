@@ -19,7 +19,7 @@ You build one run of work on Orrery from the design below. Follow it. If it is w
 3. Write the smallest change that makes them pass.
 4. In the same change, do the docs page with its Limits, the board and the clip script, when the design names them. Remove text about behaviour that is gone.
 5. Compile with {{check}} and fix what it reports. You cannot run cargo or tests: the script runs the tests you name and sends you the failures.
-6. Leave the changes uncommitted.
+6. Leave the changes uncommitted, and do not say so in your answer: the script commits them when the run lands.
 
 ## Rules
 

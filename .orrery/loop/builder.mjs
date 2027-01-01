@@ -95,9 +95,11 @@ async function make(run, prompt, resume) {
 
 // A commit may become public before the fix is released, so it does not say what the hole was
 function land(run) {
-  const secret = run.items.some(i => i.kind === 'security'), { summary } = run.answers.build
-  return runs.land(run, secret ? { subject: 'fix: a security problem' }
-    : { subject: `${run.items.some(i => !['bug', 'crash'].includes(i.kind)) ? 'feat' : 'fix'}: ${run.subject}`, body: summary })
+  const secret = run.items.some(i => i.kind === 'security'), { build, design } = run.answers
+  if (secret) return runs.land(run, { subject: 'fix: a security problem' })
+  // The design found every item in the code: the commit holds the bucket lines alone, and the proof is the person's to check
+  if (!build) return runs.land(run, { subject: `chore: built already, ${run.subject}`, body: design.built })
+  return runs.land(run, { subject: `${run.items.some(i => !['bug', 'crash'].includes(i.kind)) ? 'feat' : 'fix'}: ${run.subject}`, body: build.summary })
 }
 // Runs `work` and lands it, or parks the run. Returns false when the loop must stop.
 async function finish(run, work) {
@@ -129,6 +131,7 @@ export async function build({ max = Infinity, dry = false } = {}) {
       const design = await until(run, 'design', buildPrompt('design', { items: run.items.map(itemText).join('\n'), map: `${paths.index}/map.md`, designLines: conf.caps.designLines }),
         d => gates.designGate(d, { caps: conf.caps, fileExists: p => fs.existsSync(`${run.dir}/${p}`) }))
       fs.writeFileSync(`${paths.runs}/${run.id}/design.md`, design.design + '\n')
+      if (design.built?.trim()) return
       await make(run, buildPrompt('build', { design: design.design, files: fileText(design), tests: design.tests.map(t => `- ${t.path}: ${t.name}. Proves: ${t.proves}`).join('\n'), check: `\`node "${paths.cli}" check\`` }))
     })
     if (!on) { console.error('The loop stops here. Fix that, then start it again: node .orrery/loop.mjs build'); break }

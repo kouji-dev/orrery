@@ -1,10 +1,11 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["summary", "blocked", "behaviour", "ui", "files", "tests", "docs", "decision", "questions", "design"],
+  "required": ["summary", "blocked", "built", "behaviour", "ui", "files", "tests", "docs", "decision", "questions", "design"],
   "properties": {
     "summary": { "type": "string", "description": "One sentence: what the person gets." },
     "blocked": { "type": "string", "description": "Empty when the run can be built. Otherwise why it cannot, and what is needed: the other fields may then be empty." },
+    "built": { "type": "string", "description": "Empty, unless every item is in the code already, whole: then the proof, one line per item with its file and lines. The other fields may then be empty, and nothing is built." },
     "behaviour": { "type": "boolean", "description": "True when something a person can see, type or configure changes." },
     "ui": { "type": "boolean", "description": "True when something a person sees on a screen changes." },
     "files": { "type": "array", "description": "Every file the build changes or adds, tests and docs excluded.", "items": { "type": "object", "additionalProperties": false, "required": ["path", "new", "change", "read"],
