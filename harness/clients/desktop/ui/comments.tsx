@@ -6,7 +6,7 @@ import * as nsh from "nsh";
 import { cleanup, computed, effect, List, signal, Text, untracked, View } from "nsh";
 import { Badge, Button, Field, Icon, IconButton, Markdown, Notice, Scroll, Seg, ThreadMark, clockText, ds, focusRing, fs, keyText, keymap, palette, radius, threadPlace, tip, whoTone } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
-import { popup, refocus, say, screen, viewFocus, views } from "app/state.js";
+import { extCommands, hiddenViews, popup, refocus, say, screen, viewFocus, views, viewsHidden } from "app/state.js";
 import { findPlace } from "app/sdk/places.js";
 import { threadsAsked } from "app/wiring.js";
 import { isChanges } from "./arrange.js";
@@ -102,6 +102,20 @@ function toThread(list: string, session: string, id: string) {
   if (!s || !t) return;
   showSession(s.name);
   if ("file" in t.place) seek.set({ name: s.name, place: t.place });
+  else if (showerOf(t.place)) openThing(s.name, t.place);
+}
+/** An extension that can show the thing a comment is about declares `<its id>.show-comment` itself (decision 0225). */
+const showerOf = (p: Place) => ("view" in p ? extCommands().find((c) => c.ext === p.view && c.name === `${p.view}.show-comment`) : undefined);
+/** The session to the front, then its thing: the extension is told the place and no word of the comment. */
+function openThing(name: string, place: Place) {
+  const by = untracked(() => showerOf(place));
+  if (!by || !("view" in place)) return;
+  showSession(name);
+  if (untracked(viewsHidden) || untracked(hiddenViews).includes(by.key))
+    return say(`✗ ${by.ext} is closed, and it is what shows this: show the views again (ctrl+space g), then open the comment.`);
+  popup.set(null);
+  const { at, label, quote } = place;
+  post("viewCommand", { key: by.key, name: by.name, args: [name, JSON.stringify({ at, label, quote })] });
 }
 function openPlace(name: string, place: Place, top: string) {
   if (!("file" in place)) return;
@@ -704,7 +718,8 @@ function Card(p: { at: { session: string; id: string }; list?: string; onReady: 
   const onWords = (e: any) => {
     const h = Math.ceil(e?.bounds?.size?.height ?? 0);
     full.set(h);
-    if (untracked(ids) === first) tall.set(Math.max(room, h));
+    // A comment that was sent loses its buttons and is lower: the field does not move up under what is typed.
+    if (untracked(ids) === first) tall.set(Math.max(room, h, untracked(typing) ? untracked(tall) : 0));
     if (untracked(under)) atEnd = false;
     laid = true;
     if (!opening) p.onReady();
@@ -743,7 +758,7 @@ function Card(p: { at: { session: string; id: string }; list?: string; onReady: 
         <Icon name={isFile(place()) ? "file" : "tag"} size={12} tone="d" />
         <Text tooltip={tip(threadPlace(place() as any))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{threadPlace(place() as any)}</Text>
         <Grow />
-        {listed() && isFile(place()) ? <Button text="Open" icon="external" size="sm" onPress={() => seek.set({ name: e()!.name, place: place() })} /> : null}
+        {listed() && (isFile(place()) || showerOf(place())) ? <Button text="Open" icon="external" size="sm" onPress={() => (isFile(place()) ? seek.set({ name: e()!.name, place: place() }) : openThing(e()!.name, place()))} /> : null}
       </View>
       {quote() ? <Quote text={quote()} /> : null}
       {hasNow ? (

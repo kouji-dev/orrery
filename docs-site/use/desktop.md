@@ -795,7 +795,7 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - **Open one:** the globe on a session's header (the extension's `browser.open` action). The page opens in a pane right of that session, in the same tab.
   In a tab that already has three panes, or is a column, it opens in a tab of its own.
 - **Its bar:** Back, Forward, Reload (Stop while a page loads), the address, History, Give this page a folder, Open in
-  your browser, close.
+  your browser, Comment, close.
 - **A folder of its own:** the folder button copies the page's address into a new folder, named by its title. The pane stays
   where it is. Right-click the folder and press **Pin** to keep it first ([A folder an extension
   fills](#a-folder-an-extension-fills)).
@@ -809,8 +809,9 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - **History:** the pages this pane showed, newest first, the current one marked; **Clear this pane's history** is
   at the bottom.
 - **Its keys, while the pane is the focused one:** `Ctrl+L` selects the address, `Ctrl+R` reloads, `Ctrl+H` opens
-  History, `Alt+Left` and `Alt+Right` go back and forward, `Esc` puts the page's address back, closes History or
-  stops a load.
+  History, `Alt+Left` and `Alt+Right` go back and forward, `Ctrl+M` turns comments on and off, `Esc` puts the page's
+  address back, closes History, ends comments or stops a load.
+- **Comment on it:** [Comment on a page](#comment-on-a-page).
 - **Its tab:** a web pane alone in a tab names it by the page's title (its address until the page gave one).
 - **A page that did not load:** the pane says which address did not answer and why, with **Try again**. A path that
   does not exist or cannot be read says so with the path.
@@ -857,6 +858,47 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - While the next page loads, the last one is dimmed and takes no press.
 - No downloads, no developer tools, no find in page, no zoom.
 - Views (Files, Changes) keep showing the last session you were on while a web pane has the focus.
+
+### Comment on a page
+
+Press a part of the page your agent builds, and write what is wrong with it. The agent is told which part.
+
+1. Press **Comment** at the end of the web page's bar, or `Ctrl+M`.
+2. Point at the page: a frame and a name show the part, `button "Pay 12.00"`. Press it.
+3. Write in the box, then `Ctrl+Enter`. Press the next part, or **Done**.
+4. Press **Send** in **Comments** ([Comments](#comments)).
+
+- **While it is on, the page gets no press.** The wheel scrolls it. `Esc` closes the box, then ends it; **Done**, the button and
+  `Ctrl+M` end it too. A load of the same page does not.
+- **Whose comment:** the bar says `to api`. That is the session in the tab; with several, or none, a list asks you. Press the
+  name to change it.
+- **Whole page** comments on all of it, also with no mouse.
+- **On empty space** the comment is on the part around it, with the spot in percent.
+- **The agent gets** the page's address, the part's element, its words, the words around it and a CSS path to find it.
+- **A circle** with the number of comments stays beside each part and follows it. Press it to read and answer. **Hide
+  circles** takes them off the page; a resolved comment has none.
+- **From Comments,** press the comment, or **Open** in its card: the session, its page and the part come into view, and the
+  circle is ringed.
+- `2 not on this page now` in the bar: these parts changed or went. Press it for the list.
+
+**Limits**
+
+- **Not tried in a real window yet,** on Windows or on a Mac: that a press does not reach the page, that the box shows over
+  it, and that no letter goes to a page that keeps asking for the keys. Until then, do not press a button that pays or
+  deletes for real.
+- **Pages of this computer only:** `localhost`, `127.0.0.1`, `[::1]` and files. Not on Linux, where no web page shows.
+- **On a Mac** the page is blank while the box or a card is over it: what you comment on is quoted in the box. The press
+  on the next part closes the box, and a second one takes the part.
+- **Pressing Comment may close a menu that is open in the page,** and `Ctrl+M` does not work while the page has the keys. Write
+  on the button that opens the menu.
+- **One part each:** the inside of a frame, of a closed component and of a canvas.
+- **Addresses that differ only by a value** (`?id=1`, `?id=2`) are one page here. A comment keeps no value of an address, and no
+  password: **Open** shows the page without them.
+- **Two equal parts with the same words around them** cannot be told apart: no circle, and the bar counts it.
+- **100 circles on a page,** of one session. The bar counts the rest.
+- **Words only:** no picture, file or line of code goes with the comment.
+- **The page can tell** that some of its parts have a comment, never what it says. What a page says of its parts is its own
+  word: look at the frame and the quote.
 
 ### Start, Stop, Continue
 
@@ -1414,7 +1456,7 @@ sequence, OSC 52), the text lands on this computer's clipboard.
 
 ### Comments
 
-What you write beside a line in Changes, Files or Review, or on a ticket in Backlog, is a **comment** of that session
+What you write beside a line in Changes, Files or Review, on a ticket in Backlog or on a part of a web page, is a **comment** of that session
 ([where to press](desktop-extensions.md#comments-for-the-agent)). It stays, sent or not, through a restart and a rename,
 until you resolve it.
 
@@ -1484,7 +1526,8 @@ or belong to a session that is gone.
 - **The list and the card cover part of what is under them.** Nothing is resized for them.
 - **Text only:** your words are Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its
   words can say anything. An agent's words are plain text: a link in them is not one to press.
-- **On a ticket** the list opens the comment, not the ticket.
+- **On a web page** the list shows the session, then the page at the part
+  ([Comment on a page](#comment-on-a-page)). **On a ticket** it opens the comment, not the ticket.
 - **Comments cannot be read** (a damaged file, or one written by a newer Orrery): the list says which file and nothing is
   written over it. Fix or move the file.
 - **A session that is not in this window's list** (a folder whose own setup hides yours, a row renamed by hand) shows

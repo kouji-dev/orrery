@@ -1,6 +1,6 @@
 // The address bar's rules, moved here from the desktop's `arrange.ts` self-check with the web page (decision 0184 §9).
 import { describe, expect, it } from "vitest";
-import { ago, bare, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, plainTitle, toUrl, webName } from "../views/address";
+import { ago, bare, cleanUrl, fromLoopback, hasOtherScheme, isLocal, loopbackBase, matching, originOf, ownPage, plainTitle, toUrl, webName } from "../views/address";
 
 describe("an address", () => {
   it("gets its scheme when typed without one", () => {
@@ -44,6 +44,22 @@ describe("what leaves a folder's page", () => {
     expect(plainTitle("https://a.b/x?t=1", "a.b/x?t=1")).toBe("a.b/x");
     expect(plainTitle("https://a.b/x?next=/y/", webName("https://a.b/x?next=/y/"))).toBe("a.b/x");
     expect([plainTitle("https://a.b/", ""), plainTitle("~/site/index.html", ""), plainTitle("", "")]).toEqual(["a.b", "index.html", "Web page"]);
+  });
+});
+
+describe("a page that can be commented on", () => {
+  it("a page of this computer is told by its host alone", () => {
+    for (const url of ["http://localhost:3000", "http://app.localhost/x", "http://127.1.2.3/", "http://[::1]:3000/a", "https://LOCALHOST/?q=1", "file:///C:/site/index.html", "http://me:pw@localhost:3000/"]) expect(ownPage(url), url).toBe(true);
+    for (const url of ["http://localhost.evil.com", "http://127.0.0.1.evil.com/", "http://localhost@evil.com/", "http://localhost:3000@evil.com/", "http://evil.com\\@localhost/", "http://10.0.0.1:3000", "https://example.com/localhost", "http://evil.com/?http://localhost/", "javascript://localhost/", ""]) expect(ownPage(url), url).toBe(false);
+  });
+  it("its origin is the one a browser says", () => {
+    expect(["http://localhost:80/a", "http://Localhost:3000/a?b#c", "https://localhost:443", "javascript://x"].map(originOf)).toEqual(["http://localhost", "http://localhost:3000", "https://localhost", ""]);
+  });
+  it("an address is kept without its values", () => {
+    expect(cleanUrl("http://me:pw@localhost:3000/cart?token=s3cret&tab=2#access_token=s3cret")).toBe("http://localhost:3000/cart?token=&tab=");
+    expect(cleanUrl("http://localhost:3000/#/orders/4")).toBe("http://localhost:3000/#/orders/4");
+    expect(cleanUrl("http://localhost:3000/?s3cret,x")).toBe("http://localhost:3000/");
+    expect(cleanUrl(`http://localhost:3000/${"a".repeat(1000)}`)).toBe("http://localhost:3000");
   });
 });
 

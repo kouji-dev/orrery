@@ -54,6 +54,8 @@ export interface Caller {
   /** The session and the node, when there is one (an agent's call). */
   session?: string;
   node?: string;
+  /** The node checked that the call comes from `session`. Without it `session` is the caller's own word. */
+  proved?: boolean;
 }
 
 // ── Named menus (decision 0190) ─────────────────────────────────────────────

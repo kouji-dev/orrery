@@ -30,7 +30,7 @@ starts before anything is installed. [Launchers](../extend/launchers.md) says wh
 | `worktrees` | A tab | The repository's worktrees; a new one for a new branch from a base, lock, prune, and New agent opened in one | run `git` |
 | `performance` | The bottom strip, and a dialog | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process in a table | read the list of Orrery's processes |
 | `backlog` | A tab | The folder's tickets, to do, doing and done, with tags, and an agent started on one ([Backlog](backlog.md)) | read and write the folder's `.orrery/backlog.json` |
-| `browser` | A pane, and a folder of its own | A web page or a file of this computer, beside a session ([A web page beside a session](desktop.md#a-web-page-beside-a-session)) or alone in [a folder](desktop.md#a-folder-an-extension-fills) | web pages, files and your browser |
+| `browser` | A pane, and a folder of its own | A web page or a file of this computer, beside a session ([A web page beside a session](desktop.md#a-web-page-beside-a-session)) or alone in [a folder](desktop.md#a-folder-an-extension-fills); [comments on its parts](desktop.md#comment-on-a-page) for your agent | web pages, files and your browser |
 
 Performance comes with the app. The others install from **Extensions**, one by one, or with
 `orrery install <id>`. Each is released on its own, so a view updates when its own version moves, not with Orrery's.
@@ -325,7 +325,8 @@ comments of the session, in one list in the app, from which you send them to its
   The words float beside the line and do not follow a scroll. Resolved comments are in the app's list only.
 - **In Changes and Review** a comment shows only while its line is on screen: lines far from a change are folded. A
   resolved comment is folded to its `✓`.
-- **Pressing a ticket's comment in the app's list does not open the ticket** yet: it opens the comment's card.
+- **Pressing a ticket's comment in the app's list does not open the ticket** yet: it opens the comment's card. A
+  comment on a web page opens the page ([Comment on a page](desktop.md#comment-on-a-page)).
 - **An agent answers and adds comments** in its own session's list, with the tag `agent`
   ([Comments](desktop.md#comments)); it cannot send or resolve one.
 - **An Orrery Desktop from before comments** has none of this: there Review keeps its own queue, sent from its
@@ -434,6 +435,8 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **Worktrees opens New agent with the folder filled in**; you still press Start.
 - **Browser comes with a pinned folder** from its version 0.2.0, also when you update it. It has only one, so its folder's menu turns the whole of
   Browser off; for the panes without the folder, unpin the folder and close its tab.
+- **Comments on a page need Browser 0.3.0.** With an older one the comments you wrote stay in **Comments**, with what
+  they say of the part, and no page opens from there.
 - **A binary file has no lines to show** in Review.
 - **The Editor is part of `lsp`** (one extension per product): installing it also gives Orrery's own agent hover,
   definitions, references and diagnostics as tools, and it is listed in both groups. It edits files that exist; it

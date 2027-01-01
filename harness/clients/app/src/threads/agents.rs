@@ -8,7 +8,8 @@
 //!
 //! Limits: a session of this computer, and a terminal started since the app writes that down. Good answers are written
 //! and bad ones refused one by one, in one write of the file. Past [`LIST_THREADS`] or [`LIST_CHARS`] the oldest threads
-//! are only counted. A write that has begun is not stopped at [`ANSWER`]; its answer comes when it is over.
+//! are only counted. Whether an extension has the thing an agent names with `in` (decision 0225) is not checked: the
+//! extension shows no circle for one it does not find. A write that has begun is not stopped at [`ANSWER`]; its answer comes when it is over.
 
 use std::cmp::Reverse;
 
@@ -62,12 +63,15 @@ fn descriptors() -> [(&'static str, Value); 3] {
             "add",
             action(
                 "Begin a thread",
-                "Writes a comment for the person in your own session, on lines of a file, a whole file, or the whole work when no file is given; the app quotes the lines to the person, and never to you.",
+                "Writes a comment for the person in your own session, on lines of a file, a whole file, a thing of an extension, or the whole work when none is given; the app quotes the lines to the person, and never to you.",
                 json!({
                     "text": field("string", "The comment, 2000 characters at most."),
                     "file": maybe("string", "A file of the session's folder, from the repository's top, with `/`."),
                     "line": maybe("number", "A line of the file as it is now, from 1."),
                     "to": maybe("number", "The last line, for more than one."),
+                    "in": maybe("string", "In place of `file`: the id of an installed extension, for a comment on a thing it shows. `at` and `label` go with it."),
+                    "at": maybe("string", "Which thing, as that extension's documentation says to name it; one line, 200 characters at most."),
+                    "label": maybe("string", "What the person calls it; one line, 200 characters at most."),
                 }),
                 json!({ "thread": "string" }),
             ),
@@ -195,6 +199,19 @@ fn proved(core: &Core, caller: &Value) -> R<String> {
     }
 }
 
+/// A place on a thing of the extension `in`, which `answer` found installed.
+fn thing_in(row: &Row, input: &Value) -> R<Place> {
+    const FIX: &str = "Give `in`, `at` and `label` together, and none of `file`, `line` and `to`";
+    let of = |k: &str| input[k].as_str().filter(|s| !s.trim().is_empty());
+    let (Some(ext), Some(at), Some(label)) = (of("in"), of("at"), of("label")) else {
+        return no("a thing of an extension is named by three fields", FIX);
+    };
+    if ["file", "line", "to"].iter().any(|k| !input[*k].is_null()) {
+        return no("a comment is on a file or on a thing of an extension", FIX);
+    }
+    place_of(&json!({ "at": at, "label": label }), row, Some(ext))
+}
+
 /// What was written, for the shell's line.
 #[derive(Default)]
 struct Wrote {
@@ -205,6 +222,18 @@ struct Wrote {
 
 fn answer(core: &Core, what: &str, input: &Value, tab: &str, call: &Call) -> R<Value> {
     let sessions = core.shared.lock().desk["sessions"].clone();
+    // Here and not in the store's lock: it may read the extensions' folders.
+    if let Some(ext) = input["in"].as_str()
+        && core.manifest_of(ext).is_err()
+    {
+        return no(
+            format!(
+                "no extension `{}` is installed",
+                plain_line(ext, 64).unwrap_or_default()
+            ),
+            "Give the id of an installed one, or leave `in`, `at` and `label` out and name the thing in the text",
+        );
+    }
     let (done, wrote, row) = with(core, |s| {
         let Some(row) = s.session_in(tab)? else {
             return no(
@@ -303,6 +332,9 @@ impl Store {
                 _ => no(format!("`{k}` is a whole number from 1"), FIX),
             },
         };
+        if ["in", "at", "label"].iter().any(|k| !input[*k].is_null()) {
+            return thing_in(row, input);
+        }
         let (line, to) = (whole("line")?, whole("to")?);
         if line.is_none() && to.is_some() {
             return no("`to` ends lines that begin nowhere", FIX);
@@ -1169,6 +1201,59 @@ mod tests {
             assert!(said.contains(says), "{said}");
         }
         assert_eq!(h.listed()["threads"].as_array().unwrap().len(), 3);
+    }
+
+    /// `in`, `at` and `label` make a place of that extension: its views are told of the thread, another's are not.
+    #[test]
+    fn add_begins_a_thread_on_a_thing_of_an_extension() {
+        let mut h = Home::new();
+        let ws = h.dir.path().join("work");
+        orrery_config::ade::trust_in_process(&ws);
+        let memo = ws
+            .join(orrery_config::layer::CONFIG_DIR)
+            .join("extensions/memo");
+        std::fs::create_dir_all(&memo).unwrap();
+        std::fs::write(
+            memo.join("orrery.toml"),
+            "[extension]\napi = \"orrery-ext/2\"\nid = \"memo\"\nversion = \"0.1.0\"\nruntime = \"none\"\n\n[surface.panel]\nentry = \"panel.tsx\"\n",
+        )
+        .unwrap();
+        let (_rt, core) = core(&h);
+        let add = |input: Value| act(&core, "add", input, agent(api()));
+        add(json!({ "text": "This one?", "in": "memo", "at": "note 4", "label": "Note 4" }))
+            .unwrap();
+        assert_eq!(
+            h.listed()["threads"][0]["place"],
+            json!({ "view": "memo", "at": "note 4", "label": "Note 4" })
+        );
+        for (ext, sees) in [("memo", 1), ("other", 0)] {
+            let key = format!("{ext}:panel");
+            let told = h.s.follow(&key, ext, false, "s-api").unwrap();
+            assert_eq!(told["marks"].as_array().unwrap().len(), sees, "{ext}");
+        }
+        for (input, says) in [
+            (
+                json!({ "in": "gone", "at": "note 4", "label": "Note 4" }),
+                "no extension `gone` is installed",
+            ),
+            (
+                json!({ "in": "memo", "at": "note 4", "label": "Note 4", "file": "sub/cart.ts" }),
+                "on a file or on a thing",
+            ),
+            (json!({ "in": "memo", "label": "Note 4" }), "three fields"),
+            (json!({ "in": "memo", "at": "note 4" }), "three fields"),
+            (json!({ "at": "note 4", "label": "Note 4" }), "three fields"),
+            (
+                json!({ "in": "memo", "at": "a\nb", "label": "Note 4" }),
+                "one line",
+            ),
+        ] {
+            let mut input = input;
+            input["text"] = json!("x");
+            let said = why(add(input));
+            assert!(said.contains(says), "{said}");
+        }
+        assert_eq!(h.listed()["threads"].as_array().unwrap().len(), 1);
     }
 
     #[test]

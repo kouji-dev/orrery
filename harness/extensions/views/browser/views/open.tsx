@@ -3,14 +3,17 @@
 // (args: the focused pane, the address). Opened from Go to ("Open a web page"), it asks for an address and opens the
 // page beside the focused pane.
 //
-// Limits: this view is a VM of its own while the extension is installed, for one command; the dialog closes once a page
+// The app's Open on a comment of a page runs `browser.show-comment` (args: the session's name, the place in JSON).
+//
+// Limits: this view is a VM of its own while the extension is installed, for its commands; the dialog closes once a page
 // opens, and stays open (the reason in the key bar) when none did.
 import { signal, Text, View } from "nsh";
 import { command } from "@getorrery/app";
 import { Input, ds, palette } from "@getorrery/app/ui";
-import { openBeside, registerActions, submitAddress } from "./actions";
+import { openBeside, registerActions, showComment, submitAddress } from "./actions";
 
 command("browser.open", ([of, address]) => void openBeside(of, address));
+command("browser.show-comment", ([session, place]) => void showComment(session, place));
 // The described actions an agent runs (`orrery command run browser.<id>`, views/actions.ts): here because this entry is always loaded.
 registerActions();
 
