@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 
-async function setup(t) {
+async function setup(t, loop) {
   const top = mkdtempSync(join(tmpdir(), 'loop-runs-')), repo = join(top, 'repo')
   t.after(() => rmSync(top, { recursive: true, force: true, maxRetries: 5 }))
   const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -15,6 +15,7 @@ async function setup(t) {
   for (const f of ['lib.mjs', 'config.json', 'loop']) cpSync(join(import.meta.dirname, '..', f), join(repo, '.orrery', f), { recursive: true })
   writeFileSync(join(repo, '.gitignore'), '/.orrery/runs/\n/.orrery/index/\n')
   writeFileSync(join(repo, 'product', 'bucket-builder.jsonl'), '')
+  if (loop) { const f = join(repo, '.orrery', 'config.json'), c = JSON.parse(readFileSync(f, 'utf8')); writeFileSync(f, JSON.stringify({ ...c, loop: { ...c.loop, ...loop } })) }
   git('init', '-q', '-b', 'main')
   for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git('config', k, v)
   git('add', '-A'); git('commit', '-qm', 'first')
@@ -92,6 +93,78 @@ test('a run sent back is seen whole and adds one commit to the first', async (t)
   const second = runs.land(run, { subject: 'fix: x again' })
   assert.equal(git('rev-parse', second + '^'), first)
   assert.equal(git('diff', '--name-only', first, second), 'two.txt')
+})
+
+test('a run starts from the newest landed run, and a run that others are built on cannot be dropped', async (t) => {
+  const { git, runs } = await setup(t), made = []
+  for (const n of [1, 2]) {
+    const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)] })
+    writeFileSync(join(run.dir, `f${n}.txt`), 'x'); runs.land(run, { subject: 'fix: x' + n }); made.push(run)
+  }
+  const [one, two] = made
+  assert.deepEqual([one.base, two.base, two.start], ['main', 'run/run1', one.sha])
+  assert.equal(git('rev-list', '--count', 'run/run1..run/run2'), '1', 'its own commit alone')
+  assert.deepEqual(git('show', 'run/run2:product/bucket-builder.jsonl').split('\n').map(l => JSON.parse(l).id), ['F1', 'F2'], 'what the first run made is in the second')
+  assert.match(runs.card(runs.loadRun('run2')), /git diff run\/run1\.\.\.run\/run2/)
+  assert.deepEqual(runs.chain(), { ref: 'run/run2', lacks: [] })
+  assert.throws(() => runs.drop(one, 'no'), /Built on run1: run2\..*Drop the newest first \(run2\)/s)
+  // Sent back after the second started from it: its new commit is in no later run
+  runs.reopen(one); writeFileSync(join(one.dir, 'more.txt'), 'x'); runs.land(one, { subject: 'fix: x1 again' })
+  assert.deepEqual(runs.chain(), { ref: 'run/run2', lacks: ['run1'] })
+  runs.drop(two, 'no')
+  assert.deepEqual(runs.chain(), { ref: 'run/run1', lacks: [] })
+  runs.drop(one, 'no')
+  assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
+})
+
+test('runs from before the chain are passed over for the branch that joins them, until the base holds it', async (t) => {
+  const { git, runs } = await setup(t, { startFrom: 'joined' })
+  assert.throws(() => runs.chain(), /There is no branch joined\. Name a branch that exists in loop\.startFrom/)
+  for (const n of [1, 2]) {
+    const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)], base: 'main' })
+    writeFileSync(join(run.dir, `f${n}.txt`), 'x'); runs.land(run, { subject: 'fix: x' + n })
+  }
+  git('checkout', '-q', '-b', 'joined', 'run/run1'); git('merge', '-q', '-X', 'ours', '-m', 'both', 'run/run2'); git('checkout', '-q', 'main')
+  assert.deepEqual(runs.chain(), { ref: 'joined', lacks: [] })
+  const three = runs.openRun({ subject: 'x3', items: [item('F3')] })
+  assert.ok(existsSync(join(three.dir, 'f1.txt')) && existsSync(join(three.dir, 'f2.txt')), 'it has what both made')
+  writeFileSync(join(three.dir, 'f3.txt'), 'x'); runs.land(three, { subject: 'fix: x3' })
+  assert.deepEqual(runs.chain(), { ref: 'run/run3', lacks: [] })
+  git('merge', '-q', '--ff-only', 'joined')
+  assert.deepEqual(runs.chain(), { ref: 'run/run3', lacks: [] }, 'the key no longer counts')
+  git('merge', '-q', '--ff-only', 'run/run3')
+  assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
+})
+
+test('an accepted run goes to main on origin with the runs under it, and a main that has moved is merged in and proven first', async (t) => {
+  const { repo, git, runs } = await setup(t), top = join(repo, '..'), sh = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  sh(top, 'init', '-q', '--bare', '-b', 'main', 'origin.git'); git('remote', 'add', 'origin', join(top, 'origin.git')); git('push', '-q', 'origin', 'main')
+  git('checkout', '-q', '--detach')    // as in the loop's folder: no folder has main checked out, so it can move
+  // Someone else sends a commit to main
+  const elsewhere = n => { const w = join(top, 'w' + n); git('worktree', 'add', '-q', '--detach', w, 'origin/main'); writeFileSync(join(w, `other${n}.txt`), 'x'); sh(w, 'add', '-A'); sh(w, 'commit', '-qm', 'other'); sh(w, 'push', '-q', 'origin', 'HEAD:main') }
+  const make = n => { const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)] }); writeFileSync(join(run.dir, `f${n}.txt`), 'x'); runs.land(run, { subject: 'fix: x' + n }); return run }
+  const seen = [], prove = ok => async dir => { seen.push([sh(dir, 'status', '--porcelain', '--untracked-files=all'), existsSync(join(dir, 'other1.txt'))]); return { ok, commands: [{ ok, line: 'cargo test x' }] } }
+  const one = make(1), two = make(2)
+  assert.match(runs.card(runs.loadRun('run1')), /loop\.mjs deliver run1/)
+  // Main has not moved: a fast-forward, and each run was proven when it landed
+  assert.deepEqual(await runs.deliver(one, prove(true)), { sha: one.sha, runs: ['run1'], local: true })
+  assert.deepEqual([git('rev-parse', 'origin/main'), git('rev-parse', 'main'), seen.length], [one.sha, one.sha, 0])
+  assert.deepEqual(runs.chain(), { ref: 'run/run2', lacks: [] })
+  await assert.rejects(runs.deliver(one, prove(true)), /run\/run1 is already in main/)
+  // Main has moved and the whole does not pass: nothing goes
+  elsewhere(1)
+  const moved = git('rev-parse', 'origin/main')
+  await assert.rejects(runs.deliver(two, prove(false)), /main has moved, and with it in, run\/run2 does not pass:\n- cargo test x\nNothing was pushed/)
+  assert.deepEqual([sh(join(top, 'origin.git'), 'rev-parse', 'main'), existsSync(join(top, 'loop-runs', 'deliver-run2'))], [moved, false])
+  assert.deepEqual(seen.at(-1), ['M product/bucket-builder.jsonl\n?? f2.txt', true], 'the bench sees all that would go, on a main that is in')
+  // It passes: a merge goes, with the run and the other commit in it
+  const sent = await runs.deliver(two, prove(true))
+  assert.deepEqual([sent.runs, sent.local, git('rev-parse', 'origin/main'), git('log', '-1', '--format=%P', 'main')], [['run2'], true, sent.sha, `${two.sha} ${moved}`])
+  assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
+  // Nothing goes during a release
+  const three = make(3); git('push', '-q', 'origin', 'main:refs/heads/release/1')
+  await assert.rejects(runs.deliver(three, prove(true)), /A release is running/)
+  await assert.rejects(runs.deliver(runs.loadRun('run3') && { ...three, status: 'parked' }, prove(true)), /run3 is parked\. Only a landed run goes to main/)
 })
 
 test('a merged run waits for nobody, also when it was squashed, and can no longer be dropped', async (t) => {

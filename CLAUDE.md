@@ -123,8 +123,10 @@ invariants.
 ## Commits
 
 - **None, not even a WIP commit, until the user has reviewed the working tree.**
-- **The loops (`.orrery/`) are the two exceptions.** The builder makes one local commit per run on its own branch,
-  never pushed, and carries on without waiting for the review (`unreviewedRuns` in `.orrery/config.json`). The
+- **The loops (`.orrery/`) are the two exceptions.** The builder makes one local commit per run on its own branch
+  and carries on without waiting for the review (`unreviewedRuns` in `.orrery/config.json`). A run is pushed only
+  once the user has accepted it: `node .orrery/loop.mjs deliver <run>` then sends it to `main` with no second
+  question, fast-forward only, never during a release. The
   ideator's script sends its judged ideas to `main`: only `product/bucket-ideator.jsonl` and `product/ideas.md`, never
   during a release. The loops build without asking first, big features included. Where a feature conflicts with a
   decision, the builder writes the new one as **proposed** and leaves the old one untouched. An invariant stays closed

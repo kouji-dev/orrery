@@ -54,6 +54,12 @@ test('buildGate: a good build passes, each rule refuses', () => {
   fails(bg({ changed: [...both, ...M('b.rs')], answer: { outside: [{ path: 'b.rs', why: ' ' }] } }), /b\.rs/)
   assert.ok(bg({ changed: [...both, ...M('b.rs')], answer: { outside: [{ path: 'b.rs', why: 'its caller' }] } }).ok)
   fails(bg({ changed: M('a/tests/x.rs') }), /x\.rs is in the design and did not change/)
+  // The design named a file wrongly: the build says so, and where the change is
+  fails(bg({ changed: [...M('a/tests/x.rs', 'a/src/y.rs')], answer: { outside: [{ path: 'a/src/y.rs', why: 'holds it' }], unchanged: [{ path: 'a/src/x.rs', why: '' }] } }), /did not change: make its change .*or list it in "unchanged" with the reason/)
+  assert.ok(bg({ changed: [...M('a/tests/x.rs', 'a/src/y.rs')], answer: { outside: [{ path: 'a/src/y.rs', why: 'holds it' }], unchanged: [{ path: 'a/src/x.rs', why: 'x.rs and x.ts would be one module: the change is in y.rs' }] } }).ok)
+  // A docs page, a board and a changelog go with every change: no reason is asked. A source file still needs one
+  assert.ok(bg({ changed: [...both, ...M('docs-site/use/a.md', 'design/desktop/a.dc.html', 'harness/clients/desktop/CHANGELOG.md')] }).ok)
+  fails(bg({ changed: [...both, ...M('harness/clients/desktop/NOTES.md')] }), /NOTES\.md changed and the design does not name it/)
   fails(bg({ changed: M('a/src/x.rs') }), /No test file changed/)
   fails(bg({ changed: [...M('a/src/x.rs'), { path: 'a/tests/x.rs', status: 'D' }] }), /No test file changed/)
   fails(bg({ d: { behaviour: true, docs: ['docs-site/a.md'] } }), /no docs-site\/ page/)

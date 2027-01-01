@@ -24,7 +24,7 @@ test('a read-only stage may edit nothing, no tools stays an empty list, and a re
 })
 
 test('a brief is filled in once, and a value it lacks is named', () => {
-  const text = buildPrompt('review', { design: 'keep {{stat}} and $& as they are', stat: '- a.mjs +1 -0' })
+  const text = buildPrompt('review', { design: 'keep {{stat}} and $& as they are', stat: '- a.mjs +1 -0', left: 'Nowhere.' })
   assert.match(text, /keep \{\{stat\}\} and \$& as they are/)
   assert.match(text, /- a\.mjs \+1 -0/)
   assert.throws(() => buildPrompt('review', { design: 'x' }), /\{\{stat\}\}/)

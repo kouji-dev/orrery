@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { split } from './card.mjs'
-import { dir, root, read, FILE, BUCKET, items, combine, stamped, parseLines, git, quiet, dirty, mergedRuns, fetchMain as fetch, adoptRules, unnamed } from './lib.mjs'
+import { dir, root, read, FILE, BUCKET, items, combine, stamped, parseLines, git, quiet, dirty, mergedRuns, fetchMain as fetch, adoptRules, unnamed, releasing } from './lib.mjs'
 
 const say = m => console.log(m)
 const IDEAS = 'product/ideas.md'
@@ -37,16 +37,6 @@ export function table(all) {
     + all.filter(i => i.valid && i.kind !== 'security').map(i =>
       `| ${i.time.slice(0, 10)} | ${i.priority} | ${cell(i.product)} | ${i.kind} | ${cell(i.title)} | ${cell(i.card ? split(i.card).top : i.detail)} | ${i.status}${i.size === 'big' && i.status === 'new' ? ', big' : ''} | ${cell(i.run && `${i.run}: ${i.subject}`)} |\n`).join('')
     + all.filter(i => i.valid && i.kind !== 'security' && i.status === 'new' && i.card).map(i => `\n## ${cell(i.title)}\n\n${i.card.replace(/^### (.+)\n```html\n[\s\S]*?\n```$/gm, '- $1').replace(/^## /gm, '### ')}\n`).join('')
-}
-
-// A harness release pushes its own commit to main, and one in between stops it (CLAUDE.md). It shows as a release/ branch,
-// or before that as a tag of today that only this computer has.
-function releasing() {
-  const remote = git('ls-remote', 'origin', 'refs/heads/release/*', 'refs/tags/harness-v*')
-  if (remote.includes('refs/heads/release/')) return true
-  const day = Date.now() / 1000 - 86400
-  return git('for-each-ref', '--format=%(creatordate:unix) %(refname)', 'refs/tags/harness-v*').split('\n').filter(Boolean)
-    .map(l => l.split(' ')).some(([at, ref]) => at > day && !remote.split('\n').some(r => r.endsWith('\t' + ref)))
 }
 
 // Send the judged ideas to main. The commit is made from main itself plus the ideator's file and the table,

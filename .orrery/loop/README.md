@@ -9,6 +9,7 @@ node .orrery/loop.mjs build [--max N]     builder: runs until nothing is ready (
 node .orrery/loop.mjs ideate [--max N]    ideator: rounds until 40 ideas wait for you (or N rounds)
 node .orrery/loop.mjs runs                the runs and where each one stands
 node .orrery/loop.mjs show RUN            one run's card
+node .orrery/loop.mjs deliver RUN         you accept it: it goes to main on origin, with the runs it is built on
 node .orrery/loop.mjs sendback RUN "why"  build it again with your remark
 node .orrery/loop.mjs drop RUN "why"      delete its branch, its items wait again
 node .orrery/loop.mjs index               write .orrery/index/ideas.idx and map.md, and Serena's symbol cache of this folder
@@ -23,17 +24,26 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 |---|---|---|---|---|
 | take | script | the bucket | up to 5 items | only what you kept, plus `fixesPerRun` standing fixes |
 | design | session, read-only | the items, the map | `design.schema.json` | 150 lines at most, files and tests named, paths exist, a conflict with a decision plans a proposed one |
-| build | session | the design, its files and ranges | `build.schema.json` | only named files changed, tests written, docs page touched, comment share |
+| build | session | the design, its files and ranges | `build.schema.json` | every named file changed, no other without a reason, tests written, docs page touched, comment share |
 | prove | script, on the bench | the changed files | pass, or the failures only | every covering test passes |
 | review | session, read-only | the design, the diff | `review.schema.json` | no important finding left |
 | land | script | | one commit on `run/<id>`, a card | |
 
 - A design that conflicts with a decision is built with a new decision of status proposed, and the card asks you to accept it. A design that would break an invariant is parked.
 - A design that finds every item in the code already fills `built` with the proof, a file and its lines for each item. Nothing is built: the run lands as one commit with the bucket lines alone (`chore: built already, ...`), and the card shows the proof for you to check.
+- A build may leave the design, with a reason: a file it changed that the design does not name goes in `outside`, and a file the design names that must not change goes in `unchanged`, with the file that holds its change. The reviewer reads both lists and judges them; the card shows the second.
+- A docs page, a board in `design/` and a `CHANGELOG.md` need no reason: the rules of the repository ask for them in every change.
 - A gate that fails sends the work back to the same session with the reason, `rounds` times at most. Then the run is parked with its reason on the card.
 - The tests get their rounds again each time fewer of them fail than ever before in the run, up to three times `rounds` proofs in all: a session that gets there is not parked one test short.
 - A parked run that is sent back and lands is still one commit: its `wip: parked` commit is taken into it.
-- A run has its own branch `run/<id>` and its own worktree under `loop.worktrees`. Nothing is pushed.
+- A run has its own branch `run/<id>` and its own worktree under `loop.worktrees`. Nothing is pushed before you accept it.
+- A run starts from the newest landed run that is not in `base` yet, so it has what the runs before it made: a fix is made once, and the runs merge in their order without conflicts. With none waiting it starts from `base`. `runs` says where the next one starts.
+- `git diff` on a run's card shows its own change alone. Three answers: `deliver`, `sendback`, `drop`.
+- `deliver RUN` is your yes, said once: the run goes to `base` on origin with the runs it is built on, and the `base` of this computer moves too. It is a fast-forward and never forced. Nothing goes during a release.
+- When `base` has moved on origin, `deliver` merges it in and runs on the bench the tests that cover all that goes. A conflict or a failing test stops it with nothing pushed.
+- The build does not wait for your answer: it goes on with the next items. An idea that waited for a delivered one (`after`) is free at once, before this folder pulls.
+- `loop.startFrom` names a branch that joins runs by hand, for runs that are not built on each other. The next run starts there, and runs that do not hold that branch are passed over. Once `base` holds the branch the key does nothing; a branch that does not exist stops the build with that message.
+- A run that later runs are built on cannot be dropped: its work is in them. Drop the newest first, or send it back.
 - Cargo and tests run only on the bench (`<worktrees>/bench`), one at a time, with `CARGO_TARGET_DIR` as it is set.
 - What needs no Keep from you: a crash, a priority 1 security problem, a bug that names a failing test (`failing`). Everything else needs `kept`.
 - Past `unreviewed` run branches not merged into `base`, only fixes and kept items of priority 1 are taken.
@@ -100,16 +110,18 @@ runStage({ stage, cwd, prompt, run, resume }) -> Promise<{ ok, output, text, ses
 
 // runs.mjs
 nextRunId() -> 'run<N>'                    // after the highest number in the bucket and in .orrery/runs
-openRun({ subject, items, base }) -> run   // writes run.json, makes branch run/<id> and its worktree
+chain() -> { ref, lacks: ['run<N>'] }      // where the next run starts, and the landed runs that wait and are not in it
+openRun({ subject, items, base }) -> run   // writes run.json, makes branch run/<id> and its worktree. base: chain().ref
 loadRun(id), saveRun(run), listRuns() -> run[]
 record(run, { stage, round, ok, reasons, sessionId, costUsd, usage, ms })     // appends to run.stages and saves
 land(run, { subject, body }) -> sha        // bucket lines + one commit on the branch, card, worktree removed
 park(run, reason)                          // card with the reason; worktree removed; branch deleted when it holds no commit of its own
 drop(run, reason)
+deliver(run, prove) -> Promise<{ sha, runs: ['run<N>'], local }>     // pushes to conf.base on origin; prove = bench.prove, called only when the base has moved
 card(run) -> markdown
 spent(stages) -> number                    // USD of these records. A resumed session reports its cost since it began, so a session counts once
 unreviewed() -> string[]                   // run branches not merged into conf.base
-// run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
+// run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, start, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
 
 // gates.mjs (pure)
 kindOf(path) -> 'source'|'test'|'docs'|'mockup'|'decision'|'plan'|'product'|'loop'|'other'
@@ -130,7 +142,7 @@ decide(input, ctx) -> { deny: 'reason with the fix' } | null     // pure. input 
 ideasIdx(items) -> text;  map(root) -> text;  writeIndex() -> { ideas, map }    // paths written
 
 // builder.mjs
-take(all, { unreviewed, taken }) -> { items, subject } | null     // pure
+take(all, { unreviewed, taken, built }) -> { items, subject } | null     // pure. built: ids that count as built, whatever the bucket says
 build({ max }) -> Promise<run[]>
 // ideator.mjs
 ideate({ max }) -> Promise<{ rounds, added }>
@@ -141,7 +153,18 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **A headless session cannot ask you anything.** Its questions go on the run card; the build does not wait.
 - **A fresh session per stage reads again** what the last one read. The design hands over files and line ranges to keep that small.
 - **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
+- **The gate takes a build's reason as given.** It checks that `outside` and `unchanged` carry one, not that it is true: the reviewer and you judge it. Docs pages, boards and changelogs pass with no reason at all, so a build can change one the run has nothing to do with.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
+- **Runs are built on each other, so they are reviewed in their order.** A run cannot be accepted without the runs under it, and a fault in one is in every run after it until it is fixed.
+- **A run that is sent back after a later run started from it** gets a commit that the later runs lack, and so does a parked run that lands late. `runs` names them. Merge them with the newest run into one branch and name it in `loop.startFrom`, or they meet only in `base`, with a merge.
+- **The chain does not follow `base`.** What reaches `base` while runs wait is not in the next run, and merging the runs is then a merge, not a fast-forward.
+- **An idea that waits for another idea (`after`)** waits until that one is in `base`: a landed run that you have not accepted does not free it.
+- **`deliver` is the approval.** The script does not know what you agreed to: whoever types the command says so, for the run and for every run under it. It never runs by itself, and a run is never delivered because it landed.
+- **A delivery publishes.** The repository is public: the code, the proposed decisions and the docs pages of features that are not released yet go online with it.
+- **A fast-forward is delivered without a new proof:** each run was proven when it landed, on the runs under it. Only a `base` that has moved is proven again, and then by the covering tests alone, never a whole suite.
+- **The `base` of this computer does not move while a folder has it checked out.** `deliver` says so; pull there.
+- **This folder is not pulled by the script.** Its files stay as they are until you pull `base` in it.
+- **The map and Serena's cache are of this folder,** not of the runs that wait: a file they added is not on the map, and is indexed in the run.
 - **The bench does not know which tests failed before the run.** A test that already fails on the base and sits in a file the run touches is the run's to fix, and costs it rounds. Failing tests are counted from the output's lines (`... FAILED`, `not ok`), which is a measure of progress and no exact number.
 - **"Built already" is the design session's judgment,** from reading the code: no test runs for it. The gate only checks that the proof names a file that exists. Such a run cannot be sent back: drop it and its items wait again, and write on the idea what is missing, or the next design says the same.
 - **The bench is one folder:** two proofs never run at once on a computer.

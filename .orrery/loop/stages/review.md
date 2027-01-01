@@ -8,6 +8,10 @@ You review a change to Orrery. You did not write it, and you change no file. Fin
 
 {{stat}}
 
+## Where the build left the design, and why
+
+{{left}}
+
 ## Read
 
 1. Read the design, then the change: `git status` and `git diff HEAD`, one file at a time when it is long.

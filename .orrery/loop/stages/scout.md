@@ -27,6 +27,7 @@ Product to study: **{{product}}**. Return at most {{count}} ideas. Fewer good on
 - Starts from a person in a real moment, what they do today and what that costs them. "Nice to have" and "a competitor has it" are no reasons.
 - Uses what only Orrery has: any agent, sessions, extensions, machines. Think big when it is worth it, and mark it big when it changes the architecture, a decision or several products.
 - Has the honest kind. A feature makes something possible that was not, has a name and a docs page of its own, needs no flaw to make sense, and changes how people work. Something easier, faster or clearer is an enhancement or an improvement, however big. A bug does not do what it says. A security problem can be abused: always give it that kind, which keeps it private.
+- Not our direction, says the user: agents that wait, queue or coordinate by themselves, and a tool of one agent offered to other agents' CLIs. Propose none of it, also not as a part of another idea. What a person starts or allows is fine.
 
 ## Evidence
 

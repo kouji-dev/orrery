@@ -50,11 +50,14 @@ export function designGate(design, { caps, fileExists }) {
 export function buildGate({ design, answer, changed, diff }, { caps }) {
   const no = [], all = new Set(changed.map(c => slash(c.path))), kept = changed.filter(c => c.status !== 'D').map(c => c.path)
   const named = new Set([...design.files, ...design.tests, ...answer.outside.filter(o => o.why.trim())].map(f => f.path).concat(design.docs).map(slash))
+  // The rules of the repository ask for these in every change, so a build need not explain them
+  const goesWith = p => ['docs', 'mockup'].includes(kindOf(p)) || /(^|\/)CHANGELOG\.md$/.test(p)
+  const left = new Set((answer.unchanged ?? []).filter(o => o.why.trim()).map(o => slash(o.path)))
   if (!answer.done) no.push(answer.blocked?.trim() ? `The build stopped: ${answer.blocked.trim()}` : 'The build is not finished: write what is left of the design, tests included.')
   for (const p of all)
     if (closed(p)) no.push(`${p} belongs to the loop or to product/: undo the change, a run never touches it.`)
-    else if (!named.has(p)) no.push(`${p} changed and the design does not name it: undo it, or list it in "outside" with the reason.`)
-  for (const f of design.files) if (!all.has(slash(f.path))) no.push(`${f.path} is in the design and did not change: make its change (${f.change}).`)
+    else if (!named.has(p) && !goesWith(p)) no.push(`${p} changed and the design does not name it: undo it, or list it in "outside" with the reason.`)
+  for (const f of design.files) if (!all.has(slash(f.path)) && !left.has(slash(f.path))) no.push(`${f.path} is in the design and did not change: make its change (${f.change}), or list it in "unchanged" with the reason.`)
   if (!docsOnly(design) && !kept.some(p => kindOf(p) === 'test') && !/^\+\s*#\[(\w+::)*test\b/m.test(diff)) no.push(`No test file changed: write the tests the design names (${design.tests.map(t => t.path).join(', ')}).`)
   if (design.behaviour && !kept.some(p => kindOf(p) === 'docs')) no.push('Behaviour changed and no docs-site/ page did: update the page the design names.')
   if (design.ui && !kept.some(p => kindOf(p) === 'mockup')) no.push('A screen changed and no design/ file did: update the board the design names.')

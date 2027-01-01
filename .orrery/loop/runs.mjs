@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { conf, paths, usesSerena, findSerena } from './conf.mjs'
 import { git, quiet, exists, changed } from './git.mjs'
-import { FILE, BUCKET, append, items, parseLines, read, unnamed } from '../lib.mjs'
+import { FILE, BUCKET, append, items, parseLines, read, releasing, unnamed } from '../lib.mjs'
 
 const { home } = paths
 const folder = id => `${paths.runs}/${id}`
@@ -20,6 +20,19 @@ export function baseRef() {
   const ref = [conf.base, `origin/${conf.base}`].find(r => exists(home, r))
   if (!ref) throw Error(`There is no branch ${conf.base}, here or on origin. Fetch it, or set loop.base in .orrery/config.json`)
   return ref
+}
+
+const within = (a, b) => !!quiet(() => (git(home, 'merge-base', '--is-ancestor', a, b), true))
+/** Where the next run starts. `ref`: the newest landed run that waits for the base, so a run has what the runs before it made and a fix is
+ *  made once; with none waiting, the base. `loop.startFrom` names a branch that joins runs by hand: a run that does not hold it is passed
+ *  over, until the base holds that branch. `lacks`: the landed runs that wait and are not in `ref`. */
+export function chain() {
+  const base = baseRef(), from = conf.startFrom
+  if (from && !exists(home, from)) throw Error(`There is no branch ${from}. Name a branch that exists in loop.startFrom (.orrery/config.json), or take the key out`)
+  const joined = from && !within(from, base) ? from : undefined, waiting = new Set(unreviewed())
+  const landed = listRuns().filter(r => r.status === 'landed' && waiting.has(r.branch))
+  const ref = landed.filter(r => !joined || within(joined, r.branch)).at(-1)?.branch ?? joined ?? base
+  return { ref, lacks: landed.filter(r => !within(r.branch, ref)).map(r => r.id) }
 }
 
 // The branches count too: another worktree of this repository may have made them
@@ -54,12 +67,13 @@ function warm(dir) {
   })
 }
 
-export function openRun({ subject, items, base = baseRef() }) {
+// `start` is the commit of `base` now: the branch named there may move, or go once it is merged
+export function openRun({ subject, items, base = chain().ref }) {
   const id = nextRunId(), branch = `run/${id}`, dir = `${paths.worktrees}/${id}`
   git(home, 'worktree', 'add', '-q', '--no-track', '-b', branch, dir, base)
   warm(dir)
   const keep = ({ id, title, kind, priority, detail, kept, scope, note, hint }) => ({ id, title, kind, priority, detail, kept: !!kept, scope, note, hint })
-  return saveRun({ id, subject, items: items.map(keep), base, branch, dir, status: 'open', stages: [], sessions: {}, answers: {}, pid: process.pid, at: new Date().toISOString() })
+  return saveRun({ id, subject, items: items.map(keep), base, start: git(home, 'rev-parse', base), branch, dir, status: 'open', stages: [], sessions: {}, answers: {}, pid: process.pid, at: new Date().toISOString() })
 }
 
 /** The worktree of a landed or parked run again. Its files are the run's, its HEAD is the base: the gates and the bench then see the
@@ -70,7 +84,7 @@ export function reopen(run) {
   if (!unreviewed().includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}. Add a new item to the bucket instead`)
   if (!isTree(run)) { git(home, 'worktree', 'add', '-q', run.dir, run.branch); warm(run.dir) }
   git(run.dir, 'checkout', '-q', '--detach')
-  git(run.dir, 'reset', '-q', git(home, 'merge-base', run.base, run.branch))
+  git(run.dir, 'reset', '-q', run.start ?? git(home, 'merge-base', run.base, run.branch))
   return saveRun(Object.assign(run, { status: 'open', reason: undefined, pid: process.pid }))
 }
 /** Back on the run's branch, with every file as it is now. */
@@ -128,7 +142,7 @@ export function park(run, reason) {
     if (changed(run.dir).length) commit(run, wip(run), 'Not finished and not proven. The run card says why.')
   }
   removeTree(run)
-  const held = exists(home, run.branch) && git(home, 'rev-list', '--count', `${run.base}..${run.branch}`) !== '0'
+  const held = exists(home, run.branch) && git(home, 'rev-list', '--count', `${run.start ?? run.base}..${run.branch}`) !== '0'
   if (!held && exists(home, run.branch)) git(home, 'branch', '-q', '-D', run.branch)
   close(run, { status: 'parked', reason, sha: held ? git(home, 'rev-parse', run.branch) : undefined })
 }
@@ -138,11 +152,41 @@ export function drop(run, reason) {
   if (run.status === 'dropped') throw Error(`${run.id} is already dropped`)
   if (run.status === 'open' && run.pid !== process.pid && working(run)) throw Error(`${run.id} is being built by process ${run.pid}. Stop that with Ctrl+C first`)
   if (run.status === 'landed' && exists(home, run.branch) && !unreviewed().includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}. Revert its commit there instead: git revert ${run.sha}`)
+  // Its commit is in every run that started from it: deleting the branch would not take the work out of them
+  const over = exists(home, run.branch) ? listRuns().filter(r => r.id.slice(3) - run.id.slice(3) > 0 && r.status !== 'dropped' && exists(home, r.branch) && within(run.branch, r.branch)).map(r => r.id) : []
+  if (over.length) throw Error(`Built on ${run.id}: ${over.join(', ')}. Its work would stay in them. Drop the newest first (${over.at(-1)}), or say what to change: node .orrery/loop.mjs sendback ${run.id} "what to change"`)
   removeTree(run)
   if (exists(home, run.branch)) git(home, 'branch', '-q', '-D', run.branch)
   // The other items were built only on the branch. A security problem was marked in the shared file.
   for (const i of run.items) if (i.kind === 'security' && run.status === 'landed') append(FILE.security, { id: i.id, status: 'new', reason: `${run.id} was dropped: ${reason}`, answered: new Date() })
   close(run, { status: 'dropped', reason })
+}
+
+/** What the person accepted goes to the base on origin: this run and the runs it is built on. Fast-forward only, never during a release.
+ *  When the base has moved there, it is merged in and `prove` (the bench) runs on all that goes, before anything is pushed.
+ *  Returns { sha, runs: the ids that went, local: did the base of this computer move too }. */
+export async function deliver(run, prove) {
+  const waiting = unreviewed(), there = `origin/${conf.base}`, dir = `${paths.worktrees}/deliver-${run.id}`
+  if (run.status !== 'landed') throw Error(`${run.id} is ${run.status}. Only a landed run goes to ${conf.base}`)
+  if (!waiting.includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}`)
+  if (releasing()) throw Error(`A release is running, and nothing goes to ${conf.base} during one. Run this again when it is out`)
+  git(home, 'fetch', '-q', 'origin', `+refs/heads/${conf.base}:refs/remotes/${there}`)
+  let sha = git(home, 'rev-parse', run.branch)
+  if (!within(there, sha)) {
+    git(home, 'worktree', 'add', '-q', '--detach', dir, run.branch)
+    try {
+      if (!quiet(() => (git(dir, 'merge', '-q', '--no-edit', there), true))) throw Error(`${conf.base} has moved and does not merge with ${run.branch}: ${git(dir, 'diff', '--name-only', '--diff-filter=U').replaceAll('\n', ', ')}. Merge ${conf.base} into ${run.branch} by hand, then run this again`)
+      sha = git(dir, 'rev-parse', 'HEAD')
+      git(dir, 'reset', '-q', there)    // the bench tests what differs from HEAD: now that is all that goes
+      const p = await prove(dir)
+      if (!p.ok) throw Error(`${conf.base} has moved, and with it in, ${run.branch} does not pass:\n${p.commands.filter(c => !c.ok).map(c => `- ${c.line}`).join('\n') || (p.reasons ?? []).join('; ')}\nNothing was pushed. Merge ${conf.base} into ${run.branch} by hand and fix what fails, then run this again`)
+    } finally { removeTree({ dir }) }
+  }
+  try { git(home, 'push', '-q', 'origin', `${sha}:refs/heads/${conf.base}`) } catch (e) {
+    throw Error(`origin did not take it: ${String(e.stderr || e.message).trim().split('\n').at(-1)}. Nothing is lost: run this again`)
+  }
+  quiet(() => git(home, 'fetch', '-q', 'origin', `${conf.base}:${conf.base}`))    // refused while that branch is checked out in a folder
+  return { sha, runs: listRuns().filter(r => r.status === 'landed' && waiting.includes(r.branch) && within(r.branch, sha)).map(r => r.id), local: quiet(() => git(home, 'rev-parse', conf.base)) === sha }
 }
 
 /** Run branches not merged into the base. A squash or a rebase counts as merged: the commit there still names its run. */
@@ -166,12 +210,13 @@ export function card(run) {
   return [`# ${run.id}: ${run.subject}`, '', `**${run.status}**${run.reason ? `: ${run.reason}` : ''}`, '',
     ...section('Items', run.items.map(i => `- ${i.id}, ${i.kind}, P${i.priority}${i.kept ? ', you kept it' : ''}: ${i.title}`)),
     ...section('Built already, says the design', !build && design?.built),
-    ...section('What changed', build?.summary ?? design?.summary, build?.notes && `\n${build.notes}`, build?.changed?.length && '\n' + build.changed.map(f => `- ${f}`).join('\n')),
+    ...section('What changed', build?.summary ?? design?.summary, build?.notes && `\n${build.notes}`, build?.changed?.length && '\n' + build.changed.map(f => `- ${f}`).join('\n'),
+      build?.unchanged?.length && '\nIn the design and not changed:\n' + build.unchanged.map(o => `- ${o.path}: ${o.why}`).join('\n')),
     ...section('How it is proven', run.proof && !run.proof.commands.length && '- No command covers this change. Look at it yourself.', run.proof?.commands.map(c => `- ${c.ok ? 'passed' : 'FAILED'}: \`${c.line}\``), run.proof?.skipped?.map(s => `- not run: ${s.path}, ${s.why}`)),
     ...section('Review', review?.summary, review?.findings?.map(f => `- ${f.severity}: ${f.file}:${f.line}: ${f.what}`)),
     ...section('Questions for you', design?.questions?.map(q => `- ${q}`), design?.decision && `- Decision to accept: ${design.decision}`),
     ...section('You sent it back', run.remarks?.map(r => `- ${r}`)),
     ...section('Cost', stages.length && ['| Stage | Rounds | USD | Tokens in | Tokens out | Minutes |', '|---|---|---|---|---|---|', ...stages.map(([n, l]) => row(n, l)), row('all', run.stages)]),
-    ...section('Look at it', '```text', held && `git diff ${run.base}...${run.branch}`, held && `${me} sendback ${run.id} "what to change"`,
+    ...section('Look at it', '```text', held && `git diff ${run.base}...${run.branch}`, run.status === 'landed' && `${me} deliver ${run.id}`, held && `${me} sendback ${run.id} "what to change"`,
       run.status !== 'dropped' && `${me} drop ${run.id} "why"`, run.status === 'dropped' && `${me} runs`, '```')].join('\n')
 }

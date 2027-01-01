@@ -23,6 +23,8 @@ test('what waits for another item, or is in a run, is not taken', () => {
   assert.equal(ids([first, second]), null)
   assert.deepEqual(ids([{ ...first, status: 'built' }, second]), ['second'])
   assert.equal(ids([item('a', { kept: true })], { taken: ['a'] }), null)
+  // Its run is in main, and this folder has not pulled the bucket line yet
+  assert.deepEqual(ids([first, second], { taken: ['first'], built: ['first'] }), ['second'])
 })
 
 test('a crash goes first, then kept features by priority and size, then the rest', () => {
@@ -76,7 +78,7 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git('config', k, v)
   git('add', '-A'); git('commit', '-qm', 'first')
 
-  const built = { done: true, blocked: '', summary: 'add adds.', changed: ['scripts/add.mjs', 'scripts/add.test.mjs'], tests: ['scripts/add.test.mjs'], outside: [], notes: '' }
+  const built = { done: true, blocked: '', summary: 'add adds.', changed: ['scripts/add.mjs', 'scripts/add.test.mjs'], tests: ['scripts/add.test.mjs'], outside: [], unchanged: [], notes: '' }
   writeFileSync(stub, JSON.stringify({
     design: [{ summary: 'add adds', blocked: '', behaviour: false, ui: false, files: [{ path: 'scripts/add.mjs', new: false, change: 'the sign', read: ['1-1'] }],
       tests: [{ path: 'scripts/add.test.mjs', name: 'adds', proves: 'the sum is right' }], docs: [], decision: '', questions: ['Also subtract?'], design: 'Turn the sign.' },
@@ -94,7 +96,8 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   assert.equal(more.length, 0, 'no item is taken twice')
   assert.equal(old.status, 'landed', old.reason)
   assert.match(git('log', '-1', '--format=%B', 'run/run2'), /^chore: built already, add takes two numbers\n\nFold: scripts\/add\.mjs:1 takes a and b\.\n\nOrrery-Run: run2\nOrrery-Items: Fold/)
-  assert.equal(git('diff', '--name-only', 'main', 'run/run2'), 'product/bucket-builder.jsonl')
+  assert.equal(git('rev-parse', 'run/run2^'), git('rev-parse', 'run/run1'), 'the second run starts from the first')
+  assert.equal(git('diff', '--name-only', 'run/run1', 'run/run2'), 'product/bucket-builder.jsonl')
   assert.match(git('log', '-1', '--format=%B', 'run/run1'), /^fix: add is wrong\n\nadd adds\.\n\nOrrery-Run: run1\nOrrery-Items: Fadd/)
   assert.deepEqual(git('diff', '--name-only', 'main', 'run/run1').split('\n'), ['product/bucket-builder.jsonl', 'scripts/add.mjs', 'scripts/add.test.mjs'])
   assert.ok(run.proof.ok && run.proof.commands.length, 'the bench ran the test')
@@ -102,6 +105,7 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   assert.deepEqual(calls.map(c => c.stage), ['design', 'build', 'build', 'review', 'design'], 'no build and no review for what is built already')
   assert.equal(calls[2].resume, run.sessions.build, 'the same session hears why')
   assert.ok(calls[2].prompt.length < calls[1].prompt.length, 'the reasons, not the brief again')
+  assert.match(calls[3].prompt, /## Where the build left the design, and why\n\nNowhere\./)
   const card = readFileSync(join(repo, '.orrery', 'runs', 'run1', 'card.md'), 'utf8')
   assert.match(card, /Also subtract\?/); assert.match(card, /\| build \| 2 \|/)
 })

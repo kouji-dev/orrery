@@ -23,7 +23,7 @@ You build one run of work on Orrery from the design below. Follow it. If it is w
 
 ## Rules
 
-- Change only the files listed. If another file must change, change it and put it in `outside` with the reason. Improvements nobody asked for stay out.
+- Change only the files listed. If another file must change, change it and put it in `outside` with the reason; a docs page, a board or a changelog needs none. If a listed file must not change, put it in `unchanged` with the reason and the file that holds its change. Improvements nobody asked for stay out.
 - Copy the code around you: names, structure, error handling. Reuse what exists, never write a second version of it.
 - Add no dependency for what a few lines can do.
 - Comment only why, when the code cannot show it. Never retell the code, the design or the docs. Doc comments go only on published SDK items, commands and config keys.
