@@ -47,6 +47,7 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 - `loop.startFrom` names a branch that joins runs by hand, for runs that are not built on each other. The next run starts there, and runs that do not hold that branch are passed over. Once `base` holds the branch the key does nothing; a branch that does not exist stops the build with that message.
 - A run that later runs are built on cannot be dropped: its work is in them. Drop the newest first, or send it back.
 - Cargo and tests run only on the bench (`<worktrees>/bench`), one at a time, with `CARGO_TARGET_DIR` as it is set.
+- The bench runs what covers each changed file, and the test files the build names in `tests`, changed or not. A file in a crate that is no code (a text compiled in with `include_str!`, a fixture) is covered by the Rust files of that crate that name it.
 - What needs no Keep from you: a crash, a priority 1 security problem, a bug that names a failing test (`failing`). Everything else needs `kept`.
 - Past `unreviewed` run branches not merged into `base`, only fixes and kept items of priority 1 are taken.
 - A session changes files with Edit and Write, deletes with `git rm` and moves with `git mv`. Every other shell write is refused.
@@ -135,7 +136,7 @@ commentShare(diff) -> { lines, comment, share }                                 
 // bench.mjs
 plan(changed, { root }) -> { check: [cmd], test: [cmd], skipped: [{ path, why }] }     // pure. cmd = { cwd, bin, args, covers: [paths] }
 check(runDir) -> Promise<{ ok, commands: [{ line, ok, ms, tail }], skipped }>           // mirrors the run to the bench first
-prove(runDir) -> Promise<same>
+prove(runDir, { also }) -> Promise<same>                                                // also: test files to run, changed or not
 
 // guard.mjs
 decide(input, ctx) -> { deny: 'reason with the fix' } | null     // pure. input = the hook's JSON; ctx = { stage, runDir, home, caps, sizeOf(path), webCalls }
@@ -171,6 +172,7 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **The map and Serena's cache are of this folder,** not of the runs that wait: a file they added is not on the map, and is indexed in the run.
 - **The bench does not know which tests failed before the run.** A test that already fails on the base and sits in a file the run touches is the run's to fix, and costs it rounds. Failing tests are counted from the output's lines (`... FAILED`, `not ok`), which is a measure of progress and no exact number.
 - **"Built already" is the design session's judgment,** from reading the code: no test runs for it. The gate only checks that the proof names a file that exists. Such a run cannot be sent back: drop it and its items wait again, and write on the idea what is missing, or the next design says the same.
+- **A file that is no code is found by its name only.** The bench looks for the file's name in the Rust files of its crate (`src/` and `tests/`). A file read through a path built at run time, named from another crate, or used by a script has no command: the card says so, and it is yours to check.
 - **The bench is one folder:** two proofs never run at once on a computer.
 - **A crate that names its test programs** (`autotests = false`, as the desktop app) has a test file run through the program that lists it: `--test it -- keys::`. The list itself runs only the tests written in it. A program placed with `path =` is not followed, and a file no program lists is named on the card as never run.
 - **The cost on a card is Claude Code's own figure at API prices,** not a charge. A round that resumes a session adds only what that round cost.

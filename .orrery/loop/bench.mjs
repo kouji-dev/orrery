@@ -31,12 +31,20 @@ export function plan(changes, { root, e2e = conf.bench.e2e }) {
   const members = [...(read(`${root}/Cargo.toml`).replace(/#.*$/gm, '').match(/^members\s*=\s*\[([^\]]*)\]/m)?.[1] ?? '').matchAll(/"([^"]+)"/g)]
     .map(m => RegExp(`^${m[1].replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]+')}$`))
   const nameIn = dir => read(`${root}/${at(dir, 'Cargo.toml')}`).match(/^\[package\]\n(?:(?!\[).*\n)*?name\s*=\s*"([^"]+)"/m)?.[1]
-  const rust = (p, gone) => {
-    const dir = up(p, d => nameIn(d) && (!d || !members.length || members.some(m => m.test(d))))
+  const crateOf = p => up(p, d => nameIn(d) && (!d || !members.length || members.some(m => m.test(d))))
+  // A file that is no code but that Rust compiles in (include_str!) or reads by its name has no command of its own:
+  // the Rust files of its crate that name it cover it
+  const namers = p => {
+    const dir = crateOf(p), base = path.posix.basename(p)
+    return dir === undefined ? [] : ['src', 'tests'].flatMap(sub => (quiet(() => fs.readdirSync(`${root}/${at(dir, sub)}`, { recursive: true })) ?? []).map(f => at(dir, `${sub}/${String(f).replaceAll('\\', '/')}`)))
+      .filter(f => f.endsWith('.rs') && read(`${root}/${f}`).includes(base))
+  }
+  const rust = (p, gone, covers = p) => {
+    const dir = crateOf(p)
     if (dir === undefined) return 'no crate of the root workspace holds it: build it by hand'
     const name = nameIn(dir), f = dir ? p.slice(dir.length + 1) : p
-    const cargo = (pick, ...filter) => add(tests, p, '', 'cargo', 'test', '-p', name, ...pick, '-j', J, '--', '--test-threads', T, ...filter)
-    add(check, p, '', 'cargo', 'check', '-p', name, '--tests', '-j', J)
+    const cargo = (pick, ...filter) => add(tests, covers, '', 'cargo', 'test', '-p', name, ...pick, '-j', J, '--', '--test-threads', T, ...filter)
+    add(check, covers, '', 'cargo', 'check', '-p', name, '--tests', '-j', J)
     if (gone || !f.endsWith('.rs')) return
     const target = f.match(/^tests\/([^/]+?)(?:\.rs$|\/)/)?.[1]
     if (target) {
@@ -84,7 +92,10 @@ export function plan(changes, { root, e2e = conf.bench.e2e }) {
   for (const { path: p, status } of changes) {
     const gone = status === 'D'
     if (p.startsWith('docs-site/')) { add(check, p, '', 'node', 'scripts/site/build-docs.mjs'); continue }
-    const why = /(\.rs|(^|\/)Cargo\.toml)$/.test(p) ? rust(p, gone) : /\.([mc]?[jt]s|[jt]sx)$/.test(p) ? js(p, gone) : undefined
+    let why
+    if (/(\.rs|(^|\/)Cargo\.toml)$/.test(p)) why = rust(p, gone)
+    else if (/\.([mc]?[jt]s|[jt]sx)$/.test(p)) why = js(p, gone)
+    else if (!gone) for (const f of namers(p)) rust(f, false, p)
     const covered = [...check.values(), ...tests.values()].some(c => c.covers.includes(p))
     if (why || !covered) skipped.push({ path: p, why: why ?? (gone ? 'deleted, and nothing compiles its folder' : 'no command compiles or tests it: check it by hand') })
   }
@@ -201,8 +212,10 @@ async function install(bench, env) {
   return r
 }
 
-async function go(runDir, withTests, { bench = paths.bench } = {}) {
-  const pick = root => { const p = plan(changed(runDir), { root }); return { skipped: p.skipped, todo: [...p.check, ...(withTests ? p.test : [])] } }
+async function go(runDir, withTests, { bench = paths.bench, also = [] } = {}) {
+  // `also`: test files the build names without having changed them
+  const more = also.filter(f => fs.existsSync(`${runDir}/${f}`)).map(f => ({ path: f, status: 'M' }))
+  const pick = root => { const p = plan([...changed(runDir), ...more], { root }); return { skipped: p.skipped, todo: [...p.check, ...(withTests ? p.test : [])] } }
   const first = pick(runDir)
   if (!first.todo.length) return { ok: true, commands: [], skipped: first.skipped }
   const held = await lock(runDir), commands = []
@@ -225,5 +238,6 @@ async function go(runDir, withTests, { bench = paths.bench } = {}) {
 }
 /** Compiles a run on the bench and stops at the first failure. */
 export const check = (runDir, options) => go(runDir, false, options)
-/** Compiles and tests a run on the bench, every command. `ok` with no command means nothing covers the change: read `skipped`. */
+/** Compiles and tests a run on the bench, every command. `ok` with no command means nothing covers the change: read `skipped`.
+ *  `options.also`: more test files to run, changed or not. */
 export const prove = (runDir, options) => go(runDir, true, options)

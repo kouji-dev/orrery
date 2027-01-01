@@ -76,7 +76,7 @@ async function make(run, prompt, resume) {
   const fix = reasons => until(run, 'build', again(reasons), gate, run.sessions.build)
   const prove = async () => {
     for (let n = 1, progress = {}; ; n++) {
-      const start = Date.now(), p = await bench.prove(run.dir)
+      const start = Date.now(), p = await bench.prove(run.dir, { also: run.answers.build?.tests ?? [] })
       const reasons = p.ok ? [] : p.commands.filter(c => !c.ok).map(c => `\`${c.line}\` failed:\n${c.tail}`)
       run.proof = { ok: p.ok, commands: p.commands.map(({ line, ok, ms }) => ({ line, ok, ms })), skipped: p.skipped }
       fs.writeFileSync(`${paths.runs}/${run.id}/prove.json`, JSON.stringify(p, null, 1))

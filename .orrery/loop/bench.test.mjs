@@ -19,7 +19,7 @@ const M = (...paths) => paths.map(path => ({ path, status: 'M' }))
 const J = ['-j', String(conf.bench.jobs)], T = ['--', '--test-threads', String(conf.bench.testThreads)]
 const TREE = {
   'Cargo.toml': '[workspace]\nmembers = [\n  # "ghost"\n  "crates/*", "tool",\n]\n', 'package.json': '{}', 'README.md': '',
-  'crates/a/Cargo.toml': '[package]\nversion = "1.0.0"\nname = "a-lib"\n', 'crates/a/src/lib.rs': '', 'crates/a/src/main.rs': '', 'crates/a/src/x.rs': '', 'crates/a/src/deep/mod.rs': '', 'crates/a/src/deep/tests.rs': '',
+  'crates/a/Cargo.toml': '[package]\nversion = "1.0.0"\nname = "a-lib"\n', 'crates/a/src/lib.rs': '', 'crates/a/src/main.rs': '', 'crates/a/src/x.rs': '', 'crates/a/src/deep/mod.rs': '', 'crates/a/src/deep/tests.rs': '', 'crates/a/src/agent.rs': 'const SKILL: &str = include_str!("skill.md");\n', 'crates/a/src/skill.md': '', 'crates/a/notes.md': '',
   'crates/a/tests/flow.rs': '', 'crates/a/tests/common/mod.rs': '', 'crates/a/tests/fixtures/f/Cargo.toml': '[package]\nname = "fixture"\n',
   'tool/Cargo.toml': '[package]\nname = "tool"\n\n[[bin]]\nname = "other"\n', 'tool/src/main.rs': '', 'tool/src/y.rs': '',
   'alone/Cargo.toml': '[package]\nname = "alone"\n', 'alone/src/lib.rs': '',
@@ -43,6 +43,10 @@ test('plan: Rust', t => {
   assert.deepEqual(tests('crates/a/src/main.rs'), cargo('test', '-p', 'a-lib', '--bins', ...J, ...T))
   assert.deepEqual(tests('crates/a/src/deep/mod.rs', 'crates/a/src/deep/tests.rs'), cargo('test', '-p', 'a-lib', '--lib', ...J, ...T, 'deep'))
   assert.deepEqual(tests('crates/a/tests/flow.rs'), cargo('test', '-p', 'a-lib', '--test', 'flow', ...J, ...T))
+  // A text that Rust compiles in runs the tests of the file that names it. One that no file names has no command
+  assert.deepEqual([tests('crates/a/src/skill.md'), lines(root, p('crates/a/src/skill.md').check), p('crates/a/src/skill.md').skipped],
+    [cargo('test', '-p', 'a-lib', '--lib', ...J, ...T, 'agent'), cargo('check', '-p', 'a-lib', '--tests', ...J), []])
+  assert.deepEqual([p('crates/a/notes.md').test, p('crates/a/notes.md').skipped.map(s => s.why)], [[], ['no command compiles or tests it: check it by hand']])
   assert.deepEqual(tests('tool/src/y.rs'), cargo('test', '-p', 'tool', '--bins', ...J, ...T, 'y'))
   assert.deepEqual(tests('tool/src/main.rs'), cargo('test', '-p', 'tool', '--bins', ...J, ...T))
   assert.match(p('crates/a/tests/common/mod.rs').skipped[0].why, /shared by several tests/)
@@ -131,6 +135,10 @@ test('check and prove run the covering commands on the bench', async t => {
   assert.match(r.commands[0].tail, /the reason/)
   assert.equal(r.commands[1].tail, '')
   assert.ok(!fs.existsSync(`${run}/.git/orrery-loops/bench.lock`))
+  // A test file the build names without changing it runs too; a name that is no file is passed over
+  git(run, 'add', '-A'); git(run, 'commit', '-qm', 'tests')
+  assert.deepEqual((await prove(run, { bench })).commands, [])
+  assert.deepEqual((await prove(run, { bench, also: ['good.test.mjs', 'none.test.mjs'] })).commands.map(c => [c.line, c.ok]), [['node --test good.test.mjs', true]])
 })
 
 test('failurePart starts at the failure and stays under the cap', () => {
