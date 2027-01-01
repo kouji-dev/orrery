@@ -78,7 +78,7 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git('config', k, v)
   git('add', '-A'); git('commit', '-qm', 'first')
 
-  const built = { done: true, blocked: '', summary: 'add adds.', changed: ['scripts/add.mjs', 'scripts/add.test.mjs'], tests: ['scripts/add.test.mjs'], outside: [], notes: '' }
+  const built = { done: true, blocked: '', summary: 'add adds.', changed: ['scripts/add.mjs', 'scripts/add.test.mjs'], tests: ['scripts/add.test.mjs'], outside: [], unchanged: [], notes: '' }
   writeFileSync(stub, JSON.stringify({
     design: [{ summary: 'add adds', blocked: '', behaviour: false, ui: false, files: [{ path: 'scripts/add.mjs', new: false, change: 'the sign', read: ['1-1'] }],
       tests: [{ path: 'scripts/add.test.mjs', name: 'adds', proves: 'the sum is right' }], docs: [], decision: '', questions: ['Also subtract?'], design: 'Turn the sign.' },
@@ -105,6 +105,7 @@ test('a run goes from the bucket to a proven commit, and the gate sends a first 
   assert.deepEqual(calls.map(c => c.stage), ['design', 'build', 'build', 'review', 'design'], 'no build and no review for what is built already')
   assert.equal(calls[2].resume, run.sessions.build, 'the same session hears why')
   assert.ok(calls[2].prompt.length < calls[1].prompt.length, 'the reasons, not the brief again')
+  assert.match(calls[3].prompt, /## Where the build left the design, and why\n\nNowhere\./)
   const card = readFileSync(join(repo, '.orrery', 'runs', 'run1', 'card.md'), 'utf8')
   assert.match(card, /Also subtract\?/); assert.match(card, /\| build \| 2 \|/)
 })

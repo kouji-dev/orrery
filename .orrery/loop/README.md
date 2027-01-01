@@ -24,13 +24,15 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 |---|---|---|---|---|
 | take | script | the bucket | up to 5 items | only what you kept, plus `fixesPerRun` standing fixes |
 | design | session, read-only | the items, the map | `design.schema.json` | 150 lines at most, files and tests named, paths exist, a conflict with a decision plans a proposed one |
-| build | session | the design, its files and ranges | `build.schema.json` | only named files changed, tests written, docs page touched, comment share |
+| build | session | the design, its files and ranges | `build.schema.json` | every named file changed, no other without a reason, tests written, docs page touched, comment share |
 | prove | script, on the bench | the changed files | pass, or the failures only | every covering test passes |
 | review | session, read-only | the design, the diff | `review.schema.json` | no important finding left |
 | land | script | | one commit on `run/<id>`, a card | |
 
 - A design that conflicts with a decision is built with a new decision of status proposed, and the card asks you to accept it. A design that would break an invariant is parked.
 - A design that finds every item in the code already fills `built` with the proof, a file and its lines for each item. Nothing is built: the run lands as one commit with the bucket lines alone (`chore: built already, ...`), and the card shows the proof for you to check.
+- A build may leave the design, with a reason: a file it changed that the design does not name goes in `outside`, and a file the design names that must not change goes in `unchanged`, with the file that holds its change. The reviewer reads both lists and judges them; the card shows the second.
+- A docs page, a board in `design/` and a `CHANGELOG.md` need no reason: the rules of the repository ask for them in every change.
 - A gate that fails sends the work back to the same session with the reason, `rounds` times at most. Then the run is parked with its reason on the card.
 - The tests get their rounds again each time fewer of them fail than ever before in the run, up to three times `rounds` proofs in all: a session that gets there is not parked one test short.
 - A parked run that is sent back and lands is still one commit: its `wip: parked` commit is taken into it.
@@ -151,6 +153,7 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **A headless session cannot ask you anything.** Its questions go on the run card; the build does not wait.
 - **A fresh session per stage reads again** what the last one read. The design hands over files and line ranges to keep that small.
 - **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
+- **The gate takes a build's reason as given.** It checks that `outside` and `unchanged` carry one, not that it is true: the reviewer and you judge it. Docs pages, boards and changelogs pass with no reason at all, so a build can change one the run has nothing to do with.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
 - **Runs are built on each other, so they are reviewed in their order.** A run cannot be accepted without the runs under it, and a fault in one is in every run after it until it is fixed.
 - **A run that is sent back after a later run started from it** gets a commit that the later runs lack, and so does a parked run that lands late. `runs` names them. Merge them with the newest run into one branch and name it in `loop.startFrom`, or they meet only in `base`, with a merge.

@@ -90,7 +90,8 @@ async function make(run, prompt, resume) {
   await until(run, 'build', prompt, gate, resume)
   await prove()
   const files = () => stat(run.dir).map(f => `- ${f.path} +${f.added} -${f.removed}`).join('\n')
-  let brief = buildPrompt('review', { design: design.design, stat: files() }), session
+  const left = b => [...b.outside.map(o => `- ${o.path} is not in the design: ${o.why}`), ...(b.unchanged ?? []).map(o => `- ${o.path} is in the design and did not change: ${o.why}`)].join('\n') || 'Nowhere.'
+  let brief = buildPrompt('review', { design: design.design, stat: files(), left: left(run.answers.build) }), session
   for (let n = 1; ; n++) {
     const r = await ask(run, 'review', n, brief, gates.reviewGate, session)
     if (r.ok) return

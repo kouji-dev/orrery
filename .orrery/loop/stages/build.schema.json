@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["done", "blocked", "summary", "changed", "tests", "outside", "notes"],
+  "required": ["done", "blocked", "summary", "changed", "tests", "outside", "unchanged", "notes"],
   "properties": {
     "done": { "type": "boolean", "description": "True when everything in the design is written, tests included." },
     "blocked": { "type": "string", "description": "Empty, or why the design cannot be built as written." },
@@ -9,6 +9,8 @@
     "changed": { "type": "array", "items": { "type": "string" }, "description": "Every file changed or added." },
     "tests": { "type": "array", "items": { "type": "string" }, "description": "The test files written or changed. The script runs them." },
     "outside": { "type": "array", "description": "Files changed that the design did not name, each with its reason.", "items": { "type": "object", "additionalProperties": false, "required": ["path", "why"],
+      "properties": { "path": { "type": "string" }, "why": { "type": "string" } } } },
+    "unchanged": { "type": "array", "description": "Files the design names that you did not change, each with the reason, and the file that holds its change when there is one. Empty when you changed them all.", "items": { "type": "object", "additionalProperties": false, "required": ["path", "why"],
       "properties": { "path": { "type": "string" }, "why": { "type": "string" } } } },
     "notes": { "type": "string", "description": "What the reviewer must know: a limit found while building, a choice made." }
   }
