@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { conf } from './conf.mjs'
-import { take } from './builder.mjs'
+import { goesOn, take } from './builder.mjs'
 
 let n = 0
 const item = (id, more) => ({ id, title: 'title ' + id, kind: 'improvement', priority: 3, status: 'new', time: `2027-01-01T00:00:${String(n++ % 60).padStart(2, '0')}Z`, ...more })
@@ -51,6 +51,16 @@ test('when too many runs wait for review, only fixes and kept items of priority 
 })
 
 const missing = ['gates.mjs', 'bench.mjs', 'index.mjs'].filter(f => !existsSync(join(import.meta.dirname, f)))
+test('failing tests get their rounds again while fewer of them fail, and not for ever', () => {
+  const failed = k => [{ ok: true, tail: '' }, { ok: false, tail: Array.from({ length: k }, (_, i) => `test accounts::t${i} ... FAILED`).join('\n') + '\n\nfailures:\n' }]
+  const proofs = counts => { const s = {}; return counts.map((k, i) => goesOn(s, failed(k), i + 1, 3)) }
+  assert.deepEqual(proofs([5, 5, 5]), [true, true, false], 'three proofs when nothing gets better, as before')
+  assert.deepEqual(proofs([24, 4, 1, 1, 1]), [true, true, true, true, false], 'the run that got from 24 to 1 is not parked at its third proof')
+  assert.deepEqual(proofs([9, 8, 7, 6, 5, 4, 3, 2, 1]).at(-1), false, 'nine proofs is the end')
+  assert.deepEqual(proofs([3, 4, 3]), [true, true, false], 'as many as before is no progress')
+  const s = {}; assert.ok(goesOn(s, [{ ok: false, tail: 'error: could not compile' }], 1, 3)); assert.equal(s.best, 1, 'a command that names no test counts as one')
+})
+
 test('a run goes from the bucket to a proven commit, and the gate sends a first try back', { skip: missing.length ? `not written yet: ${missing.join(', ')}` : false }, async (t) => {
   const top = mkdtempSync(join(tmpdir(), 'loop-build-')), repo = join(top, 'repo'), stub = join(top, 'stub.json')
   const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()

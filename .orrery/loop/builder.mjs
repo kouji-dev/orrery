@@ -54,6 +54,14 @@ async function until(run, stage, prompt, gate, resume) {
   throw new Stop(`${stage} did not pass in ${conf.rounds} rounds:\n${list(r.reasons)}`)
 }
 
+/** After a failed proof: may the build try again? `s` is kept between the proofs of one run. A proof with fewer failing tests than any before
+ *  earns the rounds again, since that session gets there; three times as many proofs in all is the end. */
+export function goesOn(s, commands, n, rounds = conf.rounds) {
+  const failing = commands.filter(c => !c.ok).reduce((k, c) => k + Math.max(1, (c.tail.match(/^test .+ \.\.\. FAILED$|^\s*(not ok|✖|×|FAIL)\s/gm) ?? []).length), 0)
+  if (failing < (s.best ?? Infinity)) Object.assign(s, { best: failing, left: rounds })
+  return --s.left > 0 && n < rounds * 3
+}
+
 const itemText = i => [`- ${i.id} | ${i.kind} | P${i.priority} | ${i.title}`, i.detail, i.scope && `Smaller, says the user. Leave out: ${i.scope}`, i.note && `The user notes: ${i.note}`, i.hint && `Hint: ${i.hint}`]
   .filter(Boolean).join('\n  ')
 const fileText = d => [...d.files.map(f => `- ${f.path}${f.new ? ' (new)' : ''}: ${f.change}${f.read.length ? ` Read ${f.read.join(', ')}` : ''}`), ...d.docs.map(p => `- ${p} (docs)`)].join('\n')
@@ -66,7 +74,7 @@ async function make(run, prompt, resume) {
   const gate = answer => gates.buildGate({ design, answer, changed: changed(run.dir).filter(c => !mine(c)), diff: addedDiff(run.dir) }, { caps: conf.caps })
   const fix = reasons => until(run, 'build', again(reasons), gate, run.sessions.build)
   const prove = async () => {
-    for (let n = 1; ; n++) {
+    for (let n = 1, progress = {}; ; n++) {
       const start = Date.now(), p = await bench.prove(run.dir)
       const reasons = p.ok ? [] : p.commands.filter(c => !c.ok).map(c => `\`${c.line}\` failed:\n${c.tail}`)
       run.proof = { ok: p.ok, commands: p.commands.map(({ line, ok, ms }) => ({ line, ok, ms })), skipped: p.skipped }
@@ -74,7 +82,7 @@ async function make(run, prompt, resume) {
       runs.record(run, { stage: 'prove', round: n, ok: p.ok, reasons, ms: Date.now() - start })
       if (p.ok) return
       if (!reasons.length) throw new Stop(`The bench could not prove the run: ${(p.reasons ?? ['it gave no reason']).join('; ')}`)
-      if (n >= conf.rounds) throw new Stop(`The tests did not pass in ${n} rounds:\n${list(reasons)}`)
+      if (!goesOn(progress, p.commands, n)) throw new Stop(`The tests did not pass in ${n} rounds:\n${list(reasons)}`)
       await fix(reasons)
     }
   }
