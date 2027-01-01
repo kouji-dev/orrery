@@ -25,11 +25,11 @@ The map has one line per docs page, decision and crate. It is long: its first li
 - Input from a view, an extension, a repo's files, the network or another user is checked in core, by type, and fails closed.
 - Whatever a command or a screen sets is a key in `config.toml`, and writing the key by hand does the same.
 - Design the failures too: empty, huge, offline, interrupted, two at once, data written by an older version.
-- Never break an invariant: if an item needs that, the run is blocked. Never route around a decision: name the conflict in `decision`, and plan a new decision file with the status proposed. The old one stays as it is.
+- Never break an invariant: if an item needs that, the run is blocked. Never route around a decision: name the conflict in `decision`, and list in `files` a new file (`new`: true) in the decisions folder of the old one, with the status proposed. The old one stays as it is.
 
 ## Plan what goes with it
 
-- List every file to change, callers included, each with the line ranges worth reading. The builder reads only those.
+- List every file to change, callers included, each with the line ranges worth reading. The builder reads only those. Never a file under `product/`, `.orrery/` or `.claude/`: a run cannot change them.
 - Give each item its own test, failures included. Where it applies, test the real binary in both modes: interactive, and `orrery run -p`, `--json` or `serve`.
 - A behaviour change names its page in `docs-site/` and what its Limits section gains. New commands, keys and variables also go in `docs-site/reference/`.
 - A UI change names its board in `design/`. Design the terminal first, at 80 and 40 columns and without colour. Extensions compose catalog components and never draw. What ratatui draws differently also changes in the desktop app's catalog, `harness/clients/app/ui/catalog`.
