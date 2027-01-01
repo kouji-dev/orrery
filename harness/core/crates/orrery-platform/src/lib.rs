@@ -49,9 +49,22 @@ pub type Os = macos::MacOs;
 pub type Os = linux::Linux;
 
 #[cfg(unix)]
-pub use unix::{Hold, StdinReplies, Tree};
+pub use unix::{Hold, StdinReplies, StdoutBytes, Tree};
 #[cfg(windows)]
-pub use windows::{Hold, StdinReplies, Tree};
+pub use windows::{Hold, StdinReplies, StdoutBytes, Tree};
+
+/// Why [`StdinReplies::wait`] came back.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Woke {
+    /// This many bytes were read.
+    Bytes(usize),
+    /// The terminal may have another size now.
+    Resized,
+    /// Nothing came in time.
+    Quiet,
+    /// Nothing will come any more: the terminal is gone, or stdin never was one.
+    End,
+}
 
 /// Takes variables out of this process, so nothing it starts has them. A name no variable can have is passed over. Call it
 /// while the process has one thread: on Unix another one may be reading the environment.

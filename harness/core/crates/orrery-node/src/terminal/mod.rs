@@ -35,6 +35,11 @@
 //! **One size**: the last v2 subscription that typed decides; another's
 //! `terminal.resize` is kept until it types. Every v2 subscription hears
 //! `terminal.size`. A v1 `terminal.resize` is applied at once, as before.
+//! Input that is only reports (focus, the mouse, an emulator's answers) is no
+//! typing; an empty input is, and writes nothing. When the one that decided
+//! leaves, the client that asked for a size last decides, and its size applies. An emulator's answer is
+//! written only from the client that decides, or from any when nobody does:
+//! the program asked once (decision 0224).
 //!
 //! A bell (`\x07`) in the output marks it `needs-you` until the next input.
 //! Its state is read as its launcher says (decision 0151): under `osc` (the
@@ -206,6 +211,19 @@ impl Live {
             .find(|s| s.conn.same_channel(conn))
             .map(|s| s.id)
     }
+
+    /// `id` left. The size that applies now, when its leaving changes it.
+    fn leave(&mut self, id: SubId) -> Option<TerminalSize> {
+        if let Some(at) = self.subs.iter().position(|s| s.id == id) {
+            self.subs.remove(at).link.end();
+        }
+        let back = self.size.gone(id)?;
+        // An ended one keeps the size its last screen was drawn at.
+        if self.exit.is_some() {
+            return None;
+        }
+        self.size.ask(None, back)
+    }
 }
 
 /// What the pty's threads, the requests and the forwarders share.
@@ -291,14 +309,6 @@ impl Shared {
         link.sub.lock().expect("subscription").resynced();
         Some((live.log.seq(), live.size.current(), snapshot))
     }
-
-    fn unsubscribe(&self, id: SubId) {
-        let mut live = self.lock();
-        if let Some(at) = live.subs.iter().position(|s| s.id == id) {
-            live.subs.remove(at).link.end();
-        }
-        live.size.gone(id);
-    }
 }
 
 /// How a terminal is listed; only `name` changes.
@@ -332,6 +342,14 @@ impl Term {
         live.screen.resize(size.cols, size.rows);
         self.shared.publish(live, Event::Size(size));
         resized
+    }
+
+    fn unsubscribe(&self, id: SubId) {
+        let mut live = self.shared.lock();
+        if let Some(size) = live.leave(id) {
+            // A pty that takes no size has just ended: its exit says so.
+            let _ = self.apply(&mut live, size);
+        }
     }
 }
 
@@ -588,7 +606,7 @@ impl TerminalTable {
         wire::v1::attached(&term.id, seq, activity)
     }
 
-    fn attach_v2(&self, term: &Term, push: Push) -> Value {
+    fn attach_v2(&self, term: &Arc<Term>, push: Push) -> Value {
         let id = SubId(self.next_sub.fetch_add(1, Ordering::Relaxed) + 1);
         let link = Arc::new(Link::new());
         let (replaced, reply) = {
@@ -602,7 +620,7 @@ impl TerminalTable {
                 .map(|at| live.subs.remove(at));
             if let Some(old) = &replaced {
                 old.link.end();
-                live.size.gone(old.id);
+                live.size.renewed(old.id, id);
             }
             let snapshot = live.screen.snapshot(SNAPSHOT_TAIL_LINES);
             if let Some(code) = live.exit {
@@ -638,9 +656,16 @@ impl TerminalTable {
             Arc::clone(&self.subs),
             term.id.clone(),
         );
+        // Weak: a client that stays keeps no closed terminal's pty.
+        let held = Arc::downgrade(term);
         tokio::runtime::Handle::current().spawn(async move {
             forward(&shared, &terminal, id, &link, &push).await;
-            shared.unsubscribe(id);
+            match held.upgrade() {
+                Some(term) => term.unsubscribe(id),
+                None => {
+                    shared.lock().leave(id);
+                }
+            }
             subs.lock().expect("subscriptions").remove(&id);
         });
         reply
@@ -751,11 +776,12 @@ impl Terminals for TerminalTable {
                 // Checked and taken as typing under one lock, as an answer is: a question that opens after a client
                 // looked is still never answered by the text.
                 let mut refused = None;
+                let reports = signals::only_reports(&data);
                 term.shared.change(|live| {
                     refused = guard
                         .filter(|_| live.exit.is_none())
                         .and_then(|g| live.signals.refuses(g));
-                    if refused.is_none() && !signals::only_reports(&data) {
+                    if refused.is_none() && !reports {
                         live.signals.typed(&data);
                     }
                 });
@@ -764,9 +790,20 @@ impl Terminals for TerminalTable {
                 }
                 if let Some(push) = &push {
                     let mut live = term.shared.lock();
-                    if let Some(size) = live.sub_of(push).and_then(|sub| live.size.typed(sub)) {
-                        // Exited: the write below says so.
-                        let _ = term.apply(&mut live, size);
+                    if let Some(sub) = live.sub_of(push) {
+                        if signals::only_answers(&data)
+                            && live.size.typist().is_some_and(|typist| typist != sub)
+                        {
+                            return Ok(json!({}));
+                        }
+                        // An empty input takes the size and types nothing.
+                        if let Some(size) = (data.is_empty() || !reports)
+                            .then(|| live.size.typed(sub))
+                            .flatten()
+                        {
+                            // Exited: the write below says so.
+                            let _ = term.apply(&mut live, size);
+                        }
                     }
                 }
                 term.pty.write(&data).map_err(|e| no_input(&terminal, e))?;
@@ -903,7 +940,7 @@ impl Terminals for TerminalTable {
                 if let Some((terminal, link)) = gone {
                     link.end();
                     if let Ok(term) = self.terminals.get(&terminal) {
-                        term.shared.unsubscribe(sub);
+                        term.unsubscribe(sub);
                     }
                 }
                 Ok(json!({}))

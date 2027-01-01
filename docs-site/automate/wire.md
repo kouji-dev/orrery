@@ -258,6 +258,9 @@ A client that sends `"v": 2` gets the screen instead of a replay: `snapshot` is 
 - **One stream per connection.** The reply's `sub` names the subscription; every frame to it carries `sub` (`terminal.output`, `terminal.state`, `terminal.renamed`, `terminal.exit`, `terminal.resync`, `terminal.size`). Attaching again on the same connection replaces it: drop frames whose `sub` is not the latest. `terminal.detach` or closing the connection ends it.
 - **Acknowledge what you drew.** Send `terminal.ack` with the last `seq` taken (one ack may cover many chunks). When more than 1 MiB waits unacknowledged, the node drops it and sends one `terminal.resync`: clear, draw its `snapshot` at its `size`, go on from its `seq + 1`. A client that never acknowledges still works: it is resynced every 1 MiB.
 - **One size.** The terminal has one size: the last client that typed (`terminal.input`) on a v2 subscription decides. A `terminal.resize` from another is kept and applied when it types. Every v2 subscription hears `terminal.size` when the size changes; a client at another size draws a cut screen until it types. A connection with no v2 subscription to the terminal resizes it at once, as before.
+- **What takes the size.** Typing, and an input with empty `data`, which types nothing. Focus and mouse reports and a terminal's own answers do not.
+- **One answer.** When a program asks its terminal something (cursor, device, colours), only the answer of the v2 client that has the size is written. Another's gets `{}` and goes nowhere.
+- **Leaving gives it back.** When the client that has the size detaches or closes its connection, the last one still subscribed that asked for a size has it again, decides from then on, and hears `terminal.size`.
 
 ### Limits
 

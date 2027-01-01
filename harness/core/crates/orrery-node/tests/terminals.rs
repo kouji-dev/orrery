@@ -1565,6 +1565,78 @@ async fn the_client_that_typed_last_decides_the_size() {
         .expect("closed");
 }
 
+/// A program that prints what it is sent, control characters made plain.
+fn echoes() -> (&'static str, Vec<&'static str>) {
+    if cfg!(windows) {
+        ("cmd", vec!["/q", "/k"])
+    } else {
+        ("cat", vec!["-v"])
+    }
+}
+
+/// The app and a second terminal on one session: a report moves nothing, an empty input takes the size, one emulator
+/// answers, and the one that decided gives the size back as it leaves.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_clients_one_size_and_one_answer() {
+    let table = TerminalTable::new();
+    let id = open(&table, echoes());
+    let (app, mut app_rx) = connection();
+    attach_v2(&table, &id, &app);
+    let resize = |push: &Push, cols: u16, rows: u16| {
+        table
+            .answer(
+                &json!({ "t": "terminal.resize", "terminal": id, "cols": cols, "rows": rows }),
+                Some(push.clone()),
+            )
+            .expect("taken")
+    };
+    let (wait, soon) = (Duration::from_secs(5), Duration::from_millis(500));
+    resize(&app, 160, 48);
+    assert_eq!(next_size(&mut app_rx, wait).await, Some((160, 48)));
+    input(&table, &id, Some(&app), " ");
+
+    for leaves_by_detach in [true, false] {
+        let (other, other_rx) = connection();
+        attach_v2(&table, &id, &other);
+        resize(&other, 70, 20);
+        // Focus and the wheel are this client's own, and no typing.
+        input(&table, &id, Some(&other), "\x1b[I\x1b[<64;10;5M");
+        assert_eq!(next_size(&mut app_rx, soon).await, None, "a report");
+        input(&table, &id, Some(&other), "");
+        assert_eq!(next_size(&mut app_rx, wait).await, Some((70, 20)));
+        // Attached again on the same connection, it still decides.
+        let again = attach_v2(&table, &id, &other);
+        assert_eq!(again["size"], json!({ "cols": 70, "rows": 20 }));
+        assert_eq!(next_size(&mut app_rx, soon).await, None, "replaced");
+        // Both emulators answer the program's query; a column tells whose arrives.
+        if !cfg!(windows) {
+            input(&table, &id, Some(&app), "\x1b[7;11R");
+            input(&table, &id, Some(&other), "\x1b[7;22R\n");
+            input(&table, &id, Some(&other), "\x1b[7;33R");
+            input(&table, &id, Some(&other), "\n");
+            let shown = text(&drawn(&until_shown(&table, &id, "7;33R").await));
+            assert!(
+                !shown.contains("7;11R"),
+                "the one that does not decide: {shown}"
+            );
+        }
+        if leaves_by_detach {
+            table
+                .answer(
+                    &json!({ "t": "terminal.detach", "sub": again["sub"] }),
+                    Some(other.clone()),
+                )
+                .expect("left");
+        } else {
+            drop((other, other_rx));
+        }
+        assert_eq!(next_size(&mut app_rx, wait).await, Some((160, 48)));
+    }
+    table
+        .answer(&json!({ "t": "terminal.close", "terminal": id }), None)
+        .expect("closed");
+}
+
 /// A repository holds a program named as the one an agent's launcher starts (npm's `claude.cmd` starts `node`): opening
 /// the agent there never runs it. A person's own `cmd` still finds the programs of its folder.
 #[cfg(windows)]

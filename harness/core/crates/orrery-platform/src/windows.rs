@@ -310,8 +310,70 @@ impl Desktop for Windows {
     }
 }
 
+/// What key records say, as UTF-8. A character outside the BMP comes as two records, in two reads at times, and what does
+/// not fit the caller's buffer waits for its next read.
+#[cfg(any(windows, test))]
+#[derive(Debug, Default)]
+struct Typed {
+    high: Option<u16>,
+    ready: std::collections::VecDeque<u8>,
+}
+
+#[cfg(any(windows, test))]
+impl Typed {
+    fn push(&mut self, unit: u16) {
+        for read in char::decode_utf16(self.high.take().into_iter().chain([unit])) {
+            let c = match read {
+                Ok(c) => c,
+                Err(e) if e.unpaired_surrogate() == unit && unit < 0xdc00 => {
+                    self.high = Some(unit);
+                    continue;
+                }
+                Err(_) => char::REPLACEMENT_CHARACTER,
+            };
+            self.ready.extend(c.encode_utf8(&mut [0; 4]).bytes());
+        }
+    }
+
+    fn give(&mut self, buf: &mut [u8]) -> usize {
+        let n = self.ready.len().min(buf.len());
+        for (to, from) in buf.iter_mut().zip(self.ready.drain(..n)) {
+            *to = from;
+        }
+        n
+    }
+}
+
+/// `bytes` after `cut` as text a console takes; a character they end inside stays in `cut`.
+#[cfg(any(windows, test))]
+fn console_text(cut: &mut Vec<u8>, bytes: &[u8]) -> String {
+    cut.extend_from_slice(bytes);
+    let mut out = String::new();
+    let mut rest = &cut[..];
+    let left = loop {
+        match std::str::from_utf8(rest) {
+            Ok(text) => {
+                out.push_str(text);
+                break 0;
+            }
+            Err(e) => {
+                let (good, bad) = rest.split_at(e.valid_up_to());
+                out.push_str(&String::from_utf8_lossy(good));
+                let Some(wrong) = e.error_len() else {
+                    break bad.len();
+                };
+                out.push(char::REPLACEMENT_CHARACTER);
+                rest = &bad[wrong..];
+            }
+        }
+    };
+    let done = cut.len() - left;
+    cut.drain(..done);
+    out
+}
+
 #[cfg(windows)]
-pub use here::{Hold, StdinReplies, Tree, owner_only_pipe, pipe_server_is_mine};
+pub use here::{Hold, StdinReplies, StdoutBytes, Tree, owner_only_pipe, pipe_server_is_mine};
 
 #[cfg(windows)]
 mod here {
@@ -325,7 +387,7 @@ mod here {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND,
-        INVALID_HANDLE_VALUE, LPARAM, LocalFree, STILL_ACTIVE, WAIT_OBJECT_0,
+        INVALID_HANDLE_VALUE, LPARAM, LocalFree, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, DACL_SECURITY_INFORMATION,
@@ -334,9 +396,10 @@ mod here {
         SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
     };
     use windows_sys::Win32::System::Console::{
-        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
+        DISABLE_NEWLINE_AUTO_RETURN, ENABLE_VIRTUAL_TERMINAL_INPUT,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, FlushConsoleInputBuffer,
         GetConsoleMode, GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_ERROR_HANDLE,
-        STD_INPUT_HANDLE, SetConsoleMode,
+        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode, WINDOW_BUFFER_SIZE_EVENT,
     };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -348,8 +411,8 @@ mod here {
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME,
+        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
+        OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME,
         PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -357,9 +420,10 @@ mod here {
         WM_CLOSE,
     };
 
-    use super::Windows;
+    use super::{Typed, Windows, console_text};
     use crate::{
         Born, Channels, Console, Files, Lead, Limits, PrivateChannel, Processes, Stats, Terminal,
+        Woke,
     };
 
     const CREATE_SUSPENDED: u32 = 0x0000_0004;
@@ -1033,6 +1097,7 @@ mod here {
     #[derive(Debug)]
     pub struct StdinReplies {
         saved: Option<u32>,
+        typed: Typed,
     }
 
     impl Default for StdinReplies {
@@ -1051,11 +1116,15 @@ mod here {
                 if unsafe { GetConsoleMode(h, &mut mode) } == 0 {
                     return None;
                 }
+                let wanted = mode | ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_WINDOW_INPUT;
                 // SAFETY: plain call.
-                unsafe { SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_INPUT) };
+                unsafe { SetConsoleMode(h, wanted) };
                 Some(mode)
             });
-            Self { saved }
+            Self {
+                saved,
+                typed: Typed::default(),
+            }
         }
 
         /// `Ok(0)` when nothing arrived in time.
@@ -1071,17 +1140,54 @@ mod here {
             // carry no character: keep waiting until bytes come or time is up.
             let end = std::time::Instant::now() + timeout;
             loop {
-                let left = end.saturating_duration_since(std::time::Instant::now());
-                if left.is_zero() {
-                    return Ok(0);
-                }
-                let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
-                let n = read_keys(buf, ms);
+                let n = self.typed.give(buf);
                 if n > 0 {
                     return Ok(n);
                 }
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() || read_keys(&mut self.typed, millis(left)).is_err() {
+                    return Ok(0);
+                }
             }
         }
+
+        /// Wait for bytes or a new window size, `limit` at most, for ever without one.
+        ///
+        /// # Errors
+        ///
+        /// The console cannot be read.
+        pub fn wait(&mut self, buf: &mut [u8], limit: Option<Duration>) -> io::Result<Woke> {
+            if self.saved.is_none() {
+                return Ok(Woke::End);
+            }
+            let end = limit.map(|l| std::time::Instant::now() + l);
+            loop {
+                let n = self.typed.give(buf);
+                if n > 0 {
+                    return Ok(Woke::Bytes(n));
+                }
+                let ms = match end {
+                    None => INFINITE,
+                    Some(end) => {
+                        let left = end.saturating_duration_since(std::time::Instant::now());
+                        if left.is_zero() {
+                            return Ok(Woke::Quiet);
+                        }
+                        millis(left)
+                    }
+                };
+                if read_keys(&mut self.typed, ms)? {
+                    return Ok(Woke::Resized);
+                }
+            }
+        }
+    }
+
+    /// A wait of `left`, never none at all.
+    fn millis(left: Duration) -> u32 {
+        u32::try_from(left.as_millis())
+            .unwrap_or(u32::MAX - 1)
+            .max(1)
     }
 
     impl Drop for StdinReplies {
@@ -1096,12 +1202,16 @@ mod here {
         }
     }
 
-    /// Wait up to `ms`, then take the characters of the key records waiting.
-    fn read_keys(buf: &mut [u8], ms: u32) -> usize {
-        let Some(h) = stdin_handle() else { return 0 };
+    /// Wait up to `ms`, then take the characters of the key records waiting. Whether the window's size changed.
+    fn read_keys(typed: &mut Typed, ms: u32) -> io::Result<bool> {
+        let Some(h) = stdin_handle() else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
         // SAFETY: plain wait.
-        if unsafe { WaitForSingleObject(h, ms) } != WAIT_OBJECT_0 {
-            return 0;
+        match unsafe { WaitForSingleObject(h, ms) } {
+            WAIT_OBJECT_0 => {}
+            WAIT_TIMEOUT => return Ok(false),
+            _ => return Err(io::Error::last_os_error()),
         }
         // SAFETY: an all-zero INPUT_RECORD is a valid value.
         let mut recs: [INPUT_RECORD; 64] = unsafe { std::mem::zeroed() };
@@ -1109,29 +1219,137 @@ mod here {
         // SAFETY: `recs` holds 64 records and `got` is a valid out pointer. The
         // wait said input is there, so this does not block.
         if unsafe { ReadConsoleInputW(h, recs.as_mut_ptr(), 64, &mut got) } == 0 {
-            return 0;
+            return Err(io::Error::last_os_error());
         }
-        let mut text = String::new();
+        let mut resized = false;
         for r in &recs[..got as usize] {
+            if u32::from(r.EventType) == WINDOW_BUFFER_SIZE_EVENT {
+                resized = true;
+            }
             if u32::from(r.EventType) == KEY_EVENT {
                 // SAFETY: EventType says the union holds a key event.
                 let k = unsafe { r.Event.KeyEvent };
                 // SAFETY: the character is a plain u16 in the union.
                 let c = unsafe { k.uChar.UnicodeChar };
                 if k.bKeyDown != 0 && c != 0 {
-                    text.extend(char::from_u32(u32::from(c)));
+                    typed.push(c);
                 }
             }
         }
-        let n = text.len().min(buf.len());
-        buf[..n].copy_from_slice(&text.as_bytes()[..n]);
-        n
+        Ok(resized)
+    }
+
+    /// Stdout for another terminal's bytes: escapes are read and a line feed only goes down, as in any terminal, until
+    /// it is dropped.
+    #[derive(Debug)]
+    pub struct StdoutBytes {
+        saved: Option<u32>,
+        cut: Vec<u8>,
+    }
+
+    impl Default for StdoutBytes {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl StdoutBytes {
+        /// Ready to write.
+        #[must_use]
+        pub fn new() -> Self {
+            let mut mode = 0;
+            // SAFETY: plain calls on this process's own stdout handle; `mode` is a valid out pointer.
+            let saved = unsafe {
+                let h = GetStdHandle(STD_OUTPUT_HANDLE);
+                (GetConsoleMode(h, &mut mode) != 0).then(|| {
+                    let wanted =
+                        mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
+                    SetConsoleMode(h, wanted);
+                    mode
+                })
+            };
+            Self {
+                saved,
+                cut: Vec::new(),
+            }
+        }
+
+        /// Write `bytes` and flush them. A console refuses what is not UTF-8: that is replaced.
+        ///
+        /// # Errors
+        ///
+        /// Stdout does not take them: the terminal is gone.
+        pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+            use std::io::Write as _;
+            let text = console_text(&mut self.cut, bytes);
+            let mut out = io::stdout().lock();
+            out.write_all(text.as_bytes())?;
+            out.flush()
+        }
+    }
+
+    impl Drop for StdoutBytes {
+        fn drop(&mut self) {
+            if let Some(mode) = self.saved {
+                // SAFETY: plain calls on this process's own stdout handle.
+                unsafe {
+                    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), mode);
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_records_keep_emoji_and_what_does_not_fit() {
+        let all = |typed: &mut Typed| {
+            let mut buf = [0u8; 64];
+            let n = typed.give(&mut buf);
+            String::from_utf8(buf[..n].to_vec()).unwrap()
+        };
+        let mut typed = Typed::default();
+        // In one read.
+        "a🚀é".encode_utf16().for_each(|u| typed.push(u));
+        assert_eq!(all(&mut typed), "a🚀é");
+        // Cut between its two records.
+        let [high, low] = "🚀".encode_utf16().collect::<Vec<_>>()[..] else {
+            panic!("two records");
+        };
+        typed.push(high);
+        assert_eq!(all(&mut typed), "", "half a character is not given");
+        typed.push(low);
+        assert_eq!(all(&mut typed), "🚀");
+        // Half of one that never ends is replaced, and what follows is kept.
+        typed.push(high);
+        typed.push(u16::from(b'b'));
+        assert_eq!(all(&mut typed), "\u{FFFD}b");
+        // A small buffer loses nothing.
+        "éclair 🚀".encode_utf16().for_each(|u| typed.push(u));
+        let (mut out, mut buf) = (Vec::new(), [0u8; 3]);
+        loop {
+            match typed.give(&mut buf) {
+                0 => break,
+                n => out.extend_from_slice(&buf[..n]),
+            }
+        }
+        assert_eq!(String::from_utf8(out).unwrap(), "éclair 🚀");
+    }
+
+    #[test]
+    fn a_console_is_given_whole_characters_only() {
+        let mut cut = Vec::new();
+        let rocket = "🚀".as_bytes();
+        assert_eq!(
+            console_text(&mut cut, &[b"a\xffb", &rocket[..2]].concat()),
+            "a\u{FFFD}b"
+        );
+        assert_eq!(console_text(&mut cut, &rocket[2..]), "🚀");
+        assert!(cut.is_empty());
+    }
 
     #[test]
     fn windows_triple_and_shell() {

@@ -329,6 +329,14 @@ Where the surface an event produces goes. Each event kind has one binding; this 
 - The event name is not checked at load. A misspelt name matches no event, so its binding keeps the default placement.
 - A placement written here is still subject to `ui(<placement>)` rules: a deny wins.
 
+## `[attach]`
+
+For [a session of the app](../automate/serve-attach.md#a-session-of-the-app) opened with `orrery attach`. Read from your own `config.toml` only.
+
+| Key | Meaning |
+|---|---|
+| `attach.leave` | The key that leaves the session running: Ctrl with a letter, `]` or `\`. Default `"ctrl+q"`. Ctrl with C, D, H, I, J, M or Z is refused: programs and terminals use them. |
+
 ## `[node]` and `[session]`
 
 For the node and the sessions it runs.
