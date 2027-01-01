@@ -34,6 +34,10 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 - The tests get their rounds again each time fewer of them fail than ever before in the run, up to three times `rounds` proofs in all: a session that gets there is not parked one test short.
 - A parked run that is sent back and lands is still one commit: its `wip: parked` commit is taken into it.
 - A run has its own branch `run/<id>` and its own worktree under `loop.worktrees`. Nothing is pushed.
+- A run starts from the newest landed run that is not in `base` yet, so it has what the runs before it made: a fix is made once, and the runs merge in their order without conflicts. With none waiting it starts from `base`. `runs` says where the next one starts.
+- To accept a run, merge its branch: the runs it is built on come with it. `git diff` on its card shows its own change alone.
+- `loop.startFrom` names a branch that joins runs by hand, for runs that are not built on each other. The next run starts there, and runs that do not hold that branch are passed over. Once `base` holds the branch the key does nothing; a branch that does not exist stops the build with that message.
+- A run that later runs are built on cannot be dropped: its work is in them. Drop the newest first, or send it back.
 - Cargo and tests run only on the bench (`<worktrees>/bench`), one at a time, with `CARGO_TARGET_DIR` as it is set.
 - What needs no Keep from you: a crash, a priority 1 security problem, a bug that names a failing test (`failing`). Everything else needs `kept`.
 - Past `unreviewed` run branches not merged into `base`, only fixes and kept items of priority 1 are taken.
@@ -100,7 +104,8 @@ runStage({ stage, cwd, prompt, run, resume }) -> Promise<{ ok, output, text, ses
 
 // runs.mjs
 nextRunId() -> 'run<N>'                    // after the highest number in the bucket and in .orrery/runs
-openRun({ subject, items, base }) -> run   // writes run.json, makes branch run/<id> and its worktree
+chain() -> { ref, lacks: ['run<N>'] }      // where the next run starts, and the landed runs that wait and are not in it
+openRun({ subject, items, base }) -> run   // writes run.json, makes branch run/<id> and its worktree. base: chain().ref
 loadRun(id), saveRun(run), listRuns() -> run[]
 record(run, { stage, round, ok, reasons, sessionId, costUsd, usage, ms })     // appends to run.stages and saves
 land(run, { subject, body }) -> sha        // bucket lines + one commit on the branch, card, worktree removed
@@ -109,7 +114,7 @@ drop(run, reason)
 card(run) -> markdown
 spent(stages) -> number                    // USD of these records. A resumed session reports its cost since it began, so a session counts once
 unreviewed() -> string[]                   // run branches not merged into conf.base
-// run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
+// run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, start, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
 
 // gates.mjs (pure)
 kindOf(path) -> 'source'|'test'|'docs'|'mockup'|'decision'|'plan'|'product'|'loop'|'other'
@@ -142,6 +147,11 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **A fresh session per stage reads again** what the last one read. The design hands over files and line ranges to keep that small.
 - **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
+- **Runs are built on each other, so they are reviewed in their order.** A run cannot be accepted without the runs under it, and a fault in one is in every run after it until it is fixed.
+- **A run that is sent back after a later run started from it** gets a commit that the later runs lack, and so does a parked run that lands late. `runs` names them. Merge them with the newest run into one branch and name it in `loop.startFrom`, or they meet only in `base`, with a merge.
+- **The chain does not follow `base`.** What reaches `base` while runs wait is not in the next run, and merging the runs is then a merge, not a fast-forward.
+- **An idea that waits for another idea (`after`)** still waits until that one is built in this folder's bucket, which means merged: a landed run does not free it.
+- **The map and Serena's cache are of this folder,** not of the runs that wait: a file they added is not on the map, and is indexed in the run.
 - **The bench does not know which tests failed before the run.** A test that already fails on the base and sits in a file the run touches is the run's to fix, and costs it rounds. Failing tests are counted from the output's lines (`... FAILED`, `not ok`), which is a measure of progress and no exact number.
 - **"Built already" is the design session's judgment,** from reading the code: no test runs for it. The gate only checks that the proof names a file that exists. Such a run cannot be sent back: drop it and its items wait again, and write on the idea what is missing, or the next design says the same.
 - **The bench is one folder:** two proofs never run at once on a computer.

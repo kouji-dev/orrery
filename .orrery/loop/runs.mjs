@@ -22,6 +22,19 @@ export function baseRef() {
   return ref
 }
 
+const within = (a, b) => !!quiet(() => (git(home, 'merge-base', '--is-ancestor', a, b), true))
+/** Where the next run starts. `ref`: the newest landed run that waits for the base, so a run has what the runs before it made and a fix is
+ *  made once; with none waiting, the base. `loop.startFrom` names a branch that joins runs by hand: a run that does not hold it is passed
+ *  over, until the base holds that branch. `lacks`: the landed runs that wait and are not in `ref`. */
+export function chain() {
+  const base = baseRef(), from = conf.startFrom
+  if (from && !exists(home, from)) throw Error(`There is no branch ${from}. Name a branch that exists in loop.startFrom (.orrery/config.json), or take the key out`)
+  const joined = from && !within(from, base) ? from : undefined, waiting = new Set(unreviewed())
+  const landed = listRuns().filter(r => r.status === 'landed' && waiting.has(r.branch))
+  const ref = landed.filter(r => !joined || within(joined, r.branch)).at(-1)?.branch ?? joined ?? base
+  return { ref, lacks: landed.filter(r => !within(r.branch, ref)).map(r => r.id) }
+}
+
 // The branches count too: another worktree of this repository may have made them
 export function nextRunId() {
   const ids = [...items().map(i => i.run), ...(fs.existsSync(paths.runs) ? fs.readdirSync(paths.runs) : []), ...branches().map(b => b.slice(4))]
@@ -54,12 +67,13 @@ function warm(dir) {
   })
 }
 
-export function openRun({ subject, items, base = baseRef() }) {
+// `start` is the commit of `base` now: the branch named there may move, or go once it is merged
+export function openRun({ subject, items, base = chain().ref }) {
   const id = nextRunId(), branch = `run/${id}`, dir = `${paths.worktrees}/${id}`
   git(home, 'worktree', 'add', '-q', '--no-track', '-b', branch, dir, base)
   warm(dir)
   const keep = ({ id, title, kind, priority, detail, kept, scope, note, hint }) => ({ id, title, kind, priority, detail, kept: !!kept, scope, note, hint })
-  return saveRun({ id, subject, items: items.map(keep), base, branch, dir, status: 'open', stages: [], sessions: {}, answers: {}, pid: process.pid, at: new Date().toISOString() })
+  return saveRun({ id, subject, items: items.map(keep), base, start: git(home, 'rev-parse', base), branch, dir, status: 'open', stages: [], sessions: {}, answers: {}, pid: process.pid, at: new Date().toISOString() })
 }
 
 /** The worktree of a landed or parked run again. Its files are the run's, its HEAD is the base: the gates and the bench then see the
@@ -70,7 +84,7 @@ export function reopen(run) {
   if (!unreviewed().includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}. Add a new item to the bucket instead`)
   if (!isTree(run)) { git(home, 'worktree', 'add', '-q', run.dir, run.branch); warm(run.dir) }
   git(run.dir, 'checkout', '-q', '--detach')
-  git(run.dir, 'reset', '-q', git(home, 'merge-base', run.base, run.branch))
+  git(run.dir, 'reset', '-q', run.start ?? git(home, 'merge-base', run.base, run.branch))
   return saveRun(Object.assign(run, { status: 'open', reason: undefined, pid: process.pid }))
 }
 /** Back on the run's branch, with every file as it is now. */
@@ -128,7 +142,7 @@ export function park(run, reason) {
     if (changed(run.dir).length) commit(run, wip(run), 'Not finished and not proven. The run card says why.')
   }
   removeTree(run)
-  const held = exists(home, run.branch) && git(home, 'rev-list', '--count', `${run.base}..${run.branch}`) !== '0'
+  const held = exists(home, run.branch) && git(home, 'rev-list', '--count', `${run.start ?? run.base}..${run.branch}`) !== '0'
   if (!held && exists(home, run.branch)) git(home, 'branch', '-q', '-D', run.branch)
   close(run, { status: 'parked', reason, sha: held ? git(home, 'rev-parse', run.branch) : undefined })
 }
@@ -138,6 +152,9 @@ export function drop(run, reason) {
   if (run.status === 'dropped') throw Error(`${run.id} is already dropped`)
   if (run.status === 'open' && run.pid !== process.pid && working(run)) throw Error(`${run.id} is being built by process ${run.pid}. Stop that with Ctrl+C first`)
   if (run.status === 'landed' && exists(home, run.branch) && !unreviewed().includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}. Revert its commit there instead: git revert ${run.sha}`)
+  // Its commit is in every run that started from it: deleting the branch would not take the work out of them
+  const over = exists(home, run.branch) ? listRuns().filter(r => r.id.slice(3) - run.id.slice(3) > 0 && r.status !== 'dropped' && exists(home, r.branch) && within(run.branch, r.branch)).map(r => r.id) : []
+  if (over.length) throw Error(`Built on ${run.id}: ${over.join(', ')}. Its work would stay in them. Drop the newest first (${over.at(-1)}), or say what to change: node .orrery/loop.mjs sendback ${run.id} "what to change"`)
   removeTree(run)
   if (exists(home, run.branch)) git(home, 'branch', '-q', '-D', run.branch)
   // The other items were built only on the branch. A security problem was marked in the shared file.
