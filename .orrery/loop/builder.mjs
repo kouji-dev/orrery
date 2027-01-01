@@ -10,8 +10,9 @@ const ALONE = ['crash', 'security']
 const standing = i => i.kind === 'crash' || (i.kind === 'security' && i.priority === 1) || (i.kind === 'bug' && !!i.failing)
 
 /** The items of the next run, best first, or null when nothing is ready. */
-export function take(all, { unreviewed = [], taken = [] } = {}) {
-  const held = new Set(taken), full = unreviewed.length >= conf.unreviewed
+export function take(all, { unreviewed = [], taken = [], built = [] } = {}) {
+  const held = new Set(taken), full = unreviewed.length >= conf.unreviewed, done = new Set(built)
+  all = all.map(i => done.has(i.id) ? { ...i, status: 'built' } : i)
   const place = i => i.kind === 'crash' ? 0 : i.kept ? (i.kind === 'feature' ? 1 : 2) : 3
   const ready = all.filter(i => i.status === 'new' && !i.pool && !held.has(i.id) && (i.kept || standing(i)) && !waitsFor(i, all).length)
     .filter(i => !full || ALONE.includes(i.kind) || laneOf(i, all) === 'fixes' || (i.kept && i.priority === 1))
@@ -126,8 +127,9 @@ export async function build({ max = Infinity, dry = false } = {}) {
   const done = []
   if (!dry) for (const run of runs.listRuns()) if (run.status === 'open' && !runs.working(run)) runs.park(run, 'The script was stopped in the middle of it.')
   while (done.length < max) {
-    const held = runs.listRuns().filter(r => r.status !== 'dropped').flatMap(r => r.items.map(i => i.id))
-    const next = take(items(), { unreviewed: runs.unreviewed(), taken: held })
+    const live = runs.listRuns().filter(r => r.status !== 'dropped'), ids = l => l.flatMap(r => r.items.map(i => i.id)), waiting = runs.unreviewed()
+    // A run that is in the base is built, also while this folder has not pulled its bucket lines: what waited for it is free
+    const next = take(items(), { unreviewed: waiting, taken: ids(live), built: ids(live.filter(r => r.status === 'landed' && !waiting.includes(r.branch))) })
     if (dry) return next ? [next] : []
     if (!next) break
     const gates = await import('./gates.mjs')

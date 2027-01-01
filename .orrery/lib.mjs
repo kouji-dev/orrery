@@ -104,6 +104,15 @@ export function wordsOf(argv) {
 export const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
   maxBuffer: 1 << 28, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim()
 export const quiet = f => { try { return f() } catch { } }
+// A harness release pushes its own commit to main, and one in between stops it (CLAUDE.md). It shows as a release/ branch,
+// or before that as a tag of today that only this computer has.
+export function releasing() {
+  const remote = git('ls-remote', 'origin', 'refs/heads/release/*', 'refs/tags/harness-v*')
+  if (remote.includes('refs/heads/release/')) return true
+  const day = Date.now() / 1000 - 86400
+  return git('for-each-ref', '--format=%(creatordate:unix) %(refname)', 'refs/tags/harness-v*').split('\n').filter(Boolean)
+    .map(l => l.split(' ')).some(([at, ref]) => at > day && !remote.split('\n').some(r => r.endsWith('\t' + ref)))
+}
 export const worktrees = () => (quiet(() => git('worktree', 'list', '--porcelain')) ?? '').split('\n\n').filter(Boolean).map(w => ({
   dir: w.match(/^worktree (.*)$/m)?.[1], branch: w.match(/^branch refs\/heads\/(.*)$/m)?.[1] })).filter(w => w.dir && fs.existsSync(w.dir))
 /** The bucket of every worktree as one: a line that several hold counts once. */

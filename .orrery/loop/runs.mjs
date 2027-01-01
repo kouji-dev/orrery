@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { conf, paths, usesSerena, findSerena } from './conf.mjs'
 import { git, quiet, exists, changed } from './git.mjs'
-import { FILE, BUCKET, append, items, parseLines, read, unnamed } from '../lib.mjs'
+import { FILE, BUCKET, append, items, parseLines, read, releasing, unnamed } from '../lib.mjs'
 
 const { home } = paths
 const folder = id => `${paths.runs}/${id}`
@@ -162,6 +162,33 @@ export function drop(run, reason) {
   close(run, { status: 'dropped', reason })
 }
 
+/** What the person accepted goes to the base on origin: this run and the runs it is built on. Fast-forward only, never during a release.
+ *  When the base has moved there, it is merged in and `prove` (the bench) runs on all that goes, before anything is pushed.
+ *  Returns { sha, runs: the ids that went, local: did the base of this computer move too }. */
+export async function deliver(run, prove) {
+  const waiting = unreviewed(), there = `origin/${conf.base}`, dir = `${paths.worktrees}/deliver-${run.id}`
+  if (run.status !== 'landed') throw Error(`${run.id} is ${run.status}. Only a landed run goes to ${conf.base}`)
+  if (!waiting.includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}`)
+  if (releasing()) throw Error(`A release is running, and nothing goes to ${conf.base} during one. Run this again when it is out`)
+  git(home, 'fetch', '-q', 'origin', `+refs/heads/${conf.base}:refs/remotes/${there}`)
+  let sha = git(home, 'rev-parse', run.branch)
+  if (!within(there, sha)) {
+    git(home, 'worktree', 'add', '-q', '--detach', dir, run.branch)
+    try {
+      if (!quiet(() => (git(dir, 'merge', '-q', '--no-edit', there), true))) throw Error(`${conf.base} has moved and does not merge with ${run.branch}: ${git(dir, 'diff', '--name-only', '--diff-filter=U').replaceAll('\n', ', ')}. Merge ${conf.base} into ${run.branch} by hand, then run this again`)
+      sha = git(dir, 'rev-parse', 'HEAD')
+      git(dir, 'reset', '-q', there)    // the bench tests what differs from HEAD: now that is all that goes
+      const p = await prove(dir)
+      if (!p.ok) throw Error(`${conf.base} has moved, and with it in, ${run.branch} does not pass:\n${p.commands.filter(c => !c.ok).map(c => `- ${c.line}`).join('\n') || (p.reasons ?? []).join('; ')}\nNothing was pushed. Merge ${conf.base} into ${run.branch} by hand and fix what fails, then run this again`)
+    } finally { removeTree({ dir }) }
+  }
+  try { git(home, 'push', '-q', 'origin', `${sha}:refs/heads/${conf.base}`) } catch (e) {
+    throw Error(`origin did not take it: ${String(e.stderr || e.message).trim().split('\n').at(-1)}. Nothing is lost: run this again`)
+  }
+  quiet(() => git(home, 'fetch', '-q', 'origin', `${conf.base}:${conf.base}`))    // refused while that branch is checked out in a folder
+  return { sha, runs: listRuns().filter(r => r.status === 'landed' && waiting.includes(r.branch) && within(r.branch, sha)).map(r => r.id), local: quiet(() => git(home, 'rev-parse', conf.base)) === sha }
+}
+
 /** Run branches not merged into the base. A squash or a rebase counts as merged: the commit there still names its run. */
 export function unreviewed() {
   const base = baseRef(), open = branches('--no-merged', base)
@@ -189,6 +216,6 @@ export function card(run) {
     ...section('Questions for you', design?.questions?.map(q => `- ${q}`), design?.decision && `- Decision to accept: ${design.decision}`),
     ...section('You sent it back', run.remarks?.map(r => `- ${r}`)),
     ...section('Cost', stages.length && ['| Stage | Rounds | USD | Tokens in | Tokens out | Minutes |', '|---|---|---|---|---|---|', ...stages.map(([n, l]) => row(n, l)), row('all', run.stages)]),
-    ...section('Look at it', '```text', held && `git diff ${run.base}...${run.branch}`, held && `${me} sendback ${run.id} "what to change"`,
+    ...section('Look at it', '```text', held && `git diff ${run.base}...${run.branch}`, run.status === 'landed' && `${me} deliver ${run.id}`, held && `${me} sendback ${run.id} "what to change"`,
       run.status !== 'dropped' && `${me} drop ${run.id} "why"`, run.status === 'dropped' && `${me} runs`, '```')].join('\n')
 }

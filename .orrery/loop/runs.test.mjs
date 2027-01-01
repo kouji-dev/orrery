@@ -136,6 +136,37 @@ test('runs from before the chain are passed over for the branch that joins them,
   assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
 })
 
+test('an accepted run goes to main on origin with the runs under it, and a main that has moved is merged in and proven first', async (t) => {
+  const { repo, git, runs } = await setup(t), top = join(repo, '..'), sh = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  sh(top, 'init', '-q', '--bare', '-b', 'main', 'origin.git'); git('remote', 'add', 'origin', join(top, 'origin.git')); git('push', '-q', 'origin', 'main')
+  git('checkout', '-q', '--detach')    // as in the loop's folder: no folder has main checked out, so it can move
+  // Someone else sends a commit to main
+  const elsewhere = n => { const w = join(top, 'w' + n); git('worktree', 'add', '-q', '--detach', w, 'origin/main'); writeFileSync(join(w, `other${n}.txt`), 'x'); sh(w, 'add', '-A'); sh(w, 'commit', '-qm', 'other'); sh(w, 'push', '-q', 'origin', 'HEAD:main') }
+  const make = n => { const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)] }); writeFileSync(join(run.dir, `f${n}.txt`), 'x'); runs.land(run, { subject: 'fix: x' + n }); return run }
+  const seen = [], prove = ok => async dir => { seen.push([sh(dir, 'status', '--porcelain', '--untracked-files=all'), existsSync(join(dir, 'other1.txt'))]); return { ok, commands: [{ ok, line: 'cargo test x' }] } }
+  const one = make(1), two = make(2)
+  assert.match(runs.card(runs.loadRun('run1')), /loop\.mjs deliver run1/)
+  // Main has not moved: a fast-forward, and each run was proven when it landed
+  assert.deepEqual(await runs.deliver(one, prove(true)), { sha: one.sha, runs: ['run1'], local: true })
+  assert.deepEqual([git('rev-parse', 'origin/main'), git('rev-parse', 'main'), seen.length], [one.sha, one.sha, 0])
+  assert.deepEqual(runs.chain(), { ref: 'run/run2', lacks: [] })
+  await assert.rejects(runs.deliver(one, prove(true)), /run\/run1 is already in main/)
+  // Main has moved and the whole does not pass: nothing goes
+  elsewhere(1)
+  const moved = git('rev-parse', 'origin/main')
+  await assert.rejects(runs.deliver(two, prove(false)), /main has moved, and with it in, run\/run2 does not pass:\n- cargo test x\nNothing was pushed/)
+  assert.deepEqual([sh(join(top, 'origin.git'), 'rev-parse', 'main'), existsSync(join(top, 'loop-runs', 'deliver-run2'))], [moved, false])
+  assert.deepEqual(seen.at(-1), ['M product/bucket-builder.jsonl\n?? f2.txt', true], 'the bench sees all that would go, on a main that is in')
+  // It passes: a merge goes, with the run and the other commit in it
+  const sent = await runs.deliver(two, prove(true))
+  assert.deepEqual([sent.runs, sent.local, git('rev-parse', 'origin/main'), git('log', '-1', '--format=%P', 'main')], [['run2'], true, sent.sha, `${two.sha} ${moved}`])
+  assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
+  // Nothing goes during a release
+  const three = make(3); git('push', '-q', 'origin', 'main:refs/heads/release/1')
+  await assert.rejects(runs.deliver(three, prove(true)), /A release is running/)
+  await assert.rejects(runs.deliver(runs.loadRun('run3') && { ...three, status: 'parked' }, prove(true)), /run3 is parked\. Only a landed run goes to main/)
+})
+
 test('a merged run waits for nobody, also when it was squashed, and can no longer be dropped', async (t) => {
   const { git, runs } = await setup(t), made = []
   for (const n of [1, 2, 3]) {

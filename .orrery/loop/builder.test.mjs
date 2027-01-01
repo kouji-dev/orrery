@@ -23,6 +23,8 @@ test('what waits for another item, or is in a run, is not taken', () => {
   assert.equal(ids([first, second]), null)
   assert.deepEqual(ids([{ ...first, status: 'built' }, second]), ['second'])
   assert.equal(ids([item('a', { kept: true })], { taken: ['a'] }), null)
+  // Its run is in main, and this folder has not pulled the bucket line yet
+  assert.deepEqual(ids([first, second], { taken: ['first'], built: ['first'] }), ['second'])
 })
 
 test('a crash goes first, then kept features by priority and size, then the rest', () => {
