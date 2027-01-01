@@ -12,7 +12,7 @@ const max = at < 0 ? undefined : Number(argv[at + 1])
 if (at >= 0 && !(Number.isInteger(max) && max > 0)) fail('--max takes a number of 1 or more: --max 3')
 const [cmd, id, ...rest] = argv.filter((a, k) => a !== '--dry' && (at < 0 || (k !== at && k !== at + 1))), why = rest.join(' ')
 const cost = r => runs.spent(r.stages).toFixed(2)
-const line = r => [r.id, r.status, `${r.items.length} item(s)`, `${cost(r)} USD`, r.subject, r.reason?.split('\n')[0]].filter(Boolean).join(' | ')
+const line = r => [r.id, r.status, ![conf.base, `origin/${conf.base}`].includes(r.base) && `on ${r.base}`, `${r.items.length} item(s)`, `${cost(r)} USD`, r.subject, r.reason?.split('\n')[0]].filter(Boolean).join(' | ')
 
 // Only what failed: a build session reads this
 async function bench(what) {
@@ -51,7 +51,11 @@ const COMMANDS = {
     console.log(done.map(line).join('\n') || 'Nothing is ready. Keep ideas on the ideas page, or review the runs that wait: node .orrery/loop.mjs runs')
   },
   async ideate() { const r = await (await import('./loop/ideator.mjs')).ideate({ max }); console.log(`${r.rounds} round(s), ${r.added} idea(s) added`) },
-  runs() { console.log(runs.listRuns().map(line).join('\n') || 'No runs yet') },
+  runs() {
+    const { ref, lacks } = runs.chain()
+    console.log(runs.listRuns().map(line).join('\n') || 'No runs yet')
+    console.log(`The next run starts from ${ref}` + (lacks.length ? `, which lacks ${lacks.join(', ')}. Merge them with ${ref} into one branch, and name that branch in loop.startFrom (.orrery/config.json)` : ''))
+  },
   show() { console.log(runs.card(runs.loadRun(id))) },
   async sendback() { const r = await (await import('./loop/builder.mjs')).sendback(id, why); console.log(line(r)); if (r.status !== 'landed') process.exitCode = 1 },
   drop() { if (!why) fail('Say why: node .orrery/loop.mjs drop RUN "why"'); const r = runs.loadRun(id); runs.drop(r, why); console.log(`${r.id} is dropped. Its items wait again`) },

@@ -134,7 +134,7 @@ export async function build({ max = Infinity, dry = false } = {}) {
     await (await import('./index.mjs')).writeIndex()
     const run = runs.openRun(next)
     done.push(run)
-    console.log(`${run.id} started with ${run.items.length} item(s): ${run.subject}`)
+    console.log(`${run.id} started from ${run.base} with ${run.items.length} item(s): ${run.subject}`)
     const on = await finish(run, async () => {
       const design = await until(run, 'design', buildPrompt('design', { items: run.items.map(itemText).join('\n'), map: `${paths.index}/map.md`, designLines: conf.caps.designLines }),
         d => gates.designGate(d, { caps: conf.caps, fileExists: p => fs.existsSync(`${run.dir}/${p}`) }))
