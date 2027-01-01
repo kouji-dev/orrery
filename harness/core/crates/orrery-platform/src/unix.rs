@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-use crate::{Lead, Limits, PrivateChannel};
+use crate::{Lead, Limits, PrivateChannel, Woke};
 
 /// Nothing to prepare on Unix: the group exists once the child does.
 #[derive(Debug)]
@@ -270,6 +270,132 @@ impl StdinReplies {
         } else {
             Ok(n as usize)
         }
+    }
+
+    /// Wait for bytes or a new window size, `limit` at most, for ever without one.
+    ///
+    /// # Errors
+    ///
+    /// Reading stdin failed.
+    pub fn wait(&mut self, buf: &mut [u8], limit: Option<Duration>) -> io::Result<Woke> {
+        let resized = resizes()?;
+        let end = limit.map(|l| std::time::Instant::now() + l);
+        loop {
+            let ms = match end {
+                None => -1,
+                Some(end) => {
+                    let left = end.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        return Ok(Woke::Quiet);
+                    }
+                    i32::try_from(left.as_millis()).unwrap_or(i32::MAX).max(1)
+                }
+            };
+            let mut fds = [0, resized].map(|fd| libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            // SAFETY: `fds` holds two valid pollfds.
+            if unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) } < 0 {
+                let e = io::Error::last_os_error();
+                if e.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if fds[1].revents & libc::POLLIN != 0 {
+                let mut marks = [0u8; 64];
+                // SAFETY: `marks` is valid for its length; the pipe does not block.
+                unsafe { libc::read(resized, marks.as_mut_ptr().cast(), marks.len()) };
+                return Ok(Woke::Resized);
+            }
+            // A hangup or an error is read too: the read says which.
+            if fds[0].revents != 0 {
+                // SAFETY: `buf` is valid for `buf.len()` bytes.
+                let n = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
+                return match usize::try_from(n) {
+                    Ok(0) => Ok(Woke::End),
+                    Ok(n) => Ok(Woke::Bytes(n)),
+                    Err(_) => match io::Error::last_os_error() {
+                        e if e.kind() == io::ErrorKind::Interrupted => continue,
+                        // What a terminal that hung up answers.
+                        e if e.raw_os_error() == Some(libc::EIO) => Ok(Woke::End),
+                        e => Err(e),
+                    },
+                };
+            }
+        }
+    }
+}
+
+/// Where the handler of `SIGWINCH` writes.
+static RESIZED: AtomicI32 = AtomicI32::new(-1);
+
+extern "C" fn on_resize(_: libc::c_int) {
+    let mark = 1u8;
+    // SAFETY: `write` may be called in a signal handler; a full pipe already says it.
+    unsafe {
+        libc::write(
+            RESIZED.load(Ordering::Relaxed),
+            std::ptr::from_ref(&mark).cast(),
+            1,
+        );
+    }
+}
+
+/// The end of a pipe that reads a byte when the window's size changes, made once: a signal may come to any thread, so
+/// it cannot wake the one that waits by itself.
+fn resizes() -> io::Result<i32> {
+    static PIPE: std::sync::OnceLock<Result<i32, i32>> = std::sync::OnceLock::new();
+    let made = PIPE.get_or_init(|| {
+        let last = || io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        let mut ends = [0i32; 2];
+        // SAFETY: `ends` holds the two descriptors `pipe` writes; the calls after it act on those, and the handler
+        // given does only what a handler may.
+        unsafe {
+            if libc::pipe(ends.as_mut_ptr()) != 0 {
+                return Err(last());
+            }
+            for fd in ends {
+                libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            RESIZED.store(ends[1], Ordering::Relaxed);
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = on_resize as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            if libc::sigaction(libc::SIGWINCH, &action, std::ptr::null_mut()) != 0 {
+                return Err(last());
+            }
+        }
+        Ok(ends[0])
+    });
+    made.map_err(io::Error::from_raw_os_error)
+}
+
+/// Stdout for another terminal's bytes, as they are.
+#[derive(Debug, Default)]
+pub struct StdoutBytes;
+
+impl StdoutBytes {
+    /// Ready to write.
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// Write `bytes` and flush them.
+    ///
+    /// # Errors
+    ///
+    /// Stdout does not take them: the terminal is gone.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write as _;
+        let mut out = io::stdout().lock();
+        out.write_all(bytes)?;
+        out.flush()
     }
 }
 

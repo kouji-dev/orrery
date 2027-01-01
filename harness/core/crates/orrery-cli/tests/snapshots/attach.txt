@@ -2,11 +2,13 @@ Attach a renderer to a running kernel.
 
 At a terminal, with nothing to submit, it is the whole TUI on that session: drawing, typing, answering consent. Otherwise it watches one run and exits.
 
+A session of the desktop app opens by its name, live, as it is there. Ctrl+Q (`attach.leave` in your config.toml) leaves it running.
+
 Usage: orrery attach [OPTIONS] [TARGET]
 
 Arguments:
   [TARGET]
-          Where to attach. Nothing: this machine's node, its first session. `<session>` or `new`: that session on this machine's node. `<machine>/<session>`: another machine, through the relay (`orrery login` first). `http(s)://[token@]host:port`: a node's or `serve`'s listener, over its WebSocket `/ws` (`?session=<id|new>` picks one). `ws(s)://...`: a WebSocket as given, e.g. `wss://<relay>/client/<machine>/<session>`. `pipe:<name>`: a pipe. Anything with `://` is an endpoint, never a machine
+          Where to attach. Nothing: this machine's node, its first session. `<name>`: a session of the app on this machine. `<session>` or `new`: that session on this machine's node. `<machine>/<session>`: another machine, through the relay (`orrery login` first); `<machine>/<name>` also over SSH (`orrery machine add`). `http(s)://[token@]host:port`: a node's or `serve`'s listener, over its WebSocket `/ws` (`?session=<name|id|new>` picks one). `ws(s)://...`: a WebSocket as given, e.g. `wss://<relay>/client/<machine>/<session>`. `pipe:<name>`: a pipe. Anything with `://` is an endpoint, never a machine
 
 Options:
       --profile <NAME>
@@ -29,6 +31,9 @@ Options:
 
       --append-system-prompt <TEXT>
           Add to the base system prompt, for this run
+
+      --list
+          List what runs there and can be opened, and exit: on this machine, on `<machine>/`, or at a node's URL
 
       --ui <UI>
           Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes

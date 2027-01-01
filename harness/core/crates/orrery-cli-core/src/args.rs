@@ -430,13 +430,18 @@ pub enum Command {
     /// At a terminal, with nothing to submit, it is the whole TUI on that
     /// session: drawing, typing, answering consent. Otherwise it watches one
     /// run and exits.
+    ///
+    /// A session of the desktop app opens by its name, live, as it is there.
+    /// Ctrl+Q (`attach.leave` in your config.toml) leaves it running.
     Attach {
         /// Where to attach. Nothing: this machine's node, its first
-        /// session. `<session>` or `new`: that session on this machine's
+        /// session. `<name>`: a session of the app on this machine.
+        /// `<session>` or `new`: that session on this machine's
         /// node. `<machine>/<session>`: another machine, through the relay
-        /// (`orrery login` first). `http(s)://[token@]host:port`: a node's or
-        /// `serve`'s listener, over its WebSocket `/ws` (`?session=<id|new>`
-        /// picks one). `ws(s)://...`: a WebSocket as given, e.g.
+        /// (`orrery login` first); `<machine>/<name>` also over SSH
+        /// (`orrery machine add`). `http(s)://[token@]host:port`: a node's or
+        /// `serve`'s listener, over its WebSocket `/ws`
+        /// (`?session=<name|id|new>` picks one). `ws(s)://...`: a WebSocket as given, e.g.
         /// `wss://<relay>/client/<machine>/<session>`. `pipe:<name>`: a
         /// pipe. Anything with `://` is an endpoint, never a machine.
         #[arg(value_name = "TARGET")]
@@ -451,6 +456,10 @@ pub enum Command {
         /// Submit one turn after attaching, and render it.
         #[arg(long, short = 'p', value_name = "PROMPT")]
         submit: Option<String>,
+        /// List what runs there and can be opened, and exit: on this machine,
+        /// on `<machine>/`, or at a node's URL.
+        #[arg(long, conflicts_with_all = ["since", "submit"])]
+        list: bool,
     },
     /// Sign in to Orrery Cloud with a device code, to reach your other
     /// machines through the relay (`orrery attach <machine>/<session>`).

@@ -520,7 +520,12 @@ async fn cloud_and_relay() -> (String, String, Shared) {
 
 fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
     cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
-    cmd.env("HOME", home)
+    // `ORRERY_HOME` wins over `HOME`: left set, every test shares one home, or a real one.
+    cmd.env_remove("ORRERY_HOME")
+        .env_remove("ORRERY_NODE_ID")
+        .env_remove("ORRERY_SESSION")
+        .env_remove("ORRERY_TERMINAL")
+        .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
         .env("COMPUTERNAME", "this-test-box")
@@ -1085,6 +1090,114 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert!(out.status.success(), "{}", said(&out));
     assert!(seen.contains("RUN_FINISHED"), "{}", said(&out));
     assert!(seen.contains(FINAL_TAIL), "{}", said(&out));
+}
+
+/// A session of the app on another machine (decision 0224): `attach <machine>/<name>` finds it, shows it and types in
+/// it through the relay, and leaves it running. It runs in a terminal of the same node, so on a real pseudo-terminal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn attach_reaches_a_terminal_through_the_relay() {
+    use base64::Engine as _;
+    const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    for args in [&["node", "join", &relay][..], &["login", &relay]] {
+        let out = orrery(dir.path(), home.path(), args).await;
+        assert!(out.status.success(), "{}", said(&out));
+    }
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let (mut pipe, mut http) = (String::new(), String::new());
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    stdout.read_line(&mut pipe).unwrap();
+    stdout.read_line(&mut http).unwrap();
+    let _node = Node(child);
+    until("the node reaches the relay", 30, || {
+        shared.lock().unwrap().online
+    })
+    .await;
+
+    let url = http.trim().replace("http://", "ws://") + "/ws";
+    let hello = orrery_transport::frame::Hello::default();
+    let client = orrery_transport::listener::ws::connect(&url, hello, None)
+        .await
+        .expect("the node's own WebSocket");
+    let (_frames, requests) = client.into_split();
+    let ask = async |request: Value| requests.raw(request).await.expect("answered");
+    let open = async |name: &str, command: &str, args: &[&str]| {
+        let opened = ask(json!({
+            "t": "terminal.open", "id": "o", "name": name, "command": command, "args": args,
+            "cwd": dir.path(), "cols": 80, "rows": 24,
+        }))
+        .await;
+        opened["terminal"].as_str().expect("an id").to_owned()
+    };
+    let type_in = async |id: &str, keys: &str| {
+        ask(json!({ "t": "terminal.input", "id": "i", "terminal": id, "data": B64.encode(keys) }))
+            .await;
+    };
+    let until_shows = async |id: &str, text: &str| {
+        let started = Instant::now();
+        loop {
+            let reply = ask(json!({ "t": "terminal.attach", "id": "a", "terminal": id, "v": 2 }));
+            let bytes = B64
+                .decode(reply.await["snapshot"].as_str().unwrap())
+                .unwrap();
+            let screen = String::from_utf8_lossy(&bytes).into_owned();
+            if screen.contains(text) {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "never {text:?}: {screen:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+
+    // What is printed is not in what is typed.
+    let (shop, nothing) = if cfg!(windows) {
+        (open("shop", "cmd", &["/k"]).await, "^")
+    } else {
+        (open("shop", "sh", &[]).await, "\"\"")
+    };
+    type_in(&shop, &format!("echo fir{nothing}st\r")).await;
+    until_shows(&shop, "first").await;
+
+    let out = orrery(dir.path(), home.path(), &["attach", "--list", "box/"]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("orrery attach box/shop"),
+        "{}",
+        said(&out)
+    );
+
+    let here = open(
+        "here",
+        env!("CARGO_BIN_EXE_orrery"),
+        &["attach", "box/shop"],
+    )
+    .await;
+    until_shows(&here, "first").await;
+    type_in(&here, &format!("echo sec{nothing}ond\r")).await;
+    until_shows(&shop, "second").await;
+    until_shows(&here, "second").await;
+    type_in(&here, "\x11").await;
+    until_shows(&here, "box/shop").await;
+    let list = ask(json!({ "t": "terminal.list", "id": "l" })).await;
+    let row = list["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["terminal"] == shop.as_str());
+    assert!(row.is_some_and(|r| r["state"] != "exited"), "{list}");
 }
 
 /// The control plane's `restart` (`POST /machines/:id/restart`): the node

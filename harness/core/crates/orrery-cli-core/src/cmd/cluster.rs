@@ -52,6 +52,9 @@ pub struct Hooks {
     /// `<machine>/<session>` through Orrery Cloud, or exit saying why not.
     #[cfg(feature = "cloud")]
     pub relay_route: fn(&Cli, &str, Option<&str>) -> crate::cmd::attach::WsRoute,
+    /// Whether the relay lists that machine: false with no sign-in, or when its list does not read.
+    #[cfg(feature = "cloud")]
+    pub relay_lists: fn(&str) -> bool,
     /// The relay URL and client token `orrery login` stored, when there are.
     #[cfg(feature = "cloud")]
     pub client_login: fn() -> Option<(String, String)>,

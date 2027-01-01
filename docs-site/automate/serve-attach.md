@@ -52,7 +52,9 @@ At a terminal, `attach` is the whole TUI on that session. With `-p`, `--json` or
 | nothing | This machine's node, its first session. |
 | `<session>` · `new` | That session, or a new one, on this machine's node. |
 | `<machine>/<session>` | A session on another machine, through the relay (`orrery login` first). |
-| `http(s)://[token@]host:port` | A node's or `serve`'s listener, over its WebSocket `/ws`. `?session=<id\|new>` picks one. |
+| `<name>` | A session of the desktop app on this machine, by its name ([below](#a-session-of-the-app)). |
+| `<machine>/<name>` | A session of the app on another machine, through the relay or over SSH. |
+| `http(s)://[token@]host:port` | A node's or `serve`'s listener, over its WebSocket `/ws`. `?session=<name\|id\|new>` picks one. |
 | `ws(s)://…` | A WebSocket as given. |
 | `pipe:<name>` | A pipe. |
 
@@ -64,6 +66,43 @@ orrery attach pipe:orrery-01a0df68 --since 120    # replay from sequence 120
 ```
 
 A consent prompt can be answered from any attached terminal; the first answer wins.
+
+## A session of the app
+
+A session of [Orrery Desktop](../use/desktop.md) opens in any terminal, by its name, as it is there: an agent, a shell, an editor.
+
+```bash
+orrery attach --list         # what runs here
+orrery attach shop           # open one
+orrery attach box/shop       # one on another machine
+orrery attach --list box/    # what runs there
+```
+
+```text
+shop    working    claude  C:/code/shop
+api     needs you  codex   C:/code/api
+server  running    pwsh    C:/code/shop
+
+open one  orrery attach shop      Ctrl+Q leaves it running
+```
+
+- **Ctrl+Q leaves.** The session goes on, and your terminal is as it was before. To use another key, set `[attach] leave` in your `config.toml` ([keys](../reference/config-keys.md#attach)).
+- **One place at a time.** Opening a session gives it your terminal's size. Type in it in the app and the app has it back: your terminal says `shop is in use in another window`, and any key brings it here again. That key is not sent. When you leave, the app has its size back.
+- **A name** is read as it is, then in any case. Two sessions with one name are refused with their ids: open one by its id.
+- **Another machine** is reached through the relay when it is on your account, else over SSH when you added it (`orrery machine add`). A node's URL works too: `orrery attach "http://10.0.0.5:7400?session=shop"`.
+- **For a script:** `--list --json` prints `{ "terminals": [...], "sessions": [...] }`, the rows of `terminal.list` and `sessions.list`. To read or type, use [`terminal.*`](wire.md#terminals).
+
+### Limits
+
+- Only what runs opens. A session that is stopped, or shown as a conversation, has no terminal: start it in the app.
+- The last 500 lines of its output come with it. Bringing it back from the app, or falling far behind, writes them to your scrollback again.
+- Images, links and line-drawing characters that were already on the screen do not come with it; what is printed next has them.
+- A lost connection ends the attach with exit 6, and nothing tries again. The session runs on: attach to it again.
+- A name with a `/`, a `:`, or a character a shell reads (a quote, `$`) opens by its id, which `--list` shows. `local/<name>` also works for a name with a `/`.
+- The leave key never reaches the program. An editor's own terminal may take Ctrl+Q first: set another key.
+- Over SSH it needs a key that works without a password, and opens the app's sessions only. For Orrery's own, `ssh` in and run `orrery attach` there.
+- A relay or node URL with the session in its path opens Orrery's own sessions only: use `<machine>/<name>` or `?session=`.
+- With a node older than this, a program's question to its terminal may be answered twice while the app shows the same session.
 
 ## Other machines
 

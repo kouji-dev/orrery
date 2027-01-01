@@ -26,6 +26,8 @@ pub fn hooks() -> Hooks {
         #[cfg(feature = "cloud")]
         relay_route,
         #[cfg(feature = "cloud")]
+        relay_lists,
+        #[cfg(feature = "cloud")]
         client_login: || crate::cmd::cloud::client_login().map(|l| (l.relay_url, l.token)),
         #[cfg(feature = "cloud")]
         moving: crate::cmd::handoff::moving,
@@ -56,6 +58,22 @@ impl Host for Hosting {
     async fn leave(&self) {
         Hosting::leave(self).await;
     }
+}
+
+/// Whether the relay this terminal is signed in to lists `machine` (decision 0161: it is asked before SSH).
+#[cfg(feature = "cloud")]
+fn relay_lists(machine: &str) -> bool {
+    let Some(login) = crate::cmd::cloud::client_login() else {
+        return false;
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .is_ok_and(|runtime| {
+            runtime
+                .block_on(crate::cmd::cloud::list_machines(&login))
+                .is_ok_and(|list| crate::cmd::cloud::pick_machine(&list, machine).is_ok())
+        })
 }
 
 /// Resolve `<machine>/<session>` through Orrery Cloud, or exit saying how to

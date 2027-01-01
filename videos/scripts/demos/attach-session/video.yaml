@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../../../pipeline/schema.json
+# Sources: the list, the first line and "it goes on running" core/crates/orrery-cli-core/src/cmd/attach/terminal.rs;
+# terminal.open docs-site/automate/wire.md. The setup opens `shop` as the desktop app does: a terminal of the node.
+kind: demo
+title: Open a session of the app in any terminal
+docs: automate/serve-attach.md
+world:
+  home: fresh
+  workspace: sample-rust
+  terminal: 80x24
+scenes:
+  - setup:
+      - run: orrery node up
+        until: "node up · pid"
+      - run: |-
+          $n = orrery node status --json | ConvertFrom-Json; $b = @{ t = 'terminal.open'; id = 'o'; name = 'shop'; command = 'pwsh'; args = @('-NoLogo', '-NoProfile'); cwd = $PWD.Path; cols = 80; rows = 24 } | ConvertTo-Json -Compress; $null = Invoke-RestMethod -Method Post -Uri "$($n.http)/control" -ContentType application/json -Body $b; Write-Output ('shop ' + 'ready')
+        until: shop ready          # the script's own print, not the product's
+    terminal:
+      - run: orrery attach --list
+        until: leaves it running
+      - pause: 3s
+        caption: "The sessions of the app, from any terminal"
+        say: "Every session of the desktop app is here, in any terminal."
+      - run: orrery attach shop
+        until: "PS "
+      - pause: 2s
+        caption: "attach opens one, live"
+        say: "Attach opens one by its name, live, as it is in the app."
+      - type: git log --oneline
+      - key: Enter
+      - pause: 3s
+        caption: "What you type goes to the session"
+        say: "What you type goes to the session."
+      - key: Ctrl+Q
+      - wait: it goes on running
+        caption: "Ctrl+Q leaves it running"
+        say: "Control Q leaves, and the session goes on."
+      - pause: 2s
+      - run: orrery attach --list
+        until: leaves it running
+      - pause: 3s

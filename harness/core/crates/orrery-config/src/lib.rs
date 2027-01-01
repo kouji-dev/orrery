@@ -26,6 +26,7 @@
 mod accounts;
 pub mod ade;
 pub mod atomic;
+pub mod attach;
 pub mod cloud;
 pub mod discover;
 pub mod edit;

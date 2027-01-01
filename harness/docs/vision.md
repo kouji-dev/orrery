@@ -379,6 +379,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0218](decisions/0218-an-agent-answers-in-its-own-threads.md) | Proposed. An agent answers in the threads of its own session, under a proof its node made for that terminal (`ORRERY_SESSION_PROOF`); it sees only what was sent to it, the app quotes the file, and only the person resolves. Amends 0217, 0187 §7 and 0188. |
 | [0219](decisions/0219-a-views-calls-stay-on-its-session.md) | Proposed. A pane, a view's tab and a dialog keep the session they were opened on: `focused()` and every machine call are that session's, whatever is in front; one whose session is gone is refused, never sent elsewhere. Amends 0143 §2 and a consequence of 0178. |
 | [0223](decisions/0223-the-sidebar-has-groups.md) | Proposed. The sidebar has three groups, Pinned, Apps and Others, and that order is the app's one order of folders; a drag into Pinned pins; a folder's and a session's menu offer Describe it with your agent, whose first press asks. Amends 0208, 0210 §3, 0213 and 0215. |
+| [0224](decisions/0224-a-session-of-the-app-opens-in-any-terminal.md) | Proposed. `orrery attach <name>` opens a session of the app live in any terminal, through the relay or over SSH; one size, the last who typed has it, and a client that leaves gives it back; Ctrl+Q leaves it running. Amends 0161 §1 and 0166 §6. |
 
 ## 6 · Open questions
 

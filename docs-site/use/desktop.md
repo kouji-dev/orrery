@@ -1075,7 +1075,13 @@ own CLI session when Orrery knows it.
 A session shown again (the window reopened, reloaded or reconnected to its machine) draws its screen as the node
 keeps it: the same screen and the last 500 lines of scrollback, never its output twice. When another window or
 client is showing the same session at another size, the session keeps that size and its header says **sized by
-another client**; type in it and it takes this window's size.
+another client**; type in it and it takes this window's size, as it does by itself when the other one leaves.
+
+### From another terminal
+
+A running session also opens in any terminal, here or on another machine: `orrery attach shop`. Ctrl+Q leaves it
+running. `orrery attach --list` says what there is. See
+[A session of the app](../automate/serve-attach.md#a-session-of-the-app).
 
 ### The tray
 

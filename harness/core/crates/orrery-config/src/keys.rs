@@ -173,6 +173,7 @@ const KEYS: &[(&str, Kind, At)] = &[
     ("ui.refuse_grants", Any, Top),
     ("ui.*.**", Any, Top),
     ("views.**", Any, Top),
+    ("attach.leave", Text, Top),
     ("handoff.untracked", Any, Top),
     ("handoff.via", Any, Top),
     ("cloud.tls_ca", Any, Top),

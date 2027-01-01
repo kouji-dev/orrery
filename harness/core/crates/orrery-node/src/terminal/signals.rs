@@ -488,7 +488,7 @@ fn only_moves(mut data: &[u8]) -> bool {
 #[must_use]
 pub fn only_reports(mut data: &[u8]) -> bool {
     while !data.is_empty() {
-        let Some(len) = report(data) else {
+        let Some((len, _)) = report(data) else {
             return false;
         };
         data = &data[len..];
@@ -496,19 +496,34 @@ pub fn only_reports(mut data: &[u8]) -> bool {
     true
 }
 
-/// The length of the report `data` starts with.
-fn report(data: &[u8]) -> Option<usize> {
+/// `data` is what an emulator answers by itself to a program's query: two clients on one terminal both answer, and the
+/// program asked once. Not focus nor the mouse, which each client has of its own.
+#[must_use]
+pub fn only_answers(mut data: &[u8]) -> bool {
+    let any = !data.is_empty();
+    while !data.is_empty() {
+        let Some((len, true)) = report(data) else {
+            return false;
+        };
+        data = &data[len..];
+    }
+    any
+}
+
+/// The length of the report `data` starts with, and whether it is an answer.
+fn report(data: &[u8]) -> Option<(usize, bool)> {
     /// A move, or the wheel.
     const MOVES: u16 = 32 | 64;
     let rest = data.strip_prefix(b"\x1b")?;
-    if let Some(osc) = rest.strip_prefix(b"]") {
-        let end = osc.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
-        let mark = if osc[end] == 0x07 {
+    // OSC (colours), DCS (version, settings) and APC (images): text up to a BEL or an ST.
+    if let [b']' | b'P' | b'_', text @ ..] = rest {
+        let end = text.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
+        let mark = if text[end] == 0x07 {
             1
         } else {
-            osc[end..].starts_with(b"\x1b\\").then_some(2)?
+            text[end..].starts_with(b"\x1b\\").then_some(2)?
         };
-        return Some(2 + end + mark);
+        return Some((2 + end + mark, true));
     }
     let csi = rest.strip_prefix(b"[")?;
     // The old mouse form: the button, the column and the row, a byte each, 32 added; past 95, UTF-8's two bytes.
@@ -521,23 +536,26 @@ fn report(data: &[u8]) -> Option<usize> {
         };
         let col = one(at)?;
         let row = one(&at[col..])?;
-        return (button & MOVES != 0 || button & 3 == 3).then_some(4 + col + row);
+        return (button & MOVES != 0 || button & 3 == 3).then_some((4 + col + row, false));
     }
     let end = csi.iter().position(|b| (0x40..=0x7e).contains(b))?;
     let body = std::str::from_utf8(&csi[..end]).ok()?;
-    let is = match csi[end] {
-        b'I' | b'O' => body.is_empty(),
+    let (is, answer) = match csi[end] {
+        b'I' | b'O' => (body.is_empty(), false),
         b'M' => {
             let button = body.strip_prefix('<')?.split(';').next()?;
-            button.parse::<u16>().ok()? & MOVES != 0
+            (button.parse::<u16>().ok()? & MOVES != 0, false)
         }
-        b'm' => body.starts_with('<'),
-        b'R' => body.contains(';'),
-        b'n' => body == "0",
-        b'c' => body.starts_with('?'),
-        _ => false,
+        b'm' => (body.starts_with('<'), false),
+        b'R' => (body.contains(';'), true),
+        b'n' => (body == "0" || body.starts_with('?'), true),
+        b'c' => (body.starts_with(['?', '>']), true),
+        // A mode asked for, and the kitty keyboard's flags.
+        b'y' => (body.ends_with('$'), true),
+        b'u' => (body.starts_with('?'), true),
+        _ => (false, false),
     };
-    is.then_some(3 + end)
+    is.then_some((3 + end, answer))
 }
 
 /// Where the escape scanner is between chunks.
@@ -1239,6 +1257,46 @@ mod tests {
         s.hook(Activity::Working, None, true);
         permit(&mut s, None);
         assert_eq!(kind(&s), Some(AskKind::Permission));
+    }
+
+    #[test]
+    fn an_emulators_answer_is_told_from_the_mouse() {
+        let answers: [&[u8]; 10] = [
+            b"\x1b[24;80R",
+            b"\x1b[0n",
+            b"\x1b[?997;1n",
+            b"\x1b[?62;22c",
+            b"\x1b[>0;276;0c",
+            b"\x1b[?2026;2$y",
+            b"\x1b[?1u",
+            b"\x1b]11;rgb:1111/2222/3333\x1b\\",
+            b"\x1b]10;rgb:ffff/ffff/ffff\x07",
+            b"\x1bP>|WezTerm 2026\x1b\\",
+        ];
+        for a in answers {
+            let shown = String::from_utf8_lossy(a);
+            assert!(only_answers(a) && only_reports(a), "{shown:?}");
+        }
+        assert!(only_answers(&answers.concat()), "several in one read");
+        // Focus, a move, the wheel in both forms, a button let go: reports, no answers.
+        let own: [&[u8]; 6] = [
+            b"\x1b[I",
+            b"\x1b[O",
+            b"\x1b[<35;10;5M",
+            b"\x1b[<64;10;5M",
+            b"\x1b[M`!!",
+            b"\x1b[<0;10;5m",
+        ];
+        for r in own {
+            let shown = String::from_utf8_lossy(r);
+            assert!(only_reports(r) && !only_answers(r), "{shown:?}");
+            assert!(!only_answers(&[answers[0], r].concat()), "{shown:?}");
+        }
+        // A click, a key as the kitty protocol says it, text: neither.
+        for typed in [&b"\x1b[<0;10;5M"[..], b"\x1b[113;5u", b"a", b"\x1b"] {
+            assert!(!only_reports(typed) && !only_answers(typed), "{typed:?}");
+        }
+        assert!(only_reports(b"") && !only_answers(b""));
     }
 
     #[test]
