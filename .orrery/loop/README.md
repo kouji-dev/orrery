@@ -1,0 +1,153 @@
+# The loops, run by a script
+
+A script owns the order of work. It starts one small Claude Code session per stage, checks facts after each
+stage, and lands the result. No skill, no CLAUDE.md and no memory reach a stage session: its job is its prompt.
+
+```text
+node .orrery/loop.mjs doctor              is this computer ready
+node .orrery/loop.mjs build [--max N]     builder: runs until nothing is ready (or N runs)
+node .orrery/loop.mjs ideate [--max N]    ideator: rounds until 40 ideas wait for you (or N rounds)
+node .orrery/loop.mjs runs                the runs and where each one stands
+node .orrery/loop.mjs show RUN            one run's card
+node .orrery/loop.mjs sendback RUN "why"  build it again with your remark
+node .orrery/loop.mjs drop RUN "why"      delete its branch, its items wait again
+node .orrery/loop.mjs index               write .orrery/index/ideas.idx and map.md, and Serena's symbol cache of this folder
+node .orrery/loop.mjs check | prove       (used by the script and by a build session) compile or test a run on the bench
+```
+
+## Builder
+
+`take -> design -> build -> prove -> review -> land`
+
+| Stage | Who | Reads | Returns | Gate after it |
+|---|---|---|---|---|
+| take | script | the bucket | up to 5 items | only what you kept, plus `fixesPerRun` standing fixes |
+| design | session, read-only | the items, the map | `design.schema.json` | 150 lines at most, files and tests named, paths exist, a conflict with a decision plans a proposed one |
+| build | session | the design, its files and ranges | `build.schema.json` | only named files changed, tests written, docs page touched, comment share |
+| prove | script, on the bench | the changed files | pass, or the failures only | every covering test passes |
+| review | session, read-only | the design, the diff | `review.schema.json` | no important finding left |
+| land | script | | one commit on `run/<id>`, a card | |
+
+- A design that conflicts with a decision is built with a new decision of status proposed, and the card asks you to accept it. A design that would break an invariant is parked.
+- A gate that fails sends the work back to the same session with the reason, `rounds` times at most. Then the run is parked with its reason on the card.
+- A run has its own branch `run/<id>` and its own worktree under `loop.worktrees`. Nothing is pushed.
+- Cargo and tests run only on the bench (`<worktrees>/bench`), one at a time, with `CARGO_TARGET_DIR` as it is set.
+- What needs no Keep from you: a crash, a priority 1 security problem, a bug that names a failing test (`failing`). Everything else needs `kept`.
+- Past `unreviewed` run branches not merged into `base`, only fixes and kept items of priority 1 are taken.
+- A session changes files with Edit and Write, deletes with `git rm` and moves with `git mv`. Every other shell write is refused.
+
+## Reading code by symbol (Serena)
+
+A stage whose row says `"mcp": "serena"` gets five tools: `get_symbols_overview`, `find_symbol`, `find_referencing_symbols`,
+`find_implementations`, `find_declaration`. Nothing else of Serena is shown to the session (`loop/serena-read.yml`).
+
+- Install once: `uv tool install serena-agent`. The script finds it on PATH or in `~/.local/bin`. Without it, stages use Read and Grep.
+- `node .orrery/loop.mjs index` builds the cache of this folder (`.serena/`, not in git). A run starts from a copy of it.
+- To turn it off, take `"mcp"` out of the stage's row in `.orrery/config.json`.
+
+## Ideator
+
+`scout -> screen -> validate -> bucket`. It rests while `inbox` ideas wait for your verdict. See `ideator.mjs`.
+
+## Rewriting the loops
+
+The old guard (`.orrery/guard.mjs`) asks before a change of the loops' own files, and refuses it inside a running loop.
+
+- On the branch `feat/enhance-loop`, while no loop runs in the folder, it asks and refuses nothing.
+- `ORRERY_GUARD=ask` in the environment: what it would refuse becomes a question that waits for your answer.
+
+## Files
+
+| File | Job |
+|---|---|
+| `.orrery/config.json`, key `loop` | every number: limits, caps, the model, effort, tools and budget of each stage |
+| `loop.mjs` | the commands above |
+| `loop/conf.mjs` | config and paths; the settings, environment and MCP servers of a stage session |
+| `loop/session.mjs` | starts one stage session and reads its answer |
+| `loop/runs.mjs` | a run's folder, branch, worktree, commit and card |
+| `loop/builder.mjs`, `loop/ideator.mjs` | the order of stages |
+| `loop/gates.mjs` | the checks after each stage |
+| `loop/bench.mjs` | a run's state on the bench; which commands cover which files |
+| `loop/guard.mjs` | the hook before every tool call of a stage session: refuses, and says what to type instead |
+| `loop/index.mjs` | `ideas.idx` and `map.md` |
+| `loop/serena-read.yml` | which of Serena's tools a session sees |
+| `loop/stages/<stage>.md`, `<stage>.schema.json` | a stage's job (40 lines at most) and the shape of its answer |
+| `.orrery/runs/<id>/` | `run.json`, `design.md`, `prove.json`, `card.md`. Not in git |
+| `.orrery/index/` | generated. Not in git |
+
+## Module contract
+
+Every module is ESM, Node 20.11 or later, no dependency. Paths use `/`. A function that can fail returns `{ ok: false, reasons: [...] }` or throws an `Error` whose message says what to do.
+
+```js
+// conf.mjs (written)
+home, conf, paths { home, runs, index, stages, worktrees, bench, guard, cli }
+stage(name) -> { name, model, effort, tools, mcp?, budget, writes }
+settingsFor(stage, cwd) -> object for --settings;  mcpFor(stage, cwd) -> { mcpServers };  envFor(stage, runId, cwd) -> env;  findSerena();  usesSerena()
+
+// git.mjs (written)
+git(dir, ...args), quiet(f), exists(dir, ref), changed(dir) -> [{ path, status }], snapshot(dir) -> sha, addedDiff(dir, files?) -> text, stat(dir) -> [{ path, added, removed }]
+
+// session.mjs
+findClaude() -> path                       // ORRERY_LOOP_CLAUDE overrides it: a .mjs path is run with node (the tests' stub)
+buildArgs({ stage, settingsFile, mcpFile, schema, resume, sessionId }) -> string[]      // pure
+buildPrompt(stage, vars) -> string         // stages/<stage>.md with {{name}} replaced; a missing name throws
+runStage({ stage, cwd, prompt, run, resume }) -> Promise<{ ok, output, text, sessionId, costUsd, usage: { in, out, cacheRead, cacheWrite }, denials: [], turns, ms, error }>
+                                           // output = the answer in the stage's shape. ok is false when the session failed or gave no such answer.
+
+// runs.mjs
+nextRunId() -> 'run<N>'                    // after the highest number in the bucket and in .orrery/runs
+openRun({ subject, items, base }) -> run   // writes run.json, makes branch run/<id> and its worktree
+loadRun(id), saveRun(run), listRuns() -> run[]
+record(run, { stage, round, ok, reasons, sessionId, costUsd, usage, ms })     // appends to run.stages and saves
+land(run, { subject, body }) -> sha        // bucket lines + one commit on the branch, card, worktree removed
+park(run, reason)                          // card with the reason; worktree removed; branch deleted when it holds no commit of its own
+drop(run, reason)
+card(run) -> markdown
+unreviewed() -> string[]                   // run branches not merged into conf.base
+// run = { id, subject, items: [{ id, title, kind, priority, detail, kept }], base, branch, dir, status: 'open'|'landed'|'parked'|'dropped', stages: [], sessions: { design, build, review }, reason?, sha?, at }
+
+// gates.mjs (pure)
+kindOf(path) -> 'source'|'test'|'docs'|'mockup'|'decision'|'plan'|'product'|'loop'|'other'
+designGate(design, { caps, fileExists }) -> { ok, reasons }
+buildGate({ design, answer, changed, diff }, { caps }) -> { ok, reasons }        // changed from git.changed, diff from git.addedDiff
+reviewGate(review) -> { ok, reasons }
+commentShare(diff) -> { lines, comment, share }                                   // added non-blank source lines only
+
+// bench.mjs
+plan(changed, { root }) -> { check: [cmd], test: [cmd], skipped: [{ path, why }] }     // pure. cmd = { cwd, bin, args, covers: [paths] }
+check(runDir) -> Promise<{ ok, commands: [{ line, ok, ms, tail }], skipped }>           // mirrors the run to the bench first
+prove(runDir) -> Promise<same>
+
+// guard.mjs
+decide(input, ctx) -> { deny: 'reason with the fix' } | null     // pure. input = the hook's JSON; ctx = { stage, runDir, home, caps, sizeOf(path), webCalls }
+
+// index.mjs
+ideasIdx(items) -> text;  map(root) -> text;  writeIndex() -> { ideas, map }    // paths written
+
+// builder.mjs
+take(all, { unreviewed, taken }) -> { items, subject } | null     // pure
+build({ max }) -> Promise<run[]>
+// ideator.mjs
+ideate({ max }) -> Promise<{ rounds, added }>
+```
+
+## Limits
+
+- **A headless session cannot ask you anything.** Its questions go on the run card; the build does not wait.
+- **A fresh session per stage reads again** what the last one read. The design hands over files and line ranges to keep that small.
+- **The guard reads a command's text,** not what a script inside it does. Cargo, tests and commits are therefore done by the script, and a session's shell is an allow list.
+- **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
+- **The bench is one folder:** two proofs never run at once on a computer.
+- **The bench sets no processor affinity.** Cargo and tests inherit it from the shell that starts the script: set it there when Windows puts builds on the slow cores.
+- **No key in the environment.** The script removes `ANTHROPIC_API_KEY` before it starts a session, so runs use your login.
+- **End-to-end specs are named, not run,** unless `loop.bench.e2e` is true: they need a built app.
+- **Bugs need your Keep** until something records a failing test for them.
+- **Serena only reads.** Its edits save through the language server, and rust-analyzer then runs `cargo check` in the run's folder. So edits stay with Edit and Write.
+- **Serena starts rust-analyzer in the run's folder,** which compiles the build scripts there into `CARGO_TARGET_DIR`. That is cargo outside the bench, small, once per run.
+- **Serena's cache is copied into every run:** 129 MB here, deleted with the run's folder. Without the copy the first symbol search indexes the whole repository (181 s here, 24 s with it).
+- **Serena's REPL is off** (`--agent-interface tools`): it runs Python, which the guard cannot read.
+- **The validator has no web tools.** It checks an idea against the code, not its links: those are listed under "Not checked" in the idea's detail.
+- **The ideator has no tournament.** Every feature that passes the four tests and the validator reaches you: nothing ranks good features against each other.
+- **One run at a time.** Two `build` commands at once would take the same items.
+- **The old loop is still here** (`workflow.md`, `step.mjs`, the skills). Both must not run on the same bucket at once.

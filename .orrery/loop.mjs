@@ -1,0 +1,69 @@
+// .orrery/loop.mjs: the commands of the loops. What each one does: .orrery/loop/README.md
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { conf, paths, findSerena, usesSerena } from './loop/conf.mjs'
+import { fail, read } from './lib.mjs'
+import * as runs from './loop/runs.mjs'
+import { launcher } from './loop/session.mjs'
+
+const argv = process.argv.slice(2), dry = argv.includes('--dry'), at = argv.indexOf('--max')
+const max = at < 0 ? undefined : Number(argv[at + 1])
+if (at >= 0 && !(Number.isInteger(max) && max > 0)) fail('--max takes a number of 1 or more: --max 3')
+const [cmd, id, ...rest] = argv.filter((a, k) => a !== '--dry' && (at < 0 || (k !== at && k !== at + 1))), why = rest.join(' ')
+const cost = r => r.stages.reduce((n, s) => n + (s.costUsd || 0), 0).toFixed(2)
+const line = r => [r.id, r.status, `${r.items.length} item(s)`, `${cost(r)} USD`, r.subject, r.reason?.split('\n')[0]].filter(Boolean).join(' | ')
+
+// Only what failed: a build session reads this
+async function bench(what) {
+  const r = await (await import('./loop/bench.mjs'))[what](path.resolve(process.env.ORRERY_RUN_DIR || process.cwd()).replaceAll('\\', '/'))
+  const failed = r.commands?.filter(c => !c.ok) ?? []
+  if (!r.ok) fail([...failed.map(c => `Failed: ${c.line}\n${c.tail}`), ...(r.reasons ?? [])].join('\n\n') || `The bench could not ${what} this folder`)
+  console.log([`Passed: ${r.commands.length} command(s)`, ...(r.skipped ?? []).map(s => `Not covered: ${s.path}, ${s.why}`)].join('\n'))
+}
+
+function doctor() {
+  let bad = 0
+  const say = (ok, what, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FIX '} ${what}: ${text}`) }
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  say(major > 20 || (major === 20 && minor >= 11), 'node', `${process.versions.node}${major >= 20 ? '' : '. Install 20.11 or later'}`)
+  const [bin, ...pre] = launcher(), v = spawnSync(bin, [...pre, '--version'], { encoding: 'utf8', timeout: 30000, windowsHide: true, input: '' })
+  say(v.status === 0, 'claude', v.status === 0 ? `${v.stdout.trim()} at ${pre[0] ?? bin}` : `${bin} does not start. Install Claude Code, or set ORRERY_LOOP_CLAUDE to its path`)
+  try { say(true, 'base', runs.baseRef()) } catch (e) { say(false, 'base', e.message) }
+  say(true, 'serena', findSerena() ?? 'not installed, stages run without it')
+  if (usesSerena()) say(fs.existsSync(`${paths.home}/.serena/cache`), 'serena cache', fs.existsSync(`${paths.home}/.serena/cache`) ? `${paths.home}/.serena` : 'none yet, so every run would index the whole repository. Build it once: node .orrery/loop.mjs index')
+  say(!!process.env.CARGO_TARGET_DIR, 'CARGO_TARGET_DIR', process.env.CARGO_TARGET_DIR || 'not set, so the bench would fill a target folder of its own. Set it to the folder your worktrees share')
+  for (const s of Object.keys(conf.stages)) {
+    const text = read(`${paths.stages}/${s}.md`), lines = text.trimEnd().split('\n').length
+    let schema; try { schema = JSON.parse(read(`${paths.stages}/${s}.schema.json`)) } catch { }
+    const wrong = [!text && `write ${paths.stages}/${s}.md`, text && lines > conf.caps.briefLines && `its brief has ${lines} lines, cut it to ${conf.caps.briefLines}`,
+      !schema && `write ${paths.stages}/${s}.schema.json as valid JSON`].filter(Boolean)
+    say(!wrong.length, `stage ${s}`, wrong.join('; ') || `${lines} lines`)
+  }
+  say(true, 'ANTHROPIC_API_KEY', process.env.ANTHROPIC_API_KEY ? 'set in this shell, removed for sessions' : 'not set, sessions use your login')
+  if (bad) process.exitCode = 1
+}
+
+const COMMANDS = {
+  async build() {
+    const done = await (await import('./loop/builder.mjs')).build({ max, dry })
+    if (dry) return console.log(done[0]?.items.map(i => `${i.id} | P${i.priority} | ${i.kind} | ${i.title}`).join('\n') || 'Nothing is ready')
+    console.log(done.map(line).join('\n') || 'Nothing is ready. Keep ideas on the ideas page, or review the runs that wait: node .orrery/loop.mjs runs')
+  },
+  async ideate() { const r = await (await import('./loop/ideator.mjs')).ideate({ max }); console.log(`${r.rounds} round(s), ${r.added} idea(s) added`) },
+  runs() { console.log(runs.listRuns().map(line).join('\n') || 'No runs yet') },
+  show() { console.log(runs.card(runs.loadRun(id))) },
+  async sendback() { const r = await (await import('./loop/builder.mjs')).sendback(id, why); console.log(line(r)); if (r.status !== 'landed') process.exitCode = 1 },
+  drop() { if (!why) fail('Say why: node .orrery/loop.mjs drop RUN "why"'); const r = runs.loadRun(id); runs.drop(r, why); console.log(`${r.id} is dropped. Its items wait again`) },
+  async index() {
+    console.log(Object.values(await (await import('./loop/index.mjs')).writeIndex()).join('\n'))
+    if (!usesSerena()) return
+    // Runs start from a copy of this cache. The languages count only the first time: after that Serena reads its project.yml
+    const r = spawnSync(findSerena(), ['project', 'index', paths.home, ...(conf.serenaLanguages ?? ['rust', 'typescript']).flatMap(l => ['--ls', l]), '--log-level', 'ERROR'], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
+    if (r.status !== 0) fail('Serena could not index this folder. Try it by hand: serena project index .')
+    console.log(`${paths.home}/.serena/cache`)
+  },
+  check: () => bench('check'), prove: () => bench('prove'), doctor,
+}
+if (!Object.hasOwn(COMMANDS, cmd ?? '')) fail(`Use: ${Object.keys(COMMANDS).join(', ')}. What each one does: .orrery/loop/README.md`)
+try { await COMMANDS[cmd]() } catch (e) { fail(e.message) }

@@ -5,5 +5,26 @@
   "mix": { "features": 5, "care": 3, "fixes": 2 },
   "proof": {
     "B3": "node --test \"scripts/**/*.test.mjs\""
+  },
+  "loop": {
+    "base": "main",
+    "worktrees": "../loop-runs",
+    "inbox": 40,
+    "unreviewed": 15,
+    "itemsPerRun": 5,
+    "fixesPerRun": 2,
+    "rounds": 3,
+    "ideasPerScout": 6,
+    "products": ["harness", "desktop", "sdk", "cloud", "site"],
+    "caps": { "designLines": 150, "briefLines": 40, "commentShare": 0.1, "readBytes": 40000, "webCalls": 30, "outputChars": 6000 },
+    "bench": { "jobs": 10, "testThreads": 6, "e2e": false },
+    "stages": {
+      "design": { "model": "opus", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "mcp": "serena", "budget": 6, "writes": false },
+      "build": { "model": "opus", "effort": "medium", "tools": "Read,Edit,Write,Grep,Glob,Bash", "mcp": "serena", "budget": 15, "writes": true },
+      "review": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "budget": 3, "writes": false },
+      "scout": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash,WebSearch,WebFetch", "budget": 3, "writes": false },
+      "screen": { "model": "sonnet", "effort": "low", "tools": "", "budget": 0.5, "writes": false },
+      "validate": { "model": "sonnet", "effort": "medium", "tools": "Read,Grep,Glob,Bash", "budget": 2, "writes": false }
+    }
   }
 }

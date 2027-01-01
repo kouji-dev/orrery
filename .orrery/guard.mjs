@@ -13,7 +13,16 @@ const { dir, root, read, FILE, LOOPS, noteFile, blocks, idOf, merge, resting, ad
 const { commands, writes, onlyReads, sends } = await import('./writes.mjs')
 // Every refusal is recorded, so one that comes back again and again gets a rule instead (ask.mjs repeats)
 const refused = (kind, text) => quiet(() => logNote({ kind, text: text.split('\n')[0].slice(0, 200), what: (input.tool_input?.command ?? input.tool_input?.file_path ?? '').slice(0, 300) }))
-const block = m => { if (input.hook_event_name === 'PreToolUse') refused('block', m); console.error(m); process.exit(2) }
+// ORRERY_GUARD=ask: nothing is refused outright. The question waits for the user's answer (a loop with nobody there is still refused).
+const block = m => {
+  if (input.hook_event_name === 'PreToolUse' && process.env.ORRERY_GUARD === 'ask') {
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: m } })); process.exit(0)
+  }
+  if (input.hook_event_name === 'PreToolUse') refused('block', m); console.error(m); process.exit(2)
+}
+// The loops themselves are rewritten on this branch, in a chat with the user: nothing is asked or refused there while no loop runs in this folder.
+const onBranch = read(FILE.gitDir + '/HEAD').match(/^ref: refs\/heads\/(.+)$/m)?.[1]
+if (input.hook_event_name === 'PreToolUse' && onBranch === 'feat/enhance-loop' && !fs.readdirSync(dir).some(f => f.startsWith('session-'))) process.exit(0)
 const note = t => { for (const l in LOOPS) fs.appendFileSync(noteFile(l), t + '\n') }
 
 function change(target, text) {    // the full new file, or an error

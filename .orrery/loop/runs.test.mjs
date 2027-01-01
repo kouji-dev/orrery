@@ -1,0 +1,103 @@
+// A run's branch, worktree, commit and card, in a repository of its own.  node --test .orrery/loop/runs.test.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import test from 'node:test'
+
+async function setup(t) {
+  const top = mkdtempSync(join(tmpdir(), 'loop-runs-')), repo = join(top, 'repo')
+  t.after(() => rmSync(top, { recursive: true, force: true, maxRetries: 5 }))
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  mkdirSync(join(repo, 'product'), { recursive: true }); mkdirSync(join(repo, '.orrery'))
+  for (const f of ['lib.mjs', 'config.json', 'loop']) cpSync(join(import.meta.dirname, '..', f), join(repo, '.orrery', f), { recursive: true })
+  writeFileSync(join(repo, '.gitignore'), '/.orrery/runs/\n/.orrery/index/\n')
+  writeFileSync(join(repo, 'product', 'bucket-builder.jsonl'), '')
+  git('init', '-q', '-b', 'main')
+  for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git('config', k, v)
+  git('add', '-A'); git('commit', '-qm', 'first')
+  return { repo, git, runs: await import(pathToFileURL(join(repo, '.orrery', 'loop', 'runs.mjs')).href) }
+}
+const item = (id, more) => ({ id, title: 'a thing', kind: 'bug', priority: 2, detail: 'x', kept: true, ...more })
+
+test('a landed run is one commit with its trailers and bucket lines, on its own branch', async (t) => {
+  const { repo, git, runs } = await setup(t), main = git('rev-parse', 'main')
+  const run = runs.openRun({ subject: 'a thing', items: [item('F1'), item('F2')] })
+  assert.deepEqual([run.id, run.branch, run.status], ['run1', 'run/run1', 'open'])
+  writeFileSync(join(run.dir, 'new.txt'), 'x')
+  runs.record(run, { stage: 'build', round: 1, ok: true, reasons: [], sessionId: 's1', costUsd: 0.5, usage: { in: 1000, out: 500, cacheRead: 0, cacheWrite: 0 }, ms: 60000 })
+  const sha = runs.land(run, { subject: 'fix: ' + 'long '.repeat(30), body: 'What it does.' })
+  assert.equal(git('rev-parse', 'run/run1'), sha)
+  assert.equal(git('rev-list', '--count', 'main..run/run1'), '1')
+  const message = git('log', '-1', '--format=%B', sha)
+  assert.ok(message.split('\n')[0].length <= 72)
+  assert.match(message, /What it does\./)
+  assert.equal(git('log', '-1', '--format=%(trailers:only)', sha), 'Orrery-Run: run1\nOrrery-Items: F1 F2')
+  const lines = git('show', `${sha}:product/bucket-builder.jsonl`).split('\n').map(l => JSON.parse(l))
+  assert.deepEqual(lines.map(l => [l.id, l.status, l.run, l.subject, l.reason]), [['F1', 'built', 'run1', 'a thing', 'What it does.'], ['F2', 'built', 'run1', 'a thing', 'What it does.']])
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.equal(git('status', '--porcelain'), '')
+  assert.ok(!existsSync(run.dir))
+  const card = readFileSync(join(repo, '.orrery', 'runs', 'run1', 'card.md'), 'utf8')
+  assert.match(card, /\| build \| 1 \| 0\.50 \| 1\.0k \| 0\.5k \| 1\.0 \|/)
+  assert.match(card, /git diff main\.\.\.run\/run1/)
+  assert.equal(runs.loadRun('run1').sessions.build, 's1')
+  assert.equal(runs.nextRunId(), 'run2')
+})
+
+test('a security problem is marked in the private file only, and opens again when its run is dropped', async (t) => {
+  const { repo, git, runs } = await setup(t), file = join(repo, '.git', 'orrery-loops', 'security.jsonl')
+  const run = runs.openRun({ subject: 'a hole', items: [item('Fsec', { kind: 'security' })] })
+  writeFileSync(join(run.dir, 'new.txt'), 'x')
+  runs.land(run, { subject: 'fix: a security problem' })
+  assert.equal(git('show', 'run/run1:product/bucket-builder.jsonl'), '')
+  const last = () => JSON.parse(readFileSync(file, 'utf8').trim().split('\n').at(-1))
+  assert.equal(last().status, 'built')
+  runs.drop(run, 'no')
+  assert.equal(last().status, 'new')
+  assert.equal(git('branch', '--list', 'run/*'), '')
+})
+
+test('a parked run keeps its work on its branch, and one without work leaves no branch', async (t) => {
+  const { git, runs } = await setup(t)
+  const empty = runs.openRun({ subject: 'x', items: [item('F1')] })
+  runs.park(empty, 'no design')
+  assert.equal(git('branch', '--list', 'run/*'), '')
+  assert.match(runs.card(runs.loadRun(empty.id)), /\*\*parked\*\*: no design/)
+  const half = runs.openRun({ subject: 'y', items: [item('F2')] })
+  writeFileSync(join(half.dir, 'half.txt'), 'half')
+  runs.park(half, 'tests fail')
+  assert.equal(git('show', `${half.branch}:half.txt`), 'half')
+  assert.ok(!existsSync(half.dir))
+  assert.deepEqual(runs.unreviewed(), ['run/run2'])
+})
+
+test('a run sent back is seen whole and adds one commit to the first', async (t) => {
+  const { git, runs } = await setup(t), run = runs.openRun({ subject: 'x', items: [item('F1')] })
+  writeFileSync(join(run.dir, 'one.txt'), '1')
+  const first = runs.land(run, { subject: 'fix: x' })
+  runs.reopen(run)
+  assert.match(execFileSync('git', ['status', '--porcelain'], { cwd: run.dir, encoding: 'utf8' }), /\?\? one\.txt/)
+  assert.equal(git('rev-parse', run.branch), first)
+  writeFileSync(join(run.dir, 'two.txt'), '2')
+  const second = runs.land(run, { subject: 'fix: x again' })
+  assert.equal(git('rev-parse', second + '^'), first)
+  assert.equal(git('diff', '--name-only', first, second), 'two.txt')
+})
+
+test('a merged run waits for nobody, also when it was squashed, and can no longer be dropped', async (t) => {
+  const { git, runs } = await setup(t), made = []
+  for (const n of [1, 2, 3]) {
+    const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)] })
+    writeFileSync(join(run.dir, `f${n}.txt`), 'x'); runs.land(run, { subject: 'fix: x' + n }); made.push(run)
+  }
+  assert.equal(runs.unreviewed().length, 3)
+  git('merge', '-q', '--ff-only', 'run/run1')
+  writeFileSync(join(git('rev-parse', '--show-toplevel'), 'f2.txt'), 'x')
+  git('add', 'f2.txt'); git('commit', '-qm', 'fix: x2', '-m', 'Orrery-Run: run2')
+  assert.deepEqual(runs.unreviewed(), ['run/run3'])
+  assert.throws(() => runs.drop(made[0], 'late'), /already in main/)
+  assert.throws(() => runs.reopen(made[1]), /already in main/)
+})

@@ -87,6 +87,14 @@ dist-ext/
 !/.orrery/sync.mjs
 !/.orrery/writes.mjs
 !/.orrery/workflow.md
+# …and the loop run by a script (.orrery/loop/README.md). Its runs and its index stay out.
+!/.orrery/loop.mjs
+!/.orrery/loop/
+/.orrery/runs/
+/.orrery/index/
+
+# Serena (symbol reads for the loop's design and build stages): its cache in a project
+.serena/
 
 # ── Junk that actually turned up while building the harness ──────────────
 # Cygwin/Git-Bash crash dumps (rtk shells them out; these reappeared repeatedly)

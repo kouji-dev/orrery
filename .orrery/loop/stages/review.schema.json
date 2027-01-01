@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "summary", "findings"],
+  "properties": {
+    "verdict": { "type": "string", "enum": ["approve", "change"] },
+    "summary": { "type": "string", "description": "One or two sentences for the run card." },
+    "findings": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["file", "line", "severity", "what", "fix"],
+      "properties": { "file": { "type": "string" }, "line": { "type": "integer" }, "severity": { "type": "string", "enum": ["important", "nit"] },
+        "what": { "type": "string", "description": "The defect, with the input that shows it." }, "fix": { "type": "string" } } } }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["exists", "factsRight", "buildable", "invariant", "decisions", "kind", "priority", "size", "corrections", "unchecked", "reason"],
+  "properties": {
+    "exists": { "type": "boolean", "description": "True when Orrery does it already, or the bug is fixed." },
+    "factsRight": { "type": "boolean" },
+    "buildable": { "type": "boolean" },
+    "invariant": { "type": "string", "description": "Empty, or the invariant it breaks, quoted. Anything here refuses the idea." },
+    "decisions": { "type": "string", "description": "Empty, or the decisions it goes against, by number, and how." },
+    "kind": { "type": "string", "enum": ["crash", "security", "bug", "improvement", "enhancement", "feature"] },
+    "priority": { "type": "integer", "enum": [1, 2, 3, 4, 5], "description": "1 is first." },
+    "size": { "type": "string", "enum": ["normal", "big"] },
+    "corrections": { "type": "string", "description": "Empty, or what the builder must know: facts put right, traps with file and line, what must come first." },
+    "unchecked": { "type": "string", "description": "Empty, or what could not be checked." },
+    "reason": { "type": "string", "description": "What decided it, with file and line." }
+  }
+}

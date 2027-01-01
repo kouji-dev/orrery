@@ -1,0 +1,35 @@
+# The Serena context of a stage that only reads: symbol reads, nothing else. Passed by path (loop/conf.mjs).
+description: An Orrery loop stage that reads code by symbol
+prompt: |
+  You can read code by symbol: get_symbols_overview lists what a file holds, find_symbol returns one symbol
+  (with include_body for its code), find_referencing_symbols lists who uses it.
+  For a source file, use these before Read: an overview, then only the symbols you need.
+  Use Read with a range for a few lines, and for files that are not code.
+excluded_tools:
+  - create_text_file
+  - read_file
+  - execute_shell_command
+  - find_file
+  - list_dir
+  - search_for_pattern
+  - replace_content
+  - replace_in_files
+  - replace_symbol_body
+  - insert_after_symbol
+  - insert_before_symbol
+  - rename_symbol
+  - safe_delete_symbol
+  - get_diagnostics_for_file
+  - write_memory
+  - read_memory
+  - list_memories
+  - delete_memory
+  - rename_memory
+  - edit_memory
+  - activate_project
+  - get_current_config
+  - onboarding
+  - initial_instructions
+tool_description_overrides: {}
+single_project: true
+structured_tool_output: false

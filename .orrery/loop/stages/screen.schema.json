@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["story", "newAbility", "ownPlace", "needsNoFlaw", "changesWork", "bold", "noticed", "usedAgain", "wouldTell", "wouldMiss", "staysSimple", "reason"],
+  "properties": {
+    "story": { "type": "boolean" },
+    "newAbility": { "type": "boolean" },
+    "ownPlace": { "type": "boolean" },
+    "needsNoFlaw": { "type": "boolean" },
+    "changesWork": { "type": "boolean" },
+    "bold": { "type": "boolean" },
+    "noticed": { "type": "boolean" },
+    "usedAgain": { "type": "boolean" },
+    "wouldTell": { "type": "boolean" },
+    "wouldMiss": { "type": "boolean" },
+    "staysSimple": { "type": "boolean" },
+    "reason": { "type": "string", "description": "What decided the weakest answers, in one or two sentences." }
+  }
+}

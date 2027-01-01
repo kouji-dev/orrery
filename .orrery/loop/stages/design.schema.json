@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "blocked", "behaviour", "ui", "files", "tests", "docs", "decision", "questions", "design"],
+  "properties": {
+    "summary": { "type": "string", "description": "One sentence: what the person gets." },
+    "blocked": { "type": "string", "description": "Empty when the run can be built. Otherwise why it cannot, and what is needed: the other fields may then be empty." },
+    "behaviour": { "type": "boolean", "description": "True when something a person can see, type or configure changes." },
+    "ui": { "type": "boolean", "description": "True when something a person sees on a screen changes." },
+    "files": { "type": "array", "description": "Every file the build changes or adds, tests and docs excluded.", "items": { "type": "object", "additionalProperties": false, "required": ["path", "new", "change", "read"],
+      "properties": { "path": { "type": "string" }, "new": { "type": "boolean" }, "change": { "type": "string", "description": "What changes in it, in one line." },
+        "read": { "type": "array", "description": "Line ranges the builder must read first, as \"120-180\".", "items": { "type": "string" } } } } },
+    "tests": { "type": "array", "description": "Every test the build writes or changes.", "items": { "type": "object", "additionalProperties": false, "required": ["path", "name", "proves"],
+      "properties": { "path": { "type": "string" }, "name": { "type": "string" }, "proves": { "type": "string" } } } },
+    "docs": { "type": "array", "description": "Docs pages, boards and clips the build changes.", "items": { "type": "string" } },
+    "decision": { "type": "string", "description": "Empty, or the decision this conflicts with and how." },
+    "questions": { "type": "array", "description": "What only the person can answer. They go on the run card; the build does not wait.", "items": { "type": "string" } },
+    "design": { "type": "string", "description": "The design as Markdown: the problem, the approach, what changes for the person, limits. A delta against today's docs page, never a retelling of it." }
+  }
+}

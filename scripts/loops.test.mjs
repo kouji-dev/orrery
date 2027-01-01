@@ -517,6 +517,20 @@ test('the guard refuses to send anything from a loop, and leaves other sessions 
   assert.equal(guard('git push origin main', 'a chat'), 0);
 });
 
+test('the guard steps aside on the branch that rewrites the loops, and asks in place of refusing when told to', (t) => {
+  const { builder } = setup(t);
+  const guard = (env = {}) => spawnSync(process.execPath, ['.orrery/guard.mjs'], { cwd: builder, encoding: 'utf8', env: { ...process.env, ORRERY_GUARD: '', ...env },
+    input: JSON.stringify({ session_id: 'loop', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: builder, tool_input: { command: 'echo x > .orrery/workflow.md' } }) });
+  const was = execFileSync('git', ['branch', '--show-current'], { cwd: builder, encoding: 'utf8' }).trim();
+  assert.match(guard().stdout, /"ask"/, 'in a chat, on any other branch: a question');
+  execFileSync('git', ['checkout', '-q', '-b', 'feat/enhance-loop'], { cwd: builder });
+  assert.equal(guard().stdout, '', 'on that branch with no loop running: nothing is asked');
+  writeFileSync(join(builder, '.orrery', 'session-builder'), 'loop');
+  assert.equal(guard().status, 2, 'a loop that runs there is still refused');
+  assert.match(guard({ ORRERY_GUARD: 'ask' }).stdout, /"ask"/, 'ORRERY_GUARD=ask: the refusal becomes a question');
+  execFileSync('git', ['checkout', '-q', was], { cwd: builder });
+});
+
 test('in a chat the guard asks only when a protected file changes', (t) => {
   const { builder } = setup(t);
   const asks = (tool_input) => { const r = spawnSync(process.execPath, ['.orrery/guard.mjs'], { cwd: builder, encoding: 'utf8',
