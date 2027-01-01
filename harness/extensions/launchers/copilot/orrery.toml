@@ -29,5 +29,21 @@ glyph   = "⊙"
 models  = ["auto", "claude-sonnet-5.5", "claude-opus-5.5", "claude-fable-5.1", "claude-haiku-5.5", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.3-codex", "gemini-4-argon", "grok-4.7", "kimi-k3"]
 model   = ["--model", "{model}"]
 
+# A second account, side by side: this folder holds its settings and its conversations. Its sign-in stays in the
+# computer's own store, one for all folders, so an account is a folder and a key. `unset`: a model provider of the
+# person's own, which would be used and paid in place of that account. `GH_TOKEN` and `GITHUB_TOKEN` stay: `key` wins over
+# them, and `git` and `gh` in the session need them. These names were written from memory, with no page of GitHub's read
+# and no CLI tried: check them on https://docs.github.com/en/copilot/how-tos/copilot-cli before you change one.
+[provides.accounts.copilot]
+folder = "COPILOT_HOME"
+usual  = "~/.copilot"
+key    = "COPILOT_GITHUB_TOKEN"
+key-example = "gh auth token --user NAME"
+unset  = [
+  "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_TYPE", "COPILOT_PROVIDER_API_KEY", "COPILOT_PROVIDER_BEARER_TOKEN",
+  "COPILOT_PROVIDER_WIRE_API", "COPILOT_PROVIDER_AZURE_API_VERSION", "COPILOT_PROVIDER_MODEL_ID",
+  "COPILOT_PROVIDER_WIRE_MODEL", "COPILOT_PROVIDER_MAX_PROMPT_TOKENS", "COPILOT_PROVIDER_MAX_OUTPUT_TOKENS",
+]
+
 [requires]
 spawn = ["copilot"]

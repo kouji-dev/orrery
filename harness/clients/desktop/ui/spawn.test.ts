@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { NAME_MAX, accountFolder, accountUnsure, accountNames, accountPick, accountProblem, accountTag, addedAccounts, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, branchGone, dropWorktreeArgs, isUsual, parseStatus, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, unmergedOf, withoutLine, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal, worktreeWords } from "./spawn.ts";
+import { NAME_MAX, accountFolder, accountUnsure, accountNames, accountPick, accountProblem, accountTag, addedAccounts, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, branchGone, dropWorktreeArgs, isUsual, keyFrom, parseStatus, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, unmergedOf, withoutLine, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal, worktreeWords } from "./spawn.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -13,6 +13,14 @@ const eq = (a: unknown, b: unknown, what: string) => {
 
 test("Stop asks while the agent works and while it waits for you", () => {
   eq((["stopped", "running", "working", "needs-you"] as const).map(asksBeforeStop), [false, false, true, true], "asks in working and needs-you only");
+});
+
+test("where an account's key comes from is said by its program or its variable, never by the command's other words", () => {
+  eq(keyFrom(["gh", "auth", "token", "--user", "me-work"]), "key from gh", "a command");
+  eq(keyFrom(["C:\\Program Files\\tools\\pass.exe", "show"]), "key from pass.exe", "a path, backslashes");
+  eq(keyFrom(["/opt/bin/pass", "show"]), "key from pass", "a path");
+  eq(keyFrom("$WORK_KEY"), "key from $WORK_KEY", "a variable");
+  eq([keyFrom(undefined), keyFrom(null), keyFrom([])], ["", "", ""], "none");
 });
 
 test("New agent: branch names git takes and refuses", () => {

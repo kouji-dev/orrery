@@ -531,6 +531,7 @@ mod tests {
             name: "Work".into(),
             folder: Some(folder.display().to_string()),
             usual: false,
+            key: None,
         };
         let skill = folder.join("skills/orrery/SKILL.md");
         follow(&s.0, &account, true);

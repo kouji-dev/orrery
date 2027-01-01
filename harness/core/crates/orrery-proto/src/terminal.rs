@@ -38,6 +38,13 @@
 //! {"t":"reply","reqId":"r13","ok":true,"value":{"terminal":"t-01","started":1767139200000,"without":["ANTHROPIC_API_KEY"]}}
 //! ```
 //!
+//! For an agent whose sign-in does not move with its folder, `env` has its key too, and `key` names which of the two it
+//! is. A node that takes it lists [`TERMINAL_OPEN_ACCOUNT_KEY`]:
+//!
+//! ```json
+//! {"t":"terminal.open","id":"r14","command":"copilot","account":{"name":"Work","env":{"COPILOT_HOME":"C:/Users/me/.copilot-work","COPILOT_GITHUB_TOKEN":"…"},"key":"COPILOT_GITHUB_TOKEN"}}
+//! ```
+//!
 //! A Stop that ends what the program started, and what it left running (named, never ended by the Stop):
 //!
 //! ```json
@@ -96,6 +103,19 @@ pub const ACCOUNT_VARS_ENV: &str = "ORRERY_ACCOUNT_VARS";
 /// What `node.info` lists, beside the requests, when `terminal.open` takes an `account`. A node that does not list it
 /// ignores the field and would start the agent on the usual account: send it none.
 pub const TERMINAL_OPEN_ACCOUNT: &str = "terminal.open.account";
+
+/// What `node.info` lists too when that `account` may hold a `key`. A node that does not list it refuses two variables:
+/// ask before the key is had.
+pub const TERMINAL_OPEN_ACCOUNT_KEY: &str = "terminal.open.account.key";
+
+/// The longest key of an account, in bytes.
+pub const ACCOUNT_KEY_MAX: usize = 8192;
+
+/// Whether `key` is one: 1 to [`ACCOUNT_KEY_MAX`] printable ASCII characters with no space.
+#[must_use]
+pub fn account_key(key: &str) -> bool {
+    (1..=ACCOUNT_KEY_MAX).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
 
 /// The longest name of an account, in characters.
 pub const ACCOUNT_NAME_MAX: usize = 32;
@@ -620,6 +640,9 @@ pub struct TerminalAccount {
     /// What would win over it, taken away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unset: Vec<String>,
+    /// The name of the one in `env` that holds a key; the other is its folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// The names of its variables, never a value.
@@ -629,6 +652,7 @@ impl std::fmt::Debug for TerminalAccount {
             .field("name", &self.name)
             .field("env", &self.env.keys())
             .field("unset", &self.unset)
+            .field("key", &self.key)
             .finish()
     }
 }
@@ -819,9 +843,9 @@ mod tests {
         let read = |text: &str| serde_json::from_str::<TerminalRequest>(text).unwrap();
         let old = r#"{"t":"terminal.open","command":"claude","args":[],"cols":80,"rows":24}"#;
         assert_eq!(serde_json::to_string(&read(old)).unwrap(), old);
-        let work = read(
-            r#"{"t":"terminal.open","command":"claude","account":{"name":"Work","env":{"CLAUDE_CONFIG_DIR":"C:/work"},"unset":["ANTHROPIC_API_KEY"]}}"#,
-        );
+        let before = r#"{"t":"terminal.open","command":"claude","args":[],"cols":80,"rows":24,"account":{"name":"Work","env":{"CLAUDE_CONFIG_DIR":"C:/work"},"unset":["ANTHROPIC_API_KEY"]}}"#;
+        let work = read(before);
+        assert_eq!(serde_json::to_string(&work).unwrap(), before);
         let TerminalRequest::Open {
             account: Some(account),
             ..
@@ -836,6 +860,23 @@ mod tests {
             shown.contains("CLAUDE_CONFIG_DIR") && !shown.contains("C:/work"),
             "{shown}"
         );
+        let keyed = read(
+            r#"{"t":"terminal.open","command":"copilot","account":{"name":"Work","env":{"COPILOT_HOME":"C:/work","COPILOT_GITHUB_TOKEN":"planted"},"key":"COPILOT_GITHUB_TOKEN"}}"#,
+        );
+        let shown = format!("{keyed:?}");
+        assert!(
+            shown.contains("Some(\"COPILOT_GITHUB_TOKEN\")") && !shown.contains("planted"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_key_is_plain_and_of_one_word() {
+        assert!(account_key("a") && account_key(&"k".repeat(ACCOUNT_KEY_MAX)));
+        for not in ["", "a b", "a\n", "é", "a\0"] {
+            assert!(!account_key(not), "{not:?}");
+        }
+        assert!(!account_key(&"k".repeat(ACCOUNT_KEY_MAX + 1)));
     }
 
     /// An older app sends no `tree` and gets the close it always had.

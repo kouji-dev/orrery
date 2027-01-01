@@ -81,7 +81,7 @@ export function startSession(s: Session, extra: Picks = {}): Promise<number> {
   return starting.get(s.name)!;
 }
 /** Why a session on an account did not start (it never starts on another one): the host's codes, and the shell's own three. */
-export type AccountCode = "account-folder" | "account-unknown" | "account-service" | "account-launcher" | "account-machine" | "account-repository";
+export type AccountCode = "account-folder" | "account-unknown" | "account-key" | "account-service" | "account-launcher" | "account-machine" | "account-repository";
 export interface Unstarted {
   code: AccountCode;
   why: string;
@@ -94,7 +94,7 @@ const unstarted = signal<Record<string, Unstarted>>({});
 /** What a refusal of `name` rests on, as it is now. The service's is not here: its restart takes the reason away below. */
 function grounds(name: string, code: AccountCode): string {
   const s = sessionOf(name);
-  const at = code === "account-launcher" ? !!launchers().find((l) => l.id === s?.run)?.account : code === "account-folder" || code === "account-unknown" ? accounts().find((a) => a.agent === s?.run && a.name === s?.account) : null;
+  const at = code === "account-launcher" ? !!launchers().find((l) => l.id === s?.run)?.account : code === "account-folder" || code === "account-unknown" || code === "account-key" ? accounts().find((a) => a.agent === s?.run && a.name === s?.account) : null;
   return JSON.stringify([s?.run, s?.account, s?.machine, odd().sessions?.[name], at]);
 }
 /** Why its last start was refused, for its pane; undefined: it was not, or what the reason names is no longer so. Reactive. */
@@ -217,7 +217,7 @@ export async function makeAccountFolder(session: string): Promise<void> {
   const s = await find(session);
   const row = s && accounts().find((a) => a.agent === s.run && a.name === s.account);
   if (!row?.folder) return void (s && start(session));
-  await addAccount({ agent: row.agent, name: row.name, folder: row.folder }).then(
+  await addAccount({ agent: row.agent, name: row.name, folder: row.folder, ...(row.key ? { key: row.key } : {}) }).then(
     () => start(session),
     (e) => say(`✗ ${row.folder} was not made: ${explain(e)}`),
   );

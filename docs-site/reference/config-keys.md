@@ -408,7 +408,7 @@ For the node and the sessions it runs.
 | `new-session.worktrees` | Where **In a new worktree** makes it, as `<this>/<branch>`; `{repo}` is the repository's folder, a leading `~` your home folder. A whole path: a relative one is refused. Default: unset, `{repo}-worktrees`. |
 | `new-session.model` | The model New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: its own default, said once. Default: unset, the CLI's own. Settings › New session writes it, and clears it when `run` changes. |
 | `new-session.effort` | The effort New session starts picked on, while **Run** is `run`'s agent. One that agent does not list: none added, said once. Default: unset, none. Settings › New session writes it, and clears it when `run` changes. |
-| `[[new-session.accounts]]` `agent` · `name` · `folder` · `usual` | An account of an agent beside its usual one: a launcher's id; what you call it, one line of 1 to 32 characters, one of a kind for the agent whatever the case, and not `Usual` when it has a folder; its own folder, `~/…` or a whole path with no `..`. `usual = true` in place of `folder`: the row only names the usual account, one row for each agent. A row with neither, or both, is wrong. The folder may not be the usual one of any agent, any other account's or Orrery's, nor be in one or hold one: two agents in one folder may share a sign-in. On Windows it may not be on a share (`\\server\…`). Read from your file only. |
+| `[[new-session.accounts]]` `agent` · `name` · `folder` · `key` · `usual` | An account of an agent beside its usual one: a launcher's id; what you call it, one line of 1 to 32 characters, one of a kind for the agent whatever the case, and not `Usual` when it has a folder; its own folder, `~/…` or a whole path with no `..`. `usual = true` in place of `folder`: the row only names the usual account, one row for each agent. A row with neither, or both, is wrong. The folder may not be the usual one of any agent, any other account's or Orrery's, nor be in one or hold one: two agents in one folder may share a sign-in. On Windows it may not be on a share (`\\server\…`). `key`, beside `folder`, says where the account's key comes from: a list of words, run at each start with no shell, which prints the key and nothing else (`["gh", "auth", "token", "--user", "me-work"]`), or `"$NAME"`, a variable of the environment Orrery was opened in. Never the key itself: another text is refused without being shown. Needed for GitHub Copilot and Gemini CLI, and wrong for an agent whose sign-in is in the folder. Read from your file only. |
 | `new-session.ask.agent` | The agent that writes [the descriptions of folders and sessions](../use/desktop.md#lines-your-agent-writes): a launcher's id (`"claude"`) whose extension says how to [ask](../extend/launchers.md#ask) it. Naming it is the yes: text goes to its company from then on. Default: unset, nothing is asked. Settings › Your agent, or **Describe it with your agent…** in a menu, writes it with your first yes. |
 | `new-session.ask.on` | `false`: nothing is asked, whatever the other keys say. Default `true`, which does nothing without `agent`. Settings › Your agent's **Use my agent** writes it. |
 | `new-session.ask.lines` | When a line is asked for: `"finish"` (default; a session is done, or needs you with no words of its own), `"start"` (the first time it works) or `"never"` (only when you press **Describe it with your agent**). |
@@ -515,6 +515,12 @@ agent = "claude"
 name = "Work"
 folder = "~/.claude-work"
 
+[[new-session.accounts]]        # one whose agent needs a key for it
+agent = "gemini"
+name = "Work"
+folder = "~/.gemini-work"
+key = "$WORK_GEMINI_KEY"        # or a command: ["gh", "auth", "token", "--user", "me-work"]
+
 [new-session.ask]               # your agent describes folders and sessions
 agent = "claude"
 lines = "finish"                # or "start", "never"
@@ -547,7 +553,7 @@ model = "haiku"
     stays until you fix it and save again. Then `[[sessions]]`, `[[folders]]` and `[[tabs]]` are read again too.
   - A workspace file made after the app started, in a `.orrery` folder that did not exist yet, is seen at the next
     start.
-- `[[new-session.accounts]]`: a row that breaks a rule, or has a key that is not one of the four, is left out and named with why,
+- `[[new-session.accounts]]`: a row that breaks a rule, or has a key that is not one of the five, is left out and named with why,
   and the other rows stay; its sessions do not start until it is right. Two rows of one name are both left out. Removing a row leaves the
   folder on the disk. A repository's rows, and `account` on its folders, are ignored. Orrery Desktop 0.30.21 names these keys and
   ignores them, but does not start a session that has `account`.

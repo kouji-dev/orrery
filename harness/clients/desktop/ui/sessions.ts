@@ -237,8 +237,9 @@ export const saveDefaults = (d: { [K in keyof Defaults]?: string | null }) => as
  * since it runs the agent's own command). `usual` names the usual one too; with no `folder`, `name` is the usual one's.
  * Answers whether it is signed in; null: this agent does not say. One that is there already gets its folder again.
  * `back`: its row as it was, taken away a moment ago: the agent is not asked again.
+ * `key`: where its key comes from, as its row has it or as the person typed it. The host gets it once to try it.
  */
-export const addAccount = (a: { agent: string; name: string; folder?: string; usual?: string; back?: true }): Promise<boolean | null> =>
+export const addAccount = (a: { agent: string; name: string; folder?: string; key?: string | string[]; usual?: string; back?: true }): Promise<boolean | null> =>
   call<{ signedIn?: boolean | null } | null>("accountAdd", a).then(async (r) => {
     await load().catch(() => undefined);
     return r?.signedIn ?? null;

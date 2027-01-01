@@ -271,8 +271,15 @@ export interface Account {
   agent: string;
   name: string;
   folder?: string | null;
+  /** Where its key comes from, as in the file: `$NAME` of a variable, or a command's words. Null: written wrong. */
+  key?: string | string[] | null;
   why?: string;
 }
+/** Where an account's key comes from, in words: a command by its program alone, as an argument can be private. `""`: it has none. */
+export const keyFrom = (key: string | string[] | null | undefined): string => {
+  const source = Array.isArray(key) ? key[0]?.split(/[\\/]/).pop() : key;
+  return source ? `key from ${source}` : "";
+};
 /** The accounts `agent` has beside the usual one. None: nothing of accounts is drawn, asked or sent. */
 export const addedAccounts = (rows: Account[], agent: string): Account[] => rows.filter((a) => a.agent === agent && a.folder && !a.why);
 /** The name the person gave the usual account; undefined: none. */
