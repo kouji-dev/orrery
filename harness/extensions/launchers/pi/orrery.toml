@@ -30,5 +30,26 @@ glyph   = "π"
 efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 effort  = ["--thinking", "{effort}"]
 
+# A second account, side by side: this folder holds its settings, its conversations and its keys. No `ready`: pi has no
+# command that says whether it is signed in. `unset`: every key on https://docs.earendil.com/pi/latest/providers on
+# 2026-12-31, as the page does not say whether a key or the folder wins. The cloud sign-ins (AWS, Google, Azure) stay:
+# they are the computer's.
+[provides.accounts.pi]
+folder = "PI_CODING_AGENT_DIR"
+usual  = "~/.pi/agent"
+unset  = [
+  "ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FEDERATION_RULE_ID",
+  "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE",
+  "AI_GATEWAY_API_KEY", "ANT_LING_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AZURE_OPENAI_API_KEY", "BASETEN_API_KEY",
+  "CEREBRAS_API_KEY", "CLOUDFLARE_API_KEY", "COPILOT_GITHUB_TOKEN", "DEEPSEEK_API_KEY", "FIREWORKS_API_KEY",
+  "GEMINI_API_KEY", "GOOGLE_CLOUD_API_KEY", "GROQ_API_KEY", "HF_TOKEN", "KIMI_API_KEY", "META_API_KEY",
+  "MINIMAX_API_KEY", "MINIMAX_CN_API_KEY", "MISTRAL_API_KEY", "MOONSHOT_API_KEY", "NVIDIA_API_KEY", "OPENAI_API_KEY",
+  "OPENCODE_API_KEY", "OPENROUTER_API_KEY", "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",
+  "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "QWEN_TOKEN_PLAN_TEAM_API_KEY", "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",
+  "RADIUS_API_KEY", "TOGETHER_API_KEY", "TYPESAFE_API_KEY", "XAI_API_KEY", "XIAOMI_API_KEY",
+  "XIAOMI_TOKEN_PLAN_AMS_API_KEY", "XIAOMI_TOKEN_PLAN_CN_API_KEY", "XIAOMI_TOKEN_PLAN_SGP_API_KEY", "ZAI_API_KEY",
+  "ZAI_CODING_CN_API_KEY",
+]
+
 [requires]
 spawn = ["pi"]

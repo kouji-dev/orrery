@@ -185,8 +185,6 @@ fn the_defaults_are_the_system_shell_the_home_folder_and_the_home_directory() {
     assert!(app.screen().id("text:No folder").is_err());
     app.wait_for("text:Your terminal’s default · ~").unwrap();
     app.wait_for("text:Opens your shell in ~").unwrap();
-    app.wait_for("text:Any directory. Not a repository, so no branch to pick.")
-        .unwrap();
     // A shell: no model, no effort, no first prompt, no branch.
     for gone in [
         "text:MODEL",
@@ -356,12 +354,9 @@ fn branch_and_worktree_appear_only_for_a_repository() {
     shop_repo(&node);
     let (mut app, _) = dialog(&node, json!({}));
     // The home folder is no repository.
-    app.wait_for("text:Any directory. Not a repository, so no branch to pick.")
-        .unwrap();
+    app.wait_for("text:Opens your shell in ~").unwrap();
     assert!(app.wait_for_gone("text:BRANCH", GONE).is_ok());
     type_dir(&mut app, "C:/p/shop");
-    app.wait_for("text:A repository: pick its branch, or a new worktree.")
-        .unwrap();
     app.wait_for("text:BRANCH").unwrap();
     app.wait_for("text:In a new worktree").unwrap();
     app.wait_for("text:checked out: main").unwrap();
@@ -847,8 +842,7 @@ fn machines_open_presets_the_machine_and_the_session_is_saved_there() {
         .unwrap();
     app.send_host_event("leader", json!({ "key": "m" }))
         .unwrap();
-    app.wait_for("text:Every computer Orrery runs agents on")
-        .unwrap();
+    app.wait_for("text:+ Add a machine").unwrap();
     app.press("text:Open").unwrap();
     app.wait_for("text:MACHINE").unwrap();
     app.press("text:Create").unwrap();

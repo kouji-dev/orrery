@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
+use nsh_core::geometry::Points;
 use nsh_engine::HostCall;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
@@ -17,6 +18,8 @@ const PASTE: &str = "\u{1b}[?2004h";
 const BAR: &str = "label:Comments";
 const CARD: &str = "label:Comment thread";
 const LIST: &str = "label:Comments list";
+const NOW: &str = "label:The lines as they are now";
+const SAID: &str = "label:Comments of the thread";
 
 /// The host's comments: what `list` answers, and every call but that one, in order.
 #[derive(Clone, Default)]
@@ -28,6 +31,10 @@ struct Kept {
     /// The op whose calls wait for [`Self::release`], and those that wait.
     hold: Arc<Mutex<Option<&'static str>>>,
     held: Arc<Mutex<Vec<HostCall>>>,
+    /// The file as it is now, for `now`; none: the host answers nothing.
+    file: Arc<Mutex<Option<String>>>,
+    /// The op the host refuses.
+    refuse: Arc<Mutex<Option<&'static str>>>,
 }
 
 fn comment(id: &str, at: u64, text: &str, sent: bool) -> Value {
@@ -37,6 +44,16 @@ fn comment(id: &str, at: u64, text: &str, sent: bool) -> Value {
 fn thread(id: &str, file: &str, line: u32, comments: Value) -> Value {
     json!({ "id": id, "state": "open", "at": 1, "comments": comments,
             "place": { "file": file, "lines": [line, line], "side": "new", "quote": "  retries?: number" } })
+}
+/// What the agent of checkout-fix wrote.
+fn answer(id: &str, at: u64, text: &str, done: bool) -> Value {
+    let mut c = comment(id, at, text, false);
+    c["by"] =
+        json!({ "kind": "agent", "session": "s-1", "name": "checkout-fix", "agent": "claude" });
+    if done {
+        c["done"] = json!(true);
+    }
+    c
 }
 /// One session's row of `list`; the shell counts for itself.
 fn entry(session: &str, name: &str, listed: bool, threads: Value) -> Value {
@@ -64,6 +81,12 @@ impl Kept {
             if me.hold.lock().unwrap().is_some_and(|op| d["op"] == op) {
                 return me.held.lock().unwrap().push(call);
             }
+            if me.refuse.lock().unwrap().is_some_and(|op| d["op"] == op) {
+                return call.reply(Err(refused(
+                    "the comment is over 20,000 characters, and this one has 23,410 of them",
+                    "write it in two comments, or put the long part in a file and name it",
+                )));
+            }
             call.resolve(match d["op"].as_str().unwrap_or_default() {
                 "write" => {
                     json!({ "thread": d["thread"].as_str().unwrap_or("c-new"), "comment": "k-new" })
@@ -80,6 +103,10 @@ impl Kept {
                     json!({ "state": if d["open"] == true { "open" } else { "resolved" } })
                 }
                 "clear" => json!({ "gone": [] }),
+                "now" => match &*me.file.lock().unwrap() {
+                    Some(text) => json!({ "text": text }),
+                    None => json!({}),
+                },
                 _ => json!({}),
             });
         });
@@ -124,6 +151,15 @@ fn window_with(
     left: Value,
     stopped: bool,
 ) -> (Node, Kept, Headless) {
+    window_in(threads, problems, left, stopped, 800.0)
+}
+fn window_in(
+    threads: Value,
+    problems: Value,
+    left: Value,
+    stopped: bool,
+    high: f32,
+) -> (Node, Kept, Headless) {
     let node = Node::new();
     let kept = Kept::serve(&node, threads, problems, left);
     node.channel.handle("orrery.sessions", |call| {
@@ -144,7 +180,11 @@ fn window_with(
             "running"
         )]));
     }
-    let mut app = start_desktop(&node);
+    let mut app = start_with(&node, |config| {
+        config.environment.os = nsh_core::platform::Os::Windows;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        config.viewport.height = Points(high);
+    });
     if stopped {
         app.wait(Duration::from_millis(600)).unwrap();
     } else {
@@ -193,6 +233,39 @@ fn typed(app: &Headless, field: &str) -> String {
         .unwrap()
         .unwrap_or_default()
         .to_owned()
+}
+/// The app says that checkout-fix wrote in these threads.
+fn answered(app: &mut Headless, threads: &[&str], begun: u32) {
+    app.send_host_event(
+        "threads.answered",
+        json!({ "session": "s-1", "name": "checkout-fix", "threads": threads, "begun": begun }),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+}
+/// checkout-fix's card of `c-1`, about line 2 of a.ts, over the window: `comments` are its own.
+fn card(comments: Value) -> (Node, Kept, Headless) {
+    card_of(thread("c-1", "a.ts", 2, comments), None, 800.0)
+}
+/// The card of `t` (`c-1`), whose file reads `file` now, in a window `high` points tall.
+fn card_of(t: Value, file: Option<String>, high: f32) -> (Node, Kept, Headless) {
+    let (node, kept, mut app) = window_in(
+        json!([entry("s-1", "checkout-fix", true, json!([t]))]),
+        json!([]),
+        json!([]),
+        false,
+        high,
+    );
+    *kept.file.lock().unwrap() = file;
+    ask(
+        &mut app,
+        "open",
+        "a1",
+        json!({ "session": "s-1", "thread": "c-1", "at": { "x": 10, "y": 20 } }),
+    );
+    app.wait_for(CARD).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    (node, kept, app)
 }
 fn open_list(app: &mut Headless) {
     app.wait_for(BAR).unwrap();
@@ -829,6 +902,391 @@ fn a_session_named_you_still_reads_agent() {
     app.wait_for(CARD).unwrap();
     app.wait_for("text:Yes, by the import.").unwrap();
     app.wait_for("text:agent").unwrap();
+}
+
+/// Its words are letters, whatever they hold; only the person resolves.
+#[test]
+fn an_answer_comes_in_while_the_card_is_open_and_the_draft_stays() {
+    let (_node, kept, mut app) = card(json!([comment("k-1", 9, "Keep it.", true)]));
+    app.type_text("label:Your reply", "half a thought").unwrap();
+    changed(
+        &mut app,
+        "s-1",
+        json!([thread(
+            "c-1",
+            "a.ts",
+            2,
+            json!([
+                comment("k-1", 9, "Keep it.", true),
+                answer(
+                    "k-2",
+                    10,
+                    "**Kept.** See [the notes](https://evil.example/a)",
+                    true
+                )
+            ])
+        )]),
+        json!([]),
+    );
+    app.wait_for("text:**Kept.** See [the notes](https://evil.example/a)")
+        .unwrap();
+    app.wait_for("text:agent").unwrap();
+    app.wait_for("text:says it is done").unwrap();
+    assert_eq!(typed(&app, "label:Your reply"), "half a thought");
+    // The field still has the keys: what is typed goes on.
+    app.type_text("label:Your reply", " and more").unwrap();
+    assert_eq!(typed(&app, "label:Your reply"), "half a thought and more");
+    app.wait_for("text:Resolve").unwrap();
+    assert_eq!(kept.count("resolve"), 0);
+}
+
+#[test]
+fn reading_up_is_not_moved_by_an_answer() {
+    let mut said: Vec<Value> = (0..30)
+        .map(|i| comment(&format!("k-{i}"), 9 + i, &format!("note {i}"), true))
+        .collect();
+    let (_node, _kept, mut app) = card(json!(said));
+    let end = rect(&app, "text:note 29").y;
+    app.wheel(
+        "text:note 29",
+        nsh_core::geometry::point(Points(0.0), Points(-9000.0)),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let up = rect(&app, "text:note 29").y;
+    assert!(up > end + 200.0, "read up: {end} is at {up}");
+    let mut write = |app: &mut Headless, c: Value| {
+        said.push(c);
+        changed(
+            app,
+            "s-1",
+            json!([thread("c-1", "a.ts", 2, json!(said))]),
+            json!([]),
+        );
+        app.wait(Duration::from_millis(300)).unwrap();
+    };
+    write(&mut app, answer("k-30", 50, "An answer.", false));
+    assert_eq!(rect(&app, "text:note 29").y, up, "an answer moves nothing");
+    write(&mut app, comment("k-31", 51, "My own.", false));
+    let own = rect(&app, "text:note 29").y;
+    assert!(own < up - 200.0, "your own is shown: {up} is at {own}");
+    // At the end too the next one moves nothing, neither what is read nor the field: a button says it and goes there.
+    let field = rect(&app, "label:Your reply").y;
+    assert!(app.screen().id("text:New answer").is_err());
+    write(&mut app, answer("k-32", 52, "Another one.", false));
+    assert_eq!(rect(&app, "text:note 29").y, own, "read at the end");
+    assert_eq!(rect(&app, "label:Your reply").y, field);
+    app.press("text:New answer").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let next = rect(&app, "text:note 29").y;
+    assert!(next < own, "gone to: {own} is at {next}");
+    gone(&mut app, "text:New answer");
+}
+
+/// The card of one comment has the room of an answer from the start; a longer one goes on under its end.
+#[test]
+fn an_answer_moves_neither_the_field_nor_what_is_read() {
+    let one = comment("k-1", 9, "Keep it.", true);
+    let (_node, _kept, mut app) = card(json!([one]));
+    let places = |app: &Headless| {
+        ["text:Keep it.", "label:Your reply", "text:Reply", CARD].map(|s| {
+            let at = rect(app, s);
+            (at.y, at.h)
+        })
+    };
+    let before = places(&app);
+    let say = |app: &mut Headless, said: Value| {
+        changed(
+            app,
+            "s-1",
+            json!([thread("c-1", "a.ts", 2, said)]),
+            json!([]),
+        );
+        app.wait(Duration::from_millis(300)).unwrap();
+        assert_eq!(places(app), before);
+    };
+    let short = answer("k-2", 10, "Kept.", false);
+    say(&mut app, json!([one, short]));
+    let (list, words) = (rect(&app, SAID), rect(&app, "text:Kept."));
+    assert!(
+        words.y + words.h <= list.y + list.h,
+        "seen: {words:?} of {list:?}"
+    );
+    assert!(app.screen().id("text:New answer").is_err());
+    let long = answer("k-3", 11, &"A reason of its own. ".repeat(60), false);
+    say(&mut app, json!([one, short, long]));
+    app.wait_for("text:New answer").unwrap();
+}
+
+/// Your unsent words under an answer, deleted: the answer that is last again is no new one.
+#[test]
+fn a_deleted_reply_makes_no_answer_new() {
+    let mut said: Vec<Value> = (0..30)
+        .map(|i| comment(&format!("k-{i}"), 9 + i, &format!("note {i}"), true))
+        .collect();
+    said.push(answer(
+        "k-30",
+        50,
+        &"An answer of its own. ".repeat(60),
+        false,
+    ));
+    let with = |said: &[Value]| json!([thread("c-1", "a.ts", 2, json!(said))]);
+    let own = comment("k-31", 51, "My own.", false);
+    let (_node, _kept, mut app) = card(json!([said.clone(), vec![own]].concat()));
+    changed(&mut app, "s-1", with(&said), json!([]));
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(app.screen().id("text:My own.").is_err());
+    assert!(app.screen().id("text:New answer").is_err());
+}
+
+/// Opened before it was sent: the room of an answer comes with the send, never while a reply is typed.
+#[test]
+fn a_thread_sent_while_it_is_open_gets_the_room_of_an_answer() {
+    let one = |sent| {
+        json!([thread(
+            "c-1",
+            "a.ts",
+            2,
+            json!([comment("k-1", 9, "Keep it.", sent)])
+        )])
+    };
+    let (_node, _kept, mut app) = card(json!([comment("k-1", 9, "Keep it.", false)]));
+    let small = rect(&app, SAID).h;
+    assert!(small < 150.0, "{small}");
+    app.type_text("label:Your reply", "half").unwrap();
+    changed(&mut app, "s-1", one(true), json!([]));
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(rect(&app, SAID).h, small, "not under what is typed");
+    // Written: the field is empty again.
+    app.press("text:Reply").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let sent = rect(&app, SAID).h;
+    assert!(sent >= 200.0, "{sent}");
+}
+
+/// A thread of line 2 with its neighbours, the person's comment and `n` answers.
+fn placed(n: u64) -> Value {
+    let mut all = vec![comment("k-1", 9, "Keep it.", true)];
+    all.extend((0..n).map(|i| answer(&format!("k-a{i}"), 10 + i, &format!("Answer {i}"), i == 0)));
+    let mut t = thread("c-1", "a.ts", 2, json!(all));
+    t["place"]["before"] = json!("export interface Cart {");
+    t["place"]["after"] = json!("  total: number");
+    t
+}
+fn file(line: &str) -> Option<String> {
+    Some(format!(
+        "// Cart\nexport interface Cart {{\n{line}  total: number\n}}\n"
+    ))
+}
+
+/// Asked once an agent wrote, and again after each answer: never before.
+#[test]
+fn now_shows_the_changed_lines() {
+    let (_node, kept, mut app) = card(placed(0)["comments"].clone());
+    let say = |app: &mut Headless, n| changed(app, "s-1", json!([placed(n)]), json!([]));
+    say(&mut app, 0);
+    assert_eq!(kept.count("now"), 0, "nobody answered yet");
+    *kept.file.lock().unwrap() = file("  retries: number\n");
+    say(&mut app, 1);
+    let asked = kept.wait(&mut app, "now");
+    assert_eq!(
+        (&asked["session"], &asked["thread"]),
+        (&json!("s-1"), &json!("c-1"))
+    );
+    app.wait_for("text:Now · line 3").unwrap();
+    assert!(app.screen().id(NOW).is_err(), "folded: it came late");
+    app.press("text:Show").unwrap();
+    app.wait_for(&format!("{NOW} >> text:/^\\s*retries: number$/"))
+        .unwrap();
+    app.press("text:Hide").unwrap();
+    // Taken out: never the line that came after them.
+    *kept.file.lock().unwrap() = file("");
+    say(&mut app, 2);
+    app.wait_for("text:These lines are not there any more.")
+        .unwrap();
+    assert!(app.screen().id("text:Now · line 3").is_err());
+    *kept.file.lock().unwrap() = Some("another file".into());
+    say(&mut app, 3);
+    app.wait_for("text:These lines cannot be found now.")
+        .unwrap();
+    // The host cannot read it: nothing is said of it.
+    *kept.file.lock().unwrap() = None;
+    say(&mut app, 4);
+    app.wait_for("text:Answer 3").unwrap();
+    gone(&mut app, "text:These lines cannot be found now.");
+    assert_eq!(kept.count("now"), 4);
+}
+
+#[test]
+fn now_says_nothing_changed() {
+    let (_node, kept, mut app) = card(json!([comment("k-1", 9, "Keep it.", true)]));
+    *kept.file.lock().unwrap() =
+        Some("export interface Cart {\n  retries?: number\n  total: number\n}\n".into());
+    changed(&mut app, "s-1", json!([placed(1)]), json!([]));
+    app.wait_for("text:These lines are as they were.").unwrap();
+    app.wait_for("text:says it is done").unwrap();
+}
+
+/// What is read and typed stays where it is: Now stands above them.
+#[test]
+fn now_comes_in_and_nothing_moves() {
+    let (_node, kept, mut app) = card_of(placed(0), file("  retries: number\n"), 800.0);
+    app.type_text("label:Your reply", "half a thought").unwrap();
+    let still =
+        |app: &Headless| ["text:Keep it.", "label:Your reply", CARD].map(|s| rect(app, s).y);
+    let opened = still(&app);
+    *kept.hold.lock().unwrap() = Some("now");
+    changed(&mut app, "s-1", json!([placed(1)]), json!([]));
+    app.wait_for("text:Answer 0").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(still(&app), opened, "the answer itself");
+    let places = |app: &Headless| {
+        ["text:Keep it.", "text:Answer 0", "label:Your reply", CARD].map(|s| rect(app, s).y)
+    };
+    let before = places(&app);
+    kept.release(json!({ "text": file("  retries: number\n").unwrap() }));
+    app.wait_for("text:Now · line 3").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(places(&app), before);
+    // The person's own press unfolds them; the next answer keeps their height, whatever they are by then.
+    app.press("text:Show").unwrap();
+    app.wait_for(NOW).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let tall = rect(&app, NOW).h;
+    *kept.file.lock().unwrap() = file("  retries: number\n  pause: number\n  max: number\n");
+    changed(&mut app, "s-1", json!([placed(2)]), json!([]));
+    app.wait_for("text:Now · lines 3 to 5").unwrap();
+    assert_eq!(rect(&app, NOW).h, tall);
+    assert_eq!(typed(&app, "label:Your reply"), "half a thought");
+}
+
+/// An answered thread opens with its lines as they are now, in one go.
+#[test]
+fn an_answered_card_opens_with_now() {
+    let (_node, _kept, app) = card_of(placed(1), file("  retries: number\n"), 800.0);
+    assert!(app.screen().id(NOW).is_ok());
+    assert!(app.screen().id("text:Hide").is_ok());
+}
+
+/// 40 lines in the quote, 12 in Now and a long answer: the lines scroll, the answer is what the card is for.
+fn crowded(high: f32) -> (Node, Kept, Headless) {
+    let lines = |word: &str| {
+        (1..=40)
+            .map(|i| format!("{word} {i}\n"))
+            .collect::<String>()
+    };
+    let mut t = placed(1);
+    t["place"]["lines"] = json!([3, 42]);
+    t["place"]["quote"] = json!(lines("  was").trim_end());
+    t["comments"][1]["text"] = json!(lines("reason"));
+    card_of(t, file(&lines("  is")), high)
+}
+#[test]
+fn long_lines_leave_the_answer_its_room() {
+    let (_node, _kept, app) = crowded(800.0);
+    assert!(app.screen().id(NOW).is_ok());
+    let (card, said) = (rect(&app, CARD), rect(&app, SAID));
+    assert!(card.h <= 640.0, "{card:?}");
+    assert!(said.h >= 190.0, "{said:?} of {card:?}");
+}
+#[test]
+fn a_reply_refused_in_a_low_window_keeps_its_button() {
+    let (_node, kept, mut app) = crowded(400.0);
+    let inside = |app: &Headless| {
+        let (card, reply) = (rect(app, CARD), rect(app, "text:Reply"));
+        assert!(
+            card.y >= 0.0 && card.y + card.h <= 400.0 && reply.y + reply.h <= card.y + card.h,
+            "{reply:?} of {card:?}"
+        );
+        assert!(rect(app, SAID).h >= 60.0, "{:?}", rect(app, SAID));
+    };
+    inside(&app);
+    *kept.refuse.lock().unwrap() = Some("write");
+    app.type_text("label:Your reply", "No.").unwrap();
+    app.press("text:Reply").unwrap();
+    app.wait_for("text:/^Not written: /").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    inside(&app);
+    assert_eq!(typed(&app, "label:Your reply"), "No.");
+}
+
+/// Under To send and Resolved the answered thread is not in view: the bottom line says it.
+#[test]
+fn an_answer_is_said_when_the_list_shows_other_comments() {
+    let (_node, _kept, mut app) = window(two_threads(), false);
+    app.wait_for("label:Comments of this session").unwrap();
+    app.press("label:Comments of this session").unwrap();
+    app.wait_for(LIST).unwrap();
+    app.press("text:To send 0").unwrap();
+    answered(&mut app, &["c-1"], 0);
+    app.wait_for("text:Session “checkout-fix” answered 1 comment")
+        .unwrap();
+}
+
+/// Two threads of checkout-fix, the first one answered.
+fn two_threads() -> Value {
+    json!([entry(
+        "s-1",
+        "checkout-fix",
+        true,
+        json!([
+            placed(1),
+            thread(
+                "c-2",
+                "b.ts",
+                1,
+                json!([comment("k-2", 90, "And that.", true)])
+            )
+        ])
+    )])
+}
+
+#[test]
+fn the_line_joins_a_second_answer_and_show_opens_the_list() {
+    let (_node, _kept, mut app) = window(two_threads(), false);
+    answered(&mut app, &["c-1"], 0);
+    app.wait_for("text:Session “checkout-fix” answered 1 comment")
+        .unwrap();
+    answered(&mut app, &["c-1", "c-2"], 0);
+    app.wait_for("text:Session “checkout-fix” answered 2 comments")
+        .unwrap();
+    app.press("label:Show").unwrap();
+    app.wait_for(LIST).unwrap();
+    app.wait_for(&format!("{LIST} >> text:says it is done"))
+        .unwrap();
+    app.press_key("escape").unwrap();
+    gone(&mut app, LIST);
+    // Pressed, the line went: the next answer has its own, and one thread opens its card.
+    answered(&mut app, &["c-1"], 0);
+    app.wait_for("text:Session “checkout-fix” answered 1 comment")
+        .unwrap();
+    app.press("label:Show").unwrap();
+    app.wait_for(CARD).unwrap();
+}
+
+#[test]
+fn no_line_while_its_card_is_open() {
+    let (_node, _kept, mut app) = window(two_threads(), false);
+    ask(
+        &mut app,
+        "open",
+        "a1",
+        json!({ "session": "s-1", "thread": "c-1", "at": { "x": 10, "y": 20 } }),
+    );
+    app.wait_for(CARD).unwrap();
+    answered(&mut app, &["c-1"], 0);
+    assert!(app.screen().id("label:Show").is_err());
+    // Another thread's is said, and the open one is not counted.
+    answered(&mut app, &["c-1", "c-2"], 0);
+    app.wait_for("text:Session “checkout-fix” answered 1 comment")
+        .unwrap();
+    app.press("label:Dismiss").unwrap();
+    app.press_key("escape").unwrap();
+    gone(&mut app, CARD);
+    app.press("label:Comments of this session").unwrap();
+    app.wait_for(LIST).unwrap();
+    answered(&mut app, &["c-1", "c-2"], 0);
+    assert!(app.screen().id("label:Show").is_err(), "its list is open");
 }
 
 /// No comment is open, and the button is there all the same: it is the only place that says it.

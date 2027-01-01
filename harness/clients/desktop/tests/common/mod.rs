@@ -29,6 +29,9 @@ type Reply = Arc<dyn Fn(&Value) -> Result<Value, String> + Send + Sync>;
 /// The host's calls the shell makes (`call(...)`), answered.
 const CALLS: &[&str] = &[
     "about",
+    "accountAdd",
+    "accountRemove",
+    "accountState",
     "answer",
     "app",
     // `boot`: none by default (the answer `null`), so the shell mounts at once with no boot screen (`ui/boot.ts`).

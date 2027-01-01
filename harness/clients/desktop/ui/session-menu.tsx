@@ -3,16 +3,20 @@
 import * as nsh from "nsh";
 import { effect, signal, untracked } from "nsh";
 import { ask, call, explain, refusal } from "app/orrery.js";
-import { alive, say, screen, tabs, type Tab } from "app/state.js";
+import { LOCAL, alive, say, screen, tabs, type Tab } from "app/state.js";
+import { reconnect } from "app/machines.js";
 import { nameProblem, named } from "app/panels.js";
 import { titleSays } from "app/terminal.js";
 import { launchers } from "./bits.js";
 import { answering, type Status } from "./agent-ask.js";
+import { agentOffer, describeWith } from "./describe.js";
+import { inOrder } from "./pins.js";
 import { lineOf, moments, titleLine, writerOf, type Writes } from "./lines.js";
-import { sessionMenu, type Entry, type Subject } from "./menus.js";
-import { draft, folderOf, folders, load, moveSession, saveLine, saveSession, sessionFolders, sessions, type Session } from "./sessions.js";
-import { canContinue, continueLast, goingAway, remove, settled, start, stateOf, stop } from "./lifecycle.js";
+import { describeOff, sessionMenu, type Entry, type Subject } from "./menus.js";
+import { accounts, draft, folderOf, folders, load, moveSession, saveLine, saveSession, sessionFolders, sessions, type Session } from "./sessions.js";
+import { awayOf, canContinue, continueLast, goingAway, remove, settled, start, stateOf, stop } from "./lifecycle.js";
 import { termOf } from "./shell.js";
+import { accountTag, usualName } from "./spawn.js";
 import { showSession } from "./tabs.js";
 
 /** The session whose name is being typed in its tab. */
@@ -34,6 +38,22 @@ export const sessionLine = (name: string): string => lineWith(name, rowOf(name),
 /** `sessionLine` for whoever has the session, its terminal and its state: it searches no list of sessions or tabs (Go to asks for every session). */
 export const lineWith = (name: string, s: Session | undefined, term: Tab | undefined, state: string): string =>
   lineOf({ line: s?.line, written: writtenFor(s, term), run: s?.run, state, title: term?.title?.() ?? "", names: namesOf(name, s) });
+
+/**
+ * The account a session of the person's is on, by its name; `""` while its agent has one account only. Running, it is
+ * what its process was started on, whatever the row says since.
+ */
+export const accountOf = (s: Session | undefined, term: Tab | undefined, state: string): string =>
+  s?.run && (s.machine ?? LOCAL) === LOCAL ? accountTag(accounts(), s.run, state === "stopped" ? s.account : term?.account) : "";
+/** `accountOf` with its tooltip: its folder, and what was taken away for it. Reactive. */
+export function sessionAccount(name: string): { name: string; tip: string } {
+  const [s, term, state] = [rowOf(name), termOf(name), stateOf(name)];
+  const tag = accountOf(s, term, state);
+  const at = state === "stopped" ? s?.account : term?.account;
+  const folder = at ? accounts().find((a) => a.agent === s?.run && a.name === at)?.folder : launchers().find((l) => l.id === s?.run)?.account?.usual;
+  const without = state === "stopped" ? undefined : term?.without;
+  return { name: tag, tip: `${[tag, folder].filter(Boolean).join(" · ")}${without?.length ? `, without ${without.join(", ")} from your environment` : ""}` };
+}
 
 /** The line its agent wrote, while `term` is the terminal it is about. */
 const writtenFor = (s: Session | undefined, term: Tab | undefined) => (s?.written && s.writtenAt === term?.terminal ? s.written : undefined);
@@ -113,19 +133,20 @@ export function watchWritten() {
   });
 }
 
-/** The folders whose line is being written from their menu. */
+/** What is being described from its menu. */
 const writing = new Set<string>();
-/** "Write it again": the person asked, so what comes of it is said. */
-export async function writeAgain(name: string) {
-  if (writing.has(name)) return;
-  writing.add(name);
+/** "Describe it with your agent" on the folder or the session `name`: the person asked, so what comes of it is said. */
+export async function writeAgain(name: string, at: Parameters<typeof write>[0] = { folder: name }) {
+  const key = JSON.stringify(at);
+  if (writing.has(key)) return;
+  writing.add(key);
   // `check: false`: no program is started to say who answers.
   const s = await call<Status>("ask.status", { check: false }).catch(() => null);
   const who = s?.candidates?.find((c) => c.id === answering(s))?.title ?? "your agent";
   say(`Asking ${who} to describe ${name}…`);
-  const r = await write({ folder: name }, "menu").catch((e): Wrote => refusal(e));
-  if (!r?.text) say(`✗ No line for ${name}: ${r?.why ?? explain(r ?? {})}`);
-  writing.delete(name);
+  const r = await write(at, "menu").catch((e): Wrote => refusal(e));
+  if (!r?.text) say(`✗ No description for ${name}: ${r?.why ?? explain(r ?? {})}`);
+  writing.delete(key);
 }
 
 /** Saves a line typed in place over `was` (empty clears it): null once saved, or why not (said, and the field stays). */
@@ -204,11 +225,20 @@ export function renameSession(was: string, typed: string): Promise<string | null
   );
 }
 
+/** The person's agent's item in the menu of session `name`: none for a shell and Orrery's own agent, whose words it never gets. */
+function describeOffer(name: string) {
+  const s = rowOf(name);
+  const offer = s?.run && s.run !== "orrery" ? agentOffer() : undefined;
+  const off = folders().some((f) => f.name === folderOf(name) && f.ask === false);
+  // The agent asked is on the usual account: the host refuses the words of another.
+  const other = [s?.account, termOf(name)?.account].some((a) => a && a !== usualName(accounts(), s!.run!));
+  return offer && { ...offer, why: describeOff({ workspace: s!.workspace, off, own: !!s!.line }) || (other ? "on another account" : stateOf(name) === "stopped" ? "not running" : undefined) };
+}
 /** The session's items for its tab's menu: no Open items, and no New folder… (the sidebar's field makes one). */
 export function sessionEntries(name: string): Entry[] {
-  return sessionMenu({ folder: folderOf(name), folders: sessionFolders().map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name), workspace: sessions().some((s) => s.name === name && s.workspace) })
+  return sessionMenu({ folder: folderOf(name), folders: inOrder(sessionFolders()).map((f) => f.name), stopped: stateOf(name) === "stopped", canContinue: canContinue(name), away: awayOf(name)?.name, workspace: sessions().some((s) => s.name === name && s.workspace), agent: describeOffer(name) })
     .slice(3)
-    .map((e) => (e !== "sep" && e.sub ? { ...e, sub: e.sub.filter((x) => x !== "sep" && x.id !== "move-new") } : e));
+    .map((e) => (e !== "sep" && e.sub ? { ...e, sub: e.sub.filter((x) => x !== "sep" && x.id !== "move-new") } : e !== "sep" && e.id === "edit" ? { ...e, keys: sessionAccount(name).name || undefined } : e));
 }
 
 /** The session `name` as `app.session`'s subject (`menus.ts` `MENUS`): what an added item's action is given. */
@@ -224,12 +254,21 @@ export function sessionAct(name: string, id: string) {
   if (id === "start") void start(name);
   else if (id === "continue") void continueLast(name);
   else if (id === "stop") void stop(name);
+  else if (id === "reconnect") {
+    // Back since the menu opened: nothing to do.
+    const away = awayOf(name);
+    if (away) reconnect(away.name);
+  }
   else if (id === "delete") void remove(name);
   else if (id === "rename") renamingSession.set(name);
   else if (id === "line") {
     // Typed in its pane's header: its tab comes in front first.
     showSession(name);
     liningSession.set(name);
+  }
+  else if (id === "write") {
+    const t = termOf(name);
+    void describeWith(() => writeAgain(name, { session: rowOf(name)?.id, terminal: t?.terminal, machine: t?.machine ?? LOCAL }));
   }
   else if (id === "edit") {
     draft.set({ edit: name });

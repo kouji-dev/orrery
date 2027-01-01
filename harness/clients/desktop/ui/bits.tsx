@@ -3,12 +3,12 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { Button, Check, IconButton, Input, Modal, closeInnermost, closeMenu, ds, keymap, menuKey, menuOpen, menuRects, openMenu, palette, type MenuAt, fs, radius } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
-import { active, alive, refocus, say, screen, tabs, views, type Status, type Tab } from "app/state.js";
+import { LOCAL, active, alive, machines, refocus, say, screen, tabs, views, type MachineInfo, type Status, type Tab } from "app/state.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { act, load } from "./sessions.js";
 import { renaming, tooSoon, type Launcher } from "app/panels.js";
 import { type Wired } from "app/wiring.js";
-import { H, TOP, W, overlay } from "./shell.js";
+import { H, TOP, W, naming, overlay } from "./shell.js";
 import { setAdded, type Added, type Entry, type Run } from "./menus.js";
 
 /** A view's `run(name, args)` as the shell answers it (`app/wiring.js`), for the menus' copy and reveal. */
@@ -184,15 +184,17 @@ export function takeKeys(f: (key: string) => void): () => void {
   };
 }
 
-const escs: (() => void)[] = [];
+const escs: { close: () => void; modal: boolean }[] = [];
 /**
  * A layer of the shell that is not a screen (Needs you, a view's dialog, the pane's switcher, Feedback, a drag) says
- * how Esc closes it: a terminal that kept the keys hands Esc to the newest (`keptBehind`). Returns what takes it back.
+ * how Esc closes it: a terminal that kept the keys hands Esc to the newest (`keptBehind`). `modal`: it takes the other
+ * keys from it too. Returns what takes it back.
  */
-export function escCloses(close: () => void): () => void {
-  escs.push(close);
+export function escCloses(close: () => void, modal = false): () => void {
+  const layer = { close, modal };
+  escs.push(layer);
   return () => {
-    const i = escs.lastIndexOf(close);
+    const i = escs.lastIndexOf(layer);
     if (i >= 0) escs.splice(i, 1);
   };
 }
@@ -205,7 +207,10 @@ export function escCloses(close: () => void): () => void {
 export function keptBehind(data: string): boolean {
   // A menu open: what was typed walks it (the terminal kept the keys), and none of it reaches the program.
   if (menuOpen()) return menuKey(TYPED[data] ?? (data.length === 1 && data >= " " ? data : "")), true;
-  if (!screen() && !question()) return data === "\x1b" && escs.length ? (escs[escs.length - 1](), true) : false;
+  if (!screen() && !question()) {
+    const top = escs[escs.length - 1];
+    return data === "\x1b" && top ? (top.close(), true) : !!top?.modal;
+  }
   // The keys the keymap never hears while the terminal keeps them (the arrows, Enter, Tab) go to the screen or
   // dialog that took them (`takeKeys`), the newest first.
   const key = TYPED[data] ?? (data === "\t" ? "tab" : data === "\x1b[Z" ? "shift+tab" : "");
@@ -265,15 +270,24 @@ export const deleting = signal<Record<string, string>>({});
 /** A state's mark: the window's one (`StateMark`), one size; `size` is no longer read (UX C7) and goes with its last caller. */
 export const Dot = (p: { status: Status; size?: number }) => <StateMark state={() => p.status} />;
 
+/** `machine` as the host knows it while the window has no connection to it; undefined: it has one, or it is this computer. Reactive. */
+export const machineAway = (machine: string | undefined): MachineInfo | undefined =>
+  // An SSH row the relay took over shares its machine's name.
+  machine && machine !== LOCAL ? machines().find((m) => m.name === machine && !m.unused && m.state !== "connected") : undefined;
+
 /**
  * What a session's mark shows (UX A7), reactive: its live terminal's own state, `done` included; `exited` while its
  * ended terminal is still listed (it crashed or was quit); else `stopped`. `stateOf` (lifecycle.ts) keeps done as
  * running and exited as stopped, for Start, Stop and a folder's strongest state: marks read this instead.
+ * `away`: it ran when its machine was last reached. What it asked or finished by then stands.
  */
-export function markOf(session: string): Status | "stopped" {
+export function markOf(session: string): Status | "stopped" | "away" {
   const own = tabs().filter((t) => t.kind !== "view" && t.name === session);
   const live = own.find((t) => alive(t.status()));
-  if (live) return live.status();
+  if (live) {
+    const s = live.status();
+    return s !== "needs-you" && s !== "done" && machineAway(live.machine) ? "away" : s;
+  }
   return own.some((t) => t.status() === "exited") ? "exited" : "stopped";
 }
 
@@ -359,6 +373,8 @@ export function renameDone() {
  */
 export function NameField(p: { name: string; label: string; save: (name: string) => Promise<string | null>; done: () => void; style?: any }) {
   const draft = signal(p.name);
+  naming.fields++;
+  cleanup(() => void naming.fields--);
   cleanup(keymap.bind({ escape: p.done }, { when: "always" }));
   return (
     <Input

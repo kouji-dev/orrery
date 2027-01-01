@@ -9,6 +9,13 @@
 //! - `install`: no `ids`, every agent found and the key `"all"`; with `ids` those, added to the key.
 //! - `update`: the current text where something is installed (or in `ids`); the key is left.
 //! - `remove`: what install wrote, from `ids` (none: every agent with something installed, the key `"off"`).
+//!
+//!   Not in the key: an account's folder, so a start never fills one again that it was removed from.
+//!
+//! Each of an agent's accounts (`[[new-session.accounts]]`) whose folder is there has its own row, with `account`. An op
+//! with an `account` key does it in that one folder of `ids`' agent (null: the usual one); without it, in all of its
+//! folders. An account just added gets the skill when the usual folder has it.
+//!
 //! - `off`: the first start's "Not now": the key becomes `"off"` when it is unset, so the dialog is not shown again.
 //!
 //! A start whose key is set installs what it names and lacks ([`serve`], `agents::install_missing`).
@@ -21,8 +28,9 @@ use std::path::{Path, PathBuf};
 
 use nsh_engine::HostCall;
 use orrery_app::host::Core;
+use orrery_config::ade::{self, Account, AdeConfig};
 use orrery_config::skills_install::{self, SkillsInstall};
-use orrery_skills::agents::{self, Agent, Outcome, State};
+use orrery_skills::agents::{self, Agent, Outcome, Place, State};
 use serde_json::{Value, json};
 
 /// The home the agent CLIs keep their folders in: `HOME`, else `USERPROFILE` on Windows. A test sets its own.
@@ -49,26 +57,71 @@ pub fn serve(core: &Core) {
             .spawn(move || at_start(&h, &c))
             .ok();
     }
+    let of = home.clone();
+    let told = move |account: &Account, there: bool| {
+        if let Some(home) = &of {
+            follow(home, account, there);
+        }
+    };
+    orrery_app::accounts::serve(core, std::sync::Arc::new(told));
     core.shell.clone().handle("orrery.skills", move |call| {
         answer(call, home.clone(), config.clone())
     });
 }
 
-/// A start (decision 0189 §8): what `skills.install` names and has no skill yet is installed; said in the log.
+/// A start (decision 0189 §8): what `skills.install` names and has no skill yet is installed; said in the log. Not the
+/// accounts: nothing says which of them it was removed from.
 pub fn at_start(home: &Path, config: &Path) {
-    match agents::install_missing(home, config) {
+    said(agents::install_missing(home, config));
+}
+
+/// An account was added, or removed: the skill goes with it. The folder stays.
+fn follow(home: &Path, account: &Account, there: bool) {
+    if there {
+        return said(agents::fill_accounts(home, std::slice::from_ref(account)));
+    }
+    let place = agents::agent(&account.agent).and_then(|a| a.account_place(account));
+    if let Some(Err(why)) = place.map(|p| agents::uninstall_at(&p)) {
+        orrery_app::log::warn(
+            "skills",
+            &format!(
+                "Orrery's skill stays in the removed account {}: {why}",
+                account.name
+            ),
+        );
+    }
+}
+
+fn said(done: Result<Vec<Outcome>, String>) {
+    match done {
         Ok(done) => {
             for o in done.iter().filter(|o| !o.changed.is_empty()) {
-                orrery_app::log::info("skills", &format!("installed Orrery's skill for {}", o.id));
+                let on = o
+                    .account
+                    .as_ref()
+                    .map_or(String::new(), |a| format!(", {a}"));
+                orrery_app::log::info(
+                    "skills",
+                    &format!("installed Orrery's skill for {}{on}", o.id),
+                );
             }
         }
         Err(why) => orrery_app::log::warn(
             "skills",
             &format!(
-                "Orrery's skill was not installed at start: {why}. Settings › Skill shows each agent and installs again"
+                "Orrery's skill was not installed: {why}. Settings › Skill shows each agent and installs again"
             ),
         ),
     }
+}
+
+/// The person's accounts that hold, from the `config-ade.toml` beside `config`.
+fn accounts(home: &Path, config: &Path) -> Vec<Account> {
+    let (text, _) = ade::text_in_force(&config.with_file_name(ade::FILE));
+    let usual = |id: &str| agents::agent(id).map(|a| a.usual(home));
+    AdeConfig::parse_noting(&text, ade::FILE)
+        .map(|(c, unknown)| ade::accounts_of(&c, &unknown, usual).rows)
+        .unwrap_or_default()
 }
 
 /// Answers one `orrery.skills` call off the shell's thread: it reads and writes files.
@@ -82,7 +135,7 @@ pub fn answer(call: HostCall, home: Option<PathBuf>, config: Option<PathBuf>) {
     });
 }
 
-/// What went wrong for one agent: its id, its name and the fix.
+/// What went wrong for one agent: its id, its name (with its account's) and the fix.
 fn failure(id: &str, title: &str, why: impl Into<String>) -> Value {
     json!({ "id": id, "title": title, "why": why.into() })
 }
@@ -105,16 +158,11 @@ pub fn handle(data: &Value, home: &Path, config: &Path) -> Result<Value, String>
     let op = data["op"].as_str().unwrap_or("status");
     let mut failed = Vec::new();
     let mut kept = Vec::new();
-    let installed = |home: &Path| -> Vec<&'static Agent> {
-        agents::found(home)
-            .into_iter()
-            .filter(|a| agents::status_of(a, home).state != State::NotInstalled)
-            .collect()
-    };
+    let accounts = accounts(home, config);
+    let has = |p: &Place| agents::status_at(p).state != State::NotInstalled;
     let chosen = match op {
         "status" | "off" => Vec::new(),
-        "install" if ids.is_empty() => agents::found(home),
-        "update" | "remove" if ids.is_empty() => installed(home),
+        "install" | "update" | "remove" if ids.is_empty() => agents::found(home),
         "install" | "update" | "remove" => named(&ids, home, &mut failed),
         other => {
             return Err(format!(
@@ -122,31 +170,53 @@ pub fn handle(data: &Value, home: &Path, config: &Path) -> Result<Value, String>
             ));
         }
     };
-    let act: fn(&'static Agent, &Path) -> Result<Outcome, String> = if op == "remove" {
-        agents::uninstall
+    let act: fn(&Place) -> Result<Outcome, String> = if op == "remove" {
+        agents::uninstall_at
     } else {
-        agents::install
+        agents::install_at
     };
     // The key keeps only what was done: an agent whose files were refused is not remembered as installed.
     let mut done = Vec::new();
     for agent in &chosen {
-        match act(agent, home) {
-            Ok(out) => {
-                kept.extend(out.kept);
-                done.push(*agent);
+        let all = agents::places(agent, home, &accounts).into_iter();
+        // One row's button: its folder alone.
+        let row = data.get("account");
+        let places: Vec<Place> = all
+            .filter(|p| row.is_none_or(|a| *a == json!(p.account)))
+            .filter(|p| op == "install" || !ids.is_empty() || has(p))
+            .collect();
+        if let (Some(account), true) = (row.and_then(Value::as_str), places.is_empty()) {
+            let why = format!(
+                "No account {account} with a folder of its own: open Settings › Skill again"
+            );
+            failed.push(failure(agent.id, agent.title, why));
+        }
+        for place in places {
+            match act(&place) {
+                Ok(out) => {
+                    kept.extend(out.kept);
+                    if place.account.is_none() {
+                        done.push(*agent);
+                    }
+                }
+                Err(why) => failed.push(failure(agent.id, &place.title(), why)),
             }
-            Err(why) => failed.push(failure(agent.id, agent.title, why)),
         }
     }
-    let saved = remember(config, op, ids.is_empty(), &done, home);
+    let saved = if data["account"].is_string() {
+        Ok(())
+    } else {
+        remember(config, op, ids.is_empty(), &done, home)
+    };
     let (key, read_error) = match skills_install::read(config) {
         Ok(k) => (k.map(|k| key_json(&k)), None),
         Err(why) => (None, Some(why)),
     };
-    let rows: Vec<Value> = agents::status(home)
+    let rows: Vec<Value> = agents::found(home)
         .into_iter()
-        .filter(|s| s.found)
-        .map(|s| {
+        .flat_map(|a| agents::places(a, home, &accounts))
+        .map(|p| {
+            let s = agents::status_at(&p);
             let place = s
                 .skill
                 .as_deref()
@@ -155,6 +225,8 @@ pub fn handle(data: &Value, home: &Path, config: &Path) -> Result<Value, String>
                 .map(|p| tilde(p, home));
             let mut row = serde_json::to_value(&s).unwrap_or_default();
             row["place"] = json!(place);
+            // With its account's name: every list of agents in the window shows `title`.
+            row["title"] = json!(s.heading());
             row
         })
         .collect();
@@ -448,6 +520,58 @@ mod tests {
         skills_install::write(&s.config(), &SkillsInstall::All).unwrap();
         at_start(&s.0, &s.config());
         assert_eq!(states(&s.call("status", &[]))[0].1, "installed");
+    }
+
+    #[test]
+    fn the_skill_goes_to_a_new_account_when_the_usual_has_it() {
+        let s = Scratch::new(&[".claude", "work"]);
+        let folder = s.0.join("work");
+        let account = Account {
+            agent: "claude".into(),
+            name: "Work".into(),
+            folder: Some(folder.display().to_string()),
+            usual: false,
+        };
+        let skill = folder.join("skills/orrery/SKILL.md");
+        follow(&s.0, &account, true);
+        assert!(!skill.exists(), "the usual folder has none");
+        s.call("install", &["claude"]);
+        follow(&s.0, &account, true);
+        assert!(skill.is_file());
+        // Written in the file, it is a row of its own, and a remove reaches it.
+        let row = format!(
+            "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = '{}'\n",
+            folder.display()
+        );
+        std::fs::write(s.0.join(ade::FILE), row).unwrap();
+        let v = s.call("status", &[]);
+        assert_eq!(
+            json!([v["agents"][1]["title"], v["agents"][1]["state"]]),
+            json!(["Claude Code, Work", "installed"]),
+            "{v}"
+        );
+        // Each row's button is its own folder's.
+        let usual = s.0.join(".claude/skills/orrery/SKILL.md");
+        let row = |op: &str, account: Value| {
+            let data = json!({ "op": op, "ids": ["claude"], "account": account });
+            handle(&data, &s.0, &s.config()).unwrap()
+        };
+        let v = row("remove", json!("Work"));
+        assert_eq!((usual.is_file(), skill.exists()), (true, false));
+        assert_eq!(v["key"], json!(["claude"]), "the key is the usual folder's");
+        at_start(&s.0, &s.config());
+        assert!(!skill.exists(), "removed is removed");
+        row("install", json!("Work"));
+        row("remove", Value::Null);
+        assert_eq!((usual.is_file(), skill.is_file()), (false, true));
+        assert_eq!(row("remove", json!("Gone"))["failed"][0]["id"], "claude");
+        // With no account said, the agent's folders all.
+        s.call("remove", &["claude"]);
+        assert!(!skill.exists());
+        s.call("install", &["claude"]);
+        assert!(skill.is_file());
+        follow(&s.0, &account, false);
+        assert!(!skill.exists() && folder.is_dir(), "the folder stays");
     }
 
     #[test]

@@ -45,6 +45,22 @@ effort  = ["--effort", "{effort}"]
 # `1` picks "Yes", Esc declines. Try both before you add a tool there. Observed in the CLI's dialog today, not in its docs: a new version can change them.
 answers = { permission = { allow = "1", deny = "\u001b" } }
 
+# A second account, side by side: this folder holds its settings, its conversations and its sign-in
+# (https://code.claude.com/docs/en/authentication). `unset`: what its page puts before that sign-in. Not here: the
+# cloud sign-ins themselves (AWS, Google, Azure), which are the computer's.
+[provides.accounts.claude]
+folder = "CLAUDE_CONFIG_DIR"
+usual  = "~/.claude"
+ready  = ["auth", "status"]
+signed-out = '"loggedIn": false'
+unset  = [
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE",
+  "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID",
+  "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+]
+
 # One question of the app (decision 0213): text in, text out. No tool, no MCP server, no hook, no settings file, no saved
 # session: the text can come from a repository. The arguments are decision 0114's, without Orrery's own tools; its login
 # stays `claude`'s own, and the question goes in on standard input.

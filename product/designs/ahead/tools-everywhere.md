@@ -4,7 +4,7 @@ Item: `Fmyanwv3yq93i`. Big, so split in four parts (§4). **This page builds par
 
 Paths are under `harness/` unless they start with `docs-site/`, `design/`, `docs/` or `product/`. Code was read and web pages
 were opened on 2026-12-31, in the worktree `improvements`. **Nothing was built or run, and no agent CLI was started.** What
-needs a real CLI is step T0, before any code. Build it after run 32 (`product/designs/run32.md`) and the accounts work, which
+needs a real CLI is step T0, before any code. Build it after run 32 (`product/designs/run33.md`) and the accounts work, which
 change some of the same files (§12).
 
 ## Review first

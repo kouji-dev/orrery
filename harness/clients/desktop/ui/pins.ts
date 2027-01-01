@@ -1,6 +1,6 @@
-// Pinned folders (`[[folders]] pinned`): the top bar's order and what fits in it, and which sessions each folder
-// holds, as pure functions with no import (node runs them as they are, `pins.test.ts`). `tabs.ts` orders the bar with
-// `pinnedFirst`; `topbar.tsx` draws what `stripFit` and `pinnedDrawn` say; `sessions.ts` keeps `groupByFolder`'s answer.
+// The folders' one order and their groups (decision 0223), what fits in the top bar, and which sessions each folder
+// holds, as pure functions with no import (node runs them as they are, `pins.test.ts`). `sessions.ts` orders the folders
+// drawn with `inOrder`; `rail.tsx` draws `groupsOf`; `topbar.tsx` draws what `stripFit` and `pinnedDrawn` say; `sessions.ts` keeps `groupByFolder`'s answer.
 
 /** A folder tab's least width; past that it takes the width its name needs. */
 export const TAB_W = 96;
@@ -9,10 +9,22 @@ export const PIN_W = 48;
 /** The Every folder button, at the strip's right end while it is crowded. */
 export const MORE_W = 44;
 
-/** The pinned ones, then the others, each group in the order given. */
-export function pinnedFirst<T extends { pinned?: boolean }>(list: readonly T[]): T[] {
-  return [...list.filter((f) => f.pinned), ...list.filter((f) => !f.pinned)];
+type Placed = { pinned?: boolean; view?: string };
+/** Where a folder is drawn: 0 a pinned one, 1 a pinned place, 2 another place, 3 the others. */
+export const rankOf = (f: Placed): number => (f.view ? (f.pinned ? 1 : 2) : f.pinned ? 0 : 3);
+/** The order folders are drawn in, in the sidebar, the top bar and every list: by rank, each in the order given. */
+export const inOrder = <F extends Placed>(list: readonly F[]): F[] => [0, 1, 2, 3].flatMap((r) => list.filter((f) => rankOf(f) === r));
+
+export interface Group<F> {
+  /** `""`: a list with nothing pinned and no place has one group, with no name. */
+  name: "Pinned" | "Apps" | "Others" | "";
+  folders: F[];
 }
+/** The sidebar's groups, those with a row, of a `list` in order. `named`: the whole list has one to tell apart (`list` may be a filter's). */
+export const groupsOf = <F extends Placed>(list: readonly F[], named: boolean): Group<F>[] =>
+  (["Pinned", "Apps", "Others"] as const)
+    .map((name) => ({ name: named ? name : ("" as const), folders: list.filter((f) => (f.view ? "Apps" : f.pinned ? "Pinned" : "Others") === name) }))
+    .filter((g) => g.folders.length);
 
 /** What a strip `room` points wide draws: how many of its pinned tabs, how many of the others, and from which of those. */
 export interface Fit {

@@ -17,6 +17,7 @@ import {
   newSaved,
   leaderPending,
   popup,
+  pressing,
   rows,
   say,
   screen,
@@ -57,6 +58,9 @@ export const quitGuard: { ask?: (go: () => void) => void } = {};
  * its own box or card (`comments.tsx`) and answers what the view hears; a rejection is said to it with its fix.
  */
 export const threadsAsked: { show?: (a: { key: string; ext: string; what: string; args: any }) => Promise<unknown> } = {};
+
+/** The desktop says which pane a press in the shell is for, at its point: the terminal's there. */
+export const pressedAt: { go?: (x: number, y: number) => void } = {};
 
 /** The shell's commands a view may `run` (decision 0143). */
 const COMMANDS = ["new-agent", "close", "extensions", "machines", "settings", "layout", "views", "commands", "keys", "quit", "terminal", "terminal-new", "terminal-split", "welcome", "whats-new", "rename", "pause", "run-all", "restart-service"];
@@ -164,7 +168,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
         // A plain terminal (the desktop's old Terminal dock, gone) is the person's shell: never a tab, never listed.
         for (const t of answer?.terminals ?? [])
           if (!String(t.name ?? "").startsWith(PLAIN)) {
-            addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask, started: t.started });
+            addTab({ terminal: t.terminal, name: t.name, command: t.command, cwd: t.cwd, state: t.state, ask: t.ask, started: t.started, account: t.account });
           }
         if (!tabs().length) startScreen();
         else {
@@ -208,7 +212,17 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
     if (t?.kind !== "agent" || t.status() === "exited") return say(`✗ ${f?.ext} wants to send a prompt: open an agent tab first`);
     sendText(String(f?.ext ?? "An extension"), t, text, (r) => r.ok || r.declined || say(`✗ Not sent: ${r.refused.why}. ${r.refused.fix}`));
   });
-  on("view.focus", (f) => viewFocus.set(f?.key ?? null));
+  // Where the person pressed: a view, or the shell (no key).
+  on("view.focus", (f) => {
+    const key = f?.key ?? null;
+    pressing.now = key === null;
+    try {
+      viewFocus.set(key);
+      if (key === null && typeof f?.x === "number" && typeof f.y === "number") pressedAt.go?.(f.x, f.y);
+    } finally {
+      pressing.now = false;
+    }
+  });
   // Another client (or this one) renamed a terminal: its tab, or its plain terminal, shows the node's name.
   on("terminal.renamed", (f) => f?.terminal && typeof f.name === "string" && named(String(f.terminal), f.name));
   // A screen (New agent, Extensions…) takes the keys from a view, as Layout mode does: a view that opened one
@@ -412,7 +426,7 @@ export function wire(size: () => { cols: number; rows: number }): Wired {
       );
       return null;
     }
-    // `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.remove <path>`, `fs.trash <path>` on the focused agent's machine, inside its
+    // `fs.mkdir <path>`, `fs.rename <from> <to>`, `fs.remove <path>`, `fs.trash <path>` on the machine of the view's session, inside its
     // folder, checked by its node against `[requires] write`; `reveal <path>` on this computer (host `orrery.fs`).
     if (name === "fs.mkdir" || name === "fs.rename" || name === "fs.remove" || name === "fs.trash" || name === "reveal" || name === "open") {
       call("fs", { ext, name, args }).then(

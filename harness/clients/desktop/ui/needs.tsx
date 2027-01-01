@@ -73,7 +73,7 @@ export function watchQueue() {
 /** The question's own words, when it gave them. */
 const askedBy = (t: Tab) => (t.status() === "needs-you" && t.ask?.()?.text) || "";
 /** What an agent that waits last told the person, beside the bell of its pane's header; "" while it works. A question's own words come after `Asks: `: they never read as the app's. */
-export const noteOf = (t: Tab) => (askedBy(t) ? `Asks: ${askedBy(t)}` : t.status() === "needs-you" ? "A permission, a question or a reply that failed" : t.status() === "done" ? "Ready for you to look at" : "");
+export const noteOf = (t: Tab) => (askedBy(t) ? `Asks: ${askedBy(t)}` : t.status() === "needs-you" ? "Needs you" : t.status() === "done" ? "Done" : "");
 
 /** The permission `t` asks that its session's launcher can answer (its `answers`, over a `tool` the node checked), or null: no Allow, no Deny. */
 export function answerable(t: Tab): Ask | null {
@@ -137,7 +137,6 @@ export function NeedsQueue() {
             <Text style={{ fontSize: 12, fontWeight: "500", color: palette.d2 }}>{String(waiting().length)}</Text>
           </View>
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, fontSize: 12, color: palette.d }}>answer in the conversation</Text>
           <IconButton icon="close" title="Close" label="Close" size="sm" onPress={() => queueOpen.set(false)} />
         </View>
         {waiting().length === 0 ? (
@@ -166,9 +165,9 @@ function Row(p: { tab: Tab; index: number; now: () => number }) {
     const a = asked();
     if (a) answer(tab, a, what);
   };
-  // What it asks, in its own words; else what happened (a finished one: what it was for) and where. A question's row
-  // never shows its line: the agent writes that one too, and it would stand beside Allow.
-  const says = () => askedBy(tab) || `${(tab.status() === "done" && sessionLine(tab.name)) || noteOf(tab)} · ${base(tab.cwd)}`;
+  // What it asks, in its own words; else where it is, a finished one with what it was for. A question's row never shows
+  // its line: the agent writes that one too, and it would stand beside Allow.
+  const says = () => askedBy(tab) || [tab.status() === "done" && sessionLine(tab.name), base(tab.cwd)].filter(Boolean).join(" · ");
   // Made once: the row shows them only while a permission it can answer is asked.
   const allow = <Button text="Allow" kind="primary" size="sm" disabled={busy()} onPress={press("allow")} />;
   const deny = <Button text="Deny" size="sm" disabled={busy()} onPress={press("deny")} />;

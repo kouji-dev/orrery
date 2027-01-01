@@ -389,6 +389,42 @@ fn a_thread_drawn_between_the_lines_shows_what_changes_in_it() {
     assert!(!app.shows("Say why"), "a resolved thread folds");
 }
 
+/// An agent's words are letters, and a long answer does not push the diff out of the window: More opens the card.
+#[test]
+fn an_agents_long_answer_shows_its_first_lines_between_the_lines() {
+    let repo = repo(THREE);
+    let mut m = mark(
+        "th-1",
+        "changed_a",
+        "open",
+        &[("Say why", true), ("", true)],
+    );
+    let long: String = (1..=400).map(|i| format!("**reason** {i}\n")).collect();
+    m["words"][1] = json!({
+        "by": { "kind": "agent", "label": "pay", "face": "C", "tone": 2 },
+        "at": 1_700_000_000_000_u64, "text": long, "sent": false, "done": true
+    });
+    repo.lock().unwrap().marks = vec![m];
+    let mut app = start(Arc::clone(&repo));
+    app.wait_for("text:agent").unwrap();
+    assert!(app.shows("**reason** 6"), "{:?}", app.screen().texts());
+    assert!(!app.shows("**reason** 7"));
+    assert!(app.shows("says it is done"));
+    assert!(!app.shows("to send"), "its words need no sending");
+    let (first, reply) = (rect(&app, "text:Say why"), rect(&app, "text:Reply"));
+    assert!(reply.y - first.y < 400.0, "{first:?} to {reply:?}");
+    app.press("text:More").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let asks = repo.lock().unwrap().threads.clone();
+    assert_eq!(
+        (
+            &asks.last().unwrap()["ask"],
+            &asks.last().unwrap()["thread"]
+        ),
+        (&json!("open"), &json!("th-1"))
+    );
+}
+
 // ── The place in the diff ─────────────────────────────────────────────────────────────────────────────────────────
 
 /// The patch of a file of 400 lines with `word 020` to `word 380` added after each 20th, a hunk each, and with `fresh`

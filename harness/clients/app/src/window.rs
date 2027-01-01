@@ -531,7 +531,16 @@ mod mac {
                             .map(|v| v.key.clone())
                     });
                     sys.pressed(view.is_some());
-                    pass.keys_moved(core, view.as_deref());
+                    // The shell counts from the top; AppKit from the bottom unless the content is flipped.
+                    let p = sys
+                        .content
+                        .convertPoint_fromView(e.locationInWindow(), None);
+                    let y = if sys.content.isFlipped() {
+                        p.y
+                    } else {
+                        sys.content.bounds().size.height - p.y
+                    };
+                    pass.pressed(core, view.as_deref(), (p.x, y));
                 });
                 event.as_ptr()
             });
@@ -917,18 +926,25 @@ mod win {
         match msg.message {
             WM_KEYDOWN => msg.wParam.0 == usize::from(VK_ESCAPE.0),
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-                let l = msg.lParam.0;
-                let mut at = [POINT {
-                    x: i32::from((l & 0xffff) as i16),
-                    y: i32::from(((l >> 16) & 0xffff) as i16),
-                }];
-                // The press is in the coordinates of the window under it, a view's or the shell's.
-                // SAFETY: windows of this thread, a buffer of one point.
-                unsafe { MapWindowPoints(Some(msg.hwnd), Some(main), &mut at) };
-                super::outside(frame, at[0].x, at[0].y)
+                let at = press_at(msg, main);
+                super::outside(frame, at.x, at.y)
             }
             _ => false,
         }
+    }
+
+    /// Where a press is, in the main window's client pixels.
+    fn press_at(msg: &MSG, main: HWND) -> POINT {
+        let l = msg.lParam.0;
+        let mut at = [POINT {
+            x: i32::from((l & 0xffff) as i16),
+            y: i32::from(((l >> 16) & 0xffff) as i16),
+        }];
+        // A mouse press is in the coordinates of the window under it, a view's or the shell's; a pointer's in the screen's.
+        let from = (msg.message != WM_POINTERDOWN).then_some(msg.hwnd);
+        // SAFETY: windows of this thread, a buffer of one point.
+        unsafe { MapWindowPoints(from, Some(main), &mut at) };
+        at[0]
     }
 
     // nsh's captured key downs (its `pub(crate)` WM_NSH_KEYDOWN / WM_NSH_SYSKEYDOWN, nsh =0.6.1): a Terminal turns ctrl+space into these.
@@ -1220,7 +1236,10 @@ mod win {
                     // Before the view hears it: it answers a press with a call that is refused without the keys.
                     if is_press(&msg) {
                         let view = view_at(&pass, msg.hwnd);
-                        pass.keys_moved(core, view.as_deref());
+                        let at = press_at(&msg, main);
+                        let dpi = f64::from(GetDpiForWindow(main).max(96));
+                        let points = |px: i32| f64::from(px) * 96.0 / dpi;
+                        pass.pressed(core, view.as_deref(), (points(at.x), points(at.y)));
                     }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);

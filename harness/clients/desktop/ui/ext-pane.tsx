@@ -5,18 +5,19 @@
 // `viewing.ts`): the strip is the shell's, so it answers whatever the viewer does. When the kind is not installed or the copy does not run, the shell says why there.
 //
 // Also the wire to the host: `panes` (every open extension pane, so the host keeps a copy of each), each copy's own
-// `viewProps.__pane`, a view's `tabs` asks (`desktopCommands.tabs`), and `desk` in the `focus` post (`focusExtra.desk`).
+// `viewProps.__pane`, a view's `tabs` asks (`desktopCommands.tabs`), and `desk` and `own` (the session of each pane, view tab
+// and dialog, decision 0219) in the `focus` post (`focusExtra`).
 //
 // Limits: a middle press closes an item only where nsh reports the pressed button on `onPress`; the strip scrolls a
 // whole item a wheel notch, never by points; `openPane`'s `side` is not honoured (a pane opens right of `of`).
 import { effect, signal, untracked, Text, View } from "nsh";
 import { Button, Empty, FileIcon, ICONS, Icon, IconButton, Loading, Seg, deskTab, deskTabLine, ds, focusRing, palette, tip, fs } from "@getorrery/app/ui";
 import { explain, post } from "app/orrery.js";
-import { LOCAL, desktopCommands, say, screen, views } from "app/state.js";
+import { LOCAL, desktopCommands, popup as popupKey, refocus, say, screen, views } from "app/state.js";
 import { focusExtra } from "app/panels.js";
 import { popup } from "./bits.js";
-import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, FILES_PANE, isExt, selfOf, type Facts, type Item, type PaneOpts } from "./arrange.js";
-import { EDGE, ITEM_STRIP, PANE_HEAD, paneRect, shownDesk } from "./shell.js";
+import { WEB_PAGE, actionsOn, copiesOf, copyKey, deskOf, FILES_PANE, isExt, selfOf, type Facts, type Item, type Owner, type PaneOpts } from "./arrange.js";
+import { EDGE, ITEM_STRIP, PANE_HEAD, paneRect, sessionTab, shownDesk } from "./shell.js";
 import { headerDrag } from "./groups.js";
 import { Note } from "./panes.js";
 import { drawnFolders, folderOf, sessions } from "./sessions.js";
@@ -27,6 +28,7 @@ import {
   closeExtItem,
   closeExtPane,
   deskTabs,
+  dialogOwner,
   liveTabs,
   extOff,
   focusPane,
@@ -39,6 +41,7 @@ import {
   openExtItem,
   openExtPane,
   openedProps,
+  ownerFor,
   paneActions,
   paneHooks,
   paneKinds,
@@ -50,6 +53,7 @@ import {
   shownTab,
   tabFolder,
   updateExtItem,
+  watchDialog,
   type DeskTab,
   type Pane,
   type PaneAction,
@@ -67,12 +71,14 @@ export function runAction(a: Pick<PaneAction, "ext" | "run" | "title">, args: st
   const now = paneHooks.run(a.ext, a.run, args, tell);
   if (now) tell(now);
 }
+/** A pane's header or strip pressed: it is focused, and the press took the keys from its copy when it was already, so they go back. */
+const pressPane = (id: string) => (focusPane(id), refocus.update((n) => n + 1));
 /** The actions on `on` (`pane:terminal`, or a pane kind) whose `when` holds, as icon buttons; a press focuses `pane` and passes its id. */
 export function Actions(p: { on: () => string; facts: () => Facts; pane: () => string }) {
   return (
     <>
       {actionsOn(paneActions(), p.on(), p.facts()).map((a) => (
-        <IconButton icon={a.icon} size="sm" title={a.title} label={a.title} onPress={() => (focusPane(p.pane()), runAction(a, [p.pane()]))} />
+        <IconButton icon={a.icon} size="sm" title={a.title} label={a.title} onPress={() => (pressPane(p.pane()), runAction(a, [p.pane()]))} />
       ))}
     </>
   );
@@ -98,12 +104,12 @@ const middle = (e: any) => (e?.button ?? e?.nativeEvent?.button) === 1;
 /** One item of the strip: its icon (a kit icon it names, else its title's file icon), its title, the unsaved dot, ✕. */
 function ItemTab(p: { pane: () => Pane; item: () => Item }) {
   const on = () => p.pane().item === p.item().id;
-  const close = () => void closeExtItem(p.pane().id, p.item().id);
+  const close = () => (void closeExtItem(p.pane().id, p.item().id), refocus.update((n) => n + 1));
   const icon = () => p.item().icon;
   return (
     <View focusVisibleStyle={focusRing()}
       // shortcut: nsh's `onPress` is assumed to carry the pressed button; a middle press does nothing where it does not.
-      onPress={(e: any) => (middle(e) ? close() : (focusPane(p.pane().id), showExtItem(p.pane().id, p.item().id)))}
+      onPress={(e: any) => (middle(e) ? close() : (pressPane(p.pane().id), showExtItem(p.pane().id, p.item().id)))}
       accessibilityLabel={`${p.item().title}${p.item().dirty ? ", unsaved" : ""}`}
       tooltip={tip(p.item().id)}
       hoverStyle={deskTab(on()).hoverStyle}
@@ -133,7 +139,7 @@ function ViewerSwitch(p: { pane: () => Pane }) {
   const narrow = () => paneRect(p.pane().id).w < NARROW_PANE;
   const whole = () => wayLabel(one()!, true);
   const label = () => (narrow() ? whole() : wayLabel(one()!));
-  const show = (way: string) => (focusPane(p.pane().id), showAs(p.pane(), item()!, way));
+  const show = (way: string) => (pressPane(p.pane().id), showAs(p.pane(), item()!, way));
   const list = (e: any) =>
     popup(
       [
@@ -208,7 +214,7 @@ function Off(p: { pane: () => Pane }) {
     <>
       {off() === "missing" ? (
         <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center" }}>
-          <Empty icon="extensions" text={`The ${ext()} extension is not installed.`} body="Install it on the Extensions screen: this pane opens again where it is." action={<Button text="Open Extensions" onPress={() => screen.set("extensions")} />} />
+          <Empty icon="extensions" text={`The ${ext()} extension is not installed.`} action={<Button text="Open Extensions" onPress={() => screen.set("extensions")} />} />
         </View>
       ) : off() ? (
         <Note view={() => (typeof off() === "object" ? (off() as any) : undefined)} />
@@ -229,7 +235,7 @@ export function ExtPane(p: { pane: () => Pane; tab: () => DeskTab }) {
   // Read once: a pane never goes into a place or out of one.
   const bare = untracked(() => inPlace(p.tab()));
   return (
-    <View onPress={() => focusPane(id)} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, ...(bare ? {} : { borderRadius: 8, borderWidth: EDGE, borderColor: ring() }), overflow: "hidden" }}>
+    <View onPress={() => pressPane(id)} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, flexDirection: "column", backgroundColor: ds.bg, ...(bare ? {} : { borderRadius: 8, borderWidth: EDGE, borderColor: ring() }), overflow: "hidden" }}>
       {/* Dragged by its header like a session's pane: onto the strip it leaves for a tab of its own. */}
       {bare ? null : <View {...headerDrag(() => id)} focusable={false} style={{ height: PANE_HEAD, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 2, backgroundColor: ds.panel, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <Icon name={p.pane().icon ?? kind()?.icon ?? "panel"} size={13} tone="d" />
@@ -262,6 +268,21 @@ const deskNow = () =>
     local: LOCAL,
   });
 
+/** The session of every copy, view tab and dialog that has its own, by its key: a tab, null for none, or that it is gone or not known. */
+function ownNow() {
+  const own: ReturnType<NonNullable<typeof focusExtra.own>> = {};
+  const put = (key: string, o: Owner | undefined) => {
+    const t = o?.session && !o.gone ? sessionTab(o.session) : undefined;
+    own[key] = o && !o.session ? null : t && t.machine === o!.machine ? t : { gone: true, ...(o ? { session: o.session, machine: o.machine } : {}) };
+  };
+  const tabs = runningTabs();
+  const owners = new Map(tabs.flatMap((t) => t.panes).map((p) => [p.id, p.owner]));
+  for (const c of copiesOf(tabs, viewersFor, inPlace)) if (!c.place) put(c.key, owners.get(c.id));
+  for (const t of liveTabs()) if (t.view) put(t.view.key, t.view.owner);
+  if (popupKey() && dialogOwner()) put(popupKey()!, dialogOwner());
+  return own;
+}
+
 const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 const record = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 /** A view's item as the SDK sends it; its title defaults to the last part of its id (a path's file name). */
@@ -282,6 +303,8 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
   const where = a.where === "tab" || a.where === "beside" ? a.where : undefined;
   const once = a.once === "tab" || a.once === "folder" ? a.once : undefined;
   const opts: PaneOpts = { ...(where ? { where } : {}), ...(once ? { once } : {}), ...(text(a.of) ? { of: text(a.of) } : {}), ...(typeof a.state === "string" ? { state: a.state } : {}) };
+  // `from`: the host's word for the view that asks.
+  if (what === "openPane" || what === "openItem") opts.owner = ownerFor(opts.of, text(a.from));
   if (what === "openPane" || what === "openItem") {
     const kind = text(a.kind);
     if (!kind) throw new Error(`${what} needs a kind: "<ext>:<pane>", a [pane.<id>] of your orrery.toml`);
@@ -348,10 +371,10 @@ async function tabsAsked(what: string, args: unknown): Promise<unknown> {
   throw new Error(`\`${what}\` is not a tabs call: openPane, openItem, openFolder, closePane, focusPane, movePane, closeItem, showItem, setPane or updateItem`);
 }
 /**
- * Starts, once: the `panes` post (the host keeps a copy of each extension pane; a place's from the first time it is
- * shown until its folder is closed), each copy's `__pane`, the `tabs` asks, and `desk` in the `focus` post.
+ * Starts, once, the `panes` post: the host keeps a copy of each extension pane (a place's from the first time it is shown
+ * until its folder is closed). After `wire`, whose `focus` post says each pane's session: a copy asks as it loads.
  */
-export function watchExtPanes() {
+export function watchCopies() {
   let sent = "";
   effect(() => {
     const list = copiesOf(runningTabs(), viewersFor, inPlace);
@@ -360,6 +383,9 @@ export function watchExtPanes() {
     sent = json;
     post("panes", { panes: list });
   });
+}
+/** Starts, once: each copy's `__pane`, the `tabs` asks, and `desk` and `own` in the `focus` post. */
+export function watchExtPanes() {
   // `viewProps` replaces what a copy was given: `openPane`'s props go with it each time. Sent only when it changed.
   const selves = new Map<string, string>();
   const send = (key: string, props: unknown) => {
@@ -397,5 +423,7 @@ export function watchExtPanes() {
   });
   watchViewing();
   desktopCommands.tabs = (what, args) => tabsAsked(what, args);
+  watchDialog();
   focusExtra.desk = deskNow;
+  focusExtra.own = ownNow;
 }

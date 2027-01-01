@@ -3,15 +3,17 @@
 import * as nsh from "nsh";
 import { computed, effect, signal, untracked, windowSize, type Signal } from "nsh";
 import { call, explain, on, post } from "app/orrery.js";
-import { copyOnSelect } from "app/terminal.js";
-import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
+import { copyOnSelect, findOpen } from "app/terminal.js";
+import { pressedAt } from "app/wiring.js";
+import { LOCAL, active, alive, current, desktopCommands, extCommands, hiddenViews, popup, refocus, say, screen, sizes, tabs, viewFocus, views, type Tab, type ViewInfo } from "app/state.js";
 import { buttonsFor, isChanges, isExt, paneKind, tabViewsFor, viewKeyOf, whereIn, type Lists, type Region } from "./arrange.js";
-import { closeTab as closeAppTab } from "app/panels.js";
+import { closeTab as closeAppTab, renaming } from "app/panels.js";
+import { question } from "./bits.js";
 import { deskTabs, extOff, focusPane, focusedPane, inPlace, itemed, openSession, onSession, openViewTab, paneToNewTab, placeOf, shownFolder, shownTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { drawKey } from "./viewing.js";
 import { paneView, paneViews } from "app/geometry.js";
 import { HEAD as GIT_HEAD, parseHead } from "./spawn.js";
-import { home as homeDir, sessions, type Session } from "./sessions.js";
+import { home as homeDir, loaded, sessions, type Session } from "./sessions.js";
 
 /** Agent mode: one session, large. IDE mode (the default, `[layout] mode`): tabs, with the side and bottom panes docked. */
 export const mode = signal<"agent" | "ide">("ide");
@@ -70,6 +72,9 @@ export function overlay(): () => void {
     open = false;
   };
 }
+
+/** How many names are being typed in the shell (`NameField`): their keys are not given to the pane in front. */
+export const naming = { fields: 0 };
 
 /** The board's fixed sizes, in points (`design/desktop/desktop.dc.html#app-density`, tokens `--desk-*`). */
 export const TOP = 32;
@@ -542,11 +547,13 @@ export function watchFocus() {
     const k = viewKeyOf(d);
     if (k) {
       i = all.findIndex((t) => t.kind === "view" && t.viewKey === k);
-      // Restored from `[[tabs]]`, its view was never opened: opened once the host has named it.
-      if (i < 0 && views().some((v) => v.key === k && v.place === "tab")) return void untracked(() => (onSession(d!.id, before), viewOpen.open?.(k)));
+      // Restored from `[[tabs]]`, its view was never opened: opened once the host has named it, and the sessions are known (it is on one).
+      if (i < 0 && loaded() && views().some((v) => v.key === k && v.place === "tab")) return void untracked(() => (onSession(d!.id, before), viewOpen.open?.(k)));
     } else {
       const p = d?.panes.find((x) => x.id === focusedPane());
-      if (p?.session) before = p.session;
+      // An extension's pane is on a session, and is none.
+      const on = p && isExt(p) ? (p.owner?.gone ? undefined : p.owner?.session) : p?.session;
+      if (on) before = on;
       const t = p && termOf(p.session);
       i = t ? all.indexOf(t) : -1;
     }
@@ -560,23 +567,61 @@ export function watchFocus() {
     if (v && untracked(() => viewKeyOf(shownDesk())) !== v.key) untracked(() => openViewTab(v.key, v.title));
   });
   // An extension pane focused: its copy has the keys; focus leaving it gives them back. A press in a copy (the host's
-  // `view.focus`, its key `<kind>@<paneId>`) focuses its pane, as a press on a terminal does.
-  let copyHad: string | null = null;
-  effect(() => {
+  // `view.focus`, its key `<kind>@<paneId>`) focuses its pane, and so does one in a session's panel, or on its terminal.
+  const give = (key: string | null) => (viewFocus.set(key), post("viewFocus", { key }));
+  const copyInFront = () => {
     const p = shownPanes().find((x) => x.id === focusedPane());
-    const key = p && isExt(p) ? drawKey(p) : null;
+    return p && isExt(p) ? drawKey(p) : null;
+  };
+  /** The session's pane whose panel shows this view, if one does. */
+  const panelPane = (key: string) => shownPanes().find((p) => paneKind(p) === "terminal" && panelShownIn(sessionTab(p.session))?.key === key)?.id;
+  // Over the panes, with keys of its own: they come back to the copy when it closes, as they do to a terminal.
+  const over = () => !!(screen() || question() || popup() || renaming());
+  let copyHad: string | null = null;
+  let under = false;
+  let asked = untracked(refocus);
+  effect(() => {
+    const key = copyInFront();
+    const back = (under && !over()) || refocus() !== asked;
+    under = over();
+    asked = refocus();
     untracked(() => {
-      if (key && viewFocus() !== key) (viewFocus.set(key), post("viewFocus", { key }));
-      else if (!key && copyHad && viewFocus() === copyHad) (viewFocus.set(null), post("viewFocus", { key: null }));
+      if (key && key !== copyHad) viewFocus() === key || give(key);
+      // After this turn: what closed it may show another pane, or open a field, whose keys they are then.
+      else if (key && back) setTimeout(() => copyInFront() === key && !viewFocus() && !over() && findOpen() === null && !naming.fields && give(key), 0);
+      else if (!key && copyHad && viewFocus() === copyHad) give(null);
     });
     copyHad = key;
   });
   effect(() => {
     const k = viewFocus();
-    const id = k?.includes("@") ? k.slice(k.lastIndexOf("@") + 1) : null;
-    if (!id || id === untracked(focusedPane)) return;
-    const p = untracked(deskTabs).flatMap((t) => t.panes).find((x) => x.id === id);
-    if (p && isExt(p) && untracked(() => drawKey(p)) === k) untracked(() => focusPane(id));
+    if (!k) return;
+    untracked(() => {
+      const p = k.includes("@") ? deskTabs().flatMap((t) => t.panes).find((x) => x.id === k.slice(k.lastIndexOf("@") + 1)) : undefined;
+      const id = p && isExt(p) && drawKey(p) === k ? p.id : panelPane(k);
+      if (id && id !== focusedPane()) focusPane(id);
+    });
+  });
+  pressedAt.go = (x, y) => {
+    if (screen() || overlays() > 0) return;
+    const t = panes().find((t) => {
+      const b = termBox(t);
+      return t.kind !== "view" && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    });
+    const id = paneIdOf(t);
+    if (id && id !== focusedPane()) focusPane(id);
+  };
+  // Another pane in front (a key, the list, a view that opens a session): a view beside the last one, a panel's or a
+  // sidebar section's, gives it the keys.
+  let front = untracked(focusedPane);
+  effect(() => {
+    const now = focusedPane();
+    if (now === front) return;
+    front = now;
+    untracked(() => {
+      const k = viewFocus();
+      if (k && !k.includes("@") && k !== popup() && k !== current()?.viewKey && panelPane(k) !== now) give(null);
+    });
   });
   // A view's desk tab closed (its ✕, Close others, ctrl+w): the app's tab of it goes too, so nothing is left behind.
   let viewKeys: string[] = [];

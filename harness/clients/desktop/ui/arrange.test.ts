@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { besideIn, buttonsFor, closeItemIn, closeOthersIn, closePaneIn, closeTabIn, copiesOf, deskOf, draft, dropAt, dropIn, followFolders, followIn, fromSaved, isChanges, keepPlaces, openIn, openItemIn, openPaneIn, order, place, placeIn, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Lay, type Region, type SessionFacts } from "./arrange.ts";
+import { besideIn, bindIn, buttonsFor, closeItemIn, closeOthersIn, closePaneIn, closeTabIn, copiesOf, deskOf, draft, dropAt, dropIn, followFolders, followIn, fromSaved, goneIn, isChanges, keepPlaces, noteIn, openIn, openItemIn, openPaneIn, order, place, placeIn, rowsOf, shift, shortDir, spot, tabViewsFor, toSaved, viewIcon, type Lay, type Owner, type Region, type SessionFacts } from "./arrange.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -116,6 +116,78 @@ test("a_row_whose_id_is_made_from_its_name_still_follows_one_rename", () => {
   const l = lay(["a", "b"]);
   eq(shown(followIn(l, [{ id: "n-11111111", name: "a" }, { id: "s-2", name: "b" }], [{ id: "n-22222222", name: "a2" }, { id: "s-2", name: "b" }])), ["p-a=a2 p-b=b"], "a derived id changes with the name: one gone and one new is a rename");
   eq(shown(followIn(l, ["a", "b"], ["a2", "b"])), ["p-a=a2 p-b=b"], "names alone, as before ids");
+});
+
+// ── The session of an extension's pane (decision 0219) ─────────────────────────────────────────────────────
+
+const ED = "files:editor";
+const API: Owner = { session: "api", machine: "here" };
+/** Tab `t` with a terminal per name of `sessions`, then the pane `ed`. */
+const withPane = (sessions: string[], owner?: Owner): Lay => ({
+  tabs: [{ id: "t", split: "row", panes: [...sessions.map((s) => ({ id: `p-${s}`, session: s })), { id: "ed", session: "pane:ed", kind: ED, ...(owner ? { owner } : {}) }] }],
+  shown: "t",
+  focus: "ed",
+});
+const owners = (l: Lay) => l.tabs.flatMap((t) => t.panes.filter((p) => p.kind).map((p) => (p.owner ? `${p.id}: ${p.owner.session || "none"} on ${p.owner.machine}${p.owner.gone ? ", gone" : ""}` : `${p.id}: not known`)));
+const machines = (m: Record<string, string>, at?: Record<string, string>) => (s: string): Owner | undefined => (m[s] === undefined ? undefined : { session: s, machine: m[s], ...(at ? { at: at[m[s]] } : {}) });
+
+test("a pane opens on its session, and `once` finds one on the same machine only", () => {
+  const l = withPane(["api"], API);
+  const web: Owner = { session: "web", machine: "box" };
+  const far = openPaneIn(l, ED, { once: "tab", owner: web }, "np");
+  eq([far.pane, owners(far.lay)], ["np", ["ed: api on here", "np: web on box"]], "a file of the box is not put in the local pane");
+  eq(openPaneIn(l, ED, { once: "tab", owner: { session: "db", machine: "here" } }, "np").pane, "ed", "another session of this computer: the pane that is there");
+  eq(openPaneIn(l, ED, { once: "tab" }, "np").pane, "ed", "nobody said whose: as before");
+  eq(toSaved(far.lay).some((t) => JSON.stringify(t).includes("box")), false, "the file does not keep it");
+});
+
+test("a pane follows its session's rename, and never a later one of its name", () => {
+  const l = { ...withPane(["web"], API), tabs: [...withPane(["web"], API).tabs, { id: "v", split: "row" as const, panes: [], view: { key: "review:tab", title: "Review · api", owner: API } }] };
+  const row = (id: string, name: string) => ({ id, name });
+  const before = [row("s-1", "api"), row("s-2", "web")];
+  const named = followIn(l, before, [row("s-1", "api2"), row("s-2", "web")]);
+  eq([owners(named), named.tabs[1].view?.title], [["ed: api2 on here"], "Review · api2"], "renamed: the pane, the view's tab and its title");
+  const gone = followIn(l, before, [row("s-2", "web")]);
+  eq([owners(gone), gone.tabs[1].view?.owner?.gone], [["ed: api on here, gone"], true], "deleted");
+  eq(owners(followIn(gone, [row("s-2", "web")], [row("s-2", "web"), row("s-9", "api")])), ["ed: api on here, gone"], "a new session of that name is another one");
+  eq(owners(followIn(l, before, [row("s-2", "api")])), ["ed: api on here, gone"], "the deleted one's name taken in the same answer");
+});
+
+test("a pane whose session is gone takes one beside it, on the same machine only", () => {
+  const here = machines({ api: "here", web: "box", db: "here" });
+  const bind = (l: Lay, alone?: Owner) => bindIn(l, () => false, () => alone, here);
+  const gone: Owner = { ...API, gone: true };
+  const [left] = [withPane(["web"], gone)];
+  eq(bind(left) === left, true, "beside a session of the box: it stays gone");
+  eq(owners(bind(withPane(["web", "db"], gone))), ["ed: db on here"], "moved beside one of its machine");
+  eq(owners(bind(withPane(["db"], API))), ["ed: api on here"], "a live one is kept, wherever its pane goes");
+  eq(owners(bind(withPane(["db"], { session: "", machine: "here" }))), ["ed: db on here"], "one with no session takes the one beside it");
+  const moved = withPane(["api"], { session: "api", machine: "box" });
+  eq(owners(goneIn(moved, here)), ["ed: api on box, gone"], "its session is on another machine now");
+  eq(goneIn(withPane(["api"], API), here).tabs[0].panes[1].owner, API, "still there");
+  // Restored from the file, which does not say.
+  eq(owners(bind(withPane(["web", "api"]))), ["ed: web on box"], "the first of its tab");
+  eq(owners(bind(withPane([]), API)), ["ed: api on here"], "alone: the folder's");
+  eq(owners(bind(withPane([]))), ["ed: not known"], "a folder on two machines: not guessed");
+  const place = withPane([]);
+  eq(bindIn(place, () => true, () => API, here) === place, true, "a place's page is on none");
+});
+
+test("a machine added again under its name with another address is another one", () => {
+  const web: Owner = { session: "web", machine: "box", at: "ssh me@old" };
+  const [old, now] = [machines({ web: "box" }, { box: "ssh me@old" }), machines({ web: "box" }, { box: "ssh me@new" })];
+  const l = withPane(["web"], web);
+  eq(goneIn(l, old) === l, true, "the same address");
+  const gone = goneIn(l, now);
+  eq(owners(gone), ["ed: web on box, gone"], "its session's name and its machine's are the same, the computer is not");
+  eq(bindIn(gone, () => false, () => undefined, now) === gone, true, "and it takes no session there: its text would be saved on the other computer");
+  eq(owners(bindIn(gone, () => false, () => undefined, old)), ["ed: web on box"], "the old address back: it does");
+  eq(openPaneIn(l, ED, { once: "tab", owner: now("web")! }, "np").pane, "np", "`once` finds it no more");
+  // Opened before the machines were listed: told once they are, never over what it had.
+  const early = withPane(["web"], { session: "web", machine: "box" });
+  eq(goneIn(early, now) === early, true, "not known yet: not gone");
+  eq(noteIn(early, () => "ssh me@old").tabs[0].panes[1].owner, web, "noted");
+  eq([noteIn(l, () => "ssh me@new") === l, noteIn(early, () => undefined) === early], [true, true], "kept");
 });
 
 test("desk_sessions_gain_the_id_that_stays_and_keep_the_name_as_id", () => {

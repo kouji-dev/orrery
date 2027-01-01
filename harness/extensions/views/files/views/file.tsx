@@ -75,8 +75,9 @@
 // - A commit made elsewhere is seen at the next save, change on disk or ctrl+r.
 // - The words changed inside a row are not marked: nsh's terminal backend does not draw them.
 // - Without colour the matches of a search have no mark (a tint is all nsh draws): the count and the caret say where.
-// - A file with a line over 10,000 characters is shown without syntax colours, in both forms (`hasLongLine`): with
-//   them, nsh's highlighter did not come back from a changed line of 40,000 and every file opened next drew empty.
+// - No syntax colours in File with a line over 10,000 characters (`LONG_LINE`), nor in Changes with one over 2,000
+//   (`LONG_DIFF_LINE`), now or in the last commit: nsh's diff did not come back from a changed line of 40,000, and every
+//   file opened next drew empty.
 // - A file read in parts (over 4 MB) is read only, with no Changes, comments, blame nor history: each reads the whole text
 //   again. By parts (over 20 MB), line numbers, ctrl+g and Find are of the part shown, and f7 has nothing to go to; a line
 //   handed over (Search, `files.open`) is found in the first part only. A machine or an app from before parts says to
@@ -141,6 +142,7 @@ import {
   isModified,
   lf,
   hasLongLine,
+  LONG_DIFF_LINE,
   inside,
   lineAt,
   loadChangedLines,
@@ -174,7 +176,7 @@ import {
 import { PANE_SAVE } from "./actions";
 import { caretText, closeIn, crumbs, cycle, dirtyOf, editable, EMPTY, goBack, goForward, isLarge, openIn, type Session } from "./session";
 import { ASIDE_TITLE, BlamePanel, Diff, HistoryPanel, LocalPanel, Preview, type Aside, type PanelProps } from "./aside";
-import { snapshot } from "./history";
+import { keepFirst, snapshot } from "./history";
 import { isMarkdown, MD_LABEL, nextMd, openingForm, type MdMode } from "./markdown";
 import { autosaveOf, autosaver } from "./autosave";
 // `commenting`: the comment dialog's question, named apart from the other questions here.
@@ -388,8 +390,9 @@ export default function File() {
     const n = stale() ? undefined : counted();
     return tooMany(was, now, n !== undefined && modified() ? n + apart(lf(base()), now) : n) ? null : was;
   });
-  /** Shown without syntax colours: a line of it is too long for nsh's highlighter (`LONG_LINE`). */
-  const plain = computed(() => big()?.long ?? (hasLongLine(text()) || hasLongLine(committed() ?? "")));
+  /** Shown without syntax colours: a line is too long for them in the editor, or in the Changes form (either text's). */
+  const plain = computed(() => big()?.long ?? hasLongLine(text()));
+  const plainDiff = computed(() => hasLongLine(text(), LONG_DIFF_LINE) || hasLongLine(committed() ?? "", LONG_DIFF_LINE));
   const lineCount = () => big()?.lines ?? lf(text()).split("\n").length;
   const showing = (): Mode => (untracked(gone) ? "changes" : untracked(mode));
 
@@ -630,10 +633,15 @@ export default function File() {
     const there = c.do === "ask" ? c.there : restore && c.do === "write" ? h.base : undefined;
     // Outside the session's folder there is no history: the notice said so before the press.
     if (there !== undefined && inside(rootOf(p), p)) {
-      const copy = await snapshot(rootOf(p), p, there);
-      if (!copy.ok) {
-        fail(p, { why: `Nothing was written: the disk's version could not be kept in local history first. ${copy.why}`, fix: copy.fix });
+      const now = await keepFirst(rootOf(p), p, there, disk);
+      if (now.do === "refuse") {
+        fail(p, now);
         return "refused";
+      }
+      // Written again while its copy was made: the person has not seen that version.
+      if (now.do === "ask") {
+        put(p, { stale: true });
+        return "asks";
       }
     }
     if (c.do !== "saved") {
@@ -1269,7 +1277,7 @@ export default function File() {
             ))}
           </MenuList>
         ) : (
-          <Empty text="No recent files" icon="file" body="Files you open here are listed, the last one first." />
+          <Empty text="No recent files" icon="file" />
         )}
       </Modal>
     );
@@ -1282,11 +1290,9 @@ export default function File() {
     if (desktop)
       return (
         <ViewBar style={{ gap: 8, paddingHorizontal: 10, backgroundColor: ds.panel }}>
-          <Text style={{ fontSize: 12, color: palette.d }}>{label}</Text>
+          <Text tooltip={kit.tip(keys)} style={{ fontSize: 12, color: palette.d }}>{label}</Text>
           <View style={{ width: width * 9 }}>{field}</View>
           {says}
-          <View style={{ flexGrow: 1 }} />
-          <Text style={{ numberOfLines: 1, minWidth: 0, flexShrink: 1, fontSize: 11, fontFamily: ds.mono, color: palette.d }}>{keys}</Text>
         </ViewBar>
       );
     return (
@@ -1456,7 +1462,6 @@ export default function File() {
             <Empty
               text="Too many lines changed to compare the whole file"
               icon="diff"
-              body="Changes shows them and 3 lines around each, as the file is saved."
               action={<Button text="Open in Changes" size="sm" onPress={() => setShared("changes", { path: t.path, at: Date.now() })} />}
             />
           </View>
@@ -1467,7 +1472,7 @@ export default function File() {
           style={{ flexGrow: 1 }}
           oldValue={against() ?? ""}
           newValue={now}
-          language={plain() ? undefined : baseName(t.path)}
+          language={plainDiff() ? undefined : baseName(t.path)}
           layout="unified"
           indicators="classic"
           onStatsChange={({ stats: s }: { stats: { added: number; deleted: number; hunks: number } }) => {
@@ -1504,7 +1509,7 @@ export default function File() {
   }
 
   function hints(m: Mode, deleted: boolean): string {
-    const why = plain() ? " · no syntax colours: a line is too long" : "";
+    const why = (m === "changes" ? plainDiff() : plain()) ? " · no syntax colours: a line is too long" : "";
     const tabs = " · ctrl+w close · ctrl+e recent · alt+←→ back/forward";
     const side = `${isMarkdown(path() ?? "") ? ` · alt+p ${MD_LABEL[nextMd(md())].toLowerCase()}` : ""} · alt+b blame · alt+h history · alt+l local history`;
     if (m === "file" && big()?.part) return `${caretText(caret())}  alt+pgdn/pgup next/previous part · alt+home/end first/last · ctrl+f find · ctrl+g line${tabs}${why}`;
@@ -1680,7 +1685,7 @@ export default function File() {
     return (
       <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
         {header}
-        {big()?.part ? partRow(big()!) : large() ? <Notice kind="info" text={`${n} is over 2 MB: it opens read only. Edit it with another program.`} /> : null}
+        {big()?.part ? partRow(big()!) : large() ? <Notice kind="info" text={`${n} is over 2 MB: read only`} /> : null}
         {lossy() ? <Notice kind="info" text="Not UTF-8: shown read-only so saving does not damage it" /> : null}
         {stale() ? (big() ? againNotice(n) : staleNotice(n)) : null}
         {failed() ? <Notice kind="er" text={`${failed()!.why} ${failed()!.fix}`} /> : null}

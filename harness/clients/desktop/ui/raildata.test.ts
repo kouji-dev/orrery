@@ -3,7 +3,7 @@
 // @ts-ignore node's own module
 import { mock, test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { dropFolder, folderLines, keep, matches, short, step, ticker, type Place, type Row, type Spot } from "./raildata.ts";
+import { dropFolder, folderLines, keep, matches, sameDrop, short, step, ticker, type Place, type Spot } from "./raildata.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -52,13 +52,32 @@ test("Rail: the filter matches and the j / k walk", () => {
 
 test("Rail: the folders the filter keeps", () => {
   const F = [{ name: "pay" }, { name: "infra" }, { name: "empty" }];
-  const S: Row[] = [{ name: "api", folder: "pay" }, { name: "lost", folder: "gone" }, { name: "tf", folder: "infra" }];
-  eq([keep(F, S, ""), keep(F, S, "tf"), keep(F, S, "lost"), keep(F, S, "emp"), keep(F, S, "zz")], [["pay", "infra", "empty"], ["infra"], ["pay"], ["empty"], []], "keep: a session's name, a gone folder's session in the first");
+  const S = [{ name: "api" }, { name: "lost" }, { name: "tf" }];
+  const of = (s: string) => (s === "tf" ? "infra" : "pay");
+  const kept = (q: string) => keep(F, S, q, of).map((f) => f.name);
+  eq(["", "tf", "lost", "emp", "zz"].map(kept), [["pay", "infra", "empty"], ["infra"], ["pay"], ["empty"], []], "keep: a folder's name, or one of its sessions'");
 });
 
 test("Rail: where a folder drag lands", () => {
-  const spots: Spot[] = [{ name: "pay", y: 0, h: 20 }, { name: "infra", y: 20, h: 20 }, { name: "empty", y: 40, h: 20 }];
-  eq([dropFolder(spots, 45, "pay"), dropFolder(spots, 55, "pay"), dropFolder(spots, 5, "empty"), dropFolder(spots, 5, "pay"), dropFolder(spots, 500, "pay"), dropFolder(spots, 25, "empty")], ["empty", null, "pay", undefined, undefined, "infra"], "dropFolder");
+  const row = (name: string, i: number, rank: number): Spot => ({ name, y: i * 20, h: 20, rank });
+  const spots = [row("pay", 0, 3), row("infra", 1, 3), row("empty", 2, 3)];
+  const to = (y: number, name: string) => {
+    const d = dropFolder(spots, y, name);
+    return d && [d.before, d.over, d.below, d.pinned];
+  };
+  eq([to(45, "pay"), to(55, "pay"), to(5, "empty"), to(25, "empty")], [["empty", "empty", false, undefined], [null, "empty", true, undefined], ["pay", "pay", false, undefined], ["infra", "infra", false, undefined]], "in one group: above a row, or under the last one");
+  eq([to(5, "pay"), to(500, "pay"), to(5, "gone")], [undefined, undefined, undefined], "on itself, past the rows, or a row that is not drawn");
+});
+
+test("Rail: a drag between Pinned and Others pins and unpins; a place stays among its own", () => {
+  const spots = ([["a", 0], ["b", 0], ["Web", 1], ["Docs", 2], ["c", 3], ["d", 3]] as const).map(([name, rank], i) => ({ name, y: i * 20, h: 20, rank }));
+  const to = (y: number, name: string) => {
+    const d = dropFolder(spots, y, name);
+    return d && [d.before, d.pinned];
+  };
+  eq([to(5, "d"), to(35, "d")], [["a", true], [null, true]], "into Pinned: above its first row, under its last");
+  eq([to(85, "a"), to(115, "a")], [["c", false], [null, false]], "out of it");
+  for (const [y, name] of [[45, "c"], [65, "a"], [5, "Web"], [85, "Docs"], [65, "Web"], [45, "Docs"]] as const) eq(to(y, name), undefined, `${name} at ${y} lands nowhere`);
 });
 
 test("Rail: one ticker for the rail's and the strip's marks, stopped while the window is hidden", () => {
@@ -91,9 +110,14 @@ test("Rail: one ticker for the rail's and the strip's marks, stopped while the w
   }
 });
 
+test("sameDrop: a move over the same half of a row is no news", () => {
+  const spots: Spot[] = [{ name: "a", y: 0, h: 28, rank: 3 }, { name: "b", y: 28, h: 28, rank: 3 }, { name: "c", y: 56, h: 28, rank: 0 }];
+  const at = (y: number) => dropFolder(spots, y, "a");
+  eq([sameDrop(at(30), at(38)), sameDrop(at(30), at(50)), sameDrop(at(50), at(58)), sameDrop(at(30), at(5)), sameDrop(at(5), undefined)], [true, false, false, false, true], "the same half, its other half, another row, itself, nowhere twice");
+});
+
 test("a place is never the folder of a session: the filter and the lines", () => {
   const folders = [{ name: "Web", view: "web:page" }, { name: "work" }];
-  eq(keep(folders, [{ name: "lost" }, { name: "odd", folder: "Web" }], "lost"), ["work"], "a session with no folder counts in the first one of sessions");
-  eq(keep(folders, [{ name: "odd", folder: "Web" }], "we"), ["Web"], "a place is found by its name");
+  eq(keep(folders, [{ name: "lost" }], "we", () => "work").map((f) => f.name), ["Web"], "a place is found by its name");
   eq([...folderLines([...folders, { name: "Docs", view: "web:page", description: "Our docs" }], new Map(), "")], [["Web", "extension"], ["work", "No sessions yet"], ["Docs", "Our docs"]], "what a place's line says");
 });

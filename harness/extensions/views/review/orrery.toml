@@ -36,11 +36,11 @@ exposed     = true
 [action.list.returns]
 files = { type = "array", description = "Objects { path, added, deleted, binary, isNew }; path is from the repository's top." }
 more = { type = "number", description = "New files past the first 20, not listed." }
-comments = { type = "array", description = "Objects { path, where, text } in an app older than comments; empty in this one, whose list of comments only the person reads." }
+comments = { type = "array", description = "Objects { path, where, text } in an app older than comments; empty in this one: run orrery.thread.list." }
 
 [action.add]
 title       = "Review: add a comment"
-description = "Queues a review comment on a file, or on one of its lines, for the person to read and send; nothing is sent. Acts on the session that runs it, else the focused session."
+description = "In an app older than comments, queues a review comment on a file, or on one of its lines, for the person to read and send. In this one it is refused: run orrery.thread.add. Acts on the session that runs it, else the focused session."
 exposed     = true
 
 [action.add.input]

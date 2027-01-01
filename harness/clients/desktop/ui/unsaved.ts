@@ -1,6 +1,6 @@
 // What a move would drop unsaved (decision 0184 §5), and a view tab's session (UX A23): no import but types, so
 // `tabs.test.ts` runs it under node.
-import type { Lay } from "./arrange.js";
+import type { Lay, Owner } from "./arrange.js";
 
 /** The most names one extension's surfaces have in a question. */
 const SAID_MAX = 20;
@@ -20,13 +20,13 @@ export function unsavedIn(before: Lay, after: Lay | string): string[] {
 }
 
 /**
- * `next` (a view's tab shown, `viewIn`) on the session whose terminal pane had the keys in `was`: the tab's title names
- * it (`Review · api`). No such session (an extension pane, a view tab in front): `next` as it is, and none.
+ * `next` (a view's tab shown, `viewIn`) on the session in front in `was`: its focused terminal's, or the one its focused
+ * extension pane or its view tab is on. The tab's title names it (`Review · api`). No such session: `next` as it is.
  */
-export function viewOnSession(was: Lay, next: Lay, title: string): { lay: Lay; session?: string } {
+export function viewOnSession(was: Lay, next: Lay, title: string, ownerOf: (session: string) => Owner | undefined): Lay {
   const p = was.tabs.flatMap((t) => t.panes).find((x) => x.id === was.focus);
-  const session = p && p.kind === undefined ? p.session : undefined;
-  if (!session) return { lay: next };
-  const tabs = next.tabs.map((t) => (t.id === next.shown && t.view ? { ...t, view: { ...t.view, title: `${title} · ${session}` } } : t));
-  return { lay: { ...next, tabs }, session };
+  const owner = (p && p.kind === undefined ? ownerOf(p.session) : undefined) ?? p?.owner ?? was.tabs.find((t) => t.id === was.shown)?.view?.owner;
+  return !owner?.session || owner.gone || !next.shown ? next : onOwner(next, next.shown, title, owner);
 }
+/** The view tab `tab` on `owner`, which its title names. */
+export const onOwner = (l: Lay, tab: string, title: string, owner: Owner): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.id === tab && t.view ? { ...t, view: { ...t.view, title: owner.session ? `${title} · ${owner.session}` : title, owner } } : t)) });

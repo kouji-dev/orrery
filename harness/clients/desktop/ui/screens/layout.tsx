@@ -7,8 +7,8 @@ import { screen } from "app/state.js";
 import { commit, loadFileLayout, rowsNow } from "../panes.js";
 import { place, shift, spot, type Row, type Spot } from "../arrange.js";
 
-const GROUPS: [Spot, string, string?][] = [
-  ["right", "Right", "A button on each session it applies to, in this order; it opens beside the terminal."],
+const GROUPS: [Spot, string][] = [
+  ["right", "Right"],
   ["below", "Bottom"],
   ["hidden", "Hidden"],
 ];
@@ -59,13 +59,12 @@ export function LayoutDialog() {
   };
   return (
     <Modal title="Layout" size="md" onClose={shut} footer={[<Button text="Cancel" onPress={shut} />, <Button text="Save" kind="primary" onPress={save} />]}>
-      {rows().length === 0 ? <Muted>No view goes in a pane yet: add one on the Add-ons screen.</Muted> : null}
-      {GROUPS.map(([g, label, hint]) => {
+      {rows().length === 0 ? <Muted>No view goes in a pane yet</Muted> : null}
+      {GROUPS.map(([g, label]) => {
         const list = rows().filter((r) => shownAt(r) === g);
         return list.length ? (
           <View style={{ gap: 2 }}>
             <Text style={{ fontSize: 12, fontWeight: "600", color: palette.d, letterSpacing: 0.5 }}>{label.toUpperCase()}</Text>
-            {hint ? <Muted style={{ fontSize: 12 }}>{hint}</Muted> : null}
             {list.map((r) => (
               <Line row={r} set={(to) => edit(place(rows(), r.key, to))} move={(by) => edit(shift(rows(), r.key, by))} />
             ))}

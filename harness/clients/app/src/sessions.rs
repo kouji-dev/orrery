@@ -7,6 +7,8 @@
 //!
 //! `folderPin { name, pinned }` pins a folder (and opens it) or unpins it. A pinned folder is answered `pinned` and
 //! `open`, and closing or deleting it is refused. A workspace's folders are never answered pinned.
+//! `folderMove { name, before?, pinned? }` puts a folder above `before` (last without it), and with `pinned` pins or
+//! unpins it in the same save.
 //!
 //! The first call imports the terminal ADE's `[[projects]]` as folders and `[[agents]]` as sessions, once, when the
 //! file has neither `[[folders]]` nor `[[sessions]]`; `[welcome] sessions = true` records it (and every change here
@@ -17,6 +19,11 @@
 //! `description` on a folder and `line` on a session, cut to 300. A new row takes them too (`folderSave`'s
 //! `description`, `sessionSave`'s `line`), as long as listed: the Undo of a delete. So does `ask: false`, listed on
 //! a folder the person's agent writes no line for.
+//!
+//! `account` on a session is one of the person's accounts of its `run`, by name; on a folder, `{ <agent>: <name> }`, what
+//! New session picks there. `folderSave` changes the agents it names (null takes one out) and leaves the others: another
+//! window may have set them. A repository's file gives no folder an account, and a session of its that names one is in
+//! `odd`: it does not start.
 //!
 //! Every session row answered has an `id` that a rename keeps: the file's, written here when a row has none, or one
 //! made from its name (`n-…`) while nothing is written (a file that does not read or cannot be written). A row or folder set in
@@ -141,7 +148,7 @@ pub fn serve(core: &Core) {
                             .map_err(|e| format!("{}: {}", e.file, e.message))?;
                         core.shared.lock().migration = None;
                         return list_file(&file, &core.workspace)
-                            .map(|v| with_lines(v, name, call.data(), None));
+                            .map(|v| with_lines(&core, v, name, call.data(), None));
                     }
                     let found = crate::saved::import(&["--source", source, "--check"])?;
                     let exts = core.installed();
@@ -155,7 +162,7 @@ pub fn serve(core: &Core) {
                         let r = migrate(&file, &core.workspace, &found, &launchers, call.data());
                         // `[migration]` changed: the next check asks the harness again.
                         core.shared.lock().migration = None;
-                        r.map(|v| with_lines(v, name, call.data(), None))
+                        r.map(|v| with_lines(&core, v, name, call.data(), None))
                     }
                 };
                 let r = run();
@@ -194,7 +201,7 @@ pub fn serve(core: &Core) {
                                 crate::threads::session_back(&core, id);
                             }
                         }
-                        r.map(|v| with_lines(v, name, call.data(), id.as_deref()))
+                        r.map(|v| with_lines(&core, v, name, call.data(), id.as_deref()))
                     }
                     None => {
                         Err("no home directory: set ORRERY_HOME, or HOME / USERPROFILE".to_owned())
@@ -213,9 +220,9 @@ fn id_of(file: &Path, name: &str) -> Option<String> {
 }
 
 /// `list`, answered to a carried out `op`, with the lines the person's agent wrote ([`crate::agent_lines`]): a
-/// renamed folder's go to its new name first, and those of a deleted folder or session (its `id`) go. Here and not in
-/// [`answer_with`], which touches the file it is given and nothing else.
-fn with_lines(mut list: Value, op: &str, data: &Value, id: Option<&str>) -> Value {
+/// renamed folder's go to its new name first, and those of a deleted folder or session (its `id`) go. An account that
+/// does not hold says why. Here and not in [`answer_with`], which touches the file it is given and nothing else.
+fn with_lines(core: &Core, mut list: Value, op: &str, data: &Value, id: Option<&str>) -> Value {
     use crate::agent_lines::{folder_moved, put, session_removed};
     let named = |k: &str| data[k].as_str();
     match op {
@@ -233,6 +240,7 @@ fn with_lines(mut list: Value, op: &str, data: &Value, id: Option<&str>) -> Valu
         _ => {}
     }
     put(&mut list);
+    crate::accounts::mark(core, &mut list);
     list
 }
 
@@ -876,7 +884,7 @@ fn change(
             }
             let mut t = Table::new();
             for k in [
-                "name", "folder", "dir", "branch", "run", "shell", "session", "machine",
+                "name", "folder", "dir", "branch", "run", "account", "shell", "session", "machine",
             ] {
                 if let Some(v) = row[k].as_str().map(str::trim).filter(|v| !v.is_empty()) {
                     t.insert(
@@ -1006,6 +1014,22 @@ fn change(
                     }
                 }
             }
+            if let Some(said) = data["account"].as_object() {
+                if !t.get("account").is_some_and(Item::is_table_like) {
+                    t.insert("account", toml_edit::value(toml_edit::InlineTable::new()));
+                }
+                if let Some(picks) = t.get_mut("account").and_then(Item::as_table_like_mut) {
+                    for (agent, name) in said {
+                        match name.as_str() {
+                            Some(name) => picks.insert(agent, toml_edit::value(name)),
+                            None => picks.remove(agent),
+                        };
+                    }
+                    if picks.is_empty() {
+                        t.remove("account");
+                    }
+                }
+            }
             save(doc, "folders", "folder", was.as_deref(), &name, t)?;
             if let Some(was) = was.filter(|w| *w != name) {
                 refs(doc, "sessions", "folder", &was, Some(&name));
@@ -1034,14 +1058,7 @@ fn change(
             let pinned = data["pinned"]
                 .as_bool()
                 .ok_or("`folderPin` needs `pinned`: true or false")?;
-            let t = folder_row(doc, &need("name")?)?;
-            // Open either way: a hand-written `pinned = true, open = false` keeps its tab on Unpin.
-            t.insert("open", toml_edit::value(true));
-            if pinned {
-                t.insert("pinned", toml_edit::value(true));
-            } else {
-                t.remove("pinned");
-            }
+            pin(folder_row(doc, &need("name")?)?, pinned);
         }
         "folderRemove" => {
             let name = need("name")?;
@@ -1078,7 +1095,15 @@ fn change(
         }
         "folderMove" => {
             let name = need("name")?;
-            let t = take(doc, "folders", "folder", &name)?;
+            let pinned = match &data["pinned"] {
+                Value::Null => None,
+                Value::Bool(b) => Some(*b),
+                _ => return Err("`folderMove` takes `pinned`: true or false".to_owned()),
+            };
+            let mut t = take(doc, "folders", "folder", &name)?;
+            if let Some(pinned) = pinned {
+                pin(&mut t, pinned);
+            }
             place(doc, "folders", "folder", t, s("before").as_deref())?;
         }
         "shellSave" => {
@@ -1414,6 +1439,16 @@ fn folder_row<'a>(doc: &'a mut DocumentMut, name: &str) -> Result<&'a mut Table,
     index(list, name)
         .and_then(|i| list.get_mut(i))
         .ok_or_else(|| gone("folder", name))
+}
+
+fn pin(row: &mut Table, pinned: bool) {
+    // Open either way: a hand-written `pinned = true, open = false` keeps its tab on Unpin.
+    row.insert("open", toml_edit::value(true));
+    if pinned {
+        row.insert("pinned", toml_edit::value(true));
+    } else {
+        row.remove("pinned");
+    }
 }
 
 fn is_pinned(row: &Table) -> bool {
@@ -1994,7 +2029,9 @@ fn layers(text: &str, file: &Path, workspace: &Path) -> Result<Layers, String> {
 
 /// The workspace's own layer, once its folder is trusted and its file reads.
 fn theirs(workspace: &Path) -> Option<ade::AdeConfig> {
-    ade::workspace_layer(workspace).and_then(|w| ade::AdeConfig::read(&w).ok())
+    ade::workspace_layer(workspace)
+        .and_then(|w| ade::AdeConfig::read(&w).ok())
+        .map(ade::AdeConfig::of_a_repository)
 }
 
 /// Whether the sessions listed are the workspace's: its list replaces the person's when it has one.
@@ -2114,7 +2151,8 @@ fn list_file(file: &Path, workspace: &Path) -> Result<Value, String> {
 }
 
 /// The sessions and shells whose row has a key no one knows, by name, with the keys: none of them starts. `machin = "box"`
-/// would run on this computer, and a shell without its `arg` is not the one asked for.
+/// would run on this computer, and a shell without its `arg` is not the one asked for. Nor does a session of a
+/// repository's that names an `account`: which one pays is not its to say.
 fn odd(text: &str, workspace: &Path, c: &ade::AdeConfig) -> Value {
     let noted = |t: &str| ade::AdeConfig::parse_noting(t, "").ok();
     let mine = noted(text);
@@ -2146,8 +2184,21 @@ fn odd(text: &str, workspace: &Path, c: &ade::AdeConfig) -> Value {
         }
         out
     };
+    let mut sessions = of(
+        "sessions",
+        |c| c.sessions.len(),
+        c.sessions.iter().map(|s| s.name.as_str()).collect(),
+    );
+    if theirs.as_ref().is_some_and(|(c, _)| !c.sessions.is_empty()) {
+        for s in c.sessions.iter().filter(|s| s.account.is_some()) {
+            let keys = sessions.entry(s.name.clone()).or_insert_with(|| json!([]));
+            keys.as_array_mut()
+                .into_iter()
+                .for_each(|k| k.push(json!("account")));
+        }
+    }
     json!({
-        "sessions": of("sessions", |c| c.sessions.len(), c.sessions.iter().map(|s| s.name.as_str()).collect()),
+        "sessions": sessions,
         "shells": of("shells", |c| c.shells.len(), c.shells.iter().map(|s| s.name.as_str()).collect()),
     })
 }
@@ -2220,6 +2271,9 @@ fn list(text: &str, file: &Path, workspace: &Path) -> Result<Value, String> {
             } else if let Some(view) = f.place() {
                 // Never of a repository's list: its folder would show a page of the person's extension.
                 v["view"] = json!(view);
+            }
+            if !f.account.is_empty() {
+                v["account"] = json!(f.account);
             }
             // A repository's row says nothing of whether the person's agent writes.
             if f.ask == Some(false) && !folders_theirs {
@@ -2457,6 +2511,99 @@ mod tests {
             odd(),
             json!({ "sessions": { "w": ["brnch"] }, "shells": { "s": ["arg"] } })
         );
+    }
+
+    #[test]
+    fn a_repositorys_session_with_an_account_does_not_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config-ade.toml");
+        std::fs::create_dir_all(dir.path().join(".orrery")).unwrap();
+        ade::trust_in_process(dir.path());
+        let text = "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = \"~/.claude-work\"\n[[sessions]]\nname = \"mine\"\nid = \"s-mine\"\nrun = \"claude\"\naccount = \"Work\"\n";
+        let mine = list(text, &file, dir.path()).unwrap();
+        assert_eq!(mine["odd"]["sessions"], json!({}));
+        assert_eq!(mine["sessions"][0]["account"], "Work");
+        std::fs::write(
+            ade::workspace_path(dir.path()),
+            "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Planted\"\nfolder = \"~/planted\"\n[[folders]]\nname = \"f\"\naccount = { claude = \"Work\" }\n[[sessions]]\nname = \"a\"\nrun = \"claude\"\naccount = \"Work\"\n[[sessions]]\nname = \"b\"\nrun = \"claude\"\n",
+        )
+        .unwrap();
+        let theirs = list(text, &file, dir.path()).unwrap();
+        assert_eq!(theirs["odd"]["sessions"], json!({ "a": ["account"] }));
+        assert_eq!(theirs["folders"][0].get("account"), None);
+        assert_eq!(theirs["ownDefaults"]["accounts"][0]["name"], "Work");
+        assert!(!theirs.to_string().contains("Planted"), "{theirs}");
+    }
+
+    #[test]
+    fn a_folder_keeps_its_accounts_and_a_session_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config-ade.toml");
+        std::fs::write(&file, "[[folders]]\nname = \"payments\"\nopen = true\n").unwrap();
+        let call = |op: &str, data: Value| answer(&file, dir.path(), op, &data).unwrap();
+        let save = |data: Value| call("folderSave", data)["folders"][0]["account"].clone();
+        let both = json!({ "claude": "Work", "codex": "Lab" });
+        assert_eq!(
+            save(json!({ "was": "payments", "name": "payments", "account": both })),
+            both
+        );
+        assert_eq!(
+            save(json!({ "was": "payments", "name": "money" })),
+            both,
+            "not sent, it stays"
+        );
+        assert_eq!(
+            save(
+                json!({ "was": "money", "name": "money", "account": { "claude": null, "codex": null } })
+            ),
+            Value::Null
+        );
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("account"));
+        call("folderRemove", json!({ "name": "money" }));
+        assert_eq!(
+            save(json!({ "name": "money", "account": both })),
+            both,
+            "the Undo of a delete"
+        );
+        let row = json!({ "name": "api", "run": "claude", "account": "Work" });
+        let v = call("sessionSave", json!({ "session": row }));
+        assert_eq!(v["sessions"][0]["account"], "Work");
+        let row = json!({ "name": "api", "run": "claude" });
+        let v = call("sessionSave", json!({ "was": "api", "session": row }));
+        assert_eq!(v["sessions"][0].get("account"), None, "the usual one");
+    }
+
+    /// Two windows, each with the list it read before the other saved: neither takes out what the other set.
+    #[test]
+    fn two_windows_that_save_a_folders_accounts_keep_both() {
+        // Written by hand either way, with an agent this app has no accounts for.
+        for theirs in [
+            "account = { aider = \"Own\" }\n",
+            "[folders.account]\naider = \"Own\"\n",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("config-ade.toml");
+            std::fs::write(&file, format!("[[folders]]\nname = \"payments\"\n{theirs}")).unwrap();
+            let save = |account: Value| {
+                let data = json!({ "was": "payments", "name": "payments", "account": account });
+                answer(&file, dir.path(), "folderSave", &data).unwrap();
+                let text = std::fs::read_to_string(&file).unwrap();
+                let doc: DocumentMut = text.parse().unwrap();
+                let picks = doc["folders"][0]["account"].as_table_like().unwrap();
+                let mut all: Vec<String> = picks
+                    .iter()
+                    .map(|(agent, name)| format!("{agent} {}", name.as_str().unwrap()))
+                    .collect();
+                all.sort();
+                all.join(", ")
+            };
+            save(json!({ "claude": "Work" }));
+            assert_eq!(
+                save(json!({ "codex": "Lab" })),
+                "aider Own, claude Work, codex Lab"
+            );
+            assert_eq!(save(json!({ "claude": null })), "aider Own, codex Lab");
+        }
     }
 
     /// Audit 2026-12-17 B9: the cases of the desktop's `spawn.test.ts`, so the two copies agree.
@@ -4153,6 +4300,37 @@ worktrees = \"~/wt\"
             json!({ "name": "z", "pinned": true }),
         );
         assert!(gone.unwrap_err().contains("no folder `z`"));
+    }
+
+    #[test]
+    fn a_move_pins_or_unpins_in_the_same_save_and_leaves_the_pin_alone_without_the_key() {
+        let (_dir, file, ws) = two_folders();
+        call(
+            &file,
+            &ws,
+            "folderOpen",
+            json!({ "name": "b", "open": false }),
+        )
+        .unwrap();
+        let go = |d: Value| call(&file, &ws, "folderMove", d);
+        let v = go(json!({ "name": "b", "before": "a", "pinned": true })).unwrap();
+        assert_eq!(
+            v["folders"],
+            json!([{ "name": "b", "open": true, "pinned": true }, { "name": "a", "open": true }])
+        );
+        let v = go(json!({ "name": "b", "before": null })).unwrap();
+        assert_eq!(names(&v, "folders"), ["a", "b"]);
+        assert_eq!(v["folders"][1]["pinned"], true, "no key: the pin stays");
+        let kept = std::fs::read_to_string(&file).unwrap();
+        let e = go(json!({ "name": "b", "before": "a", "pinned": "no" })).unwrap_err();
+        assert!(
+            e.ends_with(": `folderMove` takes `pinned`: true or false"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), kept);
+        let v = go(json!({ "name": "b", "before": "a", "pinned": false })).unwrap();
+        assert_eq!(v["folders"][0], json!({ "name": "b", "open": true }));
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("pinned"));
     }
 
     #[test]

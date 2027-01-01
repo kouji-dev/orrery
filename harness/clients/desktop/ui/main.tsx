@@ -13,15 +13,15 @@ import { AgentTerminal } from "app/terminal.js";
 import { wire } from "app/wiring.js";
 import { OrreryTab } from "app/catalog/index.js";
 import { GRIP, H, TOP, W, belowOpen, body, bodyOf, paneIdOf, paneSize, setPaneSize, shownDesk, splitters, watchFocus, branchOf, centre, queueOpen, footerBlocks, innerOf, overlays, panelView, panelW, panelWidth, panes, placeFront, popupFrame, railFull, railOpen, railTab, railW, belowH, runOf, loadMode, sessionOf, setMode, sideOpen, termBox, terminalSize, toSize, toggleSplit, togglePanel, viewBlocks, viewOpen, mode } from "./shell.js";
-import { Confirm, Splitter, keptBehind, loadSessions, question } from "./bits.js";
+import { Confirm, Splitter, keptBehind, loadSessions, machineAway, question } from "./bits.js";
 import { TopBar } from "./topbar.js";
 import { Rail } from "./rail.js";
 import { sidebarBlocks } from "./sidebar.js";
 import { Strip } from "./strip.js";
 import { Empty, PaneLayers, Panes, changesFor, fileChanges, openChanges, sayRestored } from "./session.js";
 import { BelowPane, PopupFrame } from "./panes.js";
-import { paneKind, type Pane } from "./arrange.js";
-import { openWebPage, watchExtPanes } from "./ext-pane.js";
+import { paneKind } from "./arrange.js";
+import { openWebPage, watchCopies, watchExtPanes } from "./ext-pane.js";
 import { StatusBar, offerContinue, watchNotices, watchTrust } from "./statusbar.js";
 import { Feedback, feedbackOpen } from "./feedback-dialog.js";
 import { SkillsFirstStart } from "./skills.js";
@@ -31,18 +31,19 @@ import { openChangelog } from "./screens/changelog.js";
 import { runOwn, watchKeys } from "./keybind.js";
 import { Screens, watchScreens } from "./screens.js";
 import { act, draft, sessions } from "./sessions.js";
-import { remove } from "./lifecycle.js";
+import { notTyped, remove } from "./lifecycle.js";
 import { watchWritten } from "./session-menu.js";
 import { ThreadsHost } from "./comments.js";
 import { watchThreads } from "./thread-store.js";
 import { viewKeyOf } from "./arrange.js";
-import { closePane, closeTab as closeDeskTab, focusPane, focusedPane, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, viewSessionOf, watchTabs } from "./tabs.js";
+import { closePane, closeTab as closeDeskTab, focusPane, focusedPane, frontSession, inPlace, liveTabs, loadTabs, openSession, paneHooks, sessionFront, shownFolder, watchTabs } from "./tabs.js";
 import { sessionTab } from "./pane.js";
 import { boot, bootMinMs, covered, noBoot, nodeReady, quit, restoreFrom } from "./boot.js";
 import { WinButtons } from "./winbuttons.js";
 import { Boot } from "./boot-screen.js";
 import { restartNow, watchHeal } from "./heal.js";
 import { tween } from "./shell.js";
+import { DescribeFirst, describeFirst } from "./describe.js";
 import { watchConfig } from "./config-sync.js";
 import { watchFeedbackAsks } from "./feedback-ask.js";
 import { keyed, watchSessionActions } from "./session-actions.js";
@@ -89,7 +90,6 @@ function FolderEmpty() {
         <Icon name="folder" size={18} tone="d2" />
       </View>
       <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>No session open in this folder</Text>
-      <Text style={{ color: palette.d, textAlign: "center", maxWidth: 360 }}>{`Open one from the list at the start of the strip above, or start a new one in ${shownFolder() ?? "it"}.`}</Text>
       <View style={{ marginTop: 6 }}>
         <Button text="New session…" icon="plus" kind="primary" onPress={start} />
       </View>
@@ -112,26 +112,16 @@ function App() {
   // What a view is told of the focused session besides its tab (decision 0164 §6): what runs in it, its branch.
   focusExtra.shell = (t) => (sessionOf(t) ? runOf(t) === null : isShell(t.command));
   focusExtra.of = (t) => ({ run: runOf(t), branch: branchOf(t) || null });
-  const terminalIn = (p: Pane | undefined) => (p?.session && paneKind(p) === "terminal" ? p.session : undefined);
-  /** Each tab's pane whose session the views follow (its id: a rename keeps it). */
-  const had = new Map<string, string>();
   focusExtra.stopped = () => {
-    const d = shownDesk();
+    const name = frontSession();
+    const t = name ? sessionTab(name) : undefined;
     // A view's tab reads the session it was opened on, running or not (UX A23): never another one's data.
-    const on = d ? viewSessionOf(d.id) : undefined;
-    if (on) return sessionTab(on);
-    const ps = d?.panes ?? [];
-    const p = ps.find((x) => x.id === focusedPane()) ?? ps[0];
-    // A web or an extension pane is no session: the views keep the one they had in this tab, stopped or not.
-    const of = (terminalIn(p) && p) || ps.find((x) => terminalIn(x) && x.id === had.get(d!.id)) || ps.find(terminalIn);
-    for (const id of had.keys()) if (!liveTabs().some((x) => x.id === id)) had.delete(id);
-    if (of) had.set(d!.id, of.id);
-    const t = of ? sessionTab(of.session) : undefined;
-    return t && !tabs().includes(t) ? t : undefined;
+    return t && (viewKeyOf(shownDesk()) || !tabs().includes(t)) ? t : undefined;
   };
   // Before `wire`: its focus post carries `desk` from the start, and a view's tabs call finds the desktop's panes.
   watchExtPanes();
   const wired = wire(terminalSize);
+  watchCopies();
   const { closing, closePopup, runCommand } = wired;
   paneHooks.run = wired.runAsked;
   // After `wire`: the heal takes back the app's `node.lost` line while this window replaces the node (decision 0180).
@@ -343,6 +333,7 @@ function App() {
       {/* A question before something is removed or stopped: last, so it is over the bars and any screen. */}
       {question() ? <Confirm /> : null}
       {feedbackOpen() ? <Feedback /> : null}
+      {describeFirst() ? <DescribeFirst /> : null}
       <SkillsFirstStart />{/* Orrery's skill, asked once on the first start (decision 0189 §6) */}
       {/* In a window the agent's terminal is a real control: hidden behind a screen it kept the keys. */}
       {/* Not for a screen that is its own search field (Commands, Go to): that field takes the keys itself, and
@@ -387,6 +378,7 @@ function App() {
               // A key only: a paste, or what the terminal answers a program, is no typing.
               if (isKey(data)) keyed();
               if (keptBehind(data)) return true;
+              if (machineAway(t().machine)) return notTyped(t()), true;
               // A web pane focused beside it too: a press on a terminal gives it the field's focus, not its pane's.
               const pane = (current()?.id !== t().id || webFocused()) && paneIdOf(t());
               if (pane) focusPane(pane);

@@ -448,12 +448,12 @@ fn three(beta: &str) -> String {
     )
 }
 
-/// Pin, from the tab's menu, on the second folder: its tab is first in the top bar and says it is pinned, its row in
-/// the sidebar does not move, the folder in front stays in front, a session that names no folder still shows under
+/// Pin, from the tab's menu, on the second folder: its tab is first in the top bar and says it is pinned, its row is
+/// first in the sidebar too, the folder in front stays in front, a session that names no folder still shows under
 /// the first folder of the list (not the first of the bar), and another folder closing does not move the pinned tab.
 /// Over a store answered here, since the host's own gives every session a folder.
 #[test]
-fn pinning_a_folder_puts_its_tab_first_and_leaves_its_row_in_place() {
+fn pinning_a_folder_puts_its_tab_and_its_row_first() {
     let node = Node::new();
     // (beta pinned, gamma open)
     let state = std::sync::Arc::new(std::sync::Mutex::new((false, true)));
@@ -493,7 +493,10 @@ fn pinning_a_folder_puts_its_tab_first_and_leaves_its_row_in_place() {
         tab_x(&app, "alpha") < tab_x(&app, "beta") && tab_x(&app, "beta") < tab_x(&app, "gamma"),
         "nothing pinned: the bar is in the list's order"
     );
-    let rows = ["alpha", "beta", "gamma"].map(|f| row_y(&app, f));
+    assert!(
+        row_y(&app, "alpha") < row_y(&app, "beta") && app.screen().id("text:Others").is_err(),
+        "nothing pinned: the sidebar has no group"
+    );
     app.wait_for("label:Close folder beta").unwrap();
 
     app.right_click("id:folder-tab:beta").unwrap();
@@ -511,11 +514,8 @@ fn pinning_a_folder_puts_its_tab_first_and_leaves_its_row_in_place() {
         tab_x(&app, "beta") < tab_x(&app, "alpha") && tab_x(&app, "alpha") < tab_x(&app, "gamma"),
         "the pinned tab is first, the others in the list's order"
     );
-    assert_eq!(
-        ["alpha", "beta", "gamma"].map(|f| row_y(&app, f)),
-        rows,
-        "no row of the sidebar moved"
-    );
+    let ys = ["Pinned", "beta", "Others", "alpha", "gamma"].map(|f| row_y(&app, f));
+    assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
     app.wait_for("id:rail >> label:Folder beta, ~, 1 session, pinned")
         .unwrap();
     // alpha is still in front, and the session that names no folder is still under it: the list's first folder.

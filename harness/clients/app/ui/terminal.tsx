@@ -8,7 +8,7 @@ import { attachTerminal, type Elsewhere } from "./attach.js";
 
 /** The terminals, by tab id, drawn at another client's size: their pane says so. */
 export const sizedElsewhere = signal<Record<string, boolean>>({});
-import { alive, CH, CW, askFrom, fromNode, LOCAL, refocus, say, screen, viewFocus, type Tab } from "./state.js";
+import { alive, CH, CW, askFrom, fromNode, LOCAL, pressing, refocus, say, screen, viewFocus, type Tab } from "./state.js";
 import { Chip, Close, desktop, ds, IconButton, lookName, palette, SearchField } from "./sdk/ui.js";
 import { ANSI_DARK, ANSI_LIGHT, asText, caretShape, caretStyle, cellAt, clipboardWrites, copyAtRelease, colourReplies, colourState, dragStep, findMatches, fittedFontSize, isKey, MATCH_CAP, pathOfUri, quotePath, textBetween, titles, trackModes, urlAt, windowColours, type Caret, type Cell, type DragState, type Match, type Modes, type TermColours } from "./sgr.js";
 import { caretLit, caretWake, windowActive } from "./caret.js";
@@ -227,7 +227,8 @@ export function AgentTerminal(p: {
   };
   effect(() => {
     refocus();
-    if (wants()) focusSoon();
+    // Not for a press in the shell: a field it was in would lose the keys, and on a Mac a drag begun here its selection.
+    if (wants() && !pressing.now) focusSoon();
   });
   // Focus reports (a window's, `?1004`): the keys here in a focused window is "in". As xterm, turning them on sends
   // nothing; then only a change is sent, so never the same report twice in a row.
@@ -407,7 +408,9 @@ export function AgentTerminal(p: {
         onPress={() => (p.onPressed?.(), term?.focus())}
         // The right button opens no menu here: the program has it, pressed and let go.
         onContextMenu={(e: any) => {
-          if (copySelection()) return;
+          const copied = copySelection();
+          term?.focus();
+          if (copied) return;
           send("down", e, "right");
           send("up", e, "right");
         }}
@@ -415,9 +418,14 @@ export function AgentTerminal(p: {
           if (!e.pressedButton) shiftNow(!!e.modifiers?.shift);
           step("move", e);
         }}
-        onMouseUp={(e: any) => e?.button === "left" && step("up", e)}
+        // A drag is no `onPress`: begun here, it brings the keys as it ends (`focusSoon` waits for no press).
+        onMouseUp={(e: any) => {
+          if (e?.button !== "left") return;
+          if (drag.press) term?.focus();
+          step("up", e);
+        }}
         // Let go outside, it is not heard: what is marked is taken as the pointer leaves.
-        onMouseLeave={() => drag.press && take()}
+        onMouseLeave={() => drag.press && (term?.focus(), take())}
         // A notch is a line; a touchpad's points add up to one. At most 10 reports a turn.
         onWheel={(e: any) => {
           wheel += e.deltaMode === "lines" ? e.delta.y : e.delta.y / lineHeight;
@@ -628,7 +636,12 @@ export function AgentTerminal(p: {
       // (its Terminal's own root takes neither prop), so this box is that view.
       selectable
       onSelectionChange={(e: any) => selectionChanged(String(e?.text ?? ""))}
-      onContextMenu={() => copySelection() || (pasteClipboard(), true)}
+      // The keys come with it: the pane pressed has the frame, and Enter after a paste is this program's.
+      onContextMenu={() => {
+        const copied = copySelection();
+        term?.focus();
+        return copied || (pasteClipboard(), true);
+      }}
       // Always laid out at the agent's box, shown or not: a hidden one sits out of sight at the same size.
       // Taken out of the layout instead (`display: none`), nsh shrank it to one row and the program was
       // resized on every change of tab and every panel opened: a full redraw each time for a CLI like

@@ -2,10 +2,12 @@
 // same word for word, as `[action.<id>]` in orrery.toml (test/actions.test.ts compares the two). Served by the tree
 // (`serveActions`, called from tree.tsx) because that surface is loaded with the app; the editor pane is not, until a
 // file is open. What only the pane knows (the text of an unsaved file) is asked of it with `files.pane-save`, which
-// the pane describes in code and does not expose.
+// the pane describes in code and does not expose. Not exposed either: `files.write`, what another extension's view writes
+// a file with (Search's Replace), which must ask for `ui = ["run:files.write"]`.
 //
 // The session is the asking terminal's (`caller.session`): its folder, never the focused one's. A path is relative to
-// that folder, or absolute inside it; one outside it is refused. A refusal throws what went wrong and what to do.
+// that folder, or absolute inside it; one outside it is refused, and so is a session on another machine than the tree
+// reads (the one in front's). A refusal throws what went wrong and what to do.
 //
 // Limits:
 // - A file opens in the Files pane of the tab in front, not of the asking session's tab.
@@ -37,6 +39,7 @@ import {
   type Form,
   type Problem,
 } from "./files";
+import { writeOver } from "./history";
 import { isMarkdown } from "./markdown";
 
 const TREE = "files.reveal-in-tree";
@@ -175,6 +178,18 @@ export const PANE_SAVE: Action = {
   returns: { path: "string", saved: "boolean" },
 };
 
+/**
+ * A file written for another view, with the check and the local history of a save. `base` is what that view read, `machine` where; with no
+ * `text` nothing is looked at or written: the answer says Files is there. A file left alone answers `why` and `fix`.
+ */
+export const WRITE: Action = {
+  id: "files.write",
+  title: "Write a file another view changed",
+  description: "Writes a file's whole text while it still holds base, after a copy of it went to local history.",
+  input: { root: "string", path: "string", base: "string", text: { type: "string", optional: true }, machine: { type: "string", optional: true } },
+  returns: { written: "boolean", why: { type: "string", optional: true }, fix: { type: "string", optional: true } },
+};
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /** An error that says what went wrong and what to do. */
@@ -198,6 +213,14 @@ export function sessionOf(caller: Caller, list: readonly Agent[] = agents(), fro
   }
   if (!front) throw new Error("No session is focused. Run it from a session's terminal (it sets ORRERY_SESSION), or focus a session, then run it again.");
   return { id: front.id, root: front.cwd, machine: front.machine };
+}
+
+/** `sessionOf`, for what reads or writes the disk here: the tree's calls run on the machine of the session in front. */
+function onDisk(caller: Caller): Session {
+  const s = sessionOf(caller);
+  const at = focused()?.machine;
+  if (at && at !== s.machine) throw new Error(`Session ${s.id} runs on ${s.machine}, but Files reads on the focused session's machine (${at}). Focus a session on ${s.machine}, then run it again.`);
+  return s;
 }
 
 const ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/])/;
@@ -258,7 +281,7 @@ export function serveActions(tree: TreeHooks): () => void {
   const on = <I extends Record<string, unknown>, R>(a: Action, h: (input: I, caller: Caller) => R | Promise<R>) => command<I, R>(a, h);
   const show = (a: Action, form: Form, view: string) =>
     on<{ path: string }, { path: string; view: string }>(a, async ({ path }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       await fileAt(s.root, abs, path);
       if (form === "preview" && !isMarkdown(abs)) throw new Error(`${relative(s.root, abs)} is not a Markdown file (.md, .markdown). Open it with files.open instead.`);
@@ -271,7 +294,7 @@ export function serveActions(tree: TreeHooks): () => void {
 
   const stops = [
     on<{ path: string; line?: number }, { path: string }>(OPEN, async ({ path, line }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       await fileAt(s.root, abs, path);
       if (line !== undefined && !(Number.isInteger(line) && line >= 1)) throw new Error("line counts from 1. Pass a whole number, or leave it out.");
@@ -281,7 +304,7 @@ export function serveActions(tree: TreeHooks): () => void {
     }),
 
     on<{ path: string }, { path: string }>(REVEAL_IN_TREE, async ({ path }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       const shown = tree.shown();
       if (!shown || !samePath(shown, s.root))
@@ -320,8 +343,20 @@ export function serveActions(tree: TreeHooks): () => void {
       throw said(problem(r, "Open the file's tab in the app so its pane loads, then run it again."));
     }),
 
+    on<{ root: string; path: string; base: string; text?: string; machine?: string }, { written: boolean; why?: string; fix?: string }>(WRITE, async ({ root, path, base, text, machine }) => {
+      const abs = resolvePath(root, path);
+      if (text === undefined) return { written: false };
+      // The tree's calls run on the focused session's machine.
+      const here = focused()?.machine;
+      if (machine && here && machine !== here) return { written: false, why: `It is on ${machine}, and the session in front is on ${here}.`, fix: `Bring a session of ${machine} in front, then try again.` };
+      const unsaved = desk.findPanes({ kind: EDITOR }).some((p) => p.items.some((i) => i.dirty && samePath(openOf(i).path, abs)));
+      if (unsaved) return { written: false, why: "It has unsaved edits in Files.", fix: "Save or close it there first." };
+      const r = await writeOver(root, abs, base, text);
+      return r.ok ? { written: true } : { written: false, why: r.why, fix: r.fix };
+    }),
+
     on<{ path: string }, { path: string }>(NEW_FILE, async ({ path }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       const dir = parentOf(abs);
       const why = badName(baseName(abs), await siblings(dir, `Cannot read ${relative(s.root, dir)}`));
@@ -332,7 +367,7 @@ export function serveActions(tree: TreeHooks): () => void {
     }),
 
     on<{ path: string }, { path: string }>(NEW_FOLDER, async ({ path }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       const dir = parentOf(abs);
       const why = badName(baseName(abs), await siblings(dir, `Cannot read ${relative(s.root, dir)}`));
@@ -343,7 +378,7 @@ export function serveActions(tree: TreeHooks): () => void {
     }),
 
     on<{ path: string; name: string }, { path: string }>(RENAME, async ({ path, name }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       if (!(await entryOf(abs))) throw new Error(`${relative(s.root, abs)} does not exist. Check the name, then run it again.`);
       const others = (await siblings(parentOf(abs), "Cannot read its folder")).filter((n) => n !== baseName(abs));
@@ -355,7 +390,7 @@ export function serveActions(tree: TreeHooks): () => void {
     }),
 
     on<{ path: string; confirm: boolean }, { path: string }>(DELETE, async ({ path, confirm }, caller) => {
-      const s = sessionOf(caller);
+      const s = onDisk(caller);
       const abs = resolvePath(s.root, path);
       if (confirm !== true)
         throw new Error(`Deleting ${relative(s.root, abs)} cannot be undone: a folder goes with everything in it, and there is no recycle bin. Run it again with confirm set to true if you mean it.`);
@@ -375,6 +410,7 @@ export function serveActions(tree: TreeHooks): () => void {
     on<{ path?: string }, { path: string }>(REVEAL_IN_MANAGER, async ({ path }, caller) => {
       const s = sessionOf(caller);
       if (s.machine !== "local") throw new Error(`The file manager opens on this computer only, and this session runs on ${s.machine}. Use files.open to see the file in the app.`);
+      onDisk(caller);
       const abs = path ? resolvePath(s.root, path, true) : s.root;
       must(await revealPath(abs));
       return { path: abs };

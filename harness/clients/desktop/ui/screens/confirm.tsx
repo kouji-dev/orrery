@@ -40,7 +40,6 @@ export function Quit() {
       onClose={shut}
       footer={[<Button text="Stop all and quit" onPress={stopAllAndQuit} />, <Button text="Close window" kind="primary" onPress={close} />]}
     >
-      <Text style={{ color: palette.d2 }}>Your sessions run in Orrery's background service, not in this window. Open Orrery again and they are back as you left them: folders, sessions and what runs in them.</Text>
       {notStopped().map((why) => <Text style={{ numberOfLines: 4, color: palette.er }}>{`✗ ${why}`}</Text>)}
       <View style={{ borderRadius: radius.sm, borderWidth: 1, borderColor: ds.hair, flexDirection: "column", overflow: "hidden" }}>
         {running().slice(0, 8).map((t, i) => (

@@ -57,7 +57,7 @@ export const installing = () => update().state === "downloading" || (update().st
 export const installLabel = () =>
   !installing() ? "Install and restart" : update().state === "ready" ? "Restarting…" : update().percent != null ? `Downloading ${update().percent}%` : "Downloading…";
 /** What holds it back. Empty: the window had not said yet what is unsaved. */
-const heldBy = () => (update().waiting?.length ? `${unsavedLine(update().waiting!)} Save ${update().waiting!.length === 1 ? "it" : "them"}, then press Update now.` : "Press Update now to install it.");
+const heldBy = () => (update().waiting?.length ? `${unsavedLine(update().waiting!)} Save ${update().waiting!.length === 1 ? "it" : "them"}, then press Update now.` : "");
 let watching = false;
 /** Asks the host once and then listens. Called by the shell. */
 export function watchUpdates() {
@@ -160,7 +160,7 @@ export function UpdatePopup(p: { open: (mode: "update") => void }) {
   const title = () =>
     u().state === "downloading" ? `Downloading Orrery ${offered()}…` : waits() ? `Orrery ${offered()} is ready` : u().state === "ready" ? "Restarting to finish the update…" : failed() ? "The update did not install" : `Orrery ${offered()} is out`;
   const sub = () =>
-    failed() ? (u().error ?? "Try again.") : waits() ? heldBy() : u().state === "ready" ? "Sessions keep running." : u().state === "downloading" ? "" : `You have ${u().current ?? "an older version"}. Sessions keep running while it updates.`;
+    failed() ? (u().error ?? "Try again.") : waits() ? heldBy() : installing() ? "" : `You have ${u().current ?? "an older version"}.`;
   return (
     <View
       accessibilityLabel="Update"

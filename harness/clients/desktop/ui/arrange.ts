@@ -129,6 +129,16 @@ export interface Item {
   dirty?: boolean;
   props?: Record<string, unknown>;
 }
+/** The session an extension's pane or a view's tab is on (decision 0219): its calls and its `focused()` are this one's. Never saved. */
+export interface Owner {
+  /** Its name; "": none, so this computer. */
+  session: string;
+  machine: string;
+  /** What the machine's name stood for (`tabs.ts`' `atOf`): added again with another address, it is another computer. None: not known yet. */
+  at?: string;
+  /** Deleted, or no longer on that machine: a later session of the name is another one. */
+  gone?: true;
+}
 export interface Pane {
   id: string;
   /** The session it shows; an extension pane has a key of its own here (`pane:<id>`), so every move treats it as any pane. */
@@ -145,7 +155,11 @@ export interface Pane {
   state?: string;
   icon?: string;
   badge?: string;
+  /** An extension pane's session; none: restored, and which one is not known (`bindIn`). */
+  owner?: Owner;
 }
+/** Both on one computer, as far as is known. */
+export const sameMachine = (a: Owner, b: Owner) => a.machine === b.machine && (a.at === undefined || b.at === undefined || a.at === b.at);
 /** What a pane shows: its extension's kind, or `terminal`. */
 export const paneKind = (p: Pane): string => p.kind ?? "terminal";
 export const isExt = (p: Pane) => p.kind !== undefined;
@@ -157,7 +171,7 @@ export interface DeskTab {
   split: "row" | "column";
   panes: Pane[];
   /** A view's tab (a view placed `tab`): its key and title; never in a group; saved as `[[tabs]] view`. */
-  view?: { key: string; title: string };
+  view?: { key: string; title: string; owner?: Owner };
   /** The folder it shows under (decision 0179) when nothing in it says one: a view's tab, or extension panes alone. */
   folder?: string;
 }
@@ -360,6 +374,8 @@ export interface PaneOpts {
   items?: boolean;
   title?: string;
   icon?: string;
+  /** The session it is opened on: `once` finds a pane on the same machine only (or `of` itself). */
+  owner?: Owner;
 }
 /** A new extension pane: its session is `pane:<id>`, its tab (when it gets one) `<id>/tab`; `id` is unique in the layout. */
 const extPane = (id: string, kind: string, o: PaneOpts): Pane => ({
@@ -370,6 +386,7 @@ const extPane = (id: string, kind: string, o: PaneOpts): Pane => ({
   ...(o.items ? { items: [] } : {}),
   ...(o.title !== undefined ? { title: o.title } : {}),
   ...(o.icon !== undefined ? { icon: o.icon } : {}),
+  ...(o.owner ? { owner: o.owner } : {}),
 });
 const paneIn = (l: Lay, pane: string) => l.tabs.flatMap((t) => t.panes).find((p) => p.id === pane);
 const mapPane = (l: Lay, pane: string, f: (p: Pane) => Pane): Lay => ({ ...l, tabs: l.tabs.map((t) => (t.panes.some((p) => p.id === pane) ? { ...t, panes: t.panes.map((p) => (p.id === pane ? f(p) : p)) } : t)) });
@@ -377,15 +394,16 @@ const mapPane = (l: Lay, pane: string, f: (p: Pane) => Pane): Lay => ({ ...l, ta
 /** An extension pane of `kind` (decision 0184 §5): the one already there (`once`), else a new one beside `of` or in its own tab. `passed`: a tab `once` does not look in (a place's). Returns the pane's id. */
 export function openPaneIn(l: Lay, kind: string, o: PaneOpts, id: string, folderOf: (t: DeskTab) => string | undefined = (t) => t.folder, passed: (t: DeskTab) => boolean = () => false): { lay: Lay; pane: string } {
   const front = l.tabs.find((t) => t.id === l.shown);
+  const fits = (p: Pane) => paneKind(p) === kind && (!o.owner || p.id === o.of || (!!p.owner && sameMachine(p.owner, o.owner)));
   if (front && o.once === "tab" && !passed(front)) {
-    const had = front.panes.find((p) => paneKind(p) === kind);
+    const had = front.panes.find(fits);
     if (had) return { lay: { ...l, focus: had.id }, pane: had.id };
   }
   // A tab with no folder is in none: `once: "folder"` needs a folder to match, else it opens as `beside`.
   const f = front ? folderOf(front) : undefined;
   if (front && o.once === "folder" && f !== undefined) {
     for (const t of [front, ...l.tabs]) {
-      const had = folderOf(t) === f && !passed(t) ? t.panes.find((p) => paneKind(p) === kind) : undefined;
+      const had = folderOf(t) === f && !passed(t) ? t.panes.find(fits) : undefined;
       if (had) return { lay: { ...l, shown: t.id, focus: had.id }, pane: had.id };
     }
   }
@@ -606,7 +624,7 @@ const stays = (id: string | undefined) => !!id && !id.startsWith("n-");
 /**
  * The sessions' list changed. A row whose id stays and whose name changed is a rename: its panes follow, however many
  * in one answer. Where no id says (none, or one made from the name), one gone and one new is a rename, as before ids.
- * The rest that are gone: their panes go. A row whose id stays is gone when its id is, not its name: another may have
+ * The rest that are gone: their panes go, and what an extension has open on one is marked `gone`. A row whose id stays is gone when its id is, not its name: another may have
  * taken the name in the same answer.
  */
 export function followIn(l: Lay, before: Listed[], after: Listed[]): Lay {
@@ -633,9 +651,69 @@ export function followIn(l: Lay, before: Listed[], after: Listed[]): Lay {
   if (!renamed.size && !gone.length) return l;
   // The gone ones' panes first, by their old names: a renamed session may hold one of those names after.
   const kept = gone.length ? lift(l, gone.map((r) => r.name)) : l;
+  const lost = new Set(gone.map((r) => r.name));
+  const on = <T extends { owner?: Owner }>(x: T): T => {
+    const o = x.owner;
+    if (!o || o.gone) return x;
+    const to = renamed.get(o.session);
+    return to !== undefined ? { ...x, owner: { ...o, session: to } } : lost.has(o.session) ? { ...x, owner: { ...o, gone: true } } : x;
+  };
+  /** Its title ends with its session's name (`viewOnSession`). */
+  const named = (v: NonNullable<DeskTab["view"]>) => {
+    const [was, to] = [v.owner?.session, on(v)];
+    return was && to.owner!.session !== was && v.title.endsWith(` · ${was}`) ? { ...to, title: v.title.slice(0, -was.length) + to.owner!.session } : to;
+  };
   // One pass: two sessions that take each other's name both keep their pane.
-  const tabs = kept.tabs.map((t) => ({ ...t, panes: t.panes.map((p) => (renamed.has(p.session) ? { ...p, session: renamed.get(p.session)! } : p)) }));
+  const tabs = kept.tabs.map((t) => ({ ...t, ...(t.view ? { view: named(t.view) } : {}), panes: t.panes.map((p) => (renamed.has(p.session) ? { ...p, session: renamed.get(p.session)! } : on(p))) }));
   return gone.length ? settle({ ...kept, tabs }, l) : { ...l, tabs };
+}
+/** Marks `gone` what is on a session that is not on its machine any more. `ownerOf`: a session with its machine now; none: there is no such session. */
+export function goneIn(l: Lay, ownerOf: (session: string) => Owner | undefined): Lay {
+  const off = (o: Owner | undefined) => {
+    const is = o?.session && !o.gone ? ownerOf(o.session) : o;
+    return !!o && (!is || !sameMachine(o, is));
+  };
+  if (!l.tabs.some((t) => off(t.view?.owner) || t.panes.some((p) => off(p.owner)))) return l;
+  const mark = <T extends { owner?: Owner }>(x: T): T => (off(x.owner) ? { ...x, owner: { ...x.owner!, gone: true } } : x);
+  return { ...l, tabs: l.tabs.map((t) => ({ ...t, ...(t.view ? { view: mark(t.view) } : {}), panes: t.panes.map(mark) })) };
+}
+/** Each owner told what its machine's name stands for (`atOf`), once that is known. No change: `l` itself. */
+export function noteIn(l: Lay, atOf: (machine: string) => string | undefined): Lay {
+  let noted = false;
+  const note = <T extends { owner?: Owner }>(x: T): T => {
+    const o = x.owner;
+    const at = o?.session && !o.gone && o.at === undefined ? atOf(o.machine) : undefined;
+    if (at === undefined) return x;
+    noted = true;
+    return { ...x, owner: { ...o!, at } };
+  };
+  const tabs = l.tabs.map((t) => ({ ...t, ...(t.view ? { view: note(t.view) } : {}), panes: t.panes.map(note) }));
+  return noted ? { ...l, tabs } : l;
+}
+/**
+ * The extension panes with no session take the first one in their tab: a restored pane any, one that is known to have been
+ * on a machine only one there. With none in its tab a restored pane takes what `alone` says (undefined: it cannot be
+ * known). `skip`: a tab whose page is beside no session. No change: `l` itself.
+ */
+export function bindIn(l: Lay, skip: (t: DeskTab) => boolean, alone: (t: DeskTab) => Owner | undefined, ownerOf: (session: string) => Owner | undefined): Lay {
+  let bound = false;
+  const tabs = l.tabs.map((t) => {
+    if (skip(t)) return t;
+    const here = t.panes.flatMap((p) => {
+      const o = isExt(p) ? undefined : ownerOf(p.session);
+      return o ? [o] : [];
+    });
+    const panes = t.panes.map((p) => {
+      const was = p.owner;
+      if (!isExt(p) || (was?.session && !was.gone)) return p;
+      const owner = here.find((o) => !was || sameMachine(o, was)) ?? (was ? undefined : alone(t));
+      if (!owner) return p;
+      bound = true;
+      return { ...p, owner };
+    });
+    return { ...t, panes };
+  });
+  return bound ? { ...l, tabs } : l;
 }
 /**
  * `[[tabs]]` read: a pane whose session is gone dropped (`known` null: all kept), at most three, one shown. A view's tab

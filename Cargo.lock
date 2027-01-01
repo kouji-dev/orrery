@@ -6306,6 +6306,7 @@ dependencies = [
  "orrery-ext-api",
  "orrery-host-wasm",
  "orrery-mods",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "orrery-registry",

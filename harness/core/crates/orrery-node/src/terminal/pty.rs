@@ -22,7 +22,8 @@ pub const TERMINAL_ENV: &str = "ORRERY_TERMINAL";
 /// parents; a program can change it, so nothing is ended for it.
 pub const TERMINAL_RUN_ENV: &str = "ORRERY_TERMINAL_RUN";
 
-pub use orrery_proto::terminal::{NODE_ID_ENV, SESSION_ENV};
+use orrery_proto::terminal::TerminalAccount;
+pub use orrery_proto::terminal::{ACCOUNT_VARS_ENV, NODE_ID_ENV, PROOF_ENV, SESSION_ENV};
 
 /// What to start.
 pub struct Spec<'a> {
@@ -32,6 +33,8 @@ pub struct Spec<'a> {
     pub args: &'a [String],
     /// Its launcher's variables; the ones below win over them.
     pub env: &'a std::collections::BTreeMap<String, String>,
+    /// The account its agent runs on, over `env`; `None`: the usual one.
+    pub account: Option<&'a TerminalAccount>,
     /// Its size.
     pub size: TerminalSize,
     /// The terminal's id, put in [`TERMINAL_ENV`].
@@ -42,6 +45,9 @@ pub struct Spec<'a> {
     pub session: &'a str,
     /// The node starting it, put in [`NODE_ID_ENV`]; `None`: the variable is removed.
     pub node: Option<&'a str>,
+    /// The proof of its own `id`, put in [`PROOF_ENV`], whatever `session` says: who opens a terminal names the session,
+    /// and must not read another one's proof in it. `None`: the variable is removed.
+    pub proof: Option<&'a str>,
 }
 
 /// A running (or ended) program in a pseudo-terminal.
@@ -54,6 +60,8 @@ pub struct Pty {
     pid: Option<u32>,
     /// When that process started ([`orrery_platform::Born`]), read while its id could be nobody else's.
     started: Option<u64>,
+    /// What its account took away, by name.
+    without: Vec<String>,
 }
 
 /// The folder `cwd` names, or the node's own; refused when it is not a folder.
@@ -88,6 +96,22 @@ fn takes(name: &str, value: &str) -> bool {
         && !upper.starts_with("ORRERY_")
 }
 
+/// Puts `account` over what `cmd` has, read again from the registry on Windows. Answers the names that said something and
+/// are gone.
+fn move_to(cmd: &mut CommandBuilder, account: &TerminalAccount) -> Vec<String> {
+    let mut without = Vec::new();
+    for name in &account.unset {
+        if cmd.get_env(name).is_some_and(|v| !v.is_empty()) {
+            without.push(name.clone());
+        }
+        cmd.env_remove(name);
+    }
+    for (name, value) in &account.env {
+        cmd.env(name, value);
+    }
+    without
+}
+
 impl Pty {
     /// Start `spec` in `cwd`; each chunk it prints goes to `output`, in order,
     /// on its own thread, then its exit code to `exit` once the output is drained.
@@ -110,6 +134,14 @@ impl Pty {
         for (name, value) in spec.env.iter().filter(|(n, v)| takes(n, v)) {
             cmd.env(name, value);
         }
+        let without = spec.account.map_or_else(Vec::new, |a| move_to(&mut cmd, a));
+        match spec.account {
+            Some(a) => cmd.env(
+                ACCOUNT_VARS_ENV,
+                a.env.keys().cloned().collect::<Vec<_>>().join(","),
+            ),
+            None => cmd.env_remove(ACCOUNT_VARS_ENV),
+        }
         // What its hooks name it by (`orrery node notify`, decision 0151).
         cmd.env(TERMINAL_ENV, spec.id);
         cmd.env(TERMINAL_RUN_ENV, spec.run);
@@ -120,21 +152,15 @@ impl Pty {
             // Never a value the node itself inherited from the shell that started it.
             None => cmd.env_remove(NODE_ID_ENV),
         }
+        match spec.proof {
+            Some(proof) => cmd.env(PROOF_ENV, proof),
+            None => cmd.env_remove(PROOF_ENV),
+        }
         // `orrery` in that hook is this node's own program, whatever else of that name the machine has: on
         // Windows the terminal's PATH is read again from the registry, where an older `orrery` may come
         // first; it refuses `node notify`, and the CLI takes that for "block this prompt".
-        if let Some(dir) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(PathBuf::from))
-        {
-            let base = cmd
-                .get_env("PATH")
-                .map(std::ffi::OsStr::to_os_string)
-                .or_else(|| std::env::var_os("PATH"))
-                .unwrap_or_default();
-            if let Some(path) = own_first(&dir, &base) {
-                cmd.env("PATH", path);
-            }
+        if let Some(path) = path_to_orrery(cmd.get_env("PATH")) {
+            cmd.env("PATH", path);
         }
         if std::env::var_os("TERM").is_none() {
             cmd.env("TERM", "xterm-256color");
@@ -173,6 +199,7 @@ impl Pty {
             master: Arc::new(Mutex::new(Some(pair.master))),
             writer: Mutex::new(writer),
             killer: Mutex::new(child.clone_killer()),
+            without,
         };
         let id = spec.id;
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
@@ -219,6 +246,12 @@ impl Pty {
         self.pid.zip(self.started)
     }
 
+    /// The variables its account took away: names, never a value.
+    #[must_use]
+    pub fn without(&self) -> &[String] {
+        &self.without
+    }
+
     /// Keys to the program.
     ///
     /// # Errors
@@ -257,6 +290,17 @@ fn pty_size(size: TerminalSize) -> PtySize {
         pixel_width: 0,
         pixel_height: 0,
     }
+}
+
+/// `base` (a `PATH`; this process's when absent) with this program's folder first: `orrery` there is this node's own.
+/// `None` when it cannot be made.
+pub(crate) fn path_to_orrery(base: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    let exe = std::env::current_exe().ok()?;
+    let base = base
+        .map(std::ffi::OsStr::to_os_string)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
+    own_first(exe.parent()?, &base)
 }
 
 /// `base` (a `PATH`) with `dir` first, once; `None` when it cannot be joined (a folder holding the separator).

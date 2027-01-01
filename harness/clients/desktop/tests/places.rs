@@ -56,8 +56,7 @@ fn show(app: &mut Headless, posts: &Posts) -> String {
 fn a_place_has_its_icon_and_no_number() {
     let node = Node::new();
     let (_store, posts, mut app) = opened(&node, true, &[]);
-    app.wait_for("id:rail >> label:Folder Web, extension, pinned")
-        .unwrap();
+    app.wait_for("id:rail >> label:Folder Web, pinned").unwrap();
     app.wait_for("id:folderstrip >> label:Folder Web, extension, pinned")
         .unwrap();
     let screen = app.screen();
@@ -75,8 +74,40 @@ fn a_place_has_its_icon_and_no_number() {
     )
     .unwrap();
     app.wait_for("id:rail >> text:10").unwrap();
+    // Pinned, it stays among the places: no group Pinned for it.
+    let ys =
+        ["Apps", "Web", "Others", "home"].map(|f| rect(&app, &format!("id:rail >> text:{f}")).y);
+    assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
+    assert!(app.screen().id("id:rail >> text:Pinned").is_err());
     app.wait_for("id:folderstrip >> text:10").unwrap();
     app.wait_for("text:2 folders · 1 session").unwrap();
+}
+
+/// In rows of two lines a place says its description, else its extension when its name is another, else nothing.
+#[test]
+fn the_second_line_of_a_place() {
+    let node = Node::new();
+    pages(&node);
+    let _store = Store::new(
+        &node,
+        json!([
+            { "name": "home", "open": true, "description": "Mine" },
+            { "name": "Web", "open": true, "view": "web:page" },
+            { "name": "Shop, live", "view": "web:page" },
+            { "name": "Docs", "view": "web:page", "description": "Our manual" },
+        ]),
+        json!([]),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> text:Our manual").unwrap();
+    // The extension is called Web: the row of that name does not say it twice, Shop's says it once.
+    assert_eq!(app.screen().count("id:rail >> text:/^Web$/").unwrap(), 2);
+    assert!(app.screen().id("id:rail >> text:Extension").is_err());
+    let (name, shop) = (
+        rect(&app, "id:rail >> label:Folder Web"),
+        rect(&app, "id:rail >> label:Folder Shop, live, Web"),
+    );
+    assert_eq!((name.h, shop.h), (44.0, 44.0), "one rhythm");
 }
 
 #[test]
@@ -86,8 +117,7 @@ fn an_icons_only_place_says_whose_it_is() {
     a["layout"]["rail"] = json!("icons");
     node.answer("about", a);
     let (_store, _posts, mut app) = opened(&node, true, &[]);
-    app.hover("id:rail >> label:Folder Web, extension, pinned")
-        .unwrap();
+    app.hover("id:rail >> label:Folder Web, pinned").unwrap();
     app.wait_for("text:Web · extension · pinned").unwrap();
 }
 
@@ -158,6 +188,35 @@ fn turn_off_asks_when_pages_are_open() {
     app.press("id:menu >> label:Turn off Web").unwrap();
     app.wait_for("text:Turn off Web?").unwrap();
     app.wait_for("text:2 web pages beside your sessions close too. Add-ons turns it on again.")
+        .unwrap();
+    node.never(&mut app, "extEnabled", |_| true);
+    app.press("text:Turn off").unwrap();
+    node.wait_call(&mut app, "extEnabled", |d| d["enabled"] == false);
+}
+
+/// What a view of it says itself is unsaved counts too: a surface has no pane to mark. Another extension's does not.
+#[test]
+fn turn_off_asks_about_what_a_view_says_is_unsaved() {
+    let node = Node::new();
+    let (_store, _posts, mut app) = opened(&node, false, &["notes:pad"]);
+    let views = json!([
+        view("web:panel", "Web", "tab"),
+        view("notes:panel", "Notes", "tab")
+    ]);
+    node.channel.send("views", views).unwrap();
+    for (ext, name) in [("web", "form"), ("notes", "todo.md")] {
+        app.send_host_event(
+            "view.shared",
+            json!({ "ext": ext, "key": "unsaved", "value": [name] }),
+        )
+        .unwrap();
+    }
+    node.wait_call(&mut app, "unsaved", |d| {
+        d["names"] == json!(["web: form", "notes: todo.md"])
+    });
+    app.right_click("id:rail >> text:Web").unwrap();
+    app.press("id:menu >> label:Turn off Web").unwrap();
+    app.wait_for("text:web: form has unsaved changes. Save first, or they are lost. Add-ons turns it on again.")
         .unwrap();
     node.never(&mut app, "extEnabled", |_| true);
     app.press("text:Turn off").unwrap();

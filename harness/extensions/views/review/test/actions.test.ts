@@ -8,12 +8,21 @@ import { registerActions, SPECS, toToml } from "../views/actions";
 import { LIST_ARGS, readQueue, UNTRACKED_ARGS } from "../views/review";
 
 vi.mock("@getorrery/app/ui", () => ({ cleanup: () => {} }));
+// An app from before comments, or this one.
+const its = vi.hoisted(() => ({ older: true }));
+vi.mock("../views/review", async (real) => {
+  const all = await real<typeof import("../views/review")>();
+  return { ...all, get threads() { return its.older ? undefined : all.threads; } };
+});
 
 const agent = (id: string, cwd: string, machine = "local"): Agent => ({ id, name: id, command: "claude", args: [], cwd, machine, state: "running" });
 
 describe("Review actions", () => {
   let app: Double | undefined;
-  afterEach(() => app?.uninstall());
+  afterEach(() => {
+    app?.uninstall();
+    its.older = true;
+  });
   const start = (list = [agent("t-01", "/focus"), agent("t-02", "/agent")]) => {
     app = createDouble({
       answers: { [`exec git ${LIST_ARGS.join(" ")}`]: execOk("3\t1\tsrc/a.ts\0-\t-\ti.png\0"), [`exec git ${UNTRACKED_ARGS.join(" ")}`]: execOk("notes.md\n") },
@@ -25,7 +34,16 @@ describe("Review actions", () => {
   const ask = (id: string, input: Record<string, unknown> = {}, session = "t-02") =>
     app!.runAction(`review.${id}`, input, { kind: "agent", ...(session ? { session } : {}) });
 
-  it("add then list: the comment waits in the asking session's queue, the changed files beside it", async () => {
+  it("add names orrery.thread.add in this app", async () => {
+    its.older = false;
+    start();
+    const r = await ask("add", { path: "src/a.ts", line: 3, text: "Name this better." });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("orrery command run orrery.thread.add --input") });
+    expect(readQueue()).toEqual({});
+    expect(await ask("list")).toMatchObject({ ok: true, value: { comments: [] } });
+  });
+
+  it("add still queues in an older one: the comment waits in the asking session's queue, the changed files beside it", async () => {
     start();
     expect(await ask("add", { path: "src\\a.ts", line: 3, text: "Name this better." })).toEqual({ ok: true, value: { queued: 1 } });
     expect(await ask("add", { path: "src/a.ts", text: "Split it." })).toEqual({ ok: true, value: { queued: 2 } });

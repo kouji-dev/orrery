@@ -1394,7 +1394,7 @@ pub enum CommandCommand {
         /// The action's id.
         #[arg(value_name = "ID")]
         id: String,
-        /// Its input, a JSON object.
+        /// Its input, a JSON object; `-` reads it from standard input (at most 1 MB).
         #[arg(long, value_name = "JSON")]
         input: Option<String>,
         /// The node to ask, by id.

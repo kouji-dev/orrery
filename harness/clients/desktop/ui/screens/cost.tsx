@@ -87,7 +87,7 @@ export function Cost(p: { toAgent: () => void }) {
         <Shown got={() => got()!} who={who()} onSplit={(v) => (split.set(v), read())} onWho={(v) => first(() => who.set(v))} onTurn={turn} />
       ) : state() === "never" ? (
         <View style={{ paddingTop: 80 }}>
-          <Empty icon="timeline" text={got()!.u.skipped ? "No question can be read" : "Nothing asked yet"} body={got()!.u.skipped ? foot(got()!.u).at(-1)! : "When Orrery asks your agent something, it stands here with its tokens and price."} action={<Button text="Your agent" size="sm" onPress={p.toAgent} />} />
+          <Empty icon="timeline" text={got()!.u.skipped ? "No question can be read" : "Nothing asked yet"} body={got()!.u.skipped ? foot(got()!.u).at(-1)! : undefined} action={<Button text="Your agent" size="sm" onPress={p.toAgent} />} />
         </View>
       ) : state() === "failed" ? (
         <View style={{ paddingTop: 80 }}>

@@ -305,10 +305,9 @@ fn the_bell_lists_who_needs_you_and_a_press_goes_there() {
 
     app.press(&bar_icon(&app, BELL)).unwrap();
     app.wait_for("text:NEEDS YOU").unwrap();
-    app.wait_for("text:/A permission, a question or a reply that failed · beta/")
-        .unwrap();
-    app.press("text:/A permission, a question or a reply that failed · beta/")
-        .unwrap();
+    let row = "text:/^claude · beta needs you$/";
+    app.wait_for(row).unwrap();
+    app.press(row).unwrap();
     app.wait_for_gone("text:NEEDS YOU", GONE).unwrap();
     app.wait_for("label:Pane claude · beta").unwrap();
 }

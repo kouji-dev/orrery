@@ -219,7 +219,7 @@ const CHANGED: &str = "text:/changed on disk since it was read/";
 fn a_file_of_6_mb_opens_whole_and_read_only() {
     let (mut app, disk) = start(disk(rows(100_000)));
     wait(&mut app, "text:/row 0000001/");
-    wait(&mut app, "text:/over 2 MB: it opens read only/");
+    wait(&mut app, "text:/over 2 MB: read only/");
     assert_eq!(read(&disk), [0, (PART / ROW * ROW) as u64]);
     // Its last line is there, and counted.
     app.press_key("ctrl+g").unwrap();
@@ -303,7 +303,7 @@ fn a_file_that_grows_past_4_mb_stays_open() {
     disk.lock().unwrap().files.insert(BIG, (rows(100_000), 2));
     app.send_host_event("view.changed", json!({ "watch": BIG, "path": BIG }))
         .unwrap();
-    wait(&mut app, "text:/over 2 MB: it opens read only/");
+    wait(&mut app, "text:/over 2 MB: read only/");
     wait(&mut app, "text:/row 0000001/");
 }
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
-import { byFile, countHits, gitGrepArgs, globs, inFolder, MAX, openMatch, parseMatches, replaceAll, replaceIn, replaceInFile, replaceQuestion, rgArgs, rowTop, search, segments } from "../views/search";
+import { serveActions } from "../../files/views/actions";
+import { byFile, cannotReplace, countHits, gitGrepArgs, globs, inFolder, leftText, MAX, openMatch, parseMatches, replaceAll, replaceIn, replaceInFile, replaceQuestion, rgArgs, rowTop, search, segments } from "../views/search";
 
 describe("parseMatches", () => {
   it("reads path, line and text, without rg's ./ and Windows' \\r", () => {
@@ -26,7 +27,7 @@ describe("with the double", () => {
 
   it("searches with rg in the agent's folder", async () => {
     app = createDouble({ answers: { [RG]: execOk("./a.ts:1:login\n") } }).install();
-    expect(await search("/p", "login")).toEqual({ ok: true, tool: "rg", matches: [{ path: "a.ts", line: 1, text: "login" }], capped: false });
+    expect(await search("/p", "login")).toEqual({ ok: true, tool: "rg", cwd: "/p", matches: [{ path: "a.ts", line: 1, text: "login" }], capped: false });
     expect(app.calls[0].args[2]).toEqual({ cwd: "/p" });
   });
 
@@ -169,30 +170,86 @@ describe("replacing files, with the double", () => {
   let app: Double | undefined;
   afterEach(() => app?.uninstall());
 
-  it("reads, replaces and writes the file inside the folder", async () => {
-    app = createDouble({ answers: { "read /p/a.ts": "foo\nfoo\n" } }).install();
-    expect(await replaceInFile("/p", "a.ts", "foo", {}, "bar", [2])).toEqual({ ok: true, count: 1 });
-    expect(app.writes).toEqual([{ path: "/p/a.ts", text: "foo\nbar\n" }]);
-  });
+  const P = { cwd: "/p" };
+  const m = (path: string, text: string, line = 1) => ({ path, line, text });
+  /** What was asked of Files. */
+  const asked = () => app!.calls.filter((c) => c.fn === "run" && c.args[0] === "files.write").map((c) => c.args[1]);
+  const written = { "run files.write": { written: true } };
 
-  it("writes nothing when the line no longer holds the text", async () => {
-    app = createDouble({ answers: { "read /p/a.ts": "gone\n" } }).install();
-    expect(await replaceInFile("/p", "a.ts", "foo", {}, "bar", "all")).toEqual({ ok: true, count: 0 });
+  it("reads and replaces, and Files writes: with what was read, so it can tell another text", async () => {
+    app = createDouble({ answers: { ...written, "read /p/a.ts": "foo\nfoo\n" } }).install();
+    expect(await replaceInFile(P, [m("a.ts", "foo", 2)], "foo", {}, "bar")).toEqual({ ok: true, count: 1 });
+    expect(asked()).toEqual([{ root: "/p", path: "a.ts", base: "foo\nfoo\n", text: "foo\nbar\n" }]);
     expect(app.writes).toEqual([]);
   });
 
-  it("refuses a path outside the folder, and passes a refused write on", async () => {
-    app = createDouble({ answers: { "read /p/a.ts": "foo", "write /p/a.ts": refuse("may not write", "add write") } }).install();
-    expect(await replaceInFile("/p", "../q.ts", "foo", {}, "x", "all")).toMatchObject({ ok: false, why: expect.stringContaining("outside") });
-    expect(await replaceInFile("/p", "/etc/x", "foo", {}, "x", "all")).toMatchObject({ ok: false });
-    expect(await replaceInFile("/p", "a.ts", "foo", {}, "x", "all")).toEqual({ ok: false, why: "may not write", fix: "add write" });
+  it("leaves a file whose found line is another one now, also when that line holds the text", async () => {
+    app = createDouble({ answers: { ...written, "read /p/a.ts": "// foo of the agent\nfoo()\n" } }).install();
+    expect(await replaceInFile(P, [m("a.ts", "foo()")], "foo", {}, "bar")).toMatchObject({ ok: false, why: "It changed since the search." });
+    expect(await replaceInFile(P, [m("a.ts", "foo()", 9)], "foo", {}, "bar")).toMatchObject({ ok: false });
+    expect(asked()).toEqual([]);
   });
 
-  it("replaces in every file found, and lists what failed", async () => {
-    app = createDouble({ answers: { "read /p/a.ts": "foo foo", "read /p/b.ts": "foo", "read /p/c.ts": fail("gone") } }).install();
-    const ms = ["a.ts", "b.ts", "c.ts"].map((path) => ({ path, line: 1, text: "foo" }));
-    const r = await replaceAll("/p", ms, "foo", {}, "x");
-    expect([r.count, r.files, r.failed.length]).toEqual([3, 2, 1]);
+  it("takes a line as found without its indentation, and leaves a file with one rg left out for its length", async () => {
+    app = createDouble({ answers: { ...written, "read /p/a.ts": `\t foo \r\n${"x".repeat(400)} foo\r\n` } }).install();
+    const ms = parseMatches("./a.ts:1:\t foo \r\n./a.ts:2:[Omitted long matching line]\n").matches;
+    expect(await replaceInFile(P, ms, "foo", {}, "bar")).toMatchObject({ ok: false, why: expect.stringContaining("over 300 characters") });
+    expect(asked()).toEqual([]);
+    expect(await replaceInFile(P, [ms[0]], "foo", {}, "bar")).toEqual({ ok: true, count: 1 });
+  });
+
+  it("writes where the search ran, whatever session is in front by then, and nothing from another machine", async () => {
+    const on = (cwd: string, machine: string) => ({ focused: { id: "a", name: "a", command: "claude", args: [], cwd, machine, state: "running" as const } });
+    app = createDouble({ state: on("/p", "local"), answers: { ...written, [`exec rg ${rgArgs("foo").join(" ")}`]: execOk("a.ts:1:foo\n"), "read /p/a.ts": "foo", "read /q/a.ts": "foo" } }).install();
+    const f = await search("/p", "foo");
+    if (!f.ok) throw new Error(f.why);
+    app.setState(on("/q", "local"));
+    expect(await replaceAll(f, f.matches, "foo", {}, "bar")).toMatchObject({ count: 1, left: [] });
+    expect(asked()).toEqual([{ root: "/p", path: "a.ts", base: "foo", machine: "local", text: "bar" }]);
+    app.setState(on("/p", "mac"));
+    expect(await replaceInFile(f, f.matches, "foo", {}, "bar")).toMatchObject({ ok: false, why: expect.stringContaining("on local") });
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("refuses a path outside the folder, and a file that is not UTF-8 or too large", async () => {
+    app = createDouble({ answers: { ...written, "read /p/a.ts": "caf\uFFFD foo", "read /p/big.ts": fail("big.ts is 9 MB, more than a view reads (4 MB)") } }).install();
+    expect(await replaceInFile(P, [m("../q.ts", "foo")], "foo", {}, "x")).toMatchObject({ ok: false, why: expect.stringContaining("outside") });
+    expect(await replaceInFile(P, [m("/etc/x", "foo")], "foo", {}, "x")).toMatchObject({ ok: false });
+    const read = app.bridge.readTextFile;
+    app.bridge.readTextFile = async (p) => ({ ...(await read(p)), lossy: true });
+    expect(await replaceInFile(P, [m("a.ts", "caf\uFFFD foo")], "foo", {}, "x")).toMatchObject({ ok: false, why: expect.stringContaining("not UTF-8") });
+    app.bridge.readTextFile = read;
+    expect(await replaceInFile(P, [m("big.ts", "foo")], "foo", {}, "x")).toMatchObject({ ok: false, fix: "Edit it in the session's terminal." });
+    expect(asked()).toEqual([]);
+  });
+
+  it("goes on after a file it left, and says how many and which", async () => {
+    app = createDouble({ answers: { ...written, "read /p/a.ts": "foo foo", "read /p/b.ts": "agent", "read /p/c.ts": "foo", "read /p/d.ts": fail("gone") } }).install();
+    const r = await replaceAll(P, ["a.ts", "b.ts", "c.ts", "d.ts"].map((p) => m(p, p === "a.ts" ? "foo foo" : "foo")), "foo", {}, "x");
+    expect([r.count, r.files]).toEqual([3, 2]);
+    expect(leftText(r.left)).toMatch(/^2 files were not changed:\nb\.ts: It changed since the search\..*\nd\.ts: gone/);
+    expect(leftText([])).toBe("");
+    expect(leftText(Array.from({ length: 11 }, (_, i) => `${i}`)).split("\n").at(-1)).toBe("and 3 more, still in the results.");
+  });
+
+  it("says before anything is asked that Files is off or from before, and asks it once a replace", async () => {
+    app = createDouble({ answers: { "run files.write": refuse("no command files.write", "install it"), "read /p/a.ts": "foo", "read /p/b.ts": "foo" } }).install();
+    expect(await cannotReplace(P, "a.ts")).toMatch(/through the Files extension.*no command files\.write.*turn on or update Files/);
+    expect(asked()).toEqual([{ root: "/p", path: "a.ts", base: "" }]);
+    const r = await replaceAll(P, [m("a.ts", "foo"), m("b.ts", "foo")], "foo", {}, "x");
+    expect([r.count, r.left.length, asked().length]).toEqual([0, 2, 2]);
+    app.answers["run files.write"] = { written: false };
+    expect(await cannotReplace(P, "a.ts")).toBeUndefined();
+  });
+
+  it("with the real Files: the file as it was goes to its local history, then the new text is written", async () => {
+    app = createDouble({ state: { desk: { folders: [], tabs: [], panes: [], sessions: [] } }, answers: { "read /p/a.ts": "foo\n" } }).install();
+    const stop = serveActions({ shown: () => "/p", reveal: () => {}, changed: () => {} });
+    expect(await cannotReplace(P, "a.ts")).toBeUndefined();
+    expect(app.writes).toEqual([]);
+    expect(await replaceInFile(P, [m("a.ts", "foo")], "foo", {}, "bar")).toEqual({ ok: true, count: 1 });
+    expect(app.writes.map((w) => [w.path.startsWith("/p/.orrery/history/") ? "history" : w.path, w.text])).toEqual([["history", "foo\n"], ["/p/a.ts", "bar\n"], ["history", "bar\n"]]);
+    stop();
   });
 });
 

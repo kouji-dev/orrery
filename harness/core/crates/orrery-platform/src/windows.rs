@@ -855,6 +855,24 @@ mod here {
 
     impl Files for Windows {
         const DIRS_STAY_HELD: bool = true;
+        fn on_a_share(path: &Path) -> bool {
+            use std::path::{Component, Prefix};
+            use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+            /// `DRIVE_REMOTE`.
+            const REMOTE: u32 = 4;
+            let Some(Component::Prefix(prefix)) = path.components().next() else {
+                return false;
+            };
+            match prefix.kind() {
+                Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+                    // SAFETY: a NUL-ended string this function owns, read during the call alone.
+                    unsafe { GetDriveTypeW(root.as_ptr()) == REMOTE }
+                }
+                _ => false,
+            }
+        }
         /// Owner-only: one entry for this user, inheritance from the folder cut (audit S18).
         fn restrict(path: &Path) -> io::Result<()> {
             use std::os::windows::ffi::OsStrExt as _;

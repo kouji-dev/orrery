@@ -144,6 +144,8 @@ fn relayed_machines_are_listed_but_this_one_dialled_through_the_bridge_and_shado
     assert_eq!(relayed["how"], "relay");
     assert_eq!(relayed["detail"], "relay.example.dev");
     assert_eq!(relayed["ssh"], Value::Null);
+    // What tells it from another machine of the relay that takes its name.
+    assert_eq!(relayed["id"], "m-devbox");
     let unused = row(&now, "devbox", true).unwrap();
     assert_eq!(unused["how"], "ssh");
     assert_eq!(unused["detail"], "me@devbox.example");

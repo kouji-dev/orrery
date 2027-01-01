@@ -402,6 +402,7 @@ fn remove_duplicate_sessions_keeps_the_first_and_undo_saves_it_back() {
         json!([
             { "name": "api", "folder": "payments", "dir": "C:/code/payments", "run": "claude" },
             { "name": "api-2", "folder": "payments", "dir": "C:\\code\\payments", "run": "claude" },
+            { "name": "api-work", "folder": "payments", "dir": "C:/code/payments", "run": "claude", "account": "Work" },
             { "name": "shell", "folder": "payments", "dir": "C:/code/payments" },
         ]),
     );
@@ -418,7 +419,7 @@ fn remove_duplicate_sessions_keeps_the_first_and_undo_saves_it_back() {
     assert_eq!(
         store.calls("sessionRemove").len(),
         1,
-        "the first and the shell stay"
+        "the first, the one on another account and the shell stay"
     );
 
     app.press("text:Undo").unwrap();
@@ -498,6 +499,118 @@ fn a_folder_dragged_onto_another_lands_above_it() {
     assert!(i < p, "infra {i} above payments {p}");
 }
 
+/// Web's page, one pinned folder, one place and two others.
+fn grouped(node: &Node) -> (Store, Headless) {
+    pages(node);
+    let store = Store::new(
+        node,
+        json!([
+            { "name": "home", "open": true }, { "name": "payments", "open": true, "pinned": true },
+            { "name": "Web", "open": true, "pinned": true, "view": "web:page" }, { "name": "infra" },
+        ]),
+        json!([{ "name": "shell", "folder": "home" }, { "name": "api", "folder": "payments" }]),
+    );
+    let mut app = start_desktop(node);
+    app.wait_for("id:rail >> label:Others, 2 folders").unwrap();
+    app.wait_for("id:rail >> label:Pinned, 1 folder").unwrap();
+    app.wait_for("id:rail >> label:Apps, 1 folder").unwrap();
+    (store, app)
+}
+
+/// One save pins and places; the row leaves for Pinned when the host answered, and comes back the same way.
+#[test]
+fn a_drag_into_pinned_pins_and_out_unpins() {
+    let node = Node::new();
+    let (store, mut app) = grouped(&node);
+    let (infra, payments) = ("id:rail >> text:infra", "id:rail >> text:payments");
+    let (fx, fy) = mid(&app, infra);
+    let r = rect(&app, payments);
+    app.drag_and_hold(infra, point(Points(r.x + 4.0 - fx), Points(r.y + 2.0 - fy)))
+        .unwrap();
+    app.wait_for("text:pin here").unwrap();
+    app.drop_held().unwrap();
+    assert_eq!(
+        store.wait(&mut app, "folderMove", |_| true),
+        json!({ "name": "infra", "before": "payments", "pinned": true })
+    );
+    app.wait_for("text:✓ infra is pinned: it stays open, first in the top bar")
+        .unwrap();
+    app.wait_for("id:rail >> label:Pinned, 2 folders").unwrap();
+    assert!(rect(&app, infra).y < rect(&app, payments).y);
+
+    // Under the last row of Others: unpinned, last.
+    let (fx, fy) = mid(&app, infra);
+    let r = rect(&app, "id:rail >> text:home");
+    app.drag_and_hold(
+        infra,
+        point(Points(r.x + 4.0 - fx), Points(r.y + r.h - 1.0 - fy)),
+    )
+    .unwrap();
+    app.wait_for("text:unpin here").unwrap();
+    app.drop_held().unwrap();
+    store.wait(&mut app, "folderMove", |d| {
+        *d == json!({ "name": "infra", "before": null, "pinned": false })
+    });
+    app.wait_for("id:rail >> label:Others, 2 folders").unwrap();
+    store.never(&mut app, "folderPin");
+}
+
+/// A place neither takes a folder nor becomes one of the pinned ones.
+#[test]
+fn a_place_and_a_folder_do_not_land_on_each_other() {
+    let node = Node::new();
+    let (store, mut app) = grouped(&node);
+    for (from, to) in [("infra", "Web"), ("Web", "payments"), ("Web", "infra")] {
+        drag_onto(
+            &mut app,
+            &format!("id:rail >> text:{from}"),
+            &format!("id:rail >> text:{to}"),
+        );
+    }
+    store.never(&mut app, "folderMove");
+    store.never(&mut app, "folderPin");
+}
+
+/// A filter keeps each row in its group and drops the names of the empty ones; New folder's field is under Others.
+#[test]
+fn the_filter_and_a_new_folder_keep_the_groups() {
+    let node = Node::new();
+    let (_store, mut app) = grouped(&node);
+    let field = "label:Filter sessions";
+    app.press(field).unwrap();
+    app.type_text(field, "infra").unwrap();
+    app.wait_for_gone("id:rail >> text:Pinned", GONE).unwrap();
+    app.wait_for("id:rail >> label:Others, 1 folder").unwrap();
+    assert!(app.screen().id("id:rail >> text:Apps").is_err());
+    app.press_key("escape").unwrap();
+    app.wait_for("id:rail >> text:Pinned").unwrap();
+    app.press("label:More ways to start").unwrap();
+    app.press("id:menu >> label:New folder").unwrap();
+    let new = "label:The new folder's name";
+    app.wait_for(new).unwrap();
+    assert!(rect(&app, new).y > rect(&app, "id:rail >> text:infra").y);
+}
+
+/// The arrows go from row to row over the names of the groups, in the order drawn.
+#[test]
+fn the_arrows_jump_over_the_names() {
+    let node = Node::new();
+    let _store = grouped(&node).0;
+    let mut app = start_with_os(&node, nsh_core::platform::Os::Linux);
+    app.wait_for("id:rail >> text:Pinned").unwrap();
+    app.press("id:rail >> text:payments").unwrap();
+    app.wait(std::time::Duration::from_millis(600)).unwrap();
+    // Over Apps' name to Web, over Others' name to home.
+    for _ in 0..2 {
+        app.press_key("j").unwrap();
+    }
+    app.press_key("enter").unwrap();
+    app.wait(std::time::Duration::from_millis(200)).unwrap();
+    app.wait_for("label:1 more sessions").unwrap();
+    app.press("id:strip-more").unwrap();
+    app.wait_for("id:menu >> label:shell · stopped").unwrap();
+}
+
 /// A press without a move, a release outside the rail and Esc during a drag all move nothing.
 #[test]
 fn a_press_without_a_move_a_release_outside_and_esc_move_nothing() {
@@ -561,6 +674,26 @@ fn icons_only_lists_the_folders_48_wide() {
     node.never(&mut app, "setting", |d| {
         d["key"] == json!(["layout", "rail"])
     });
+}
+
+/// The groups in icons only: a line between two of them, so a plate after one is further than its neighbour.
+#[test]
+fn icons_only_tells_the_groups_apart_by_a_line() {
+    let node = Node::new();
+    let mut a = about();
+    a["layout"]["rail"] = json!("icons");
+    node.answer("about", a);
+    let _store = Store::new(
+        &node,
+        json!([{ "name": "home" }, { "name": "payments", "pinned": true }, { "name": "infra" }]),
+        json!([]),
+    );
+    let mut app = start_desktop(&node);
+    app.wait_for("id:rail >> label:/^Folder infra,/").unwrap();
+    let y = |f: &str| rect(&app, &format!("id:rail >> label:/^Folder {f},/")).y;
+    assert_eq!(y("infra") - y("home"), 32.0);
+    assert_eq!(y("home") - y("payments"), 41.0, "the line and its room: 9");
+    assert!(app.screen().id("id:rail >> text:Pinned").is_err());
 }
 
 /// A press on a plate brings its folder in front: the plate is selected and the strip lists that folder's sessions.

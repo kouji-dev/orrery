@@ -281,14 +281,17 @@ test("Unsaved: closing a tab, others, to the right or quitting names the unsaved
 test("View tab (UX A23): named after the session in front, moved to another when opened from it", async () => {
   // @ts-ignore node resolves the .ts file itself
   const { viewOnSession } = await import("./unsaved.ts");
-  const l = ok(openIn(empty, "api", fresh));
-  const one = viewOnSession(l, viewIn(l, "review", "Review", fresh), "Review");
-  eq([one.session, tabName(one.lay.tabs.at(-1)!)], ["api", "Review · api"], "the session in front, in the title");
-  const back = { ...ok(openIn(one.lay, "web", fresh)) };
-  const two = viewOnSession(back, viewIn(back, "review", "Review", fresh), "Review");
-  eq([two.session, tabName(two.lay.tabs.find((t) => t.view)!), two.lay.tabs.filter((t) => t.view).length], ["web", "Review · web", 1], "still one tab, now on web");
-  const none = viewOnSession(two.lay, viewIn(two.lay, "review", "Review", fresh), "Review");
-  eq([none.session, tabName(none.lay.tabs.find((t) => t.view)!)], [undefined, "Review · web"], "from the view tab itself: unchanged");
+  const opened = (l: Lay) => viewOnSession(l, viewIn(l, "review", "Review", fresh), "Review", (s: string) => ({ session: s, machine: s === "web" ? "box" : "here" }));
+  const on = (l: Lay) => l.tabs.filter((t) => t.view).map((t) => [t.view!.owner?.session, t.view!.owner?.machine, tabName(t)]);
+  const one = opened(ok(openIn(empty, "api", fresh)));
+  eq(on(one), [["api", "here", "Review · api"]], "the session in front, in the title");
+  const two = opened(ok(openIn(one, "web", fresh)));
+  eq(on(two), [["web", "box", "Review · web"]], "still one tab, now on web");
+  eq(on(opened(two)), [["web", "box", "Review · web"]], "from the view tab itself: unchanged");
+  const back = ok(openIn(two, "api", fresh));
+  const pane = { id: "ed", session: "pane:ed", kind: "files:editor", owner: { session: "db", machine: "far" } };
+  const files = { ...back, tabs: back.tabs.map((t) => (t.id === back.shown ? { ...t, panes: [...t.panes, pane] } : t)), focus: "ed" };
+  eq(on(opened(files)), [["db", "far", "Review · db"]], "from an extension's pane: the session that pane is on");
 });
 
 test("Read again after a file that did not read (decision 0200): the file's tabs, on what is open here", () => {

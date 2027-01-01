@@ -234,6 +234,9 @@ mod here {
         fn create_private(path: &std::path::Path, text: &str) -> io::Result<()> {
             unix::create_private(path, text)
         }
+        fn create_private_dir(path: &std::path::Path) -> io::Result<()> {
+            unix::create_private_dir(path)
+        }
         fn set_executable(path: &std::path::Path) -> io::Result<()> {
             unix::set_executable(path)
         }

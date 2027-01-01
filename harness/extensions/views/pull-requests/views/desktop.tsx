@@ -205,7 +205,7 @@ export default function DesktopPullRequests() {
           <Button kind="primary" icon="branch" text="Check out in a new worktree" onPress={() => void inWorktree()} />,
         ]}
       >
-        <Text style={{ fontSize: 14, color: palette.d2 }}>{`A new worktree beside the main checkout gets ${q.branch || `#${q.n}`}, and New session opens there: ${cwd()} stays as it is. Check out here switches this folder instead.`}</Text>
+        <Text style={{ fontSize: 14, color: palette.d2 }}>{`A new worktree gets ${q.branch || `#${q.n}`}, and New session opens there. Check out here switches ${cwd()}.`}</Text>
       </Modal>
     );
   }
@@ -236,7 +236,7 @@ export default function DesktopPullRequests() {
                 {n === undefined ? "reading commits…" : `← ${i.branch} · ${n} commit${n === 1 ? "" : "s"}`}
               </Text>
             </View>
-            {!i.upstream ? <Notice kind="at" text={`${i.branch} is not on GitHub yet: Create pushes it first, after you say yes.`} /> : null}
+            {!i.upstream ? <Notice kind="at" text={`${i.branch} is not on GitHub yet`} /> : null}
             <Field label="Title" value={form.title()} onChange={({ value }: { value: string }) => form.title.set(value)} placeholder="What it changes" />
             <Field label="Description" value={form.body()} onChange={({ value }: { value: string }) => form.body.set(value)} multiline style={{ height: 120 }} placeholder="Why, and how to check it" />
             <Check checked={form.draft()} label="Create as a draft" onChange={(v) => form.draft.set(v)} />
@@ -265,7 +265,7 @@ export default function DesktopPullRequests() {
   }
 
   function body() {
-    if (!cwd()) return <Empty icon="git-pull-request" text="No session open" body="Open a session in a clone of a GitHub repository to see its pull requests." />;
+    if (!cwd()) return <Empty icon="git-pull-request" text="No session open" />;
     const d = detail();
     if (d === "loading") return <View style={{ padding: 12 }}><Loading text="Reading the pull request…" rows={4} /></View>;
     if (d && !d.ok) return problem(d.why, `${d.fix} Escape goes back.`, () => void open());
@@ -278,7 +278,6 @@ export default function DesktopPullRequests() {
         <Empty
           icon="git-pull-request"
           text={filter() === "mine" ? "No open pull requests of yours" : filter() === "review" ? "No review asked of you" : "No open pull requests"}
-          body="Pull requests opened on GitHub for this repository show here. Press r to read again."
           action={<Button kind="primary" icon="plus" text="New pull request" onPress={() => void form.start()} />}
         />
       );

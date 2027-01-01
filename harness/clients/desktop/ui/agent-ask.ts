@@ -54,7 +54,7 @@ export const TIERS: { id: TierId; label: string }[] = [
 export const WHEN = [
   { value: "finish", label: "When an agent finishes or asks" },
   { value: "start", label: "When a session starts" },
-  { value: "never", label: "Never" },
+  { value: "never", label: "Only when I ask" },
 ];
 
 /** Who writes the lines: the agent of simple work, else the one everything uses. */
@@ -85,9 +85,9 @@ export interface Now {
 export function now(s: Status, fileTrouble: string | null): Now {
   if (fileTrouble) return { kind: "trouble", text: fileTrouble, small: "Nothing here can change until the file reads." };
   if (s.trouble) return { kind: "trouble", text: s.trouble, small: "Fix that line of config-ade.toml, or remove it: until then nothing here can change." };
-  if (!pickable(s).length) return { kind: "none", lead: "No agent can answer yet.", text: "", small: "What needs it stays off: the lines of folders and sessions. Everything else works." };
+  if (!pickable(s).length) return { kind: "none", lead: "No agent can answer yet.", text: "", small: "Descriptions of folders and sessions stay off." };
   const id = boxed(s);
-  if (!s.on || !id) return { kind: "off", text: "Nothing is asked. Turning it on first opens a dialog that says what is sent, and to whom.", small: "" };
+  if (!s.on || !id) return { kind: "off", text: "Nothing is asked.", small: "" };
   const c = s.candidates.find((a) => a.id === id);
   if (!c || !c.canAsk || c.installed === false)
     return { kind: "gone", lead: `${c?.title ?? id} cannot answer.`, text: c?.installed === false ? "It is not on this computer." : (c?.why ?? "No extension here starts it."), small: "Nothing is asked, and never another agent in its place. To pick one, turn this off and on again." };
@@ -140,9 +140,10 @@ export const linesWhen = (v: string): Write[] => [[[...TABLE, "lines"], v]];
 export const turnOff = (): Write[] => [[[...TABLE, "on"], "false"]];
 /**
  * The yes, for `agent` alone: another one simple work had would get the text in its place. The switch last: with it first,
- * one picked before would be asked in between.
+ * one picked before would be asked in between. `when` it writes first of all: no other moment is taken meanwhile.
  */
-export const turnOn = (s: Status, agent: string): Write[] => [
+export const turnOn = (s: Status, agent: string, when: string): Write[] => [
+  ...linesWhen(when),
   ...(answering(s) !== agent && s.tiers?.simple?.agent ? tierAgent({ ...s, agent }, "simple", agent) : []),
   [[...TABLE, "agent"], agent],
   [[...TABLE, "on"], "true"],
@@ -157,7 +158,7 @@ export interface Consent {
 export function consent(c: Agent, other?: string): Consent {
   const whose = other ? `those of a ${other} session too` : "those of another agent's session too";
   return {
-    title: `Let ${c.title} write these lines?`,
+    title: `Let ${c.title} describe folders and sessions?`,
     lines: [
       { icon: "chat", text: "It gets the first prompt and the last answer of a session. For a folder: the start of its readme, and the first prompts of up to 5 sessions. Keys in them are masked." },
       { icon: "cloud", text: `They go to ${c.setBy ? `the service set by ${c.setBy}` : (c.sendsTo ?? `where ${c.title} sends them`)}, ${whose}.` },

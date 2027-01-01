@@ -123,20 +123,27 @@ What an agent, a script or a person typing in a session can ask the app to do ([
 |---|---|
 | `orrery command list [--node <id>] [--json]` | Every action extensions exposed, with its title and description. `--json` prints what the node answered, for a script. |
 | `orrery command show <id> [--node <id>]` | One action in full: its description, the extension it comes from, its input and what it returns. |
-| `orrery command run <id> [--input '<json>'] [--node <id>] [--session <id>]` | Run it for a session and print its result as JSON. `--input` is a JSON object (default `{}`); single quotes keep the shell off it. |
+| `orrery command run <id> [--input '<json>'] [--node <id>] [--session <id>]` | Run it for a session and print its result as JSON. `--input` is a JSON object (default `{}`); single quotes keep the shell off it. `--input -` reads it from standard input. |
 
 ```bash
 orrery command run orrery.session.list
 orrery command run orrery.session.rename --input '{"id":"s-k3m9x2aa","name":"stripe-retry"}'
 orrery command run orrery.session.create --input '{"agent":"codex","prompt":"Fix the double refund."}'
 orrery command run orrery.session.remove --input '{"id":"s-k3m9x2aa"}'
+orrery command run orrery.session.rename --input - < rename.json
 ```
+
+Use `--input -` for text with quotes or line breaks: every shell quotes those differently.
 
 `--session` is the terminal that asks (`t-5f0c9a1e-01`); the `id` in the input is the saved session's, from [`orrery.session.list`](../automate/agents-in-the-app.md#sessions).
 
 Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refused by the node or the app (no window open, an unknown or unexposed action, an input that does not fit, no answer in time), `6` the node could not be reached. Every refusal prints the fix on stderr.
 
 **Limits**
+- `--input -` takes at most 1 MB of UTF-8, with or without a byte order mark. With nothing piped in (standard input is a terminal) it is refused, exit 2. A pipe that never closes keeps the command waiting.
+- Windows PowerShell 5.1 may turn letters with accents into `?` in a pipe: write them as `\u00e9`, or use PowerShell 7.
+- A run in a session's own terminal also shows the node [`ORRERY_SESSION_PROOF`](environment.md#set-by-orrery-for-what-it-starts). With another `--session` or `--node` it does not, and an action that writes in the session's name refuses it. Nor does it inside tmux, screen or zellij, which cannot tell which session it is: run it outside.
+- With another session's `--session`, the app is told which session the command runs in, and what that one may not do stays refused. A program that clears `ORRERY_SESSION` does not say it.
 - The Orrery app must be open on this machine: with no window the call is refused at once. Only this machine's node is reached.
 - A window takes up to 1 second to be reachable after it connects, and up to 15 seconds after a node restarts. A call in that time can be refused; run it again.
 - The session is a terminal id shown in a window's tabs; one the app does not show is refused.
@@ -209,14 +216,15 @@ Exit codes: `2` a usage mistake (a bad `--input`, no node, no session), `4` refu
 | `orrery skills list [--agent <name>]` | Discovered skills. |
 | `orrery skills show <name>` | One skill. |
 | `orrery skills install [--agent <id>]… [--yes]` | Write Orrery's own skill, and a short marked block in the instructions file, for the agent CLIs on this machine (Claude Code, Codex, GitHub Copilot, pi, Gemini CLI), so they know `orrery command`. Always your user-level folders, never a project. Asks which agents unless `--agent` (repeatable) or `--yes` (every agent found) answers; with no terminal and neither, exits 2 and shows both. Saves the answer as [`skills.install`](config-keys.md#skills). Run again, it writes nothing new. |
-| `orrery skills update [--agent <id>]…` | Write the current text where Orrery's skill is installed. |
+| `orrery skills update [--agent <id>]…` | Write the current text where Orrery's skill is installed, the folders of your accounts included. |
 | `orrery skills uninstall [--agent <id>]… [--yes]` | Remove exactly what `install` wrote. Asks first unless `--agent` or `--yes`. |
-| `orrery skills status [--json]` | For each agent CLI found: not installed, installed, update available, changed by you (kept), or markers damaged. `--json`: one object a line, every known agent. |
+| `orrery skills status [--json]` | For each agent CLI found, and each of [your accounts](../extend/launchers.md#account) of it whose folder is there: not installed, installed, update available, changed by you (kept), or markers damaged. `--json`: one object a line, every known agent. |
 
 **`skills install` limits**
 - It writes into other tools' folders, in your real home folder even when `ORRERY_HOME` is set: a dev build writes the real agent folders, and only the `skills.install` key stays in `ORRERY_HOME`. An agent is found when its own folder exists there.
 - Where it writes: Claude Code `~/.claude/skills` and `~/.claude/CLAUDE.md`; Codex `~/.agents/skills` and `~/.codex/AGENTS.md`; GitHub Copilot `~/.copilot/skills` and `~/.copilot/copilot-instructions.md`; pi `~/.pi/agent/skills` and `~/.pi/agent/AGENTS.md`; Gemini CLI `~/.gemini/skills` and `~/.gemini/GEMINI.md`. Cursor is not supported.
-- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the like are ignored: the default folders are the ones written.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the like are ignored: the default folders are the ones written, and those of the accounts in your `config-ade.toml`.
+- `install`, `update` and `uninstall` do an agent and all its accounts; `--agent` cannot name one account. In `--json` an account's line has `account`, its name. A Codex account gets its `AGENTS.md` only, as every one reads the same skills folder. An account whose folder is gone is skipped, and one that breaks a rule is named by `status`.
 - Codex reads user skills only from `~/.agents/skills`, which pi and Gemini CLI also read: with Codex installed, those two see the skill twice, under one name and with the same text.
 - Orrery edits only between one `<!-- orrery:start -->` line and one `<!-- orrery:end -->` line. A file with a marker missing or doubled is refused (that agent only) with the fix; text you wrote inside the markers is overwritten; an instructions file that `uninstall` leaves empty is deleted.
 - A skill file you changed is kept and said, by install, update and uninstall; delete it to get Orrery's text back.

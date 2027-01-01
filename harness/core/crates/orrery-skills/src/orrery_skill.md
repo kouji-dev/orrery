@@ -18,6 +18,10 @@ run from the shell. They act on this session (`ORRERY_SESSION`) and its node (`O
 Sessions are listed, opened, shown and renamed by id (`orrery.session.list` gives it), never by name.
 `orrery.session.create` starts a new one with `agent` (a first `prompt` is sent at once or waits for the person's Send: `note` says which); `orrery.session.remove` removes one by id; after many, or to end a running one, the person is asked, and a no is final.
 
+The person's comments on your work are threads. `orrery.thread.list` gives the open ones sent to this session (use it when you
+start again), `orrery.thread.reply` answers in them, `orrery.thread.add` begins one on lines of a file. Pipe the input to
+`orrery command run <id> --input -`. Only the person resolves a thread.
+
 When to use them:
 
 - The person asks for something the app does, not a change to files: run `orrery command list` first and

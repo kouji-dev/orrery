@@ -83,31 +83,44 @@ Orrery's own skill in the new account, the list in Settings.
 
 ## 5. How it is built
 
-### 5.1 The launcher says how: `[provides.launchers.account]`
+### 5.1 The launcher says how: `[provides.accounts.<launcher>]`
+
+As built: a table of its own, beside the launchers (0.6.1 and older refuse a manifest with a second key of `launchers`
+they do not know).
 
 ```toml
-[provides.launchers.account]
+[provides.accounts.claude]
 folder = "CLAUDE_CONFIG_DIR"     # the variable that moves its folder
 usual  = "~/.claude"             # where it is without the variable
 ready  = ["auth", "status"]      # optional: exit 0 = signed in; it must cost nothing
+signed-out = '"loggedIn": false'  # with `ready`: what it prints when signed out; any other failure proves nothing
 unset  = ["CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_API_KEY", …]   # what would win over the folder
 ```
 
-| Launcher | `ready` | `unset` |
-|---|---|---|
-| `claude` | `auth status` | `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY`, `_MANTLE`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`; `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` |
-| `codex` | `login status` | `CODEX_ACCESS_TOKEN`, `CODEX_API_KEY`, `OPENAI_FEDERATION_RULE_ID`, `OPENAI_IDENTITY_TOKEN_FILE` |
-| `pi` | none | the key variables of its providers page, all of them |
+| Launcher | `ready` | `signed-out` | `unset` |
+|---|---|---|---|
+| `claude` | `auth status` | `"loggedIn": false` | `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY`, `_MANTLE`, `_ANTHROPIC_AWS`, `_ANTHROPIC_GOOGLE_CLOUD`; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`; `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` |
+| `codex` | `login status` | `Not logged in` | `CODEX_ACCESS_TOKEN`, `CODEX_API_KEY`, `OPENAI_FEDERATION_RULE_ID`, `OPENAI_IDENTITY_TOKEN_FILE` |
+| `pi` | none | none | the key variables of its providers page, all of them |
 
-- `LauncherAccount { folder, usual, ready, unset }` in `manifest.rs`, beside `LauncherAsk` (1049). `folder` and `unset`
+- `LauncherAccount { folder, usual, ready, signed-out, unset }` in `manifest.rs`, beside `LauncherAsk` (1049). `folder` and `unset`
   pass `check_env` (3332), so never `PATH` nor `ORRERY_*`. At most 64 in `unset`. A name both in the launcher's `env` and
   in `unset`, or `folder` in either, is refused with the key to remove.
 - `usual` is `~/…`. When the app's own environment sets `folder`, that is the usual folder shown.
 - No table: one account, no field. A launcher of anyone's can have it.
-- **An older Orrery refuses the whole manifest** (`deny_unknown_fields`, 977), as it did when `ask` came. The three
-  launchers are released with the app and ask for its version.
+- **An older Orrery drops the table** and keeps the launcher, with one account.
 
 ### 5.2 Where an account is: the person's `config-ade.toml`
+
+**The usual account's row says `usual = true`** (review, 2026-12-31). A session keeps only its account's name. A row without
+`folder` named the usual account, so a deleted `folder` line, or the usual account named as a removed one was, moved that
+account's sessions to the usual one, unsaid. Now a row with neither key is wrong, and naming the usual account refuses a name
+that sessions or folders use. Not chosen: each session keeping that its account had a folder. That is one more key on every
+session and folder, in each place that writes them, and it still would not say what the row of the file means.
+
+**An app started from a session on an added account** takes out the variables that `ORRERY_ACCOUNT_VARS` names, which the
+node puts in such a terminal. Not every variable the launchers declare whenever `ORRERY_SESSION` is set: that would drop the
+person's own export from a session on the usual account.
 
 ```toml
 [[new-session.accounts]]

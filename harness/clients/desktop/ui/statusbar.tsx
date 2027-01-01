@@ -11,7 +11,7 @@ import { stoppedAway } from "app/machine.js";
 import { afterStop, type StopLeft } from "app/panels.js";
 import { STATUS, footerViews, narrow, statusEnd, statusRoom } from "./shell.js";
 import { loadSessions, popup } from "./bits.js";
-import { canContinue, continueLast, offerUndo, start, stateOf, undoOffer, type Also } from "./lifecycle.js";
+import { awayOf, canContinue, continueLast, offerUndo, start, stateOf, undoOffer, type Also } from "./lifecycle.js";
 import { short } from "./raildata.js";
 import { sessionsWord } from "./menus.js";
 import { drawnFolders, home, loaded, sessions } from "./sessions.js";
@@ -72,9 +72,10 @@ export function watchTrust() {
  * the person's own offer shows (a delete's Undo) it goes to the list only and its buttons are given up; false then.
  * The same while a caller's Undo shows, unless this is a newer one (`by`: "undo"): a Show or a view's notice never
  * takes an Undo away. A caller's delete (`by`: "delete") gives way to the person's own only. `also`: a second button, before the first (a created session's Open).
+ * `of`: what it is about, when only the newest line of it is kept in the list.
  */
-export function callerOffer(text: string, label: string, act: () => void, dismiss = "Dismiss", by: Exclude<By, "person"> = "caller", also?: Also): boolean {
-  said.set(keep(untracked(said), text, Date.now()));
+export function callerOffer(text: string, label: string, act: () => void, dismiss = "Dismiss", by: Exclude<By, "person"> = "caller", also?: Also, of?: string): boolean {
+  said.set(keep(untracked(said), text, Date.now(), undefined, of));
   return offerUndo(text, act, label, dismiss, by, also);
 }
 
@@ -235,10 +236,10 @@ function troubleOffer(): Line | null {
 
 export function StatusBar(p: { run: (command: string) => void }) {
   loadSessions();
-  // Each session's state: it runs (working too), or it needs you.
-  const states = () => sessions().map((s) => stateOf(s.name));
-  const running = () => states().filter((r) => r === "running" || r === "working").length;
-  const waiting = () => states().filter((r) => r === "needs-you").length;
+  // Each session's state: it runs (working too), which nobody knows while its machine is away, or it needs you.
+  const inState = (...of: string[]) => sessions().filter((s) => of.includes(stateOf(s.name)));
+  const running = () => inState("running", "working").filter((s) => !awayOf(s.name)).length;
+  const waiting = () => inState("needs-you").length;
   const connected = () => machines().filter((m) => m.state === "connected").length;
   const folder = () => short(current()?.cwd ?? params.cwd, home());
   const counts = () => `${drawnFolders().length} ${drawnFolders().length === 1 ? "folder" : "folders"} · ${sessionsWord(sessions().length)}`;

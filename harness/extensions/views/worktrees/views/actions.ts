@@ -64,7 +64,7 @@ function folderOf(caller: Caller): string {
   // `exec` runs on the focused agent's machine: another machine's repository would be read on the wrong one.
   const f = focused();
   if (id && f && f.machine !== a.machine) {
-    refuse({ why: `Session ${id} runs on ${a.machine}, but git runs on the focused session's machine (${f.machine}).`, fix: `Focus a session on ${a.machine}, then run it again.` });
+    refuse({ why: `Session ${id} runs on ${a.machine}, but git runs on the focused session's machine (${f.machine}).`, fix: `Focus a session on ${a.machine}, or open this tab again from it, then run it again.` });
   }
   return a.cwd;
 }

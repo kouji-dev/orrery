@@ -88,6 +88,7 @@ test("only_a_running_session_of_the_same_agent_in_the_same_folder_that_worked_is
   eq([workedThere(rows, "claude", "C:/p/shop/api"), workedThere(rows, "claude", "C:/p"), workedThere(rows, "claude", "c:/p/shop")], [false, false, false], "exactly that folder: no folder inside it, none above, no other spelling");
   eq([workedThere(rows, "claude", "C:/p/new"), workedThere(rows, "claude", "C:/p/asks")], [false, false], "one that only runs, or waits for an answer (which may be the trust question), is none");
   eq(workedThere([], "claude", "C:/p/shop"), false, "nothing readable: the Send question");
+  eq([workedThere(rows, "claude", "C:/p/shop", "Work"), workedThere([{ run: "claude", dir: "C:/p", state: "done", account: "Work" }], "claude", "C:/p", "Work")], [false, true], "another account has its own answers about folders");
 });
 
 test("a_taken_name_gets_a_number_and_the_note_says_so", () => {
@@ -103,6 +104,7 @@ test("the_created_line_names_one_session_with_its_agent_or_counts_them", () => {
   const who = "Session “checkout-fix”";
   eq(createdLine(who, [{ name: "refunds-api", agent: "Codex", model: "gpt-5.3-codex", effort: "high" }]), "Session “checkout-fix” created “refunds-api” · Codex, gpt-5.3-codex, high", "one, with its model and effort");
   eq(createdLine(who, [{ name: "refunds-api", agent: "Codex", effort: "high" }]), "Session “checkout-fix” created “refunds-api” · Codex, high", "no model picked");
+  eq(createdLine(who, [{ name: "a", agent: "Claude Code", account: "Work" }]), "Session “checkout-fix” created “a” · Claude Code · Work", "its account, once there are two");
   eq(createdLine("Extension “Backlog”", [{ name: "a", agent: "Claude Code" }]), "Extension “Backlog” created “a” · Claude Code", "an extension, the agent alone");
   eq(createdLine(who, [{ name: "a", agent: "Codex" }, { name: "b", agent: "Codex" }, { name: "c", agent: "Pi" }]), "Session “checkout-fix” created 3 sessions", "several: one line, whose Undo removes them all");
   eq(removedLine(["refunds-api"], []), "✓ “refunds-api” is removed. Its folder stays.", "Undo of one");

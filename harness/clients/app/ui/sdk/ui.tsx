@@ -2494,9 +2494,12 @@ const Face = (p: { of: MarkBy }) => (
 
 /** A long thread between the lines shows its newest; the card has them all. */
 const NOTE_SHOWN = 5;
+/** An agent's answer between the lines shows its start: a long one would push the diff out of the window. */
+const NOTE_LINES = 6;
+const NOTE_MAX = 400;
 /**
  * A thread's words (`.th`), between the lines of a diff (a `DiffView` annotation), or floating beside a line when
- * `onClose` is given: who, when, the words, what is still to send. Between the lines it folds to its circle, and a
+ * `onClose` is given: who, when, the words (an agent's as plain text, its first lines between the lines of a diff, then **More**), what is still to send, what an agent says is done. Between the lines it folds to its circle, and a
  * resolved one starts folded. It never takes words: **Reply** and **Resolve…** call `onOpen` with where they stand, for
  * `threads.open(of.thread, at)`. `at` is what `threads.find` answered: a place that moved or changed says so.
  * Desktop only; a terminal draws the circle and the place.
@@ -2518,6 +2521,9 @@ export function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: 
       (m: any) => p.onOpen({ x: m?.pagePosition?.x ?? 0, y: (m?.pagePosition?.y ?? 0) + (m?.bounds?.size?.height ?? 0) }),
       () => p.onOpen({ x: 0, y: 0 }),
     );
+  // Its words need no sending.
+  const agent = (w: NonNullable<ThreadInfo["words"]>[number]) => w.by.kind === "agent";
+  const start = (text: string) => (p.onClose ? text : text.split("\n").slice(0, NOTE_LINES).join("\n").slice(0, NOTE_MAX));
   const say = (w: NonNullable<ThreadInfo["words"]>[number], first: boolean) => (
     <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: first ? 0 : 1, borderColor: ds.hair }}>
       <Face of={w.by} />
@@ -2529,8 +2535,10 @@ export function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: 
           <Text style={{ flexShrink: 0, fontSize: fs.badge, color: palette.d }}>{clockText(w.at, Date.now())}</Text>
         </View>
         {/* No picture is loaded: a comment is words. */}
-        <Markdown markdown={w.text} selectable loadImage={() => Promise.resolve(undefined)} />
-        {w.sent ? null : <View style={{ flexDirection: "row" }}>{p.of.state === "resolved" ? <Text style={{ fontSize: fs.badge, color: palette.d }}>not sent</Text> : <Badge text="to send" tint="at" />}</View>}
+        {agent(w) ? <Text selectable style={{ fontSize: fs.body, lineHeight: 22, color: palette.ink }}>{start(w.text) === w.text ? w.text : `${start(w.text)}…`}</Text> : <Markdown markdown={w.text} selectable loadImage={() => Promise.resolve(undefined)} />}
+        {agent(w) && start(w.text) !== w.text ? <View style={{ flexDirection: "row" }}><Button size="sm" kind="ghost" text="More" onPress={open} /></View> : null}
+        {w.done ? <Text style={{ fontSize: fs.badge, color: palette.d }}>says it is done</Text> : null}
+        {w.sent || agent(w) ? null : <View style={{ flexDirection: "row" }}>{p.of.state === "resolved" ? <Text style={{ fontSize: fs.badge, color: palette.d }}>not sent</Text> : <Badge text="to send" tint="at" />}</View>}
       </View>
     </View>
   );
@@ -2539,8 +2547,8 @@ export function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpen: (at: 
     const some = p.onClose ? all : all.slice(-NOTE_SHOWN);
     return (
       <View style={{ flexDirection: "column" }}>
-        {all.length ? null : <Text style={{ padding: 12, color: palette.d }}>{`${comments(p.of.comments)}: open the thread to read ${p.of.comments === 1 ? "it" : "them"}.`}</Text>}
-        {all.length > some.length ? <Text style={{ paddingTop: 10, paddingHorizontal: 12, fontSize: fs.badge, color: palette.d }}>{`${all.length - some.length} earlier: open the thread to read them`}</Text> : null}
+        {all.length ? null : <Text style={{ padding: 12, color: palette.d }}>{comments(p.of.comments)}</Text>}
+        {all.length > some.length ? <Text style={{ paddingTop: 10, paddingHorizontal: 12, fontSize: fs.badge, color: palette.d }}>{`${all.length - some.length} earlier`}</Text> : null}
         {some.map((w, i) => say(w, i === 0))}
       </View>
     );
@@ -2649,6 +2657,14 @@ export function changesAt(hunks: { index: number; oldStart: number; oldLines: nu
   const top = new Map(boxes.map((b) => [b.index, b.bounds.origin.y]));
   return hunks.flatMap((h) => (top.has(h.index) ? [{ old: old(h.oldStart), lines: h.oldLines, top: top.get(h.index)! }] : []));
 }
+
+/**
+ * A pane that holds a `List` and shows only while `on`: made once and hidden, never taken out of the tree. It works
+ * around nsh 0.6.1 (content culling, `nsh-core` `core/cull.rs`): the rows of a list out of sight are made over its next
+ * frames, and those that still wait when the list leaves the tree are dropped for good, so they are blank once scrolled
+ * to. Hidden, the list has no height and makes no rows. Take it out once nsh makes them when the list comes back.
+ */
+export const Kept = (p: Kids & { on: boolean; style?: any }) => <View style={{ ...(p.style ?? {}), display: p.on ? "flex" : "none" }}>{p.children}</View>;
 
 /**
  * nsh's `DiffView`, every prop and `ref` as its own, for texts that change while they are read: the change at the top of

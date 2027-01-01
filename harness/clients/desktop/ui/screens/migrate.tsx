@@ -179,10 +179,10 @@ export function Migrate() {
 
   const intro = () => {
     if (src() === "old-ade")
-      return "Orrery ADE is on this computer. Each project becomes a folder of the same name; each of its worktrees a session in it, in that directory and branch, set to continue its agent's last conversation.";
+      return "Each project becomes a folder, each of its worktrees a session in it. Sessions arrive stopped.";
     const at = plan()?.savedAt ? Date.parse(plan()!.savedAt!) : NaN;
     const saved = Number.isNaN(at) ? `${name()} saved its windows` : `${name()} last saved its windows ${ago(Math.max(0, (Date.now() - at) / 1000))}`;
-    return `${saved}. Each workspace becomes a folder of the same name; each terminal a session in it, in its directory and branch, with the agent ${name()} recorded. Sessions arrive stopped: press ▶ to start one.`;
+    return `${saved}. Each workspace becomes a folder, each terminal a session in it. Sessions arrive stopped.`;
   };
   const behind = () => {
     const b = plan()?.behind?.length ? plan()!.behind!.join(", ") : BEHIND[src()];
@@ -192,7 +192,7 @@ export function Migrate() {
     if (plan()?.problem) return plan()!.problem!;
     const s = sources().find((x) => x.id === src());
     const v = /\(version \d+\)/.exec(`${s?.hint ?? ""} ${s?.why ?? ""}`)?.[0];
-    return `${name()} saved this in a newer format${v ? ` ${v}` : ""}: update Orrery, then Import… again. Nothing was imported; nothing in ${name()} changed.`;
+    return `${name()} saved this in a newer format${v ? ` ${v}` : ""}: update Orrery, then Import… again. Nothing was imported.`;
   };
 
   const footer = () =>
@@ -222,10 +222,7 @@ export function Migrate() {
         </View>
       ) : null}
       {phase() === "format" ? (
-        <View style={{ gap: 8 }}>
-          <Notice kind="er" text={format()} />
-          <Muted style={{ fontSize: 12 }}>This Orrery reads version 1.</Muted>
-        </View>
+        <Notice kind="er" text={format()} />
       ) : null}
       {(phase() === "ready" || phase() === "busy") && plan() && !plan()!.found ? (
         <Muted>{plan()!.problem ?? `${name()}'s data is not on this computer${plan()!.file ? ` (looked for ${plan()!.file})` : ""}: nothing to bring.`}</Muted>

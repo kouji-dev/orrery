@@ -11,12 +11,13 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read as _, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use common::{home_with, workspace};
 use serde_json::{Value, json};
 
@@ -33,6 +34,11 @@ fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
         // The test may itself run in an Orrery terminal: never its node or session.
         .env_remove("ORRERY_NODE_ID")
         .env_remove("ORRERY_SESSION")
+        .env_remove("ORRERY_SESSION_PROOF")
+        .env_remove("ORRERY_ACCOUNT_VARS")
+        .env_remove("TMUX")
+        .env_remove("STY")
+        .env_remove("ZELLIJ")
 }
 
 fn orrery(dir: &Path, home: &Path, args: &[&str]) -> Output {
@@ -191,11 +197,58 @@ impl Window {
         }
     }
 
+    /// The value the node answers `ask` with.
+    fn ask(&self, id: &str, mut ask: Value) -> Value {
+        ask["id"] = json!(id);
+        self.send(ask);
+        let reply = self.next(|m| m["t"] == "reply" && m["reqId"] == id);
+        assert_eq!(reply["ok"], true, "{reply}");
+        reply["value"].clone()
+    }
+
     /// Holds the actions, for the session `t-01`.
     fn serve(&self) {
-        self.send(json!({ "t": "actions.serve", "id": "s1", "sessions": ["t-01"] }));
-        let served = self.next(|m| m["t"] == "reply" && m["reqId"] == "s1");
-        assert_eq!(served["ok"], true, "{served}");
+        let served = self.ask(
+            "s1",
+            json!({ "t": "actions.serve", "sessions": ["t-01"], "seal": "w1" }),
+        );
+        assert_eq!(served["proves"], true, "{served}");
+    }
+
+    /// `orrery <args>` in a terminal of the node, as an agent's own command: the terminal's id.
+    fn in_a_terminal(&self, dir: &Path, args: &[&str]) -> String {
+        let opened = self.ask(
+            "o1",
+            json!({ "t": "terminal.open", "command": env!("CARGO_BIN_EXE_orrery"), "args": args,
+                    "cwd": dir, "cols": 400, "rows": 24 }),
+        );
+        opened["terminal"].as_str().expect("an id").to_owned()
+    }
+
+    /// What `terminal` prints until its program ends, and its exit code.
+    fn said_in(&self, terminal: &str) -> (String, Value) {
+        self.send(json!({ "t": "terminal.attach", "terminal": terminal }));
+        let mut said = Vec::new();
+        loop {
+            let frame = self.next(|m| m["t"] == "terminal.output" || m["t"] == "terminal.exit");
+            if frame["t"] == "terminal.exit" {
+                return (
+                    String::from_utf8_lossy(&said).into_owned(),
+                    frame["code"].clone(),
+                );
+            }
+            let data = frame["data"].as_str().expect("bytes");
+            said.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .expect("base64"),
+            );
+        }
+    }
+
+    /// The next call the window is asked for.
+    fn called(&self) -> Value {
+        self.next(|m| m["t"] == "actions.call")
     }
 }
 
@@ -382,6 +435,287 @@ fn list_show_and_run_reach_the_window_through_the_node() {
         err(&nobody)
     );
     drop(window);
+}
+
+/// `orrery <args>` with `input` piped in.
+fn orrery_piped(dir: &Path, home: &Path, args: &[&str], input: &[u8]) -> Output {
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .arg("--workspace")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the orrery binary runs");
+    // What refuses it stops reading: a broken pipe is no failure here.
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().expect("it ends")
+}
+
+const FROM_STDIN: [&str; 7] = [
+    "command",
+    "run",
+    "notes.note",
+    "--input",
+    "-",
+    "--session",
+    "t-01",
+];
+
+#[test]
+fn run_reads_its_input_from_stdin() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let window = Window::open(dir.path(), home.path());
+    window.serve();
+    let id = node_id(dir.path(), home.path());
+    // What a shell would have mangled, behind the byte order mark Windows programs write.
+    let text = "it's \"done\"\nré-essayé $HOME %PATH%";
+    let input = format!("\u{feff}{}", json!({ "text": text }));
+    let ran = orrery_piped(
+        dir.path(),
+        home.path(),
+        &[&FROM_STDIN[..], &["--node", &id]].concat(),
+        input.as_bytes(),
+    );
+    assert!(ran.status.success(), "{}", err(&ran));
+    let v: Value = serde_json::from_slice(&ran.stdout).expect("JSON");
+    assert_eq!(v["text"], text);
+    drop(window);
+}
+
+/// Refused before any node is looked for.
+#[test]
+fn an_input_over_1_mb_is_refused() {
+    let (dir, home) = (workspace(), home_with(""));
+    let input = json!({ "text": "a".repeat(1024 * 1024) }).to_string();
+    let out = orrery_piped(dir.path(), home.path(), &FROM_STDIN, input.as_bytes());
+    assert_eq!(out.status.code(), Some(2), "{}", err(&out));
+    assert!(err(&out).contains("at most 1 MB"), "{}", err(&out));
+}
+
+/// Typed at a prompt, `--input -` says what is missing and never waits for keys.
+#[test]
+fn a_terminal_as_stdin_is_refused() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let window = Window::open(dir.path(), home.path());
+    let terminal = window.in_a_terminal(dir.path(), &FROM_STDIN);
+    let (said, code) = window.said_in(&terminal);
+    assert_eq!(code, 2, "{said}");
+    assert!(said.contains("from a pipe"), "{said}");
+}
+
+/// A command in a session's terminal is proved to the window by the window's own seal; named another session, it is
+/// not. The proof itself is in neither.
+#[test]
+fn another_session_is_asked_without_a_proof() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let window = Window::open(dir.path(), home.path());
+    window.serve();
+    let run = [
+        "command",
+        "run",
+        "notes.note",
+        "--input",
+        r#"{"text":"hi"}"#,
+    ];
+    let own = window.in_a_terminal(dir.path(), &run);
+    let call = window.called();
+    assert_eq!(call["session"], own.as_str(), "{call}");
+    assert_eq!(call["seal"], "w1", "{call}");
+    assert!(
+        call.get("proof").is_none() && call.get("from").is_none(),
+        "{call}"
+    );
+
+    let other = window.in_a_terminal(dir.path(), &[&run[..], &["--session", "t-01"]].concat());
+    let call = window.called();
+    assert_eq!(call["session"], "t-01", "{call}");
+    assert_eq!(call["from"], other.as_str(), "it says whose it is: {call}");
+    assert!(
+        call.get("seal").is_none() && call.get("proof").is_none(),
+        "{call}"
+    );
+}
+
+/// The server of a tmux keeps the variables of the session that started it: a pane opened from another session would
+/// write as that one.
+#[test]
+fn inside_tmux_no_proof_is_shown_and_a_refusal_says_why() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let window = Window::open(dir.path(), home.path());
+    window.serve();
+    let opened = window.ask(
+        "o1",
+        json!({ "t": "terminal.open", "command": env!("CARGO_BIN_EXE_orrery"),
+                "args": ["command", "run", "notes.note", "--input", r#"{"text":"hi"}"#],
+                "cwd": dir.path(), "cols": 400, "rows": 24, "env": { "TMUX": "/tmp/tmux,1,0" } }),
+    );
+    let call = window.called();
+    assert!(call.get("seal").is_none(), "{call}");
+    // The fake window knows `t-01` alone, so this one is refused.
+    let (said, code) = window.said_in(opened["terminal"].as_str().unwrap());
+    assert_eq!(code, 4, "{said}");
+    assert!(said.contains("run it outside tmux"), "{said}");
+}
+
+/// The person's own values are not there to give back: a node of that terminal would keep them from every usual session.
+#[test]
+fn no_node_starts_in_a_session_on_another_account() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let env = [("ORRERY_ACCOUNT_VARS", "CLAUDE_CONFIG_DIR")];
+    for verb in ["up", "run"] {
+        let out = orrery_env(dir.path(), home.path(), &["node", verb], &env);
+        assert_eq!(out.status.code(), Some(2), "{verb}: {}", err(&out));
+        assert!(
+            err(&out).contains("session on another account"),
+            "{}",
+            err(&out)
+        );
+    }
+    assert!(!home.path().join(".orrery/node/node.json").exists());
+    // One that runs is reached from there as from anywhere.
+    let up = orrery(dir.path(), home.path(), &["node", "up"]);
+    assert!(up.status.success(), "{}", err(&up));
+    let again = orrery_env(dir.path(), home.path(), &["node", "up"], &env);
+    assert!(again.status.success(), "{}", err(&again));
+}
+
+/// Typed in a session's terminal, a node keeps nothing of that session: `orrery node up` is not the only way to start one.
+#[test]
+fn a_node_run_by_hand_in_a_session_keeps_none_of_it() {
+    let (dir, home) = (workspace(), home_with(""));
+    let _down = Down(dir.path(), home.path());
+    let mut node = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .arg("--workspace")
+        .arg(dir.path())
+        .args(["node", "run"])
+        .envs([("ORRERY_SESSION", "t-09"), ("TMUX", "x")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the orrery binary runs");
+    let up = Instant::now();
+    while !orrery(dir.path(), home.path(), &["node", "status"])
+        .status
+        .success()
+    {
+        assert!(up.elapsed() < Duration::from_secs(30), "the node is up");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let window = Window::open(dir.path(), home.path());
+    let (command, flag, line) = if cfg!(windows) {
+        ("cmd", "/c", "echo [%TMUX%]")
+    } else {
+        ("sh", "-c", "echo [$TMUX]")
+    };
+    let opened = window.ask(
+        "o1",
+        json!({ "t": "terminal.open", "command": command, "args": [flag, line], "cwd": dir.path(), "cols": 200, "rows": 24 }),
+    );
+    let (said, _) = window.said_in(opened["terminal"].as_str().unwrap());
+    // `cmd` prints the name of a variable that is not set.
+    assert!(!said.contains("[x"), "{said}");
+    drop(window);
+    let _ = orrery(dir.path(), home.path(), &["node", "down"]);
+    let _ = node.wait();
+}
+
+/// `request` on the node's `/control`.
+fn post(http: &str, request: &Value) -> String {
+    let host = http.trim_start_matches("http://");
+    let body = request.to_string();
+    let mut socket = std::net::TcpStream::connect(host).expect("the node listens");
+    write!(
+        socket,
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains(" 200 "), "{answer}");
+    answer
+}
+
+/// Orrery's own agent has no terminal: its commands find `orrery`, their session and its proof all the same, in a session
+/// a restarted node brings back too.
+#[test]
+fn orrerys_own_agent_speaks_for_its_session() {
+    let (dir, home) = (
+        workspace(),
+        home_with("[permissions]\nallow = [\"tool(*)\", \"spawn(*)\"]\n"),
+    );
+    let _down = Down(dir.path(), home.path());
+    let line = if cfg!(windows) {
+        r#"echo {"text":"hi"}| orrery command run notes.note --input -"#
+    } else {
+        r#"echo '{"text":"hi"}' | orrery command run notes.note --input -"#
+    };
+    let call = "0192f3a0-0000-7000-8000-0000000000d1";
+    let asks: String = [
+        json!({ "t": "started", "id": "m1" }),
+        json!({ "t": "tool-use-start", "call": call, "name": "builtin.bash" }),
+        json!({ "t": "tool-use-delta", "call": call, "json_fragment": json!({ "command": line }).to_string() }),
+        json!({ "t": "tool-use-end", "call": call }),
+        json!({ "t": "done", "stop": "tool-use" }),
+    ]
+    .iter()
+    .map(|l| format!("{l}\n"))
+    .collect();
+    let stream = dir.path().join("bash.jsonl");
+    std::fs::write(&stream, asks).unwrap();
+    let stream = format!("fixture:{}", stream.display());
+    let then = format!("fixture:{}", common::stream("text-turn.jsonl").display());
+    let up = || {
+        let args = ["--provider", &stream, "--provider", &then, "node", "up"];
+        let up = orrery(dir.path(), home.path(), &args);
+        assert!(up.status.success(), "{}", err(&up));
+        let window = Window::open(dir.path(), home.path());
+        window.serve();
+        window
+    };
+    let id = "0192f3a0-0000-7000-8000-000000000032";
+    let proved = |window: &Window| {
+        let call = window.called();
+        assert_eq!(call["session"], id, "{call}");
+        assert_eq!(call["seal"], "w1", "{call}");
+        assert_eq!(call["input"], json!({ "text": "hi" }), "{call}");
+    };
+    let window = up();
+    window.ask(
+        "n1",
+        json!({ "t": "sessions.new", "session": id, "prompt": "answer it" }),
+    );
+    proved(&window);
+    let started = Instant::now();
+    loop {
+        let listed = window.ask("l1", json!({ "t": "sessions.list" }));
+        let rows = listed["sessions"].as_array().expect("rows");
+        if rows.iter().any(|r| r["id"] == id && r["state"] == "done") {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(window);
+
+    let down = orrery(dir.path(), home.path(), &["node", "down"]);
+    assert!(down.status.success(), "{}", err(&down));
+    let window = up();
+    let record = std::fs::read_to_string(home.path().join(".orrery/node/node.json")).unwrap();
+    let node: Value = serde_json::from_str(&record).unwrap();
+    post(
+        node["http"].as_str().expect("an address"),
+        &json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "again" } }),
+    );
+    proved(&window);
 }
 
 /// A view-only package: nothing to start, so `--yes` installs it with no question.

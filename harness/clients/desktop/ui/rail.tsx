@@ -1,5 +1,5 @@
-// The left rail (board `proposal-folder-tabs` in `design/desktop/desktop.dc.html`, decision 0179): the folders, one line
-// each; a press brings a folder in front, its sessions are tabs in the strip (`strip.tsx`). Icons only: one plate per
+// The left rail (board `proposal-folder-tabs` in `design/desktop/desktop.dc.html`, decision 0179): the folders in their
+// groups (decision 0223, `pins.ts`), one line each; a press brings a folder in front, its sessions are tabs in the strip (`strip.tsx`). Icons only: one plate per
 // folder. A session's state is `lifecycle.ts`'s. Every change goes through the store (`sessions.ts`); where a drag
 // lands is `raildata.ts`'s.
 import { cleanup, computed, effect, signal, untracked, Scroll, Text, View } from "nsh";
@@ -9,15 +9,18 @@ import { say, screen, tabs } from "app/state.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { RAIL_HEAD, RAIL_ICONS, TOP, body, followRail, motion, narrow, overlay, railDraw, railFullW, railIcons as icons, railOpen, railShownW, railW, settleRail } from "./shell.js";
 import { NameField, loadLaunchers, loadSessions, markOf, popup, sessionsFailed, shellActs, type Asked } from "./bits.js";
-import { dropFolder, keep, step, type Spot } from "./raildata.js";
+import { dropFolder, keep, sameDrop, step, type Drop, type Spot } from "./raildata.js";
+import { groupsOf, rankOf } from "./pins.js";
+import { agentOffer, describeWith } from "./describe.js";
 import { writerOf } from "./lines.js";
 import { caretMenu, folderMenu, placeMenu, sessionsWord, type Entry } from "./menus.js";
-import { act, draft, drawnFolders, folderLine, folders, load, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessionFolders, sessions, sessionsIn, type Session } from "./sessions.js";
-import { confirm, offerUndo, stateOf } from "./lifecycle.js";
-import { deletePlace, inPlace, kindOf, liveTabs, pinFolder, placeOf, sessionFront, showFolder, shownFolder } from "./tabs.js";
+import { act, draft, drawnFolders, folderLine, folderOf, folders, foldersGrouped, load, loaded, moveFolder, moveSession, removeFolder, removeSession, saveFolder, saveSession, sessionFolders, sessions, sessionsIn, shownFolders, type Session } from "./sessions.js";
+import { offerUndo, stateOf } from "./lifecycle.js";
+import { askExts, deletePlace, inPlace, kindOf, liveTabs, pinFolder, placeOf, sessionFront, showFolder, shownFolder } from "./tabs.js";
 import { strongest } from "./spawn.js";
-import { agentTitle, typeLine, writeAgain, writes } from "./session-menu.js";
+import { agentTitle, typeLine, writeAgain } from "./session-menu.js";
 import { Sections, describing, rowH } from "./sidebar.js";
+import { GROUP_HEAD } from "./sidebardata.js";
 import { followWorking, turn } from "./strip.js";
 
 const fail = (e: unknown) => say(`✗ ${explain(e)}`);
@@ -53,8 +56,22 @@ const renaming = signal<string | null>(null);
 /** New folder's field, last in the list. */
 const adding = signal(false);
 
-/** The folders shown, in order (the filter keeps a folder whose name or one of its sessions' names has it). */
-const lists = computed(() => keep(drawnFolders(), sessions(), icons() ? "" : query()));
+/** The groups shown (the filter keeps a folder whose name or one of its sessions' names has it). */
+const groups = computed(() => groupsOf(keep(shownFolders(), sessions(), icons() ? "" : query(), folderOf), foldersGrouped()));
+/** The folders shown, in order. */
+const lists = computed(() => groups().flatMap((g) => g.folders.map((f) => f.name)));
+/** What the list draws, top to bottom: a group's name (`head`, with how many folders it has) and its rows. One keyed list, so only the rows in view are made. */
+interface Drawn {
+  name: string;
+  head?: true;
+  n: number;
+}
+const entries = computed((): Drawn[] => {
+  const out = groups().flatMap((g): Drawn[] => [...(g.name ? [{ name: g.name, head: true as const, n: g.folders.length }] : []), ...g.folders.map((f) => ({ name: f.name, n: 0 }))]);
+  // New folder's field is under Others, also when it is the first there.
+  return adding() && foldersGrouped() && !groups().some((g) => g.name === "Others") ? [...out, { name: "Others", head: true, n: 0 }] : out;
+});
+const entryKey = (e: Drawn) => (e.head ? `\n${e.name}` : e.name);
 
 /** Saves a name typed in place: null once saved, or the host's words (said, and the field stays). */
 function rename(was: string, typed: string): Promise<string | null> {
@@ -82,9 +99,9 @@ function deleteFolder(name: string) {
   const after = folders()[at + 1]?.name ?? null;
   const moved = sessionsIn(name).map((s) => s.name);
   removeFolder(name).then(() => {
-    // Undo puts the folder back where it was, its description, its no to its agent's lines, and its sessions in their order.
+    // Undo puts the folder back where it was, its description, its no to its agent's lines, its accounts, and its sessions in their order.
     const undo = () =>
-      saveFolder(name, undefined, line || undefined, row?.ask)
+      saveFolder(name, undefined, line || undefined, row?.ask, row?.account)
         .then(() => (after ? moveFolder(name, after) : null))
         .then(() => moved.reduce<Promise<unknown>>((p, s) => p.then(() => moveSession(s, name, null)), Promise.resolve()))
         .then(() => say(`✓ ${name} is back, with its sessions`), fail);
@@ -100,23 +117,12 @@ function turnOff(view: string) {
   const title = extTitle(view);
   const set = (enabled: boolean) => call("extEnabled", { id: ext, enabled });
   const off = () => void set(false).then(() => void offerUndo(`${title} is off · Add-ons turns it on again`, () => void set(true).then(() => say(`✓ ${title} is on again`), fail), "Undo", "Dismiss · it stays off"), fail);
-  const panes = (place: boolean) => liveTabs().filter((t) => inPlace(t) === place).flatMap((t) => t.panes.filter((x) => x.kind?.startsWith(`${ext}:`)));
-  const beside = panes(false);
-  const unsaved = [...beside, ...panes(true)].flatMap((x) => (x.items ?? []).filter((i) => i.dirty).map((i) => i.title));
-  if (!beside.length && !unsaved.length) return off();
+  const beside = liveTabs().filter((t) => !inPlace(t)).flatMap((t) => t.panes.filter((x) => x.kind?.startsWith(`${ext}:`)));
   const kinds = new Set(beside.map((x) => kindOf(x.kind)?.title ?? "Pane"));
   const what = kinds.size === 1 ? inWords([...kinds][0]) : "pane";
   const one = beside.length === 1;
-  confirm({
-    title: `Turn off ${title}?`,
-    text: [
-      beside.length && `${beside.length} ${what}${one ? "" : "s"} beside your sessions close${one ? "s" : ""} too.`,
-      unsaved.length && `${unsaved.length === 1 ? `${unsaved[0]} has` : `${unsaved[0]} and ${unsaved.length - 1} more have`} unsaved changes.`,
-      "Add-ons turns it on again.",
-    ].filter(Boolean).join(" "),
-    yes: "Turn off",
-    act: off,
-  });
+  const more = beside.length ? `${beside.length} ${what}${one ? "" : "s"} beside your sessions close${one ? "s" : ""} too.` : "";
+  askExts([ext], { title: `Turn off ${title}?`, yes: "Turn off", more, last: "Add-ons turns it on again." }, off);
 }
 
 const rowNamed = (name: string) => folders().find((f) => f.name === name);
@@ -162,8 +168,8 @@ function describeFrom(name: string) {
   describing.set(name);
 }
 
-/** The key a duplicate is by, as the import keys them (`sessions.rs` `plan`): the same folder and launcher. Shells have none. */
-const dupKey = (s: Session) => (s.run && s.dir ? `${s.run}\n${s.dir.replace(/\\/g, "/").replace(/\/+$/, "")}` : null);
+/** The key a duplicate is by, as the import keys them (`sessions.rs` `plan`): the same folder and launcher, and the same account: another one's conversations are not in it. Shells have none. */
+const dupKey = (s: Session) => (s.run && s.dir ? `${s.run}\n${s.account ?? ""}\n${s.dir.replace(/\\/g, "/").replace(/\/+$/, "")}` : null);
 
 /**
  * Removes the sessions in `name` that repeat an earlier one's key, the later ones; Undo saves them back. A duplicate with
@@ -193,15 +199,16 @@ function removeDuplicates(name: string) {
 export function folderMenuOf(name: string, e?: any) {
   const f = rowNamed(name);
   const view = f?.view;
+  const offer = agentOffer();
   popup(
     view
       ? placeMenu({ title: extTitle(view), only: folders().filter((x) => x.view === view).length === 1, pinned: f.pinned, workspace: f.workspace })
-      : folderMenu(name, { pinned: f?.pinned, workspace: f?.workspace, ...(writes() ? { lines: { off: f?.ask === false, own: !!f?.description } } : {}) }),
+      : folderMenu(name, { pinned: f?.pinned, workspace: f?.workspace, agent: offer && { ...offer, off: f?.ask === false, own: !!f?.description } }),
     (id) => {
       if (id === "new-here") dialog({ folder: name });
       else if (id === "rename") renameFrom(name);
       else if (id === "describe") describeFrom(name);
-      else if (id === "write") void writeAgain(name);
+      else if (id === "write") void describeWith(() => writeAgain(name));
       else if (id === "lines") void call("setting", { key: ["folders", name, "ask"], value: String(f?.ask === false) }).then(load).catch(fail);
       else if (id === "turn-off") turnOff(view!);
       else if (id === "pin") void pinFolder(name, true);
@@ -225,9 +232,9 @@ let measured: Spot[] = [];
 let measuring: Promise<void> = Promise.resolve();
 const measure = () =>
   Promise.all(
-    [...spots.entries()].map(([name, ref]) =>
-      Promise.resolve(ref?.measure?.()).then(
-        (m: any) => (m?.pagePosition ? { name, y: m.pagePosition.y, h: m.bounds?.size?.height ?? 0 } : null),
+    shownFolders().map((f) =>
+      Promise.resolve(spots.get(f.name)?.measure?.()).then(
+        (m: any) => (m?.pagePosition ? { name: f.name, y: m.pagePosition.y, h: m.bounds?.size?.height ?? 0, rank: rankOf(f) } : null),
         () => null,
       ),
     ),
@@ -235,10 +242,11 @@ const measure = () =>
 
 const dragged = signal<string | null>(null);
 const pointer = signal({ x: 0, y: 0 });
-const target = signal<string | null | undefined>(undefined);
+// Every row reads it: a move over the same half of the same row wakes none.
+const target = signal<Drop | undefined>(undefined, { equals: sameDrop });
 const pointOf = (e: any) => ({ x: Number(e?.pageX ?? e?.nativeEvent?.pageX ?? 0), y: Number(e?.pageY ?? e?.nativeEvent?.pageY ?? 0) });
 
-/** The `before` a release here would use; undefined when it lands nowhere (past the rail's edge, on itself). */
+/** What a release here would do; undefined when it lands nowhere (past the rail's edge, on itself, in a group that is not its own). */
 const landing = (name: string, at: { x: number; y: number }) => (at.x >= 0 && at.x < railW() ? dropFolder(measured, at.y, name) : undefined);
 function aim() {
   const d = dragged();
@@ -260,8 +268,9 @@ function Draggable(p: { name: string; children: any }) {
     if (!drop || !d) return;
     // Where it lands is read once the rows are measured, never from what the moves saw before that.
     void measuring.then(() => {
-      const before = landing(d, at);
-      if (before !== undefined) moveFolder(d, before).catch(fail);
+      const to = landing(d, at);
+      if (to?.pinned !== undefined) void pinFolder(d, to.pinned, to);
+      else if (to) moveFolder(d, to.before).catch(fail);
     });
   };
   return (
@@ -293,7 +302,7 @@ function Draggable(p: { name: string; children: any }) {
   );
 }
 
-/** What follows the pointer: the folder's name, and where it would land. */
+/** What follows the pointer: the folder's name, and what a release here does. */
 function Ghost() {
   return (
     <View
@@ -315,14 +324,21 @@ function Ghost() {
     >
       <Icon name={placeIcon(dragged() ?? "") ?? "folder"} size={12} tone="d" />
       <Text style={{ numberOfLines: 1, fontSize: fs.meta, fontWeight: "500", color: palette.ink }}>{dragged() ?? ""}</Text>
-      <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: palette.ac }}>{target() === undefined ? "" : "move here"}</Text>
+      <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: palette.ac }}>{!target() ? "" : target()!.pinned === undefined ? "move here" : target()!.pinned ? "pin here" : "unpin here"}</Text>
     </View>
   );
 }
 
-/** The insertion line above a row a drag would land before. */
-const Line = (p: { on: () => boolean }) => (
-  <View style={{ position: "absolute", left: 6, right: 6, top: -1, height: 2, borderRadius: radius.pill, backgroundColor: p.on() ? palette.pri : "transparent" }} />
+/** The insertion line above or under the row a drag is over. */
+const Line = (p: { name: string }) => (
+  <View style={{ position: "absolute", left: 6, right: 6, ...(target()?.below ? { bottom: -1 } : { top: -1 }), height: 2, borderRadius: radius.pill, backgroundColor: target()?.over === p.name ? palette.pri : "transparent" }} />
+);
+
+/** A group's name over its rows: read by a screen reader with its count, never pressed or walked to. */
+const GroupHead = (p: { name: string; n: () => number }) => (
+  <View accessibilityLabel={[p.name, p.n() && `${p.n()} folder${p.n() === 1 ? "" : "s"}`].filter(Boolean).join(", ")} style={{ height: GROUP_HEAD, paddingHorizontal: 14, paddingBottom: 4, justifyContent: "flex-end", flexShrink: 0 }}>
+    <Text style={{ numberOfLines: 1, fontSize: fs.tag, fontWeight: "600", color: palette.d }}>{p.name}</Text>
+  </View>
 );
 
 // ── The rows (board `.ss-fold` in `data-layout="folders"`: one line of 28, two of 44 once a folder is described) ──
@@ -333,11 +349,16 @@ const hoverOn = (key: string) => ({ onMouseEnter: () => hovered.set(key), onMous
 const rowsOf = sessionsIn;
 /** The number at a row's end: its sessions, or what a place's page says of itself (its badge). */
 const numberOf = (name: string) => (placeIcon(name) ? (placeOf(name)?.page?.badge ?? "") : String(rowsOf(name).length));
+/** A row's second line: a folder's line; a place's description, else its extension when the name is another. */
+function underName(name: string): string {
+  const view = rowNamed(name)?.view;
+  return view ? descriptionOf(name) || (extTitle(view) === name ? "" : extTitle(view)) : folderLine(name);
+}
 /** A folder in words for a screen reader, all of it: its line, its number, its pin and who waits in it are drawn small or as shapes. */
 function folderSays(name: string): string {
   const rows = rowsOf(name);
   const need = rows.filter((s) => stateOf(s.name) === "needs-you").length;
-  return [`Folder ${name}`, folderLine(name), rows.length ? sessionsWord(rows.length) : placeIcon(name) && numberOf(name), isPinned(name) && "pinned", need && `${need} need${need === 1 ? "s" : ""} you`].filter(Boolean).join(", ");
+  return [`Folder ${name}`, underName(name), rows.length ? sessionsWord(rows.length) : placeIcon(name) && numberOf(name), isPinned(name) && "pinned", need && `${need} need${need === 1 ? "s" : ""} you`].filter(Boolean).join(", ");
 }
 
 /** A state's mark at the plate's corner (board `.ss-fdot`): the window's one mark (`StateMark`), turning while a
@@ -383,7 +404,7 @@ function FolderRow(p: { name: string }) {
   const last = { at: 0 };
   return (
     <View ref={spot(p.name)} style={{ flexShrink: 0 }}>
-      <Line on={() => target() === p.name} />
+      <Line name={p.name} />
       <View
         accessibilityLabel={folderSays(p.name)}
         // The only place of its line in a one-line row; the whole of it where the row cuts it.
@@ -419,14 +440,14 @@ function FolderRow(p: { name: string }) {
                 <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.meta, fontWeight: shown() ? "500" : "400", color: shown() ? palette.ink : palette.d2 }}>{p.name}</Text>
               )}
             </View>
-            {/* Pinned: the mark between the name and the count; the row keeps its place. */}
-            {!editing() && isPinned(p.name) ? <Icon name="pin" size={12} tone="d" /> : null}
-            {editing() ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{numberOf(p.name)}</Text>}
+            {/* A pinned place: the others say it by their group. */}
+            {!editing() && placeIcon(p.name) && isPinned(p.name) ? <Icon name="pin" size={12} tone="d" /> : null}
+            {editing() || !numberOf(p.name) ? null : <Text style={{ fontFamily: ds.mono, fontSize: fs.badge, color: palette.d, flexShrink: 0 }}>{numberOf(p.name)}</Text>}
           </View>
           {describing() === p.name ? (
             <NameField name={descriptionOf(p.name)} label="The folder's description" save={(v) => typeLine({ folder: p.name }, descriptionOf(p.name), v)} done={() => describing.set(null)} style={{ height: 18, marginVertical: -1 }} />
-          ) : tall() ? (
-            <Text style={{ numberOfLines: 1, lineHeight: 16, fontSize: fs.badge, color: palette.d }}>{placeIcon(p.name) && !descriptionOf(p.name) ? "Extension" : folderLine(p.name)}</Text>
+          ) : tall() && underName(p.name) ? (
+            <Text style={{ numberOfLines: 1, lineHeight: 16, fontSize: fs.badge, color: palette.d }}>{underName(p.name)}</Text>
           ) : null}
         </View>
         {!editing() && hovered() === p.name ? <More label={`Folder ${p.name}`} bg={() => bg() ?? palette.bar} onPress={(e) => folderMenuOf(p.name, e)} /> : null}
@@ -483,9 +504,13 @@ function IconList() {
     <View focusable ref={(r: any) => (listField = r)} onKeyDown={walk} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0 }}>
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
         <View style={{ paddingVertical: 4, flexShrink: 0 }}>
-          {lists().map((name) => (
-            <IconFolder name={name} />
-          ))}
+          {/* Between two groups, a line in place of the second one's name. */}
+          <Each of={entries().slice(entries()[0]?.head ? 1 : 0)} key={entryKey}>
+            {(e: () => Drawn) => {
+              const { name, head } = untracked(e);
+              return head ? <View style={{ height: 1, width: 20, marginLeft: 14, marginTop: 6, marginBottom: 2, backgroundColor: ds.hair2, flexShrink: 0 }} /> : <IconFolder name={name} />;
+            }}
+          </Each>
         </View>
       </Scroll>
     </View>
@@ -497,8 +522,8 @@ function Nothing() {
   const lines = (): string[] | null => {
     if (sessionsFailed()) return ["The folders could not be read", sessionsFailed()!];
     if (!loaded() || adding()) return null;
-    if (!sessionFolders().length) return ["No folders yet", "Press the caret beside + and pick New folder."];
-    if (query().trim() && !lists().length) return [`No folder or session matches “${query().trim()}”`, "Press esc to see them all."];
+    if (!sessionFolders().length) return ["No folders yet"];
+    if (query().trim() && !lists().length) return [`No folder or session matches “${query().trim()}”`];
     return null;
   };
   return (
@@ -535,11 +560,17 @@ function List() {
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
         <View style={{ paddingTop: 4, paddingBottom: 8, flexShrink: 0 }}>
           <View style={{ flexShrink: 0 }}>
-            {lists().map((name) => (
-              <Draggable name={name}>
-                <FolderRow name={name} />
-              </Draggable>
-            ))}
+            <Each of={entries()} key={entryKey}>
+              {(e: () => Drawn) => {
+                const { name, head } = untracked(e);
+                if (head) return <GroupHead name={name} n={() => e().n} />;
+                return (
+                  <Draggable name={name}>
+                    <FolderRow name={name} />
+                  </Draggable>
+                );
+              }}
+            </Each>
           </View>
           <View style={{ flexShrink: 0 }}>{adding() ? <NewFolder /> : null}</View>
           <Nothing />
@@ -658,7 +689,7 @@ export function Rail(p: { run: (command: string) => void; ask?: Asked }) {
   effect(() => saveMode(railOpen()));
   effect(() => followRail(railOpen()));
   // The working mark turns while any session works.
-  effect(() => followWorking("rail", sessions().some((s) => stateOf(s.name) === "working")));
+  effect(() => followWorking("rail", sessions().some((s) => markOf(s.name) === "working")));
   cleanup(() => followWorking("rail", false));
   // `notEditing`: a terminal's keys go to its input, so F2 reaches the program there, never this binding.
   cleanup(keymap.bind({ f2: renameSelected }, { when: "notEditing" }));

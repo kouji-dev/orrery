@@ -374,6 +374,7 @@ pub fn setup_from(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Setup 
             orrery_harness::resume::SessionChoice::New
         },
         endpoint: None,
+        child_env: orrery_broker::ChildEnv::default(),
         holder: match &cli.command {
             None => "interactive".to_owned(),
             Some(crate::args::Command::Serve { .. }) => "serve".to_owned(),

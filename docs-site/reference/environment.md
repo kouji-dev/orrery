@@ -63,7 +63,29 @@ Read these in a client or extension; do not set them yourself.
 | `ORRERY_TERMINAL` | In every program the node runs in a terminal (a session in Orrery Desktop): that terminal's id, which `orrery node notify` reads. See [Launchers](../extend/launchers.md#state). |
 | `ORRERY_SESSION` | In the same programs: the session's id (today the terminal's id). Child processes inherit it, so an agent you start by hand in a session's shell has it. `orrery command run` acts for it; `--session` overrides. Absent outside Orrery. |
 | `ORRERY_NODE_ID` | Beside `ORRERY_SESSION`: the id of the node that started the terminal (its key's fingerprint, as `orrery node list` shows it). `orrery command` and the node commands reach that node; `--node` overrides. Limits: a terminal that outlives its node keeps a stale id, and its calls are refused with the fix until it is started again. Any program in the terminal can change both variables: they choose a target, they prove nothing. |
+| `ORRERY_SESSION_PROOF` | In the same programs: what shows the node that a call of `orrery command run` comes from that session, for the actions that write in its name. Made by the node for that terminal, and good until the node restarts. No Orrery command prints it. See the limits below. |
+| `ORRERY_ACCOUNT_VARS` | In a session on an [added account](../automate/wire.md#open-on-another-account): the names of the variables that moved its agent, joined by `,`. `orrery node up` and `run` are refused where it is set: your own values are not there, and every session on your usual account would run without them. Start the node in a terminal outside Orrery, or in a session on your usual account. The desktop app opened there takes the agent's default folder for your usual one, and says so. Absent on the usual account. |
 | `ORRERY_TERMINAL_RUN` | In the same programs: which run of which terminal they come from. A session's Stop names by it what detached and still runs ([End what it started](../automate/wire.md#end-what-it-started)); nothing is ended for it alone. Start a program without it and it is not named (`env -u ORRERY_TERMINAL_RUN setsid my-server &`; in PowerShell, `Remove-Item Env:ORRERY_TERMINAL_RUN` before `Start-Process`). While the program that started it runs, it still ends with the session. |
+
+The commands of Orrery's own agent get `ORRERY_SESSION` (there, the id of its session), `ORRERY_NODE_ID` and
+`ORRERY_SESSION_PROOF` too, when a client that chose the session's id started it, as Orrery Desktop does. `PATH` then
+starts with the folder of the node's own `orrery`.
+
+**Limits** of `ORRERY_SESSION_PROOF`
+- It stops a wrong or an invented session, not a hostile program: one that runs with your rights can read another
+  program's environment.
+- Everything a session starts has it and speaks for that session: a script, a test, a second agent. An extension that has
+  Orrery run a command for it can read it there. The MCP servers of Orrery's own agent, and extensions' own processes,
+  do not get it; any agent CLI in a terminal passes it to the MCP servers it starts.
+- Inside tmux, screen or zellij it is not used: their server keeps the variables of the session that started it, so a pane
+  opened from another session would write as the first one. `ORRERY_SESSION` is as old there: `orrery command` reaches the
+  first session unless you pass `--session`. Run it outside.
+- An id a client chose for a session of Orrery's own agent is good once: after the session ended, the node refuses a new
+  one under it until it restarts.
+- `env` prints it into the conversation. It is worth nothing once the terminal is closed in the app or the node restarted.
+- It is lost where the environment is cleaned: WSL, a container, `sudo`, an agent CLI set to pass only listed variables.
+- A session in a container or on another computer cannot use it: its node has no window.
+- A node of 0.6.1 or older sets none.
 
 ## Orrery Desktop
 

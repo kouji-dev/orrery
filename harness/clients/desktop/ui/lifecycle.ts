@@ -2,20 +2,20 @@
 // tabs (`tabs.ts`): a session and its terminal are matched by name. The pure rules are `spawn.ts`'s.
 import * as nsh from "nsh";
 import { signal, untracked } from "nsh";
-import { ask, call, explain, params, refusal as refusedOf } from "app/orrery.js";
-import { LOCAL, alive, say, tabs, type Tab } from "app/state.js";
+import { ask, call, explain, on, params, refusal as refusedOf } from "app/orrery.js";
+import { LOCAL, alive, machines, notice, say, tabs, type MachineInfo, type Tab } from "app/state.js";
 import { closeTab, endTab, openAgent, type Launcher } from "app/panels.js";
-import { deleting, launchers, loadLaunchers, question, type Question } from "./bits.js";
+import { deleting, launchers, loadLaunchers, machineAway, question, type Question } from "./bits.js";
 import { queueOf } from "./asking.js";
 import { UNDO_MS, deleteAsks, nextInFolder } from "./notices.js";
 import { CHANGED, LOOK, NOT_SAVED, WORKTREE_STAYS, deleteAsksFor, deleteQuestion, neverSent, notRead, notStopped, ours, showsOver, workspaceKept, type Asking, type By, type DeleteWhy } from "./session-acts.js";
-import { defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
+import { accounts, addAccount, defaultShell, home, load, loaded, moveSession, odd, removeSession, saveSession, sessions, shells, type Session } from "./sessions.js";
 import { plainLine } from "./lines.js";
 import { terminalSize } from "./shell.js";
 import { entryFor } from "./thread-store.js";
 import { plural } from "./threads.js";
 import { saveRefusal } from "./trouble.js";
-import { COMMON_DIR, LOOSE, STATUS, SUBMODULES, asksBeforeStop, continueArgs, branchGone, dropWorktreeArgs, parseStatus, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, unmergedOf, worktreeWords, type Look, type Run } from "./spawn.js";
+import { COMMON_DIR, LOOSE, STATUS, SUBMODULES, asksBeforeStop, continueArgs, branchGone, dropWorktreeArgs, parseStatus, repoTopOf, resumeArgs, runOf, systemShells, uniqueName, unmergedOf, withoutLine, worktreeWords, type Look, type Run } from "./spawn.js";
 
 export type { Run };
 
@@ -42,6 +42,15 @@ export function stateOf(session: string): Run {
   return t ? runOf(t.status()) : "stopped";
 }
 
+/** `machineAway` of the machine `session` runs on, or would start on. */
+export const awayOf = (session: string): MachineInfo | undefined => machineAway(liveTab(session)?.machine ?? sessionOf(session)?.machine);
+const notReached = (m: MachineInfo) => `${m.name} is not connected: Reconnect it first`;
+/** Something typed in `t`, whose machine is away, goes nowhere: said while the typing lasts, and not again for each key. */
+export function notTyped(t: Tab) {
+  const line = `✗ ${t.machine} is not connected: what you type does not reach ${t.name}. Press Reconnect in its header.`;
+  if (untracked(notice) !== line) say(line, "mistake");
+}
+
 /**
  * Starts `s`'s terminal (an agent through its launcher, else its shell, in its directory or the home folder) and
  * answers its tab's place; rejects with what to do. `extra`: New session's model and effort picks, or `continue`'s
@@ -53,9 +62,55 @@ export function startSession(s: Session, extra: Picks = {}): Promise<number> {
   if (going) return Promise.reject(new Error(going));
   const live = liveTab(s.name);
   if (live) return Promise.resolve(tabs().indexOf(live));
-  if (!starting.has(s.name)) starting.set(s.name, launch(s, extra).finally(() => starting.delete(s.name)));
+  const away = untracked(() => awayOf(s.name));
+  if (away) return Promise.reject(new Error(notReached(away)));
+  if (!starting.has(s.name)) {
+    notStartedFor(s.name, null);
+    const began = launch(s, extra).catch(async (e) => {
+      const r = refusedOf(e);
+      if (r.code?.startsWith("account-") && r.refused) {
+        const code = r.code as AccountCode;
+        // The host refused by the file as it is: read before it is what a later change is told by.
+        await load().catch(() => undefined);
+        notStartedFor(s.name, { code, ...r.refused, on: grounds(s.name, code) });
+      }
+      throw e;
+    });
+    starting.set(s.name, began.finally(() => starting.delete(s.name)));
+  }
   return starting.get(s.name)!;
 }
+/** Why a session on an account did not start (it never starts on another one): the host's codes, and the shell's own three. */
+export type AccountCode = "account-folder" | "account-unknown" | "account-service" | "account-launcher" | "account-machine" | "account-repository";
+export interface Unstarted {
+  code: AccountCode;
+  why: string;
+  fix: string;
+  /** `grounds` when it was refused. */
+  on: string;
+}
+/** Those sessions by name, until their next start. */
+const unstarted = signal<Record<string, Unstarted>>({});
+/** What a refusal of `name` rests on, as it is now. The service's is not here: its restart takes the reason away below. */
+function grounds(name: string, code: AccountCode): string {
+  const s = sessionOf(name);
+  const at = code === "account-launcher" ? !!launchers().find((l) => l.id === s?.run)?.account : code === "account-folder" || code === "account-unknown" ? accounts().find((a) => a.agent === s?.run && a.name === s?.account) : null;
+  return JSON.stringify([s?.run, s?.account, s?.machine, odd().sessions?.[name], at]);
+}
+/** Why its last start was refused, for its pane; undefined: it was not, or what the reason names is no longer so. Reactive. */
+export const whyNotStarted = (name: string): Unstarted | undefined => {
+  const r = unstarted()[name];
+  return r && r.on === grounds(name, r.code) ? r : undefined;
+};
+on("boot", (h: { phase?: string; older?: boolean } | null) => {
+  if (h?.phase === "ready" && !h.older) unstarted.update((l) => Object.fromEntries(Object.entries(l).filter(([, r]) => r.code !== "account-service")));
+});
+const notStartedFor = (name: string, why: Unstarted | null) => {
+  if (why || name in untracked(unstarted)) unstarted.update(({ [name]: _, ...rest }) => (why ? { ...rest, [name]: why } : rest));
+};
+const noAccount = (code: AccountCode, why: string, fix: string) => ({ code, refused: { why, fix } });
+/** The accounts whose taken away variables were said already. */
+const saidWithout = new Set<string>();
 /** Why nothing is done with a session being deleted; null: it is not. Its folder may be half gone, and a start would run in it. */
 export const goingAway = (name: string): string | null => (name in untracked(deleting) ? `${name} is being deleted: wait until that is over` : null);
 /** A start's picks: the arguments they add, and the model and effort by name for the tab (its pane's header shows them). */
@@ -90,12 +145,15 @@ export const refusal = async (s: Session): Promise<string | null> => (oddIn(s) ?
 async function launch(s: Session, extra: Picks): Promise<number> {
   if (oddIn(s)) {
     const why = await refusal(s);
-    if (why) throw new Error(why);
+    if (why) throw s.workspace && odd().sessions?.[s.name]?.includes("account") ? noAccount("account-repository", "The repository's file names an account. Only your own file does", `Take the account line of ${s.name} out of it, then start it again`) : new Error(why);
     // As fixed: its machine may be another.
     s = sessionOf(s.name) ?? s;
   }
+  // A shell reads no account: opened all the same, it would look like one that does.
+  if (s.account && !s.run) throw noAccount("account-unknown", `${s.name} names the account ${s.account} and no agent to use it`, "Add its run line in config-ade.toml, or take its account line out");
   const folder = s.dir || home() || params.cwd;
   const machine = s.machine ?? LOCAL;
+  if (s.account && machine !== LOCAL) throw noAccount("account-machine", "Accounts are for this computer", "Save the session again in Edit session: that takes its account away");
   const size = terminalSize();
   // An exited terminal of the same name gives way to the new one: closed in the node too, or the next start of
   // the window brings it back as a second tab of that name, with its old screen.
@@ -110,7 +168,13 @@ async function launch(s: Session, extra: Picks): Promise<number> {
       launchers.set(keepFound(found));
       const l = found.find((x) => x.id === s.run && (x.found || machine !== LOCAL));
       if (!l) throw new Error(`${s.run} is not installed on this computer: install its extension (Add-ons) or its CLI, then start ${s.name} again`);
-      return openAgent({ launcher: l, command: l.command, args: l.args, folder, machine, name: s.name, size, picked: extra.picked, model: extra.model, effort: extra.effort });
+      if (s.account && !l.account) throw noAccount("account-launcher", `${l.title}'s extension does not know accounts`, "Update it in Add-ons");
+      return openAgent({ launcher: l, command: l.command, args: l.args, folder, machine, name: s.name, size, picked: extra.picked, model: extra.model, effort: extra.effort, account: s.account }).then((at) => {
+        const without = tabs()[at]?.without;
+        const key = `${s.run} ${s.account}`;
+        if (without?.length && !saidWithout.has(key)) (saidWithout.add(key), say(withoutLine(s.name, s.account!, without)));
+        return at;
+      });
     });
   const named = s.shell ?? defaultShell() ?? null;
   if (named) {
@@ -146,6 +210,17 @@ export async function start(session: string): Promise<number> {
   const s = await find(session);
   if (!s) return -1;
   return startSession(s).catch((e) => (say(`✗ ${session} did not start: ${explain(e)}`), -1));
+}
+
+/** "Make it": the account's folder again, empty (the agent asks to sign in), and the session. */
+export async function makeAccountFolder(session: string): Promise<void> {
+  const s = await find(session);
+  const row = s && accounts().find((a) => a.agent === s.run && a.name === s.account);
+  if (!row?.folder) return void (s && start(session));
+  await addAccount({ agent: row.agent, name: row.name, folder: row.folder }).then(
+    () => start(session),
+    (e) => say(`✗ ${row.folder} was not made: ${explain(e)}`),
+  );
 }
 
 /** Its launcher can pick up its last conversation: `continue`, or `resume` with the CLI's session id. */
@@ -201,6 +276,8 @@ export const confirm = queueOf<Question>(() => untracked(question), (q) => quest
 /** Stops its terminal and keeps the session; asks first while its agent works or waits for you (`asked`: a caller asked already). */
 export function stop(session: string, asked = false): Promise<void> {
   if (!liveTab(session)) return Promise.resolve();
+  const away = untracked(() => awayOf(session));
+  if (away) return (say(`✗ ${notReached(away)}`, "mistake"), Promise.resolve());
   const run = stateOf(session);
   if (asked || !asksBeforeStop(run)) return close(session);
   return new Promise((done) =>

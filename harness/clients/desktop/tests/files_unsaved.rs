@@ -21,6 +21,8 @@ struct World {
     files: BTreeMap<String, String>,
     /// Where a write fails: a path, and all it holds.
     readonly: Option<&'static str>,
+    /// What an agent writes to `a.ts` while the next copy goes to local history.
+    meanwhile: Option<&'static str>,
     /// How long a write takes to answer.
     slow: Duration,
     shared: Map<String, Value>,
@@ -146,6 +148,11 @@ impl World {
             }
             "view.write" => {
                 let text = r["text"].as_str().unwrap_or_default().to_owned();
+                if path.contains(".orrery")
+                    && let Some(theirs) = self.meanwhile.take()
+                {
+                    self.files.insert(A.to_owned(), theirs.to_owned());
+                }
                 self.files.insert(path, text);
                 Ok(json!({}))
             }
@@ -392,6 +399,18 @@ fn keep_mine_puts_the_disks_version_in_the_history_first() {
     let writes: Vec<&Value> = w.calls.iter().filter(|c| c["t"] == "view.write").collect();
     assert_eq!(writes[0]["text"], "theirs\n", "kept before: {writes:?}");
     assert_eq!(writes[1]["path"], A, "{writes:?}");
+}
+
+#[test]
+fn keep_mine_asks_again_when_the_disk_changed_during_the_copy() {
+    let slot = files();
+    let mut app = asked(&slot);
+    slot.world.lock().unwrap().meanwhile = Some("theirs again\n");
+    app.press("text:Keep mine").unwrap();
+    settle(&mut app);
+    app.wait_for(ASKS).unwrap();
+    assert_eq!(slot.file(A).unwrap(), "theirs again\n");
+    assert!(texts(&app).contains("my words"), "{}", texts(&app));
 }
 
 #[test]

@@ -8,7 +8,7 @@ import { asText } from "./sgr.js";
 import { forProgram } from "./terminal.js";
 import { PLAIN } from "./state.js";
 import { onChange } from "./changed.js";
-import { LOCAL, active, alive, askFrom, base, cols, current, extCommands, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
+import { LOCAL, active, alive, askFrom, base, cols, current, extCommands, followed, fromNode, hiddenViews, machines, mono, newFolder, newSaved, screen, say, tabs, views, where, type Status, type Tab } from "./state.js";
 
 /** A launcher from an installed extension (decision 0148), or any command. */
 export interface Launcher {
@@ -38,10 +38,15 @@ export interface Launcher {
   env?: Record<string, string>;
   /** Declared by an extension of the repository, not one the person installed: only the person's own press starts it. */
   workspace?: boolean;
+  /** It can have several accounts, each a folder; `usual` is where the one of today is. None: one account.
+   * `unsure`: the variable that would have named another one, taken out as the app was opened from a session on an added account. */
+  account?: { usual: string; unsure?: string } | null;
+  /** It says how to ask it for a text (decision 0213): it can describe folders and sessions. Never on a repository's. */
+  asks?: true;
   found: boolean;
 }
 
-export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; ask?: unknown; machine?: string; started?: number }) {
+export function addTab(t: { terminal: string; name: string; command: string; cwd: string; state?: string; ask?: unknown; machine?: string; started?: number; account?: string | null }) {
   const status = signal<Status>(fromNode(t.state));
   const machine = t.machine ?? LOCAL;
   // Another machine's frames reach the shell as `<machine>/<terminal>` (machines.rs).
@@ -49,6 +54,7 @@ export function addTab(t: { terminal: string; name: string; command: string; cwd
   const tab: Tab = { id, terminal: t.terminal, kind: "agent", name: t.name, command: t.command, cwd: t.cwd, machine, status, ask: signal(status() === "needs-you" ? askFrom(t.ask) : null), takesPaste: signal(false), title: signal(""), gen: signal(0) }
   // Before the tab is listed: what follows the list reads it at once (a kept terminal must not take the front).
   if (typeof t.started === "number") tab.started = t.started;
+  if (t.account) tab.account = t.account;
   tabs.update((list) => [...list, tab]);
   // An agent to show ends the first run's question: one found on another machine arrives after it opened, and
   // the panel has no esc, so it stayed over those agents.
@@ -76,6 +82,8 @@ export function openAgent(o: {
   /** The model and effort picked, for the tab's line in the rail and its pane's header (this run only: the node keeps neither). */
   model?: string;
   effort?: string;
+  /** An added account, by its name: the host puts its folder in. None: the usual one, and the message is as it always was. */
+  account?: string;
 }): Promise<number> {
   if (nativeAgent(o.launcher, o.machine)) {
     const tab: Tab = { id: `orrery:${Date.now()}`, terminal: "", kind: "orrery", name: o.name, command: o.command, cwd: o.folder, machine: o.machine, status: signal<Status>("idle"), gen: signal(0) };
@@ -86,8 +94,10 @@ export function openAgent(o: {
   if (o.launcher?.state) open.state = o.launcher.state;
   if (Object.keys(o.launcher?.env ?? {}).length) open.env = o.launcher!.env;
   if (o.resume) Object.assign(open, { saved: o.resume.saved, resume: o.resume.template });
-  return ask<{ terminal: string; started?: number }>(o.machine, open).then((r) => {
-    const { id } = addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine, started: r.started });
+  if (o.account && o.launcher) Object.assign(open, { launcher: o.launcher.id, account: o.account });
+  return ask<{ terminal: string; started?: number; without?: string[] }>(o.machine, open).then((r) => {
+    const { id } = addTab({ terminal: r.terminal, name: o.name, command: o.command, cwd: o.folder, machine: o.machine, started: r.started, account: o.account });
+    if (r.without?.length) tabs()[tabs().length - 1].without = r.without;
     // Another machine's older node says it in its list only: known, a cut link keeps the tab (`sameTerminal`).
     if (r.started === undefined && o.machine !== LOCAL)
       ask<{ terminals?: { terminal: string; started?: number }[] }>(o.machine, { t: "terminal.list" }).then(
@@ -605,7 +615,8 @@ function described(t: Tab) {
 /** `stopped`: the focused pane's session when it has no terminal (a stand-in with its name and folder), so its views read its folder without starting it. */
 /** `shell`: whether the tab is known to run a plain shell. */
 /** `desk`: the desktop's folders, tabs, panes and sessions as views read them (decision 0184 §4). */
-export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined; desk?: () => unknown; shell?: (t: Tab) => boolean } = {};
+/** `own`: the session of each view that has one of its own, by its key (decision 0219); a view not in it follows the focus. */
+export const focusExtra: { of?: (t: Tab) => { run: string | null; branch: string | null }; stopped?: () => Tab | undefined; desk?: () => unknown; own?: () => Record<string, Tab | null | { gone: true; session?: string; machine?: string }>; shell?: (t: Tab) => boolean } = {};
 
 export function trackFocus() {
   // The desktop: a view's tab (a file being edited) keeps the views on the agent it was opened from, so the
@@ -622,9 +633,11 @@ export function trackFocus() {
       say("✗ The session this view was opened on is closed: open the view again from a session's tab");
     }
     const t = focusExtra.stopped?.() ?? (shown?.kind === "view" ? (agent ?? shown) : shown);
-    const extra = t && t.kind !== "view" ? focusExtra.of?.(t) : undefined;
+    followed.set(t ?? null);
+    const told = (t: Tab) => ({ ...described(t), ...(t.kind !== "view" ? focusExtra.of?.(t) : undefined) });
     send({
-      tab: t ? { ...described(t), ...extra } : null,
+      tab: t ? told(t) : null,
+      ...(focusExtra.own ? { own: Object.fromEntries(Object.entries(focusExtra.own()).map(([key, on]) => [key, on && !("gone" in on) ? told(on) : on])) } : {}),
       tabs: tabs().map(described),
       // What each needs-you asks, in the CLI's words: a notification's body (decision 0173 §7); the views never see it.
       // With its id: another question is told again.

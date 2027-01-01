@@ -68,7 +68,6 @@ fn the_page_lists_both_sources_with_their_hints() {
     app.wait_for("text:Imported Dec 8 · 2 new since").unwrap();
     app.wait_for("text:3 workspaces, 7 terminals found · last saved 2 h ago")
         .unwrap();
-    app.wait_for("text:Each import lists only what is new since the last one, and changes nothing in the other app. Sessions arrive stopped. Don't ask again stops only the question at start; Import… here still works.").unwrap();
 }
 
 #[test]
@@ -135,8 +134,7 @@ fn a_preview_in_a_newer_format_shows_the_hosts_problem() {
     app.press("text:Import… >> nth=1").unwrap();
     app.wait_for(&format!("text:{problem}")).unwrap();
     app.press("text:Check for updates").unwrap();
-    app.wait_for("text:When a new version of Orrery is installed")
-        .unwrap();
+    app.wait_for("text:[updates] mode").unwrap();
 }
 
 #[test]
@@ -187,11 +185,10 @@ fn a_newer_format_asks_for_an_update() {
         .unwrap();
     app.press("text:Import… >> nth=1").unwrap();
     app.wait_for(TITLE).unwrap();
-    app.wait_for("text:cmux saved this in a newer format (version 2): update Orrery, then Import… again. Nothing was imported; nothing in cmux changed.").unwrap();
+    app.wait_for("text:cmux saved this in a newer format (version 2): update Orrery, then Import… again. Nothing was imported.").unwrap();
     node.never(&mut app, "migrationPreview", |d| d["source"] == "cmux");
     app.press("text:Check for updates").unwrap();
-    app.wait_for("text:When a new version of Orrery is installed")
-        .unwrap();
+    app.wait_for("text:[updates] mode").unwrap();
 }
 
 /// The first start with both apps found: one dialog, the source picked above the tree; switching previews the other.

@@ -198,6 +198,7 @@ fn bridge(node: &Node, core: &Core) {
     node.on("focus", move |d| {
         let mut s = c.shared.lock();
         s.focus = d["tab"].clone();
+        s.own = d["own"].clone();
         s.tabs = d["tabs"].clone();
         s.desk = d["desk"].clone();
         let state = json!({ "focused": null, "tabs": [], "desk": s.desk });
@@ -427,6 +428,39 @@ fn the_shell_names_each_open_pane_to_the_host_as_the_host_reads_it() {
     until(&mut r.app, "the host to drop the pane", || {
         (r.core.shared.lock().screen.panes == json!([])).then_some(())
     });
+}
+
+/// Decision 0219: the host learns which session each pane is on, before it is told of the pane.
+#[test]
+fn the_host_is_told_each_panes_session() {
+    let mut r = rig(
+        &["api", "web"],
+        json!([{ "panes": ["api"], "shown": true }, { "panes": ["web"] }]),
+    );
+    let mut panel = panel(&mut r);
+    let pane = pane_of(&open(&mut r, &mut panel, "alpha.md"));
+    let key = format!("{BOARD}@{pane}");
+    let node = r.node.clone();
+    let on = |f: &Value| f["own"][&key]["name"].as_str().map(str::to_owned);
+    until(&mut r.app, "its session", || {
+        (on(&node.calls("focus").pop()?).as_deref() == Some("api")).then_some(())
+    });
+    // Another one in front: the pane stays on its own.
+    r.app
+        .send_host_event("session.show", json!({ "name": "web" }))
+        .unwrap();
+    until(&mut r.app, "web in front", || {
+        let f = node.calls("focus").pop()?;
+        (f["tab"]["name"] == "web").then_some(())
+    });
+    assert_eq!(
+        on(&node.calls("focus").pop().unwrap()).as_deref(),
+        Some("api")
+    );
+    assert_eq!(
+        node.calls("focus").pop().unwrap()["own"][&key]["terminal"],
+        "t-01"
+    );
 }
 
 #[test]

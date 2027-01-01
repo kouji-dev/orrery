@@ -44,6 +44,17 @@ a press on it opens the app's list.
 - **Not drawn, with why and Open in Files:** a new file over 4 MB; a patch over 4 MB, or whose changes times its lines are over
   100 million (about a second or two of nsh's diff); a file over 4 MB of which only the name changed.
 - **No syntax colours** in a file with a line over 2,000 characters, such as a build's JSON on one line: nsh would hold the dialog.
+- **A line over 2,000 characters is cut** to what changed in it (`views/longlines.ts`): each change with 60 characters around it, and
+  `… 899,982 unchanged characters …` between. A new or a removed one, and one that did not change, shows its first 300. The rows of
+  that file wrap, so the change is in sight in both layouts and at any width; numbers and comments stay on the real lines.
+  **Show whole lines**, over the diff, draws them as they are, unwrapped, until another file is picked: a change may then be far
+  to the right, and nsh has no way to scroll to it.
+  - **Copy takes what is drawn**, the count between dots too: for the text itself, press **Show whole lines** or open the file.
+  - **Nine changes in a line are told apart;** what is after them is one part, its start, its end and how much is between. So is a
+    changed part over 360 characters, and changes over 2,000 characters apart from any text the two lines share.
+  - **Which old line a new one is compared with** is a guess when lines come and go: the one most like it among the next 32
+    changed long lines. With none, both show their start as removed and added.
+  - **What it costs:** under 25 ms for a line of 4 MB, about 0.1 s for 1,900 changed lines of 2,000, 0.2 s for 4 MB of short lines around a long one.
 - **The size of a file on disk** is asked with `readTextPart`: an older app, or a machine with an older Orrery, cannot say
   it, and a file over 4 MB there says to update Orrery.
 - **The shown file's texts are read again** only when its row, its version in `HEAD`, or its size or time on disk changed; each
@@ -76,6 +87,7 @@ The dialog's switch and Settings · Views · Changes list write the same key. A 
 - `views/changes.ts`: parsing `git status --porcelain=v1 -z` and `git diff [--cached] --numstat -z`, the git reads
   (with the branch) and `git add` through `exec`, `open-file` through `run`, and each row's props for `Row`. `-z`
   keeps paths with spaces and non-ASCII names as they are.
+- `test/longlines.test.ts`: the cut of long lines, and the one limit Changes, Review and Files share.
 - `test/changes.test.ts`: the parsers, and the calls against `@getorrery/app/testing`.
 - `test/discard.test.ts`, `test/settle.test.ts`: Delete, Discard and what wakes a read, against real git (`test/real-git.ts`).
 - `test/idle.test.ts`: what an idle minute costs (git runs, writes, the pane state), the pane button's loading, count and failure, with the app's state and ignored files
@@ -116,7 +128,7 @@ staging, branch rename or delete, conflict resolution and creating a pull reques
 ## Limits
 
 - **Actions give up after 30 s.** `push`, `pull` and `fetch` over a slow remote fail the call; git may still finish in the background, so read `status` before asking again. `discard` starts no file after 20 s, and says which it discarded: run it again for the rest.
-- **Actions need the window.** Calling one loads this view if it is closed (a moment, and its memory); an agent's call reaches only sessions on this computer, and one whose machine is not the focused session's is refused: git runs on the focused session's machine.
+- **Actions need the window.** Calling one loads this view if it is closed (a moment, and its memory); an agent's call reaches only sessions on this computer, and one whose machine is not the focused session's is refused: git runs on the focused session's machine. While the dialog is open, that is the session it was opened on.
 - **`stash-drop` cannot be undone** and asks nothing: the agent's caller is the confirmation. `discard` asks nothing either: it checks
   every path before the first change, then stops at the first file the trash cannot take (the session is not in front, a drive with no trash) and says which files were discarded.
 - **A `files` list is checked by the action**, not the app (the app checks only that it is an array): an empty list or a non-string is refused. A path is a name, never a pattern: `*.ts` stages nothing.

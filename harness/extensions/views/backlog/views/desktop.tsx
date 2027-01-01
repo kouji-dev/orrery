@@ -224,12 +224,12 @@ export default function DesktopBacklog() {
   }
 
   function body() {
-    if (!b.folder()) return <Empty icon={ICON} text="No session open" body="Open a session in a folder to see its backlog." />;
+    if (!b.folder()) return <Empty icon={ICON} text="No session open" />;
     const l = b.loaded();
     if (!l) return <View style={{ padding: 12 }}><Loading text="Reading the backlog…" rows={3} /></View>;
     if (!l.ok) return <Empty tone="error" text={l.why} body={l.fix} action={<Button text="Try again" icon="refresh" onPress={() => void b.load()} />} />;
     if (!l.tickets.length)
-      return <Empty icon={ICON} text="No tickets yet" body={`Add one; they are kept in ${fileOf(b.folder()!)}.`} action={<Button kind="primary" icon="plus" text="Add ticket" onPress={() => open()} />} />;
+      return <Empty icon={ICON} text="No tickets yet" body={`They are kept in ${fileOf(b.folder()!)}.`} action={<Button kind="primary" icon="plus" text="Add ticket" onPress={() => open()} />} />;
     if (!list().length)
       return b.filter().length ? (
         <Empty icon="check" text={`No ${titleOf(shown()).toLowerCase()} ticket has these tags`} action={<Button text="Clear the filter" onPress={b.clearTags} />} />
@@ -338,7 +338,7 @@ export default function DesktopBacklog() {
     );
 
     function notesShown() {
-      return t().notes ? <Markdown markdown={t().notes} selectable /> : <Text style={{ fontSize: 13, color: palette.d }}>No notes. Press Edit to write what done looks like.</Text>;
+      return t().notes ? <Markdown markdown={t().notes} selectable /> : <Text style={{ fontSize: 13, color: palette.d }}>No notes</Text>;
     }
 
     function notesEditor() {

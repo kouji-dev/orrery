@@ -15,6 +15,7 @@ import {
   join,
   hasLongLine,
   lineAt,
+  LONG_DIFF_LINE,
   LONG_LINE,
   loadChangedLines,
   loadCommitted,
@@ -505,6 +506,14 @@ describe("the find and go-to-line rows", () => {
     expect(hasLongLine(`a\n${at}x\nb`)).toBe(true);
     expect(hasLongLine(`${at}x`)).toBe(true);
     expect(hasLongLine(`a\n${at}x`)).toBe(true);
+  });
+
+  it("keeps the editor's colours for a line too long for the diff's", () => {
+    expect([LONG_DIFF_LINE, LONG_LINE]).toEqual([2_000, 10_000]);
+    const line = "x".repeat(LONG_DIFF_LINE);
+    expect(hasLongLine(`a\n${line}`, LONG_DIFF_LINE)).toBe(false);
+    expect(hasLongLine(`a\n${line}x`, LONG_DIFF_LINE)).toBe(true);
+    expect(hasLongLine(`a\n${line}x`)).toBe(false);
   });
 });
 

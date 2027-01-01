@@ -2,7 +2,8 @@
 //! The window only says the moment; every check is here, and the texts a line is written from never reach it.
 //!
 //! `<home>/state/lines.json` is a cache, never config: a session's line with the terminal it was written in, a
-//! folder's by its name. A line the person wrote is in `config-ade.toml` and is never asked over.
+//! folder's by its name. A line the person wrote is in `config-ade.toml` and is never asked over. Nothing of a session on
+//! an account of its own is read: the agent asked is on the usual one.
 //!
 //! Limits: a session is read only from what its hooks told the node, as it stood when the question was put to wait. A folder's readme is `README.md` or `README` in
 //! the folder of one of its sessions on this computer. Past [`KEPT_MAX`] lines the oldest go. A cache that does not
@@ -19,7 +20,8 @@ use futures_util::future::join_all;
 use orrery_config::ade::{self, AgentAsk, AskLines, Session};
 use orrery_config::atomic;
 use orrery_proto::terminal::{
-    TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, TerminalSaid, Words, plain_line, plain_text,
+    TERMINAL_OPEN_ACCOUNT, TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, TerminalSaid, Words,
+    plain_line, plain_text,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -189,8 +191,8 @@ fn on_for(config: &ade::AdeConfig, folder: Option<&str>) -> Result<(), No> {
     if off {
         return Err(No::Refused(Refusal::new(
             Code::Off,
-            "your agent writes no lines in this folder",
-            "Turn on Lines by your agent in the folder's menu",
+            "your agent writes no descriptions in this folder",
+            "Turn on Descriptions by your agent in the folder's menu",
         )));
     }
     Ok(())
@@ -211,8 +213,19 @@ fn session_row(id: &str, when: &str) -> Result<Session, No> {
         .find(|s| s.id.as_deref() == Some(id))
         .ok_or_else(|| left("it is no session of yours"))?;
     on_for(&config, row.folder.as_deref())?;
+    if crate::accounts::on_its_own(&config, row) {
+        return Err(No::Refused(Refusal::new(
+            Code::Off,
+            format!(
+                "{} is on {}, and Orrery asks on your usual account",
+                row.name,
+                row.account.as_deref().unwrap_or_default()
+            ),
+            "Type the description from its menu",
+        )));
+    }
     if !blank(config.layout.lines.get(id)) {
-        return Err(left("it has a line of yours"));
+        return Err(left("it has a description of yours"));
     }
     Ok(row.clone())
 }
@@ -230,8 +243,9 @@ fn folder_sessions(name: &str, when: &str) -> Result<Vec<Session>, No> {
     if !blank(row.description.as_ref()) {
         return Err(left("it has a description of yours"));
     }
-    let mut sessions = config.sessions;
-    sessions.retain(|s| s.folder.as_deref() == Some(name));
+    let mut sessions = config.sessions.clone();
+    sessions
+        .retain(|s| s.folder.as_deref() == Some(name) && !crate::accounts::on_its_own(&config, s));
     Ok(sessions)
 }
 
@@ -356,7 +370,9 @@ fn session(
     .collect::<Vec<_>>()
     .join("\n\n");
     if text.is_empty() {
-        return Err(left("its agent did not say what it was asked"));
+        return Err(left(
+            "its agent did not say what it was asked. Type a description from its tab's menu",
+        ));
     }
     let wanted = Wanted {
         file,
@@ -413,6 +429,17 @@ async fn said(core: &Core, row: &Session, terminal: &str) -> TerminalSaid {
     let Some(node) = node else {
         return TerminalSaid::default();
     };
+    // Its row was changed since it started: what runs is still on the account it started on.
+    if node.lists(TERMINAL_OPEN_ACCOUNT) {
+        let all = node.request(json!({ "t": "terminal.list" })).await;
+        let usual = all.is_ok_and(|v| {
+            let mut all = v["terminals"].as_array().into_iter().flatten();
+            all.any(|t| t["terminal"] == terminal && t["account"].is_null())
+        });
+        if !usual {
+            return TerminalSaid::default();
+        }
+    }
     let given = node
         .request(json!({ "t": "terminal.said", "terminal": terminal }))
         .await

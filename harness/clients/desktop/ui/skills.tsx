@@ -17,7 +17,10 @@ export type SkillState = "not-installed" | "installed" | "update-available" | "c
 /** One agent found, as the host lists it. */
 export interface SkillAgent {
   id: string;
+  /** With its account's name, when the row is an account's. */
   title: string;
+  /** The account whose folder this is; none: the usual one. */
+  account?: string;
   state: SkillState;
   /** Where the skill goes, `~`-relative. */
   place?: string | null;
@@ -35,10 +38,12 @@ export interface Skills {
 
 /** What the host last said (Settings reads it; the dialog lists its agents). */
 export const skills = signal<Skills | null>(null);
+/** Each agent once, for the first start's question: its accounts go with it. */
+export const skillAgents = () => (skills()?.agents ?? []).filter((a) => !a.account);
 
-/** Runs `op` (`status`, `install`, `update`, `remove`, `off`) for `ids` (none: every agent found); what failed or was kept is said. */
-export function skillsOp(op: string, ids?: string[]): Promise<Skills | null> {
-  return call<Skills>("skills", ids ? { op, ids } : { op }).then((s) => {
+/** Runs `op` (`status`, `install`, `update`, `remove`, `off`) for `ids` (none: every agent found), in the folder of `account` alone (null: the usual one) when it is given; what failed or was kept is said. */
+export function skillsOp(op: string, ids?: string[], account?: string | null): Promise<Skills | null> {
+  return call<Skills>("skills", { op, ...(ids ? { ids } : {}), ...(account !== undefined ? { account } : {}) }).then((s) => {
     if (!s) return null;
     skills.set(s);
     for (const f of s.failed ?? []) say(`✗ ${f.title}: ${f.why}`);
@@ -93,7 +98,7 @@ const Label = (p: { text: string }) => <Text style={{ fontWeight: "500", color: 
 
 function FirstStart() {
   cleanup(overlay());
-  const found = () => skills()?.agents ?? [];
+  const found = skillAgents;
   const some = signal(false);
   const ticked = signal<string[]>(found().map((a) => a.id));
   const busy = signal(false);
@@ -135,7 +140,6 @@ function FirstStart() {
         </View>
       }
     >
-      <Muted style={{ fontSize: 13 }}>So your agents can use Orrery's commands. Nothing else is changed.</Muted>
       <View style={{ gap: 2 }}>
         <Label text="Install it for" />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

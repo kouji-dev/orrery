@@ -40,8 +40,7 @@ fn commands_filters_as_you_type_and_enter_runs_the_one_picked() {
     app.wait_for_gone("text:Machines", GONE).unwrap();
     app.wait_for("text:Extensions").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:Extensions for your workspace and for Orrery's agent")
-        .unwrap();
+    app.wait_for("label:Search extensions").unwrap();
 }
 
 #[test]
@@ -164,23 +163,13 @@ fn settings_is_a_dialog_the_backdrop_and_esc_close() {
 fn addons_and_machines_are_dialogs_too() {
     let node = Node::new();
     let mut app = addons(&node);
-    assert!(
-        rect(
-            &app,
-            "text:Extensions for your workspace and for Orrery's agent"
-        )
-        .x > 150.0
-    );
+    assert!(rect(&app, "label:Search extensions").x > 150.0);
     app.press(&at(&app, 20.0, 400.0)).unwrap();
-    app.wait_for_gone(
-        "text:Extensions for your workspace and for Orrery's agent",
-        GONE,
-    )
-    .unwrap();
+    app.wait_for_gone("label:Search extensions", GONE).unwrap();
 
     app.press(&bar_icon(&app, MACHINES)).unwrap();
     app.wait_for("text:+ Add a machine").unwrap();
-    assert!(rect(&app, "text:Every computer Orrery runs agents on").x > 150.0);
+    assert!(rect(&app, "text:+ Add a machine").x > 150.0);
     // Its x closes it.
     let close = squares_near(&app, 28.0, "text:+ Add a machine")
         .pop()
@@ -418,7 +407,7 @@ fn send_feedback_off_opens_a_mail_with_the_version_and_system_only() {
     app.press("text:Send feedback…").unwrap();
     app.wait(GONE / 4).unwrap();
     assert!(
-        !app.shows("Enter: a new line · Ctrl+Enter: send"),
+        !app.shows("Sent with it: Orrery 0.30.0 · Windows. Nothing else."),
         "no dialog with sending off"
     );
     let urls = app.screen().opened_urls().to_vec();

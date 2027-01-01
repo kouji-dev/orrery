@@ -19,6 +19,11 @@ test("Notices: kept in order, an error marked, never more than 20", () => {
   eq([l[0].text, l[KEEP - 1].text], ["n10", "n29"], "the oldest go first");
 });
 
+test("Notices: the newest of one thing takes the place of the one before", () => {
+  const l = keep(keep(keep([], "api answered 1", 1, undefined, "answered:s-1"), "other", 2), "api answered 3", 3, undefined, "answered:s-1");
+  eq(l.map((n) => n.text), ["other", "api answered 3"], "one line for a session");
+});
+
 test("Restart: the offer lists the open agent sessions it stopped, and only after a cold start with nothing running", () => {
   const ss = [{ name: "a", run: "claude" }, { name: "b", run: "codex" }, { name: "sh" }, { name: "c", run: "claude" }];
   const stopped = (n: string) => n !== "b";

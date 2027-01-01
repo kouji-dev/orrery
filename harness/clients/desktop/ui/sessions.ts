@@ -2,8 +2,9 @@
 // host (`orrery.sessions` and its calls, `app/src/sessions.rs`). Every call answers the whole list again.
 import { batch, computed, signal, untracked } from "nsh";
 import { call } from "app/orrery.js";
-import { drawnOf, groupByFolder, ofSessions, pinnedStays } from "./pins.js";
+import { drawnOf, groupByFolder, inOrder, ofSessions, pinnedStays, rankOf } from "./pins.js";
 import { folderLines } from "./raildata.js";
+import type { Account } from "./spawn.js";
 import { saveRefusal } from "./trouble.js";
 
 /** `[[sessions]]`: a terminal the person keeps. Unset `dir` is the home folder; unset `run` is a shell. */
@@ -20,6 +21,8 @@ export interface Session {
   branch?: string;
   /** A launcher's id: an agent runs in it. */
   run?: string;
+  /** The person's account its agent runs on, by its name; unset is the usual one. */
+  account?: string;
   /** A `[[shells]]` name; unset is the default shell. */
   shell?: string;
   /** The agent CLI's own session id, resumed through its launcher. */
@@ -60,10 +63,12 @@ export interface Defaults {
   model?: string;
   effort?: string;
 }
+/** The person's own, and their accounts (`[[new-session.accounts]]`): a repository's file names none. */
+type Own = Defaults & { accounts?: Account[] };
 interface All {
   defaults?: Defaults;
   /** The person's own `[new-session]`, before a workspace's file is put over it. */
-  ownDefaults?: Defaults;
+  ownDefaults?: Own;
   folders: Folder[];
   sessions: Session[];
   shells: Shell[];
@@ -104,16 +109,22 @@ export interface Folder {
   written?: string;
   writtenBy?: string;
   ask?: false;
+  /** The account its last session used, for each agent (by its launcher's id): what New session picks there. */
+  account?: Record<string, string>;
   view?: string;
 }
-/** Every row, a place whose extension does not run too. To draw folders take `drawnFolders`; for where a session goes, `sessionFolders`. */
+/** Every row, a place whose extension does not run too. To draw folders take `shownFolders`; for where a session goes, `sessionFolders`. */
 export const folders = signal<Folder[]>([]);
 /** The pane kinds that may fill a folder now (`tabs.ts` sets it from the host's `paneKinds`); null: not known yet. */
 export const placeKinds = signal<ReadonlySet<string> | null>(null);
 /** The person's own places the list does not have: a repository's is shown. */
 export const placesAway = signal<ReadonlySet<string>>(new Set());
-/** The folders to draw, count and walk: those of sessions, and each place whose extension runs. */
+/** The folders to count, and what views read: those of sessions, and each place whose extension runs, in the file's order (another one would tell a view what is pinned). */
 export const drawnFolders = computed(() => drawnOf(folders(), placeKinds()));
+/** The same in the one order they are drawn and walked in: pinned, places, others (decision 0223). */
+export const shownFolders = computed(() => inOrder(drawnFolders()));
+/** Something is pinned or a place: the sidebar's groups have a name. */
+export const foldersGrouped = computed(() => drawnFolders().some((f) => rankOf(f) < 3));
 /** The folders a session can be in: every row that is no place. */
 export const sessionFolders = computed(() => ofSessions(folders()));
 /** What the last answer did unasked, for the footer to say. Never set while a repository's list is the one shown: they are not in it. */
@@ -134,7 +145,9 @@ export const defaults = signal<Defaults>({});
  * The person's own `[new-session]`: what a session made for a caller (`orrery.session.create`) starts on, so a
  * repository's file never chooses for it. Empty from a host that does not answer it.
  */
-export const ownDefaults = signal<Defaults>({});
+export const ownDefaults = signal<Own>({});
+const NO_ACCOUNTS: Account[] = [];
+export const accounts = computed(() => ownDefaults().accounts ?? NO_ACCOUNTS);
 
 function take(a: All): All {
   // In one move: between a list and the places it lacks, a place's page would run as any tab's.
@@ -174,18 +187,19 @@ export const saveSession = (session: Session, was?: string, also?: () => void) =
 export const removeSession = (name: string) => ask("sessionRemove", { name });
 /** Into `folder` (null: no folder), above the session `before` (null: last). */
 export const moveSession = (name: string, folder: string | null, before: string | null) => ask("sessionMove", { name, folder, before });
-/** `description` and `lines` (its `ask`): a new folder's only (the Undo of a delete), the first as long as the one listed; `saveLine` changes one. */
-export const saveFolder = (name: string, was?: string, description?: string, lines?: false): Promise<All> => {
+/** `description` and `lines` (its `ask`): a new folder's only (the Undo of a delete), the first as long as the one listed; `saveLine` changes one. `account`: these agents' only (null: the usual one), the others stay. */
+export const saveFolder = (name: string, was?: string, description?: string, lines?: false, account?: Record<string, string | null>): Promise<All> => {
   const kept = name !== was && untracked(folders).find((f) => f.name === name && !untracked(drawnFolders).includes(f));
   // The host would say the name is taken, by a folder nobody sees.
   if (kept) return Promise.reject(new Error(`a folder \`${name}\` is kept for the extension ${kept.view!.split(":")[0]}, which is off or not installed: turn it on or install it, or pick another name`));
-  return ask("folderSave", { was, name, description, ask: lines });
+  return ask("folderSave", { was, name, description, ask: lines, account });
 };
 /** A place, open: a folder the pane kind `view` fills. Only the person's press pins one (0208). The host refuses a kind that may not fill a folder. */
 export const savePlace = (name: string, view: string, pinned: boolean, description?: string) => ask("folderSave", { name, view, pinned, description });
 /** Its sessions stay, in no folder. */
 export const removeFolder = (name: string) => ask("folderRemove", { name });
-export const moveFolder = (name: string, before: string | null) => ask("folderMove", { name, before });
+/** Above the folder `before` (null: last); `pinned`: pinned or unpinned in the same save. */
+export const moveFolder = (name: string, before: string | null, pinned?: boolean) => ask("folderMove", { name, before, pinned });
 /**
  * Its tab in the top bar, there or not; the folder and its sessions stay. Shown and not written while config-ade.toml
  * does not read. A pinned folder is not closed: rejected with the host's words before anything is hidden. A refusal of
@@ -217,6 +231,22 @@ export const removeShell = (name: string) => ask("shellRemove", { name });
 export const setDefaultShell = (name: string | null) => ask("shellDefault", { name });
 /** Writes the `[new-session]` keys given (null or blank clears one); the host refuses a value the file does not take. */
 export const saveDefaults = (d: { [K in keyof Defaults]?: string | null }) => ask("newSessionDefaults", d);
+
+/**
+ * Adds an account of `agent`: the host tries that the two stay apart, makes the folder and writes the row (seconds,
+ * since it runs the agent's own command). `usual` names the usual one too; with no `folder`, `name` is the usual one's.
+ * Answers whether it is signed in; null: this agent does not say. One that is there already gets its folder again.
+ * `back`: its row as it was, taken away a moment ago: the agent is not asked again.
+ */
+export const addAccount = (a: { agent: string; name: string; folder?: string; usual?: string; back?: true }): Promise<boolean | null> =>
+  call<{ signedIn?: boolean | null } | null>("accountAdd", a).then(async (r) => {
+    await load().catch(() => undefined);
+    return r?.signedIn ?? null;
+  });
+/** Whether `agent` says it is signed in on the account `name` (none: the usual one); null: it does not say. */
+export const signedIn = (agent: string, name?: string): Promise<boolean | null> => call<{ signedIn?: boolean | null } | null>("accountState", { agent, name }).then((r) => r?.signedIn ?? null);
+/** Its row goes; its folder and its sign-in stay on disk. */
+export const removeAccount = (agent: string, name: string) => call("accountRemove", { agent, name }).then(load);
 
 /** A session the old ADE's import would write (`migrationPreview`): `id` picks it; `tool` is the old ADE's agent. */
 export interface PlannedSession extends Session {

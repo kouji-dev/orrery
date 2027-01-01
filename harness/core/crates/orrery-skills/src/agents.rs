@@ -10,9 +10,12 @@
 //! - Nothing outside the markers is changed, and damaged markers (one missing, two of one) are refused
 //!   with the fix rather than guessed at.
 //! - A skill file the person changed is kept, by install, update and uninstall alike, and said.
+//! - A folder of one of the person's accounts is a [`Place`] of its own. It is filled only when the agent's usual folder
+//!   has the skill, and never made here.
 
 use std::path::{Path, PathBuf};
 
+use orrery_config::ade::Account;
 use orrery_config::skills_install::{self, SkillsInstall};
 use sha2::{Digest, Sha256};
 
@@ -38,6 +41,7 @@ const SKILL_HASHES: &[&str] = &[
     "4f58244d5fb24cbc2e5180862bbbd38ecdcd828dbfd622bea3f3f8da6e4b3269",
     "6275ab625499df9132824824360b749ca7c5a68e988decefef1fed43a00af845",
     "ad394211d2df28a77394699eab72470eacb794a81c7704e8b59c990ac1241372",
+    "f3deeb86e0d24e44e716c3b09b2c0425929970c630469b3871776ac284115651",
 ];
 
 fn hash(text: &str) -> String {
@@ -68,7 +72,7 @@ pub struct Agent {
 /// (checked 2026-12-16); an agent whose user-level places are not known for sure is left out (Cursor:
 /// its user rules live in its settings, not a file, and its user skills folder is not documented).
 /// Each ignores its own override variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`): the
-/// default folder is the one written.
+/// default folder is the one written, and that of each account the person added ([`Agent::account_place`]).
 ///
 /// Codex reads user skills only from the shared `~/.agents/skills`, which pi and Gemini CLI also
 /// read: with Codex installed, they see Orrery's skill twice under one name (the same text).
@@ -141,6 +145,77 @@ impl Agent {
     pub fn instructions_file(&self, home: &Path) -> Option<PathBuf> {
         self.instructions.map(|i| home.join(i))
     }
+
+    /// Its own folder under `home`, the one of its usual account.
+    #[must_use]
+    pub fn usual(&self, home: &Path) -> PathBuf {
+        home.join(self.root)
+    }
+
+    /// Its usual places under `home`.
+    #[must_use]
+    pub fn place(&'static self, home: &Path) -> Place {
+        Place {
+            agent: self,
+            account: None,
+            root: self.usual(home),
+            skill: self.skill_file(home),
+            instructions: self.instructions_file(home),
+        }
+    }
+
+    /// Its places in `account`'s folder; `None` for a row that only names the usual account. A place outside the agent's
+    /// own folder does not move with it: Codex reads `~/.agents/skills` on every account.
+    #[must_use]
+    pub fn account_place(&'static self, account: &Account) -> Option<Place> {
+        let root = account.path()?;
+        let moved = |usual: Option<&'static str>| {
+            Some(root.join(usual?.strip_prefix(self.root)?.strip_prefix('/')?))
+        };
+        Some(Place {
+            agent: self,
+            account: Some(account.name.clone()),
+            skill: moved(self.skills).map(|s| s.join(SKILL_DIR).join("SKILL.md")),
+            instructions: moved(self.instructions),
+            root,
+        })
+    }
+}
+
+/// Where one agent reads the skill and the block, on one account.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// The agent.
+    pub agent: &'static Agent,
+    /// The person's name for the account; `None` for the usual one.
+    pub account: Option<String>,
+    root: PathBuf,
+    skill: Option<PathBuf>,
+    instructions: Option<PathBuf>,
+}
+
+impl Place {
+    /// `Claude Code`, `Claude Code, Work`.
+    #[must_use]
+    pub fn title(&self) -> String {
+        title(self.agent.title, self.account.as_deref())
+    }
+}
+
+/// An agent's title with its account, when it is not the usual one.
+fn title(agent: &str, account: Option<&str>) -> String {
+    account.map_or_else(|| agent.to_owned(), |a| format!("{agent}, {a}"))
+}
+
+/// `agent`'s places: the usual one, then each of its `accounts` whose folder is there.
+#[must_use]
+pub fn places(agent: &'static Agent, home: &Path, accounts: &[Account]) -> Vec<Place> {
+    let added = accounts
+        .iter()
+        .filter(|a| a.agent == agent.id)
+        .filter_map(|a| agent.account_place(a))
+        .filter(|p| p.root.is_dir());
+    std::iter::once(agent.place(home)).chain(added).collect()
 }
 
 /// Where Orrery's skill stands for one agent.
@@ -166,6 +241,9 @@ pub struct Status {
     pub id: &'static str,
     /// What a person calls it.
     pub title: &'static str,
+    /// The account whose folder this is; `None` for the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Whether it is on this machine. An agent not found is not listed by Settings.
     pub found: bool,
     /// Where Orrery's skill stands.
@@ -178,11 +256,22 @@ pub struct Status {
     pub problem: Option<String>,
 }
 
+impl Status {
+    /// As [`Place::title`].
+    #[must_use]
+    pub fn heading(&self) -> String {
+        title(self.title, self.account.as_deref())
+    }
+}
+
 /// What one install, update or uninstall did for one agent.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Outcome {
     /// The agent's id.
     pub id: &'static str,
+    /// The account whose folder it was done in; `None` for the usual one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Files written or removed. Empty: there was nothing to do.
     pub changed: Vec<PathBuf>,
     /// What was left alone and why (a skill the person changed).
@@ -320,18 +409,23 @@ pub fn without_block(text: &str, file: &str) -> Result<String, String> {
 /// Where Orrery's skill stands for `agent`.
 #[must_use]
 pub fn status_of(agent: &'static Agent, home: &Path) -> Status {
-    let skill = agent.skill_file(home);
-    let instructions = agent.instructions_file(home);
+    status_at(&agent.place(home))
+}
+
+/// Where Orrery's skill stands in `place`.
+#[must_use]
+pub fn status_at(place: &Place) -> Status {
     let mut row = Status {
-        id: agent.id,
-        title: agent.title,
-        found: agent.found(home),
+        id: place.agent.id,
+        title: place.agent.title,
+        account: place.account.clone(),
+        found: place.root.is_dir(),
         state: State::NotInstalled,
-        skill: skill.clone(),
-        instructions: instructions.clone(),
+        skill: place.skill.clone(),
+        instructions: place.instructions.clone(),
         problem: None,
     };
-    let skill = match skill.as_deref().map(skill_state).transpose() {
+    let skill = match place.skill.as_deref().map(skill_state).transpose() {
         Ok(s) => s,
         Err(why) => {
             row.state = State::Damaged;
@@ -340,7 +434,7 @@ pub fn status_of(agent: &'static Agent, home: &Path) -> Status {
         }
     };
     // None: no instructions file to hold a block. Some(None): the file has no block.
-    let block = match instructions.as_deref().map(|path| {
+    let block = match place.instructions.as_deref().map(|path| {
         let text = read_text(path)?.unwrap_or_default();
         Ok::<_, String>(
             find_block(&text, &path.display().to_string())?
@@ -384,12 +478,22 @@ pub fn status(home: &Path) -> Vec<Status> {
 /// Damaged markers or a file that cannot be read or written: the message names the file and the fix.
 /// Nothing is written when the instructions file is refused.
 pub fn install(agent: &'static Agent, home: &Path) -> Result<Outcome, String> {
+    install_at(&agent.place(home))
+}
+
+/// [`install`] in one place.
+///
+/// # Errors
+///
+/// As [`install`].
+pub fn install_at(place: &Place) -> Result<Outcome, String> {
     let mut out = Outcome {
-        id: agent.id,
+        id: place.agent.id,
+        account: place.account.clone(),
         ..Outcome::default()
     };
     // The block is worked out first: damaged markers refuse before anything is written.
-    let block = match agent.instructions_file(home) {
+    let block = match place.instructions.clone() {
         Some(path) => {
             let text = read_text(&path)?.unwrap_or_default();
             let new = with_block(&text, &path.display().to_string())?;
@@ -397,7 +501,7 @@ pub fn install(agent: &'static Agent, home: &Path) -> Result<Outcome, String> {
         }
         None => None,
     };
-    if let Some(path) = agent.skill_file(home) {
+    if let Some(path) = place.skill.clone() {
         match skill_state(&path)? {
             Skill::Current => {}
             Skill::Missing | Skill::Old => {
@@ -426,11 +530,21 @@ pub fn install(agent: &'static Agent, home: &Path) -> Result<Outcome, String> {
 ///
 /// As [`install`].
 pub fn uninstall(agent: &'static Agent, home: &Path) -> Result<Outcome, String> {
+    uninstall_at(&agent.place(home))
+}
+
+/// [`uninstall`] in one place.
+///
+/// # Errors
+///
+/// As [`install`].
+pub fn uninstall_at(place: &Place) -> Result<Outcome, String> {
     let mut out = Outcome {
-        id: agent.id,
+        id: place.agent.id,
+        account: place.account.clone(),
         ..Outcome::default()
     };
-    let block = match agent.instructions_file(home) {
+    let block = match place.instructions.clone() {
         Some(path) => match read_text(&path)? {
             Some(text) => {
                 let new = without_block(&text, &path.display().to_string())?;
@@ -440,7 +554,7 @@ pub fn uninstall(agent: &'static Agent, home: &Path) -> Result<Outcome, String> 
         },
         None => None,
     };
-    if let Some(path) = agent.skill_file(home) {
+    if let Some(path) = place.skill.clone() {
         match skill_state(&path)? {
             Skill::Missing => {}
             Skill::Current | Skill::Old => {
@@ -503,6 +617,33 @@ pub fn install_missing(home: &Path, config: &Path) -> Result<Vec<Outcome>, Strin
             Ok(o) => outcomes.push(o),
             Err(e) => {
                 first_error.get_or_insert(e);
+            }
+        }
+    }
+    first_error.map_or(Ok(outcomes), Err)
+}
+
+/// Install in the folder of each of `accounts` that has nothing yet, when its agent's usual folder has the skill: nobody
+/// gets one they removed. For an account just added, never at a start: which ones it was removed from is written nowhere.
+///
+/// # Errors
+///
+/// An install failed; the others still ran.
+pub fn fill_accounts(home: &Path, accounts: &[Account]) -> Result<Vec<Outcome>, String> {
+    let empty = |p: &Place| status_at(p).state == State::NotInstalled;
+    let mut outcomes = Vec::new();
+    let mut first_error = None;
+    for agent in found(home) {
+        let places = places(agent, home, accounts);
+        if places.len() == 1 || empty(&places[0]) {
+            continue;
+        }
+        for place in places[1..].iter().filter(|p| empty(p)) {
+            match install_at(place) {
+                Ok(o) => outcomes.push(o),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
             }
         }
     }
@@ -699,6 +840,12 @@ mod tests {
     }
 
     #[test]
+    fn no_account_takes_a_folder_of_these_agents() {
+        let own: Vec<_> = AGENTS.iter().map(|a| (a.id, a.root)).collect();
+        assert_eq!(own, orrery_config::ade::AGENT_FOLDERS);
+    }
+
+    #[test]
     fn each_agent_writes_where_its_documentation_says() {
         let home = Path::new("H");
         let places = |id: &str| {
@@ -742,6 +889,76 @@ mod tests {
             5,
             "a new agent gets its row here, from its documentation"
         );
+    }
+
+    fn account(agent: &str, folder: &Path) -> Account {
+        Account {
+            agent: agent.to_owned(),
+            name: "Work".to_owned(),
+            folder: Some(folder.display().to_string()),
+            usual: false,
+        }
+    }
+
+    #[test]
+    fn an_account_is_filled_only_when_the_usual_folder_has_the_skill() {
+        let home = home_with_claude();
+        let (claude, work) = (agent("claude").unwrap(), home.path().join("work"));
+        let accounts = [
+            account("claude", &work),
+            Account {
+                folder: None,
+                usual: true,
+                ..account("claude", &work)
+            },
+        ];
+        install(claude, home.path()).unwrap();
+        assert!(fill_accounts(home.path(), &accounts).unwrap().is_empty());
+        assert!(!work.exists(), "a folder that is gone is not made");
+
+        std::fs::create_dir(&work).unwrap();
+        // Its sign-in, which nothing here opens: a folder in its place cannot be read as a file.
+        std::fs::create_dir(work.join("auth.json")).unwrap();
+        uninstall(claude, home.path()).unwrap();
+        assert!(
+            fill_accounts(home.path(), &accounts).unwrap().is_empty(),
+            "removed by the person: it does not come back"
+        );
+        install(claude, home.path()).unwrap();
+        let done = fill_accounts(home.path(), &accounts).unwrap();
+        assert_eq!(done.len(), 1, "{done:?}");
+        assert_eq!(done[0].account.as_deref(), Some("Work"));
+        assert_eq!(
+            done[0].changed,
+            [work.join("skills/orrery/SKILL.md"), work.join("CLAUDE.md")]
+        );
+        assert!(fill_accounts(home.path(), &accounts).unwrap().is_empty());
+        let place = claude.account_place(&accounts[0]).unwrap();
+        assert_eq!(status_at(&place).state, State::Installed);
+        assert_eq!(status_at(&place).heading(), "Claude Code, Work");
+        uninstall_at(&place).unwrap();
+        assert!(!work.join("skills").exists() && !work.join("CLAUDE.md").exists());
+        assert!(work.join("auth.json").exists());
+        assert_eq!(status_of(claude, home.path()).state, State::Installed);
+    }
+
+    /// Codex reads its skills from one folder on every account.
+    #[test]
+    fn a_codex_account_gets_the_block_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let place = agent("codex")
+            .unwrap()
+            .account_place(&account("codex", &work))
+            .unwrap();
+        assert_eq!(
+            install_at(&place).unwrap().changed,
+            [work.join("AGENTS.md")]
+        );
+        assert_eq!(status_at(&place).state, State::Installed);
+        let pi = agent("pi").unwrap().account_place(&account("pi", &work));
+        assert_eq!(pi.unwrap().skill, Some(work.join("skills/orrery/SKILL.md")));
     }
 
     #[test]

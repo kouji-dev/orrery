@@ -966,6 +966,222 @@ fn a_launcher_names_its_clis_variables() {
     assert_eq!(m.launchers()[0].env["PI_PROGRAM_STATUS"], "1");
 }
 
+fn account_of(account: &str) -> Result<ExtensionManifest, String> {
+    ExtensionManifest::from_toml_str(
+        &LAUNCHER.replacen("[requires]", &format!("{account}\n\n[requires]"), 1),
+        "claude-code/orrery.toml",
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_launcher_says_which_variable_moves_its_folder() {
+    let none = ExtensionManifest::from_toml_str(LAUNCHER, "claude-code/orrery.toml").unwrap();
+    assert!(none.launchers()[0].account.is_none(), "unset: one account");
+    let m = account_of(
+        "[provides.accounts.claude]\nfolder = \"CLAUDE_CONFIG_DIR\"\nusual = \"~/.claude\"\nready = [\"auth\", \"status\"]\nsigned-out = \"Not logged in\"\nunset = [\"ANTHROPIC_API_KEY\"]",
+    )
+    .unwrap();
+    let a = m.launchers()[0].account.as_ref().unwrap();
+    assert_eq!(
+        (a.folder.as_str(), a.usual.as_str()),
+        ("CLAUDE_CONFIG_DIR", "~/.claude")
+    );
+    assert_eq!(a.ready, ["auth", "status"]);
+    assert_eq!(a.unset, ["ANTHROPIC_API_KEY"]);
+    let least =
+        "[provides.accounts.claude]\nfolder = \"PI_CODING_AGENT_DIR\"\nusual = \"~/.pi/agent\"";
+    assert!(
+        account_of(least).unwrap().launchers()[0]
+            .account
+            .as_ref()
+            .unwrap()
+            .ready
+            .is_empty()
+    );
+    for (usual, ready) in [
+        ("", "[]"),
+        ("~", "[]"),
+        ("~/", "[]"),
+        ("/home/me/.claude", "[]"),
+        ("~/../.claude", "[]"),
+        ("~/.claude", "[\"claude\", \"auth\"]"),
+        ("~/.claude", "[\" \"]"),
+        // Nothing would tell a failure from "signed out".
+        ("~/.claude", "[\"status\"]"),
+    ] {
+        let why = account_of(&format!(
+            "[provides.accounts.claude]\nfolder = \"CLAUDE_CONFIG_DIR\"\nusual = \"{usual}\"\nready = {ready}"
+        ))
+        .expect_err(usual);
+        assert!(
+            why.contains("account.usual") || why.contains("account.ready"),
+            "{why}"
+        );
+    }
+}
+
+/// `unsets` dropped alone would let the shell's key pay under the other account's name.
+#[test]
+fn an_account_with_an_unknown_key_is_dropped_whole() {
+    let m = account_of(
+        "[provides.accounts.claude]\nfolder = \"CLAUDE_CONFIG_DIR\"\nusual = \"~/.claude\"\nunsets = [\"ANTHROPIC_API_KEY\"]",
+    )
+    .unwrap();
+    assert!(m.launchers()[0].account.is_none());
+    assert_eq!(m.warnings.len(), 1, "{:?}", m.warnings);
+    assert!(
+        m.warnings[0].contains("[provides.accounts.claude]") && m.warnings[0].contains("unsets"),
+        "{:?}",
+        m.warnings
+    );
+}
+
+#[test]
+fn an_account_of_no_launcher_is_refused() {
+    let why =
+        account_of("[provides.accounts.codex]\nfolder = \"CODEX_HOME\"\nusual = \"~/.codex\"")
+            .unwrap_err();
+    assert!(why.contains("[provides.accounts.codex]"), "{why}");
+}
+
+/// Two keys of a newer Orrery in one table: each is dropped and said, and the launcher stays. Up to 0.6.1 the second one
+/// refused the whole manifest.
+#[test]
+fn two_unknown_keys_of_a_launcher_warn() {
+    let m = ExtensionManifest::from_toml_str(
+        &LAUNCHER.replacen(
+            "[requires]",
+            "alpha = 1\n[provides.launchers.beta]\nid = \"x\"\nalpha = 2\n\n[requires]",
+            1,
+        ),
+        "t",
+    )
+    .unwrap();
+    assert_eq!(m.launchers()[0].id, "claude");
+    assert_eq!(m.warnings.len(), 2, "{:?}", m.warnings);
+    for key in ["launchers[0].alpha", "launchers[0].beta"] {
+        assert!(
+            m.warnings.iter().any(|w| w.contains(key)),
+            "{key}: {:?}",
+            m.warnings
+        );
+    }
+}
+
+/// What 0.6.1 reads of ours: one new key in a table at most, for it refuses the manifest over a second one.
+#[test]
+fn our_launchers_still_load_in_0_6_1() {
+    let known = [
+        "id", "title", "command", "args", "detect", "install", "state", "resume", "continue",
+        "glyph", "color", "models", "model", "efforts", "effort", "answers", "env",
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
+    for rel in [
+        "crates/orrery-ext-provider-claude-code",
+        "launchers/codex",
+        "launchers/pi",
+    ] {
+        let text = std::fs::read_to_string(root.join(rel).join("orrery.toml")).unwrap();
+        let table: toml::Table = toml::from_str(&text).unwrap();
+        let launcher = table["provides"]["launchers"][0].as_table().unwrap();
+        let new: Vec<_> = launcher
+            .keys()
+            .filter(|k| !known.contains(&k.as_str()))
+            .collect();
+        assert!(
+            new.len() <= 1,
+            "{rel}: {new:?}: move one beside the launcher, as `accounts` is"
+        );
+    }
+}
+
+#[test]
+fn an_accounts_variable_is_never_path_or_orrerys() {
+    let of = |folder: &str, unset: &str| {
+        account_of(&format!(
+            "[provides.accounts.claude]\nfolder = \"{folder}\"\nusual = \"~/.claude\"\nunset = [{unset}]"
+        ))
+    };
+    for bad in [
+        "PATH",
+        "path",
+        "HOME",
+        "UserProfile",
+        "NODE_OPTIONS",
+        "LD_PRELOAD",
+        "ORRERY_SESSION_PROOF",
+        "orrery_session",
+        "",
+        "A=B",
+        "1A",
+    ] {
+        let why = of(bad, "").expect_err(bad);
+        assert!(why.contains("`account.folder"), "{bad}: {why}");
+        let why = of("CLAUDE_CONFIG_DIR", &format!("\"{bad}\"")).expect_err(bad);
+        assert!(why.contains("`account.unset"), "{bad}: {why}");
+    }
+    let many: Vec<String> = (0..65).map(|n| format!("\"A{n}\"")).collect();
+    assert!(of("CLAUDE_CONFIG_DIR", &many[..64].join(", ")).is_ok());
+    let why = of("CLAUDE_CONFIG_DIR", &many.join(", ")).unwrap_err();
+    assert!(why.contains("at most 64"), "{why}");
+}
+
+#[test]
+fn a_variable_is_not_both_set_and_taken_away() {
+    for (env, unset, remove) in [
+        ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY", "from one of them"),
+        ("anthropic_api_key", "ANTHROPIC_API_KEY", "from one of them"),
+        ("CLAUDE_CONFIG_DIR", "A", "from `env`"),
+        ("B", "CLAUDE_CONFIG_DIR", "from `unset`"),
+    ] {
+        let why = account_of(&format!(
+            "env = {{ {env} = \"x\" }}\n[provides.accounts.claude]\nfolder = \"CLAUDE_CONFIG_DIR\"\nusual = \"~/.claude\"\nunset = [\"{unset}\"]"
+        ))
+        .expect_err(env);
+        assert!(why.contains(remove), "{env} {unset}: {why}");
+    }
+}
+
+#[test]
+fn the_three_launchers_of_ours_have_accounts() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions");
+    for (rel, folder, usual, ready, key) in [
+        (
+            "crates/orrery-ext-provider-claude-code",
+            "CLAUDE_CONFIG_DIR",
+            "~/.claude",
+            &["auth", "status"][..],
+            "ANTHROPIC_API_KEY",
+        ),
+        (
+            "launchers/codex",
+            "CODEX_HOME",
+            "~/.codex",
+            &["login", "status"][..],
+            "CODEX_ACCESS_TOKEN",
+        ),
+        (
+            "launchers/pi",
+            "PI_CODING_AGENT_DIR",
+            "~/.pi/agent",
+            &[][..],
+            "OPENAI_API_KEY",
+        ),
+    ] {
+        let m = ExtensionManifest::from_path(root.join(rel).join("orrery.toml")).unwrap();
+        let a = m.launchers()[0].account.as_ref().expect(rel);
+        assert_eq!((a.folder.as_str(), a.usual.as_str()), (folder, usual));
+        assert_eq!(a.ready, ready, "{rel}");
+        assert_eq!(a.signed_out.is_empty(), ready.is_empty(), "{rel}");
+        assert!(a.unset.iter().any(|n| n == key), "{rel}");
+        let mut once = a.unset.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), a.unset.len(), "{rel}: each name once");
+    }
+}
+
 /// A question to `claude` (decision 0213), with the launcher's lists it needs.
 const ASK: &str = r#"
 models  = ["opus", "haiku"]

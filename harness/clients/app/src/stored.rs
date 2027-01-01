@@ -74,11 +74,16 @@ pub(crate) struct Turn(String);
 ///
 /// [`WAITING`] of its calls wait already: a refusal with the fix.
 pub(crate) fn turn(ext: &str) -> Result<Turn, String> {
+    turn_of(ext, WAITING)
+}
+
+/// As [`turn`], for a caller `ext` with at most `most` waiting.
+pub(crate) fn turn_of(ext: &str, most: usize) -> Result<Turn, String> {
     let mut turns = TURNS.lock();
     let n = turns.entry(ext.to_owned()).or_default();
-    if *n >= WAITING {
+    if *n >= most {
         return Err(refused(
-            format!("{WAITING} calls of `{ext}` wait for the disk already"),
+            format!("{most} calls of `{ext}` wait for the disk already"),
             "Wait for an answer before the next call, and save once for several changes",
         ));
     }

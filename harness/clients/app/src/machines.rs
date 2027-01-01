@@ -396,8 +396,13 @@ fn describe(name: &str, m: &Machine) -> Value {
         Route::Ssh(_, address) => ("ssh", address, Some(address)),
         Route::Relay { host, .. } => ("relay", host, None),
     };
+    // What tells it from another one that takes its name on that relay.
+    let id = match &m.route {
+        Route::Relay { id, .. } => Some(id),
+        Route::Ssh(..) => None,
+    };
     json!({
-        "name": name, "ssh": ssh, "how": how, "detail": detail, "unused": false,
+        "name": name, "ssh": ssh, "how": how, "detail": detail, "id": id, "unused": false,
         "local": false, "state": m.state,
         "since": m.since, "retryIn": m.retry_in, "error": m.error,
     })
@@ -824,6 +829,13 @@ pub fn serve_with(core: &Core, ssh: Ssh) {
         let request = call.data()["request"].clone();
         if let Some(why) = crate::host::withheld(&request) {
             return call.reject(why.to_string());
+        }
+        // That machine's node would be told a folder of this one.
+        if request["t"] == "terminal.open" && request.get("account").is_some() {
+            return call.reject(
+                json!({ "code": "account-machine", "refused": { "why": "Accounts are for this computer", "fix": "Pick the usual account in Edit session" } })
+                    .to_string(),
+            );
         }
         let Some(node) = node(&machine) else {
             return call.reject(

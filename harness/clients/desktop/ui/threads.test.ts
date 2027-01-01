@@ -3,7 +3,9 @@
 // @ts-ignore node's own module
 import { test } from "node:test";
 // @ts-ignore node resolves the .ts file itself
-import { Drafts, badge, changed, counts, entryOf, inOrder, nextOpen, rowsOf, sendTitle, toneOf, type By, type Entry, type Thread } from "./threads.ts";
+import { Drafts, answeredLine, badge, changed, counts, entryOf, headOf, inOrder, nextOpen, nowOf, rowsOf, sendTitle, toneOf, turnIn, turnOf, type By, type Entry, type Thread } from "./threads.ts";
+// @ts-ignore node resolves the .ts file itself
+import { findPlace, placeIn } from "../../app/ui/sdk/places.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -17,6 +19,11 @@ const thread = (id: string, at: number, o: { file?: string; line?: number; state
   at,
   comments: [{ id: `${id}-1`, by: o.by ?? you, at, text: `about ${id}`, sent: o.sent ? [{ to: "s-1", at }] : [] }],
 });
+/** One the person sent and an agent answered `later`; `done`: it says so. */
+const answered = (id: string, at: number, later: number, done?: true, state: "open" | "resolved" = "open"): Thread => {
+  const t = thread(id, at, { sent: true, state });
+  return { ...t, comments: [...t.comments, { id: `${id}-2`, by: agent, at: later, text: "An answer", sent: [], ...(done ? { done } : {}) }] };
+};
 const api = entryOf("s-1", "api", true, [thread("c-a", 10), thread("c-b", 30, { sent: true }), thread("c-r", 20, { state: "resolved" })]);
 const web = entryOf("s-2", "web", true, [thread("c-w", 50, { sent: true })]);
 const old = entryOf("s-9", "old-api", false, [thread("c-o", 90)]);
@@ -36,11 +43,84 @@ test("a_sessions_list_has_no_others", () => {
 });
 
 test("the_buttons_number", () => {
-  eq(badge(all), { n: 1, send: true }, "what waits to be sent; one not in the list cannot be");
-  eq(badge([web, old]), { n: 2, send: false }, "none waits: what is open");
-  eq(badge([]), { n: 0, send: false }, "nothing");
+  eq(badge(all), { n: 1, what: "send" }, "what waits to be sent; one not in the list cannot be");
+  eq(badge([web, old]), { n: 2, what: "open" }, "none waits: what is open");
+  eq(badge([]), { n: 0, what: "open" }, "nothing");
   eq(counts(all), { open: 4, send: 2, resolved: 1 }, "the filters");
   eq(entryOf("s-1", "api", true, [thread("c-x", 1, { by: agent })]).toSend, 0, "an agent's words need no sending");
+});
+
+test("your turn is the agent's last word in an open thread", () => {
+  eq([answered("c-1", 1, 2), answered("c-2", 1, 2, true), answered("c-3", 1, 2, true, "resolved"), thread("c-4", 1, { sent: true })].map(turnOf), ["your turn", "says it is done", "", ""], "its word, done or not; not once resolved; not before it answered");
+  const back = answered("c-1", 1, 2, true);
+  back.comments.push({ id: "c-1-3", by: you, at: 3, text: "Not yet", sent: [] });
+  eq(turnOf(back), "", "you wrote again");
+});
+
+test("the badge says to send, then your turn, then open", () => {
+  const one = entryOf("s-1", "api", true, [answered("c-1", 1, 2), thread("c-2", 3, { sent: true })]);
+  eq(badge([one, entryOf("s-2", "web", true, [thread("c-3", 1)])]), { n: 1, what: "send" }, "one waits to be sent");
+  eq(badge([one]), { n: 1, what: "turn" }, "one was answered");
+  eq(badge([{ ...one, listed: false }]), { n: 2, what: "open" }, "one not in the list cannot be answered");
+});
+
+test("your turn comes first in its session", () => {
+  const e = entryOf("s-1", "api", true, [thread("c-new", 90, { sent: true }), answered("c-1", 1, 10), answered("c-2", 1, 20, true)]);
+  eq(e.threads.map((t) => t.id), ["c-2", "c-1", "c-new"], "the answered ones, then the newest");
+  eq(e.newest, 90, "the session keeps its place among the others");
+});
+
+test("a session's head", () => {
+  const own = thread("c-own", 5, { by: agent });
+  eq(headOf(entryOf("s-1", "api", true, [own])), "your turn on 1", "only its agent wrote");
+  eq(headOf(entryOf("s-1", "api", true, [own, thread("c-1", 1)])), "your turn on 1", "beside what waits to be sent");
+  eq(headOf(entryOf("s-1", "api", true, [thread("c-1", 1, { sent: true })])), "all sent", "yours, sent");
+  eq(headOf(entryOf("s-1", "api", true, [thread("c-1", 1, { state: "resolved" }), thread("c-2", 1, { sent: true })])), "none to send", "one was resolved with words not sent");
+  eq(headOf(entryOf("s-1", "api", true, [{ ...own, state: "resolved" }])), "", "nothing of yours, nothing to do");
+});
+
+test("a session not in the list has no turn", () => {
+  const e = entryOf("s-9", "old-api", false, [thread("c-new", 90, { sent: true }), answered("c-1", 1, 10)]);
+  eq(e.threads.map((t) => [t.id, turnIn(e, t)]), [["c-new", ""], ["c-1", ""]], "no tag, and not put first");
+  eq(headOf(e), "all sent", "nor in its head");
+});
+
+test("a long quote says what was compared", () => {
+  const long = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`);
+  const of = (lines: [number, number], was: string[], is: string[]) => {
+    const place = placeIn("a.ts", was.join("\n"), lines);
+    return nowOf(place, findPlace(place, is.join("\n")), is.join("\n"));
+  };
+  eq(of([1, 40], long, long), { says: "These lines are as they were." }, "40 lines are kept whole");
+  eq(of([1, 60], long, long.map((l, i) => (i === 49 ? "changed" : l))), { says: "The first 40 lines are as they were. The rest was not compared." }, "line 50 changed, and nothing hides it");
+  const wide = ["short", "x".repeat(1990), "y".repeat(500)];
+  eq(of([1, 3], wide, wide), { says: "The first 2 lines are as they were. The rest was not compared." }, "2,000 characters: cut within the third");
+  eq(of([1, 1], ["z".repeat(3000)], ["z".repeat(3000)]), { says: "The start is as it was. The rest was not compared." }, "one long line");
+});
+
+test("a long line after them is not shown as theirs", () => {
+  const was = ["a", "b", "c", "gone", "n".repeat(400), "d", "e"].join("\n");
+  const place = placeIn("a.ts", was, [4, 4]);
+  const is = was.replace("gone\n", "");
+  eq(nowOf(place, findPlace(place, is), is), { says: "These lines are not there any more." }, "its neighbour was kept to 200 characters");
+});
+
+test("the lines as they are now", () => {
+  const before = "a\nb\nc\nconst wait = 30;\nd\ne\nf";
+  const place = placeIn("a.ts", before, [4, 4]);
+  const now = (text: string) => nowOf(place, findPlace(place, text), text);
+  eq(now(before), { says: "These lines are as they were." }, "nothing changed");
+  eq(now(`new\r\n${before}`), { lines: [5, 5], text: "const wait = 30;" }, "they moved");
+  eq(now(before.replace("30", "60")), { lines: [4, 4], text: "const wait = 60;" }, "they changed");
+  eq(now(before.replace("const wait = 30;\n", "")), { says: "These lines are not there any more." }, "taken out: never the line after them");
+  eq(now("other"), { says: "These lines cannot be found now." }, "not found");
+  const long = now(before.replace("const wait = 30;", Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"))) as { text: string };
+  eq([long.text.split("\n").length, long.text.endsWith("line 11…")], [12, true], "twelve lines at most");
+});
+
+test("the line of an answer", () => {
+  const who = "Session “api”";
+  eq([answeredLine(who, 1, 0), answeredLine(who, 3, 0), answeredLine(who, 0, 1), answeredLine(who, 0, 2), answeredLine(who, 3, 1)].map((l) => l.slice(who.length + 1)), ["answered 1 comment", "answered 3 comments", "wrote 1 comment", "wrote 2 comments", "answered 3 comments and wrote 1"], "answers, then what it began");
 });
 
 test("a_draft_comes_back_at_its_place", () => {

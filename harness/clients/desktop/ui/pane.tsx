@@ -3,7 +3,7 @@
 // / Stop, its menu, its close), the stopped placeholder, and its view panel on the right, one view at a time. The
 // layout (`main.tsx`) gives each pane its box and draws a running session's terminal in it.
 import { Text, View } from "nsh";
-import { Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
+import { Badge, Icon, IconButton, Muted, cutMiddle, ds, focusRing, palette, type IconName, tip, fs, radius } from "@getorrery/app/ui";
 import { explain, post } from "app/orrery.js";
 import { LOCAL, active, popup as popupKey, say, tabs, viewFocus, type Tab, type ViewInfo } from "app/state.js";
 import { EDGE, PANE_HEAD, belowOpen, belowViews, branchOf, buttonsOf, closePanel, dirOf, panelShownIn, panelView, panelWidth, repoOf, runOf, tabViewsOf, togglePanel, viewOpen } from "./shell.js";
@@ -13,15 +13,16 @@ import { NameField, copyPath, launchers, loadLaunchers, popup, shellActs } from 
 import { Note } from "./panes.js";
 import { home, sessions } from "./sessions.js";
 import { noteOf } from "./needs.js";
-import { liningSession, sessionLine, sessionWriter, typeLine } from "./session-menu.js";
+import { liningSession, sessionAccount, sessionLine, sessionWriter, typeLine } from "./session-menu.js";
+import { reconnect } from "app/machines.js";
 import { openFind, sizedElsewhere } from "app/terminal.js";
-import { canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
-import { closePane, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
+import { awayOf, canContinue, continueLast, start, stateOf, stop } from "./lifecycle.js";
+import { closePane, dialogOn, focusPane, focusedPane, paneToNewTab, splitPane, type DeskTab, type Pane } from "./tabs.js";
 import { boxOf, headerDrag } from "./groups.js";
 import { Mark, openSwitcher, switcherOn } from "./switcher.js";
 import { Stopped } from "./stopped.js";
 import { StatusMark, statusHint } from "./status-mark.js";
-import type { Entry } from "./menus.js";
+import { runEntries, type Entry } from "./menus.js";
 import { CommentsButton } from "./comments.js";
 
 /** A view's icon on its button, its tab and the pane switcher (`viewIcon`). */
@@ -39,6 +40,7 @@ export function openChanges(key: string, t: Tab | undefined, path?: string) {
   if (at >= 0 && at !== active()) active.set(at);
   // `at` each time: the view reads git again on every opening, and picks `path` when one is handed over.
   post("viewProps", { key, props: path ? { path, at: Date.now() } : { at: Date.now() } });
+  dialogOn(key, t && t.kind !== "view" ? t.name : undefined);
   popupKey.set(key);
   viewFocus.set(key);
   post("viewFocus", { key });
@@ -109,9 +111,7 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
     { id: "copy-path", label: "Copy path", icon: "copy" },
     ...(st === "stopped" ? [] : [{ id: "find", label: "Find in terminal", icon: "search" }]),
     "sep",
-    ...(st === "stopped"
-      ? [{ id: "start", label: "Start session", icon: "play" }, ...(canContinue(pane.session) ? [{ id: "continue", label: "Continue last conversation", icon: "history" }] : [])]
-      : [{ id: "stop", label: "Stop session", icon: "stop", danger: true }]),
+    ...runEntries({ stopped: st === "stopped", canContinue: canContinue(pane.session), away: awayOf(pane.session)?.name }),
     { id: "close", label: "Close pane", icon: "close" },
   ];
   const acts: Record<string, () => void> = {
@@ -122,6 +122,11 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
     start: () => void start(pane.session),
     continue: () => void continueLast(pane.session),
     stop: () => void stop(pane.session),
+    reconnect: () => {
+      // Back since the menu opened: nothing to do.
+      const away = awayOf(pane.session);
+      if (away) reconnect(away.name);
+    },
     close: () => closePane(pane.id),
     find: () => {
       focusPane(pane.id);
@@ -145,12 +150,20 @@ function paneMenu(pane: Pane, swap: () => void, e?: any) {
   popup(items, (id) => (id.startsWith("view:") ? openView(id.slice(5)) : acts[id]?.()), e, { w: 24, h: 24 });
 }
 
+/** Panes of a machine that is away: under `TIGHT` points wide only the name, the tag and Reconnect; under `BARE` the tag is one word. */
+const [TIGHT, BARE] = [560, 420];
+
 /** A pane's header: the switcher, where, its line, the note; the views; Start / Continue / Stop; …; ✕. */
 function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void }) {
   const t = p.t;
   const name = () => p.pane().session;
   const focused = () => focusedPane() === p.pane().id;
   const st = () => stateOf(name());
+  /** Its machine, while it is not connected: Reconnect is what can be done, in place of Start, Continue and Stop. */
+  const away = () => awayOf(name());
+  /** This wide while it is away (Infinity: it is not). Its name and the tag come first: under `TIGHT` the views' and extensions' buttons and the account step aside.
+   *  The rest shrinks by such weights that the name loses no part of a point, which would cut it with "…". */
+  const room = () => (away() ? (boxOf(p.pane().id)?.w ?? Infinity) : Infinity);
   const press = (v: ViewInfo) => {
     focusPane(p.pane().id);
     if (isChanges(v)) return openChanges(v.key, tabs().includes(t()) ? t() : undefined);
@@ -160,9 +173,10 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
     const b = branchOf(t());
     return b ? `${whereOf(t())} · ${b}` : whereOf(t());
   };
-  // The session's line, or the field it is typed in (the session menu's Line…): both take the room before where it is.
+  // The session's line, or the field it is typed in (the session menu's Description…): both take the room before where it is.
   const line = () => sessionLine(name());
   const lining = () => liningSession() === name();
+  const account = () => sessionAccount(name());
   const typed = (text: string) => {
     const s = sessions().find((x) => x.name === name());
     return typeLine({ session: s?.id }, s?.line ?? "", text);
@@ -185,37 +199,53 @@ function PaneHead(p: { pane: () => Pane; t: () => Tab; openSw: (e?: any) => void
       {/* The name and where it is give way first: the buttons never sit over them in a narrow pane. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0, overflow: "hidden" }}>
         <SwitchButton pane={p.pane} open={() => switcherOn(p.pane().id)} onPress={p.openSw} />
-        <Text style={{ numberOfLines: 1, flexShrink: line() || lining() ? 100 : 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() && !line() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
+        {away() ? (
+          <View
+            tooltip={tip([`${away()!.name} is not connected. ${st() === "stopped" ? `${name()} starts there once it is.` : "This is its last screen: what you type does not reach it."}`, away()!.error].filter(Boolean).join("\n"))}
+            accessibilityLabel={`${away()!.name} not connected`}
+            style={{ flexShrink: 0 }}
+          >
+            <Badge text={room() < BARE ? "away" : `${cutMiddle(away()!.name, 12)} not connected`} tint="at" />
+          </View>
+        ) : null}
+        {/* Which account pays: never cut before the path and the agent, and it says what the running process has. */}
+        {account().name && room() >= TIGHT ? (
+          <View tooltip={tip(account().tip)} accessibilityLabel={`Account ${account().name}`} style={{ flexShrink: 0, maxWidth: 140, overflow: "hidden" }}>
+            <Badge text={cutMiddle(account().name, 18)} tint="d" />
+          </View>
+        ) : null}
+        <Text style={{ numberOfLines: 1, flexShrink: away() ? 1e5 : line() || lining() ? 100 : 1, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }} tooltip={tip(cutMiddle(where(), 48) === where() && !line() ? undefined : where())}>{cutMiddle(where(), 48)}</Text>
         {lining() ? (
-          <NameField name={sessions().find((x) => x.name === name())?.line ?? ""} label="The session's line" save={typed} done={() => liningSession.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 80 }} />
+          <NameField name={sessions().find((x) => x.name === name())?.line ?? ""} label="The session's description" save={typed} done={() => liningSession.set(null)} style={{ flexGrow: 1, flexBasis: 0, minWidth: 80 }} />
         ) : line() ? (
-          <Text tooltip={tip([line(), sessionWriter(name())].filter(Boolean).join("\n"))} style={{ numberOfLines: 1, flexShrink: 10, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{line()}</Text>
+          <Text tooltip={tip([line(), sessionWriter(name())].filter(Boolean).join("\n"))} style={{ numberOfLines: 1, flexShrink: away() ? 1e4 : 10, minWidth: 0, fontSize: fs.badge, color: palette.d2 }}>{line()}</Text>
         ) : null}
         {/* Cut first in a narrow pane, then where it is, its line, and last the note and the name: each says the whole of itself in its tooltip. */}
-        {runs() ? <Text tooltip={tip(runs())} style={{ numberOfLines: 1, flexShrink: 1000, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{runs()}</Text> : null}
+        {runs() ? <Text tooltip={tip(runs())} style={{ numberOfLines: 1, flexShrink: away() ? 1e6 : 1000, minWidth: 0, fontFamily: ds.mono, fontSize: fs.badge, color: palette.d }}>{runs()}</Text> : null}
         {noteOf(t()) ? (
-          <View tooltip={tip(noteOf(t()))} style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
+          <View tooltip={tip(noteOf(t()))} style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: away() ? 1e4 : 1, minWidth: 0, overflow: "hidden" }}>
             <Icon name="bell" size={12} tone="ac" />
             <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.ac }}>{noteOf(t())}</Text>
           </View>
         ) : null}
         {/* Another client decided the terminal's size: its grid is drawn as it is, until the person types here. */}
-        {sizedElsewhere()[t().id] ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>sized by another client</Text> : null}
+        {sizedElsewhere()[t().id] && !away() ? <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: fs.badge, color: palette.d }}>sized by another client</Text> : null}
       </View>
       <CommentsButton session={() => sessions().find((x) => x.name === name())?.id} />
-      {buttonsOf(t()).map((v) => (
+      {(room() < TIGHT ? [] : buttonsOf(t())).map((v) => (
         // A view's state is of the focused pane's session (the view follows it): the others show none.
         <ViewButton view={v} on={panelView(t())?.key === v.key} status={focused()} onPress={() => press(v)} />
       ))}
       {/* Extensions' buttons for a terminal (decision 0184 §7), by their `when`; the pane is focused first, so the command reads this session. */}
       {/* A page beside this session (decision 0178) is the Browser extension's globe among them (0184 §9). */}
-      <Actions on={() => "pane:terminal"} facts={() => ({ running: st() !== "stopped", agent: !!runOf(t()), repo: !!repoOf(t()) })} pane={() => p.pane().id} />
+      {room() < TIGHT ? null : <Actions on={() => "pane:terminal"} facts={() => ({ running: st() !== "stopped", agent: !!runOf(t()), repo: !!repoOf(t()) })} pane={() => p.pane().id} />}
       <Rule />
       {/* Only while a view is placed below: the pane has nothing else to show. */}
       {belowViews().length ? <IconButton icon="panel" size="sm" title={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} label={belowOpen() ? "Hide the bottom pane" : "Show the bottom pane"} active={belowOpen()} onPress={() => belowOpen.update((v) => !v)} /> : null}
-      {st() === "stopped" ? <IconButton icon="play" size="sm" kind="primary" title="Start session" label="Start session" onPress={() => void start(name())} /> : null}
-      {st() === "stopped" && canContinue(name()) ? <IconButton icon="history" size="sm" title="Continue the last conversation" label="Continue the last conversation" onPress={() => void continueLast(name())} /> : null}
-      {st() !== "stopped" ? <IconButton icon="stop" size="sm" kind="danger" title="Stop session" label="Stop session" onPress={() => void stop(name())} /> : null}
+      {away() ? <IconButton icon="refresh" size="sm" kind="primary" title={`Reconnect ${away()!.name}`} label={`Reconnect ${away()!.name}`} busy={away()!.state === "connecting"} onPress={() => reconnect(away()!.name)} /> : null}
+      {st() === "stopped" && !away() ? <IconButton icon="play" size="sm" kind="primary" title="Start session" label="Start session" onPress={() => void start(name())} /> : null}
+      {st() === "stopped" && !away() && canContinue(name()) ? <IconButton icon="history" size="sm" title="Continue the last conversation" label="Continue the last conversation" onPress={() => void continueLast(name())} /> : null}
+      {st() !== "stopped" && !away() ? <IconButton icon="stop" size="sm" kind="danger" title="Stop session" label="Stop session" onPress={() => void stop(name())} /> : null}
       <IconButton icon="more" size="sm" title="Pane actions" label="Pane actions" onPress={(e?: any) => paneMenu(p.pane(), () => p.openSw(), e)} />
       <IconButton icon="close" size="sm" title="Close pane · the session keeps running" label="Close pane" onPress={() => closePane(p.pane().id)} />
     </View>

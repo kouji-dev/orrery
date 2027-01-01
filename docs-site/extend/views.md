@@ -169,7 +169,7 @@ A view imports `@getorrery/app` (its types and its test double; the calls themse
 |---|---|---|---|
 | State | `agents()` | Every agent tab: `{ id, name, command, args, cwd, machine, state, exit? }`. | |
 | State | `tabs()` | Every tab: `{ id, title, kind: "agent" \| "view", agent?, view? }`. | |
-| State | `focused()` | The focused tab's agent, or `undefined`. On the desktop it also has the session's `run` (a launcher's id, or `null` for a shell) and `branch` (or `null`). | |
+| State | `focused()` | The agent your view is on, or `undefined`: a pane's, a tab's and a dialog's own, the focused tab's for a panel ([Which session a view is on](#which-session-a-view-is-on)). On the desktop it also has the session's `run` (a launcher's id, or `null` for a shell) and `branch` (or `null`). | |
 | State | `followed()` | The agent a view of "the session's folder" follows: the focused one, else the one focused last, else the first. | |
 | State | `sessionLabel(agent?)` | `name · folder` of that agent (or the one given), "" with none: put it in the view's header (`<Muted numberOfLines={1}>`), so with two repositories open the person sees which one the view reads and acts on. | |
 | State | `machines()` | `{ name, local, connected, ssh? }` for this computer (`local`) and each `[machines.<name>]` of `config-ade.toml`; it follows connections as they come and go. | |
@@ -202,8 +202,24 @@ A view imports `@getorrery/app` (its types and its test double; the calls themse
 
 The state calls are reactive: read them inside a component or an `effect` and it redraws when they change.
 
-**Machine calls run on the node of the machine the focused agent runs on**, so a view works the same on another
+**Machine calls run on the node of the machine of `focused()`**, so a view works the same on another
 machine. Each carries the extension's id and the surface's, filled in by the app: a view cannot claim another's.
+
+#### Which session a view is on
+
+`focused()`, every machine call, `fs.*`, `reveal` and `open` are of one session, which the app knows for each view:
+
+| Your view is | Its session |
+|---|---|
+| A pane (`openPane`, `openItem`), and a viewer in Files | The one it was opened on, also while hidden or moved to another tab |
+| A tab | The one it was opened on; opened again from another session, that one. Not while your extension shares `unsaved` names: the tab stays, and the footer says to save first |
+| A dialog | The one in front when it opened, until it closes |
+| A panel, the footer | The one in front, else the last one that was |
+| A folder of its own, and its dialog | None: `focused()` is `undefined`, and calls run on this computer |
+
+So a check and the write after it go to one machine, whatever the person brings in front between the two. When the session
+is deleted or moved to another machine, or its machine's name now stands for another address, `focused()` is `undefined` and every call is `refused`: put the pane beside a session
+on the same machine and it takes that one. `openItem` with `once` finds only a pane on the same machine.
 
 **Every call that reaches a node answers a value, never throws for a denial:**
 
@@ -534,7 +550,8 @@ ui = ["links", "run:board.open"]
 await run("board.open", ["T-12"]);
 ```
 
-Install and consent show it as "run board.open, a command of another extension". Without it the call is
+Install and consent show it as "run board.open, a command of another extension", and `run:files.write` as "write files in the
+folders of your sessions". Without it the call is
 refused with the line to add.
 
 Limits:
@@ -795,6 +812,7 @@ view names them with `el`.
 | `AgentIcon` | A launcher's chip: `glyph`, `color`, `size` |
 | `ThreadMark`, `ThreadNote`, `ThreadsLost` | A comment's circle, its words between the lines of a diff or beside a line, and the line that counts those with no place left ([Comments in your view](components.md#comments-in-your-view)) |
 | `DiffStay` | `DiffView` for texts that change while they are read: the change at the top stays at its height ([its limits](components.md#comments-in-your-view)) |
+| `Kept` | A pane that holds a `List` and shows only while `on`: hidden, never taken out, or the list can come back with blank rows. Make it once, outside any expression. An older app has none: `kit.Kept`, from `import * as kit` |
 | `Stack`, `Columns` | Children in a column or a row, `gap` points apart (12 and 8 by default); `Columns` takes `align` |
 | `Tip` | `text` shown while the pointer rests on its children; a terminal shows the children only |
 
@@ -1513,9 +1531,17 @@ hand does the same.
   and a JSON surface (a mod) cannot be a footer.
 - **A popup closes** when a screen (New session, Extensions…) opens. Mouse presses outside it close it and go nowhere
   else.
-- **`fs.*` and `reveal` act on the focused agent's folder**, read when the call arrives: focus moving to
-  another agent between the press and the call changes where it goes (a path outside the new folder is refused).
-  Paths are checked, then changed: a link made in between is not caught. `fs.remove` cannot be undone (no
+- **`fs.*` and `reveal` act on the folder of the view's session** ([which](#which-session-a-view-is-on)), read when the call
+  arrives. A panel's is the one in front: focus moving to another agent between two calls changes where the second goes (a
+  path outside the new folder is refused).
+- **A pane's session is not saved.** A restored one takes the first session of its tab; alone in its tab, the folder's
+  first, and none when the folder has sessions on two machines: close it, then open it from a session. A restored tab takes
+  the session in front before it is first shown, else its folder's first in the same way.
+- **A view chooses a session only as it opens a pane:** `openPane` with `of` takes the session of any pane. Its calls then
+  run on that session's machine, inside that session's folder.
+- **A machine moved from SSH to the relay, or back, counts as another one:** the panes open on it are refused, as when
+  their session is gone. An SSH address that leads to another computer now is not noticed.
+- **`fs.*` checks a path, then changes it:** a link made in between is not caught. `fs.remove` cannot be undone (no
   Recycle Bin or Trash), and a folder with a file held open is left half-deleted, with the error. `fs.trash` is the
   one to offer first: it fails, deleting nothing, for an agent on another machine, on a drive with no trash (a
   network share), for a file too large for the Recycle Bin, and on a Linux with no trash folder it can write; ask

@@ -248,7 +248,7 @@ export default function Page() {
             style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "#ffffff" }}
           />
         ) : (
-          <Empty icon="globe" text="No page yet" body="Type an address above and press Enter. A page on this computer works too: localhost:3000, or a file or folder: ~/site/index.html." />
+          <Empty icon="globe" text="No page yet" />
         )}
         {/* The last page, dimmed while the next one loads (`.ss-webpage[data-loading]`). */}
         {loading() && first() ? <View focusable={false} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: ds.scrim }} /> : null}

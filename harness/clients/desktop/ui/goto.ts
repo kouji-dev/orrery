@@ -11,11 +11,13 @@ export interface Item {
   also?: string[];
   /** A session's state (`running`, `needs-you`, `stopped`…): its mark and word at the row's end. */
   state?: string;
+  /** Its machine, while it is not connected: said in place of the state, which nobody knows then. */
+  away?: string;
 }
 
-/** A session's row (UX A26): its name, its line, its folder and directory, its state; all of them are matched, the state by its word. */
-export function sessionItem(s: { name: string; folder?: string }, dir: string, state: string, line = ""): Item {
-  return { kind: "session", id: `session:${s.name}`, title: s.name, sub: [line, s.folder, dir].filter(Boolean).join(" · "), also: [line, s.folder ?? "", dir, stateWord(state)], state };
+/** A session's row (UX A26): its name, its line, its folder, account and directory, its state (`away`: its machine, not connected); all of them are matched, the state by its word. */
+export function sessionItem(s: { name: string; folder?: string }, dir: string, state: string, line = "", account = "", away = ""): Item {
+  return { kind: "session", id: `session:${s.name}`, title: s.name, sub: [line, s.folder, account, dir].filter(Boolean).join(" · "), also: [line, s.folder ?? "", account, dir, away ? awayWord(away) : stateWord(state)], ...(away ? { away } : { state }) };
 }
 /**
  * Every session's row, `row` given its terminal as `shell.ts`' `termOf` finds one: the running one of its name, else the
@@ -34,6 +36,7 @@ export function sessionItems<S extends { name: string }, T extends { kind: strin
 export const folderItem = (f: { name: string; description?: string }, line: string, count: string): Item => ({
   kind: "folder", id: `folder:${f.name}`, title: f.name, sub: [line, count].filter(Boolean).join(" · "), also: [f.description ?? ""],
 });
+export const awayWord = (machine: string) => `${machine} not connected`;
 /** What a state is called in words. */
 export const stateWord = (state: string) => (state === "needs-you" ? "needs you" : state);
 export interface Hit {
@@ -56,7 +59,7 @@ const LIMIT: Record<Kind, number> = { session: 50, view: 50, command: 50, file: 
 /** Shown for an empty query: the sessions and the recent commands, at most this many commands. */
 const EMPTY_COMMANDS = 8;
 
-export const PREFIXES = "> commands, @ sessions, # folders; plain text searches everything";
+export const PREFIXES = "> commands  @ sessions  # folders";
 
 /** `>` commands only, `@` sessions only, `#` folders only; plain text, every group. */
 export function parse(raw: string): { only: Kind[] | null; text: string } {

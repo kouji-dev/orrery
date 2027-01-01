@@ -325,12 +325,17 @@ pub struct Sessions {
     extensions: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
     /// Ids asked for by `sessions.new` whose session is still being built.
     starting: Mutex<std::collections::HashSet<String>>,
+    /// Ids whose session ended or moved away in this run of the node: what still means that session (a window's tab, the
+    /// proof its commands carry) must not mean another. One id for each, until the node stops.
+    gone: Mutex<std::collections::HashSet<String>>,
     /// What answers `terminal.*` (decision 0145), when anything does.
     terminals: Option<Arc<dyn Terminals>>,
     /// What answers `view.*` (decision 0143), when anything does.
     views: Option<Arc<crate::view::Views>>,
     /// The app windows holding the actions, for `orrery command` (decision 0188).
     actions: Arc<crate::actions::Relay>,
+    /// What a caller's proof is checked against; the terminals of the node have theirs from the same.
+    proofs: Arc<crate::actions::Proofs>,
 }
 
 /// Frames a node-level request streams on its own connection after its
@@ -634,6 +639,13 @@ impl Sessions {
         all
     }
 
+    /// Check callers against `proofs`, the ones this node's terminals get; without, no caller's proof holds.
+    #[must_use]
+    pub fn with_proofs(mut self, proofs: Arc<crate::actions::Proofs>) -> Self {
+        self.proofs = proofs;
+        self
+    }
+
     /// Stop the node with `stop` when `node.stop` arrives from its own
     /// machine (`orrery node down`).
     #[must_use]
@@ -835,6 +847,14 @@ impl Sessions {
             Some(id) => Some(self.reserve(id)?),
             None => None,
         };
+        // Here and not in `reserve`: a stored session opened again under its own id is the same one.
+        if let Some(Reserved(_, id)) = &reserved
+            && self.gone.lock().expect("gone").contains(id)
+        {
+            return Err(format!(
+                "the id `{id}` was another session's since this node started: choose a new one, or ask without an id"
+            ));
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         // A thread of its own: a kernel build starts a runtime and blocks on
         // it, which a runtime's own threads may not do.
@@ -855,7 +875,11 @@ impl Sessions {
     /// Take a session off the table **without** its `on_end`: it moved to
     /// another machine (platform decision 0014), and what it made here stays.
     pub fn take(&self, id: &str) -> Option<NodeSession> {
-        self.table.lock().expect("sessions").shift_remove(id)
+        let mut table = self.table.lock().expect("sessions");
+        let gone = table.shift_remove(id)?;
+        // Under the table's lock: no new session gets the id in between.
+        self.gone.lock().expect("gone").insert(gone.id.clone());
+        Some(gone)
     }
 
     /// End a session: out of the table, and whatever its `on_end` does. That
@@ -1021,10 +1045,11 @@ impl Sessions {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.actions.serve(push.clone(), sessions);
+                let seal = raw["seal"].as_str().map(str::to_owned);
+                self.actions.serve(push.clone(), sessions, seal);
                 return NodeAnswer::Reply(Reply::ok(
                     req_id,
-                    serde_json::json!({ "serving": true }),
+                    serde_json::json!({ "serving": true, "proves": true }),
                 ));
             }
             a::ACTIONS_ANSWER => {
@@ -1047,10 +1072,14 @@ impl Sessions {
                 ));
             }
         };
+        let proved = raw["session"]
+            .as_str()
+            .zip(raw["proof"].as_str())
+            .is_some_and(|(session, proof)| self.proofs.holds(session, proof));
         let relay = Arc::clone(&self.actions);
         let raw = raw.clone();
         let answer = async move {
-            match relay.ask(&raw, wait).await {
+            match relay.ask(&raw, proved, wait).await {
                 Ok(value) => Reply::ok(req_id, value),
                 Err(Failure::Refused(r)) => Reply::refused(req_id, r),
                 Err(Failure::Error(why)) => Reply::err(req_id, why),
@@ -1163,8 +1192,9 @@ impl Sessions {
     }
 
     /// Every request this node answers, for `node.info` (decision 0180): the
-    /// table's own, `workspace.*`, `node.stop`, `terminal.*` and `view.*`
-    /// when this listener hosts them, and every session request.
+    /// table's own, `workspace.*`, `node.stop`, `terminal.*` (and that
+    /// `terminal.open` takes an account) and `view.*` when this listener hosts
+    /// them, and every session request.
     fn requests(&self) -> Vec<String> {
         let mut all: Vec<String> = TABLE
             .iter()
@@ -1176,6 +1206,7 @@ impl Sessions {
         if self.terminals.is_some() {
             all.extend(tags::<orrery_proto::terminal::TerminalRequest>());
             all.push(orrery_proto::terminal::NODE_PROCESSES.to_owned());
+            all.push(orrery_proto::terminal::TERMINAL_OPEN_ACCOUNT.to_owned());
         }
         if self.views.is_some() {
             all.extend(tags::<orrery_proto::view::ViewRequest>());
@@ -1620,6 +1651,52 @@ mod tests {
         assert_eq!(table.list().len(), 1);
     }
 
+    /// The proof of an id is good for the node's whole run: a new session under the id of an ended one would speak for it.
+    #[tokio::test]
+    async fn the_id_of_an_ended_session_is_given_to_no_other() {
+        let table = Sessions::new().with_factory(Arc::new(Named));
+        let id = SessionId::new().to_string();
+        let start = |id: &str| {
+            table.start(NewSession {
+                session: Some(id.to_owned()),
+                ..NewSession::default()
+            })
+        };
+        start(&id).await.expect("the first");
+        table.end(&id).expect("ended");
+        for form in [id.clone(), id.to_uppercase()] {
+            let why = start(&form).await.expect_err("another one");
+            assert!(why.contains("choose a new one"), "{why}");
+        }
+        assert!(table.is_empty());
+        assert!(table.reserve(&id).is_ok(), "the stored one may come back");
+        start(&SessionId::new().to_string()).await.expect("free");
+    }
+
+    /// An id whose session never came to be is still free.
+    #[tokio::test]
+    async fn an_id_whose_session_did_not_start_can_be_asked_for_again() {
+        struct Second(std::sync::atomic::AtomicBool);
+        impl SessionFactory for Second {
+            fn create(&self) -> Result<NodeSession, String> {
+                unreachable!()
+            }
+            fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+                if !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return Err("no provider".into());
+                }
+                Named.create_with(spec)
+            }
+        }
+        let table = Sessions::new().with_factory(Arc::new(Second(false.into())));
+        let spec = NewSession {
+            session: Some(SessionId::new().to_string()),
+            ..NewSession::default()
+        };
+        table.start(spec.clone()).await.expect_err("the first try");
+        table.start(spec).await.expect("the second");
+    }
+
     #[tokio::test]
     async fn a_clients_session_folders_are_workspaces_and_a_new_list_replaces_the_old() {
         let table = Sessions::new();
@@ -1824,6 +1901,7 @@ mod tests {
             SESSIONS_FOLDERS,
             "terminal.list",
             "terminal.open",
+            "terminal.open.account",
             "terminal.ack",
             "node.processes",
             "node.stop",

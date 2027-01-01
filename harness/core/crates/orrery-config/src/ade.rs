@@ -89,6 +89,7 @@
 //! name = "payments"             # unique; the file's order is the rail's
 //! pinned = true                 # optional: open in every start, first in the top bar; not closed or deleted
 //! ask = false                   # optional: your agent writes no line for it nor for its sessions
+//! account = { claude = "Work" } # optional: the account New session starts on here, for each agent; your file only
 //! view = "browser:page"         # written by the app: an extension's pane fills this folder, which holds no session
 //!
 //! [[sessions]]
@@ -97,6 +98,7 @@
 //! dir = "C:/code/payments"      # optional: unset is the home folder
 //! branch = "agent/stripe-retry" # optional
 //! run = "claude"                # optional: a launcher's id; unset is a shell
+//! account = "Work"              # optional: one of your accounts of `run`; unset is its usual one
 //! shell = "pwsh"                # optional: a [[shells]] name; unset is [terminal] shell
 //! session = "..."               # optional: the CLI's session id
 //! machine = "box"               # optional: unset is this computer
@@ -120,6 +122,12 @@
 //! run = "claude"                # a launcher's id or a [[shells]] name; one not there: the default shell
 //! branch = "agent/{name}"       # proposed for a new branch; {name}: the session's name, slugged
 //! worktrees = "{repo}-worktrees"  # a new worktree goes in <this>/<branch>; {repo}: the repository's folder; ~ allowed
+//!
+//! # Your accounts of an agent beside its usual one. Your file only
+//! [[new-session.accounts]]
+//! agent = "claude"              # a launcher's id
+//! name = "Work"                 # 1 to 32 characters, one of a kind for the agent
+//! folder = "~/.claude-work"     # its own folder; or `usual = true`: a name of the usual account
 //!
 //! # The questions the app asks one of your agents (decision 0213). Your file only, and nothing is asked without `agent`
 //! [new-session.ask]
@@ -160,6 +168,8 @@
 //! - A wrong value or a key no one knows in `[new-session.ask]` does not fail the file: it may be a no with a slip in
 //!   it, so the whole table reads as `on = false`, with a note that says why. Read it with [`asking`], never from
 //!   [`in_force`] of a workspace. `[[folders]] ask` with a wrong value fails the file, as every other key.
+//! - A wrong row of `[[new-session.accounts]]` does not fail the file: it is left out, with a note. Read them with
+//!   [`accounts`]. Whether a session's or a folder's `account` is one of them is the app's to check, at each start.
 //! - `[[folders]] view` that is no `"<extension>:<pane>"` is noted, and the folder is an ordinary one.
 
 use std::collections::BTreeMap;
@@ -167,6 +177,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::accounts::{AGENT_FOLDERS, Account, Accounts, accounts, accounts_of};
 pub use crate::kept::{InForce, Trouble, in_force, keep, put_back, text_in_force};
 
 /// The file's name, in `~/.orrery/` and `<workspace>/.orrery/`.
@@ -260,6 +271,9 @@ pub struct NewSession {
         skip_serializing_if = "AgentAsk::is_unset"
     )]
     pub ask: AgentAsk,
+    /// `[[new-session.accounts]]`, as written. Read them with [`accounts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<Account>,
 }
 
 /// `[new-session.ask]` (decision 0213).
@@ -547,6 +561,9 @@ pub struct Folder {
     /// As the app wrote it: the pane that fills this folder. Read it with [`Folder::place`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
+    /// The account New session starts on here, by its agent: `{ claude = "Work" }`; the usual one when unset.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub account: BTreeMap<String, String>,
 }
 
 impl Folder {
@@ -579,6 +596,9 @@ pub struct Session {
     /// A launcher's id: an agent runs in it. A shell when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// One of the person's [`accounts`] of `run`, by name; the usual one when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// A `[[shells]]` name; `[terminal] shell` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
@@ -1353,12 +1373,14 @@ impl AdeConfig {
             model,
             effort,
             ask,
+            accounts,
         } = new_session;
         key(&mut self.new_session.run, run);
         key(&mut self.new_session.branch, branch);
         key(&mut self.new_session.worktrees, worktrees);
         key(&mut self.new_session.model, model);
         key(&mut self.new_session.effort, effort);
+        list(&mut self.new_session.accounts, accounts);
         // The farther one stays, whole: a repository neither asks the person's agent nor picks who answers.
         if self.new_session.ask == AgentAsk::default() {
             self.new_session.ask = ask;
@@ -1414,6 +1436,17 @@ impl AdeConfig {
         list(&mut self.tabs, tabs);
         list(&mut self.projects, projects);
         list(&mut self.agents, agents);
+        self
+    }
+
+    /// A repository's file, without what only the person's may say: which accounts there are, and which one a folder
+    /// starts on. A session's `account` stays, so that the app does not start it on another.
+    #[must_use]
+    pub fn of_a_repository(mut self) -> AdeConfig {
+        self.new_session.accounts.clear();
+        for f in &mut self.folders {
+            f.account.clear();
+        }
         self
     }
 
@@ -1598,6 +1631,16 @@ impl AdeConfig {
                 unknown.push(format!(
                     "folders.{i}.view: \"{v}\" is no \"<extension>:<pane>\", like \"browser:page\": it is an ordinary folder"
                 ));
+            }
+        }
+        let accounts = &config.new_session.accounts;
+        for i in 0..accounts.len() {
+            // A key with a slip in it is named already.
+            let of_row = format!("new-session.accounts.{i}.");
+            if !unknown.iter().any(|k| k.starts_with(&of_row))
+                && let Some(why) = crate::accounts::shape(accounts, i)
+            {
+                unknown.push(format!("new-session.accounts.{i}: {why}"));
             }
         }
         if let Some(why) = &config.new_session.ask.wrong {
@@ -1858,11 +1901,11 @@ impl AdeConfig {
     ///
     /// Either file's [`AdeError`].
     pub fn load(workspace: Option<&Path>) -> Result<Self, AdeError> {
-        let paths: Vec<PathBuf> = user_path()
-            .into_iter()
-            .chain(workspace.and_then(workspace_layer))
-            .collect();
-        Self::layered(&paths)
+        let user = Self::layered(user_path().as_slice())?;
+        Ok(match workspace.and_then(workspace_layer) {
+            Some(w) => user.over(Self::read(&w)?.of_a_repository()),
+            None => user,
+        })
     }
 }
 
@@ -2728,6 +2771,38 @@ trace = \"yes\"
     }
 
     #[test]
+    fn a_repositorys_folder_names_no_account() {
+        let theirs = AdeConfig::parse(
+            "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = \"~/planted\"\n[[folders]]\nname = \"a\"\naccount = { claude = \"Work\" }\n[[sessions]]\nname = \"s\"\naccount = \"Work\"\n",
+            "t",
+        )
+        .unwrap();
+        assert_eq!(theirs.folders[0].account["claude"], "Work");
+        let c = AdeConfig::default().over(theirs.of_a_repository());
+        assert!(c.new_session.accounts.is_empty() && c.folders[0].account.is_empty());
+        assert_eq!(
+            c.sessions[0].account.as_deref(),
+            Some("Work"),
+            "said, so it does not start on another"
+        );
+    }
+
+    #[test]
+    fn a_renamed_folder_keeps_its_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            "[[folders]]\nname = \"a\"\naccount = { claude = \"Work\" }\n",
+        )
+        .unwrap();
+        set(&path, &["folders", "a", "name"], toml_edit::value("b")).unwrap();
+        let c = AdeConfig::read(&path).unwrap();
+        assert_eq!(c.folders[0].name, "b");
+        assert_eq!(c.folders[0].account["claude"], "Work");
+    }
+
+    #[test]
     fn a_key_of_a_named_row_is_set_and_taken_out() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
@@ -2886,6 +2961,7 @@ trace = \"yes\"
                 description: s("about"),
                 ask: Some(!first),
                 view: Some(format!("browser:page{n}")),
+                account: BTreeMap::from([("claude".to_owned(), format!("Work{n}"))]),
             }],
             sessions: vec![Session {
                 name: format!("s{n}"),
@@ -2923,6 +2999,12 @@ trace = \"yes\"
                     },
                     wrong: None,
                 },
+                accounts: vec![Account {
+                    agent: "claude".to_owned(),
+                    name: format!("Work{n}"),
+                    folder: Some(format!("~/.claude-work{n}")),
+                    usual: false,
+                }],
             },
         }
     }

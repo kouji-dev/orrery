@@ -2904,6 +2904,8 @@ pub struct Setup {
     /// Where this process can be reached, for the writer lease
     /// (`pipe:<name>`), when that is known before the session is built.
     pub endpoint: Option<String>,
+    /// Variables the commands of this session get on top of the environment ([`ResolvedConfig::child_env`]).
+    pub child_env: orrery_broker::ChildEnv,
     /// The loop driver, by name (`driver = "<name>"`).
     pub driver: Option<String>,
     /// The router, by name (`router = "<name>"`).
@@ -3218,6 +3220,7 @@ impl Session {
         config.session = setup.session.clone();
         config.holder = setup.holder.clone();
         config.endpoint = setup.endpoint.clone();
+        config.child_env = setup.child_env.clone();
         config.consent = setup.consent;
         config.driver = setup.driver.clone();
         config.router = setup.router.clone();

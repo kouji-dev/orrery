@@ -1,19 +1,19 @@
 // Go to (the old ADE's Search Everywhere): a session, a folder, a view, a command or a file, by part of its name
 // (a session by its line, folder or directory too, a folder by its description). The palette's box (board: `.o-palette`); the logic is `../goto.ts`.
 import { cleanup, computed, List, signal, Text, View } from "nsh";
-import { Icon, Input, ds, keyText, keymap, palette, fs } from "@getorrery/app/ui";
+import { Icon, Input, cutMiddle, ds, keymap, palette, fs } from "@getorrery/app/ui";
 import { listEntries } from "app/panels.js";
 import { call, explain, params, post } from "app/orrery.js";
 import { showInPane, showView } from "app/layout.js";
 import { type Answer } from "app/wiring.js";
 import { LOCAL, active, alive, base, current, extCommands, hiddenViews, say, screen, tabs, views, viewsHidden, type ViewInfo } from "app/state.js";
 import { belowOpen, railOpen, railTab, setMode, sideOpen } from "../shell.js";
-import { loadSessions, openSession } from "../bits.js";
+import { loadSessions, machineAway, openSession } from "../bits.js";
 import { short } from "../raildata.js";
-import { drawnFolders, folderLine, home, sessions, sessionsIn } from "../sessions.js";
+import { folderLine, home, sessions, sessionsIn, shownFolders } from "../sessions.js";
 import { sessionsWord } from "../menus.js";
-import { lineWith } from "../session-menu.js";
-import { PREFIXES, first, parse, inFolder, folderItem, isHead, move, remember, search, segments, sessionItem, sessionItems, stateWord, type Item, type Kind, type Row } from "../goto.js";
+import { accountOf, lineWith } from "../session-menu.js";
+import { PREFIXES, awayWord, first, parse, inFolder, folderItem, isHead, move, remember, search, segments, sessionItem, sessionItems, stateWord, type Item, type Kind, type Row } from "../goto.js";
 import { StateMark } from "app/catalog/state-mark.js";
 import { runOf } from "../spawn.js";
 import { placeOf, showFolder } from "../tabs.js";
@@ -102,15 +102,16 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
   });
   const items = computed<Item[]>(() => [
     ...sessionItems(sessions(), tabs(), (t) => alive(t.status()), (s, t) => {
-      const state = t && alive(t.status()) ? runOf(t.status()) : "stopped";
-      return sessionItem(s, short(s.dir, home()), state, lineWith(s.name, s, t, state));
+      const live = t && alive(t.status());
+      const state = live ? runOf(t.status()) : "stopped";
+      return sessionItem(s, short(s.dir, home()), state, lineWith(s.name, s, t, state), accountOf(s, t, state), machineAway(live ? t.machine : s.machine)?.name);
     }),
     ...views()
       .filter((v) => v.kind !== "json")
       .map((v) => ({ kind: "view" as const, id: `view:${v.key}`, title: v.title, sub: v.ext })),
     ...listEntries("commands").map((e) => ({ kind: "command" as const, id: `cmd:${e.what}`, title: e.title, sub: e.leader ? `${params.leader} ${e.key}` : e.key })),
     ...fileItems(),
-    ...drawnFolders().map((f) => folderItem(f, f.view ? "folder · extension" : folderLine(f.name), sessionsIn(f.name).length ? sessionsWord(sessionsIn(f.name).length) : "")),
+    ...shownFolders().map((f) => folderItem(f, f.view ? "folder · extension" : folderLine(f.name), sessionsIn(f.name).length ? sessionsWord(sessionsIn(f.name).length) : "")),
   ]);
   const rows = computed<Row[]>(() => search(items(), q(), recent));
   // The pick follows the rows: the first one, unless it still points at a row.
@@ -238,6 +239,7 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
                       <Icon name={(hit().item.kind === "folder" && placeOf(hit().item.title)?.icon) || ICON[hit().item.kind]} size={14} tone={on() ? "ac" : "d"} />
                       <Matched text={hit().item.title} hits={hit().hits} />
                       <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, fontSize: 12, color: palette.d }}>{hit().item.sub ?? ""}</Text>
+                      {hit().item.away ? <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 12, color: palette.at }}>{awayWord(cutMiddle(hit().item.away!, 24))}</Text> : null}
                       {/* A session's state: the window's one mark and its word (UX A26). */}
                       {hit().item.state ? <StateMark state={() => hit().item.state} /> : null}
                       {hit().item.state ? <Text style={{ numberOfLines: 1, flexShrink: 0, fontSize: 12, color: palette.d }}>{stateWord(hit().item.state!)}</Text> : null}
@@ -248,11 +250,11 @@ export function GoTo(p: { run: (command: string) => void; open?: (key: string) =
             }}
           </List>
         ) : (
-          <Text style={{ padding: 14, fontSize: 13, color: palette.d }}>{`Nothing matches “${q().trim()}”. Start with ${PREFIXES}.`}</Text>
+          <Text style={{ padding: 14, fontSize: 13, color: palette.d }}>{`Nothing matches “${q().trim()}”`}</Text>
         )}
         {filesLine() ? <Text style={{ numberOfLines: 1, paddingHorizontal: 14, paddingBottom: 8, fontSize: 12, color: palette.d }}>{filesLine()}</Text> : null}
         <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-          <Text style={{ numberOfLines: 1, fontSize: fs.tag, color: palette.d }}>{`${keyText("up")}${keyText("down")} move  ·  ${keyText("enter")} go  ·  ${keyText("esc")} close  ·  > commands  @ sessions  # folders`}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: fs.tag, color: palette.d }}>{PREFIXES}</Text>
         </View>
       </View>
     </View>

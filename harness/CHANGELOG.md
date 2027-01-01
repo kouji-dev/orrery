@@ -9,6 +9,23 @@ person updating: what they see, can do, or must change now. The desktop app has 
 - A terminal's id has a part made at each start of the node (`t-5f0c9a1e-01`): one kept from before a restart names no terminal.
 - Launchers name the tools their Allow and Deny keys answer: `orrery node asking --tools`. A launcher that declares
   `answers` needs this hook to keep its buttons.
+- `orrery command run --input -` reads the JSON from standard input, up to 1 MB: quotes and line breaks no longer depend on
+  the shell.
+- The commands of Orrery's own agent can list and answer the session's threads in the app (`orrery.thread.list`,
+  `orrery.thread.reply`; no other action): they get `ORRERY_SESSION`, `ORRERY_NODE_ID` and the node's
+  own `orrery` first on `PATH`, as in a terminal.
+- A session's programs get `ORRERY_SESSION_PROOF`: an action can tell a call from that session from one that only names it.
+- `orrery command` with the `--session` of another session also says which one it runs in (`from`).
+- `terminal.open` takes an `account`: the agent runs on another of your accounts, in that account's folder, and the answer
+  names the variables taken away. `terminal.list` says each terminal's account.
+- A manifest with two keys of a newer Orrery in one table loads, with a warning for each. It was refused.
+- `orrery node up` and `orrery node run` are refused in a session on an added account: the node would keep that account's
+  variables from your usual sessions. Run them in a terminal outside Orrery.
+- An extension that asks for `run:files.write` is shown as one that writes files in the folders of your sessions.
+- `orrery skills` installs, updates and removes Orrery's skill in the folders of your accounts too.
+- A node started from a session's terminal no longer hands that session's variables to what it starts, `orrery node run`
+  included.
+- `sessions.new` refuses an id another session had since the node started. Ask with a new one.
 
 ## 0.6.1
 

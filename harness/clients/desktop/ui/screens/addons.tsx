@@ -5,7 +5,7 @@ import { cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Badge, Button, Check, Close, Field, Icon, Loading, Modal, Muted, Notice, OnOff, Pick, Scroll, Tab, Tabs, ds, focusRing, palette, tip, fs, radius } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { SmallIcon, takeKeys } from "../bits.js";
-import { confirm } from "../lifecycle.js";
+import { askExts } from "../tabs.js";
 import { AGENT, WORKSPACE, grouped, kindsOf, loadExtensions, onlyFiller, rolesOf, sortRows, switchable, tagsOf, updateLabel, type ExtFilter, type ListMeta, type Role, type ExtSort, type Row as Ext } from "app/extensions.js";
 import { screen } from "app/state.js";
 import { Consent, Progress, Remove, jobOf, progress, progressShown, run, stepLabel, type Act } from "./addons-run.js";
@@ -17,7 +17,7 @@ export { InstallSteps, installing, progress, stepLabel } from "./addons-run.js";
  * The boards' settings-like dialog (Settings, Add-ons, Machines) over a dimmed window: a nav column, then a head with
  * a close, a body and a foot bar. The board's size, shrinking with a small window; the body scrolls inside.
  */
-export function Frame(p: { icon: string; title: string; sub: string; nav?: any; navWidth?: number; navFoot?: string; navFootTip?: string; height?: number; head: string; headSub?: string; right?: any; foot?: any; footTint?: boolean; onClose?: () => void; children?: any }) {
+export function Frame(p: { icon: string; title: string; sub?: string; nav?: any; navWidth?: number; height?: number; head: string; headSub?: string; right?: any; foot?: any; footTint?: boolean; onClose?: () => void; children?: any }) {
   return (
     <Modal bare title={p.title} size="lg" height={p.height ?? 640} onClose={p.onClose ?? (() => screen.set(null))}>
     <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row", backgroundColor: ds.panel }}>
@@ -28,18 +28,10 @@ export function Frame(p: { icon: string; title: string; sub: string; nav?: any; 
           </View>
           <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
             <Text style={{ numberOfLines: 1, fontWeight: "600", color: palette.ink }}>{p.title}</Text>
-            <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.d }}>{p.sub}</Text>
+            {p.sub ? <Text style={{ numberOfLines: 2, fontSize: 12, color: palette.d }}>{p.sub}</Text> : null}
           </View>
         </View>
         <View style={{ gap: 2 }}>{p.nav ?? null}</View>
-        {p.navFoot ? <View style={{ flexGrow: 1 }} /> : null}
-        {/* `.ad-foot`: a rule above, the machine's icon, dim 12. */}
-        {p.navFoot ? (
-          <View tooltip={tip(p.navFootTip)} style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingTop: 10, paddingHorizontal: 9, paddingBottom: 4, borderTopWidth: 1, borderColor: ds.hair }}>
-            <Icon name="server" size={13} tone="dd" />
-            <Text style={{ numberOfLines: 2, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>{p.navFoot}</Text>
-          </View>
-        ) : null}
       </View>
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 18, paddingVertical: 14, flexShrink: 0 }}>
@@ -78,10 +70,10 @@ const GROUP = { workspace: ["Workspace", WORKSPACE], agent: ["Orrery agent", AGE
 
 /** The head per filter (§01, §02): its name and what it shows. */
 const HEADS: Record<ExtFilter, [string, string]> = {
-  all: ["Extensions", "The list and what is installed: install, update, remove"],
+  all: ["Extensions", ""],
   workspace: ["Workspace", WORKSPACE],
   agent: ["Orrery agent", AGENT],
-  installed: ["Installed", "Extensions the harness runs: load, unload, update, remove"],
+  installed: ["Installed", ""],
   updates: ["Updates", ""],
 };
 
@@ -137,29 +129,32 @@ export function Addons() {
   const offerInstall = (list: Ext[]) => ask(list.filter(canInstall).map((r) => ({ r, act: "install" as const })));
   const offerUpdate = (list: Ext[]) => ask(list.filter(canUpdate).map((r) => ({ r, act: "update" as const })));
   const askRemove = (list: Ext[]) => (list.filter(canRemove).length ? removing.set(list.filter(canRemove)) : undefined);
+  /** `Update Files?`, `Update 3 extensions?` */
+  const named = (verb: string, l: Ext[]) => `${verb} ${l.length === 1 ? l[0].title : `${l.length} extensions`}?`;
   const allow = (list: { r: Ext; act: Act }[]) => {
     consent.set(null);
-    sel.set([]);
-    actionFailed.set(null);
-    run(list, load);
+    const updates = list.filter((x) => x.act === "update").map((x) => x.r);
+    askExts(updates.map((r) => r.id), { title: named("Update", updates), yes: "Update", loss: "Save first: not every extension keeps them over an update." }, () => {
+      sel.set([]);
+      actionFailed.set(null);
+      run(list, load);
+    });
   };
   const removeNow = (purge: boolean) => {
     const list = removing() ?? [];
     removing.set(null);
-    sel.set([]);
-    run(list.map((r) => ({ r, act: "remove" as const, purge })), load);
+    askExts(list.map((r) => r.id), { title: named("Remove", list), yes: "Remove" }, () => {
+      sel.set([]);
+      run(list.map((r) => ({ r, act: "remove" as const, purge })), load);
+    });
   };
-  // The Loaded switch writes `[extensions.<id>] enabled` in the home's config.toml; the last of a role asks first.
+  // The Loaded switch writes `[extensions.<id>] enabled` in the home's config.toml; the last of a role and one with unsaved text ask first.
   const switched = signal(false);
   const setLoaded = (r: Ext, on: boolean) => {
-    const role = on ? undefined : onlyFiller(all(), r);
-    if (!role) return setLoadedNow(r, on);
-    confirm({
-      title: `Turn off ${r.title}?`,
-      text: `It is the only ${role.title} installed and loaded: Orrery's agent has none until you turn it on again or install another.`,
-      yes: "Turn off",
-      act: () => setLoadedNow(r, false),
-    });
+    if (on) return setLoadedNow(r, true);
+    const role = onlyFiller(all(), r);
+    const more = role && `It is the only ${role.title} installed and loaded: Orrery's agent has none until you turn it on again or install another.`;
+    askExts([r.id], { title: `Turn off ${r.title}?`, yes: "Turn off", more }, () => setLoadedNow(r, false));
   };
   const setLoadedNow = (r: Ext, on: boolean) => {
     busy.set(r.id);
@@ -217,10 +212,6 @@ export function Addons() {
   const headSub = () => {
     const q = query().trim();
     if (q) return `${unique(visible()).length} of ${count("all")} match “${q}”`;
-    if (filter() === "updates") {
-      const n = count("updates");
-      return `${n} extension${n === 1 ? " has" : "s have"} a newer version in the list`;
-    }
     return HEADS[filter()][1];
   };
   // The footer's list line (§01, §11): where the list came from and how old it is.
@@ -235,7 +226,6 @@ export function Addons() {
   const picked = () => chosen();
   const n = (f: (r: Ext) => boolean) => (sel().length ? picked().filter(f).length : 0);
   const shown = () => (detail() ? byId(detail()!) : undefined);
-  const onlyBuiltins = () => filter() === "installed" && visible().length > 0 && visible().every(({ r }) => r.builtin);
   const foot = () => {
     const d = shown();
     if (d)
@@ -256,7 +246,7 @@ export function Addons() {
     if (sel().length)
       return [
           <Text style={{ fontWeight: "500", color: palette.ink }}>{`${sel().length} selected`}</Text>,
-          <Muted style={{ flexGrow: 1, fontSize: fs.meta }}>Esc clears</Muted>,
+          <View style={{ flexGrow: 1 }} />,
           n(canRemove) ? <Button text={`Remove ${n(canRemove)}`} icon="trash" onPress={() => askRemove(picked())} /> : null,
           n(canUpdate) ? <Button text={`Update ${n(canUpdate)}`} icon="arrow-up" onPress={() => offerUpdate(picked())} /> : null,
           n(canInstall) ? <Button text={`Install ${n(canInstall)}`} icon="download" kind="primary" onPress={() => offerInstall(picked())} /> : null,
@@ -277,10 +267,7 @@ export function Addons() {
       <Frame
         icon="extensions"
         title="Add-ons"
-        sub="Extensions for your workspace and for Orrery's agent"
         nav={<NavItem icon="extensions" text="Extensions" on />}
-        navFoot="via the harness · this machine"
-        navFootTip="The desktop app asks the harness; it never installs an extension itself"
         height={600}
         head={shown() ? `${shown()!.title} ${shown()!.version}` : HEADS[filter()][0]}
         headSub={shown() ? shown()!.description : headSub()}
@@ -325,7 +312,7 @@ export function Addons() {
               <View style={{ gap: 6, flexShrink: 0 }}>
                 <Notice kind="er" text={`No list yet: ${failed()}`} />
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Muted style={{ flexGrow: 1, flexBasis: 0 }}>{"Installed extensions keep working. Installing from a source works without it: orrery install github:<owner>/<repo>, or a folder: orrery install ./my-extension"}</Muted>
+                  <Muted style={{ flexGrow: 1, flexBasis: 0 }}>{"Without the list: orrery install github:<owner>/<repo>, or orrery install ./my-extension"}</Muted>
                   <Button text="Try again" kind="primary" onPress={load} />
                 </View>
               </View>
@@ -344,9 +331,8 @@ export function Addons() {
             {rows() === null ? (
               <View style={{ padding: 12 }}><Loading text="Loading the list…" /></View>
             ) : visible().length === 0 ? (
-              <View style={{ padding: 24, alignItems: "center", gap: 6 }}>
+              <View style={{ padding: 24, alignItems: "center" }}>
                 <Text style={{ color: palette.d2 }}>{query().trim() ? `No extension matches “${query().trim()}”.` : kind() || tag() ? "No extension of this kind or tag here." : filter() === "updates" ? "Everything is up to date." : "No extension here yet."}</Text>
-                <Muted>{query().trim() ? "Try another word, or All." : kind() || tag() ? "Pick All kinds or All tags." : "Install one from the All tab, or run: orrery install <id>"}</Muted>
               </View>
             ) : (
               <Scroll style={{ flexGrow: 1, flexBasis: 0, borderWidth: 1, borderColor: ds.hair, borderRadius: 8, backgroundColor: ds.panel }}>
@@ -376,13 +362,7 @@ export function Addons() {
                 </Each>
               </Scroll>
             )}
-            {filter() === "updates" && visible().length ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>Built-ins are not here: they update with Orrery.</Muted> : null}
-            {onlyBuiltins() ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>{"Only what comes with Orrery. Filter All, or orrery install <source>."}</Muted> : null}
-            {switched() ? (
-              <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>
-                Saved in your config.toml. Orrery agents drop a turned-off extension's tools within seconds and load one turned on when they start; this app's views and panes follow at once; other agents are not changed.
-              </Muted>
-            ) : null}
+            {switched() ? <Muted style={{ flexShrink: 0, fontSize: fs.meta }}>Orrery agents already running load an extension turned on at their next start.</Muted> : null}
           </View>
         )}
       </Frame>

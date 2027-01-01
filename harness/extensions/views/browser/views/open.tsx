@@ -29,7 +29,6 @@ export default function Open() {
         onSubmit={() => void submitAddress(typed()).then((ok) => ok && typed.set(""))}
         style={{ height: 28, paddingHorizontal: 8, borderRadius: 5, borderWidth: 1, borderColor: ds.hair, backgroundColor: ds.bg, fontFamily: ds.mono, fontSize: 12, color: palette.ink, placeholderColor: palette.d }}
       />
-      <Text style={{ fontSize: 12, color: palette.d }}>Enter opens it. A running session's globe does the same beside that session.</Text>
     </View>
   );
 }

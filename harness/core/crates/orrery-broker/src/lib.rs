@@ -60,7 +60,7 @@ pub use fs::WriteHandle;
 pub use gate::{EngineGate, grant_for, grant_for_shipped, shipped_grants};
 pub use limit::{LimitedReader, PullCounter};
 pub use net::{NetRequest, NetResponse, NetStream, NetTransport, NoTransport};
-pub use proc::{Child, Output, SpawnSpec, hide_from_children, shell_program};
+pub use proc::{Child, ChildEnv, Output, SpawnSpec, hide_from_children, shell_program};
 
 /// Everything that reaches outside the process.
 ///
@@ -137,6 +137,7 @@ pub struct LocalBroker {
     creds: Arc<dyn CredStore>,
     transport: Arc<dyn NetTransport>,
     audit: Audit,
+    child_env: ChildEnv,
 }
 
 impl LocalBroker {
@@ -151,6 +152,7 @@ impl LocalBroker {
             creds: Arc::new(MemoryCredStore::new()),
             transport: Arc::new(NoTransport),
             audit: orrery_audit::null(),
+            child_env: ChildEnv::default(),
         }
     }
 
@@ -172,6 +174,14 @@ impl LocalBroker {
     #[must_use]
     pub fn with_audit(mut self, audit: Audit) -> Self {
         self.audit = audit;
+        self
+    }
+
+    /// Add these variables to every process that inherits the environment, never to one whose environment was given
+    /// whole ([`SpawnSpec::env`]).
+    #[must_use]
+    pub fn with_child_env(mut self, vars: ChildEnv) -> Self {
+        self.child_env = vars;
         self
     }
 
@@ -381,8 +391,9 @@ impl Broker for LocalBroker {
         budget: &ToolBudget,
     ) -> Result<Child, BrokerError> {
         self.redeem(&t, Aspect::Spawn, &cmd.command_text())?;
-        let child = Child::spawn(
+        let child = Child::spawn_with(
             &cmd,
+            &self.child_env,
             budget_duration(budget),
             budget.output_bytes,
             budget.memory_bytes,

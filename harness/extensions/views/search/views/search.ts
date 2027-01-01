@@ -1,7 +1,7 @@
 // What the Search view knows, apart from drawing: search the agent's folder for a text with ripgrep, or with
 // `git grep` when rg is missing or not allowed, and parse `path:line:text`.
 
-import { exec, readTextFile, run, writeTextFile, type ExecResult, type Result } from "@getorrery/app";
+import { exec, followed, readTextFile, run, type ExecResult, type Result } from "@getorrery/app";
 
 /** At most this many matches are kept; the rest is counted as cut. */
 export const MAX = 500;
@@ -12,8 +12,16 @@ export interface Match {
   text: string;
 }
 
+/** Where a search ran. A replace writes there only, whatever session is in front by then. */
+export interface Place {
+  cwd: string;
+  machine?: string;
+}
+/** The machine this view's calls run on now. */
+const machineNow = () => followed()?.machine;
+
 export type Found =
-  | { ok: true; tool: "rg" | "git grep"; matches: Match[]; capped: boolean }
+  | ({ ok: true; tool: "rg" | "git grep"; matches: Match[]; capped: boolean } & Place)
   | { ok: false; why: string; fix: string };
 
 /** How the text is matched; the default (all off) is the text as typed, ignoring case, in every file. */
@@ -93,11 +101,12 @@ function failure(r: Result<ExecResult>, tool: string): { why: string; fix: strin
 
 /** Exit 1 is "no match" for both rg and git grep. */
 export async function search(cwd: string, q: string, o: Options = {}): Promise<Found> {
+  const at: Place = { cwd, machine: machineNow() };
   const rg = await exec("rg", rgArgs(q, o), { cwd });
-  if (rg.ok && rg.value.code <= 1) return { ok: true, tool: "rg", ...parseMatches(rg.value.stdout) };
+  if (rg.ok && rg.value.code <= 1) return { ok: true, tool: "rg", ...at, ...parseMatches(rg.value.stdout) };
   if (!rgMissing(rg)) return { ok: false, ...failure(rg, "rg") };
   const gg = await exec("git", gitGrepArgs(q, o), { cwd });
-  if (gg.ok && gg.value.code <= 1) return { ok: true, tool: "git grep", ...parseMatches(gg.value.stdout) };
+  if (gg.ok && gg.value.code <= 1) return { ok: true, tool: "git grep", ...at, ...parseMatches(gg.value.stdout) };
   return { ok: false, ...failure(gg, "git grep") };
 }
 
@@ -165,7 +174,8 @@ export function countHits(matches: readonly Match[], q: string, o: Options = {})
 
 // ── Replacing ───────────────────────────────────────────────────────────────
 // A match is a line: replace one changes every hit on its line. The file is read again and written whole, with its
-// own line endings; a line that no longer holds the text is left as it is.
+// own line endings. Files writes it (`files.write`): it looks at the disk once more and keeps the file as it was in its
+// local history first. A file whose found lines are not as they were found is left alone.
 
 /**
  * `text` with the search replaced by `by` on `lines` (from 1), or on every line. With a regular expression `$1`
@@ -189,36 +199,84 @@ export function replaceIn(text: string, q: string, o: Options, by: string, lines
   return { text: parts.join(""), count };
 }
 
-export type Replaced = { ok: true; count: number } | { ok: false; why: string; fix: string };
+/** `off`: Files did not answer, so no file can be written. */
+export type Replaced = { ok: true; count: number } | { ok: false; why: string; fix: string; off?: true };
+
+const WRITE = "files.write";
+const filesOff = (r: Result<unknown>): Replaced => ({
+  ok: false,
+  off: true,
+  why: `Replace writes through the Files extension, which did not answer${r.ok ? "" : ` (${"refused" in r ? r.refused.why : r.error})`}.`,
+  fix: "Install, turn on or update Files in Extensions, then replace again.",
+});
+
+/** What `files.write` is told of a file: where it is, and what was read. */
+const fileAt = (at: Place, path: string, base: string) => ({ root: at.cwd, path, base, ...(at.machine === undefined ? {} : { machine: at.machine }) });
+
+/** Why nothing can be replaced here, asked before the person is: Files is off, missing or from before `files.write`. */
+export async function cannotReplace(at: Place, path: string): Promise<string | undefined> {
+  const r = await run(WRITE, fileAt(at, path, ""));
+  if (r.ok) return undefined;
+  const off = filesOff(r) as { why: string; fix: string };
+  return `${off.why} ${off.fix}`;
+}
+
+/** What rg says in place of a line over `--max-columns`: what the line held is not known. */
+const LEFT_OUT = "[Omitted long ";
+/** Whether a line is as the search found it. */
+const asFound = (m: Match, line: string | undefined) => line?.trim() === m.text;
 
 /** A path rg printed that stays in the folder: never absolute, never a `..` step. */
 export const safe = (path: string) => !/^([\\/]|[A-Za-z]:)/.test(path) && !path.split(/[\\/]/).includes("..");
 
-/** Replace in one file of the folder searched: on `lines` (from 1) or every line. */
-export async function replaceInFile(cwd: string, path: string, q: string, o: Options, by: string, lines: readonly number[] | "all"): Promise<Replaced> {
-  if (!safe(path)) return { ok: false, why: `${path} is outside the agent's folder.`, fix: "Search replaces only inside the folder searched." };
-  const full = inFolder(cwd, path);
-  const read = await readTextFile(full);
-  if (!read.ok) return { ok: false, ...("refused" in read ? read.refused : { why: `${path}: ${read.error}`, fix: "Check that the machine is connected, then search again." }) };
-  const r = replaceIn(read.value, q, o, by, lines);
+/** Replace on the lines `found` in one file of the folder searched, `at`. */
+export async function replaceInFile(at: Place, found: readonly Match[], q: string, o: Options, by: string): Promise<Replaced> {
+  const path = found[0].path;
+  if (!safe(path)) return { ok: false, why: "It is outside the agent's folder.", fix: "Search replaces only inside the folder searched." };
+  // A view's calls run on the machine of the session in front.
+  if (machineNow() !== at.machine) return { ok: false, why: `It is on ${at.machine}, and the session in front is not.`, fix: "Bring a session of that machine in front, search and replace again." };
+  const read: Result<string> & { lossy?: boolean } = await readTextFile(inFolder(at.cwd, path));
+  if (!read.ok) {
+    if ("refused" in read) return { ok: false, ...read.refused };
+    const large = /more than a view reads/.test(read.error);
+    return { ok: false, why: read.error, fix: large ? "Edit it in the session's terminal." : "Check that the machine is connected, then search again." };
+  }
+  if (read.lossy) return { ok: false, why: "It is not UTF-8: a replace would change its other characters.", fix: "Edit it in the session's terminal." };
+  const lines = read.value.split(/\r\n|\n|\r/);
+  const other = found.filter((m) => !asFound(m, lines[m.line - 1]));
+  if (other.some((m) => m.text.startsWith(LEFT_OUT))) return { ok: false, why: "A line found is over 300 characters: Search cannot tell whether it changed.", fix: "Replace on its other lines one by one, and on that one in the file itself." };
+  if (other.length) return { ok: false, why: "It changed since the search.", fix: "Look at its new matches, then replace again." };
+  const r = replaceIn(read.value, q, o, by, found.map((m) => m.line));
   if (!r.count) return { ok: true, count: 0 };
-  const w = await writeTextFile(full, r.text);
-  if (!w.ok) return { ok: false, ...("refused" in w ? w.refused : { why: `${path}: ${w.error}`, fix: "Check the file is not read only, then try again." }) };
-  return { ok: true, count: r.count };
+  const w = await run(WRITE, { ...fileAt(at, path, read.value), text: r.text });
+  const said = w.ok ? (w.value as { written: boolean; why?: string; fix?: string } | null) : null;
+  if (!said) return filesOff(w);
+  return said.written ? { ok: true, count: r.count } : { ok: false, why: said.why ?? "Files did not write it.", fix: said.fix ?? "" };
 }
 
-/** Replace in every file of `matches`, on the lines found; what changed and what failed. */
-export async function replaceAll(cwd: string, matches: readonly Match[], q: string, o: Options, by: string): Promise<{ count: number; files: number; failed: string[] }> {
-  const out = { count: 0, files: 0, failed: [] as string[] };
+/** Replace in every file of `matches`, on the lines found; what changed, and why for each file left as it was. */
+export async function replaceAll(at: Place, matches: readonly Match[], q: string, o: Options, by: string): Promise<{ count: number; files: number; left: string[] }> {
+  const out = { count: 0, files: 0, left: [] as string[] };
+  let off: Replaced | undefined; // asked once: a Files that hangs takes 30 s to say so
   for (const g of byFile([...matches])) {
-    const r = await replaceInFile(cwd, g.path, q, o, by, g.matches.map((m) => m.line));
-    if (!r.ok) out.failed.push(`${r.why} ${r.fix}`);
-    else if (r.count) {
+    const r = off ?? (await replaceInFile(at, g.matches, q, o, by));
+    if (!r.ok) {
+      out.left.push(`${g.path}: ${r.why} ${r.fix}`);
+      if (r.off) off = r;
+    } else if (r.count) {
       out.count += r.count;
       out.files++;
     }
   }
   return out;
+}
+
+const NAMED = 8;
+/** What a replace left alone: how many files, then each with why; "" when none. */
+export function leftText(left: readonly string[]): string {
+  if (!left.length) return "";
+  const more = left.length > NAMED ? [`and ${left.length - NAMED} more, still in the results.`] : [];
+  return [`${left.length} ${left.length === 1 ? "file was" : "files were"} not changed:`, ...left.slice(0, NAMED), ...more].join("\n");
 }
 
 /** What a replace-all question says: `Replace 12 matches in 3 files with “x”?` */

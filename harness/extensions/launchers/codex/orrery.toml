@@ -29,5 +29,14 @@ model   = ["--model", "{model}"]
 efforts = ["low", "medium", "high", "xhigh"]
 effort  = ["--config", "model_reasoning_effort={effort}"]
 
+# A second account, side by side: this folder holds its settings, its conversations and its sign-in. It must exist
+# before Codex starts. `unset`: what it takes before that sign-in, read in its source; not tried here.
+[provides.accounts.codex]
+folder = "CODEX_HOME"
+usual  = "~/.codex"
+ready  = ["login", "status"]
+signed-out = "Not logged in"
+unset  = ["CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE"]
+
 [requires]
 spawn = ["codex"]

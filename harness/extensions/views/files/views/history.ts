@@ -3,8 +3,8 @@
 // each save, kept in the agent's folder under `.orrery/history/<path hash>/`. Every git read is read only
 // (`--no-optional-locks`); local history is written with the view's own write and the app's `fs.*` commands.
 
-import { exec, listDir, run, writeTextFile, type DirEntry, type ExecResult, type Result } from "@getorrery/app";
-import { baseName, gitPath, inside, join, lf, loadFile, parentOf, problem, type Doc, type Done, type Problem } from "./files";
+import { exec, listDir, notify, run, writeTextFile, type DirEntry, type ExecResult, type Result } from "@getorrery/app";
+import { baseName, checkDisk, gitPath, inside, join, lf, loadFile, parentOf, problem, type Check, type Doc, type Done, type Problem } from "./files";
 import { LARGE } from "./session";
 
 /** What was read, or why not: `repo` the folder is in no git repository, `tracked` git does not hold the file. */
@@ -242,6 +242,36 @@ export async function snapshot(root: string, path: string, text: string, now = D
   if (!w.ok) return { ok: false, ...problem(w, "Check that the session's folder can be written, then save again.") };
   const l = await listDir(dir);
   if (l.ok) for (const s of toPrune(parseSnaps(l.value))) await run("fs.remove", [join(dir, s.name)]);
+  return { ok: true };
+}
+
+/**
+ * Before `disk` is written over `path`, which holds `there`: a copy of `there`, then the disk is read again. The copy
+ * takes several calls, and what an agent writes meanwhile has no copy.
+ */
+export async function keepFirst(root: string, path: string, there: string, disk: string, again?: string): Promise<Check> {
+  const copy = await snapshot(root, path, there);
+  if (!copy.ok) return { do: "refuse", why: `Nothing was written: the disk's version could not be kept in local history first. ${copy.why}`, fix: copy.fix };
+  return checkDisk(path, there, disk, again);
+}
+
+/**
+ * Write `text` over `path` for another view (`files.write`), as a save does: only while the file holds `base`, what that
+ * view read, and only once a copy of it is in local history.
+ */
+export async function writeOver(root: string, path: string, base: string, text: string): Promise<Done> {
+  // Shown read only here for its size, or its copy would not be kept (`snapshot`).
+  if (base.length > LARGE || utf8(base) > LOCAL_CAP) return { ok: false, why: "It is over 2 MB, more than Files writes.", fix: "Edit it in the session's terminal." };
+  const again = "Check that the machine is connected, then try again.";
+  let c = await checkDisk(path, base, text, again);
+  if (c.do === "write") c = await keepFirst(root, path, base, text, again);
+  if (c.do === "refuse") return { ok: false, why: c.why, fix: c.fix };
+  if (c.do === "ask") return { ok: false, why: c.there === undefined ? "It is gone from the disk." : "It changed on disk since it was read.", fix: "Look at it again first." };
+  if (c.do === "saved") return { ok: true };
+  const w = await writeTextFile(path, text);
+  if (!w.ok) return { ok: false, ...problem(w, again) };
+  const copy = await snapshot(root, path, text);
+  if (!copy.ok) notify(`${baseName(path)} is written, but no copy went to local history: ${copy.why} ${copy.fix}`);
   return { ok: true };
 }
 

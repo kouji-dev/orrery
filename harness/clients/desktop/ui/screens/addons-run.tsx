@@ -139,7 +139,7 @@ function finished() {
 
 /** What happened to a removed extension's configuration, in a sentence. */
 export function keptLine(r: Ext, purge: boolean): string {
-  return purge ? "Its configuration went too." : `Its configuration [extensions.${r.id}] is kept: installing it again picks it back up.`;
+  return purge ? "Its configuration went too." : `Its configuration [extensions.${r.id}] is kept.`;
 }
 
 /** "Installing 3, updating 1", from the acts in `list`. */
@@ -183,7 +183,6 @@ export function Progress() {
             ]
       }
     >
-      <Muted>You can close this; it goes on, and the list shows each row's state</Muted>
       <Each of={jobs()}>
         {(j: () => Job) => {
           const word = () =>
@@ -248,7 +247,6 @@ export function Grants(p: { r: Ext }) {
         {p.r.capabilities.map((c) => (
           <Badge text={c} tint="at" panel />
         ))}
-        <Muted style={{ fontSize: 12 }}>each one's scope is listed again by the install</Muted>
       </View>
     );
   return <Muted>what its orrery.toml asks for, listed again by the install</Muted>;
@@ -284,12 +282,10 @@ export function Consent(p: { list: { r: Ext; act: Act }[]; cancel: () => void; a
       size="md"
       onClose={p.cancel}
       footer={[
-        <Muted style={{ flexGrow: 1, flexBasis: 0, fontSize: 12 }}>{one ? "Enter install · Esc cancel" : "Space untick · Enter install · Esc cancel"}</Muted>,
         <Button text="Cancel" onPress={p.cancel} />,
         <Button text={one ? "Allow and install" : kept().length ? verb() : "Install"} icon={p.list.every((x) => x.act === "update") ? "arrow-up" : "download"} kind="primary" disabled={!kept().length} onPress={go} />,
       ]}
     >
-      <Muted>Nothing is downloaded or run until you say yes · asked by Orrery</Muted>
       {p.list.map((x, i) => {
         const r = x.r;
         const on = () => !off().includes(r.id);
@@ -311,16 +307,12 @@ export function Consent(p: { list: { r: Ext; act: Act }[]; cancel: () => void; a
                   {r.agent ? <GroupLine name="Orrery agent" sentence={AGENT} /> : null}
                   {one ? <Muted>It will be able to</Muted> : null}
                   <Grants r={r} />
-                  {r.workspace ? <Text style={{ color: palette.d2 }}>It adds a view beside your agents.</Text> : null}
                 </View>
-              ) : (
-                <Muted>{`Unticked: not ${x.act === "update" ? "updated" : "installed"} with the others.`}</Muted>
-              )}
+              ) : null}
             </View>
           </View>
         );
       })}
-      <Muted>It cannot use anything else it did not ask for.</Muted>
     </Modal>
   );
 }
@@ -330,7 +322,6 @@ export function Remove(p: { list: Ext[]; cancel: () => void; remove: (purge: boo
   const purge = signal(false);
   const one = p.list.length === 1;
   const r = p.list[0];
-  const name = one ? r.title : "them";
   // Enter cancels: the red button is never the default.
   cleanup(keymap.bind({ enter: p.cancel }, { when: "always" }));
   cleanup(takeKeys((k) => (k === "enter" ? p.cancel() : undefined)));
@@ -349,7 +340,6 @@ export function Remove(p: { list: Ext[]; cancel: () => void; remove: (purge: boo
         <Check checked={purge()} label="Also remove its configuration" onChange={(on) => purge.set(on)} />
         <Text style={{ numberOfLines: 1, flexShrink: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{one ? `[extensions.${r.id}] in your config.toml` : "[extensions.<id>] of each, in your config.toml"}</Text>
       </View>
-      <Muted>{purge() ? `Its configuration goes too: installing ${name} again starts from its defaults.` : `Kept unless ticked: installing ${name} again picks it back up.`}</Muted>
     </Modal>
   );
 }

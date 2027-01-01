@@ -25,10 +25,16 @@ test("menus: a session's items by its state; the folder it is in checked", () =>
   eq(ids(s), ["open", "beside", "rename", "line", "edit", "move", "start", "delete"], "a stopped shell: Start, no Continue");
   eq(ids(sessionMenu({ folders: [], stopped: true, canContinue: true })).slice(6), ["start", "continue", "delete"], "a stopped agent that can continue");
   eq(ids(sessionMenu({ folders: [], stopped: false, canContinue: true })).slice(6), ["stop", "delete"], "a running one: Stop");
+  const away = [true, false].map((stopped) => items(sessionMenu({ folders: [], stopped, canContinue: true, away: "devbox" })));
+  eq(away.map(ids).map((l) => l.slice(6)), [["reconnect", "start", "continue", "delete"], ["reconnect", "stop", "delete"]], "its machine away: Reconnect first");
+  eq(away.map(off), [["start", "continue"], ["stop"]], "and what needs the machine is off");
   eq([items(s).at(-1)!.label, items(s).at(-1)!.danger, items(folderMenu()).at(-1)!.danger, items(s)[2].keys], ["Delete session…", true, true, "F2"], "the removing items in the error colour; Rename's key");
-  eq([off(s), items(s)[3].label, items(s)[3].icon], [[], "Line…", "chat"], "a session of the person's own: its line can be written");
+  eq([off(s), items(s)[3].label, items(s)[3].icon], [[], "Description…", "chat"], "a session of the person's own: its line can be written");
   const repos = items(sessionMenu({ folders: [], stopped: true, workspace: true }));
-  eq([off(repos), repos[3].keys], [["line"], REPO_OFF], "a repository's session: Line… off, with the reason");
+  eq([off(repos), repos[3].keys], [["line"], REPO_OFF], "a repository's session: Description… off, with the reason");
+  const agent = (a?: { first: boolean; why?: string }) => items(sessionMenu({ folders: [], stopped: false, agent: a })).filter((e) => e.id === "write").map((e) => [e.label, e.icon, !!e.disabled, e.keys]);
+  eq([agent(), agent({ first: true }), agent({ first: false }), agent({ first: false, why: "not running" })], [[], [["Describe it with your agent…", "bot", false, undefined]], [["Describe it with your agent", "bot", false, undefined]], [["Describe it with your agent", "bot", true, "not running"]]], "the person's agent: no item without one, … before the first yes, the reason when it cannot");
+  eq(ids(sessionMenu({ folders: [], stopped: false, agent: { first: true } })).slice(3, 5), ["line", "write"], "after Description…");
 });
 
 test("menus: the overflow lists every tab, its icon, the shown one checked", () => {
@@ -64,14 +70,15 @@ test("a place offers Turn off when it is the only one, Delete when there are mor
   eq([ids(placeMenu({ title: "Browser", only: false })), off(placeMenu({ title: "Browser", only: false }))], [["rename", "pin", "delete"], []], "one of two, not pinned");
 });
 
-test("menus: the lines the person's agent writes, in a folder's menu only while it may write", () => {
+test("menus: a folder's description by the person's agent, only while one here can be asked", () => {
   const two = (f: Parameters<typeof folderMenu>[1]) => items(folderMenu("pay", f)).filter((e) => e.id === "write" || e.id === "lines").map((e) => [e.label, e.icon, !!e.disabled, e.keys, !!e.checked]);
-  eq(two({}), [], "nothing may write: no item");
-  eq(ids(folderMenu("pay", { lines: { off: false, own: false } })), ["new-here", "rename", "describe", "write", "lines", "pin", "dedupe", "delete"], "after Description…");
-  eq(two({ lines: { off: false, own: false } }), [["Write it again", "refresh", false, undefined, false], ["Lines by your agent", "bot", false, undefined, true]], "on");
-  eq(two({ lines: { off: true, own: false } }), [["Write it again", "refresh", true, "off here", false], ["Lines by your agent", "bot", false, undefined, false]], "off for this folder");
-  eq(two({ lines: { off: false, own: true } })[0], ["Write it again", "refresh", true, "you described it", false], "a written line would not show");
-  eq(two({ workspace: true, lines: { off: false, own: false } }), [["Write it again", "refresh", true, REPO_OFF, false], ["Lines by your agent", "bot", true, REPO_OFF, true]], "a repository's folder");
+  eq(two({}), [], "no agent here can: no item");
+  eq(two({ agent: { first: true, off: false, own: false } }), [["Describe it with your agent…", "bot", false, undefined, false]], "before the first yes: the press asks, and there is nothing to turn off");
+  eq(ids(folderMenu("pay", { agent: { first: false, off: false, own: false } })), ["new-here", "rename", "describe", "write", "lines", "pin", "dedupe", "delete"], "after Description…");
+  eq(two({ agent: { first: false, off: false, own: false } }), [["Describe it with your agent", "bot", false, undefined, false], ["Descriptions by your agent", "refresh", false, undefined, true]], "on");
+  eq(two({ agent: { first: false, off: true, own: false } }), [["Describe it with your agent", "bot", true, "off here", false], ["Descriptions by your agent", "refresh", false, undefined, false]], "off for this folder");
+  eq(two({ agent: { first: false, off: false, own: true } })[0], ["Describe it with your agent", "bot", true, "you described it", false], "a written line would not show");
+  eq(two({ workspace: true, agent: { first: false, off: false, own: false } }), [["Describe it with your agent", "bot", true, REPO_OFF, false], ["Descriptions by your agent", "refresh", true, REPO_OFF, true]], "a repository's folder");
 });
 
 test("menus: a tab's items that are off, and the tabs each close takes", () => {

@@ -43,6 +43,20 @@ pub trait Sys {
 /// How long the shell has to say it heard a quit ([`Core::ask_quit`]): past it, it hangs or never drew.
 pub const QUIT_ANSWER: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// What the shell hears of a press (`view.focus`); `had`: a view had the keys before it. Nothing of
+/// - a footer row, whose press leaves the keys where the shell has them;
+/// - a press on a popup's own frame: the popup keeps them;
+/// - a press in an open box or menu that has them already: the box remembers which view had them before.
+fn press_told(screen: &Screen, had: bool, view: Option<&str>, at: (f64, f64)) -> Option<Value> {
+    match view {
+        Some(key) if screen.footers.iter().any(|f| f == key) => None,
+        Some(key) => Some(json!({ "key": key })),
+        None if screen.popup.is_some() => None,
+        None if screen.menus.is_empty() => Some(json!({ "key": null, "x": at.0, "y": at.1 })),
+        None => had.then(|| json!({ "key": null })),
+    }
+}
+
 /// A quit the shell did not hear in time: whether the app ends. Not over unsaved files without a yes.
 fn quit_unheard<S: Sys>(sys: &mut S, core: &Core) -> bool {
     let names = {
@@ -191,8 +205,19 @@ impl<S: Sys> Pass<S> {
         &self.views
     }
 
-    /// The person pressed in this view (none: in the shell), as the system says. Kept as if the shell had said so, and not given again: that would take them from a page inside the view. A change only: the shell is not
-    /// told, since a `null` there has the terminal ask for the keys.
+    /// The person pressed in this view, or in the shell at this point of it (`at`, in its points): the shell hears it
+    /// ([`press_told`]), since which pane has the frame, and whose the chords are, is its to say.
+    pub fn pressed(&mut self, core: &Core, view: Option<&str>, at: (f64, f64)) {
+        let had = self.focus.is_some();
+        self.keys_moved(core, view);
+        let screen = Arc::clone(&core.shared.lock().screen);
+        if let Some(told) = press_told(&screen, had, view, at) {
+            let _ = core.shell.send("view.focus", told);
+        }
+    }
+
+    /// This view has the keys (none: the shell), as the system says. Kept as if the shell had said so, and not given
+    /// again: that would take them from a page inside the view.
     pub fn keys_moved(&mut self, core: &Core, view: Option<&str>) {
         if self.focus.as_deref() == view {
             return;
@@ -214,6 +239,9 @@ impl<S: Sys> Pass<S> {
             return false;
         }
         self.keys_moved(core, None);
+        if holder.is_none() {
+            let _ = core.shell.send("view.focus", json!({ "key": null }));
+        }
         holder.is_some() && self.menus_open
     }
 
@@ -626,6 +654,43 @@ mod tests {
         assert!(pass.tick(&mut sys, &core, &config, &look));
         assert_eq!(given.get(), 1);
         assert!(refused("fx:panel"));
+    }
+
+    /// Nobody told the shell which view was pressed once the terminal client was gone: its frame and its chords stayed
+    /// on the terminal beside it.
+    #[test]
+    fn the_shell_hears_where_the_person_pressed() {
+        let block = crate::host::Block {
+            key: "menu".into(),
+            x: 0,
+            y: 0,
+            w: 20,
+            h: 10,
+            ..Default::default()
+        };
+        let at = (12.0, 40.0);
+        let mut screen = Screen {
+            footers: vec!["perf:row".into()],
+            ..Screen::default()
+        };
+        let files = Some(json!({ "key": "files:tree@1" }));
+        assert_eq!(press_told(&screen, false, Some("files:tree@1"), at), files);
+        assert_eq!(press_told(&screen, true, Some("perf:row"), at), None);
+        // In the shell each time, a view's keys or not: the pane pressed may be another one.
+        let shell = Some(json!({ "key": null, "x": 12.0, "y": 40.0 }));
+        for had in [true, false] {
+            assert_eq!(press_told(&screen, had, None, at), shell);
+        }
+        // Under an open menu or box the point is not the pane's, and the box keeps which view had the keys.
+        screen.menus = vec![block.clone()];
+        assert_eq!(
+            press_told(&screen, true, None, at),
+            Some(json!({ "key": null }))
+        );
+        assert_eq!(press_told(&screen, false, None, at), None);
+        assert_eq!(press_told(&screen, false, Some("files:tree@1"), at), files);
+        screen.popup = Some(block);
+        assert_eq!(press_told(&screen, true, None, at), None);
     }
 
     /// Another app in front closes a menu, and leaves what the shell keeps open to a press on a view.

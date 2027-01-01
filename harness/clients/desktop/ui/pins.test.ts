@@ -5,19 +5,23 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { drawnOf, groupByFolder, ofSessions, pinnedDrawn, pinnedFirst, pinnedStays, stripFit } from "./pins.ts";
+import { drawnOf, groupByFolder, groupsOf, inOrder, ofSessions, pinnedDrawn, pinnedStays, stripFit } from "./pins.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
 };
 const names = (l: { name: string }[]) => l.map((f) => f.name);
 
-test("pins: pinned first, each group in the file's order", () => {
-  const file = [{ name: "a" }, { name: "b", pinned: true }, { name: "c" }, { name: "d", pinned: true }, { name: "e", pinned: false }];
-  eq(names(pinnedFirst(file)), ["b", "d", "a", "c", "e"], "pinned first, both groups as given");
-  eq(names(file), ["a", "b", "c", "d", "e"], "the list given is not changed");
-  eq(names(pinnedFirst<{ name: string; pinned?: boolean }>([{ name: "a" }, { name: "b" }])), ["a", "b"], "none pinned: the file's order");
-  eq(pinnedFirst([]), [], "no folder");
+test("pins: pinned folders, then places, then the others, each in the file's order", () => {
+  type F = { name: string; pinned?: boolean; view?: string };
+  const file: F[] = [{ name: "a" }, { name: "Docs", view: "web:page" }, { name: "b", pinned: true }, { name: "Web", view: "web:page", pinned: true }, { name: "c", pinned: false }, { name: "d", pinned: true }];
+  eq(names(inOrder(file)), ["b", "d", "Web", "Docs", "a", "c"], "a pinned place is first of the places, never among the pinned folders");
+  eq(names(file)[0], "a", "the list given is not changed");
+  const seen = (l: F[], named = true) => groupsOf(inOrder(l), named).map((g) => [g.name, ...names(g.folders)]);
+  eq(seen(file), [["Pinned", "b", "d"], ["Apps", "Web", "Docs"], ["Others", "a", "c"]], "the groups");
+  eq(seen([{ name: "a" }, { name: "b" }], false), [["", "a", "b"]], "nothing pinned and no place: the list as it was, no name");
+  eq(seen([{ name: "a" }]), [["Others", "a"]], "a group with no row has no name; Others keeps its own while a filter hides the rest");
+  eq([seen([]), seen([], false)], [[], []], "no folder");
 });
 
 test("pins: a room for every tab draws them all at full width", () => {

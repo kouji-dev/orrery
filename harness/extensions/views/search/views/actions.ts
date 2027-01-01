@@ -66,7 +66,7 @@ function dirOf(caller: Caller): string {
   if (!a) refuse(id ? { why: `Session ${id} is not open in the app.`, fix: "Run it from a terminal of a session the window shows." } : { why: "No session is focused.", fix: "Focus a session in the app, then run it again." });
   // `exec` runs on the focused agent's machine: a folder of another machine's session would be searched on the wrong one.
   if (id && focused() && focused()!.machine !== a.machine) {
-    refuse({ why: `Session ${id} runs on ${a.machine}, but the search runs on the focused session's machine (${focused()!.machine}).`, fix: `Focus a session on ${a.machine}, then run it again.` });
+    refuse({ why: `Session ${id} runs on ${a.machine}, but the search runs on the focused session's machine (${focused()!.machine}).`, fix: `Focus a session on ${a.machine}, or open this tab again from it, then run it again.` });
   }
   return a.cwd;
 }

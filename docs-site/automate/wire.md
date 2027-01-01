@@ -103,7 +103,7 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 
 | `t` | Takes | Answers |
 |---|---|---|
-| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`), `env?` (variables of its process; `PATH`, `ORRERY_*` and a value with a NUL are left out) | `{ terminal, started }`: its id, and when it started (Unix ms), as in `terminal.list` |
+| `terminal.open` | `command`, `args`, `cwd`, `cols`, `rows`, `name?`, `state?` (`bell`, `osc`, `hooks`), `env?` (variables of its process; `PATH`, `ORRERY_*` and a value with a NUL are left out), `account?` ([below](#open-on-another-account)) | `{ terminal, started }`: its id, and when it started (Unix ms), as in `terminal.list`; with `account`, `without` too |
 | `terminal.attach` | `terminal` | `{ terminal, seq, state }`, the last 256 KiB again as one `terminal.output`, then its frames on this connection |
 | `terminal.attach` with `"v": 2` | `terminal`, `v` | `{ terminal, sub, seq, state, size: { cols, rows }, snapshot }`, then its frames, each with `sub` (below) |
 | `terminal.ack` | `sub`, `seq` | nothing: a post, sent without `id` |
@@ -118,7 +118,7 @@ The node also runs any command in a pseudo-terminal, outliving the client that o
 | `terminal.close` | `terminal` | `{ closed }`: its program alone is ended |
 | `terminal.close` with `"tree": true` | `terminal`, `tree` | `{ closed, left }`: what its program started ends too, and what still runs is named (below) |
 | `terminal.left` | `terminal`, `end` (must be `true`) | `{ left }`, or the code `left_unknown` (below) |
-| `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, ask?, exit? }] }` |
+| `terminal.list` | | `{ terminals: [{ terminal, name, command, cwd, started, state, account?, ask?, exit? }] }` |
 
 A terminal's id is given by `terminal.open` and holds a part made at each start of the node (`t-5f0c9a1e-01`; shortened to `t-01` in the examples). An id kept from before a restart names no terminal. A node of 0.6.1 or older counts from `t-01` again at each start and answers no `started` here: compare `started` in `terminal.list` with the one you kept.
 
@@ -128,6 +128,33 @@ An attached connection hears `terminal.output` (`seq`, base64 `data`), `terminal
 {"t":"terminal.rename","id":"r4","terminal":"t-01","name":"review · shop"}
 {"t":"terminal.renamed","terminal":"t-01","name":"review · shop"}
 ```
+
+### Open on another account
+
+`account` starts the agent on another account of the person, for a CLI that keeps its sign-in in a folder a variable moves
+([Launchers](../extend/launchers.md#account)):
+
+```json
+{"t":"terminal.open","id":"r5","command":"claude","cwd":"/home/me/app","cols":80,"rows":24,
+ "account":{"name":"Work","env":{"CLAUDE_CONFIG_DIR":"/home/me/.claude-work"},"unset":["ANTHROPIC_API_KEY"]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | What the person calls it, 1 to 32 characters. `terminal.list` gives it back as `account`. |
+| `env` | The variables that move it, one at least; put over `env` and over what the node has. |
+| `unset` | The variables that would win over them, 64 at most; taken away. |
+
+The answer's `without` names those of `unset` that had a value: names only.
+
+- **Ask first:** a node that has it lists `terminal.open.account` in `node.info`. An older one ignores `account` and starts the
+  agent on the usual account.
+- An `account` that does not fit is refused whole and nothing is opened: `env` has one variable, whose value is a folder by its whole path, and none of `PATH`, `HOME`,
+  `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `ORRERY_*` is set or taken away. Whether the variable is one the agent reads is
+  not checked: the node does not know its launcher.
+- Neither the folder nor the sign-in in it is looked at: send a folder that is there, by its whole path (`~` is not read).
+- What the agent starts has the same variables, and an agent started by hand in that terminal is on that account too.
+- The CLI's own settings can still choose another sign-in: the node knows only the variables.
 
 ### End what it started
 
@@ -239,6 +266,29 @@ A client that sends `"v": 2` gets the screen instead of a replay: `snapshot` is 
 - A client that is not attached to the terminal hears no `terminal.renamed`; it sees the name in its next `terminal.list`. An exited terminal streams nothing, so its rename shows only there.
 - Names, like the terminals, are gone when the node stops.
 - An ask is the CLI's word that its screen shows a question; the node does not read the screen.
+
+## The app's actions
+
+`orrery command` asks the node, and the node asks an app window. The window, on a connection that carries frames, says that it holds the actions; the node pushes it each call, and it answers.
+
+| `t` | From | Takes | Answers |
+|---|---|---|---|
+| `actions.serve` | a window | `sessions` (the ids its tabs show), `seal?` (a random word of its own) | `{ serving: true, proves: true }` |
+| `actions.list`, `actions.show`, `actions.run` | a caller | `action`, `input`, `session`, `node`, `from?` (the session the caller runs in, when `session` is another), `proof?` ([`ORRERY_SESSION_PROOF`](../reference/environment.md#set-by-orrery-for-what-it-starts)) | what the window answered |
+| `actions.call` | the node, to the window | `call`, `ask` (the caller's `t`), the caller's fields, `seal?` | `actions.answer` |
+| `actions.answer` | the window | `call`, `ok`, and `value`, `error` or `refused: { why, fix }` | `{ waited }`, or nothing without `id` |
+
+`session` is what the caller says. A call carries the window's `seal` only when `proof` is the proof of that `session`: that is how a window knows who asks.
+
+**Limits**
+- The node takes `proof` and `seal` out of every call it relays: a window never sees a proof, and a caller cannot send a seal.
+- A node of 0.6.1 or older answers no `proves`, and relays both fields as they came. Trust a `seal` only when it is your own, and never tell it to anybody.
+- `from` is what the caller says: `orrery command` sends it, a program that clears its variables does not. The node passes
+  it on as it is, and drops it when it is the same as `session`. Refuse with it, never allow with it.
+- A window that sends no `seal` gets none, and cannot tell a proved call from another.
+- `sessions.new` refuses an id whose session ended or moved away in this run of the node: its proof still holds.
+- With no window, a call is refused at once. A window has 10 seconds to answer `list` and `show`, and 40 for `run`.
+- Any local program can say it is a window: it gets its own seal, never another's, and can take calls for the sessions it names.
 
 ## Resuming
 

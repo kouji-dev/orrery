@@ -132,17 +132,13 @@ fn a_commit_pressed_shows_its_details_and_files_and_a_file_its_diff() {
     app.wait_for("text:b.txt").unwrap();
     assert!(app.shows("Ann <ann@x.y>"), "{}", shown(&app));
     assert!(app.shows("2 files"), "{}", shown(&app));
-    app.wait_for("text:Press a file to see its change.")
-        .unwrap();
+    app.wait_for("text:No file picked").unwrap();
     app.press("text:a.txt").unwrap();
     // The diff draws both sides of the changed line.
     app.wait_for("text:TWOCHANGED").unwrap();
     assert!(app.shows("two"), "{}", shown(&app));
-    app.wait_for_gone(
-        "text:Press a file to see its change.",
-        std::time::Duration::from_secs(3),
-    )
-    .unwrap();
+    app.wait_for_gone("text:No file picked", std::time::Duration::from_secs(3))
+        .unwrap();
     assert!(!shown(&app).contains("binary"), "{}", shown(&app));
 }
 

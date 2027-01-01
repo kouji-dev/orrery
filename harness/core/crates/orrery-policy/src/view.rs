@@ -116,6 +116,11 @@ pub const RUN_PREFIX: &str = "run:";
 /// How install and consent say `ui = ["run:<name>"]`.
 #[must_use]
 pub fn run_sentence(name: &str) -> String {
+    // Its name alone does not say that files change: Files writes what the caller gives it.
+    if name == "files.write" {
+        return "write files in the folders of your sessions (run files.write, a command of Files)"
+            .to_owned();
+    }
     format!("run {name}, a command of another extension")
 }
 

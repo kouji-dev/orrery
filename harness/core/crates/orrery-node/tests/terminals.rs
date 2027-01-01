@@ -2,10 +2,12 @@
 //! output and exit streamed to an attached connection, resized, closed, and
 //! replayed to a connection that attaches again.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
 use orrery_node::terminal::TerminalTable;
+use orrery_transport::actions::Proofs;
 use orrery_transport::node::{PUSH_DEPTH, Push, Terminals};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -227,6 +229,173 @@ async fn its_process_knows_its_session_and_its_node() {
         out.contains(&format!("s={own} n=node-a")),
         "no session given: its own id: {out:?}"
     );
+}
+
+/// What a terminal opened with `more` has in `ORRERY_SESSION_PROOF`, and its id.
+async fn proof_in(table: &TerminalTable, more: Value) -> (String, String) {
+    let (opened, proof) = var_in(table, "ORRERY_SESSION_PROOF", more).await;
+    (opened["terminal"].as_str().unwrap().to_owned(), proof)
+}
+
+/// How a terminal opened with `more` was answered, and what its program has in `name`: empty (`%name%` in `cmd`) when
+/// it is not set.
+async fn var_in(table: &TerminalTable, name: &str, more: Value) -> (Value, String) {
+    let (command, flag, line) = if cfg!(windows) {
+        ("cmd", "/c", format!("echo [%{name}%]"))
+    } else {
+        ("sh", "-c", format!("echo [${name}]"))
+    };
+    let mut ask = json!({ "t": "terminal.open", "command": command, "args": [flag, line],
+                          "cwd": std::env::temp_dir(), "cols": 200, "rows": 24 });
+    for (k, v) in more.as_object().expect("an object") {
+        ask[k] = v.clone();
+    }
+    let opened = table.answer(&ask, None).expect("opened");
+    let (out, _, _) = until_exit(&mut attach(table, opened["terminal"].as_str().unwrap())).await;
+    let value = out
+        .split_once('[')
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(value, _)| value.to_owned())
+        .unwrap_or_else(|| panic!("a value: {out:?}"));
+    (opened, value)
+}
+
+/// Where `Work` is: no folder is opened, so none is made.
+fn work() -> String {
+    std::env::temp_dir().join("acme-work").display().to_string()
+}
+
+/// `Work`, whose folder is [`work`]; a key of its launcher's `env` would win over it.
+fn on_work() -> Value {
+    json!({
+        "env": { "ACME_API_KEY": "sk-secret", "ACME_HOME": "/usual" },
+        "account": { "name": "Work", "env": { "ACME_HOME": work() }, "unset": ["ACME_API_KEY", "ACME_TOKEN"] },
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_moves_the_folder_of_its_program_only() {
+    let table = TerminalTable::new();
+    let (_, folder) = var_in(&table, "ACME_HOME", on_work()).await;
+    assert_eq!(folder, work(), "over its launcher's own");
+    let (_, names) = var_in(&table, "ORRERY_ACCOUNT_VARS", on_work()).await;
+    assert_eq!(names, "ACME_HOME");
+    for name in ["ACME_HOME", "ORRERY_ACCOUNT_VARS"] {
+        let (opened, beside) = var_in(&table, name, json!({})).await;
+        assert!(
+            beside.is_empty() || beside == format!("%{name}%"),
+            "{beside}"
+        );
+        assert!(
+            opened.get("account").is_none() && opened.get("without").is_none(),
+            "{opened}"
+        );
+    }
+    assert!(std::env::var_os("ACME_HOME").is_none(), "nor this process");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_would_win_is_gone_and_named_without_its_value() {
+    let table = TerminalTable::new();
+    let (opened, key) = var_in(&table, "ACME_API_KEY", on_work()).await;
+    assert!(!key.contains("sk-secret"), "{key}");
+    assert_eq!(
+        opened["without"],
+        json!(["ACME_API_KEY"]),
+        "only what was set"
+    );
+    for shown in [
+        opened.to_string(),
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()
+            .to_string(),
+        format!("{table:?}"),
+    ] {
+        assert!(
+            !shown.contains("sk-secret") && !shown.contains("acme-work"),
+            "{shown}"
+        );
+    }
+}
+
+/// Opened by one client and found by the next: the session still says which account it runs on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_says_its_account_after_a_client_comes_back() {
+    let table = TerminalTable::new();
+    let (command, args) = long();
+    let mut ask = json!({ "t": "terminal.open", "command": command, "args": args,
+                          "cwd": std::env::temp_dir(), "cols": 80, "rows": 24 });
+    ask["account"] = on_work()["account"].clone();
+    let id = table.answer(&ask, None).expect("opened")["terminal"].clone();
+    let beside = open(&table, long());
+    let listed = table
+        .answer(&json!({ "t": "terminal.list" }), None)
+        .unwrap();
+    let row = |id: &Value| {
+        listed["terminals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["terminal"] == *id)
+            .unwrap_or_else(|| panic!("{listed}"))
+    };
+    assert_eq!(row(&id)["account"], "Work");
+    assert!(
+        row(&json!(beside))
+            .get("account")
+            .is_none_or(Value::is_null),
+        "{listed}"
+    );
+    for id in [id, json!(beside)] {
+        let _ = table.answer(&json!({ "t": "terminal.close", "terminal": id }), None);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_has_the_proof_of_its_own_id() {
+    let proofs = Arc::new(Proofs::new());
+    let table = TerminalTable::new().with_proofs(Arc::clone(&proofs));
+    let (id, proof) = proof_in(&table, json!({})).await;
+    assert!(proofs.holds(&id, &proof));
+    let (other, another) = proof_in(&table, json!({})).await;
+    assert!(proofs.holds(&other, &another) && !proofs.holds(&id, &another));
+    for shown in [
+        table
+            .answer(&json!({ "t": "terminal.list" }), None)
+            .unwrap()
+            .to_string(),
+        format!("{table:?}"),
+    ] {
+        assert!(!shown.contains(&proof), "{shown}");
+    }
+}
+
+/// Any local program may open a terminal "for" a session; the proof it reads there is not that session's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_opened_for_another_session_cannot_speak_for_it() {
+    let proofs = Arc::new(Proofs::new());
+    let table = TerminalTable::new().with_proofs(Arc::clone(&proofs));
+    let neighbour = open(&table, long());
+    let (id, proof) = proof_in(&table, json!({ "session": neighbour })).await;
+    assert!(!proofs.holds(&neighbour, &proof));
+    assert!(proofs.holds(&id, &proof));
+    table
+        .answer(
+            &json!({ "t": "terminal.close", "terminal": neighbour }),
+            None,
+        )
+        .expect("closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launcher_cannot_set_the_proof() {
+    let proofs = Arc::new(Proofs::new());
+    let table = TerminalTable::new().with_proofs(Arc::clone(&proofs));
+    let given =
+        json!({ "env": { "ORRERY_SESSION_PROOF": "forged", "orrery_session_proof": "forged" } });
+    let (id, proof) = proof_in(&table, given).await;
+    assert!(proofs.holds(&id, &proof), "{proof}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

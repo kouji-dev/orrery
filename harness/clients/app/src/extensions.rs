@@ -488,6 +488,15 @@ pub fn launchers_probing(
                 });
                 if theirs {
                     row["workspace"] = json!(true);
+                    return row;
+                }
+                if let Some(a) = &l.account {
+                    // It can have accounts. What is taken away for one is the host's to know.
+                    row["account"] = crate::accounts::told(a);
+                }
+                if l.ask.is_some() {
+                    // It can be asked for a text (decision 0213): a menu offers Describe it with your agent.
+                    row["asks"] = json!(true);
                 }
                 row
             })
@@ -773,6 +782,23 @@ mod tests {
             (listed.len(), &listed[0]["found"]),
             (1, &serde_json::Value::Null)
         );
+    }
+
+    #[test]
+    fn a_launcher_says_it_can_be_asked_and_never_a_repositorys() {
+        let ask = "[provides.launchers.ask]\nargs = [\"-p\"]\nsends-to = \"Example\"";
+        let found = [
+            ext("mine", &launcher("mine", ask)),
+            ext("plain", &launcher("plain", "")),
+            super::Installed {
+                workspace: true,
+                ..ext("theirs", &launcher("theirs", ask))
+            },
+        ];
+        let listed = super::launchers_as(&found, &[], false);
+        let asks = |id: &str| listed.iter().find(|l| l["id"] == id).unwrap().get("asks");
+        assert_eq!(asks("mine"), Some(&serde_json::json!(true)));
+        assert_eq!((asks("plain"), asks("theirs")), (None, None));
     }
 
     /// P1: a session start probes only its own launcher; a found one is not probed again within the TTL.

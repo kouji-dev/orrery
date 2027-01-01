@@ -6,8 +6,8 @@ import { Icon, ds, focusRing, palette } from "@getorrery/app/ui";
 import { call, explain } from "app/orrery.js";
 import { hiddenViews, say, screen, views } from "app/state.js";
 import { RAIL_HEAD, TOP, body, overlays, popupFrame, railFull, railFullW, type Block } from "./shell.js";
-import { SECTION_HEAD, heights, places, type Ask } from "./sidebardata.js";
-import { drawnFolders } from "./sessions.js";
+import { GROUP_HEAD, SECTION_HEAD, heights, places, type Ask } from "./sidebardata.js";
+import { drawnFolders, foldersGrouped } from "./sessions.js";
 
 /** The folder whose description is being typed in its row. */
 export const describing = signal<string | null>(null);
@@ -38,7 +38,7 @@ const sections = computed(() => {
   const list = views().filter((v) => (v.place === "sidebar.top" || v.place === "sidebar.bottom") && v.kind !== "json" && !hiddenViews().includes(v.key));
   const asks: Ask[] = list.map((v) => ({ key: v.key, at: v.place === "sidebar.top" ? "top" : "bottom", height: v.height, folded: folded().includes(v.key) }));
   // The folders keep their header, the list's 4 points of top padding and three rows.
-  const hs = heights(body().h, asks, RAIL_HEAD + 4 + 3 * rowH());
+  const hs = heights(body().h, asks, RAIL_HEAD + 4 + 3 * rowH() + (foldersGrouped() ? GROUP_HEAD : 0));
   return list.map((v, i) => ({ ...asks[i], title: v.title, h: hs[i] }));
 });
 type Section = ReturnType<typeof sections>[number];

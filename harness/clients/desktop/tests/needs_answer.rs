@@ -185,8 +185,7 @@ fn no_answers_no_buttons_and_a_done_row_is_as_before() {
     let mut app = opened(&node);
     // The prompt's words still show; it reads "needs you", with no button to press.
     app.wait_for(&format!("text:{ASKED}")).unwrap();
-    app.wait_for("text:/Ready for you to look at · gamma/")
-        .unwrap();
+    app.wait_for("text:/^claude · gamma is done$/").unwrap();
     assert!(
         app.screen().id("text:Allow").is_err(),
         "Allow without the launcher's keys"

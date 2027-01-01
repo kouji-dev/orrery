@@ -1,4 +1,4 @@
-// The rules of Comments (decision 0217, proposed; boards #comments-*), with no drawing and no imports, so node runs
+// The rules of Comments (decisions 0217 and 0218, proposed; boards #comments-*), with no drawing and no imports, so node runs
 // them as they are (`threads.test.ts`): what each session holds, the rows of the lists, the buttons' number, the words
 // not written yet. The threads and their calls are `thread-store.ts`'s; `comments.tsx` draws them.
 
@@ -15,6 +15,8 @@ export interface Comment {
   text: string;
   /** Held by Review before this version: nobody wrote down who typed it. */
   moved?: true;
+  /** An agent says it did what was asked. Its word: only the person resolves. */
+  done?: true;
   sent: { to: string; at: number }[];
 }
 export interface Thread {
@@ -52,18 +54,26 @@ export type Filter = "open" | "send" | "resolved";
 export const unsent = (c: Comment): boolean => c.by.kind !== "agent" && !c.sent.length;
 /** What Send would take from it: nothing once it is resolved. */
 export const toSendIn = (t: Thread): number => (t.state === "open" ? t.comments.filter(unsent).length : 0);
+/** The tag of an open thread whose last word is an agent's: the person's turn, until they write or resolve. "": it is not. */
+export function turnOf(t: Thread): "" | "your turn" | "says it is done" {
+  const last = t.comments[t.comments.length - 1];
+  if (t.state !== "open" || last?.by.kind !== "agent") return "";
+  return last.done ? "says it is done" : "your turn";
+}
+/** As `turnOf`, for the lists: "" where nothing can be done from this window, as its session is not in the list. */
+export const turnIn = (e: { listed: boolean }, t: Thread): ReturnType<typeof turnOf> => (e.listed ? turnOf(t) : "");
 const newestIn = (t: Thread): number => t.comments.reduce((n, c) => Math.max(n, c.at), t.at);
 
-/** The counts of a session's threads, the newest comment's first. */
+/** The counts of a session's threads: those where it is the person's turn first, then the newest comment's. */
 export function entryOf(session: string, name: string, listed: boolean, threads: readonly Thread[]): Entry {
-  const sorted = [...threads].sort((a, b) => newestIn(b) - newestIn(a));
+  const sorted = [...threads].sort((a, b) => Number(!!turnIn({ listed }, b)) - Number(!!turnIn({ listed }, a)) || newestIn(b) - newestIn(a));
   return {
     session,
     name,
     listed,
     open: sorted.filter((t) => t.state === "open").length,
     toSend: sorted.reduce((n, t) => n + toSendIn(t), 0),
-    newest: sorted.length ? newestIn(sorted[0]) : 0,
+    newest: sorted.reduce((n, t) => Math.max(n, newestIn(t)), 0),
     threads: sorted,
   };
 }
@@ -80,10 +90,22 @@ export function changed(all: readonly Entry[], session: string, threads: readonl
   return inOrder(now.length ? [...rest, entryOf(session, who.name, who.listed, now)] : rest);
 }
 
-/** A button's number: what waits to be sent, else what is open. One this window cannot send counts as open only. */
-export function badge(all: readonly Entry[]): { n: number; send: boolean } {
-  const send = all.reduce((n, e) => n + (e.listed ? e.toSend : 0), 0);
-  return send ? { n: send, send: true } : { n: all.reduce((n, e) => n + e.open, 0), send: false };
+const turnsIn = (e: Entry): number => e.threads.filter((t) => turnIn(e, t)).length;
+/** A session's head in the list, beside what it has to send. "": nobody but its agent wrote, and nothing is asked of you. */
+export function headOf(e: Entry): string {
+  const n = turnsIn(e);
+  if (n) return `your turn on ${n}`;
+  if (e.toSend) return "";
+  const all = e.threads.flatMap((t) => t.comments);
+  return all.some(unsent) ? "none to send" : all.some((c) => c.by.kind !== "agent") ? "all sent" : "";
+}
+/** A button's number: what waits to be sent, else the threads where it is the person's turn, else what is open. One this window can neither send nor answer counts as open only. */
+export function badge(all: readonly Entry[]): { n: number; what: "send" | "turn" | "open" } {
+  const sum = (of: (e: Entry) => number) => all.reduce((n, e) => n + of(e), 0);
+  const send = sum((e) => (e.listed ? e.toSend : 0));
+  if (send) return { n: send, what: "send" };
+  const turn = sum(turnsIn);
+  return turn ? { n: turn, what: "turn" } : { n: sum((e) => e.open), what: "open" };
 }
 
 export const passes = (t: Thread, f: Filter): boolean => (f === "resolved" ? t.state === "resolved" : f === "open" ? t.state === "open" : toSendIn(t) > 0);
@@ -140,6 +162,30 @@ export function nextOpen(all: readonly Entry[], last?: string): { session: strin
   return line[(line.findIndex((x) => x.thread === last) + 1) % line.length] ?? null;
 }
 
+/** What stands at a comment's lines now: the lines, or what to say in their place. */
+export type Now = { lines: [number, number]; text: string } | { says: string };
+/** A kept line, cut or whole (`places.ts` ends a cut one in `…`), against the one that stands there. */
+const stands = (kept: string | undefined, line: string) => kept === line || (!!kept?.endsWith("…") && line.startsWith(kept.slice(0, -1)));
+/**
+ * The lines of `text` at `at`, where `findPlace` found `place` in it: 12 lines and 2,000 characters at most. It says
+ * what stands there and judges nothing: an answer may be about another file. A long quote was kept cut (40 lines,
+ * 2,000 characters): what is past it was not compared, and it says so.
+ */
+export function nowOf(place: { quote?: string; after?: string }, at: { lines: [number, number]; as: "same" | "moved" | "changed" } | null, text: string): Now {
+  if (!at) return { says: "These lines cannot be found now." };
+  const lines = text.split(/\r\n|\n|\r/).slice(at.lines[0] - 1, at.lines[1]);
+  if (at.as === "same") {
+    if (place.quote === lines.join("\n")) return { says: "These lines are as they were." };
+    const kept = (place.quote ?? "").split("\n");
+    const n = kept.length - (kept[kept.length - 1].replace(/…$/, "") === lines[kept.length - 1] ? 0 : 1);
+    return { says: `${n > 1 ? `The first ${n} lines are as they were` : `The start is as it was`}. The rest was not compared.` };
+  }
+  // Nothing between its neighbours: `findPlace` gives the line that came after.
+  if (at.as === "changed" && lines.length === 1 && stands(place.after?.split("\n")[0], lines[0])) return { says: "These lines are not there any more." };
+  const shown = lines.slice(0, 12).join("\n").slice(0, 2000);
+  return { lines: at.lines, text: shown.length < lines.join("\n").length ? `${shown}…` : shown };
+}
+
 /** Words typed and not written, by where: they come back there, until the window closes. */
 export class Drafts {
   private kept = new Map<string, string>();
@@ -159,6 +205,9 @@ const spotKey = (p: Place): unknown => ("file" in p ? [p.file, p.side ?? "new", 
 export const toneOf = (id: string): 1 | 2 | 3 | 4 => (1 + [...id].reduce((h, c) => ((h ^ c.charCodeAt(0)) * 3) & 3, 1)) as 1 | 2 | 3 | 4;
 
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** The bottom line once a session's agent wrote: `answered` threads, and `begun` ones of its own. */
+export const answeredLine = (who: string, answered: number, begun: number): string =>
+  `${who} ${[answered && `answered ${plural(answered, "comment")}`, begun && `wrote ${answered ? begun : plural(begun, "comment")}`].filter(Boolean).join(" and ")}`;
 /** The Send question's title: how many of how many. */
 export const sendTitle = (name: string, taken: number, left: number): string => `Send ${left ? `${taken} of ${taken + left} comments` : plural(taken, "comment")} to ${name}?`;
 export const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);

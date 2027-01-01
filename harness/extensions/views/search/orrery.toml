@@ -1,6 +1,7 @@
 # Search (plan 53 step F5; decisions 0142, 0143, 0144): a text in every file of the agent's folder, in a tab,
 # with ripgrep when it is on the machine and allowed, else `git grep`; only the files a glob names, or not those.
-# Replace reads each file found (`read`) and writes it back whole (`write`), inside the folder searched only.
+# Replace reads each file found (`read`); Files writes it back (`run:files.write`), inside the folder searched only: it
+# looks at the disk once more, and keeps the file as it was in its local history. With Files off nothing is replaced.
 api = "orrery-ext/2"
 runtime = "none"
 
@@ -15,7 +16,7 @@ description = "Find and replace a text in every file of the agent's folder, in a
 [requires]
 spawn = ["rg", "git"]
 read  = ["workspace"]
-write = ["workspace"]
+ui    = ["run:files.write"]
 
 [surface.search]
 entry = "views/panel.tsx"

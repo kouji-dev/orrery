@@ -444,6 +444,9 @@ provides! {
         launchers: LauncherDecl,
     }
     tables {
+        // By launcher id, beside the launchers and not in them: Orrery 0.6.1 and older drop one key they do not know of a
+        // table and refuse the manifest over a second, and `ask` is there already.
+        accounts: LauncherAccount,
     }
 }
 
@@ -1040,6 +1043,36 @@ pub struct LauncherDecl {
     /// How its CLI answers one question of the app with every tool off (decision 0213). Unset: it is never asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<LauncherAsk>,
+    /// How its CLI runs on another account of the person, from `[provides.accounts.<its id>]`. Unset: it has one account,
+    /// and nothing offers a second.
+    #[serde(skip)]
+    pub account: Option<LauncherAccount>,
+}
+
+/// `[provides.accounts.<launcher>]`: for a CLI that keeps its sign-in in a folder, how it is given another folder. The
+/// accounts are the person's own; this names none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LauncherAccount {
+    /// The variable that moves its folder, the sign-in included: `CLAUDE_CONFIG_DIR`.
+    pub folder: String,
+    /// Where the folder is without the variable: `~/.claude`.
+    pub usual: String,
+    /// The arguments that tell whether it is signed in, by exit code 0: `["auth", "status"]`. It must cost nothing and
+    /// change nothing. Empty: nobody knows before it runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready: Vec<String>,
+    /// What `ready` prints when it is signed out, as spaces apart: `"Not logged in"`. Any other failure of it is no answer, so
+    /// a program that lacks the command never passes for one that is signed out. Goes with `ready`.
+    #[serde(
+        default,
+        rename = "signed-out",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub signed_out: String,
+    /// The variables that would win over the folder, taken away on an added account: `["ANTHROPIC_API_KEY"]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset: Vec<String>,
 }
 
 /// `[provides.launchers.ask]`: one question, text in and text out. The program is always the launcher's own `command`:
@@ -1716,7 +1749,10 @@ impl ExtensionManifest {
         }
         // Unknown keys warn and are dropped, one per pass (decision 0104 §10);
         // a wrong value still fails.
-        let mut warnings = Vec::new();
+        let mut warnings = drop_unknown_accounts(&mut table);
+        for warning in &warnings {
+            tracing::warn!(file = %file, "{warning}");
+        }
         let raw: RawManifest = loop {
             match toml::Value::Table(table.clone()).try_into() {
                 Ok(raw) => break raw,
@@ -2326,6 +2362,31 @@ fn unknown_api(file: String, found: u64) -> ManifestError {
     }
 }
 
+/// Drop each `[provides.accounts.<launcher>]` with a key it does not know, whole: `unsets` ignored alone would leave the
+/// shell's key to pay under the name of the other account. What was dropped, and why.
+fn drop_unknown_accounts(table: &mut toml::Table) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Some(accounts) = table
+        .get_mut("provides")
+        .and_then(|p| p.get_mut("accounts"))
+        .and_then(toml::Value::as_table_mut)
+    {
+        accounts.retain(|id, account| {
+            match account.clone().try_into::<LauncherAccount>() {
+                Err(e) if e.message().starts_with("unknown field `") => {
+                    said.push(format!(
+                        "`[provides.accounts.{id}]` ignored, so `{id}` has one account: {} (a key of a newer Orrery, or a typo: correct it, or update Orrery)",
+                        e.message()
+                    ));
+                    false
+                }
+                _ => true,
+            }
+        });
+    }
+    said
+}
+
 /// Drop the key an "unknown field" error (in `[requires]`, "unknown variant")
 /// names, and say so. `None` when the error is anything else or the key is
 /// not found: the error then stands.
@@ -2343,7 +2404,16 @@ fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
         table.get_mut("requires")?.as_table_mut()?.remove(&key)?;
         format!("requires.{key}")
     } else {
-        remove_in(table, &key, &known, "")?
+        // More than one key its table does not know: the table that knows the most of the others.
+        remove_in(table, &key, "", &|t| {
+            t.keys().all(|k| *k == key || known.contains(&k.as_str()))
+        })
+        .or_else(|| {
+            let most = most_known(table, &key, &known);
+            remove_in(table, &key, "", &|t| {
+                most > 0 && known_in(t, &known) == most
+            })
+        })?
     };
     let known = if known.is_empty() {
         "no keys".to_owned()
@@ -2359,23 +2429,44 @@ fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
     ))
 }
 
-/// Remove `key` from the first table holding it whose other keys are all
-/// `known`, depth first; its dotted path.
-fn remove_in(table: &mut toml::Table, key: &str, known: &[&str], at: &str) -> Option<String> {
-    if table.contains_key(key)
-        && table
-            .keys()
-            .all(|k| k == key || known.contains(&k.as_str()))
-    {
+/// How many keys of `table` are `known`.
+fn known_in(table: &toml::Table, known: &[&str]) -> usize {
+    table.keys().filter(|k| known.contains(&k.as_str())).count()
+}
+
+/// The most [`known_in`] a table that holds `key`, at any depth.
+fn most_known(table: &toml::Table, key: &str, known: &[&str]) -> usize {
+    let here = if table.contains_key(key) {
+        known_in(table, known)
+    } else {
+        0
+    };
+    let inside = table.values().flat_map(|v| match v {
+        toml::Value::Array(items) => items.iter().filter_map(toml::Value::as_table).collect(),
+        v => v.as_table().into_iter().collect::<Vec<_>>(),
+    });
+    inside
+        .map(|t| most_known(t, key, known))
+        .fold(here, usize::max)
+}
+
+/// Remove `key` from the first table holding it that `fits`, depth first; its dotted path.
+fn remove_in(
+    table: &mut toml::Table,
+    key: &str,
+    at: &str,
+    fits: &dyn Fn(&toml::Table) -> bool,
+) -> Option<String> {
+    if table.contains_key(key) && fits(table) {
         table.remove(key);
         return Some(format!("{at}{key}"));
     }
     for (name, value) in table.iter_mut() {
         let found = match value {
-            toml::Value::Table(t) => remove_in(t, key, known, &format!("{at}{name}.")),
+            toml::Value::Table(t) => remove_in(t, key, &format!("{at}{name}."), fits),
             toml::Value::Array(items) => items.iter_mut().enumerate().find_map(|(i, v)| {
                 v.as_table_mut()
-                    .and_then(|t| remove_in(t, key, known, &format!("{at}{name}[{i}].")))
+                    .and_then(|t| remove_in(t, key, &format!("{at}{name}[{i}]."), fits))
             }),
             _ => None,
         };
@@ -2387,7 +2478,7 @@ fn remove_in(table: &mut toml::Table, key: &str, known: &[&str], at: &str) -> Op
 }
 
 impl RawManifest {
-    fn resolve(self, file: String) -> Result<ExtensionManifest, ManifestError> {
+    fn resolve(mut self, file: String) -> Result<ExtensionManifest, ManifestError> {
         let api = self
             .extension
             .api
@@ -2472,6 +2563,17 @@ impl RawManifest {
         let app_folder = validate_app_folder(&file, self.app.folder, &panes)?;
         let (actions, described) = validate_actions(&file, name.as_str(), self.action, &panes)?;
         let menus = validate_menus(&file, name.as_str(), self.menu, &described)?;
+        for (id, account) in &self.provides.accounts {
+            let Some(l) = self.provides.launchers.iter_mut().find(|l| l.id == *id) else {
+                return Err(ManifestError::Invalid {
+                    file,
+                    message: format!(
+                        "`[provides.accounts.{id}]` names no launcher of this extension: write the `id` of one of its `[[provides.launchers]]`"
+                    ),
+                });
+            };
+            l.account = Some(account.clone());
+        }
         validate_launchers(&file, &self.provides.launchers)?;
         validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
@@ -3307,6 +3409,9 @@ fn validate_launchers(file: &str, launchers: &[LauncherDecl]) -> Result<(), Mani
         if let Some(ask) = &l.ask {
             check_ask(l, ask).map_err(bad)?;
         }
+        if let Some(account) = &l.account {
+            check_account(l, account).map_err(bad)?;
+        }
         if let Some(answers) = &l.answers {
             let Some(keys) = &answers.permission else {
                 return Err(bad(format!(
@@ -3343,6 +3448,70 @@ fn check_env(id: &str, key: &str, env: &BTreeMap<String, String>) -> Result<(), 
         if value.contains('\0') {
             return Err(format!(
                 "launcher `{id}` has a NUL in `{key}.{name}`: remove it"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `[provides.accounts.<launcher>]` holds, or why not with the fix.
+fn check_account(l: &LauncherDecl, account: &LauncherAccount) -> Result<(), String> {
+    use orrery_proto::terminal::ACCOUNT_UNSET_MAX;
+    let (id, folder) = (&l.id, &account.folder);
+    let own = |at: String, name: &str| {
+        if orrery_proto::terminal::account_variable(name) {
+            return Ok(());
+        }
+        Err(format!(
+            "launcher `{id}` has `{at}`: name a variable of its CLI alone, in letters, digits and `_`; never `PATH`, `HOME`, `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` or `ORRERY_*`"
+        ))
+    };
+    own(format!("account.folder = \"{folder}\""), folder)?;
+    let under_home = account.usual.strip_prefix("~/").is_some_and(|rest| {
+        !rest.is_empty()
+            && !rest.contains(['\\', '\0'])
+            && rest.split('/').all(|p| !matches!(p, "" | "." | ".."))
+    });
+    if !under_home {
+        return Err(format!(
+            "launcher `{id}` has `account.usual = \"{}\"`: write the folder it uses without `{folder}`, from the home folder, like `usual = \"~/.claude\"`",
+            account.usual
+        ));
+    }
+    if let Some(first) = account.ready.first()
+        && (first.trim().is_empty() || *first == l.command)
+    {
+        return Err(format!(
+            "launcher `{id}` has `account.ready` starting with \"{first}\": write the arguments alone, like `ready = [\"auth\", \"status\"]`; the program is always its `command`"
+        ));
+    }
+    if account.ready.is_empty() != account.signed_out.trim().is_empty() {
+        return Err(format!(
+            "launcher `{id}` has one of `account.ready` and `account.signed-out`: write both, or neither; `signed-out` is what `ready` prints when it is signed out, like `signed-out = \"Not logged in\"`"
+        ));
+    }
+    if account.unset.len() > ACCOUNT_UNSET_MAX {
+        return Err(format!(
+            "launcher `{id}` has {} names in `account.unset`: write at most {ACCOUNT_UNSET_MAX}, those that would win over the folder",
+            account.unset.len()
+        ));
+    }
+    let set = |name: &str| l.env.keys().any(|k| k.eq_ignore_ascii_case(name));
+    if set(folder) {
+        return Err(format!(
+            "launcher `{id}` has `{folder}` in `env` and as `account.folder`, which says it for each account: remove it from `env`"
+        ));
+    }
+    for name in &account.unset {
+        own(format!("account.unset = [\"{name}\"]"), name)?;
+        if name.eq_ignore_ascii_case(folder) {
+            return Err(format!(
+                "launcher `{id}` has `{name}` in `account.unset` and as `account.folder`: remove it from `unset`"
+            ));
+        }
+        if set(name) {
+            return Err(format!(
+                "launcher `{id}` has `{name}` in `env` and in `account.unset`: remove it from one of them"
             ));
         }
     }

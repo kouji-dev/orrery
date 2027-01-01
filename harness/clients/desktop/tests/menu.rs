@@ -113,7 +113,7 @@ fn it_opens_at_the_pointer_each_item_an_icon_then_its_text_and_tells_the_host_wh
     for l in [
         "Close tab",
         "Rename",
-        "Line…",
+        "Description…",
         "Edit session…",
         "Move to folder",
         "Start session",
@@ -171,7 +171,7 @@ fn home_end_arrows_and_enter_pick() {
     let (store, mut app) = opened(&node);
     app.right_click(TAB).unwrap();
     app.wait_for(&item("Rename")).unwrap();
-    // Home, five Down: Edit session… (after Close tab, Close others, Close to the right, Rename, Line…).
+    // Home, five Down: Edit session… (after Close tab, Close others, Close to the right, Rename, Description…).
     app.press_key("home").unwrap();
     for _ in 0..5 {
         app.press_key("down").unwrap();

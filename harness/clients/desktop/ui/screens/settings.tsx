@@ -10,7 +10,7 @@ import { copyOnSelect } from "app/terminal.js";
 import { chordFromEvent, COMMANDS, PRESET_LABEL, type Preset } from "../keys.js";
 import { chords, keyConfig, loadKeys } from "../keybind.js";
 import { launchers, loadLaunchers } from "../bits.js";
-import { confirm } from "../lifecycle.js";
+import { confirm, offerUndo } from "../lifecycle.js";
 import { H, motionSetting } from "../shell.js";
 import { CUES, playCue } from "app/cue.js";
 import { TIERS, WHEN, askable, cannot, choices, linesWhen, now as askNow, problemOf, tierAgent, tierValue, turnOff, type Now, type Status, type TierId, type Write } from "../agent-ask.js";
@@ -18,14 +18,15 @@ import { lastOnly } from "../cost.js";
 import { openFeedback } from "../feedback-dialog.js";
 import { troubleLine } from "../notices.js";
 import { PathField } from "../path-field.js";
-import { trouble } from "../trouble.js";
+import { openFile, trouble } from "../trouble.js";
 import { checkNow, installLabel, installUpdate, installing, updateState } from "../update.js";
 import { AgentAskFirst, writeAll } from "./agent-ask-first.js";
 import { openChangelog } from "./changelog.js";
 import { Cost, bodyWidth, narrow } from "./cost.js";
 import { openMigration } from "./migrate.js";
-import { SkillStatus, skillHint, skills, skillsOp } from "../skills.js";
-import { defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
+import { SkillStatus, skillHint, skills, skillsOp, type SkillAgent } from "../skills.js";
+import { accounts, addAccount, defaultShell, defaults, foundShells, home, load as loadSessions, migrationSources, removeAccount, removeShell, saveDefaults, saveShell, sessions, setDefaultShell, shells, type Defaults, type MigrationSource, type Shell } from "../sessions.js";
+import { accountUnsure, type Account } from "../spawn.js";
 
 /** What `orrery.about` replies: where this Orrery's setup is, and what the file says now. */
 interface AboutInfo {
@@ -58,39 +59,40 @@ function write(key: string[], value: string, failed: (why: string | null) => voi
 import { Frame, NavItem } from "./addons.js";
 
 type Section = "keys" | "appearance" | "terminals" | "newsession" | "changes" | "layout" | "views" | "updates" | "notifications" | "agent" | "cost" | "machines" | "migrations" | "skill" | "about";
-export const SECTIONS: { id: Section; label: string; icon: string; sub: string }[] = [
-  { id: "keys", label: "Keys", icon: "terminal", sub: "The leader key, and the chords that run a command at once" },
-  { id: "appearance", label: "Appearance", icon: "sun", sub: "Dark, light, or what the system uses" },
-  { id: "terminals", label: "Terminals", icon: "terminal", sub: "The shells a session can run, and the default one" },
-  { id: "newsession", label: "New session", icon: "plus", sub: "What New session starts on" },
-  { id: "changes", label: "Changes", icon: "branch", sub: "How the Changes dialog lists the changed files" },
-  { id: "layout", label: "Layout", icon: "columns", sub: "How wide the side panes are and how tall the bottom one" },
-  { id: "views", label: "Views", icon: "panel-right", sub: "Views kept off screen until you show them" },
-  { id: "updates", label: "Updates", icon: "refresh", sub: "When a new version of Orrery is installed" },
-  { id: "notifications", label: "Notifications", icon: "bell", sub: "When Orrery tells you an agent needs you or is done" },
-  { id: "agent", label: "Your agent", icon: "bot", sub: "The agent Orrery asks for a line of text" },
-  { id: "cost", label: "Cost", icon: "timeline", sub: "What Orrery asked your agent" },
-  { id: "machines", label: "Machines", icon: "server", sub: "Computers your agents run on" },
-  { id: "migrations", label: "Migrations", icon: "download", sub: "Folders and sessions from another app" },
-  { id: "skill", label: "Skill", icon: "terminal", sub: "Orrery's skill in your agents, so they can use its commands" },
-  { id: "about", label: "About", icon: "info", sub: "This Orrery and where its setup lives" },
+export const SECTIONS: { id: Section; label: string; icon: string }[] = [
+  { id: "keys", label: "Keys", icon: "terminal" },
+  { id: "appearance", label: "Appearance", icon: "sun" },
+  { id: "terminals", label: "Terminals", icon: "terminal" },
+  { id: "newsession", label: "New session", icon: "plus" },
+  { id: "changes", label: "Changes", icon: "branch" },
+  { id: "layout", label: "Layout", icon: "columns" },
+  { id: "views", label: "Views", icon: "panel-right" },
+  { id: "updates", label: "Updates", icon: "refresh" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "agent", label: "Your agent", icon: "bot" },
+  { id: "cost", label: "Cost", icon: "timeline" },
+  { id: "machines", label: "Machines", icon: "server" },
+  { id: "migrations", label: "Migrations", icon: "download" },
+  { id: "skill", label: "Skill", icon: "terminal" },
+  { id: "about", label: "About", icon: "info" },
 ];
 
 /**
- * One setting: label, its config key and a hint on the left; the controls on the right, at the label's line.
+ * One setting: label, its config key and a hint (a state, a failure, what leaves this computer) on the left, what its
+ * choices do in the tooltip (`tip`); the controls on the right, at the label's line.
  * `.sg-body .o-set-row + .o-set-row`: the rule is above a row that follows another row; `first` (a page's first row,
  * or one after a heading or a note) has none. `stack`: on a narrow page the controls go under the words.
  */
-function SetRow(p: { label: string; config?: string; hint?: string; first?: boolean; stack?: boolean; children?: any }) {
+function SetRow(p: { label: string; config?: string; hint?: string; tip?: string; bad?: boolean; first?: boolean; stack?: boolean; children?: any }) {
   const under = () => p.stack && narrow();
   return (
     // `.o-set-row`: 10 above and below, 16 between; `.o-set-row__ctl`: 8 between the controls, 1 lower.
     <View style={{ flexDirection: under() ? "column" : "row", alignItems: "flex-start", gap: under() ? 6 : 16, paddingVertical: 10, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
       {/* minWidth: a long value (a path) beside it must not squeeze the label into one letter a line. */}
-      <View style={{ flexGrow: 1, flexBasis: under() ? undefined : 0, minWidth: 180, gap: 2 }}>
+      <View tooltip={tip(p.tip)} accessibilityLabel={p.tip && `${p.label}. ${p.tip}`} style={{ flexGrow: 1, flexBasis: under() ? undefined : 0, minWidth: 180, gap: 2 }}>
         <Text style={{ color: palette.ink, fontWeight: "500" }}>{p.label}</Text>
         {p.config ? <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{p.config}</Text> : null}
-        {p.hint ? <Text style={{ fontSize: 13, lineHeight: 19, color: palette.d }}>{p.hint}</Text> : null}
+        {p.hint ? <Text style={{ fontSize: 13, lineHeight: 19, color: p.bad ? palette.er : palette.d }}>{p.hint}</Text> : null}
       </View>
       {p.children ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 1, flexShrink: 1, minWidth: 0 }}>{p.children}</View> : null}
     </View>
@@ -151,13 +153,12 @@ export function Settings() {
         </Scroll>
       }
       head={cur().label}
-      headSub={cur().sub}
     >
       <Scroll style={{ flexGrow: 1, flexBasis: 0 }}>
         {section() === "keys" ? <Keys /> : section() === "appearance" ? <Appearance /> : section() === "terminals" ? <Terminals /> : section() === "newsession" ? <NewSession /> : section() === "changes" ? <Changes /> : section() === "layout" ? <Layout /> : section() === "views" ? <Views /> : section() === "updates" ? <Updates /> : section() === "notifications" ? <Notifications /> : section() === "agent" ? <YourAgent onFirst={(status, done) => first.set({ status, done })} /> : section() === "cost" ? <Cost toAgent={() => section.set("agent")} /> : section() === "machines" ? <MachinesLink /> : section() === "migrations" ? <Migrations /> : section() === "skill" ? <Skill /> : <About />}
       </Scroll>
     </Frame>
-    {first() ? <AgentAskFirst status={first()!.status} onClose={() => first.set(null)} onYes={() => (first()!.done(), first.set(null))} /> : null}
+    {first() ? <AgentAskFirst status={first()!.status} when={first()!.status().lines ?? "finish"} onClose={() => first.set(null)} onYes={() => (first()!.done(), first.set(null))} /> : null}
     </>
   );
 }
@@ -168,12 +169,12 @@ function Keys() {
   const now = () => about()?.leader || params.leader || "ctrl+space";
   return (
     <View>
-      <SetRow first label="Leader" config="[keys] leader" hint="A key like ctrl+space or alt+a. It applies the next time Orrery starts.">
+      <SetRow first label="Leader" config="[keys] leader" hint="Applies the next time Orrery starts" tip="A key like ctrl+space or alt+a">
         <Kbd k={now()} />
         <Field value={draft() ?? now()} onChange={({ value }: any) => draft.set(value)} accessibilityLabel="Leader key" style={{ width: 140 }} />
         <Button text="Save" size="sm" onPress={() => write(["keys", "leader"], (draft() ?? now()).trim(), (w) => failed.set(w))} />
       </SetRow>
-      <SetRow label="Preset" config="[keys] preset" hint="Chords from the editor you know, beside the leader. Orrery: the leader, and ctrl+b for the sidebar.">
+      <SetRow label="Preset" config="[keys] preset" tip="Chords from the editor you know, beside the leader. Orrery: the leader, and ctrl+b for the sidebar.">
         <Pick
           label="Keys preset"
           // Mac's ⌘ chords only on macOS (or while it is the one set, so the row still says it).
@@ -187,9 +188,6 @@ function Keys() {
       {COMMANDS.map(([what, title]) => (
         <ChordRow what={what} title={title} failed={(w) => failed.set(w)} />
       ))}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>
-        A chord needs ctrl, alt or meta, or is an F-key. It runs anywhere but in a screen like this one, an agent's terminal included: that agent never gets the chord, unless you turn its In a terminal off. Close's and the sidebar's are off until you change them, so a shell keeps ctrl+w and an agent CLI or tmux ctrl+b. A workspace's config-ade.toml wins over what is written here.
-      </Muted>
     </View>
   );
 }
@@ -204,7 +202,7 @@ function ChordRow(p: { what: string; title: string; failed: (why: string | null)
     if (!w) loadKeys();
   };
   return (
-    <SetRow label={p.title} config={`[keys.bind] ${p.what}`} hint={mine() === "" ? "No chord: you took the preset's away." : mine() ? "Yours" : chords()[p.what] ? "From the preset" : undefined}>
+    <SetRow label={p.title} config={`[keys.bind] ${p.what}`} hint={mine() === "" ? "None: yours, over the preset" : mine() ? "Yours" : chords()[p.what] ? "From the preset" : undefined}>
       {listening() ? (
         <View
           focusable
@@ -250,14 +248,13 @@ function Appearance() {
   const now = () => about()?.look?.theme ?? (params as { theme?: string }).theme ?? "dark";
   return (
     <View>
-      <SetRow first label="Theme" config="[look] theme" hint="Applies now. An agent's terminal keeps the colours its program draws.">
+      <SetRow first label="Theme" config="[look] theme" tip="System follows your computer. An agent's terminal keeps the colours its program draws.">
         <Choice label="Theme" options={[["dark", "Dark"], ["light", "Light"], ["system", "System"]]} value={now()} onChange={(v) => write(["look", "theme"], v, (w) => { failed.set(w); if (!w) setLook(v); })} />
       </SetRow>
-      <SetRow label="Motion" config="[layout] motion" hint="The sidebar's slide, the working mark's turn, the logo's fade. System follows your computer's reduce-motion setting.">
+      <SetRow label="Motion" config="[layout] motion" tip="The sidebar's slide, the working mark's turn, the logo's fade. System follows your computer's reduce-motion setting.">
         <Choice label="Motion" options={[["system", "System"], ["on", "On"], ["off", "Off"]]} value={motionSetting()} onChange={(v) => write(["layout", "motion"], v, (w) => { failed.set(w); if (!w) motionSetting.set(v as "system" | "on" | "off"); })} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>System follows the light or dark setting of your computer while Orrery runs. A workspace's config-ade.toml wins over what is written here.</Muted>
     </View>
   );
 }
@@ -317,10 +314,10 @@ function Terminals() {
     ].join("\n");
   return (
     <View>
-      <SetRow first label="Copy on select" config="[terminal] copy-on-select" hint="A selection is copied when you let go of it, and Copied is said. Off: Ctrl+C or a right click copies it.">
+      <SetRow first label="Copy on select" config="[terminal] copy-on-select" tip="A selection is copied when you let go of it. Off: Ctrl+C or a right click copies it.">
         <OnOff on={copyOnSelect()} label={copyOnSelect() ? "On" : "Off"} onChange={(on) => write(["terminal", "copy-on-select"], String(on), (w) => (failed.set(w), w || copyOnSelect.set(on)))} />
       </SetRow>
-      <SetRow label="System shell" config="[terminal] shell" hint="What your computer opens. Sessions run it while no shell is the default.">
+      <SetRow label="System shell" config="[terminal] shell" tip="What your computer opens. Sessions run it while no shell is the default.">
         {defaultShell() === null ? <Badge text="default" tint="ac" /> : <Button text="Make default" kind="ghost" size="sm" onPress={() => run(setDefaultShell(null))} />}
       </SetRow>
       {shells().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No shell configured: sessions run the system shell</Muted> : null}
@@ -344,7 +341,7 @@ function Terminals() {
           <Button text="Add" size="sm" onPress={() => run(saveShell(f))} />
         </SetRow>
       ))}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>{`A session runs its own shell, else the default. It starts in its directory, else your home folder${home() ? ` (${home()})` : ""}. Written to your config-ade.toml:`}</Muted>
+      <Group text="config-ade.toml" />
       <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d2 }}>{configLines()}</Text>
     </View>
   );
@@ -415,31 +412,58 @@ function NewSession() {
   const err = (k: keyof Defaults) => (failed()[k] ? <Notice kind="er" text={failed()[k]!} /> : null);
   return (
     <View>
-      <SetRow first label="Run" config="[new-session] run" hint="What Run starts picked on. One not on this computer: the default shell.">
+      <SetRow first label="Run" config="[new-session] run" tip="What Run starts picked on. One not on this computer: the default shell.">
         <Pick label="Run" options={runs()} value={defaults().run ?? ""} width={24} onChange={(v) => save("run", v, ["model", "effort"])} />
       </SetRow>
       {err("run")}
       {runLauncher()?.models?.length ? (
-        <SetRow label="Model" config="[new-session] model" hint={`${runLauncher()!.title}'s model New session starts on. Default: the CLI's own.`}>
+        <SetRow label="Model" config="[new-session] model" tip={`${runLauncher()!.title}'s model New session starts on. Default: the CLI's own.`}>
           <Pick label="Model" options={listed("model", runLauncher()!.models!)} value={defaults().model ?? ""} width={24} onChange={(v) => save("model", v)} />
         </SetRow>
       ) : null}
       {err("model")}
       {runLauncher()?.efforts?.length ? (
-        <SetRow label="Effort" config="[new-session] effort" hint={`${runLauncher()!.title}'s effort New session starts on. Default: none added.`}>
+        <SetRow label="Effort" config="[new-session] effort" tip={`${runLauncher()!.title}'s effort New session starts on. Default: none added.`}>
           <Pick label="Effort" options={listed("effort", runLauncher()!.efforts!)} value={defaults().effort ?? ""} width={24} onChange={(v) => save("effort", v)} />
         </SetRow>
       ) : null}
       {err("effort")}
-      <SetRow label="Branch template" config="[new-session] branch" hint="Proposed for a new branch; {name} is the session's name, so the proposal waits for one.">
+      <SetRow label="Branch template" config="[new-session] branch" tip="Proposed for a new branch; {name} is the session's name, so the proposal waits for one.">
         {branchField}
       </SetRow>
       {err("branch")}
-      <SetRow label="Worktrees folder" config="[new-session] worktrees" hint="In a new worktree goes in <this>/<branch>. {repo} is the repository's folder; ~ your home. A whole path.">
+      <SetRow label="Worktrees folder" config="[new-session] worktrees" tip="In a new worktree goes in <this>/<branch>. {repo} is the repository's folder; ~ your home. A whole path.">
         {worktreesField}
       </SetRow>
       {err("worktrees")}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Applies to sessions made after the change; Edit session keeps a session's own. Empty: the default. Model and Effort apply while New session runs Run's agent; changing Run clears them.</Muted>
+      <Accounts />
+    </View>
+  );
+}
+
+/** `[[new-session.accounts]]`: the person's own, whatever a repository's file says. One is added in New session, where it is tried. */
+function Accounts() {
+  const failed = signal<string | null>(null);
+  const users = (a: Account) => sessions().filter((s) => s.run === a.agent && s.account === a.name).length;
+  const back = (a: Account) => addAccount({ agent: a.agent, name: a.name, folder: a.folder ?? undefined, back: true }).then(() => say(`✓ ${a.name} is back`), (e) => say(`✗ ${a.name} is not back: ${explain(e)}`));
+  const remove = (a: Account) => {
+    const go = () => void removeAccount(a.agent, a.name).then(() => (failed.set(null), offerUndo(`Removed the account ${a.name}`, () => void back(a), "Undo", "Dismiss · it stays removed")), (e) => failed.set(explain(e)));
+    const n = a.folder ? users(a) : 0;
+    if (!n) return go();
+    confirm({ title: `Remove ${a.name}?`, text: `${n === 1 ? "1 session is" : `${n} sessions are`} on ${a.name}. ${n === 1 ? "It" : "They"} will not start until you pick another account for ${n === 1 ? "it" : "them"}. Its folder and its sign-in stay on your disk.`, yes: "Remove", act: go });
+  };
+  const launcher = (a: Account) => launchers().find((l) => l.id === a.agent);
+  const says = (a: Account) => (a.why ? `✗ ${a.why}` : !a.folder ? (accountUnsure(launcher(a)?.account) ?? undefined) : !users(a) ? "No session" : users(a) === 1 ? "1 session" : `${users(a)} sessions`);
+  return (
+    <View>
+      <Group text="Accounts" />
+      {accounts().length ? null : <SetRow first label="No accounts" config="[[new-session.accounts]]" tip="Added in New session, under Run: Claude Code, Codex or pi" />}
+      {accounts().map((a, i) => (
+        <SetRow first={i === 0} label={a.name} config={[launcher(a)?.title ?? a.agent, a.folder ?? launcher(a)?.account?.usual].filter(Boolean).join(" · ")} hint={says(a)} bad={!!a.why}>
+          {a.why ? <Button text="Open config-ade.toml" kind="ghost" size="sm" onPress={openFile} /> : <Button text="Remove" kind="ghost" size="sm" onPress={() => remove(a)} />}
+        </SetRow>
+      ))}
+      {failed() ? <Notice kind="er" text={failed()!} /> : null}
     </View>
   );
 }
@@ -460,11 +484,11 @@ function Updates() {
   const u = () => updateState();
   const version = () => u().current || about()?.version || params.version || "";
   const channel = () => about()?.updates?.channel || "stable";
-  // The old Updates section: "Orrery v… · stable channel · checked 5m ago", then the card when one is out.
-  const hint = () => `Orrery ${version() ? `v${version().replace(/^v/, "")}` : "a dev build"} · ${channel()} channel${checking() ? " · checking now…" : u().checked ? ` · checked ${ago(u().checked!)}` : ""}`;
   // A check that failed by hand has no version to offer: its reason is said under the row, with no card.
   const offered = () => u().state !== "none" && !(u().state === "failed" && !u().version);
   const why = () => u().checkError ?? (u().state === "failed" && !u().version ? u().error : undefined);
+  // "checked" alone while a version is out or the last look failed: both are said under the row.
+  const hint = () => (checking() || !u().checked ? undefined : offered() || why() ? `Checked ${ago(u().checked!)}` : `Up to date · checked ${ago(u().checked!)}`);
   const check = () => {
     checking.set(true);
     // A failure is updateState's checkError, said under the row.
@@ -497,23 +521,20 @@ function Updates() {
             <Button text="What's new" kind="ghost" size="sm" onPress={() => openChangelog("update")} />
           </View>
         </View>
-      ) : u().checked && !why() ? (
-        <Muted style={{ fontSize: 12, paddingBottom: 10 }}>{`You're up to date · checked ${ago(u().checked!)}`}</Muted>
       ) : null}
-      <SetRow label="New versions" config="[updates] mode" hint="Tell me: Orrery says when one is out and installs it when you ask. Install: it installs it. Never: it does not look.">
+      <SetRow label="New versions" config="[updates] mode" tip="Tell me: Orrery says when one is out and installs it when you ask. Install: it installs it. Never: it does not look.">
         {pick("mode", "New versions", [["notify", "Tell me"], ["auto", "Install"], ["off", "Never"]])}
       </SetRow>
-      <SetRow label="Service after an update" config="[updates] service" hint="Restart it: the node restarts once its agents are idle and each session continues. Ask me: nothing restarts by itself.">
+      <SetRow label="Service after an update" config="[updates] service" tip="Restart it: the node restarts once its agents are idle and each session continues. Ask me: nothing restarts by itself.">
         {pick("service", "Service after an update", [["restart", "Restart it"], ["ask", "Ask me"]])}
       </SetRow>
-      <SetRow label="Extensions" config="[updates] extensions" hint="On: at a start Orrery updates the extensions you installed from the list. One that asks for a new permission waits for you in Extensions.">
+      <SetRow label="Extensions" config="[updates] extensions" tip="On: at a start Orrery updates the extensions you installed from the list. One that asks for a new permission waits for you in Extensions.">
         <OnOff on={about()?.updates?.extensions ?? true} label={about()?.updates?.extensions ?? true ? "Update them" : "Leave them"} onChange={(on) => write(["updates", "extensions"], String(on), (w) => failed.set(w))} />
       </SetRow>
-      <SetRow label="Channel" config="[updates] channel" hint="Beta also gets the builds before a release.">
+      <SetRow label="Channel" config="[updates] channel" tip="Beta also gets the builds before a release.">
         {pick("channel", "Channel", [["stable", "Stable"], ["beta", "Beta"]])}
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>A workspace's config-ade.toml wins over what is written here. A build you made yourself never updates itself.</Muted>
     </View>
   );
 }
@@ -538,7 +559,7 @@ function Notifications() {
   // Made once: shown and hidden below as the sound changes, never built again.
   const play = <Button text="Play" kind="ghost" size="sm" onPress={() => playCue(sound(), volume())} />;
   const volumeRow = (
-    <SetRow label="Volume" config="[notifications] volume" hint="Orrery's cue only, 0 to 100. Default 70.">
+    <SetRow label="Volume" config="[notifications] volume" tip="Orrery's cue only, 0 to 100. Default 70.">
       <Pick
         label="Volume"
         options={volumes().map((v) => ({ value: String(v), label: v === 0 ? "0 (silent)" : String(v) }))}
@@ -550,13 +571,13 @@ function Notifications() {
   );
   return (
     <View>
-      <SetRow first label="Needs you" config="[notifications] needs-you" hint="An agent stops to ask you something.">
+      <SetRow first label="Needs you" config="[notifications] needs-you" tip="An agent stops to ask you something">
         {toggle("needs-you")}
       </SetRow>
-      <SetRow label="Done" config="[notifications] done" hint="An agent finishes its turn.">
+      <SetRow label="Done" config="[notifications] done" tip="An agent finishes its turn">
         {toggle("done")}
       </SetRow>
-      <SetRow label="Sound" config="[notifications] sound, cue" hint="System: the toast plays your system's sound. A cue: Orrery plays its own and the toast is silent. None: silent.">
+      <SetRow label="Sound" config="[notifications] sound, cue" tip="System: the toast plays your system's sound. A cue: Orrery plays its own and the toast is silent. None: silent.">
         <Pick
           label="Sound"
           options={[
@@ -571,11 +592,10 @@ function Notifications() {
         {own() ? play : null}
       </SetRow>
       {own() ? volumeRow : null}
-      <SetRow label="When" config="[notifications] when" hint="While away: only when Orrery is not the window in front. Always: also when it is, but never for the agent you are looking at.">
+      <SetRow label="When" config="[notifications] when" tip="While away: only when Orrery is not the window in front. Always: also when it is, but never for the agent you are looking at. Three or more within two seconds come as one.">
         <Choice label="When" options={[["unfocused", "While away"], ["always", "Always"], ["never", "Never"]]} value={n()?.when ?? "unfocused"} onChange={(v) => write(["notifications", "when"], v, (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Three or more within two seconds come as one. On Windows, Focus Assist hides them, and a toast shows the app's name only once its Start-menu shortcut exists (the tray adds it).</Muted>
     </View>
   );
 }
@@ -598,10 +618,9 @@ function Layout() {
   };
   return (
     <View>
-      <SetRow first label="Left pane" config="[layout.size] left" hint="Columns. Default 32.">{field("left")}</SetRow>
-      <SetRow label="Right pane" config="[layout.size] right" hint="Columns. Default 39.">{field("right")}</SetRow>
-      <SetRow label="Bottom pane" config="[layout.size] below" hint="Rows. Default 10.">{field("below")}</SetRow>
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Which view sits in which pane is set by Layout mode ([layout] left, right, below).</Muted>
+      <SetRow first label="Left pane" config="[layout.size] left" hint="Columns" tip="Default 32">{field("left")}</SetRow>
+      <SetRow label="Right pane" config="[layout.size] right" hint="Columns" tip="Default 39">{field("right")}</SetRow>
+      <SetRow label="Bottom pane" config="[layout.size] below" hint="Rows" tip="Default 10">{field("below")}</SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 8 }}>
         <Button text="Save" kind="primary" size="sm" onPress={save} />
@@ -615,7 +634,7 @@ function Views() {
   const list = () => views().filter((v) => v.place === "pane.left" || v.place === "pane.right" || v.place === "below");
   return (
     <View>
-      {list().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No view beside your agents yet: install one from Add-ons.</Muted> : null}
+      {list().length === 0 ? <Muted style={{ paddingVertical: 12 }}>No view beside your agents yet</Muted> : null}
       {list().map((v, i) => {
         const hidden = () => hiddenViews().includes(v.key);
         return (
@@ -646,7 +665,7 @@ function FilesAutosave(p: { first?: boolean }) {
     );
   return (
     <View>
-      <SetRow first={p.first} label="Autosave" config="[extensions.files] autosave" hint="When a file tab saves by itself: never, when it loses the focus, or a second after the last edit. Applies to files opened after the change.">
+      <SetRow first={p.first} label="Autosave" config="[extensions.files] autosave" hint="Applies to files opened after the change" tip="When a file tab saves by itself: never, when it loses the focus, or a second after the last edit">
         <Seg
           label="Autosave"
           text
@@ -676,7 +695,7 @@ function ChangesList() {
     );
   return (
     <View>
-      <SetRow first label="Changes list" config="[extensions.changes] list" hint="How the Changes dialog lists the changed files; the dialog's own switch changes it too.">
+      <SetRow first label="Changes list" config="[extensions.changes] list">
         <Seg
           label="Changes list"
           text
@@ -689,7 +708,6 @@ function ChangesList() {
         />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>{`[extensions.changes] list = "${now()}" in config.toml: written when you change it here.`}</Muted>
     </View>
   );
 }
@@ -741,7 +759,7 @@ function YourAgent(p: { onFirst: (status: () => Status, done: () => void) => voi
   return (
     <View>
       {s() ? (
-        <SetRow first label="Use my agent" config="[new-session.ask] on" hint="Off: nothing is asked, and the lines you wrote yourself stay.">
+        <SetRow first label="Use my agent" config="[new-session.ask] on" tip="Off: nothing is asked, and the descriptions you wrote yourself stay.">
           <OnOff on={isOn()} label={isOn() ? "On" : "Off"} disabled={kind() === "none" || kind() === "trouble"} onChange={(to) => (to ? (p.onFirst(() => s()!, load), ask(true)) : put(turnOff()))} />
         </SetRow>
       ) : null}
@@ -760,16 +778,14 @@ function YourAgent(p: { onFirst: (status: () => Status, done: () => void) => voi
       {s() && kind() !== "none" ? (
         <View>
           <Group text="Which agent for which work" />
-          <Muted style={{ fontSize: 13, paddingTop: 4, paddingBottom: 6 }}>A line for a session is simple work. A list of risks is hard work.</Muted>
           {TIERS.map((t, i) => (
             <AskTier first={i === 0} id={t.id} label={t.label} status={() => s()!} disabled={off()} put={put} />
           ))}
           {cannot(s()!) ? <Muted style={{ fontSize: 13, paddingVertical: 4 }}>{cannot(s()!)}</Muted> : null}
-          <Group text="Lines of folders and sessions" />
-          <SetRow first stack label="When it writes the lines" config="[new-session.ask] lines" hint="A line you typed yourself is never written over.">
-            <Pick label="When it writes the lines" options={WHEN} value={s()!.lines ?? "finish"} width={32} disabled={off()} onChange={(v) => put(linesWhen(v))} />
+          <Group text="Descriptions of folders and sessions" />
+          <SetRow first stack label="When it writes them" config="[new-session.ask] lines" tip="A description you typed yourself is never written over">
+            <Pick label="When it writes them" options={WHEN} value={s()!.lines ?? "finish"} width={32} disabled={off()} onChange={(v) => put(linesWhen(v))} />
           </SetRow>
-          <Muted style={{ fontSize: 13, paddingBottom: 6 }}>When your plan is used up, Orrery stops asking and says so here. What was used is in Cost.</Muted>
         </View>
       ) : null}
     </View>
@@ -814,6 +830,7 @@ function AskTier(p: { id: TierId; label: string; first: boolean; status: () => S
   const c = () => choices(p.status(), p.id);
   // `Pick` counts its width in cells of 8 points.
   const width = () => Math.floor((narrow() ? bodyWidth() : (bodyWidth() - 20) / 3) / 8);
+  const such = p.id === "simple" ? "Such as a description of a session" : "Such as a list of risks";
   const field = (name: string, of: "agent" | "model" | "effort", onChange: (v: string) => void) => (
     <View style={{ gap: 4 }}>
       <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 1.44, color: palette.d }}>{name.toUpperCase()}</Text>
@@ -823,7 +840,7 @@ function AskTier(p: { id: TierId; label: string; first: boolean; status: () => S
   return (
     <View style={{ paddingTop: 8, paddingBottom: 4, borderTopWidth: p.first ? 0 : 1, borderColor: ds.hair }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}>
-        <Text style={{ fontWeight: "500", color: palette.ink }}>{p.label}</Text>
+        <Text tooltip={tip(such)} accessibilityLabel={`${p.label}. ${such}`} style={{ fontWeight: "500", color: palette.ink }}>{p.label}</Text>
         <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.d }}>{`[new-session.ask.${p.id}]`}</Text>
       </View>
       <View style={{ flexDirection: narrow() ? "column" : "row", gap: narrow() ? 6 : 10, paddingVertical: 8 }}>
@@ -843,7 +860,7 @@ function NoAgents(p: { status: () => Status }) {
     <View>
       <Group text="Agents" />
       {askable(p.status()).map((a, i) => (
-        <SetRow first={i === 0} label={a.title} hint="Not installed on this computer.">
+        <SetRow first={i === 0} label={a.title} hint="Not installed">
           {a.install?.startsWith("https://") ? <Button text="How to install" icon="external" size="sm" onPress={() => open(a.install!)} /> : null}
         </SetRow>
       ))}
@@ -891,7 +908,6 @@ function Migrations() {
           )}
         </SetRow>
       ))}
-      <Muted style={{ fontSize: 12, paddingVertical: 10 }}>Each import lists only what is new since the last one, and changes nothing in the other app. Sessions arrive stopped. Don't ask again stops only the question at start; Import… here still works.</Muted>
     </View>
   );
 }
@@ -903,10 +919,11 @@ function Migrations() {
 function Skill() {
   const busy = signal<string | null>(null);
   const failed = signal<string | null>(null);
-  const run = (op: string, ids: string[] | undefined, what: string, done: string) => {
-    busy.set(what);
+  // `a`: that row's folder alone; none: every agent's.
+  const run = (op: string, a: SkillAgent | undefined, done: string) => {
+    busy.set(a?.title ?? "all");
     failed.set(null);
-    skillsOp(op, ids).then(
+    skillsOp(op, a && [a.id], a && (a.account ?? null)).then(
       (s) => {
         busy.set(null);
         if (s?.failed.length) failed.set(s.failed.map((f) => `${f.title}: ${f.why}`).join("\n"));
@@ -920,8 +937,8 @@ function Skill() {
   };
   skillsOp("status").then(undefined, (e) => failed.set(explain(e)));
   const found = () => skills()?.agents ?? [];
-  const remove = (id: string, title: string) =>
-    confirm({ title: `Remove Orrery's skill from ${title}?`, text: "Only what Orrery wrote goes: its skill, and its block between its markers.", yes: "Remove", act: () => run("remove", [id], id, `Orrery's skill removed from ${title}`) });
+  const remove = (a: SkillAgent) =>
+    confirm({ title: `Remove Orrery's skill from ${a.title}?`, text: "Only what Orrery wrote goes: its skill, and its block between its markers.", yes: "Remove", act: () => run("remove", a, `Orrery's skill removed from ${a.title}`) });
   return (
     <View>
       <Group text="Orrery's skill" />
@@ -930,17 +947,17 @@ function Skill() {
       {skills() === null && !failed() ? <Muted style={{ paddingVertical: 10 }}>Looking for agents…</Muted> : null}
       {skills() && !found().length ? <Muted style={{ paddingVertical: 10 }}>No agent found on this computer.</Muted> : null}
       {found().length ? (
-        <SetRow first label="All agents" config="[skills] install" hint="Install or update the skill in every agent found below.">
-          <Button text={busy() === "all" ? "Installing…" : "Install for all"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", undefined, "all", "Orrery's skill installed for every agent found")} />
+        <SetRow first label="All agents" config="[skills] install">
+          <Button text={busy() === "all" ? "Installing…" : "Install for all"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", undefined, "Orrery's skill installed for every agent found")} />
         </SetRow>
       ) : null}
       {found().map((a) => (
         <SetRow label={a.title} hint={skillHint(a)}>
           <SkillStatus state={a.state} />
-          {a.state === "not-installed" ? <Button text={busy() === a.id ? "Installing…" : "Install"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", [a.id], a.id, `Orrery's skill installed for ${a.title}`)} /> : null}
-          {a.state === "update-available" ? <Button text={busy() === a.id ? "Updating…" : "Update"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("update", [a.id], a.id, `Orrery's skill updated for ${a.title}`)} /> : null}
-          {a.state === "damaged" ? <Button text="Try again" size="sm" disabled={!!busy()} onPress={() => run("install", [a.id], a.id, `Orrery's skill installed for ${a.title}`)} /> : null}
-          {a.state !== "not-installed" && a.state !== "damaged" ? <Button text="Remove" kind="ghost" size="sm" disabled={!!busy()} onPress={() => remove(a.id, a.title)} /> : null}
+          {a.state === "not-installed" ? <Button text={busy() === a.title ? "Installing…" : "Install"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("install", a, `Orrery's skill installed for ${a.title}`)} /> : null}
+          {a.state === "update-available" ? <Button text={busy() === a.title ? "Updating…" : "Update"} kind="primary" size="sm" disabled={!!busy()} onPress={() => run("update", a, `Orrery's skill updated for ${a.title}`)} /> : null}
+          {a.state === "damaged" ? <Button text="Try again" size="sm" disabled={!!busy()} onPress={() => run("install", a, `Orrery's skill installed for ${a.title}`)} /> : null}
+          {a.state !== "not-installed" && a.state !== "damaged" ? <Button text="Remove" kind="ghost" size="sm" disabled={!!busy()} onPress={() => remove(a)} /> : null}
         </SetRow>
       ))}
     </View>
@@ -960,26 +977,26 @@ function About() {
         {running() ? <Badge text="● running" tint="ok" /> : <Badge text="✗ not running" tint="er" />}
       </SetRow>
       {!running() && params.nodeError ? <Notice kind="er" text={params.nodeError} /> : null}
-      <SetRow label="Workspace" hint="Its own config-ade.toml, read after yours.">
+      <SetRow label="Workspace" tip="Its own config-ade.toml, read after yours">
         <Value text={about()?.workspaceFile ?? params.cwd} />
       </SetRow>
-      <SetRow label="Your setup" hint="config-ade.toml in Orrery's home (ORRERY_HOME, or ~/.orrery).">
+      <SetRow label="Your setup" tip="config-ade.toml in Orrery's home (ORRERY_HOME, or ~/.orrery)">
         <Value text={about()?.userFile ?? ""} />
       </SetRow>
-      <SetRow label="Orrery's home" hint="Extensions, sessions and sign-ins live here.">
+      <SetRow label="Orrery's home" tip="Extensions, sessions and sign-ins live here">
         <Value text={about()?.home ?? ""} />
       </SetRow>
-      <SetRow label="Log file" hint="logs/desktop.log in Orrery's home: what went wrong on this computer. Never terminal text, keys or file contents.">
+      <SetRow label="Log file" tip="logs/desktop.log in Orrery's home: what went wrong on this computer. Never terminal text, keys or file contents.">
         <Button text="Open the log file" size="sm" onPress={() => call("openLog").catch((e) => say(`✗ The log did not open: ${explain(e)}`))} />
       </SetRow>
-      <SetRow label="Trace events" config="[log] trace" hint="Writes every event and call between the window and Orrery into the log, for a bug report. Applies now; stops by itself at 20 MB. Names and sizes only, never what an event carries.">
+      <SetRow label="Trace events" config="[log] trace" tip="Writes every event and call between the window and Orrery into the log, for a bug report. Applies now; stops by itself at 20 MB. Names and sizes only, never what an event carries.">
         <OnOff on={trace()} label={trace() ? "On" : "Off"} onChange={(on) => write(["log", "trace"], String(on), (w) => failed.set(w))} />
       </SetRow>
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
-      <SetRow label="Send error reports" config="[feedback] errors" hint={about()?.feedback?.on === false ? "Every 30 minutes, the warnings and errors of Orrery's own log would go to the Orrery team. Nothing is sent now: [feedback] url or key is empty." : "Every 30 minutes, the warnings and errors of Orrery's own log go to the Orrery team, with this version and your system. Keys, tokens, passwords in links and your home folder are masked first; never terminal text or file contents."}>
+      <SetRow label="Send error reports" config="[feedback] errors" hint={about()?.feedback?.on === false ? "Nothing is sent now: [feedback] url or key is empty." : "Every 30 minutes, the warnings and errors of Orrery's log, with this version and your system. Keys, tokens, passwords in links and your home folder are masked; never terminal text or file contents."}>
         <OnOff on={about()?.feedback?.errors ?? true} label={(about()?.feedback?.errors ?? true) ? "Sending" : "Not sending"} onChange={(on) => write(["feedback", "errors"], String(on), (w) => failed.set(w))} />
       </SetRow>
-      <SetRow label="Send feedback" config="[feedback] url" hint={'A message to the Orrery team, with this version and your system only. With url = "" your mail app opens instead.'}>
+      <SetRow label="Send feedback" config="[feedback] url" tip={'With url = "" your mail app opens instead'}>
         <Button text="Send feedback…" size="sm" onPress={openFeedback} />
       </SetRow>
       {os() === "windows" ? <DefenderRow /> : null}
@@ -1017,7 +1034,7 @@ function DefenderRow() {
     }
   };
   return (
-    <SetRow label="Slow checkouts on Windows?" hint="Windows Defender scans every file a new worktree or checkout writes. Excluding the folder your code is in makes it several times faster, and Defender then no longer scans what is in it. Run this line in PowerShell opened as administrator; Orrery never runs it for you.">
+    <SetRow label="Slow checkouts on Windows?" hint="Windows Defender scans every file a checkout writes. Run as administrator in PowerShell, this line makes it several times faster: Defender no longer scans that folder." tip="Orrery never runs it for you">
       <View style={{ gap: 6, alignItems: "flex-end", maxWidth: 320 }}>
         <Text style={{ fontFamily: ds.mono, fontSize: 11, color: palette.d2 }}>{line()}</Text>
         <Button text="Copy" kind="ghost" size="sm" onPress={copy} />

@@ -693,6 +693,25 @@ fn with_devbox(
     node: &Node,
     left: impl Fn() -> Result<Value, String> + Send + Sync + 'static,
 ) -> (Store, Headless, Arc<Mutex<Vec<HostCall>>>) {
+    let tabs = json!([{ "panes": ["near"], "shown": true }, { "panes": ["far"] }]);
+    let (store, mut app, held) = devbox_window(node, left, "far", 1280.0, tabs);
+    // Both read as running: devbox's terminals are listed after this computer's.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.screen().count("id:tabstrip >> label:running").unwrap() < 2 {
+        assert!(std::time::Instant::now() < end, "far never ran");
+        app.wait(std::time::Duration::from_millis(50)).unwrap();
+    }
+    (store, app, held)
+}
+
+/// The window `width` points wide with `tabs`: `near` here, and `name` on devbox.
+fn devbox_window(
+    node: &Node,
+    left: impl Fn() -> Result<Value, String> + Send + Sync + 'static,
+    name: &'static str,
+    width: f32,
+    tabs: Value,
+) -> (Store, Headless, Arc<Mutex<Vec<HostCall>>>) {
     node.answer("launchers", launchers());
     node.answer("machines", json!([
         { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
@@ -704,7 +723,7 @@ fn with_devbox(
         let r = call.data()["request"].clone();
         match r["t"].as_str() {
             Some("terminal.list") => call
-                .resolve(json!({ "terminals": [kept("running", "t-07", "far", "/home/me/far")] })),
+                .resolve(json!({ "terminals": [kept("running", "t-07", name, "/home/me/far")] })),
             Some("terminal.attach") => {
                 call.resolve(json!({ "terminal": r["terminal"], "sub": 1, "seq": 0 }))
             }
@@ -716,17 +735,17 @@ fn with_devbox(
     node.terminals(json!([kept("running", "t-01", "near", "C:/p/near")]));
     let (folders, sessions) = homed(json!([
         { "name": "near", "dir": "C:/p/near", "run": "claude" },
-        { "name": "far", "dir": "/home/me/far", "machine": "devbox", "run": "claude" },
+        { "name": name, "dir": "/home/me/far", "machine": "devbox", "run": "claude" },
     ]));
     let store = Store::new(node, folders, sessions);
-    node.channel.handle("orrery.tabs", |call| call.resolve(json!({ "tabs": [{ "panes": ["near"], "shown": true }, { "panes": ["far"] }], "dropped": [] })));
-    let mut app = start_desktop(node);
-    // Both read as running: devbox's terminals are listed after this computer's.
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while app.screen().count("id:tabstrip >> label:running").unwrap() < 2 {
-        assert!(std::time::Instant::now() < end, "far never ran");
-        app.wait(std::time::Duration::from_millis(50)).unwrap();
-    }
+    node.channel.handle("orrery.tabs", move |call| {
+        call.resolve(json!({ "tabs": tabs, "dropped": [] }))
+    });
+    let app = start_with(node, |config| {
+        config.environment.os = nsh_core::platform::Os::Windows;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+        config.viewport = nsh_core::Size::new(nsh_core::Points(width), nsh_core::Points(800.0));
+    });
     (store, app, held)
 }
 
@@ -951,6 +970,131 @@ fn a_machine_found_connected_by_the_machines_screen_has_its_agents_back() {
         .unwrap();
     app.wait(GONE / 2).unwrap();
     assert_eq!(count(&asked, "terminal.list"), 1);
+}
+
+fn devbox(app: &mut Headless, state: &str) {
+    app.send_host_event(
+        "machine.state",
+        json!({ "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "unused": false, "local": false, "state": state }),
+    )
+    .unwrap();
+    app.wait(GONE / 4).unwrap();
+}
+
+/// While devbox is away nothing says that `far` runs, nothing offers to stop it, and what is typed is not lost unsaid.
+#[test]
+fn a_session_says_that_its_machine_is_not_connected() {
+    let node = Node::new();
+    let (_store, mut app, _rows, asked) = back_devbox(&node);
+    app.press("label:Tab far").unwrap();
+    app.wait_for("label:Stop session").unwrap();
+    assert!(app.screen().id("label:devbox not connected").is_err());
+    devbox(&mut app, "lost");
+    app.wait_for("label:devbox not connected").unwrap();
+    assert!(app.screen().id("label:Stop session").is_err());
+    // Its mark, and the count at the bottom: near alone is known to run.
+    assert_eq!(
+        app.screen()
+            .count("id:tabstrip >> label:not connected")
+            .unwrap(),
+        1
+    );
+    app.wait_for("text:1 running").unwrap();
+    app.type_text("id:term:devbox/t-07", "a").unwrap();
+    app.wait_for("text:✗ devbox is not connected: what you type does not reach far. Press Reconnect in its header.")
+        .unwrap();
+    node.never(&mut app, "machineInput", |_| true);
+    // Its tab's menu: Stop is off.
+    act(&mut app, "far", "Stop session");
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(count(&asked, "terminal.close"), 0);
+    app.press_key("escape").unwrap();
+    app.send_host_event("dev.run", json!({ "line": "goto" }))
+        .unwrap();
+    app.wait_for("text:devbox not connected").unwrap();
+    app.press_key("escape").unwrap();
+    app.press("label:Reconnect devbox").unwrap();
+    let to = node.wait_call(&mut app, "machineConnect", |_| true);
+    assert_eq!(to["name"], "devbox");
+    // The one here says nothing of it.
+    app.press("label:Tab near").unwrap();
+    app.wait_for("label:Stop session").unwrap();
+    assert!(app.screen().id("label:devbox not connected").is_err());
+    app.press("label:Tab far").unwrap();
+    devbox(&mut app, "connected");
+    app.wait_for("label:Stop session").unwrap();
+    assert!(app.screen().id("label:devbox not connected").is_err());
+    app.wait_for("text:2 running").unwrap();
+    app.type_text("id:term:devbox/t-07", "b").unwrap();
+    node.wait_call(&mut app, "machineInput", |d| d["text"] == "b");
+}
+
+/// Reconnect in a menu opened while devbox was away, pressed once it is back: nothing is asked and nothing is said.
+#[test]
+fn reconnect_in_a_menu_left_open_does_nothing_once_the_machine_is_back() {
+    let node = Node::new();
+    let (_store, mut app, _rows, _asked) = back_devbox(&node);
+    app.press("label:Tab far").unwrap();
+    devbox(&mut app, "lost");
+    app.right_click("label:Tab far").unwrap();
+    app.wait_for("text:Reconnect devbox").unwrap();
+    devbox(&mut app, "connected");
+    app.press("text:Reconnect devbox").unwrap();
+    node.never(&mut app, "machineConnect", |_| true);
+    assert!(!app.shows("No machine named"));
+}
+
+/// Narrow, the header keeps some 12 characters of the name; the tag stays whole, and Reconnect.
+#[test]
+fn a_narrow_pane_of_a_machine_that_is_away_keeps_the_sessions_name() {
+    const NAME: &str = "refunds-of-last-month";
+    // The window's width, its panes, and what the tag says: one of two at some 300 points, then one at some 480.
+    for (width, panes, says) in [
+        (620.0, json!([NAME, "near"]), "away"),
+        (492.0, json!([NAME]), "devbox not connected"),
+    ] {
+        let node = Node::new();
+        let (_store, mut app, _held) = devbox_window(
+            &node,
+            unknown,
+            NAME,
+            width,
+            json!([{ "split": "row", "panes": panes, "shown": true }]),
+        );
+        app.wait_for(&format!("label:Pane {NAME}")).unwrap();
+        devbox(&mut app, "lost");
+        let tag = format!("label:devbox not connected >> text:{says}");
+        app.wait_for(&tag).unwrap();
+        let name = rect(&app, &format!("label:Pane {NAME} >> text:{NAME}"));
+        let tag = rect(&app, &tag);
+        let again = rect(&app, "label:Reconnect devbox");
+        assert!(name.w >= 12.0 * 6.0, "{width}: {name:?}");
+        assert!(name.x + name.w <= tag.x, "{width}: {name:?} {tag:?}");
+        assert!(tag.x + tag.w <= again.x, "{width}: {tag:?} {again:?}");
+    }
+}
+
+/// A stopped session of a machine that is away: Start is off, in the pane and by any other way.
+#[test]
+fn nothing_starts_on_a_machine_that_is_not_connected() {
+    let node = Node::new();
+    let (_store, mut app, rows, asked) = back_devbox(&node);
+    app.press("label:Tab far").unwrap();
+    *rows.lock().unwrap() = json!({ "terminals": [] });
+    cut(&mut app);
+    app.wait_for("label:far is stopped").unwrap();
+    devbox(&mut app, "lost");
+    app.wait_for("text:devbox is not connected: this session starts there once it is")
+        .unwrap();
+    app.press("text:/^Start session$/").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(count(&asked, "terminal.open"), 0);
+    app.press("text:Reconnect devbox").unwrap();
+    node.wait_call(&mut app, "machineConnect", |d| d["name"] == "devbox");
+    devbox(&mut app, "connected");
+    app.press("text:/^Start session$/").unwrap();
+    app.wait(GONE / 2).unwrap();
+    assert_eq!(count(&asked, "terminal.open"), 1);
 }
 
 /// The session in front stays in front, with its Start: what is typed next never goes to the one beside it.

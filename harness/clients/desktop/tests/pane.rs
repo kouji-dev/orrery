@@ -599,3 +599,145 @@ fn typing_in_a_terminal_beside_a_focused_web_pane_takes_the_keys_back() {
         d["terminal"] == "t-02" && d["text"] == "\x1b\r"
     });
 }
+
+/// A window on `api server` with a web page beside it, the terminal in front, and the page's key.
+fn page_beside() -> (Node, Headless, String) {
+    let (node, mut app, _) = three_web(
+        json!([{ "split": "row", "panes": ["api server", "browser:page https://example.com/docs"], "shown": true }]),
+    );
+    show(&mut app, "payments", "api server +1");
+    let pane = web_pane_id(&node, &mut app);
+    app.wait(STEP).unwrap();
+    let key = format!("browser:page@{pane}");
+    (node, app, key)
+}
+const STEP: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The window's `view.focus`: where the person pressed (`Pass::pressed`).
+fn pressed(app: &mut Headless, told: Value) {
+    app.send_host_event("view.focus", told).unwrap();
+    app.wait(STEP).unwrap();
+}
+
+/// Shift+Enter is the window's own key for the terminal that has the keys: whether it reached it.
+fn terminal_has_the_keys(node: &Node, app: &mut Headless) -> bool {
+    let sent = |node: &Node| {
+        let new_line = |d: &&Value| d["terminal"] == "t-02" && d["text"] == "\x1b\r";
+        node.calls("input").iter().filter(new_line).count()
+    };
+    let before = sent(node);
+    app.press_key("shift+enter").unwrap();
+    app.wait(STEP).unwrap();
+    sent(node) > before
+}
+
+/// The pane in front, as the views read it.
+fn front(node: &Node) -> Value {
+    let desk = node.calls("focus").last().unwrap()["desk"].clone();
+    let panes = desk["panes"].as_array().unwrap();
+    panes.iter().find(|p| p["focused"] == true).unwrap()["id"].clone()
+}
+
+/// `Fmyb3p8s6zqxb`: a press in a view beside a terminal moves the frame and the keys to it, and a press on the
+/// terminal takes them back at once, not from the first key typed there.
+#[test]
+fn a_press_in_a_view_beside_a_terminal_and_one_back_on_it_move_the_frame() {
+    let (node, mut app, key) = page_beside();
+    let session = front(&node);
+    assert!(terminal_has_the_keys(&node, &mut app));
+    pressed(&mut app, json!({ "key": key }));
+    assert_eq!(front(&node), json!(key.rsplit('@').next()));
+    assert!(!terminal_has_the_keys(&node, &mut app));
+    let b = rect(&app, "id:term:t-02");
+    let given = node.calls("viewFocus").len();
+    pressed(
+        &mut app,
+        json!({ "key": null, "x": b.x + 20.0, "y": b.y + 20.0 }),
+    );
+    assert_eq!(front(&node), session);
+    assert!(terminal_has_the_keys(&node, &mut app));
+    // The press gave them: the host is not asked to.
+    assert_eq!(node.calls("viewFocus").len(), given);
+}
+
+/// Two terminals side by side, the program in the left one reading the mouse: a text marked in it, and a right click on
+/// it, bring the keys with the frame. (What is typed goes to the control nsh focused, not to the one framed.)
+#[test]
+fn a_drag_and_a_right_click_in_the_other_terminal_bring_its_keys() {
+    let (node, mut app, _) =
+        pair(json!([{ "split": "row", "panes": ["shell", "api server"], "shown": true }]));
+    let (left, right) = ("id:mouse:t-01", "id:term:t-02");
+    app.wait_for(right).unwrap();
+    app.send_host_event(
+        "terminal.output",
+        json!({ "terminal": "t-01", "seq": 0, "text": "\x1bc\x1b[?1000h\x1b[?1006h$ ", "reset": true }),
+    )
+    .unwrap();
+    app.wait_for(left).unwrap();
+    // The window tells of the press, then nsh of what it was.
+    let framed = |app: &mut Headless, term: &str| {
+        let b = rect(app, term);
+        pressed(
+            app,
+            json!({ "key": null, "x": b.x + 20.0, "y": b.y + 20.0 }),
+        );
+    };
+    let typed = |node: &Node, app: &mut Headless, key: &str, terminal: &str| {
+        app.press_key(key).unwrap();
+        node.wait_call(app, "input", |d| d["text"] == key)["terminal"] == terminal
+    };
+    framed(&mut app, right);
+    app.press(right).unwrap();
+    assert!(typed(&node, &mut app, "a", "t-02"));
+    framed(&mut app, left);
+    app.drag(left, point(Points(-60.0), Points(0.0))).unwrap();
+    app.wait(STEP).unwrap();
+    assert!(typed(&node, &mut app, "b", "t-01"), "after the drag");
+    framed(&mut app, right);
+    app.press(right).unwrap();
+    assert!(typed(&node, &mut app, "c", "t-02"));
+    framed(&mut app, left);
+    app.right_click(left).unwrap();
+    app.wait(STEP).unwrap();
+    assert!(typed(&node, &mut app, "d", "t-01"), "after the right click");
+    // The right terminal's program reads no mouse: its right click pastes, and brings the keys as well.
+    framed(&mut app, right);
+    app.right_click(right).unwrap();
+    app.wait(STEP).unwrap();
+    assert!(typed(&node, &mut app, "e", "t-02"), "after a paste");
+}
+
+/// A menu opened from the shell has the keys while it is open, and the view in front has them again after it.
+#[test]
+fn a_menu_gives_the_keys_back_to_the_view_in_front() {
+    let (node, mut app, key) = page_beside();
+    pressed(&mut app, json!({ "key": key }));
+    pressed(&mut app, json!({ "key": null, "x": 4.0, "y": 4.0 }));
+    assert_eq!(front(&node), json!(key.rsplit('@').next()));
+    node.never(&mut app, "viewFocus", |d| d["key"] == *key);
+    app.press("label:Pane actions").unwrap();
+    app.wait_for("text:Find in terminal").unwrap();
+    app.press("text:Find in terminal").unwrap();
+    // It opened a field: the field keeps them.
+    app.wait_for("label:Find in the terminal").unwrap();
+    node.never(&mut app, "viewFocus", |d| d["key"] == *key);
+    app.press_key("escape").unwrap();
+    pressed(&mut app, json!({ "key": key }));
+    pressed(&mut app, json!({ "key": null, "x": 4.0, "y": 4.0 }));
+    app.press("label:Pane actions").unwrap();
+    app.wait_for("text:Find in terminal").unwrap();
+    app.press_key("escape").unwrap();
+    node.wait_call(&mut app, "viewFocus", |d| d["key"] == *key);
+}
+
+/// A view that is in no pane (a sidebar section) gives the keys to the session shown after it; one that has them
+/// keeps them until then.
+#[test]
+fn a_session_shown_takes_the_keys_from_a_sidebar_view() {
+    let (node, mut app, _) = page_beside();
+    pressed(&mut app, json!({ "key": "notes:list" }));
+    assert!(!terminal_has_the_keys(&node, &mut app));
+    node.never(&mut app, "viewFocus", |_| true);
+    show(&mut app, "home", "shell");
+    node.wait_call(&mut app, "viewFocus", |d| d["key"].is_null());
+}

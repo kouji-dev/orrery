@@ -551,8 +551,6 @@ fn a_clean_folder_says_no_changes() {
     let repo = Arc::new(Mutex::new(Repo::default()));
     let mut app = dialog(repo);
     app.wait_for("text:No changes").unwrap();
-    app.wait_for(&format!("text:The working tree in {ROOT} is clean."))
-        .unwrap();
 }
 
 #[test]
@@ -1251,4 +1249,143 @@ fn a_notice_action_stays_in_its_view_and_runs_when_the_host_routes_the_press_bac
     app.wait(Duration::from_millis(100)).unwrap();
     assert!(app.screen().shows("ran 1"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+// ── The list changes while it is shown ────────────────────────────────────────────────────────────────────────────
+
+/// Twenty folders of five files, without the ones in `gone`, each file's added lines `lines` (0: a new file).
+fn many(gone: &[usize], lines: usize) -> (String, String, Vec<String>) {
+    let (mut status, mut numstat, mut rows) = (String::new(), String::new(), Vec::new());
+    for d in 0..20 {
+        let files: Vec<usize> = (0..5).filter(|f| !gone.contains(&(d * 5 + f))).collect();
+        if !files.is_empty() {
+            rows.push(format!("d{d:02} {}", files.len()));
+        }
+        for f in files {
+            // A file's own count changes with `lines`; every fourth one is new, with none.
+            if (d + f) % 4 == 0 {
+                status.push_str(&format!("?? d{d:02}/f{d:02}{f}.rs\0"));
+                rows.push(format!("f{d:02}{f}.rs A"));
+            } else {
+                let add = d * 5 + f + lines;
+                status.push_str(&format!(" M d{d:02}/f{d:02}{f}.rs\0"));
+                numstat.push_str(&format!("{add}\t0\td{d:02}/f{d:02}{f}.rs\0"));
+                rows.push(format!("f{d:02}{f}.rs +{add} M"));
+            }
+        }
+    }
+    (status, numstat, rows)
+}
+
+/// The changed files' list, by its scroll view, and what each 22-point row in view draws: its texts, left to right.
+fn list_rows(app: &Headless) -> (String, Vec<String>) {
+    let nodes = app.screen().layout_nodes();
+    let list = nodes
+        .iter()
+        .find(|n| {
+            n.scroll
+                .as_ref()
+                .and_then(|s| s.content_size)
+                .is_some_and(|c| c.height > n.bounds.size.height)
+                && n.bounds.origin.x.0 < 10.0
+        })
+        .expect("the list scrolls");
+    let (top, foot) = (
+        list.bounds.origin.y.0,
+        list.bounds.origin.y.0 + list.bounds.size.height.0,
+    );
+    let right = list.bounds.size.width.0;
+    let mut texts: Vec<(f32, f32, String)> = nodes
+        .iter()
+        .filter(|n| !n.hidden && n.bounds.origin.x.0 < right && n.bounds.size.width.0 > 0.0)
+        .filter_map(|n| {
+            let y = n.bounds.origin.y.0 + n.bounds.size.height.0 / 2.0;
+            let t = n.text.as_ref()?.text.text.clone();
+            (y > top + 22.0 && y < foot - 22.0 && !t.is_empty()).then_some((
+                y,
+                n.bounds.origin.x.0,
+                t,
+            ))
+        })
+        .collect();
+    texts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut rows: Vec<(f32, Vec<String>)> = Vec::new();
+    for (y, _, t) in texts {
+        match rows.last_mut() {
+            Some((at, row)) if y - *at < 11.0 => row.push(t),
+            _ => rows.push((y, vec![t])),
+        }
+    }
+    (
+        format!("view:{}", list.id),
+        rows.into_iter().map(|(_, r)| r.join(" ")).collect(),
+    )
+}
+
+#[test]
+fn a_list_that_changes_while_scrolled_draws_every_row_whole() {
+    let (status, numstat, mut all) = many(&[], 1);
+    let repo = Arc::new(Mutex::new(Repo {
+        status,
+        numstat,
+        ..Repo::default()
+    }));
+    let mut app = dialog(Arc::clone(&repo));
+    // As the window runs it: views out of sight are made over the next frames (a test makes them all at once).
+    app.engine().control().set_content_culling(true);
+    app.wait_for("text:100 changes").unwrap();
+    let whole = |app: &Headless, all: &[String], step: &str| {
+        let (_, drawn) = list_rows(app);
+        assert!(drawn.len() > 15, "{step}: {drawn:?}");
+        let from = all.iter().position(|r| *r == drawn[0]);
+        let want = from.map(|i| &all[i..(i + drawn.len()).min(all.len())]);
+        assert_eq!(
+            want,
+            Some(&drawn[..]),
+            "{step}: a row draws all it holds, and none is skipped"
+        );
+    };
+    whole(&app, &all, "first");
+    for step in 0..24_usize {
+        let (list, _) = list_rows(&app);
+        let by = [300.0, 700.0, -400.0, 250.0][step % 4];
+        let _ = app.scroll(&list, Points(by)); // At an end already: it stays.
+        // Files come and go in the folders in view and out of it, and some counts change.
+        let gone: Vec<usize> = (0..100)
+            .filter(|i| (i * 7 + step * 13) % 11 < step % 5)
+            .collect();
+        let (status, numstat, rows) = many(&gone, 1 + step / 3);
+        all = rows;
+        let reads = list_reads(&repo);
+        {
+            let mut r = repo.lock().unwrap();
+            (r.status, r.numstat) = (status, numstat);
+        }
+        app.press_key("r").unwrap();
+        if step % 3 == 0 {
+            // No session in front for a moment, twice, the second time before the rows out of sight are made.
+            for ms in [40, step as u64 * 2] {
+                let mut none = state_in(ROOT);
+                none["focused"] = Value::Null;
+                app.host().send("app.state", none).unwrap();
+                app.wait(Duration::from_millis(20)).unwrap();
+                app.host().send("app.state", state_in(ROOT)).unwrap();
+                app.wait(Duration::from_millis(ms)).unwrap();
+            }
+        }
+        if step % 2 == 0 {
+            let _ = app.scroll(&list, Points(-by / 2.0)); // As the answer comes.
+        }
+        for _ in 0..50 {
+            if list_reads(&repo) > reads {
+                break;
+            }
+            app.wait(Duration::from_millis(20)).unwrap();
+        }
+        // Read and shown again, then the rows out of sight made.
+        app.wait_for(&format!("text:{} changes", 100 - gone.len()))
+            .unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        whole(&app, &all, &format!("step {step}"));
+    }
 }

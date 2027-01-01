@@ -44,7 +44,6 @@ export function Notes(p: { notes: string }) {
         ),
       )}
       <View style={{ gap: 2, paddingTop: 8, borderTopWidth: 1, borderColor: ds.hair }}>
-        <Text style={{ color: palette.d, fontSize: 12 }}>Every release and its changes:</Text>
         <Text style={{ numberOfLines: 1, fontFamily: ds.mono, fontSize: 12, color: palette.ac }}>{RELEASES}</Text>
       </View>
     </View>

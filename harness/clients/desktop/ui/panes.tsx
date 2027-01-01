@@ -4,12 +4,12 @@
 import { cleanup, Text, untracked, View } from "nsh";
 import { Button, Close, Icon, IconButton, Muted, Tab, Tabs, ds, keymap, palette, fs, radius } from "@getorrery/app/ui";
 import { call, post } from "app/orrery.js";
-import { current, hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
+import { hiddenViews, sizes, viewFocus, views, type ViewInfo } from "app/state.js";
 import { showInPane, write } from "app/layout.js";
-import { focusExtra } from "app/panels.js";
-import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, popupSize, tabRows } from "./shell.js";
+import { GRIP, H, PANE_HEAD, W, belowH, belowOpen, belowView, belowViews, branchOf, centre, dirOf, dragging, dropOn, fileLayout, overlay, popupFrame, popupSize, sessionTab, tabRows } from "./shell.js";
 import { REGIONS, dropAt, draft, isChanges, order, place, rowsOf, shift, shortDir, type Lists, type Region, type Row } from "./arrange.js";
 import { home, sessions } from "./sessions.js";
+import { dialogOwner } from "./tabs.js";
 import { CommentsButton } from "./comments.js";
 
 // ── Moving the views (the keys `[layout]` has, written as the terminal's layout mode writes them) ─────────────
@@ -200,11 +200,11 @@ export function BelowPane() {
  * The popup's frame (decision 0160 §7) over the whole window, its backdrop dimming the rest: its title row here, the
  * view under it. `esc` or a press outside closes it. Changes is titled with its session, and says where.
  */
-/** For Changes, the shown session's directory (`~` for home) and branch, apart; undefined for another view. */
+/** For Changes, its session's directory (`~` for home) and branch, apart; undefined for another view. */
 const shownTerm = (v: ViewInfo) => {
-  // As the views are told: a stopped session in front is not `current()`.
-  const t = focusExtra.stopped?.() ?? current();
-  return isChanges(v) && t && t.kind !== "view" ? t : undefined;
+  // As the view is told: the session it opened on, whatever is in front since.
+  const on = isChanges(v) ? dialogOwner() : undefined;
+  return on?.session ? sessionTab(on.session) : undefined;
 };
 const popupTitle = (v: ViewInfo) => (shownTerm(v) ? `Changes · ${shownTerm(v)!.name}` : v.title);
 const dirNow = (v: ViewInfo) => (shownTerm(v) ? shortDir(dirOf(shownTerm(v)!), home()) : undefined);

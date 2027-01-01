@@ -86,6 +86,8 @@ import { diffLayout } from "./layout";
 
 /** An older app's kit has no `DiffStay`; there a patch read again keeps the scroll, not the change that is read. */
 const Diff = (kit as { DiffStay?: typeof kit.DiffStay }).DiffStay ?? DiffView;
+/** An older app's kit has no `Kept`: the same there. */
+const Kept = (kit as { Kept?: typeof kit.Kept }).Kept ?? ((p: { on: boolean; style?: any; children?: any }) => <View style={{ ...(p.style ?? {}), display: p.on ? "flex" : "none" }}>{p.children}</View>);
 const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const dir = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/") + 1));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -396,11 +398,27 @@ export default function DesktopReview() {
   });
   // Another folder's file of the same path is another file: made anew, from its top.
   const content = computed(() => (folder(), patchPane(shows(), shown())));
+  const filesPane = (
+    <Kept on={phase() === "files"} style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row", minHeight: 0 }}>
+      {/* Gives way first in a narrow pane: the diff keeps the room. */}
+      <View style={{ flexBasis: 240, flexShrink: 1, minWidth: 120, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
+        {fileList}
+        {newFiles() ? <View style={{ padding: 8 }}>{newFiles()}</View> : null}
+      </View>
+      <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
+        {title()}
+        {content()}
+      </View>
+    </Kept>
+  );
 
   return (
     <View style={{ flexGrow: 1, flexDirection: "column", backgroundColor: ds.bg }}>
       {header()}
-      <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row", minHeight: 0 }}>{body()}</View>
+      <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "row", minHeight: 0 }}>
+        {body()}
+        {filesPane}
+      </View>
       {threads ? null : queue()}
       {rowMenu()}
       {feedback() ? dialog() : null}
@@ -499,26 +517,14 @@ export default function DesktopReview() {
     return l && !l.ok ? l : { why: "", fix: "" };
   }
 
-  // Reads `phase()` only: the file list is made once (`fileList`) and placed here, never per pick, comment or keystroke.
+  /** What stands where the files are (`filesPane`), when there are none to show. Reads `phase()` only. */
   function body() {
     const p = phase();
-    if (p === "none") return quiet("feedback", "Open a session to review its changes.");
+    if (p === "none") return quiet("feedback", "No session open");
     if (p === "reading") return reading("Reading the diff…");
     if (p === "failed") return quiet(undefined, failed().why, failed().fix, <Button size="sm" text="Try again" onPress={() => void load()} />, "error");
     if (p === "empty") return quiet("check-circle", "No changes since the last commit.", undefined, <Button size="sm" text="Refresh" onPress={() => void load()} />);
-    return (
-      <View style={{ flexGrow: 1, flexDirection: "row", minHeight: 0 }}>
-        {/* Gives way first in a narrow pane: the diff keeps the room. */}
-        <View style={{ flexBasis: 240, flexShrink: 1, minWidth: 120, borderRightWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
-          {fileList}
-          {newFiles() ? <View style={{ padding: 8 }}>{newFiles()}</View> : null}
-        </View>
-        <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
-          {title()}
-          {content()}
-        </View>
-      </View>
-    );
+    return null;
   }
 
   /** A file's path (a rename's both), and as shown: cut in the middle, the whole as its tooltip (UX C21). */
@@ -751,7 +757,6 @@ export default function DesktopReview() {
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, color: palette.ink }}>
             {`Review · ${plural(cs.length, "comment")} in ${plural(groups.size, "file")}`}
           </Text>
-          <Text style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>sent as one turn</Text>
         </View>
         <Scroll style={{ flexShrink: 1 }}>
           <View style={{ flexDirection: "column", gap: 4 }}>
@@ -809,7 +814,6 @@ export default function DesktopReview() {
         onClose={close}
         footer={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Text style={{ numberOfLines: 1, flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: 12, color: palette.d }}>OK sends each agent its comments as one message</Text>
             <Button text="Cancel" icon="close" onPress={close} />
             <Button text={sending() ? "Sending…" : "OK"} icon="enter" kind="primary" disabled={!n || sending()} onPress={() => void send()} />
           </View>
@@ -821,7 +825,7 @@ export default function DesktopReview() {
             {q.map(group)}
           </View>
         ) : (
-          <Empty icon="feedback" text="Nothing queued" body="Comment on a line of the diff: the comments wait here until OK sends them to their agent." />
+          <Empty icon="feedback" text="Nothing queued" />
         )}
       </Modal>
     );

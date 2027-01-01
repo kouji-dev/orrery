@@ -5,19 +5,24 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 
 ## 0.30.22
 
+- Two accounts of Claude Code, Codex or pi at the same time: add one in **New session**, and each session says which it uses. Orrery never reads the sign-in. Before going back to an older version: it does not start a session on an added account.
+- Agents answer your comments in their threads, and say when they are done. You see the lines before and now, and only you resolve. A number, **your turn** and a line at the bottom of the window say where an answer waits. Update **Review**, **Changes** and **Files** from **Extensions**.
+- A session on a machine that is away says **not connected** in its header and in **Go to**, with **Reconnect** in place of Start and Stop. Its mark is a grey bar, and the count of what runs leaves it out. What you type there is no longer lost without a word.
 - **Review**, **Git graph** and **Pull requests** follow the folder again: they stopped seeing new changes until **Refresh**, once anything else in the app had changed.
 - The icons of `README`, `CHANGELOG`, `.log`, `.diff`, settings and document files have no black square behind them.
 - Round corners are round over a view: comments, menus, the session list, the update box, the **Changes** dialog and the panes. A dark or square corner showed there. Not on a Mac yet.
-- Fewer texts: lines that only said how to press, drag or click are gone from **Changes**, **Review**, **Files**, **Search** and the empty and stopped panes.
+- Fewer words on screen: the lines that told you how to use a button or what a page is for are gone, in **Changes**, **Review**, **Files**, **Search** and the empty and stopped panes too. In **Settings**, rest the pointer on a setting's name to read what it does.
 - **Files** opens files of any size: whole up to 20 MB, one part at a time over that, read only over 2 MB. A file with a great many changed lines no longer freezes it.
 - **Changes** opens files over 1 MB: up to 4 MB whole, and over that the changed lines with 3 around each. A new file over 4 MB has **Open in Files**. Update **Changes** and **Files** from **Extensions**.
 - The diff in **Changes** and **Review** stays where you are reading while your agent changes files; before, it could jump to the top. Update both from **Extensions**.
+- **Changes** and **Review**: rows no longer show blank when the list changes while you scroll. Update both from **Extensions**.
 - A comment in **Review** on a change further down a file names the right line; before, it could name another one. One you wrote before the update keeps the line it had: check it before you send it.
 - **Delete** with **Also remove its worktree** removes the worktree again; before, it stopped the session, then failed.
 - Delete first says what goes with the worktree, such as an ignored `.env`. The worktree stays, and Delete says why, when it holds files not committed, another session, a repository of its own or a link to a folder outside. A branch with commits that are not merged stays too.
 - On Windows, a worktree a program still uses is left whole, and the bottom of the window names the file in use.
 - A running node is found after the computer's clock is corrected, and `orrery node down` no longer forgets it. Restart a node started by an older version once.
 - Orrery's skill, installed by an earlier version and not edited, shows **Update available** instead of **Changed by you**.
+- With two terminals side by side, marking text in one or right-clicking it brings your keys there. Before, the frame moved and what you typed next went to the other one.
 - Drag over text in a session whose program reads the mouse, such as Claude Code, and `ctrl+c` copies all of it. Before, the selection ended after about one letter.
 - Your unsaved text is kept: **Files** and the language servers' Editor have it back after you switch dark or light, and after an extension updates. Update them from **Extensions**.
 - Every save in **Files** reads the disk first. If your agent changed the file meanwhile, it asks, also for a hidden tab and for Save all. Keep mine and Restore put the version on disk in Local history before they replace it.
@@ -36,12 +41,15 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - When a machine you reach over SSH or the relay restarts, its sessions show as stopped and **Start** opens them again; before, they read as running with nothing behind them.
 - A tab of **Review**, **Backlog** or another view shows its page again after a restart; before, it was empty until you opened it a second time.
 - **Changes** names its session, folder and branch when the session is stopped, and the views beside a stopped session stay on it.
+- A file, a view's tab and a dialog stay on the session they were opened on. Before, with sessions on two machines, a save went to the machine of the tab in front. When that session or its machine is gone, the save is refused and says what to do.
 - Deleting a session deletes its comments, and asks first when some were never sent. **Undo** brings both back.
 - **Allow** and **Deny** in Needs you show for commands, file edits and web fetches. Plans, questions and other prompts are answered in the conversation: press the row to open it. A machine whose Orrery is older shows no buttons until it is updated.
-- Pin a folder: right-click it and press **Pin**. Its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
+- The sidebar has groups: **Pinned** first, then **Apps**, the folders extensions fill, then **Others**. Drag a folder into **Pinned** to pin it. With nothing pinned and no app, the list looks as before.
+- **Describe it with your agent** is in the menu of a folder and of a session. The first press asks you, and says what is sent, to whom and when.
+- Pin a folder: right-click it and press **Pin**. Its row goes under **Pinned** in the sidebar, its tab stays open and first in the top bar, with a pin where the ✕ was, and it is not closed or deleted until you press **Unpin**. **Commands** has **Pin or unpin the folder in front**, and you can give it a key.
 - Before going back to an older version: it can close or delete a pinned folder, and it refuses `config-ade.toml` if you bound a key to `pin-folder`.
 - Each folder in the sidebar can say what it is: right-click it, **Description…**. Then every row has two lines; a folder you did not describe shows the folder its sessions share. Without a description the list looks as before.
-- A session says what it is for in its pane's header, its tab's tooltip and Go to: the line you write (right-click its tab, **Line…**), or the title its agent gives it. In Needs you a finished session shows it too.
+- A session says what it is for in its pane's header, its tab's tooltip and Go to: the description you write (right-click its tab, **Description…**), or the title its agent gives it. In Needs you a finished session shows it too.
 - The header of a session that waits shows its question, after **Asks:**, not only that there is one.
 - Stop and Delete end everything still running under the session's program, such as a dev server your agent started, so its port is free again. Programs that detached themselves, or that have a window of their own, are named at the bottom of the window with **End them**. A console window your agent opened (`start powershell`) ends with the session.
 - To keep a server after its session, leave the program with `exit` instead of pressing **Stop**.
@@ -53,7 +61,7 @@ build without its section (`pnpm release:desktop:local`). Write for the person u
 - No agent and no extension starts an agent that a repository's own extension declares.
 - An extension can have a folder of its own: its page fills the window, with no session around it, and its row has its icon. If you have **Browser**, version 0.2.0 brings its folder, pinned. For one more page, press the folder button in the bar of a web page beside a session. To be rid of the only one, right-click it: **Turn off Browser** turns off its pages beside your sessions too, with Undo.
 - Agents and extensions can make such a folder, never a pinned one: `browser.open-page` takes `place`. The bottom of the window says who made it, with **Open** and **Undo**. Only you pin, close or delete it.
-- Your agent can write the line of a folder and of a session, for those you did not write yourself. It is off. **Settings**, **Your agent** says what is sent, to which company and what pays before you say yes. Only Claude Code can today, and Anthropic's terms for this are not settled: read them first.
+- Your agent can write the description of a folder and of a session, for those you did not write yourself. It is off. **Settings**, **Your agent** says what is sent, to which company and what pays before you say yes. Only Claude Code can today, and Anthropic's terms for this are not settled: read them first.
 - **Settings**, **Cost** shows what those questions used: tokens, an estimated price and each question, by day, week, month or year. Your own sessions are not in it.
 - Before going back to an older version: 0.30.21 shows an extension's folder as an ordinary one with the page in a tab, and asks your agent nothing.
 - A pane's header shows the agent, and the model and effort it was started with.

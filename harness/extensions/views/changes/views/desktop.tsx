@@ -84,6 +84,8 @@ type Side = "old" | "new";
 type Point = { x: number; y: number };
 
 type Confirm = Question & { run: () => void };
+/** An older app's kit has no `Kept`: the same there. */
+const Kept = (kit as { Kept?: typeof kit.Kept }).Kept ?? ((p: { on: boolean; style?: any; children?: any }) => <View style={{ ...(p.style ?? {}), display: p.on ? "flex" : "none" }}>{p.children}</View>);
 type MenuItem = { text: string; icon: string; danger?: boolean; disabled?: boolean; run: () => void };
 type DeskRow = ReturnType<typeof deskRows>[number];
 type DirRow = Extract<DeskRow, { dir: true }>;
@@ -426,7 +428,7 @@ export default function DesktopChanges() {
   // made there is made anew. The `List` makes only the rows near the viewport and recycles them as it scrolls: a cell
   // is built again only when its entry's kind changes; otherwise its row reads the new entry through getters.
   const listPane = (
-    <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
+    <Kept on={fill() === "list"} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "row" }}>
       {/* `.ss-clist`: the list beside the diff, as wide as the border between them was dragged (`listWidth`). */}
       <View style={{ width: width(), flexShrink: 0, flexDirection: "column" }}>
         {head()}
@@ -446,7 +448,7 @@ export default function DesktopChanges() {
         {bar()}
         {content()}
       </View>
-    </View>
+    </Kept>
   );
   return (
     <View
@@ -460,7 +462,7 @@ export default function DesktopChanges() {
         </View>
       ) : fill() === "none" ? (
         <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
-          <Empty icon="branch" text="Open a session to see the changes in its folder." />
+          <Empty icon="branch" text="No session open" />
         </View>
       ) : fill() === "failed" ? (
         failed()
@@ -469,13 +471,11 @@ export default function DesktopChanges() {
           <Empty
             icon="check-circle"
             text="No changes"
-            body={`The working tree in ${cwd()} is clean.`}
             action={<Button size="sm" text="Refresh" onPress={() => void refresh()} />}
           />
         </View>
-      ) : (
-        listPane
-      )}
+      ) : null}
+      {listPane}
       {confirmSheet()}
       {rowMenu()}
       {nameSheet()}
@@ -625,7 +625,7 @@ export default function DesktopChanges() {
     if (what === "none")
       return (
         <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center" }}>
-          <Empty icon="diff" text="Pick a file to see its change." />
+          <Empty icon="diff" text="No file picked" />
         </View>
       );
     if (what === "folded")
@@ -634,7 +634,6 @@ export default function DesktopChanges() {
           <Empty
             icon="alert"
             text={`Large diff: ${grouped((picked()?.added ?? 0) + (picked()?.deleted ?? 0))} lines changed`}
-            body="It is folded so the dialog stays quick."
             action={
               <Button
                 size="sm"

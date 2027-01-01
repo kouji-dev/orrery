@@ -85,7 +85,8 @@ fn cost(app: &mut Headless) {
     app.press(&bar_icon(app, SETTINGS)).unwrap();
     app.wait_for("text:[keys] leader").unwrap();
     app.press("text:/^Cost$/ >> nth=0").unwrap();
-    app.wait_for("text:What Orrery asked your agent").unwrap();
+    // The page's title, beside its row in the list.
+    app.wait_for("text:/^Cost$/ >> nth=1").unwrap();
 }
 
 #[test]
@@ -157,8 +158,7 @@ fn cost_with_no_record_points_to_your_agent() {
         "no tiles of zeros, no range"
     );
     app.press("text:/^Your agent$/ >> nth=1").unwrap();
-    app.wait_for("text:The agent Orrery asks for a line of text")
-        .unwrap();
+    app.wait_for("text:[new-session.ask] on").unwrap();
 }
 
 #[test]

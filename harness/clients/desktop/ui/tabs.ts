@@ -5,18 +5,19 @@
 import { batch, computed, effect, signal, untracked } from "nsh";
 import { onChange } from "app/changed.js";
 import { call, explain, on, post } from "app/orrery.js";
-import { say, views, type ViewInfo } from "app/state.js";
+import { LOCAL, followed, machines, popup, say, tabs as terminals, views, type ViewInfo } from "app/state.js";
 import { question, type Question } from "./bits.js";
 import { confirm, start, stateOf } from "./lifecycle.js";
 import { plainLine } from "./lines.js";
-import { pinnedFirst, pinnedStays } from "./pins.js";
-import { drawnFolders, folderOf, folders, load, loaded, moveFolder, placeKinds, placesAway, removeFolder, savePlace, sessionFolders, sessions, setFolderOpen, setFolderPinned } from "./sessions.js";
+import { pinnedStays } from "./pins.js";
+import { drawnFolders, folderOf, folders, load, loaded, moveFolder, placeKinds, placesAway, removeFolder, savePlace, sessionFolders, sessions, setFolderOpen, setFolderPinned, shownFolders } from "./sessions.js";
 import { held, saveRefusal } from "./trouble.js";
-import { namesIn, theFiles, unsavedIn, unsavedLine, viewOnSession } from "./unsaved.js";
+import { namesIn, onOwner, theFiles, unsavedIn, unsavedLine, viewOnSession } from "./unsaved.js";
 import {
   closeItemIn,
   findPanesIn,
   movePaneIn,
+  noteIn,
   openItemIn,
   openPaneIn,
   paneKind,
@@ -24,9 +25,11 @@ import {
   showItemIn,
   updateItemIn,
   type Item,
+  type Owner,
   type Pane,
   type PaneOpts,
   besideIn,
+  bindIn,
   closeOthersIn,
   closePaneIn,
   closeRightIn,
@@ -35,6 +38,7 @@ import {
   followFolders,
   followIn,
   fromSaved,
+  goneIn,
   isExt,
   keepPlaces,
   openIn,
@@ -43,6 +47,7 @@ import {
   renamedIn,
   reorderIn,
   rereadIn,
+  sameMachine,
   splitIn,
   swapIn,
   tabWith,
@@ -88,8 +93,8 @@ export function tabFolder(t: DeskTab): string {
   const s = t.panes.find((p) => paneKind(p) === "terminal")?.session;
   return s ? folderOf(s) : (sessionFolders()[0]?.name ?? "");
 }
-/** The folders with a tab in the top bar, as it draws them: the pinned ones first, each group in the sidebar's order. */
-export const openFolders = () => pinnedFirst(drawnFolders().filter((f) => f.open)).map((f) => f.name);
+/** The folders with a tab in the top bar, in the sidebar's order. */
+export const openFolders = () => shownFolders().filter((f) => f.open).map((f) => f.name);
 const isPinned = (name: string) => untracked(folders).some((f) => f.name === name && f.pinned);
 /** The folder in front: the shown tab's, else the one last picked, else the first open one of sessions. */
 export function shownFolder(): string | null {
@@ -130,8 +135,8 @@ export function placeOf(name: string): { kind: string; icon?: string; page?: Pan
 /** The places whose page runs, by tab: shown since the app opened, or just made by `openFolder`, and not closed since. */
 const running = signal<ReadonlySet<string>>(new Set());
 const run = (tab: string) => untracked(running).has(tab) || running.set(new Set([...untracked(running), tab]));
-/** The tabs whose extension panes get a copy: all, but a place not opened yet. Nothing under a folder before the folders are known, nor a place before the kinds are. */
-export const runningTabs = () => liveTabs().filter((t) => !t.folder || (loaded() && (!viewOf(t.folder) || (placeKinds() !== null && running().has(t.id)))));
+/** The tabs whose extension panes get a copy: all, but a place not opened yet. None before the sessions are known (a copy asks its session's machine at once), nor a place before the kinds are. */
+export const runningTabs = () => (loaded() ? liveTabs().filter((t) => !viewOf(t.folder) || (placeKinds() !== null && running().has(t.id))) : []);
 export const inPlace = (t: DeskTab) => !!viewOf(t.folder);
 /** The place `pane` is the page of, by name. */
 export const placeWith = (pane: string): string | undefined => untracked(() => deskTabs().find((t) => inPlace(t) && t.panes.some((p) => p.id === pane))?.folder);
@@ -142,6 +147,90 @@ const mended = (next: Lay): Lay =>
     const lost = deskTabs().filter((t) => away(t) && !l.tabs.some((x) => x.id === t.id));
     return lost.length ? { ...l, tabs: [...l.tabs, ...lost] } : l;
   });
+
+// ── The session of an extension's pane, view tab and dialog (decision 0219). The rules are `arrange.ts`' ───────────
+
+/** The machine of a session: its row's, else its terminal's. */
+const machineOf = (name: string): string | undefined => {
+  const s = sessions().find((x) => x.name === name);
+  return s ? (s.machine ?? LOCAL) : terminals().find((t) => t.kind !== "view" && t.name === name)?.machine;
+};
+/** What a machine's name stands for now: its route, its address and the relay's id for it; undefined: it is not listed (yet). */
+const atOf = (name: string): string | undefined => {
+  const m = machines().find((x) => x.name === name && !x.unused);
+  return m && (m.local ? "" : [m.how, m.detail ?? m.ssh, m.id].join(" "));
+};
+const NONE: Owner = { session: "", machine: LOCAL };
+const owned = (session: string | undefined): Owner | undefined => {
+  const machine = session === undefined ? undefined : machineOf(session);
+  if (machine === undefined) return undefined;
+  const at = atOf(machine);
+  return { session: session!, machine, ...(at === undefined ? {} : { at }) };
+};
+/** For a restored pane alone in its tab: its folder's first session, when all of them are on one machine. */
+function alone(t: DeskTab): Owner | undefined {
+  const rows = sessions().filter((s) => folderOf(s.name) === tabFolder(t));
+  if (new Set(rows.map((s) => s.machine ?? LOCAL)).size > 1) return undefined;
+  return owned(rows[0]?.name) ?? NONE;
+}
+const bound = (l: Lay): Lay => untracked(() => (loaded() ? noteIn(bindIn(l, (t) => away(t) || inPlace(t), alone, owned), atOf) : l));
+/** Each tab's pane whose session the views follow (its id: a rename keeps it). */
+const had = new Map<string, string>();
+/** The session the views read: a view tab's own, else the focused terminal's. An extension's pane is no session: the views keep the one they had in this tab. */
+export function frontSession(): string | undefined {
+  const d = deskTabs().find((t) => t.id === shownTab());
+  if (d?.view) return d.view.owner?.gone ? undefined : d.view.owner?.session || undefined;
+  const ps = (d?.panes ?? []).filter((p) => !isExt(p));
+  const of = ps.find((p) => p.id === focusedPane()) ?? ps.find((p) => p.id === had.get(d!.id)) ?? ps[0];
+  for (const id of had.keys()) if (!deskTabs().some((t) => t.id === id)) had.delete(id);
+  if (of) had.set(d!.id, of.id);
+  return of?.session;
+}
+/** The session the views that follow the focus read, by the shell's last word to them. */
+const followedOwner = () => (followed() && followed()!.kind !== "view" ? owned(followed()!.name) : undefined);
+/** The last one there was: a panel still shows its files once it closed. */
+let lastFollowed: Owner | undefined;
+/** The session of what such a view opens. With none there, this computer; never for what is still shown of another machine: its calls are refused. */
+const inFront = (): Owner => followedOwner() ?? owned(frontSession()) ?? (lastFollowed && lastFollowed.machine !== LOCAL ? { ...lastFollowed, gone: true } : NONE);
+/** The dialog open now, as a view's tab: on the session in front as it opened, until it closes. */
+const dialog = signal<DeskTab | null>(null);
+/** The dialog `key` is on `session` (none given: the one in front). */
+export const dialogOn = (key: string, session?: string) =>
+  untracked(() => dialog.set({ id: "dialog", split: "row", panes: [], view: { key, title: "", owner: owned(session ?? frontSession()) ?? (session === undefined ? followedOwner() : undefined) } }));
+/** The session of the dialog open now, if it is on one. */
+export const dialogOwner = (): Owner | undefined => dialog()?.view?.owner;
+/** Follows the dialog as it opens and closes. */
+export const watchDialog = () =>
+  effect(() => {
+    const key = popup();
+    if (!key) return dialog.set(null);
+    if (untracked(dialog)?.view?.key !== key) dialogOn(key);
+  });
+/**
+ * The session of what a view opens (`o.of`: the pane it opens it beside; `from`: the view that asks): that pane's, else
+ * the view's own, else the one the view follows (`inFront`).
+ */
+export function ownerFor(of?: string, from?: string): Owner | undefined {
+  return untracked(() => {
+    const all = deskTabs().flatMap((t) => t.panes);
+    const pane = (of && all.find((p) => p.id === of)) || all.find((p) => isExt(p) && from?.endsWith(`@${p.id}`));
+    if (pane && isExt(pane)) return placeWith(pane.id) === undefined ? pane.owner : NONE;
+    const view = [...deskTabs(), dialog()].find((t) => t?.view?.owner && t.view.key === from)?.view;
+    // A terminal's pane whose session is not known: refused, not read here.
+    return pane ? (owned(pane.session) ?? { session: pane.session, machine: LOCAL, gone: true }) : (view?.owner ?? inFront());
+  });
+}
+/** What stands now on a session that went is marked, and what has none takes one. */
+function rebind() {
+  const l = now();
+  const next = bound(goneIn(l, owned));
+  if (next !== l) deskTabs.set(next.tabs);
+  followDialog((d) => noteIn(goneIn(d, owned), atOf));
+}
+function followDialog(f: (l: Lay) => Lay) {
+  const d = dialog();
+  if (d) dialog.set(f({ tabs: [d], shown: null, focus: null }).tabs[0]);
+}
 const unsaved = (p?: Pane) => (p?.items ?? []).filter((i) => i.dirty).map((i) => i.title);
 /** Why the person's close leaves a place there, said. True: it is one. */
 function stays(name: string | undefined): boolean {
@@ -194,7 +283,7 @@ function apply(next: Lay | string) {
     return f ? { ...t, folder: f } : t;
   });
   let shown, focus;
-  ({ tabs, shown, focus } = mended({ tabs, shown: next.shown, focus: next.focus }));
+  ({ tabs, shown, focus } = bound(mended({ tabs, shown: next.shown, focus: next.focus })));
   untracked(() => {
     // The shown tab closed: the folder stays in front, on the tab it showed before or on none. Never a jump to another folder.
     const front = tabs.find((t) => t.id === shown);
@@ -283,9 +372,10 @@ function showSessions(name?: string | null) {
 }
 /**
  * Pins or unpins a folder, and says so. Nothing moves before the host's answer: one move, and none on a refusal. The
- * folder in front stays in front. Resolves whether it was done.
+ * folder in front stays in front. `at`: a drag, which puts it above the folder `before` in the same save. Resolves
+ * whether it was done.
  */
-export function pinFolder(name: string, pinned: boolean): Promise<boolean> {
+export function pinFolder(name: string, pinned: boolean, at?: { before: string | null }): Promise<boolean> {
   const no = saveRefusal();
   if (no) return (say(`✗ ${name} is ${pinned ? "not pinned" : "still pinned"}: ${no}`), Promise.resolve(false));
   // The window cannot change a repository's list of folders (its menu has Pin off; this is `pin-folder`'s way here).
@@ -294,7 +384,7 @@ export function pinFolder(name: string, pinned: boolean): Promise<boolean> {
   // Held by name: with no tab shown and none picked, the front is the bar's first folder, which a pin changes.
   const front = untracked(shownFolder);
   if (front !== null) frontFolder.set(front);
-  return setFolderPinned(name, pinned).then(
+  return (at ? moveFolder(name, at.before, pinned) : setFolderPinned(name, pinned)).then(
     () => (say(pinned ? `✓ ${name} is pinned: it stays open, first in the top bar` : `✓ ${name} is unpinned`), true),
     (e) => (say(`✗ ${explain(e)}`), false),
   );
@@ -361,14 +451,14 @@ const takeSaid = (s: any) => {
 on("view.shared", takeSaid);
 // What was said before this shell started (a reload): the host kept it.
 call<any[]>("viewShared").then((all) => (all ?? []).forEach(takeSaid), () => undefined);
-/** Every file not saved now, `[what holds it, its name]`: the open panes' items, then what loaded extensions say. */
-const unsavedFiles = () => [
-  ...deskTabs().flatMap((t) => t.panes.flatMap((p) => (p.items ?? []).filter((i) => i.dirty).map((i) => [`${p.id} ${i.id}`, i.title]))),
+/** Every file not saved now, `[what holds it, its name]`: the open panes' items, then what loaded extensions say. `only`: one extension's. */
+const unsavedFiles = (only?: string) => [
+  ...deskTabs().flatMap((t) => t.panes.filter((p) => !only || p.kind?.startsWith(`${only}:`)).flatMap((p) => (p.items ?? []).filter((i) => i.dirty).map((i) => [`${p.id} ${i.id}`, i.title]))),
   // Named by its extension, as its notices are: nothing in the window shows that file's name.
-  ...Object.entries(said()).flatMap(([ext, names]) => (views().some((v) => v.ext === ext) ? names.map((name) => [ext, `${ext}: ${name}`]) : [])),
+  ...Object.entries(said()).flatMap(([ext, names]) => ((!only || ext === only) && views().some((v) => v.ext === ext) ? names.map((name) => [ext, `${ext}: ${name}`]) : [])),
 ];
-/** Their names: what every way out asks about, and what the host holds an update back for (`orrery.unsaved`). */
-export const unsavedNow = () => unsavedFiles().map(([, name]) => name);
+/** Their names: what every way out asks about, and what the host holds an update back for (`orrery.unsaved`). `only`: one extension's. */
+export const unsavedNow = (only?: string) => unsavedFiles(only).map(([, name]) => name);
 /** The quit's question was asked and not answered. */
 let quitting = false;
 /** Quitting: the unsaved files ask first, in one question however often it is asked; `go` runs once answered yes (at once when none). */
@@ -413,23 +503,34 @@ export function focusToward(side: Edge) {
   const i = t.panes.findIndex((p) => p.id === l.focus) + (side === "left" || side === "top" ? -1 : 1);
   if (i >= 0 && i < t.panes.length) focusPane(t.panes[i].id);
 }
-/** A view tab's session (UX A23): the one in front when it was opened, named in its title. Forgets closed tabs. */
-const viewFor = new Map<string, string>();
-export const viewSessionOf = (tab: string) => viewFor.get(tab);
-/** A view's tab read back from `[[tabs]]`, shown for the first time: on `session`, the one in front until then. */
+/**
+ * A view's tab read back from `[[tabs]]`, shown for the first time: on `session`, the one in front until then; none
+ * (the first tab in front), on the one a pane alone in its folder takes. It never follows the front: neither known, its calls are refused.
+ */
 export function onSession(tab: string, session: string | undefined) {
-  if (!session) return;
-  viewFor.set(tab, session);
   const l = now();
-  apply({ ...l, tabs: l.tabs.map((t) => (t.id === tab && t.view ? { ...t, view: { ...t.view, title: `${t.view.title} · ${session}` } } : t)) });
+  const t = l.tabs.find((x) => x.id === tab);
+  const owner = untracked(() => owned(session) ?? (t && alone(t)));
+  if (t?.view && owner) apply(onOwner(l, tab, t.view.title, owner));
 }
-/** A view's tab (a view placed `tab`), on the session in front; shows the one already open, moved to that session. */
+/**
+ * A view's tab (a view placed `tab`), on the session in front; shows the one already open, moved to that session. Not
+ * while its extension says something is unsaved: on another session a save would write over that one's file of the same path.
+ */
 export function openViewTab(key: string, title: string) {
   const l = now();
-  const { lay, session } = viewOnSession(l, viewIn(l, key, title, fresh), title);
-  for (const id of viewFor.keys()) if (!lay.tabs.some((t) => t.id === id)) viewFor.delete(id);
-  if (session && lay.shown) viewFor.set(lay.shown, session);
-  apply(lay);
+  const opened = viewIn(l, key, title, fresh);
+  const view = (x: Lay) => x.tabs.find((t) => t.view?.key === key)?.view;
+  const moved = untracked(() => {
+    const next = viewOnSession(l, opened, title, owned);
+    return view(next)?.owner ? next : onOwner(next, next.shown!, title, inFront());
+  });
+  const [was, to] = [view(l)?.owner, view(moved)!.owner!];
+  const names = untracked(said)[key.split(":")[0]] ?? [];
+  if (!was || !names.length || (was.gone ? sameMachine(was, to) : was.session === to.session)) return apply(moved);
+  const named = (o: Owner) => (o.machine === LOCAL ? o.session || LOCAL : `${o.session} on ${o.machine}`);
+  apply(opened);
+  say(`✗ ${title} stays on ${named(was)}: ${unsavedLine(names)} Save first, then open it again from ${named(to)}.`);
 }
 
 // ── Extension panes (decision 0184): the kinds the host says are installed, and the moves a view asks for ────────
@@ -544,6 +645,16 @@ export function askDiscard(dirty: string[], go: () => void, words?: (names: stri
       no: () => done(false),
     }),
   );
+}
+/**
+ * Turning extensions off, updating or removing them closes their views: asks first when one holds something unsaved, or
+ * when there is `more` to say. `loss`: what becomes of the unsaved text. `last`: the question's last sentence.
+ */
+export function askExts(exts: readonly string[], q: { title: string; yes: string; more?: string; loss?: string; last?: string }, go: () => void) {
+  const names = untracked(() => exts.flatMap((e) => unsavedNow(e))).map(shownName);
+  if (!names.length && !q.more) return go();
+  const unsaved = names.length ? `${unsavedLine(names)} ${q.loss ?? "Save first, or they are lost."}` : "";
+  confirm({ title: q.title, text: [q.more, unsaved, q.last].filter(Boolean).join(" "), yes: q.yes, act: go });
 }
 /** An item closed; one with unsaved changes asks first. Resolves whether it closed. */
 export function closeExtItem(pane: string, item: string): Promise<boolean> {
@@ -678,6 +789,7 @@ export async function readAgain(): Promise<void> {
       unchecked = [];
       restore = null;
       ready = true;
+      rebind();
     });
   } finally {
     again--;
@@ -715,9 +827,23 @@ export function watchTabs() {
       if (unchecked.length) apply(followIn(now(), unchecked.filter((n) => !after.some((s) => s.name === n)), []));
       unchecked = [];
       restored();
-      if (before && !again) apply(followIn(now(), before, after));
+      if (before && !again) {
+        const was = before;
+        apply(followIn(now(), was, after));
+        followDialog((d) => followIn(d, was, after));
+      }
     });
     before = after;
+  });
+  effect(() => {
+    const on = followedOwner();
+    if (on) lastFollowed = on;
+  });
+  // After the names are followed: a session with no row ended, one moved to another machine, a restored pane has none yet.
+  // And a machine taken away and added again under its name, with another address.
+  effect(() => {
+    sessions(), terminals(), machines();
+    if (loaded()) untracked(() => again || rebind());
   });
   let rows: FolderRow[] | null = null;
   effect(() => {

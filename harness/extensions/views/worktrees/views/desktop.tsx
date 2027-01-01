@@ -215,7 +215,7 @@ export default function DesktopWorktrees() {
   );
 
   function body() {
-    if (!cwd()) return <Empty icon="branch" text="No session open" body="Open a session in a git repository to see its worktrees." />;
+    if (!cwd()) return <Empty icon="branch" text="No session open" />;
     const l = listed();
     if (!l) return <View style={{ padding: 12 }}><Loading text="Reading worktrees…" rows={3} /></View>;
     if (!l.ok) return <Empty tone="error" text={l.why} body={l.fix} action={<Button text="Try again" icon="refresh" onPress={() => void load()} />} />;

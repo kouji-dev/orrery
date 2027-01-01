@@ -174,7 +174,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 /// What waits, or whether a thread answers it, changed.
 static CHANGED: Condvar = Condvar::new();
 /// Moves when the app quits: what runs is ended.
-static ENDED: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
+pub(crate) static ENDED: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 impl Core {
     /// Asks the person's agent. Returns at once; `reply` is called on another thread, or here when the question is
@@ -581,7 +581,7 @@ fn no_folder(e: &io::Error) -> Refusal {
 }
 
 /// `<home>/ask/empty`, where a question's program starts: no repository's settings, hooks or instructions are there.
-fn empty_folder(home: &Path) -> io::Result<PathBuf> {
+pub(crate) fn empty_folder(home: &Path) -> io::Result<PathBuf> {
     let dir = home.join("ask").join("empty");
     std::fs::create_dir_all(&dir)?;
     if std::fs::read_dir(&dir)?.next().is_some() {
@@ -638,10 +638,16 @@ fn sign(
     said
 }
 
-/// The launcher's program with `args`: the app's environment without what says "you run in a session", and the
-/// question's own variables on top.
+/// The launcher's program with `args`, and the question's own variables on top of [`outside`]'s.
 fn command(f: &Found, how: &LauncherAsk, args: &[String], folder: &Path) -> Command {
-    let program = extensions::on_path(&extensions::program(&f.launcher.command, &f.dir));
+    let mut cmd = outside(&f.launcher, &f.dir);
+    cmd.args(args).envs(&how.env).current_dir(folder);
+    cmd
+}
+
+/// The program of `l`, in `dir`, with the app's environment without what says "you run in a session".
+pub(crate) fn outside(l: &LauncherDecl, dir: &Path) -> Command {
+    let program = extensions::on_path(&extensions::program(&l.command, dir));
     let mut cmd = tokio_command(program);
     for (name, _) in std::env::vars_os() {
         if name
@@ -652,18 +658,17 @@ fn command(f: &Found, how: &LauncherAsk, args: &[String], folder: &Path) -> Comm
             cmd.env_remove(name);
         }
     }
-    cmd.args(args).envs(&how.env).current_dir(folder);
     cmd
 }
 
-struct Out {
+pub(crate) struct Out {
     /// It ended with exit code 0.
-    ok: bool,
-    out: Vec<u8>,
-    err: Vec<u8>,
+    pub ok: bool,
+    pub out: Vec<u8>,
+    pub err: Vec<u8>,
 }
 
-enum End {
+pub(crate) enum End {
     Start(io::Error),
     Timeout,
     TooMuch,
@@ -672,7 +677,7 @@ enum End {
 }
 
 /// Runs `cmd` with `input` on its standard input. Whatever ends the wait ends the program and all it started.
-async fn run(
+pub(crate) async fn run(
     mut cmd: Command,
     input: Vec<u8>,
     limit: Duration,

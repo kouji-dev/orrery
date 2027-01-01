@@ -914,11 +914,17 @@ fn agent(t: &Value) -> Value {
     })
 }
 
-/// What a Rust view's `state()` reads: the state a JSX view gets ([`crate::host::app_state`], decision 0157 parity:
+/// What a Rust view's `state()` reads: the state a JSX view gets ([`crate::host::state_for`], decision 0157 parity:
 /// `desk`, `machines`, `projects`, `savedAgents`), read as `@getorrery/app` reads it (`agents`, `tabs` and `focused`
 /// as the SDK's, the theme as [`theme`]), with the extension's settings and the view's props.
-fn rust_state(s: &crate::host::Shared, desktop: bool, settings: &Value, props: Value) -> Value {
-    let mut state = crate::host::app_state(s);
+fn rust_state(
+    s: &crate::host::Shared,
+    key: &str,
+    desktop: bool,
+    settings: &Value,
+    props: Value,
+) -> Value {
+    let mut state = crate::host::state_for(s, key);
     let tabs = s.tabs.as_array().cloned().unwrap_or_default();
     let is_view = |t: &Value| t["kind"] == "view";
     state["agents"] = tabs.iter().filter(|t| !is_view(t)).map(agent).collect();
@@ -930,7 +936,8 @@ fn rust_state(s: &crate::host::Shared, desktop: bool, settings: &Value, props: V
             json!({ "id": t["terminal"], "title": t["name"], "kind": "agent", "agent": t["terminal"] })
         })
         .collect();
-    state["focused"] = Some(&s.focus)
+    let on = state["focused"].take();
+    state["focused"] = Some(&on)
         .filter(|f| f.is_object() && !is_view(f))
         .map_or(Value::Null, agent);
     state["theme"] = theme(desktop, &s.theme);
@@ -953,7 +960,14 @@ impl bindings::orrery::view::app::Host for Guest {
             .get(&self.bridge.key)
             .cloned()
             .unwrap_or_else(|| json!({}));
-        rust_state(&s, self.bridge.desktop, &self.settings, props).to_string()
+        rust_state(
+            &s,
+            &self.bridge.key,
+            self.bridge.desktop,
+            &self.settings,
+            props,
+        )
+        .to_string()
     }
 
     fn run(&mut self, name: String, args: Vec<String>) -> Outcome {
@@ -1221,7 +1235,13 @@ mod tests {
             { "terminal": "v1", "name": "Notes", "kind": "view", "view": "notes:pad" },
         ]);
         s.focus = s.tabs[0].clone();
-        let state = rust_state(&s, true, &json!({ "k": "v" }), json!({ "__shown": true }));
+        let state = rust_state(
+            &s,
+            "notes:pad",
+            true,
+            &json!({ "k": "v" }),
+            json!({ "__shown": true }),
+        );
         for key in crate::host::app_state(&s).as_object().unwrap().keys() {
             assert!(state.get(key).is_some(), "{key} is missing: {state}");
         }

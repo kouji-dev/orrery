@@ -195,10 +195,7 @@ pub fn refresh(core: &Core) {
     let saved = read(&core.workspace);
     let mut s = core.shared.lock();
     s.saved = saved;
-    let state = crate::host::app_state(&s);
-    for channel in core.registry.lock().channels.values() {
-        let _ = channel.send("app.state", state.clone());
-    }
+    crate::host::tell_state(&s, &core.registry.lock());
 }
 
 /// The shell's `orrery.migration` (`{ op: "check" | "import" | "skip" }`, each

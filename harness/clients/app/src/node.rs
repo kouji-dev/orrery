@@ -395,6 +395,13 @@ impl Node {
         self.known.lock().lacks(t)
     }
 
+    /// Whether the node said that it knows `name`. One that has not said what it knows does not.
+    #[must_use]
+    pub fn lists(&self, name: &str) -> bool {
+        let known = self.known.lock();
+        known.requests.as_ref().is_some_and(|r| r.contains(name))
+    }
+
     /// Send `request` and wait for nothing: what is typed. The node answers one connection's requests in the
     /// order sent, so keys stay in order; its reply (and a refusal, an exited terminal's) is dropped. Waiting for
     /// each reply before the next key held a burst back by a round trip a key.

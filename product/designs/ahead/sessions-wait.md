@@ -5,7 +5,7 @@ request reviews and checks) is designed to its interfaces and its security. Run 
 
 Paths are under `harness/` unless they start with `docs-site/`, `design/`, `docs/` or `product/`. Code was read and web
 pages were opened on 2026-12-31 in the worktree `improvements`, with other runs' uncommitted work in it; run 1 was read again
-against `loop-b`, where run 32 (`product/designs/run32.md`) is being written. **Nothing was built, and no agent was started.**
+against `loop-b`, where run 32 (`product/designs/run33.md`) is being written. **Nothing was built, and no agent was started.**
 Line numbers move with run 32: go by the names. `gh` 2.93.0 was asked only for its own help.
 
 The words that decide: "one part any extension uses (wait for something, then type into a session)", "no second kind of

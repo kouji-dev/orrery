@@ -4,6 +4,7 @@
 
 mod common;
 
+mod accounts;
 mod addons;
 mod asks_wait;
 mod boot;
@@ -51,6 +52,7 @@ mod rail;
 mod rail_logo;
 mod review_view;
 mod screens;
+mod search_view;
 mod send_text;
 mod session_actions;
 mod session_create_remove;

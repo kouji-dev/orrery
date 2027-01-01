@@ -349,6 +349,44 @@ async fn a_hidden_variable_is_not_inherited() {
     assert!(!said.contains("sk-secret"), "{said}");
 }
 
+/// What a session's commands are given on top is in the environment they inherit, not in one given whole, and no
+/// `Debug` of the broker shows a value.
+#[tokio::test]
+async fn child_env_is_added_to_an_inherited_environment_only() {
+    let mut fx = Fixture::new();
+    let added = std::collections::BTreeMap::from([("ORRERY_TEST_ADDED".into(), "a-proof".into())]);
+    fx.broker = fx.broker.with_child_env(added.into());
+    let shown = format!("{:?}", fx.broker);
+    assert!(
+        shown.contains("ORRERY_TEST_ADDED") && !shown.contains("a-proof"),
+        "{shown}"
+    );
+    let whole: std::collections::BTreeMap<String, String> = ["PATH", "SystemRoot", "ComSpec"]
+        .into_iter()
+        .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
+        .collect();
+    #[cfg(windows)]
+    let line = "echo [%ORRERY_TEST_ADDED%]";
+    #[cfg(not(windows))]
+    let line = "echo [$ORRERY_TEST_ADDED]";
+    for (env, given) in [(std::collections::BTreeMap::new(), true), (whole, false)] {
+        let mut spec = SpawnSpec::shell(line);
+        spec.env = env;
+        let token = spawn_token(&fx, &spec);
+        let Ok(child) = fx
+            .broker
+            .spawn(token, spec, &ToolBudget::new(30_000, 1 << 20))
+            .await
+        else {
+            eprintln!("skipped: could not spawn a shell here");
+            return;
+        };
+        let out = child.wait().await.expect("it finishes");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(said.contains("[a-proof]"), given, "{said}");
+    }
+}
+
 /// A repository (or the agent itself) puts a program in the folder a command runs in: its bare name never starts it,
 /// from the line, a shell below it, or with an environment given with the call. Named with its folder it still runs.
 #[cfg(windows)]

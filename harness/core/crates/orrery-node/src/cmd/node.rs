@@ -298,6 +298,34 @@ pub(crate) struct Hosting {
     ledger: OnceLock<Arc<HostLedger>>,
     /// The node's table, so a hibernated session that wakes takes its place.
     table: OnceLock<Weak<Sessions>>,
+    /// `orrery node run` only: as whom a session's own commands call this node (`serve` is none a command reaches).
+    speaks: OnceLock<Speaks>,
+}
+
+/// What a node gives the commands of its sessions, so that `orrery command` in them speaks for their session, as in
+/// a terminal of the node.
+struct Speaks {
+    /// The node's id.
+    node: String,
+    /// The same the node checks a caller against.
+    proofs: Arc<orrery_transport::actions::Proofs>,
+}
+
+impl Speaks {
+    /// The variables of the commands of session `id`.
+    fn env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
+        use crate::terminal::{NODE_ID_ENV, PROOF_ENV, SESSION_ENV};
+        let path = crate::terminal::path_to_orrery(None).and_then(|p| p.into_string().ok());
+        [
+            (SESSION_ENV, id.to_owned()),
+            (NODE_ID_ENV, self.node.clone()),
+            (PROOF_ENV, self.proofs.of(id)),
+        ]
+        .into_iter()
+        .chain(path.map(|p| ("PATH", p)))
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect()
+    }
 }
 
 impl Hosting {
@@ -345,7 +373,18 @@ impl Hosting {
             flag_consent: cli.consent.map(Into::into),
             ledger: OnceLock::new(),
             table: OnceLock::new(),
+            speaks: OnceLock::new(),
         }
+    }
+
+    /// The node's setup for the session clients call `id`: its commands speak for it. `None`, for one whose asker chose
+    /// no id: nobody could name it beforehand, so nobody shows it as a session of theirs.
+    fn setup_of(&self, id: Option<&str>) -> Setup {
+        let mut setup = self.setup.clone();
+        if let Some((speaks, id)) = self.speaks.get().zip(id) {
+            setup.child_env = speaks.env(id).into();
+        }
+        setup
     }
 
     /// What the layers on disk say **now**, for a session starting in
@@ -779,7 +818,9 @@ impl Hosting {
         record: &HostRecord,
         hub: &orrery_transport::Hub,
     ) -> Result<NodeSession, String> {
-        let mut setup = self.setup.clone();
+        // An id that is not the kernel's was chosen by who asked for the session.
+        let chosen = (record.id != record.kernel).then_some(record.id.as_str());
+        let mut setup = self.setup_of(chosen);
         setup.session = orrery_harness::resume::SessionChoice::Resume(record.kernel.clone());
         setup.workspace.clone_from(&record.prepared.workspace);
         setup.state_dir.clone_from(&record.store);
@@ -1344,7 +1385,7 @@ impl SessionFactory for NewSessions {
             )?
         };
         prepared.profile = self.0.named(spec.agent.as_deref());
-        let mut setup = self.0.setup.clone();
+        let mut setup = self.0.setup_of(chosen.as_deref());
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
         // The profile the session names, resolved for it (decision 0061 §4).
@@ -1734,6 +1775,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             Err(why) => fail(Exit::Kernel, format!("egress gate: {why}")),
         }
     }
+    not_on_an_account("run");
+    // Typed in a session's terminal. No thread of this process runs yet.
+    orrery_platform::forget_vars(of_a_terminal());
     let dir = node_dir();
     wait_for_predecessor();
     if let Some(file) = running(&dir) {
@@ -1760,6 +1804,12 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     // runner that cannot start stops the node, saying why).
     let containerised = hosting.node.sessions != orrery_config::node::SessionsWhere::Host;
     let stop = Arc::new(tokio::sync::Notify::new());
+    // One secret for this run: the terminals, the sessions' own commands, and the check of who calls.
+    let proofs = Arc::new(orrery_transport::actions::Proofs::new());
+    let _ = hosting.speaks.set(Speaks {
+        node: key.fingerprint(),
+        proofs: Arc::clone(&proofs),
+    });
     // Kept to tell it the address the node listens on: a view's fetch never reaches the node itself.
     let views = Arc::new(
         orrery_transport::view::Views::new(installed_manifests(
@@ -1786,8 +1836,11 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             // Any command in a pseudo-terminal, and a view's machine calls
             // (decisions 0145, 0143).
             .with_terminals(Arc::new(
-                crate::terminal::TerminalTable::new().with_node(key.fingerprint()),
+                crate::terminal::TerminalTable::new()
+                    .with_node(key.fingerprint())
+                    .with_proofs(Arc::clone(&proofs)),
             ))
+            .with_proofs(proofs)
             .with_views(views.clone())
             .with_stop({
                 let stop = Arc::clone(&stop);
@@ -2094,6 +2147,7 @@ pub fn up_with(cli: &Cli, install: bool, argv: Vec<String>) -> ! {
             .eprint();
         Exit::Ok.exit()
     }
+    not_on_an_account("up");
 
     if let Err(e) = std::fs::create_dir_all(&dir) {
         fail(
@@ -2405,16 +2459,53 @@ fn spawn_detached_env(
     command(true).or_else(|_| command(false))
 }
 
-/// The command that starts the node. Never with the variable that says which session's terminal started it: it is no part
-/// of that session, and what it starts neither. Never with the variable that keeps `cmd`
+/// What a session's terminal tells its programs of itself.
+const OF_A_SESSION: [&str; 6] = [
+    crate::terminal::TERMINAL_ENV,
+    crate::terminal::TERMINAL_RUN_ENV,
+    crate::terminal::SESSION_ENV,
+    crate::terminal::NODE_ID_ENV,
+    crate::terminal::PROOF_ENV,
+    crate::terminal::ACCOUNT_VARS_ENV,
+];
+
+/// What a node leaves behind when it is started from a session's terminal: it is no part of that session, nor of a tmux
+/// around it, and what it starts neither.
+fn of_a_terminal() -> impl Iterator<Item = &'static str> {
+    OF_A_SESSION
+        .into_iter()
+        .chain(orrery_cli_core::cmd::cluster::MULTIPLEXERS.map(|(name, _)| name))
+}
+
+/// No node starts from a session on an added account: the person's own values of what the account moved and took away are
+/// not there to give back, and every session on the usual account would run without them.
+fn not_on_an_account(verb: &str) {
+    if std::env::var_os(crate::terminal::ACCOUNT_VARS_ENV).is_some_and(|v| !v.is_empty()) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(
+                "this terminal is a session on another account, and a node started here would keep it from your usual one",
+            )
+            .note("its variables are the account's, not yours")
+            .step(
+                "in a terminal outside Orrery, or a session on your usual account",
+                format!("orrery node {verb}"),
+            ),
+        );
+    }
+}
+
+/// The command that starts the node, without [`of_a_terminal`]. Never with the variable that keeps `cmd`
 /// from looking for programs in its folder, whoever starts it: the node's
 /// terminals would inherit it, and a person's own `cmd` is left as it is.
 fn detached(exe: &Path, args: &[String], vars: &[(&str, &str)]) -> std::process::Command {
     let mut cmd = orrery_ext_api::proc::command(exe);
     cmd.args(args)
         .env_remove(HOP_ENV)
-        .env_remove(crate::terminal::TERMINAL_RUN_ENV)
         .envs(vars.iter().copied());
+    for name in of_a_terminal() {
+        cmd.env_remove(name);
+    }
     if let Some((name, _)) = <Os as orrery_platform::Env>::NO_CURRENT_DIR_LOOKUP {
         cmd.env_remove(name);
     }
@@ -3214,13 +3305,45 @@ mod tests {
         );
     }
 
-    /// `orrery node up` typed in a session: the node is not named among what that session left.
+    /// `orrery node up` typed in a session: the node is not named among what that session left, and hands neither its
+    /// name nor its proof to what the node starts.
     #[test]
-    fn a_node_started_from_a_session_is_not_of_it() {
+    fn a_node_started_from_a_session_keeps_none_of_it() {
         let cmd = detached(Path::new("orrery"), &[], &[]);
-        assert!(
-            cmd.get_envs()
-                .any(|(k, v)| k == crate::terminal::TERMINAL_RUN_ENV && v.is_none())
+        for name in [
+            "ORRERY_TERMINAL",
+            "ORRERY_TERMINAL_RUN",
+            "ORRERY_SESSION",
+            "ORRERY_NODE_ID",
+            "ORRERY_SESSION_PROOF",
+            "TMUX",
+        ] {
+            assert!(
+                cmd.get_envs().any(|(k, v)| k == name && v.is_none()),
+                "{name}"
+            );
+        }
+    }
+
+    fn speaks() -> Speaks {
+        Speaks {
+            node: "node-a".into(),
+            proofs: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_chosen_session_gives_its_commands_a_proof() {
+        let (speaks, id) = (speaks(), "0192f3a0-0000-7000-8000-000000000001");
+        let env = speaks.env(id);
+        assert_eq!(env["ORRERY_SESSION"], id);
+        assert_eq!(env["ORRERY_NODE_ID"], "node-a");
+        assert!(speaks.proofs.holds(id, &env["ORRERY_SESSION_PROOF"]));
+        let own = std::env::current_exe().unwrap();
+        assert_eq!(
+            std::env::split_paths(&env["PATH"]).next().as_deref(),
+            own.parent(),
+            "`orrery` there is this node's"
         );
     }
 

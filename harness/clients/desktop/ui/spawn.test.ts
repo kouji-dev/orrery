@@ -5,7 +5,7 @@ import { test } from "node:test";
 // @ts-ignore node's own module
 import { readFileSync } from "node:fs";
 // @ts-ignore node resolves the .ts file itself
-import { NAME_MAX, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, branchGone, dropWorktreeArgs, parseStatus, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, unmergedOf, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal, worktreeWords } from "./spawn.ts";
+import { NAME_MAX, accountFolder, accountUnsure, accountNames, accountPick, accountProblem, accountTag, addedAccounts, agentProblem, asksBeforeStop, branchFor, branchProblem, commandLine, defaultName, branchGone, dropWorktreeArgs, isUsual, parseStatus, pickProblem, repoTopOf, needsRestart, parseBranches, parseHead, parseOrigin, resumeArgs, runFor, slug, strongest, uniqueName, unmergedOf, withoutLine, worktreeArgs, worktreeDir, worktreeFault, worktreePlan, worktreeRefusal, worktreeWords } from "./spawn.ts";
 
 const eq = (a: unknown, b: unknown, what: string) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -189,8 +189,41 @@ test("New agent: what restarts a running session, and resume's arguments", () =>
   eq(needsRestart({ dir: "C:/a" }, { dir: "C:\\a\\" }), false, "same directory");
   eq(needsRestart({ dir: "C:/a", run: "claude" }, { dir: "C:/a" }), true, "an agent no more");
   eq(needsRestart({ branch: "main" }, { branch: "main", shell: undefined }), false, "nothing that runs changed");
+  eq([needsRestart({ run: "claude" }, { run: "claude", account: "Work" }), needsRestart({ account: "Work" }, { account: "Work" })], [true, false], "another account is a restart");
   eq(resumeArgs(["--resume", "{session}"], "abc"), ["--resume", "abc"], "resume");
   eq(resumeArgs(["--resume", "{session}"], undefined), [], "no session");
+});
+
+test("Accounts: who has one says nothing, a wrong row counts for none", () => {
+  const rows = [{ agent: "claude", name: "Personal" }, { agent: "claude", name: "Work", folder: "~/.claude-work" }, { agent: "claude", name: "Client", folder: "~/.claude-work", why: "taken" }, { agent: "codex", name: "Mine" }];
+  eq(addedAccounts(rows, "claude").map((a) => a.name), ["Work"], "the usual one's name and a wrong row are none");
+  eq([accountTag(rows, "claude", undefined), accountTag(rows, "claude", "Work"), accountTag(rows, "codex", undefined), accountTag([], "claude", undefined)], ["Personal", "Work", "", ""], "said once there is another one");
+  eq(accountUnsure({ usual: "~/.claude" }), null, "the usual folder is the person's");
+  eq(accountUnsure({ usual: "~/.claude", unsure: "CLAUDE_CONFIG_DIR" }), "This is ~/.claude. Orrery was opened from a session on another account and cannot see a CLAUDE_CONFIG_DIR of your own: if you set one, open Orrery from outside its sessions.", "not known: said");
+  eq(accountTag([], "claude", "Work"), "Work", "a process started on it says it, removed or not");
+  eq([accountPick(rows, "claude", "Claude Code", "Work"), accountPick(rows, "claude", "Claude Code", "Personal")], [{ account: "Work" }, { account: "" }], "named; the usual one is no account of its own");
+  eq(accountPick(rows, "claude", "Claude Code", "Client"), { refused: { why: "The account Client of Claude Code does not hold: taken", fix: "pass one of: Personal, Work; or leave account out" } }, "a wrong row is refused with why and the names there are");
+  eq(accountPick(rows, "claude", "Claude Code", "Lab"), { refused: { why: "Claude Code has no account Lab in config-ade.toml", fix: "pass one of: Personal, Work; or leave account out" } }, "no row");
+  eq(accountPick(rows, "codex", "Codex", "Mine"), { refused: { why: "Codex has one account here", fix: "leave account out" } }, "one account");
+});
+
+test("Accounts: one that is named and cannot be used has a reason, and none stands in for it", () => {
+  const rows = [{ agent: "claude", name: "Personal" }, { agent: "claude", name: "Work", folder: "~/.claude-work" }, { agent: "claude", name: "Client", folder: "~/.claude-work", why: "taken." }];
+  const why = (account: string, knows = true) => accountProblem(rows, "claude", "Claude Code", knows, account);
+  eq([why(""), why("Personal"), why("Work"), why("", false)], [null, null, null, null], "the usual one, by its name too, and one that is there");
+  eq(why("Lab"), "Claude Code has no account Lab in config-ade.toml", "gone");
+  eq(why("Client"), "The account Client of Claude Code does not hold: taken", "broken");
+  eq(why("Work", false), "Claude Code's extension does not know accounts", "the extension");
+  eq(accountNames(rows, "claude"), "Personal, Work", "what can be passed");
+  eq(["Usual", " usual ", "Usually"].map(isUsual), [true, true, false], "the usual one's word is nobody else's");
+});
+
+test("Accounts: the folder proposed is beside the usual one", () => {
+  eq([accountFolder("~/.claude", "Work"), accountFolder("~/.pi/agent/", "Meridian, 2026"), accountFolder("~/.claude", "日本")], ["~/.claude-work", "~/.pi/agent-meridian-2026", "~/.claude-account"], "slugged");
+  eq(accountFolder("~/.claude", "../x"), "~/.claude-x", "never in another place");
+  eq(accountFolder("~/.claude", " "), "", "no name yet");
+  eq(withoutLine("api", "Work", ["A_KEY"]), "api runs on Work, without A_KEY from your environment: that key would have paid instead.", "one");
+  eq(withoutLine("api", "Work", ["A", "B"]), "api runs on Work, without A, B from your environment: those would have been used instead.", "several");
 });
 
 test("A folder's mark: done and exited come through, the strongest first (UX A7)", () => {
@@ -199,5 +232,6 @@ test("A folder's mark: done and exited come through, the strongest first (UX A7)
   eq(strongest(["exited", "running"]), "running", "a live one over an exited one");
   eq(strongest(["done", "working", "needs-you"]), "needs-you", "needs you first");
   eq(strongest(["idle", "exited"]), "idle", "idle over exited");
+  eq([strongest(["away", "running"]), strongest(["away", "stopped"])], ["running", "away"], "one that is known to run over one nobody can see");
   eq(strongest([]), "stopped", "an empty folder");
 });

@@ -105,6 +105,9 @@ impl Unended {
 
 type Tabs = Arc<Mutex<HashMap<String, Slot>>>;
 
+/// The session each open tab is on, to the tab's key ([`Core::own_sessions`]).
+type Own = Arc<Mutex<HashMap<String, String>>>;
+
 /// How long the node is waited for.
 #[derive(Clone, Copy, Debug)]
 pub struct Waits {
@@ -139,6 +142,8 @@ pub fn serve_with(core: &Core, node: Option<String>, token: Option<String>, wait
     let ch = &core.shell;
 
     let (t, rt, shell) = (Arc::clone(&tabs), core.rt.clone(), core.shell.clone());
+    let own = Arc::clone(&core.own_sessions);
+    let c = core.clone();
     ch.handle("orrery.session.open", move |call| {
         let text = |k: &str| call.data()[k].as_str().map(str::to_owned);
         let key = text("key").unwrap_or_default();
@@ -148,13 +153,18 @@ pub fn serve_with(core: &Core, node: Option<String>, token: Option<String>, wait
         // Before the task: a close that follows at once finds it.
         if let Some(Slot::Open(old)) = t.lock().insert(key.clone(), Slot::Opening(stop)) {
             old.pump.abort();
+            own.lock().retain(|_, k| *k != key);
         }
         let (tabs, shell, node, token) =
             (Arc::clone(&t), shell.clone(), node.clone(), token.clone());
+        let (own, core) = (Arc::clone(&own), c.clone());
         rt.spawn(async move {
             let opened = open(&session, folder.as_deref(), node.as_deref(), token, waits).await;
-            match settle(key, opened, stopped, &shell, &tabs).await {
-                Ok(ack) => call.resolve(ack),
+            match settle(key.clone(), opened, stopped, &shell, &tabs, &own).await {
+                Ok(ack) => {
+                    core.tie_tab(key);
+                    call.resolve(ack);
+                }
                 Err(why) => call.reject(json!({ "error": why }).to_string()),
             }
         });
@@ -190,6 +200,7 @@ pub fn serve_with(core: &Core, node: Option<String>, token: Option<String>, wait
     });
 
     let (t, rt, shell) = (Arc::clone(&tabs), core.rt.clone(), core.shell.clone());
+    let own = Arc::clone(&core.own_sessions);
     ch.handle("orrery.session.close", move |call| {
         let end = call.data()["end"] == true;
         let key = call.data()["key"].as_str().unwrap_or_default().to_owned();
@@ -198,6 +209,7 @@ pub fn serve_with(core: &Core, node: Option<String>, token: Option<String>, wait
         let slot = match tabs.remove(&key) {
             Some(Slot::Open(tab)) => {
                 tab.pump.abort();
+                own.lock().retain(|_, k| *k != key);
                 Some(Slot::Unended(Unended::new(tab.at, tab.session, false)))
             }
             slot => slot,
@@ -462,12 +474,14 @@ async fn settle(
     mut stopped: oneshot::Receiver<Ended>,
     shell: &crate::log::Shell,
     tabs: &Tabs,
+    own: &Own,
 ) -> Result<Value, String> {
     let (mut closing, opened) = {
         let mut tabs = tabs.lock();
         match (stopped.try_recv(), opened) {
             (Err(TryRecvError::Empty), Ok(o)) => {
                 let pump = tokio::spawn(pump(o.frames, shell.clone(), key.clone(), o.conn));
+                own.lock().insert(o.session.clone(), key.clone());
                 let tab = Tab {
                     at: o.at,
                     requests: o.requests,

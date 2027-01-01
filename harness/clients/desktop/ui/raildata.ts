@@ -1,12 +1,6 @@
 // The rail's data with no drawing and no imports (node runs it as it is, `raildata.test.ts`): a session's directory
-// as the rail writes it, the line each folder shows, the folders the filter keeps, the j / k walk, and where a folder
-// drag lands.
-
-/** What the rail reads of a session (`sessions.ts` `Session`). */
-export interface Row {
-  name: string;
-  folder?: string;
-}
+// as the rail writes it, the line each folder shows, the folders the filter keeps, the j / k walk, and what a folder
+// drag does.
 
 /** `dir` against the home folder: unset or home itself is `~`, inside it `~/code/x`; forward slashes. */
 export function short(dir: string | undefined, home: string): string {
@@ -70,15 +64,12 @@ export const matches = (query: string, ...names: (string | undefined)[]) => {
 };
 
 /**
- * The folders the rail lists, by name and in the file's order. A filter keeps a folder whose name has it or one of
- * whose sessions' name has it; a session naming no folder that exists counts in the first one (`folderOf`), never in
- * one an extension fills (`view`).
+ * The folders the rail lists, in the order given. A filter keeps a folder whose name has it or one of whose sessions'
+ * name has it. `folderOf`: the folder a session is in, which only the file's order tells.
  */
-export function keep(folders: { name: string; view?: string }[], sessions: Row[], query: string): string[] {
-  const own = folders.filter((f) => !f.view);
-  const known = new Set(own.map((f) => f.name));
-  const of = (s: Row) => (s.folder && known.has(s.folder) ? s.folder : own[0]?.name);
-  return folders.filter((f) => matches(query, f.name) || sessions.some((s) => of(s) === f.name && matches(query, s.name))).map((f) => f.name);
+export function keep<F extends { name: string }>(folders: readonly F[], sessions: readonly { name: string }[], query: string, folderOf: (session: string) => string): F[] {
+  const hit = new Set(query.trim() ? sessions.filter((s) => matches(query, s.name)).map((s) => folderOf(s.name)) : []);
+  return folders.filter((f) => matches(query, f.name) || hit.has(f.name));
 }
 
 /** The row after (`by` 1) or before (-1) `at` among `keys`, staying at the ends; the first when `at` is not there. */
@@ -94,18 +85,31 @@ export interface Spot {
   name: string;
   y: number;
   h: number;
+  /** `pins.ts`' `rankOf`. */
+  rank: number;
 }
+/** Above the folder `before` (null: last), and pinned or unpinned on the way; drawn above or `below` the row `over`. */
+export interface Drop {
+  before: string | null;
+  pinned?: boolean;
+  over: string;
+  below: boolean;
+}
+export const sameDrop = (a?: Drop, b?: Drop): boolean => a === b || (!!a && !!b && a.over === b.over && a.below === b.below && a.before === b.before && a.pinned === b.pinned);
 
 /**
- * What a release at `y` does with the folder `dragged`: it lands above the folder it is over (its lower half: above
- * the next one). Returns that folder's name, or null for last; undefined: nothing there, or the place it is already.
+ * What a release at `y` does with the folder `dragged`: it lands above the folder it is over, or under it from its
+ * lower half on. Between Pinned and Others it pins or unpins; a place stays among its own. Undefined: it lands nowhere.
  */
-export function dropFolder(spots: Spot[], y: number, dragged: string): string | null | undefined {
-  const rows = [...spots].sort((a, b) => a.y - b.y);
-  const i = rows.findIndex((s) => y >= s.y && y < s.y + s.h);
-  if (i < 0 || rows[i].name === dragged) return undefined;
-  const rest = rows.filter((r) => r.name !== dragged);
-  return rest[rest.indexOf(rows[i]) + (y >= rows[i].y + rows[i].h / 2 ? 1 : 0)]?.name ?? null;
+export function dropFolder(spots: Spot[], y: number, dragged: string): Drop | undefined {
+  const from = spots.find((s) => s.name === dragged)?.rank;
+  const over = spots.find((s) => y >= s.y && y < s.y + s.h);
+  if (!over || from === undefined || over.name === dragged) return undefined;
+  const crosses = over.rank !== from;
+  if (crosses && ![over.rank, from].every((r) => r === 0 || r === 3)) return undefined;
+  const below = y >= over.y + over.h / 2;
+  const rest = spots.filter((s) => s.rank === over.rank && s.name !== dragged).sort((a, b) => a.y - b.y);
+  return { before: rest[rest.indexOf(over) + (below ? 1 : 0)]?.name ?? null, ...(crosses ? { pinned: over.rank === 0 } : {}), over: over.name, below };
 }
 
 /**

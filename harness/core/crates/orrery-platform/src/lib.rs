@@ -53,6 +53,18 @@ pub use unix::{Hold, StdinReplies, Tree};
 #[cfg(windows)]
 pub use windows::{Hold, StdinReplies, Tree};
 
+/// Takes variables out of this process, so nothing it starts has them. A name no variable can have is passed over. Call it
+/// while the process has one thread: on Unix another one may be reading the environment.
+#[allow(unsafe_code, reason = "there is no safe remove_var")]
+pub fn forget_vars<'a>(names: impl IntoIterator<Item = &'a str>) {
+    for name in names {
+        if !name.is_empty() && !name.contains(['=', '\0']) {
+            // SAFETY: the caller has not started a second thread.
+            unsafe { std::env::remove_var(name) }
+        }
+    }
+}
+
 /// Names this OS and its release builds.
 pub trait Target {
     /// `windows`, `macos` or `linux`, as `std::env::consts::OS` says them.
@@ -337,6 +349,12 @@ pub trait Files {
     /// Whether a running process holds its working directory, so that removing
     /// it fails until the process lets go.
     const DIRS_STAY_HELD: bool = false;
+    /// Whether `path` is on a share or on a drive that stands for one, told without asking the share: it may be away.
+    /// Only Windows can say.
+    fn on_a_share(path: &Path) -> bool {
+        let _ = path;
+        false
+    }
     /// Owner-only: the mode where the system has modes, a one-entry access list on Windows.
     ///
     /// # Errors
@@ -349,6 +367,15 @@ pub trait Files {
     ///
     /// It exists, or cannot be written.
     fn create_private(path: &Path, text: &str) -> io::Result<()>;
+    /// Create a folder only its owner can enter, and the ones above it that are missing. One that is there stays as it is.
+    /// On Windows it takes the rights of the folder it is in: the person's profile lets nobody else in.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be made.
+    fn create_private_dir(path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
     /// Mark it executable, where the system has such a mark.
     ///
     /// # Errors

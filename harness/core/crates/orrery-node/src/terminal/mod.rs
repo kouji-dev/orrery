@@ -42,7 +42,8 @@
 //! notification says `needs-you`; under `hooks` the CLI's hooks say so with
 //! `terminal.notify` (`orrery node notify`), which every route takes. A change
 //! goes to every attached connection as a `terminal.state` frame. Its process
-//! gets the terminal's id in `ORRERY_TERMINAL`.
+//! gets the terminal's id in `ORRERY_TERMINAL`, and the proof of that id in
+//! `ORRERY_SESSION_PROOF` (`orrery command` shows it to the node).
 //!
 //! A `terminal.notify` with `ask` (decision 0173) is a needs-you that says
 //! what it asks: the terminal keeps `{ id, kind, text, tool }` while that needs-you
@@ -96,11 +97,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use orrery_proto::terminal::TerminalAccount;
+use orrery_transport::actions::Proofs;
 use orrery_transport::node::{Push, Terminals};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, broadcast};
 
-pub use pty::{NODE_ID_ENV, SESSION_ENV, TERMINAL_ENV, TERMINAL_RUN_ENV};
+pub(crate) use pty::path_to_orrery;
+pub use pty::{
+    ACCOUNT_VARS_ENV, NODE_ID_ENV, PROOF_ENV, SESSION_ENV, TERMINAL_ENV, TERMINAL_RUN_ENV,
+};
 
 use log::{ChunkSeq, Log, Utf8Carry};
 use pty::Pty;
@@ -307,6 +313,8 @@ struct Term {
     id: String,
     /// What its programs carry in [`TERMINAL_RUN_ENV`].
     run: String,
+    /// The name of the account it was started on.
+    account: Option<String>,
     listing: Mutex<Listing>,
     pty: Pty,
     /// The answer of a close with `tree`, once it is over: a second one waits here and gets the same.
@@ -341,6 +349,8 @@ pub struct TerminalTable {
     trees: tree::Trees,
     /// This node's id, put in every terminal's `ORRERY_NODE_ID` (decision 0187).
     node: Option<String>,
+    /// What makes each terminal's `ORRERY_SESSION_PROOF`.
+    proofs: Option<Arc<Proofs>>,
 }
 
 impl std::fmt::Debug for TerminalTable {
@@ -362,6 +372,13 @@ impl TerminalTable {
     #[must_use]
     pub fn with_node(mut self, node: impl Into<String>) -> Self {
         self.node = Some(node.into());
+        self
+    }
+
+    /// Every terminal it starts gets the proof of its own id, made by `proofs`; without, none does.
+    #[must_use]
+    pub fn with_proofs(mut self, proofs: Arc<Proofs>) -> Self {
+        self.proofs = Some(proofs);
         self
     }
 
@@ -397,7 +414,8 @@ impl TerminalTable {
         route: Route,
         session: Option<&str>,
         env: &std::collections::BTreeMap<String, String>,
-    ) -> Result<String, String> {
+        account: Option<&TerminalAccount>,
+    ) -> Result<Arc<Term>, String> {
         let cwd = pty::folder(cwd)?;
         let id = self.terminals.next_id();
         let shared = Arc::new(Shared {
@@ -414,16 +432,19 @@ impl TerminalTable {
             events: broadcast::channel(1024).0,
         });
         let run = format!("{id}.{}.{}", std::process::id(), registry::unix_ms());
+        let proof = self.proofs.as_ref().map(|p| p.of(&id));
         let (reading, waiting) = (Arc::clone(&shared), Arc::clone(&shared));
         let spec = pty::Spec {
             command,
             args,
             env,
+            account,
             size,
             id: &id,
             run: &run,
             session: session.filter(|s| !s.is_empty()).unwrap_or(&id),
             node: self.node.as_deref(),
+            proof: proof.as_deref(),
         };
         let pty = Pty::start(
             &spec,
@@ -434,6 +455,7 @@ impl TerminalTable {
         let term = Arc::new(Term {
             id: id.clone(),
             run,
+            account: account.map(|a| a.name.clone()),
             listing: Mutex::new(Listing {
                 name: name.map_or_else(|| command.to_owned(), str::to_owned),
                 command: command.to_owned(),
@@ -444,8 +466,8 @@ impl TerminalTable {
             closed: Mutex::new(None),
             shared,
         });
-        self.terminals.insert(id.clone(), term);
-        Ok(id)
+        self.terminals.insert(id, Arc::clone(&term));
+        Ok(term)
     }
 
     fn list(&self) -> Value {
@@ -479,6 +501,7 @@ impl TerminalTable {
                 activity: *activity,
                 ask: asked.as_ref(),
                 exit: *exit,
+                account: t.account.as_deref(),
             })
             .collect();
         wire::list(&rows)
@@ -677,8 +700,9 @@ impl Terminals for TerminalTable {
                 route,
                 session,
                 env,
+                account,
             } => {
-                let id = self.open(
+                let term = self.open(
                     &command,
                     &args,
                     cwd.as_deref(),
@@ -687,15 +711,14 @@ impl Terminals for TerminalTable {
                     route,
                     session.as_deref(),
                     &env,
+                    account.as_ref(),
                 )?;
-                let started = self
-                    .terminals
-                    .get(&id)?
-                    .listing
-                    .lock()
-                    .expect("terminal")
-                    .started;
-                Ok(json!({ "terminal": id, "started": started }))
+                let started = term.listing.lock().expect("terminal").started;
+                let mut answer = json!({ "terminal": term.id, "started": started });
+                if account.is_some() {
+                    answer["without"] = json!(term.pty.without());
+                }
+                Ok(answer)
             }
             Ask::Answer {
                 terminal,

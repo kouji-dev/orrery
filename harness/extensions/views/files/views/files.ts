@@ -259,15 +259,15 @@ export async function saveText(path: string, disk: string): Promise<{ ok: true }
  */
 export type Check = { do: "write" } | { do: "saved" } | { do: "ask"; there?: string } | ({ do: "refuse" } & Problem);
 
-/** Read the file before it is written. One that cannot be read is never written over. */
-export async function checkDisk(path: string, base: string, disk: string): Promise<Check> {
+/** Read the file before it is written. One that cannot be read is never written over. `again`: how the asker tries again. */
+export async function checkDisk(path: string, base: string, disk: string, again = SAVE_AGAIN): Promise<Check> {
   const r = await readTextFile(path);
   const d = docOf(r);
   if (d.ok && !d.lossy) return d.text === disk ? { do: "saved" } : d.text === base ? { do: "write" } : { do: "ask", there: d.text };
   if (isMissing(r)) return { do: "ask" };
   if (r.ok || cannotShow(d))
     return { do: "refuse", why: `${baseName(path)} on disk is no longer text Files can keep a copy of.`, fix: "Move that file aside, then save again." };
-  return { do: "refuse", ...problem(r, SAVE_AGAIN) };
+  return { do: "refuse", ...problem(r, again) };
 }
 
 /**
@@ -449,15 +449,18 @@ export function lineAt(typed: string, count: number, what = "file"): { line: num
   return n > count ? { why: `the ${what} has ${count} ${count === 1 ? "line" : "lines"}` } : { line: n - 1 };
 }
 
-/** The longest line shown with its syntax colours. With a changed line past it (40,000 characters, a generated
- * page), nsh's highlighter did not come back, and every file opened after it drew no row: such a file is shown plain. */
+/** The longest line the editor shows with its syntax colours: it colours a row at a time, the wrapped part of a line. */
 export const LONG_LINE = 10_000;
+/** The longest one nsh's diff does (the Changes form, a version's changes): as in Changes, whose test holds the two equal.
+ * It looks through all of a line's words for each word: a screen of JSON lines of 5,000 characters held the view for more
+ * than 8 s, and a changed line of 40,000 for good. */
+export const LONG_DIFF_LINE = 2_000;
 
-/** A line of `text` is longer than `LONG_LINE`. */
-export function hasLongLine(text: string): boolean {
+/** A line of `text` is longer than `most`. */
+export function hasLongLine(text: string, most = LONG_LINE): boolean {
   for (let from = 0; ; ) {
     const end = text.indexOf("\n", from);
-    if ((end < 0 ? text.length : end) - from > LONG_LINE) return true;
+    if ((end < 0 ? text.length : end) - from > most) return true;
     if (end < 0) return false;
     from = end + 1;
   }

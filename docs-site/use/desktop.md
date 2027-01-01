@@ -38,7 +38,7 @@ To remove it on Windows: **Settings → Apps → Orrery → Uninstall**. Your se
 |---|---|
 | Top bar | The mode (**Agent** or **IDE**), previous and next session, [**Comments**](#comments) while a comment is open, the Needs-you bell, the theme button (dark or light), Machines, Add-ons, Settings, then the window's minimize, maximize and close. In IDE mode the open folders are here, one tab each: its name, how many sessions it holds, a dot for the strongest state among them, and its **✕** (the folder and its sessions stay). A [pinned folder](#pin-a-folder) comes first, with a pin where the ✕ is. |
 | Session strip | Under the top bar, in IDE mode: the tabs of the folder in front (a session, a group, a web page, a view), then **N more** (the folder's sessions that are not open) and `+` (a new session in this folder). |
-| Rail (left) | Your folders, one row each: its initial, the strongest state of its sessions, its name, how many sessions it holds, and [its line](#a-line-for-a-folder-and-for-a-session). A press shows the folder (and puts its tab back in the top bar when it was closed). A pinned folder has a small pin before its count. `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
+| Rail (left) | Your folders, one row each: its initial, the strongest state of its sessions, its name, how many sessions it holds, and [its line](#a-line-for-a-folder-and-for-a-session). A press shows the folder (and puts its tab back in the top bar when it was closed). Pinned folders, places and the others are in [groups](#groups-in-the-sidebar). `+` in the header opens New session in the folder in front; the caret beside it has **Shell in ~** and **New folder**. Typing a letter, or `/`, filters by a folder's name or its sessions' names (`esc` clears it). In both modes. |
 | Centre | The session: its terminal, or Orrery's own conversation. Its header shows what runs in it, its name, directory and branch, [its line](#a-line-for-a-folder-and-for-a-session), what a waiting agent asked for, [**Comments**](#comments) while it has an open one, and a button for each view that applies to it. |
 | Panel (right, inside the pane) | The view a header button opened, one at a time. Each pane of a split has its own. |
 | Bottom pane | The views placed below (`[layout] below`); with none, there is no bottom pane and the session runs down to the bottom strip. |
@@ -205,6 +205,7 @@ The window cannot be made smaller than 640 by 400 points.
 - While Orrery checks which agent CLIs are on your computer, every agent's card in **Run** is dimmed with a turning
   ring and cannot be picked; the shells can. When the check ends each card says its own state: a card to pick, or
   dashed with "not installed". The cards all settle together: the check answers once, for every agent.
+- **Account**: only for an agent that can have [several](#two-accounts-of-one-agent).
 - **Run**: your shells first (the default one picked, or your default **Run**), then the agents installed. With an
   agent: **Model**, **Effort** and an optional **First prompt** (Orrery asks before typing it into the
   agent: look first whether the agent asks something, such as whether to trust the folder. It
@@ -257,15 +258,15 @@ Organizing:
   ([Agents in the app](../automate/agents-in-the-app.md)). Limits: such a line never replaces an Undo of your own
   (it goes to the footer's notices); Undo does nothing once the name changed again.
 - **Remove duplicate sessions**: in a folder's menu. It removes each later session with the same folder and the
-  same agent as an earlier one; **Undo** in the footer saves them back. Limits: shells never count; a duplicate with
+  same agent, on the same [account](#two-accounts-of-one-agent), as an earlier one; **Undo** in the footer saves them back. Limits: shells never count; a duplicate with
   a tab open stays (close the tab, then again); undone sessions go to the end of the list; two paths match only
   when they are spelled the same, apart from slashes and a trailing slash. An import never adds a session that is
   already there, by the same rule.
 - **Closing the last open folder** leaves the window empty until you open one; it stays closed after a restart.
 - **Edit session…** (a session tab's menu): the same dialog, filled in. A new directory, branch, shell or program
   applies when the session restarts; **Restart now** does it on Save.
-- **Move a session**: **Move to folder** in its tab's menu. Drag a folder among the folders to reorder them (the
-  top bar follows, pinned folders staying first); `esc` cancels a drag.
+- **Move a session**: **Move to folder** in its tab's menu. Drag a folder to put it above another one of its
+  [group](#groups-in-the-sidebar), or into **Pinned** to pin it (the top bar follows); `esc` cancels a drag.
 - **New folder**: the caret's menu; type its name in place.
 - **Delete folder** (not a [pinned one](#pin-a-folder): unpin it first): its sessions move to the folder `home`. **Undo** shows in the footer for 8 seconds, with the
   sidebar hidden too.
@@ -320,6 +321,96 @@ Organizing:
 - A session cannot be dragged onto a folder: use **Move to folder**.
 - The sidebar no longer shows a session's branch or ports: they are in its pane's header.
 
+### Two accounts of one agent
+
+Claude Code, Codex and pi each keep their settings, their conversations and their sign-in in one folder. Give each account
+a folder of its own, and a private and a work session run at the same time.
+
+1. In **New session**, pick the agent under **Run**. **Account**, below it, shows the folder it uses now.
+2. **Add an account**: type its name (`Work`). **Its folder** is filled in beside the usual one (`~/.claude-work`); change it
+   to use a folder you have already. **The one you use now is called** is optional, and is **Usual** when empty.
+3. **Sign in** adds the account and picks it. **Create** opens the agent, which asks you to sign in, in its own terminal.
+
+From then on New session shows a box for each account (arrows move the pick), and the folder picks the one it used last.
+
+- **Which account a session uses** is in a tag in its pane's header, in its tab's tooltip, beside **Edit session…** in its
+  menu, and in **Go to**. The tag is that of the running program: an edit shows there after the restart.
+- **Edit session…** changes it. That restarts the session, and starts a new conversation: the old one stays in the other
+  account.
+- **Not signed in yet** is said under the boxes. The session can be created; with a first prompt it cannot, and the prompt stays
+  in the dialog.
+- **Settings › New session › Accounts** lists them, with **Remove**. A row of the file that breaks a rule says why there.
+- **An agent that creates a session** gets the account it runs on itself, else the folder's. When it names another one, the
+  window asks you first.
+
+A session never starts on another account than its own, and New session never picks another for you. When the folder's last
+one cannot be used (its row was removed, renamed or broken), it says why and **Create** waits until you pick. An agent whose
+own account cannot be used is refused a new session, with why.
+
+When a session cannot start, its pane reads **Not started**, says why, and has the button for it, over **Start session**. The
+reason goes when what it names has changed:
+
+| Why | Press |
+|---|---|
+| The account's folder is not there | **Make it** (empty: you sign in again), or **Edit session** |
+| Your file has no account of that name | **Edit session**, or **Open config-ade.toml** |
+| The agent's extension does not know accounts | **Add-ons** |
+| The session is on another machine | **Edit session** |
+| A repository's own file names the account | **Open the file** |
+| Orrery's service is older than the app | **Restart service** |
+
+By hand, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml):
+
+```toml
+[[new-session.accounts]]
+agent  = "claude"
+name   = "Work"
+folder = "~/.claude-work"
+
+[[new-session.accounts]]   # optional: a name for the usual one
+agent  = "claude"
+name   = "Personal"
+usual  = true
+
+[[folders]]
+name    = "payments"
+account = { claude = "Work" }
+
+[[sessions]]
+name    = "payments-api"
+folder  = "payments"
+run     = "claude"
+account = "Work"
+```
+
+**Limits:**
+
+- Claude Code, Codex and pi only, on this computer, in the desktop app.
+- **Orrery keeps the name and the folder.** It never reads the sign-in: "signed in" is what the agent says of itself. Two
+  folders signed in to the same person are not noticed.
+- **An account is a whole folder.** Settings, permissions, MCP servers and conversations of one are not in the other. A new
+  one starts empty.
+- **Keys of your environment are taken away on an added account,** such as `ANTHROPIC_API_KEY`, for everything the agent runs:
+  else that key would pay. The footer names them the first time. A test that needs one does not find it: put it in the
+  project's own file. The usual account starts as before, and a key there still wins.
+- A company's managed settings, and a project's settings that name a key, hold in every account. A sign-in of the computer
+  (AWS, Google Cloud, Azure) is not taken away.
+- **A Console sign-in without a key is not kept apart by Claude Code.** Adding an account refuses when it sees one; making one
+  later, in either account, reaches both and signs the claude.ai one out.
+- **pi does not say whether it is signed in:** nothing warns you before a first prompt.
+- A name has 1 to 32 characters, and is used once for each agent. **Usual** is the word for the account you had before: no
+  added one takes it. A name for that one cannot be one that sessions or folders still use: they would move to it. A folder cannot be the usual one, another account's, or
+  inside or around one of those.
+- Written by hand, an account is not checked as the dialog checks it. A session with `account` and no `run` does not start.
+- **Remove deletes nothing on disk.** To sign out, do it in the agent first. Sessions on it do not start until you pick another
+  account for them.
+- A folder of a repository's own list does not remember an account.
+- `claude --continue` typed by you in a shell reads the usual folder.
+- **Orrery opened from a session on an added account does not know a `CLAUDE_CONFIG_DIR` (`CODEX_HOME`,
+  `PI_CODING_AGENT_DIR`) you had set yourself:** that session replaced it. The usual account is then the agent's default
+  folder, and its row says so; an added account on your own folder is not noticed. Open Orrery from outside its sessions.
+- **Before going back to an older version:** it does not start a session on an added account. Remove its `account` line there.
+
 ### Sessions an agent or an extension makes
 
 An agent in a session, or an extension, can create and remove sessions
@@ -353,14 +444,40 @@ is its tooltip.
 - **Undo lasts 8 seconds** and is not offered while your own Undo shows. The line stays in the footer's notices.
 - **Nothing is removed from disk:** not a folder, a worktree or a branch.
 
+### Groups in the sidebar
+
+| Group | Its folders |
+|---|---|
+| **Pinned** | Those you [pinned](#pin-a-folder) |
+| **Apps** | Those [an extension fills](#a-folder-an-extension-fills), pinned or not. A pinned one is first and has a pin in its row |
+| **Others** | The rest |
+
+A group with no folder has no name, and with nothing pinned and no app the list has no name at all. Inside a group the
+order is yours: drag a row. The top bar, Go to and the lists of folders have the same order.
+
+| Drag | It |
+|---|---|
+| A row over one of its own group | moves there (**move here**) |
+| One of **Others** over **Pinned** | is pinned there (**pin here**) |
+| One of **Pinned** over **Others** | is unpinned there (**unpin here**) |
+
+With icons only, a thin line stands between two groups.
+
+**Limits:**
+
+- The groups are these three: you cannot name one, fold one or change their order.
+- An app moves only among the apps, pinned ones among pinned ones.
+- A group with no row takes no drop: pin the first folder from its menu. A drag does not scroll the list.
+- No key moves a folder above another one.
+
 ### Pin a folder
 
 A pinned folder stays open: its tab is first in the top bar, in every start, and opening or closing another folder
-does not move it. Its row in the sidebar keeps its place. Where the ✕ was, its tab has a pin, which is not a button.
+does not move it. Its row is in **Pinned**, over the others. Where the ✕ was, its tab has a pin, which is not a button.
 
 | By | How |
 |---|---|
-| Mouse | Right-click the folder's tab or row (or its row's **⋯**) and press **Pin**. **Unpin** is in the same place. |
+| Mouse | Right-click the folder's tab or row (or its row's **⋯**) and press **Pin**. **Unpin** is in the same place. Or drag its row into **Pinned**, once it has a row, and out of it. |
 | Command | **Commands** (`ctrl+space`, then `:`): **Pin or unpin the folder in front**. |
 | Key | It has no key until you give it one: `[keys.bind] pin-folder = "ctrl+alt+home"`, or Settings › Keys. |
 | File | `pinned = true` on the folder's `[[folders]]` row, taken at the next start. |
@@ -374,7 +491,6 @@ of sessions and `pinned` in its tooltip.
 **Limits:**
 
 - The pin holds the folder: its sessions and tabs close as before.
-- The top bar's order differs from the sidebar's once a folder is pinned.
 - Two pinned folders with the same initial look alike in a crowded bar until the tooltip.
 - Pinned folders that do not fit even small are in **Every folder** (the **⌄** at the strip's end), marked with a pin.
 - Agent mode has no folder tabs: the pin shows in the sidebar only.
@@ -388,8 +504,8 @@ of sessions and `pinned` in its tooltip.
 ### A line for a folder and for a session
 
 A folder's row says what the folder is, and a session's header says what the session is for. Write the line yourself, or
-leave it to what the app already knows. No agent and no model is asked for it, unless you turn on
-[Lines your agent writes](#lines-your-agent-writes).
+leave it to what the app already knows. No agent and no model is asked for it, unless you say yes to
+[your agent writing them](#lines-your-agent-writes).
 
 | | Its line, the first there is | Where it shows |
 |---|---|---|
@@ -397,7 +513,7 @@ leave it to what the app already knows. No agent and no model is asked for it, u
 | Session | What you wrote · what your agent wrote · the title its agent gave its window | In its pane's header, in its tab's tooltip, in Go to, and in Needs you once it is done |
 
 - **Write a folder's:** right-click its row or its tab, **Description…**, and type it under the name.
-- **Write a session's:** right-click its tab, **Line…**, and type it in the header.
+- **Write a session's:** right-click its tab, **Description…**, and type it in the header.
 - `enter` saves, `esc` leaves it as it was, and an empty line goes back to what the app knows.
 - **By hand:** `description` on the folder's `[[folders]]` row, and `[layout.lines]` with the session's `id`.
 
@@ -438,9 +554,13 @@ wrote do not: a program or a model chose those words, and they would stand next 
 
 ### Lines your agent writes
 
-The agent you already use can write the line of a folder and of a session. It is off until you turn it on, and nothing in
-the app offers it: **Settings › Your agent › Use my agent**. The first press opens a dialog that says what is sent, to
-which company and what pays. **Cancel** sends nothing and writes nothing.
+The agent you already use can write the line of a folder and of a session. It is off until you say yes:
+
+- Right-click a folder, or a session's tab, and press **Describe it with your agent…**.
+- Or **Settings › Your agent › Use my agent**.
+
+The first press opens a dialog that says what is sent, to which company, when and what pays. **Cancel** sends nothing and
+writes nothing. After **Use Claude Code** the folder or session you pressed is described at once.
 
 | For | What is sent |
 |---|---|
@@ -451,18 +571,24 @@ Orrery starts your agent's own program, with no tools and in an empty folder, an
 to its company on your own sign-in. When a variable makes the program use a key or another service, the dialog and the page
 name it (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`): then that pays, not your plan.
 
-**When it writes,** in the same page:
+**When it writes,** in that dialog and in Settings:
 
 | Choice | A session's line is asked for |
 |---|---|
-| **When an agent finishes or asks** (default) | Each time it is done, or needs you and gave no words of its own |
+| **When an agent finishes or asks** | Each time it is done, or needs you and gave no words of its own |
 | **When a session starts** | Once, the first time it works |
-| **Never** | Not by itself |
+| **Only when I ask** | Not by itself: only when you press **Describe it with your agent** |
 
-A folder is asked for once by itself, with the first of its sessions. After that, right-click it and press **Write it
-again**. **Lines by your agent**, in the same menu, takes one folder and its sessions out: nothing of them is sent, and the
-lines written before are not shown. A written line's tooltip ends with `Written by Claude Code`. **Description…** and
-**Line…** replace it with yours, which your agent never writes over.
+From a menu the dialog starts on **Only when I ask**, from Settings on **When an agent finishes or asks**.
+
+A folder is asked for once by itself, with the first of its sessions. **Describe it with your agent** asks again, for a
+folder or a session. **Descriptions by your agent**, in the folder's menu, takes one folder and its sessions out: nothing of
+them is sent, and the lines written before are not shown. A written line's tooltip ends with `Written by Claude Code`.
+**Description…** replaces it with yours, which your agent never writes over.
+
+The item is dimmed with the reason: **set by the repository**, **off here** (its folder is taken out), **you described it**
+(clear your description first), **on another account** (your agent is asked on your usual one), **not running** (a stopped
+session).
 
 **Which agent for which work** gives an agent, a model and an effort to **Simple work** (these lines) and to **Hard work**
 (nothing uses it yet). *default* is what the agent's extension proposes: `haiku` at `low` for Claude Code's simple work.
@@ -494,8 +620,9 @@ What the page says when no line comes:
 
 - **Anthropic's terms are not settled for this.** A question counts against your Claude plan, and their terms limit what
   another program may send through a plan's sign-in. Read them before you turn it on.
-- **Only Claude Code** answers, and only its sessions tell Orrery their prompt and answer. A session of another agent gets no line; its
-  folder can.
+- **Only Claude Code** answers: without it on this computer the menus have no such item. Only its sessions tell Orrery their prompt and
+  answer, so a session of another agent gets no line (the footer says so); its folder can. A shell, Orrery's own agent and an
+  extension's folder have no item.
 - **Text goes to the company of the agent that writes,** also from another agent's session. The text of a session on another
   machine leaves that machine.
 - **Keys are masked by their shape** (`sk-`, `ghp_`, `AKIA`, a value after `password`), and your home folder reads `~`. A secret
@@ -506,7 +633,7 @@ What the page says when no line comes:
 - **A session's line goes with its terminal:** start the session again and it has none until the next one. The last 400 lines are kept,
   in `state/lines.json` of the Orrery home; delete the file to forget them.
 - **One question at a time, 60 seconds each** (`timeout`, 5 to 300). Two windows take turns.
-- **One line a minute for a session,** unless you press **Write it again**.
+- **One line a minute for a session,** unless you press **Describe it with your agent**.
 - **Your yes is for the agent's name in the file.** An extension you install later under the same name takes it over.
 - **Turning it off** stops the questions that wait, not the one that runs. Lines written before are hidden, not deleted.
 - **A readme that is a link out of the folder is not read,** nor one on another machine.
@@ -545,7 +672,7 @@ of the session or the folder. To clear it, close the app and delete `ask.jsonl` 
 
 ### A folder an extension fills
 
-An extension can have a folder of its own: its row in the sidebar has the extension's icon, and its page fills the window
+An extension can have a folder of its own: its row is in the sidebar's **Apps**, with the extension's icon, and its page fills the window
 with no session and no tabs around it. **Browser** has one, for a page you keep open all day.
 
 The first one comes by itself, open and pinned, when you install the extension or turn it on, or when an update brings it:
@@ -618,6 +745,8 @@ says to restart that folder's sessions, since the running ones started without t
   in another pane swaps places with this one. **New session…** at the foot starts one in this pane.
 - **Closing a tab or a pane never stops a session.** The pane's ✕ closes the pane; a tab closes with its last
   pane. `ctrl+alt` + an arrow moves between panes.
+- **The pane you press has the frame, what you type and the pane keys** (`ctrl+w`, `ctrl+alt` + an arrow), a session's
+  terminal, Files or another view alike. A menu, a question or a screen takes the keys while it is open and gives them back.
 - **A view's tab:** a view that opens as a tab (Git graph, Pull requests, Review, Search, Worktrees, Backlog) opens
   in one tab of its own, filling the centre, by its key (leader `h` for Git graph), **Go to**, **Commands**, or
   **Open view** in a pane's … menu, which lists the ones that apply to that session (Git graph only in a
@@ -721,8 +850,8 @@ extension: install it from Extensions. Its pane and its globe are the extension'
 - While you type in a page, the page may keep a key the app or the pane uses. Press the pane's bar to give the
   keys back.
 - The pane's keys are fixed: they are not in `[keys.bind]`. In a terminal, `Ctrl+L` and `Ctrl+R` stay the shell's.
-- A click on the terminal beside a web pane lets you type there at once; the terminal's pane takes the focus (and
-  `Shift+Enter`, `Shift` with an arrow, `Alt` with a letter work) from the first character you type.
+- A click inside a page's own text gives the page the keys and leaves the frame where it was: Orrery does not see that
+  click. Press the pane's bar to bring the frame to it.
 - History is per pane, 12 pages, and forgotten when the app closes. A pane with no address yet is not saved, and
   neither is a page's title.
 - While the next page loads, the last one is dimmed and takes no press.
@@ -830,7 +959,7 @@ An extension's view can sit in the sidebar, in a section over the folders (`side
 
 - **A press on the header folds it** to the header alone, and opens it again. The fold is kept (`[layout] folded`).
 - **Each section has a set height,** a share of the sidebar (`30%`) or pixels (`240px`), 25% when the extension gives none. Set another in `[layout.height]`. The view scrolls inside its section, if it draws a scroll area; a view that does not loses what is past its height.
-- **The folders and sessions stay in the middle** and fill what the sections leave. They always keep their header and three rows (of 28 points, or of 44 once a folder is [described](#a-line-for-a-folder-and-for-a-session)). When the sections ask for more than the rest, each is cut by the same share.
+- **The folders and sessions stay in the middle** and fill what the sections leave. They always keep their header and three rows (of 28 points, or of 44 once a folder is [described](#a-line-for-a-folder-and-for-a-session)), and a [group](#groups-in-the-sidebar)'s name when there is one. When the sections ask for more than the rest, each is cut by the same share.
 - **Several sections stack** at each end, in the order of `[layout] sidebar-top` and `sidebar-bottom`.
 
 ```toml
@@ -964,11 +1093,11 @@ files not saved, then about sessions still running. A press on the icon opens th
 
 ### Menus
 
-A right press opens a menu on: a session's tab (Close tab, Close others, Close to the right, then Rename, Line…,
-Edit session…, Move to folder, Start / Continue / Stop, Delete session…), a group's tab (Rename group and the
+A right press opens a menu on: a session's tab (Close tab, Close others, Close to the right, then Rename, Description…,
+[Describe it with your agent](#lines-your-agent-writes), Edit session…, Move to folder, Start / Continue / Stop, Delete session…), a group's tab (Rename group and the
 Close items), a pane's … (Split right, Split down, Swap with…, Move
 to a new tab, Open view ›, Reveal in file manager, Copy path, Start / Continue / Stop, Close pane), a folder
-(New session here, Rename, Description…, Pin, Remove duplicate sessions, Delete folder: on its row in the sidebar or its tab in the top bar), a
+(New session here, Rename, Description…, Describe it with your agent, Pin, Remove duplicate sessions, Delete folder: on its row in the sidebar or its tab in the top bar), a
 pane's view tab (Hide this view, Reload). A button's … (a pane's, a Needs-you row's) and the caret beside
 **New session** open theirs under the button.
 
@@ -1048,7 +1177,7 @@ that is done. A press goes to that agent, as Next session that needs you does: i
 no tab shows it; you answer in its own tab. The dot on the bell is amber while a question
 is open. A question stays until you answer it, also while other tools or sub-agents of the same agent go on; moving in
 its prompt with the arrows is no answer. A reply that failed is listed too. A row that is done says what its session is
-for ([its line](#a-line-for-a-folder-and-for-a-session)), or **Ready for you to look at** when it has none.
+for ([its line](#a-line-for-a-folder-and-for-a-session)) and its folder, or its folder alone when it has none.
 
 When an agent asks a permission for a tool its launcher lists (Claude Code: a command, a file edit or a web fetch,
 told through its hooks), its row reads **"needs your
@@ -1066,7 +1195,7 @@ opens the session. When a plan comes while a permission's row is open, its butto
 **Limits**
 
 - **Claude Code only, for now.** Another CLI gets the buttons once its launcher declares `answers` and a hook of
-  its says the wait is a permission and another names the tool; every other CLI keeps "answer in the conversation".
+  its says the wait is a permission and another names the tool; every other CLI's row has no buttons.
 - **Claude Code asks little in its auto mode,** its default in the versions of late 2026: it decides on most tools itself, so
   no row asks and no button shows. **shift+tab** in its prompt changes the mode.
 - **Only listed tools.** Claude Code's are `Bash`, `PowerShell`, `Edit`, `Write`, `NotebookEdit` and `WebFetch`; a new
@@ -1291,7 +1420,7 @@ until you resolve it.
 
 | Where | What it shows |
 |---|---|
-| **Comments** in the top bar | The number that waits to be sent, else the number open. A press lists every session's, the newest comment first, one part for each session |
+| **Comments** in the top bar | The number that waits to be sent, else the number where it is your turn (an agent wrote last), else the number open; its tooltip says which. A press lists every session's, the newest comment first, one part for each session |
 | **Comments** in a session's header, and in the Changes dialog's title | That session's only, from every view |
 | **Commands** (`ctrl+space`, then `:`): **Comments**, **Next open comment** | The first list; the open comment after the last one shown, by file and line |
 
@@ -1300,12 +1429,17 @@ or belong to a session that is gone.
 
 - **The list:** **Open**, **To send** and **Resolved** filter it. `↑` `↓` walk, `enter` opens, `esc` closes. A press
   brings the session to the front, opens the file at its line (a deleted line opens Changes) and shows the comment
-  over it.
+  over it. Where an agent wrote last the row says **your turn**, or **says it is done**, and comes first in its session.
 - **A comment and its answers:** who wrote each one, when, and whether it was sent. You are **You**. An agent has its
   session's name and the tag `agent`, an extension its title and the tag `extension`. Write in the field at the
   bottom; `ctrl+enter` writes it. While one of yours was not sent, it has **Edit** and **Delete**.
 - **Send:** each session has its own **Send**. A question shows the whole message; `enter` or **Send** types it into
   the agent and presses Enter. Orrery's own agent gets it as a turn. The comments stay in the list and read **sent**.
+- **The agent answers in the thread,** in its session's name, when you sent it the comment from this computer: the end of
+  the message says how. Under the lines as they were, **Now** shows them as they are, or says that they did not change,
+  are gone or cannot be found. When the answer comes in while the thread is open, nothing you read or type moves:
+  **Show** unfolds those lines, and **New answer** goes to an answer that has no room in view. The bottom of the window says *Session “checkout-fix” answered 3 comments* for 8 seconds;
+  **Show** opens the thread, or the session's list for several.
 - **Resolve** takes a comment out of the open list. **Open again** puts it back. **Clear resolved**, under
   **Resolved** in a session's list, deletes them after a question.
 - **Deleting the session** deletes its comments. When some were never sent it asks first; **Undo** brings the session
@@ -1316,10 +1450,23 @@ or belong to a session that is gone.
 **Limits:**
 
 - **A comment is of a session on this computer.** It is not in the repository, and nobody else sees it.
-- **Only you resolve one.** It never closes because the code changed. The card shows the lines as they stood when you
-  wrote; the view that shows the file says when they moved. When it cannot find them, Changes, Review and Files say
+- **Only you resolve one.** It never closes because the code changed. An agent cannot either:
+  **says it is done** is its word, and the thread stays open. Look at the lines before you resolve. The view that shows
+  the file says when they moved. When it cannot find them, Changes, Review and Files say
   *2 comments cannot be found here now*: press it for the list. One in a resolved thread that was not sent reads
   **not sent**: open the thread again to change it or send it.
+- **Now is read as you open the card, and after each answer,** not while the file changes. It shows 12 lines at most, and
+  is not there for a deleted line, a file over 512 KB or one that is gone. Of a comment
+  on more than 40 lines or 2,000 characters only that start is compared: it says so. In a low window it starts folded.
+- **Between the lines of Changes and Review** an agent's answer shows 6 lines or 400 characters; **More** opens the thread.
+- **Your turn stays until you write or resolve:** opening the thread does not end it. There is no notification for an
+  answer; the agent's own *done* or *needs you* makes one.
+- **An agent writes 3 times at most** in one thread before you send it another comment, and keeps 20 threads of its own open at most.
+  [What it can do](../automate/agents-in-the-app.md) has the rest.
+- **No answer comes back** from a session on another computer, from a terminal that is in no list of sessions, or while
+  Orrery's background service is older than the app: the comment stays **sent**, and the agent answers in its terminal.
+- **The name on an answer stops mistakes, not a hostile program:** one that runs with your rights can write in a
+  session's name. Do not take an answer as evidence.
 - **A renamed file** loses its circles until it has its old name back. The comment stays in the list.
 - **One session at a time:** there is no Send for all, and the question has no **Always**.
 - **A stopped session** takes comments but no message: **Start** is beside the reason. An agent that is asking you
@@ -1330,13 +1477,13 @@ or belong to a session that is gone.
 - **When a comment comes in while the question is open,** nothing is typed and the question shows the new message.
   Two windows that press **Send** at the same moment can still send the same comments twice, and the app closing right
   after a send can leave a comment that reads **to send** though it was sent.
-- **Lines marked `>`** in the message are copied from files. The mark tells the agent they are not your words; it does
-  not make them harmless. Read the message before **Send**.
+- **Lines marked `>`** in the message are copied, from a file or from what the agent wrote before. The mark tells the agent they
+  are not your words; it does not make them harmless. Read the message before **Send**.
 - **`esc`, ✕ or a press elsewhere in Orrery closes it.** Another app in front leaves it open, and so does a press inside a web page: the keys stay with the comment until you close it. Words you had not written yet
   come back at the same place, until you close Orrery's window: they are not on disk.
 - **The list and the card cover part of what is under them.** Nothing is resized for them.
-- **Text only:** Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its words can say
-  anything.
+- **Text only:** your words are Markdown, with no picture and no HTML. Rest the pointer on a link to see its address: its
+  words can say anything. An agent's words are plain text: a link in them is not one to press.
 - **On a ticket** the list opens the comment, not the ticket.
 - **Comments cannot be read** (a damaged file, or one written by a newer Orrery): the list says which file and nothing is
   written over it. Fix or move the file.
@@ -1358,12 +1505,12 @@ folders. `↑` `↓` move, `enter` goes, `esc` closes. `ctrl+space f` opens it t
 
 - Each session's row ends with its state: its mark and a word (**running**, **working**, **needs you**, **stopped**).
   Typing the word finds the sessions in that state (`needs you`).
-- A session is found by [its line](#a-line-for-a-folder-and-for-a-session), its folder and its directory too, and a
-  folder by its description.
+- A session is found by [its line](#a-line-for-a-folder-and-for-a-session), its folder, its directory and its
+  [account](#two-accounts-of-one-agent) too, and a folder by its description.
 - Picking a folder shows it, as a press on it in the sidebar does; **New session** in it is on its strip and its menu.
 - **Limits:** the button gives way to the folder tabs when the top bar is crowded (as previous and next do): the key
-  and Commands still open it. The state is the session's as the window knows it; a session on a machine that is not
-  connected shows **stopped**.
+  and Commands still open it. The state is the session's as the window knows it; for one on a machine that is not
+  connected the row says that instead (`not connected` finds them).
 
 ### Keys
 
@@ -1479,15 +1626,17 @@ After an update, **What's new** shows the releases you crossed once (`[welcome] 
 Agents you run in a session (Claude Code, Codex, GitHub Copilot, pi, Gemini CLI) can ask the app to do things with `orrery command`, but only if they know it exists. **Orrery's skill** tells them: a short skill and a few lines in the agent's own instructions file ([What agents can do in the app](../automate/agents-in-the-app.md)).
 
 - **On the first start,** when an agent is found, **Install Orrery's skill** asks for whom, with two check boxes: **All agents found** (the default) or **Only the ones I tick**. **Install** writes at once, with no further question. **Not now**, `esc` or the close button installs nothing, writes `skills.install = "off"` if the key is not set yet, and Orrery never asks again. The dialog waits until no screen is open; when Welcome shows, Welcome asks instead and the dialog does not follow.
-- **Settings › Skill** (group **Orrery's skill**) does it at any time: a row per agent found with its state (Not installed, Installed, Update available, Changed by you and kept, Markers damaged) and **Install**, **Update** or **Remove**, and **Install for all** on top. It runs what `orrery skills` runs, whatever you answered on the first start. An agent the computer lacks is not listed.
+- **Settings › Skill** (group **Orrery's skill**) does it at any time: a row per agent found with its state (Not installed, Installed, Update available, Changed by you and kept, Markers damaged) and **Install**, **Update** or **Remove**, and **Install for all** on top. It runs what `orrery skills` runs, whatever you answered on the first start. An agent the computer lacks is not listed. An account of an agent has its own row (**Claude Code, Work**) while its folder is there: its buttons act on that folder only, and **Install for all** on every row.
 - **The answer is a key:** `[skills] install` in `config.toml` (`"all"`, `"off"` or a list). Every desktop start installs, for what the key names, the skill that is not there yet.
 
 Limits:
 
 - **It writes into other tools' folders,** in your real home folder even when `ORRERY_HOME` is set: a dev build writes the real agent folders. Only the key is in `ORRERY_HOME`. Where, and what it does with a changed or damaged file: [CLI](../reference/cli.md#extensions).
+- **An account gets the skill when you add it**, if the agent's usual folder has it, and never at a start: `skills.install` does not name accounts. One you write in the file by hand waits for **Install** on its row.
 - **An agent installed later** is picked up at a start only when the key is `"all"`; with a list or `"off"`, use Settings › Skill.
 - **With Codex installed,** pi and Gemini CLI see the skill twice, under one name: they also read Codex's folder.
-- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like are ignored.
+- **Cursor is not supported.** `COPILOT_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the like are ignored: the usual folders
+  are written, and those of [the accounts you added](#two-accounts-of-one-agent).
 
 ### Coming from another app
 
@@ -1612,6 +1761,11 @@ config). It uses your own SSH setup and stores no password:
 New session then has a **Machine** field while another machine is connected. An agent runs on its machine, not in the
 app: a lost connection does not stop it, and the app tries again after 1, 2, 5, 10, then 30 seconds.
 
+While a machine is away, its sessions say so: the header reads **devbox not connected** beside the name, and **Go to** says it in
+place of the state. In the tabs, the sidebar and the switcher its mark is a grey bar, and the bottom strip does not count it as
+running; one that needed you or had finished keeps that mark. **Reconnect** stands where Start, Continue and Stop were; in the menus those are off. The terminal
+keeps its last screen. What you type there goes nowhere, and the bottom line says it.
+
 When it is back, every session that still runs there goes on in its tab; the others show as stopped. When the machine
 or its Orrery restarted meanwhile, the bottom line says which stopped: *alpha and beta stopped while devbox was away:
 press Start to open them again.*
@@ -1630,8 +1784,9 @@ press Start to open them again.*
 - **A machine joined to a relay is not added over SSH:** it is refused with the two ways out (sign in here, or
   `orrery node leave` there). One that is in both lists shows once, as relayed; its SSH entry reads `unused`, with
   the command that removes it.
-- **While a machine is away** its sessions keep their last screen and still read as running; what you type is not kept.
-  The dot beside the machines in the bottom strip turns amber. What a stopped session had on its screen is gone. A
+- **While a machine is away** what you type is not kept for later. In a pane under 560 points wide the header drops
+  the views' and extensions' buttons and the account until it is back; under 420 the tag reads **away** (hover it for the
+  machine). A machine that sleeps reads as connected until its connection ends. The dot beside the machines in the bottom strip turns amber. What a stopped session had on its screen is gone. A
   session renamed from elsewhere meanwhile shows its new name at the next start of the app.
 - **Remove is refused while that machine has running agents:** close their tabs first.
 - **Launchers are looked for on this computer.** For another machine, New session offers every launcher, found or
@@ -1748,11 +1903,11 @@ taken on the feed's word; a file swapped by another program of yours between the
 
 ### Settings › Updates
 
-One row a setting, in this order:
+One row a setting, in this order. On every page of Settings, rest the pointer on a setting's name to read what it does.
 
 | Row | What it shows and does |
 |---|---|
-| **Version** | *Orrery v0.30.3 · stable channel · checked 12m ago*, the version and channel (`v0.30.3 · STABLE`). **Check now** looks at once (it reads **Checking…** until the answer); **See what changed** opens What's new. Under the row, the last check: *You're up to date · checked 12m ago*, *The last check failed:* and why with the fix, or the update card. |
+| **Version** | *Up to date · checked 12m ago*, the version and channel (`v0.30.3 · STABLE`). **Check now** looks at once (it reads **Checking…** until the answer); **See what changed** opens What's new. Under the row: *The last check failed:* and why with the fix, or the update card. |
 | The update card | While an update is out: *Orrery x.y.z is out*, the first line of its notes, **Install and restart** (it reads **Downloading 42%**, then **Restarting…**; a failed install shows its error on the card) and **What's new**, which opens What's new on that update. |
 | **New versions** | `[updates] mode`: **Tell me** (`notify`), **Install** (`auto`), **Never** (`off`). |
 | **Channel** | `[updates] channel`: **Stable** or **Beta**. |
@@ -2073,7 +2228,7 @@ orrery-desktop [--home <dir>] [--node <url>] [--workspace <dir>] [--token <token
   keeps every tab and the window. The Files extension cannot veto a close. Every way to quit asks: the window's ✕,
   `alt+f4`, the tray's **Quit Orrery**, `cmd+q`, a Mac's menu and Dock, Commands, the leader's `q`, a chord bound to
   `quit` and an extension that runs it. Logging off quits without asking, and so does the tray while the app starts.
-  Turning an extension off in **Extensions** does not ask: save in its views first.
+  Turning an extension off, updating it from **Extensions** or removing it asks too, about that extension's unsaved text only. **Retry** after a failed update or remove does not ask again, nor does an update waiting behind another.
 - **A window that hangs still quits from the tray and with `cmd+q`.** After 3 seconds with no answer the app ends; when
   files were unsaved, the system's own box asks first, with **Cancel** as its default. The ✕ of a window that hangs
   does nothing.

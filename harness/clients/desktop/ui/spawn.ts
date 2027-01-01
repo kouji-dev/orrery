@@ -265,16 +265,65 @@ export function defaultName(dir: string, home: string, fallback: string, taken: 
   return uniqueName(last || fallback, taken);
 }
 
-/** What a running session's terminal must restart for: a new directory, branch, shell or program. */
+// ── Accounts of one agent, side by side: each is a folder of its own ────────────────────────────────────────────────
+/** A row of the person's accounts, as the host answers it. No `folder`: the usual account's name. `why`: what is wrong with a row written by hand; no session starts on it. */
+export interface Account {
+  agent: string;
+  name: string;
+  folder?: string | null;
+  why?: string;
+}
+/** The accounts `agent` has beside the usual one. None: nothing of accounts is drawn, asked or sent. */
+export const addedAccounts = (rows: Account[], agent: string): Account[] => rows.filter((a) => a.agent === agent && a.folder && !a.why);
+/** The name the person gave the usual account; undefined: none. */
+export const usualName = (rows: Account[], agent: string): string | undefined => rows.find((a) => a.agent === agent && !a.folder && !a.why)?.name;
+/** An account in words: `""` is the usual one. */
+export const accountName = (rows: Account[], agent: string, account: string | undefined): string => account || (usualName(rows, agent) ?? "Usual");
+/** What a session of `agent` says of its account: `""` while that agent has one account only. */
+export const accountTag = (rows: Account[], agent: string, account: string | undefined): string => (account || addedAccounts(rows, agent).length ? accountName(rows, agent, account) : "");
+/** Why the usual account's folder may not be the person's own; null: it is theirs. `account`: a launcher's (`unsure`). */
+export const accountUnsure = (account: { usual: string; unsure?: string } | null | undefined): string | null =>
+  account?.unsure ? `This is ${account.usual}. Orrery was opened from a session on another account and cannot see a ${account.unsure} of your own: if you set one, open Orrery from outside its sessions.` : null;
+/** The folder proposed for an account named `name`: beside the usual one, never in it. */
+export function accountFolder(usual: string, name: string): string {
+  if (!name.trim()) return "";
+  return `${usual.replace(/[\\/]+$/, "")}-${name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "account"}`;
+}
+/** What the usual account reads as without a name of its own: an added one never takes it. */
+export const isUsual = (name: string): boolean => name.trim().toLowerCase() === "usual";
+/** Why nothing can start on `account` of `agent` ("": the usual one); null: it can. `knows`: its launcher has accounts. */
+export function accountProblem(rows: Account[], agent: string, title: string, knows: boolean, account: string): string | null {
+  if (!account || account === usualName(rows, agent)) return null;
+  if (!knows) return `${title}'s extension does not know accounts`;
+  const row = rows.find((a) => a.agent === agent && a.name === account);
+  return !row ? `${title} has no account ${account} in config-ade.toml` : row.why ? `The account ${account} of ${title} does not hold: ${row.why.replace(/\.$/, "")}` : null;
+}
+/** The names a caller can pass. */
+export const accountNames = (rows: Account[], agent: string): string => [accountName(rows, agent, ""), ...addedAccounts(rows, agent).map((a) => a.name)].join(", ");
+/** The account a caller names, as a session keeps it (`""`: the usual one), or a refusal with the names there are. */
+export function accountPick(rows: Account[], agent: string, title: string, name: string): { account: string } | { refused: Refused } {
+  const added = addedAccounts(rows, agent);
+  if (added.some((a) => a.name === name)) return { account: name };
+  if (added.length && name === accountName(rows, agent, "")) return { account: "" };
+  return added.length
+    ? { refused: { why: accountProblem(rows, agent, title, true, name) ?? `${title} has no account ${name}`, fix: `pass one of: ${accountNames(rows, agent)}; or leave account out` } }
+    : { refused: { why: `${title} has one account here`, fix: "leave account out" } };
+}
+/** Said once for each account: what of the person's environment its agent does not get. */
+export const withoutLine = (session: string, account: string, names: string[]): string =>
+  `${session} runs on ${account}, without ${names.join(", ")} from your environment: ${names.length === 1 ? "that key would have paid" : "those would have been used"} instead.`;
+
+/** What a running session's terminal must restart for: a new directory, branch, shell, program or account. */
 export interface Runs {
   dir?: string;
   branch?: string;
   shell?: string;
   run?: string;
+  account?: string;
 }
 export function needsRestart(was: Runs, now: Runs): boolean {
   const same = (a?: string, b?: string) => (a ?? "").replace(/\\/g, "/").replace(/\/+$/, "") === (b ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-  return !same(was.dir, now.dir) || !same(was.branch, now.branch) || !same(was.shell, now.shell) || !same(was.run, now.run);
+  return !same(was.dir, now.dir) || !same(was.branch, now.branch) || !same(was.shell, now.shell) || !same(was.run, now.run) || (was.account ?? "") !== (now.account ?? "");
 }
 
 /** A launcher's `resume` template with the CLI's session id put in (`{session}`). */
@@ -290,8 +339,8 @@ export function runOf(status: string): Run {
 }
 /** Stop asks first while the agent works or waits for you (a permission, a question): both end what it was doing. */
 export const asksBeforeStop = (run: Run) => run === "working" || run === "needs-you";
-/** Weakest first. `done`, `exited` and `idle` come from a mark (`markOf` in bits.tsx), never from `runOf`. */
-const RANK = ["stopped", "exited", "idle", "running", "done", "working", "needs-you"];
+/** Weakest first. `done`, `exited`, `away` and `idle` come from a mark (`markOf` in bits.tsx), never from `runOf`. */
+const RANK = ["stopped", "exited", "away", "idle", "running", "done", "working", "needs-you"];
 /**
  * A folder's state: its sessions' strongest (needs you > working > done > running > idle > exited > stopped). Given
  * `stateOf`'s states it answers one of them; given marks, done and exited come through for the folder's mark (UX A7).

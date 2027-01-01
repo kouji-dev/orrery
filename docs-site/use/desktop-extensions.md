@@ -26,7 +26,7 @@ starts before anything is installed. [Launchers](../extend/launchers.md) says wh
 | `lsp` (its Editor) | A tab | A file of the agent's folder edited and saved, with your language server's diagnostics, hover, go to definition, references, the file's outline and the project's symbols | read and write the agent's folders, run language servers |
 | `git-graph` | A tab | The history of every branch as a graph, with each branch and what it tracks; a commit's details, files and diffs, two commits compared, a filter, and a commit menu (copy, branch, checkout, cherry-pick, revert, reset) | run `git` |
 | `pull-requests` | A tab | The repository's pull requests, filtered, with their checks, review and reviewers; one opened, checked out or created | run `gh` and `git` |
-| `search` | A tab | A text in every file of the folder, or only the files a glob names, with the line of each match; replaced on a line, in a file or everywhere | run `rg`, else `git`; read and write the agent's folders |
+| `search` | A tab | A text in every file of the folder, or only the files a glob names, with the line of each match; replaced on a line, in a file or everywhere | run `rg`, else `git`; read the agent's folders; write through Files (`run files.write`) |
 | `worktrees` | A tab | The repository's worktrees; a new one for a new branch from a base, lock, prune, and New agent opened in one | run `git` |
 | `performance` | The bottom strip, and a dialog | The CPU and memory Orrery uses, its process count and a frame's time; pressed, every process in a table | read the list of Orrery's processes |
 | `backlog` | A tab | The folder's tickets, to do, doing and done, with tags, and an agent started on one ([Backlog](backlog.md)) | read and write the folder's `.orrery/backlog.json` |
@@ -215,8 +215,8 @@ A view's keys work while its block has the focus; every other key stays the agen
   The header names the session and its folder (`fix-login · C:/p/shop`). The diff reads again by itself when a file
   of the folder changes, about a second after the last change, while the tab is shown (the file shown stays on screen
   while its diff is read again). A file row's menu (a right click, or `shift+f10`) has **Show diff**, **Open file**
-  (in Files) and **Copy path**. An agent reads the changes and adds comments with `review.list` and `review.add`
-  ([What agents can do in the app](../automate/agents-in-the-app.md)); sending stays yours.
+  (in Files) and **Copy path**. An agent reads the changes with `review.list` and comments with
+  `orrery.thread.add` ([What agents can do in the app](../automate/agents-in-the-app.md)).
   Limits: only the rows in view are drawn, so a row that scrolls out loses hover and focus (the list scrolls
   to the shown file when it changes other than by a press); a huge diff is read and drawn whole; a file with a comment is read
   a second time, every line of it, to find where the comment stands. Only the first 20 new files are reviewed (one
@@ -269,7 +269,9 @@ A view's keys work while its block has the focus; every other key stays the agen
   separated by commas (`*.ts, src/**`); a glob without `/` matches a name at any depth. The header says which tool
   ran. A match opens in the Files File tab, at its line. **Replace** puts the replacement in for every hit on the
   line (in a regular expression, `$1` is its first group); the file is read again and written whole, with its own
-  line endings. Replace all asks first: `Replace 12 matches in 3 files with "x"?` An agent searches too:
+  line endings. The Files extension writes it, as it writes a save: the file as it was goes to **Local history** first
+  (open the file in Files, `alt+l`). Replace all asks first: `Replace 12 matches in 3 files with "x"?` A file that
+  changed since the search is left alone; the others are written, and Search says how many it left, which ones and why. An agent searches too:
   `orrery command run search.find` (a query and the same options; it answers each matching line) and
   `search.open` (a path and a line: the file in the Files File tab), on the folder of the session that runs it.
 - **Worktrees** marks the main worktree `main`, a locked one `locked`, and one whose folder is gone `✗ folder
@@ -291,7 +293,7 @@ Every state is a word or a shape as well as a colour, so all of it reads without
 Each view says what went wrong and what to do, in its own block:
 
 - **Not allowed**: the app's refusal as it is, naming the `[requires]` entry and the consent to accept again.
-- **No session open**: "Open a session …".
+- **No session open**: said, and nothing else.
 - **Not a git repository**, **no commit yet**: said, with the command that fixes it.
 - **`gh` missing or signed out** (Pull requests): the install page, then `gh auth login`.
 - **`rg` missing** (Search): it uses `git grep` instead; outside a git repository it says to install ripgrep.
@@ -324,7 +326,8 @@ comments of the session, in one list in the app, from which you send them to its
 - **In Changes and Review** a comment shows only while its line is on screen: lines far from a change are folded. A
   resolved comment is folded to its `✓`.
 - **Pressing a ticket's comment in the app's list does not open the ticket** yet: it opens the comment's card.
-- **An agent can add comments** with `review.add`; it cannot send or resolve one.
+- **An agent answers and adds comments** in its own session's list, with the tag `agent`
+  ([Comments](desktop.md#comments)); it cannot send or resolve one.
 - **An Orrery Desktop from before comments** has none of this: there Review keeps its own queue, sent from its
   **Feedback** button, and Files adds to it. Update the app: comments still queued in Review move into the session's list.
 
@@ -532,8 +535,8 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **JSON keys take their own colour in the file only**: in Changes and in a Markdown code block a key is
   coloured as any text value. A key whose `:` is on the next line, a key written without quotes (JSON5), and
   the keys of a file over 200 KB keep the value colour. The colours are fixed: no setting changes them.
-- **A file with a line over 10,000 characters has no syntax colours** (a generated or minified file), in File and
-  in Changes: the tab's last row says `no syntax colours: a line is too long`. Its changes and its text still
+- **A very long line has no syntax colours** (a generated or minified file): in File over 10,000 characters, in Changes
+  over 2,000. The tab's last row says `no syntax colours: a line is too long`. Its changes and its text still
   show. With the colours on, such a file left every file opened after it empty.
 - **On the file, `f7` goes by the file as it is saved**: after edits above a change, save first, or it lands a
   few lines off. With no changed line it says so.
@@ -593,7 +596,11 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
   have **Open in Files**. A binary file is not drawn. On a machine whose Orrery is older, a file over 4 MB asks you to
   update it there.
 - **Changes and Review show no syntax colours** in a file with a line over 2,000 characters, such as JSON on one line.
-  A change far along such a line is drawn, and you scroll to it.
+- **Changes cuts a line over 2,000 characters** to what changed in it, with a little around each change and how much is
+  left out: `… 899,982 unchanged characters …`. A new or a removed one shows its start. The file's lines wrap, so the change is
+  in sight at any width; line numbers and comments stay on the real lines. **Show whole lines**, over the diff, shows them as
+  they are until you pick another file; you then scroll to the change. Copy takes what is drawn, so press it before you copy
+  such a line. After nine changes in one line, the rest is one part. Review and Files draw the line whole.
 - **Review does not draw a patch over 4 MB,** or one with too many changes, and says why.
 - **A comment written in an older Review on a change further down a file may name another line.** Check its line before
   you send it.
@@ -638,9 +645,21 @@ An extension with a folder has the same switch in that folder's menu, **Turn off
 - **Search keeps the first 500 matches** and says the rest was cut; a line is cut at 300 characters by ripgrep.
   A regular expression is ripgrep's (or POSIX extended with `git grep`); the hits marked and replaced are found
   again with JavaScript's, so a pattern the two read differently can mark or replace less than it found.
-  Replace changes every hit on a matched line, and only lines the search found; it skips a line that no longer
-  holds the text. It has no undo: commit first, or use Local history.
-- **`search.find` answers at most 500 lines** and only reads; it runs on the focused session's machine, so a
+  Replace changes every hit on a matched line, and only lines the search found.
+- **Replace needs Files** installed, on and up to date: without it nothing is written, and Search says so before Replace
+  all asks. It asks for one more permission than before, to run Files' `files.write`, so its update waits for your yes in
+  Extensions; it no longer writes files itself.
+- **Replace leaves a file alone** when a line it found is not the same any more, when it changes on disk while it is
+  replaced, when it has unsaved edits in Files, is not UTF-8 or is over 2 MB, when no copy could go to Local history, or
+  when a line it found is over 300 characters: ripgrep does not show it, so Search cannot tell whether it changed. A
+  change elsewhere in the file is kept and does not stop it. Unsaved text in the language servers' Editor is not seen:
+  its next save asks. A write in the instant between Files' last read and its own is not seen either.
+- **A search belongs to the session its tab was opened on,** also while another one is in front. Opened again from a session
+  of another folder or machine, it clears the results and drops a search still running. A Replace that has started goes on
+  in the folder it was asked for; Files writes for it, so it stops at the first file while a session on another machine is
+  in front, and lists those left.
+- **There is no one undo for a Replace all:** restore each file from its Local history, or commit first.
+- **`search.find` answers at most 500 lines** and only reads; it runs on the machine of its tab's session, so a
   session on another machine is refused. `search.open` needs Files open, as a press on a match does.
 - **Worktrees makes a new branch** from the base picked, beside the main worktree. Delete is git's own
   (`git worktree remove`); git refuses a worktree with changes, or a locked one. Prune forgets only worktrees whose

@@ -4,11 +4,11 @@
 // files to include and leave out; shift+r types the replacement, then s replaces on the selected line, f in its
 // file, shift+a in every file (asks first, with the count).
 
-import { agents, focused, notify, type Agent } from "@getorrery/app";
+import { followed, notify } from "@getorrery/app";
 import { cleanup, computed, desktop, effect, Input, keymap, Modal, Muted, signal, Scroll, Text, untracked, View } from "@getorrery/app/ui";
 import DesktopSearch from "./desktop";
 import { registerActions } from "./actions";
-import { byFile, countHits, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, search, type Found, type Options } from "./search";
+import { byFile, cannotReplace, countHits, leftText, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, search, type Found, type Options } from "./search";
 
 type Typing = "query" | "by" | "include" | "exclude" | null;
 
@@ -23,13 +23,15 @@ export default function Search() {
   const selected = signal(0);
   const said = signal("");
   const confirming = signal(false);
-  let last: Agent | undefined;
-  const cwd = computed(() => (last = focused() ?? last ?? agents()[0])?.cwd);
-  /** In the order drawn: grouped by file. */
-  const matches = () => {
+  const cwd = computed(() => followed()?.cwd);
+  const place = computed(() => `${followed()?.machine}\n${cwd()}`);
+  /** What was found, with where. */
+  const shown = () => {
     const f = found();
-    return f && typeof f === "object" && f.ok ? byFile(f.matches).flatMap((g) => g.matches) : [];
+    return f && typeof f === "object" && f.ok ? f : undefined;
   };
+  /** In the order drawn: grouped by file. */
+  const matches = () => byFile(shown()?.matches ?? []).flatMap((g) => g.matches);
   let gen = 0;
 
   const go = async () => {
@@ -57,28 +59,45 @@ export default function Search() {
     if (query().trim()) void go();
   };
   const replaceHere = async (whole: boolean) => {
-    const c = cwd();
+    const f = shown();
     const m = matches()[selected()];
-    if (!c || !m) return;
-    const lines = whole ? matches().filter((x) => x.path === m.path).map((x) => x.line) : [m.line];
-    const r = await replaceInFile(c, m.path, query(), opts(), by(), lines);
-    if (!r.ok) return said.set(`${r.why} ${r.fix}`);
-    notify(`Replaced ${r.count} in ${m.path}`);
-    void go();
+    if (!f || !m) return;
+    const r = await replaceInFile(f, whole ? matches().filter((x) => x.path === m.path) : [m], query(), opts(), by());
+    if (r.ok) notify(`Replaced ${r.count} in ${m.path}`);
+    again(f, r.ok ? "" : `${m.path}: ${r.why} ${r.fix}`);
+  };
+  /** After a replace in `f`: search again and show what was left; with another session in front, only say it. */
+  const again = (f: Found, left: string) => {
+    if (untracked(shown) !== f) return left ? notify(left) : undefined;
+    void go(); // it clears what was said
+    said.set(left);
+  };
+  const askEvery = async () => {
+    const f = shown();
+    if (!f?.matches.length) return;
+    const no = await cannotReplace(f, f.matches[0].path);
+    if (untracked(shown) !== f) return;
+    said.set(no ?? "");
+    if (!no) confirming.set(true);
   };
   const replaceEvery = async () => {
-    const c = cwd();
+    const f = shown();
     confirming.set(false);
-    if (!c) return;
-    const r = await replaceAll(c, matches(), query(), opts(), by());
-    said.set(r.failed.join(" "));
+    if (!f) return;
+    const r = await replaceAll(f, f.matches, query(), opts(), by());
     notify(`Replaced ${r.count} in ${r.files} ${r.files === 1 ? "file" : "files"}`);
-    void go();
+    again(f, leftText(r.left));
   };
 
   effect(() => {
-    cwd();
-    found.set(undefined); // a new folder: the old matches are not its
+    // Another folder or machine: what was found, and a search still running, are not its.
+    place();
+    untracked(() => {
+      gen++;
+      found.set(undefined);
+      confirming.set(false);
+      said.set("");
+    });
   });
   cleanup(
     keymap.bind(
@@ -90,14 +109,14 @@ export default function Search() {
         up: () => selected.update((i) => Math.max(0, i - 1)),
         down: () => selected.update((i) => Math.min(matches().length - 1, i + 1)),
         enter: () => {
-          const c = cwd();
+          const f = shown();
           const m = matches()[selected()];
-          if (c && m) void openMatch(c, m).then((why) => said.set(why ?? ""));
+          if (f && m) void openMatch(f.cwd, m).then((why) => said.set(why ?? ""));
         },
         r: () => void go(),
         s: () => void replaceHere(false),
         f: () => void replaceHere(true),
-        "shift+a": () => matches().length && confirming.set(true),
+        "shift+a": () => void askEvery(),
       },
       { when: "notEditing" },
     ),

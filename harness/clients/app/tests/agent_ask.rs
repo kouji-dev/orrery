@@ -719,6 +719,41 @@ fn a_line_of_yours_a_folder_turned_off_and_an_unknown_row_ask_nothing() {
     }
 }
 
+/// The agent asked is on the usual account: the words of the others are not for it.
+#[test]
+fn an_accounts_session_is_in_no_question() {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::write(repo.path().join("README.md"), "Pays people back").unwrap();
+    let on = |account: &str| {
+        format!(
+            "{YES}[[new-session.accounts]]\nagent = \"asker\"\nname = \"Personal\"\nusual = true\n{ROWS}dir = '{}'\nrun = \"asker\"\naccount = \"{account}\"\n",
+            repo.path().display()
+        )
+    };
+    let w = world(&on("Work"), &[]);
+    let (_, asked) = node(
+        &w,
+        Some(json!({ "t-1": { "prompt": "Rework the ledger" } })),
+    );
+    w.core.shared.lock().tabs = json!([{ "terminal": "t-1", "name": "refunds", "kind": "agent" }]);
+    let session = json!({ "session": "s-one", "terminal": "t-1", "when": "menu" });
+    let r = write(&w, session.clone());
+    assert_eq!(
+        r["refused"]["why"],
+        "refunds is on Work, and Orrery asks on your usual account"
+    );
+    let r = write(&w, json!({ "folder": "payments", "when": "menu" }));
+    assert_eq!(
+        r["kept"], true,
+        "neither its prompt nor its folder's readme: {r}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert!(w.untouched());
+    // A name of the usual account is the usual account.
+    w.config(&on("Personal"));
+    assert_eq!(write(&w, session)["text"], LINE);
+}
+
 #[test]
 fn a_node_that_knows_nothing_leaves_no_line_and_no_cost() {
     let w = world(&format!("{YES}{ROWS}"), &[]);

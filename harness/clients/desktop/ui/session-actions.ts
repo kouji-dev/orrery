@@ -6,7 +6,7 @@
 // and `{ op: "asker" }` says once that this window listens. The rules are `session-acts.ts`'s.
 //
 // Limits: no question is asked before a rename, a start or a create, nor before a stopped session is deleted, unless
-// the host says a limit was reached (`ask: { n, per }`); "who" is what the caller says, not a proof; typing is a guess
+// the host says a limit was reached or a create names another account than the one it would get (`ask: { n, per }`); "who" is what the caller says, not a proof; typing is a guess
 // (a key in the last 5 s, or keys where the shell cannot see); one line shows at a time, the rest is in the notices.
 // One caller's question shows at a time: a second caller is refused, not queued. A yes counts from half a second
 // after a question shows. A no pressed after its caller stopped waiting holds every caller's question off for ten
@@ -26,21 +26,21 @@
 // `remove`: never a worktree or a branch; a session's terminal is its name on its machine. A session that starts
 // while the person is asked is kept (`CHANGED`).
 import { effect, untracked } from "nsh";
-import { call, explain, on } from "app/orrery.js";
-import { LOCAL, alive, current, say, screen, tabs, viewFocus, type Tab } from "app/state.js";
+import { call, explain, on, post } from "app/orrery.js";
+import { LOCAL, alive, current, popup, say, screen, tabs, viewFocus, type Tab } from "app/state.js";
 import { effortsOf, modelsOf, nameProblem, pendingSend, renaming, sendText, type Launcher } from "app/panels.js";
 import { windowActive } from "app/caret.js";
 import { launchers, question } from "./bits.js";
 import { addWorktree, git, startSaved, type NoWorktree } from "./create.js";
 import { feedbackOpen } from "./feedback-dialog.js";
 import { confirm, endAll, keepFound, liveStates, remove, settled, startSession, stateOf, tabsOf, takenNames, undoOffer } from "./lifecycle.js";
-import { ASK_MS, DECLINED, FAILED, LATE, LOOK, MAX_STARTS, NOT_RENAMED, NOT_SAVED, NOT_SAVED_WORKTREE, NOT_STARTED_NOTE, NO_HOLDS_MS, PROMPT_NOTE, QUESTION_WAITS, RUNS_ELSEWHERE, UNANSWERED, UNDONE_NOTE, WORKSPACE_LIST, createQuestion, createdLine, deletedLine, forCaller, halfRenamed, late, limitWords, listOf, markProblem, nameRefusal, noFolder, notRead, notRemoved, notStarted, ours, promptAsks, removedLine, renamedLine, repositoryAgent, resolve, showLine, showsOver, takenNote, tooLate, typing, undoRefusal, undoneLine, whoOf, workedThere, workspaceRefusal, worktreeRefused, type Asking, type Limit, type Made, type Refused } from "./session-acts.js";
+import { ASK_MS, DECLINED, FAILED, LATE, LOOK, MAX_STARTS, NOT_RENAMED, NOT_SAVED, NOT_SAVED_WORKTREE, NOT_STARTED_NOTE, NO_HOLDS_MS, PROMPT_NOTE, QUESTION_WAITS, RUNS_ELSEWHERE, UNANSWERED, UNDONE_NOTE, WORKSPACE_LIST, accountWords, createQuestion, createdLine, deletedLine, forCaller, halfRenamed, late, limitWords, listOf, markProblem, nameRefusal, noFolder, notRead, notRemoved, notStarted, ours, promptAsks, removedLine, renamedLine, repositoryAgent, resolve, showLine, showsOver, takenNote, tooLate, typing, undoRefusal, undoneLine, whoOf, workedThere, workspaceRefusal, worktreeRefused, type Asking, type Limit, type Made, type Refused } from "./session-acts.js";
 import type { PaneOpts } from "./arrange.js";
 import { plainLine } from "./lines.js";
 import { sessionsWord } from "./menus.js";
 import { renameRow, renamingSession } from "./session-menu.js";
-import { folderOf, folders, home, load, loaded, ownDefaults, removeFolder, removeSession, savePlace, saveSession, sessionFolders, sessionOfId, sessions, setFolderOpen, setFolderPinned, unasked, type Session } from "./sessions.js";
-import { BRANCHES, HEAD, REMOTES, agentProblem, defaultName, parseBranches, parseHead, parseOrigin, pickProblem, uniqueName, worktreePlan } from "./spawn.js";
+import { accounts, folderOf, folders, home, load, loaded, ownDefaults, removeFolder, removeSession, savePlace, saveSession, sessionFolders, sessionOfId, sessions, setFolderOpen, setFolderPinned, unasked, type Session } from "./sessions.js";
+import { BRANCHES, HEAD, REMOTES, accountName, accountNames, accountPick, accountProblem, accountTag, agentProblem, usualName, defaultName, parseBranches, parseHead, parseOrigin, pickProblem, uniqueName, worktreePlan } from "./spawn.js";
 import { callerOffer } from "./statusbar.js";
 import { addPlace, kindOf, openBehind, paneHooks, placeOf, placeWith, sessionFront, showFolder, showSession, shownTab, whereOpen } from "./tabs.js";
 import { saveRefusal } from "./trouble.js";
@@ -53,11 +53,14 @@ interface Act {
   caller?: { kind?: string; session?: string; ext?: string; title?: string } | null;
   ask?: Limit | null;
 }
-/** Who asks: for a line, and (an agent) its session's name and its terminal's directory. */
+/** Who asks: for a line, and (an agent) its session's name, its terminal's directory and the account it runs on. */
 interface Who {
   label: string;
   session?: string;
   cwd?: string;
+  account?: string;
+  /** The extension's id, when one asks. */
+  ext?: string;
 }
 
 /** When a key last reached a terminal of this window (`Date.now()`); 0: none yet. */
@@ -78,12 +81,12 @@ function refusedOf(e: unknown): Refused {
   return r;
 }
 
-/** The caller as the shell knows it: an agent's terminal is one of this computer's tabs (only its node takes the call). */
+/** The caller as the shell knows it: an agent's session is one of this computer's tabs (only its node takes the call), by the tab's id, a terminal's own or Orrery's own agent's. */
 function whoIs(caller: Act["caller"]): Who {
   const c = caller ?? undefined;
-  if (c?.kind === "extension") return { label: whoOf(c, undefined) };
-  const tab = c?.session ? tabs().find((t) => t.kind !== "view" && t.machine === LOCAL && t.terminal === c.session) : undefined;
-  return { label: whoOf(c, tab?.name), session: tab?.name, cwd: tab?.cwd };
+  if (c?.kind === "extension") return { label: whoOf(c, undefined), ext: c.ext };
+  const tab = c?.session ? tabs().find((t) => t.kind !== "view" && t.machine === LOCAL && t.id === c.session) : undefined;
+  return { label: whoOf(c, tab?.name), session: tab?.name, cwd: tab?.cwd, account: tab?.account };
 }
 
 function found(id: string): Session {
@@ -100,10 +103,15 @@ function show(id: string) {
 
 function focus(id: string, who: Who, webFocused: () => boolean) {
   const s = found(id);
+  // The caller's own view: the press in it that asks gave it the keys (`<ext>:<surface>`, a pane's copy with `@<pane>`).
+  // Not its dialog: that would stay over the session.
+  const own = !!who.ext && viewFocus()?.split(":")[0] === who.ext && !popup();
   // Keys the shell cannot see: a dialog or a screen, a name field, a view, a web pane, Orrery's own agent.
-  const held = !!(screen() || question() || feedbackOpen() || renamingSession() || renaming() || viewFocus() || webFocused() || current()?.kind === "orrery");
+  const held = !!(screen() || question() || feedbackOpen() || renamingSession() || renaming() || (viewFocus() && !own) || webFocused() || current()?.kind === "orrery");
   if (!typing({ now: Date.now(), lastKey, held, active: windowActive() })) {
     showSession(s.name);
+    // The session was in front already: nothing else takes the keys back from the view beside it.
+    if (own) (viewFocus.set(null), post("viewFocus", { key: null }));
     return { id, shown: true, keys: true };
   }
   if (whereOpen(s.name)?.tab === shownTab()) return { id, shown: true, keys: false, note: "the person is typing: the session is on screen, and the keys stay where they are" };
@@ -230,7 +238,7 @@ function askPerson(q: Asking, late: string): Promise<void> {
  * A caller's line that stands for several of its acts while it shows: its next act of the same kind joins it, and the
  * line's Undo undoes them all. One line is held, the last.
  */
-function joining<T>() {
+export function joining<T>() {
   let line: { who: string; text: string; items: T[] } | null = null;
   const joins = (who: string) => !!line && line.who === who && untracked(undoOffer)?.text === line.text;
   /** The acts the line now stands for, `item` last; `text`: the line for them. */
@@ -259,6 +267,9 @@ interface Plan {
   repo: { top: string; branch: string } | null;
   worktree: { branch: string; making: boolean } | null;
   prompt: string;
+  /** The person's account ("": the usual one), and the words of the question when the caller named another than it would get. */
+  account: string;
+  payer?: string;
 }
 /**
  * A session a create made: its id, the worktree added for it, its start (the tab it opened; none: it did not start)
@@ -312,6 +323,20 @@ async function planCreate(input: Record<string, unknown>, caller: Act["caller"])
   if (given("folder") && !all.includes(given("folder"))) refuse(noFolder(given("folder"), all));
   const folder = given("folder") || (who.session && sessions().some((s) => s.name === who.session) ? folderOf(who.session) : (sessionFront() ?? ""));
 
+  // The account: named, or the caller's own when it runs the same agent, the folder's, the usual one. Another than
+  // that one is asked: which one pays is the person's to say, and Undo gives nothing back. One that cannot be used is
+  // never replaced by another.
+  const rows = accounts();
+  const theirRun = who.session && sessions().find((s) => s.name === who.session)?.run === agent;
+  const kept = (theirRun ? who.account : folders().find((f) => f.name === folder)?.account?.[agent]) ?? "";
+  const would = kept === usualName(rows, agent) ? "" : kept;
+  const lost = given("account") ? null : accountProblem(rows, agent, launcher.title, !!launcher.account, would);
+  if (lost) refuse({ why: `${theirRun ? "your own session" : `the folder ${folder}`} is on ${would}, which cannot be used. ${lost}`, fix: launcher.account ? `ask the person to put it right, or pass account, one of: ${accountNames(rows, agent)}` : "ask the person to update that extension in Add-ons" });
+  const pick = given("account") ? accountPick(launcher.account ? rows : [], agent, launcher.title, given("account")) : { account: would };
+  if ("refused" in pick) return refuse(pick.refused);
+  const account = pick.account;
+  const payer = account === would ? undefined : accountWords(accountName(rows, agent, account), accountName(rows, agent, would));
+
   // `path`: the stored folder the host matched. Left out: an agent's own terminal's directory; an extension's: home.
   // Its branch is saved with the row, as New session does. `why`: git could not be asked (an older host, no git).
   const dir = given("path") || who.cwd || "";
@@ -337,7 +362,7 @@ async function planCreate(input: Record<string, unknown>, caller: Act["caller"])
   // between its quotes gives way to the agent's id.
   const byDir = defaultName(dir, home(), agent, []);
   const base = typed || (nameProblem(byDir) || markProblem(byDir) ? agent : byDir);
-  return { who, launcher, model, effort, folder, dir, typed, base, repo: head, worktree, prompt: given("prompt") };
+  return { who, launcher, model, effort, folder, dir, typed, base, repo: head, worktree, prompt: given("prompt"), account, payer };
 }
 
 /** What may have changed since `p` was checked: a question was open, a worktree was added, others had their turn. */
@@ -372,11 +397,11 @@ function firstPrompt(who: Who, tab: Tab, m: MadeRow, text: string, quiet: boolea
   );
 }
 
-/** `workedThere`'s rows: every running terminal of this computer's sessions but `but`, with its launcher, its directory and its state. */
+/** `workedThere`'s rows: every running terminal of this computer's sessions but `but`, with its launcher, its directory, its state and its account. */
 const others = (but: string) =>
   sessions()
     .filter((s) => s.id !== but && (s.machine ?? LOCAL) === LOCAL)
-    .flatMap((s) => tabsOf(s).filter((t) => alive(t.status())).map((t) => ({ run: s.run, dir: t.cwd, state: t.status() as string })));
+    .flatMap((s) => tabsOf(s).filter((t) => alive(t.status())).map((t) => ({ run: s.run, dir: t.cwd, state: t.status() as string, account: t.account })));
 
 /** The sessions a caller's line of creates stands for while it shows: the same caller's next create joins it. */
 const creates = joining<MadeRow>();
@@ -434,7 +459,7 @@ async function save(p: Plan, worktree: string | null): Promise<{ s: Session; m: 
   const row = (): Session => {
     const dir = worktree ?? p.dir;
     const branch = p.worktree?.branch ?? p.repo?.branch;
-    return { name, ...(p.folder ? { folder: p.folder } : {}), ...(dir ? { dir } : {}), ...(branch ? { branch } : {}), run: launcher.id, ...(worktree ? { worktree: true as const } : {}) };
+    return { name, ...(p.folder ? { folder: p.folder } : {}), ...(dir ? { dir } : {}), ...(branch ? { branch } : {}), run: launcher.id, ...(p.account ? { account: p.account } : {}), ...(worktree ? { worktree: true as const } : {}) };
   };
   let s = row();
   await saveSession(s)
@@ -458,7 +483,7 @@ async function save(p: Plan, worktree: string | null): Promise<{ s: Session; m: 
   const folder = folderOf(name);
   if (folders().some((f) => f.name === folder && !f.open)) void setFolderOpen(folder, true).catch(() => undefined);
   openBehind(name);
-  return { s, m: { id, name, agent: launcher.title, model: p.model, effort: p.effort, worktree } };
+  return { s, m: { id, name, agent: launcher.title, model: p.model, effort: p.effort, account: accountTag(accounts(), launcher.id, p.account), worktree } };
 }
 
 /**
@@ -476,7 +501,7 @@ async function begin(p: Plan, s: Session, m: MadeRow) {
       // With no question only where this agent is known to have worked: in a folder new to its CLI (a new worktree,
       // or any folder nothing says it worked in) it may first ask whether to trust the folder, and the prompt and its
       // Enter would answer that. Nor a command of the CLI, nor text with a character that is not seen.
-      const quiet = !m.worktree && !promptAsks(p.prompt) && workedThere(others(m.id), launcher.id, tab.cwd);
+      const quiet = !m.worktree && !promptAsks(p.prompt) && workedThere(others(m.id), launcher.id, tab.cwd, p.account);
       prompt = PROMPT_NOTE[await firstPrompt(who, tab, m, p.prompt, quiet)];
     } else (say(`✗ The first prompt of “${m.name}” was not sent: Orrery's own agent takes no text sent this way. Write it in its tab.`), (prompt = PROMPT_NOTE.not));
   }
@@ -489,9 +514,9 @@ async function begin(p: Plan, s: Session, m: MadeRow) {
 async function create(input: Record<string, unknown>, caller: Act["caller"], limit: Limit | undefined) {
   const p = await planCreate(input, caller);
   // In no turn: a question that waits holds back no other create. It shows what the yes starts, and where.
-  if (limit) {
-    const what = { name: p.base, agent: p.launcher.title, model: p.model, effort: p.effort, folder: p.folder, dir: p.dir, worktree: p.worktree?.branch, prompt: p.prompt };
-    await askPerson(createQuestion(p.who.label, limitWords("created", limit), what), tooLate("created"));
+  if (limit || p.payer) {
+    const what = { name: p.base, agent: p.launcher.title, model: p.model, effort: p.effort, folder: p.folder, dir: p.dir, worktree: p.worktree?.branch, prompt: p.prompt, account: accountTag(accounts(), p.launcher.id, p.account) };
+    await askPerson(createQuestion(p.who.label, [limit && limitWords("created", limit), p.payer].filter(Boolean).join(" "), what), tooLate("created"));
   }
   // Read again after the question, before a worktree is made for nothing.
   stillFits(p);

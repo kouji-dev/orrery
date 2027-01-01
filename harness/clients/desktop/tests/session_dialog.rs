@@ -149,7 +149,6 @@ fn edit_is_prefilled_and_a_rename_alone_renames_the_running_terminal() {
     let (mut app, store) = two(&node);
     edit(&mut app);
     app.wait_for("text:Save").unwrap();
-    app.wait_for("text:Name and folder change at once").unwrap();
     assert!(
         app.wait_for_gone("text:Applies when the session restarts", GONE)
             .is_ok()

@@ -144,6 +144,12 @@ pub(crate) fn create_private(path: &Path, text: &str) -> io::Result<()> {
     file.write_all(text.as_bytes())
 }
 
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let mut dir = std::fs::DirBuilder::new();
+    dir.recursive(true).mode(0o700).create(path)
+}
+
 pub(crate) fn set_executable(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
 }

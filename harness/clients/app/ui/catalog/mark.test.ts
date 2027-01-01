@@ -29,6 +29,8 @@ test("tones and words", () => {
   assert.equal(markTone("failed"), "er");
   assert.equal(markTone("stopped"), "d");
   assert.equal(markWord("needs-you"), "needs you");
+  assert.equal(markTone("away"), "d");
+  assert.equal(markWord("away"), "not connected");
 });
 
 test("done and exited have their own marks (UX A7): done is not running, exited is not stopped", () => {
@@ -37,6 +39,6 @@ test("done and exited have their own marks (UX A7): done is not running, exited 
   assert.equal(markShape("exited"), "square");
   assert.notEqual(markShape("exited"), markShape("stopped"));
   assert.equal(markTone("exited"), "d"); // a failed tool is red; an exited terminal is muted, as the TUI's ■
-  const shapes = ["running", "working", "needs-you", "done", "exited", "stopped"].map(markShape);
+  const shapes = ["running", "working", "needs-you", "done", "exited", "stopped", "away"].map(markShape);
   assert.equal(new Set(shapes).size, shapes.length);
 });

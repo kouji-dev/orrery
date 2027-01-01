@@ -84,9 +84,10 @@ impl GrantRow {
             match c.aspect {
                 orrery_proto::Aspect::Read if s == PROCESSES => Some(PROCESSES_SENTENCE.to_owned()),
                 orrery_proto::Aspect::Ui if s == LINKS => Some(LINKS_SENTENCE.to_owned()),
-                orrery_proto::Aspect::Ui => s
-                    .strip_prefix(RUN_PREFIX)
-                    .map(|name| format!("run {name}, a command of another extension")),
+                orrery_proto::Aspect::Ui => s.strip_prefix(RUN_PREFIX).map(|name| match name {
+                    "files.write" => "write files in the folders of your sessions (run files.write, a command of Files)".to_owned(),
+                    _ => format!("run {name}, a command of another extension"),
+                }),
                 _ => None,
             }
         };
@@ -533,6 +534,10 @@ mod shown_tests {
         assert_eq!(
             row(Ui, &["run:review.comment"]).shown(),
             "run review.comment, a command of another extension"
+        );
+        assert_eq!(
+            row(Ui, &["run:files.write"]).shown(),
+            "write files in the folders of your sessions (run files.write, a command of Files)"
         );
     }
 }

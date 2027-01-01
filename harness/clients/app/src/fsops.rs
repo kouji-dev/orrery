@@ -1,7 +1,8 @@
 //! A view's `run("fs.mkdir" | "fs.rename" | "fs.remove" | "fs.trash" | "reveal", args)`, from the shell as
-//! `orrery.fs { ext, name, args }`. The first four go to the node of the machine the focused agent
+//! `orrery.fs { ext, name, args }` (a pane's header action), or from the view itself, whose `key` says its session
+//! ([`crate::host::session_for`]). The first four go to the node of the machine that session
 //! runs on (`fs.trash` this computer's only), as `view.mkdir` / `view.rename` / `view.remove` / `view.trash`, which checks the extension's
-//! `[requires] write` and keeps the paths inside the agent's folder. `reveal` opens this computer's
+//! `[requires] write` and keeps the paths inside the session's folder. `reveal` opens this computer's
 //! file manager at a path inside the agent's folder, and is refused for an agent on another machine; `open` is
 //! the same with the app this computer gives the file's kind.
 //! `orrery.files` lists a folder for the shell's Go to, on the machine the agent is on.
@@ -16,22 +17,9 @@ use crate::host::{Core, Reply};
 pub fn serve(core: &Core) {
     let c = core.clone();
     core.shell.handle("orrery.fs", move |call| {
-        let d = call.data();
+        let d = call.data().clone();
         let ext = d["ext"].as_str().unwrap_or_default().to_owned();
-        let name = d["name"].as_str().unwrap_or_default().to_owned();
-        let args: Vec<String> = d["args"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|v| v.as_str().unwrap_or_default().to_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let core = c.clone();
-        // The extensions are read from disk: not on the UI thread.
-        std::thread::spawn(move || {
-            run(&core, &ext, &name, &args, Box::new(move |r| call.reply(r)))
-        });
+        asked(&c, "", &ext, &d, Box::new(move |r| call.reply(r)));
     });
     // New agent's branches and new worktree (`orrery.git { folder, machine, args }` -> `{ code, out, err }`): the
     // dialog is the person's own act; the commands are the `git_allowed` shapes (the rail's changed lines too).
@@ -606,8 +594,38 @@ fn refused(why: impl Into<String>, fix: impl Into<String>) -> String {
     json!({ "refused": { "why": why.into(), "fix": fix.into() } }).to_string()
 }
 
-fn run(core: &Core, ext: &str, name: &str, args: &[String], reply: Reply) {
-    let focus = core.shared.lock().focus.clone();
+/// The commands of this module, as a view's `run` names them.
+pub(crate) const COMMANDS: [&str; 6] = [
+    "fs.mkdir",
+    "fs.rename",
+    "fs.remove",
+    "fs.trash",
+    "reveal",
+    "open",
+];
+
+/// Runs `{ name, args }` of the view `key` (empty: no view, the session in front). The session is read now, before
+/// anything else can come to the front.
+pub(crate) fn asked(core: &Core, key: &str, ext: &str, d: &Value, reply: Reply) {
+    let on = crate::host::session_for(&core.shared.lock(), key);
+    let on = match on {
+        Ok(on) => on,
+        Err(why) => return reply(Err(why.to_string())),
+    };
+    let name = d["name"].as_str().unwrap_or_default().to_owned();
+    let args: Vec<String> = d["args"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| v.as_str().unwrap_or_default().to_owned())
+        .collect();
+    let (core, ext) = (core.clone(), ext.to_owned());
+    // The extensions are read from disk: not on the UI thread.
+    std::thread::spawn(move || run(&core, &on, &ext, &name, &args, reply));
+}
+
+/// `focus`: the session it is for, as [`crate::host::session_for`] gives it.
+fn run(core: &Core, focus: &Value, ext: &str, name: &str, args: &[String], reply: Reply) {
     let cwd = focus["cwd"]
         .as_str()
         .filter(|c| !c.is_empty())

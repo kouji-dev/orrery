@@ -27,6 +27,7 @@ orrery-bind = { path = "../../core/crates/orrery-bind" }
 orrery-mods = { path = "../../core/crates/orrery-mods" }
 orrery-proto = { workspace = true }
 # `processes()`'s consent, checked as the node checks a view's other calls (decision 0160 §9).
+orrery-platform = { workspace = true }
 orrery-policy = { workspace = true }
 # The reserved `run` names a Rust view sends: one list for both sides.
 orrery-view = { workspace = true }

@@ -17,9 +17,10 @@ export function StateMark(p: { state: string | null | undefined | (() => string 
   const c = () => tone(markTone(st())) ?? palette.d2;
   const ring = () => shape() === "ring";
   const check = () => shape() === "check";
-  const solid = () => shape() === "dot" || shape() === "diamond" || shape() === "square";
+  const bar = () => shape() === "bar";
+  const solid = () => bar() || shape() === "dot" || shape() === "diamond" || shape() === "square";
   // A diamond is a square turned: a side of 6 spans 8.5 corner to corner, about a dot's 7.
-  const z = () => (ring() ? MARK + 2 : shape() === "none" ? 1 : shape() === "dot" || check() ? MARK : MARK - 1);
+  const z = () => (ring() ? MARK + 2 : shape() === "none" ? 1 : shape() === "dot" || bar() || check() ? MARK : MARK - 1);
   const turned = () => (shape() === "diamond" ? 45 : ring() ? (p.angle?.() ?? null) : null);
   return (
     <View
@@ -27,11 +28,11 @@ export function StateMark(p: { state: string | null | undefined | (() => string 
       style={{
         ...(p.at != null ? { position: "absolute" as const, right: p.at - (ring() ? 1 : 0), top: p.at - (ring() ? 1 : 0) } : {}),
         width: z(),
-        height: z(),
+        height: bar() ? 2 : z(),
         flexShrink: 0,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: shape() === "diamond" || shape() === "square" ? 1 : z() / 2,
+        borderRadius: shape() === "diamond" || shape() === "square" || bar() ? 1 : z() / 2,
         borderWidth: ring() ? 1.5 : 0,
         borderColor: c(),
         ...(ring() && p.angle?.() != null ? { borderRightColor: "transparent" } : {}),

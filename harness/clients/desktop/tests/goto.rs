@@ -137,8 +137,7 @@ fn the_greater_than_prefix_lists_commands_only() {
     app.wait_for("text:Extensions").unwrap();
     app.wait_for_gone("text:Sessions", GONE).unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for("text:Extensions for your workspace and for Orrery's agent")
-        .unwrap();
+    app.wait_for("label:Search extensions").unwrap();
 }
 
 #[test]

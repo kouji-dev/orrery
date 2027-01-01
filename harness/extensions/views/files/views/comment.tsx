@@ -130,7 +130,7 @@ export function CommentDialog() {
         accessibilityLabel={`Comment on ${where}`}
         autoFocus
       />
-      {desktop ? <Text style={{ fontSize: 11, color: palette.d }}>queued in Review for the session</Text> : <Muted>enter add · esc cancel</Muted>}
+      {desktop ? null : <Muted>enter add · esc cancel</Muted>}
     </Modal>
   );
 }

@@ -97,9 +97,10 @@ fn the_roles_say_what_fills_them_and_a_missing_one_lists_its_candidates() {
     app.wait_for("text:session store").unwrap();
     app.wait_for("text:orrery install <session-store>").unwrap();
     app.press("text:missing").unwrap();
-    // The list keeps that kind: nothing of it here, and the way back.
+    // The list keeps that kind: nothing of it here.
     app.wait_for_gone("text:Jira", GONE).unwrap();
-    app.wait_for("text:Pick All kinds or All tags.").unwrap();
+    app.wait_for("text:No extension of this kind or tag here.")
+        .unwrap();
 }
 
 /// A row's Loaded switch: its track, at the start of the view labelled `Load <title>` (a press goes up to the switch).
@@ -149,6 +150,71 @@ fn the_last_provider_asks_first_and_cancel_sends_nothing() {
     app.press("text:Turn off").unwrap();
     let sent = node.wait_call(&mut app, "extEnabled", |d| d["id"] == "anthropic");
     assert_eq!(sent["enabled"], false);
+}
+
+/// Backlog and Notes each say, as their surfaces do, that a text of theirs is not saved.
+fn unsaved(node: &Node, app: &mut nsh_testing::Headless) {
+    let views = json!([
+        view("backlog:panel", "Backlog", "tab"),
+        view("notes:panel", "Notes", "tab")
+    ]);
+    node.channel.send("views", views).unwrap();
+    for (ext, name) in [("backlog", "plan.md"), ("notes", "todo.md")] {
+        app.send_host_event(
+            "view.shared",
+            json!({ "ext": ext, "key": "unsaved", "value": [name] }),
+        )
+        .unwrap();
+    }
+    node.wait_call(app, "unsaved", |d| {
+        d["names"] == json!(["backlog: plan.md", "notes: todo.md"])
+    });
+}
+
+#[test]
+fn turning_one_off_asks_about_its_own_unsaved_text() {
+    let node = Node::new();
+    let mut app = addons(&node);
+    app.wait_for("label:Load Backlog").unwrap();
+    unsaved(&node, &mut app);
+    app.press(&switch(&app, "Backlog")).unwrap();
+    app.wait_for("text:Turn off Backlog?").unwrap();
+    // Its own only: Notes stays as it is.
+    app.wait_for("text:backlog: plan.md has unsaved changes. Save first, or they are lost.")
+        .unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Turn off Backlog?", GONE).unwrap();
+    node.never(&mut app, "extEnabled", |_| true);
+
+    app.press(&switch(&app, "Backlog")).unwrap();
+    app.press("text:Turn off").unwrap();
+    let sent = node.wait_call(&mut app, "extEnabled", |d| d["id"] == "backlog");
+    assert_eq!(sent["enabled"], false);
+}
+
+#[test]
+fn an_update_and_a_remove_ask_about_unsaved_text_too() {
+    let node = Node::new();
+    let mut app = addons(&node);
+    app.wait_for("label:Load Backlog").unwrap();
+    unsaved(&node, &mut app);
+    app.press("label:Update").unwrap();
+    app.press("text:Allow and install").unwrap();
+    app.wait_for("text:Update Backlog?").unwrap();
+    app.wait_for("text:/^backlog: plan\\.md has unsaved changes\\. Save first: not every/")
+        .unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("text:Update Backlog?", GONE).unwrap();
+    node.never(&mut app, "install", |_| true);
+
+    // The cursor's row is the first, Backlog.
+    app.press_key("x").unwrap();
+    app.wait_for("text:Remove Backlog 0.1.0?").unwrap();
+    press_remove(&mut app);
+    app.wait_for("text:Remove Backlog?").unwrap();
+    node.never(&mut app, "remove", |_| true);
+    press_remove(&mut app);
+    node.wait_call(&mut app, "remove", |d| d["id"] == "backlog");
 }
 
 #[test]
@@ -315,8 +381,6 @@ fn one_consent_covers_the_batch_and_an_unticked_one_is_left_out() {
     app.wait_for("text:spawn").unwrap();
     app.press("label:Install Zed Notes").unwrap();
     app.wait_for("text:Install 1 extension?").unwrap();
-    app.wait_for("text:Unticked: not installed with the others.")
-        .unwrap();
     node.never(&mut app, "install", |_| true);
     app.press("text:Install 1").unwrap();
     let sent = node.wait_call(&mut app, "install", |_| true);
@@ -413,8 +477,6 @@ fn remove_keeps_the_configuration_unless_ticked() {
     app.wait_for("text:Remove Ollama 0.3.0?").unwrap();
     app.wait_for("text:[extensions.ollama] in your config.toml")
         .unwrap();
-    app.wait_for("text:/^Kept unless ticked: installing Ollama again picks it back up/")
-        .unwrap();
     press_remove(&mut app);
     let sent = node.wait_call(&mut app, "remove", |d| d["id"] == "ollama");
     assert_eq!(sent["purge"], false);
@@ -447,7 +509,6 @@ fn remove_with_the_box_ticked_asks_to_purge_the_configuration() {
     let mut app = addons(&node);
     app.press("label:Remove").unwrap();
     app.press("label:Also remove its configuration").unwrap();
-    app.wait_for("text:/^Its configuration goes too/").unwrap();
     press_remove(&mut app);
     let sent = node.wait_call(&mut app, "remove", |d| d["id"] == "ollama");
     assert_eq!(sent["purge"], true);
@@ -457,10 +518,8 @@ fn remove_with_the_box_ticked_asks_to_purge_the_configuration() {
 fn the_keys_move_the_filter_act_on_the_cursor_and_esc_closes_in_order() {
     let node = Node::new();
     let mut app = addons(&node);
-    // ← from All wraps to Updates: its head counts the updates, its footer updates them all.
+    // ← from All wraps to Updates: its footer updates them all.
     app.press_key("left").unwrap();
-    app.wait_for("text:1 extension has a newer version in the list")
-        .unwrap();
     app.wait_for("text:Update all 1").unwrap();
     app.press_key("shift+u").unwrap();
     app.wait_for("text:Update Backlog 0.1.0").unwrap();
@@ -468,8 +527,7 @@ fn the_keys_move_the_filter_act_on_the_cursor_and_esc_closes_in_order() {
     app.wait_for_gone("text:Update Backlog 0.1.0", GONE)
         .unwrap();
     app.press_key("right").unwrap();
-    app.wait_for("text:The list and what is installed: install, update, remove")
-        .unwrap();
+    app.wait_for_gone("text:Update all 1", GONE).unwrap();
 
     // x on the cursor's row (Backlog) asks to remove it; i on a ticked one asks to install it.
     app.press_key("x").unwrap();
@@ -513,7 +571,6 @@ fn the_footer_says_how_old_the_list_is_and_a_failed_refresh_keeps_the_copy() {
     app.wait_for("id:rail >> label:New session").unwrap();
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Jira").unwrap();
-    app.wait_for("text:via the harness · this machine").unwrap();
     app.wait_for("text:list · extensions.json · copy from 2 h ago")
         .unwrap();
     app.wait_for("text:/^The list did not refresh: HTTP 503 from github\\.com\\. Showing the copy from 2 h ago/").unwrap();
@@ -563,7 +620,7 @@ fn the_list_says_it_is_refreshing_while_it_is_read() {
 }
 
 #[test]
-fn only_the_built_ins_installed_says_how_to_add_one() {
+fn only_the_built_ins_installed_leaves_the_installed_list_empty() {
     let node = Node::new();
     node.answer(
         "browse",
@@ -574,6 +631,5 @@ fn only_the_built_ins_installed_says_how_to_add_one() {
     app.press(&bar_icon(&app, ADDONS)).unwrap();
     app.wait_for("text:Git").unwrap();
     app.press("text:/^Installed  /").unwrap();
-    app.wait_for("text:Only what comes with Orrery. Filter All, or orrery install <source>.")
-        .unwrap();
+    app.wait_for("text:No extension here yet.").unwrap();
 }

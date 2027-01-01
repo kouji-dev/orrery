@@ -114,18 +114,31 @@ export function addedGroup(...menus: [MenuName | string, Subject][]): Entry[] {
 export const REPO_OFF = "set by the repository";
 const theirs = (workspace?: boolean) => (workspace ? { disabled: true, keys: REPO_OFF } : {});
 
+/** Start and Continue, or Stop. `away`: its machine, while it is not connected: they are off, under Reconnect. */
+export function runEntries(s: { stopped: boolean; canContinue?: boolean; away?: string }): Entry[] {
+  const off = s.away ? { disabled: true, keys: "not connected" } : {};
+  return [
+    ...(s.away ? [{ id: "reconnect", label: `Reconnect ${s.away}`, icon: "refresh" }] : []),
+    ...(s.stopped
+      ? [{ id: "start", label: "Start session", icon: "play", ...off }, ...(s.canContinue ? [{ id: "continue", label: "Continue last conversation", icon: "history", ...off }] : [])]
+      : [{ id: "stop", label: "Stop session", icon: "stop", danger: true, ...off }]),
+  ];
+}
+
 /**
  * A session's row (the rail, a folder's popover): `folder` is the one it is in, `folders` every folder; `stopped` its
  * terminal does not run; `canContinue` its launcher picks up its last conversation (an agent session only);
- * `workspace`: a session a repository's config-ade.toml sets, whose line the window cannot write.
+ * `workspace`: a session a repository's config-ade.toml sets, whose line the window cannot write; `agent`: the
+ * person's agent can describe it (`describeItem`).
  */
-export function sessionMenu(s: { folder?: string; folders: string[]; stopped: boolean; canContinue?: boolean; workspace?: boolean }): Entry[] {
+export function sessionMenu(s: { folder?: string; folders: string[]; stopped: boolean; canContinue?: boolean; away?: string; workspace?: boolean; agent?: { first: boolean; why?: string } }): Entry[] {
   return [
     { id: "open", label: "Open in a new tab", icon: "plus" },
     { id: "beside", label: "Open beside the current one", icon: "columns" },
     "sep",
     { id: "rename", label: "Rename", icon: "edit", keys: "F2" },
-    { id: "line", label: "Line…", icon: "chat", ...theirs(s.workspace) },
+    { id: "line", label: "Description…", icon: "chat", ...theirs(s.workspace) },
+    ...(s.agent ? [describeItem(s.agent.first, s.agent.why)] : []),
     { id: "edit", label: "Edit session…", icon: "settings" },
     {
       id: "move",
@@ -138,34 +151,32 @@ export function sessionMenu(s: { folder?: string; folders: string[]; stopped: bo
       ],
     },
     "sep",
-    ...(s.stopped
-      ? [{ id: "start", label: "Start session", icon: "play" }, ...(s.canContinue ? [{ id: "continue", label: "Continue last conversation", icon: "history" }] : [])]
-      : [{ id: "stop", label: "Stop session", icon: "stop", danger: true }]),
+    ...runEntries(s),
     { id: "delete", label: "Delete session…", icon: "trash", danger: true },
   ];
 }
+
+/** The person's agent writes the description now (decision 0223). `first`: they never said yes, so the press asks (…). `why` it is off. */
+const describeItem = (first: boolean, why?: string): Item => ({ id: "write", label: `Describe it with your agent${first ? "…" : ""}`, icon: "bot", ...(why ? { disabled: true, keys: why } : {}) });
+/** Why a description by the person's agent is off here; "": it is not. `off`: its folder's switch, `own`: theirs would hide it. */
+export const describeOff = (f: { workspace?: boolean; off: boolean; own: boolean }): string => (f.workspace ? REPO_OFF : f.off ? "off here" : f.own ? "you described it" : "");
 
 /**
  * `app.folder`: a folder's row. Deleting it leaves its sessions, in no folder. Given the folder's name, what
  * extensions add follows (without it, the owner's items alone). A pinned folder unpins here, and is not deleted
  * until it is: Delete says so in its dim text. `workspace`: a folder a repository's config-ade.toml sets, which the
  * window cannot change: Pin and Description… are off and say so (the host never answers such a folder pinned).
- * `lines`, only while the person's agent may write lines (decision 0213): `off` its switch is off for this folder,
- * `own` the person described it, so a written line would never show.
+ * `agent`, only while an agent here can describe it (decision 0213): `first` before the person's yes, `off` its switch
+ * is off for this folder, `own` the person described it, so a written description would never show.
  */
-export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean; lines?: { off: boolean; own: boolean } } = {}): Entry[] {
+export function folderMenu(folder?: string, f: { pinned?: boolean; workspace?: boolean; agent?: { first: boolean; off: boolean; own: boolean } } = {}): Entry[] {
   const pinned = !!f.pinned;
-  const why = f.workspace ? REPO_OFF : f.lines?.off ? "off here" : f.lines?.own ? "you described it" : "";
   return [
     { id: "new-here", label: "New session here…", icon: "plus" },
     { id: "rename", label: "Rename", icon: "rename", keys: "F2" },
     { id: "describe", label: "Description…", icon: "chat", ...theirs(f.workspace) },
-    ...(f.lines
-      ? [
-          { id: "write", label: "Write it again", icon: "refresh", ...(why ? { disabled: true, keys: why } : {}) },
-          { id: "lines", label: "Lines by your agent", icon: "bot", checked: !f.lines.off, ...theirs(f.workspace) },
-        ]
-      : []),
+    ...(f.agent ? [describeItem(f.agent.first, describeOff({ workspace: f.workspace, ...f.agent }))] : []),
+    ...(f.agent && !f.agent.first ? [{ id: "lines", label: "Descriptions by your agent", icon: "refresh", checked: !f.agent.off, ...theirs(f.workspace) }] : []),
     pinItem(f),
     { id: "dedupe", label: "Remove duplicate sessions", icon: "copy" },
     "sep",

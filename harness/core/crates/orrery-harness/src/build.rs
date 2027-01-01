@@ -445,6 +445,9 @@ pub struct ResolvedConfig {
     /// session can say where to attach instead (platform plan 01 gap 7).
     /// `None` for a process nobody attaches to (`run`).
     pub endpoint: Option<String>,
+    /// Variables the commands of this session get on top of the environment: as whom they call the node that holds it.
+    /// Empty where no node does.
+    pub child_env: orrery_broker::ChildEnv,
     /// The loop driver, by name (`driver = "<name>"`, decision 0009 q3).
     /// `None` is the default loop, which adds nothing.
     pub driver: Option<String>,
@@ -546,6 +549,7 @@ impl ResolvedConfig {
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
             endpoint: None,
+            child_env: orrery_broker::ChildEnv::default(),
             driver: resolved.values.str("driver").map(str::to_owned),
             router: resolved.values.str("router").map(str::to_owned),
             context: resolved.values.str("context").map(str::to_owned),
@@ -623,6 +627,7 @@ impl ResolvedConfig {
             session: crate::resume::SessionChoice::New,
             holder: "run".to_owned(),
             endpoint: None,
+            child_env: orrery_broker::ChildEnv::default(),
             driver: None,
             router: None,
             context: None,
@@ -1005,7 +1010,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     The host dials and signs (decision 0066 open question 1, (b)): the
     //     transport is installed here, and a credential a request names is
     //     resolved from the stored grants and the declared variables.
-    let mut local = LocalBroker::new(engine.ledger().clone()).with_audit(config.audit.clone());
+    let mut local = LocalBroker::new(engine.ledger().clone())
+        .with_audit(config.audit.clone())
+        .with_child_env(config.child_env.clone());
     if let Some(transport) = crate::net::HttpTransport::installed() {
         local = local.with_transport(transport);
     }

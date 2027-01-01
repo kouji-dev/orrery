@@ -6,8 +6,8 @@ import { agents, exec, notify, run, setShared, setStored, shared, stored, type E
 import * as app from "@getorrery/app";
 
 /**
- * The app's comments (decision 0217). With them Review keeps none of its own: what `review.comment` and `review.add`
- * queue is moved into threads by the app. Without them (an older app) the queue below is Review's, sent from Feedback.
+ * The app's comments (decision 0217). With them Review keeps none of its own: what `review.comment` queues
+ * is moved into threads by the app, and `review.add` is refused. Without them (an older app) the queue below is Review's, sent from Feedback.
  */
 export const threads = (app as { threads?: typeof app.threads }).threads;
 

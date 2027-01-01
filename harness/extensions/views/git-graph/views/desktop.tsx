@@ -346,16 +346,16 @@ export default function DesktopGitGraph() {
   }
 
   function body() {
-    if (!cwd()) return <Empty icon="graph" text="No session open" body="Open a session in a git repository to see its history." />;
+    if (!cwd()) return <Empty icon="graph" text="No session open" />;
     const g = graph();
     if (!g) return <View style={{ padding: 12 }}><Loading text="Reading the history…" rows={4} /></View>;
     if (!g.ok) return <Empty tone="error" text={g.why} body={g.fix} action={<Button text="Try again" icon="refresh" onPress={() => void load()} />} />;
-    if (!g.rows.length) return <Empty icon="commit" text="No commits yet" body="Make a first commit, then press r." />;
+    if (!g.rows.length) return <Empty icon="commit" text="No commits yet" />;
     const rows = shown();
     const n = commits().length;
     return (
       <View style={{ flexDirection: "column", paddingVertical: 4 }}>
-        {rows.length ? null : <Empty icon="filter" text="No commit matches the filter" body={`It looks in the subjects, authors and hashes of the ${n} commits read.`} />}
+        {rows.length ? null : <Empty icon="filter" text="No commit matches the filter" body={`Only the ${n} commits read are searched.`} />}
         <Each of={rows} key="index">
           {(r: () => Row) => (r().commit ? commit(r()) : between(r()))}
         </Each>
@@ -490,7 +490,6 @@ export default function DesktopGitGraph() {
       <View style={{ flexDirection: "column", gap: 4, padding: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
         {end("From", s.base)}
         {end("To", s.tip)}
-        <Text style={{ fontSize: 12, color: palette.d }}>esc clears the comparison.</Text>
       </View>
     );
   }
@@ -531,7 +530,7 @@ export default function DesktopGitGraph() {
   function diff() {
     const f = file();
     const s = sides();
-    if (!f) return <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center", backgroundColor: ds.well }}><Empty icon="diff" text="Press a file to see its change." /></View>;
+    if (!f) return <View style={{ flexGrow: 1, flexBasis: 0, justifyContent: "center", backgroundColor: ds.well }}><Empty icon="diff" text="No file picked" /></View>;
     return (
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", backgroundColor: ds.well }}>
         <View style={{ flexDirection: "row", alignItems: "center", height: 32, gap: 8, paddingLeft: 12, paddingRight: 8, flexShrink: 0, borderBottomWidth: 1, borderColor: ds.hair, backgroundColor: ds.panel }}>
@@ -611,7 +610,7 @@ export default function DesktopGitGraph() {
           footer={[<Button kind="ghost" text="Cancel" onPress={close} />, <Button kind="primary" icon="branch" text="Create branch" onPress={create} />]}
         >
           <Field label="Branch name" accessibilityLabel="Branch name" value={d.name} placeholder="feature/name" onChange={({ value }: { value: string }) => dialog.set({ ...d, name: value, problem: undefined })} onSubmit={create} />
-          {d.problem ? <Text style={{ fontSize: 12, color: palette.er }}>{d.problem}</Text> : <Text style={{ fontSize: 12, color: palette.d }}>It is made at this commit; the checked-out branch stays.</Text>}
+          {d.problem ? <Text style={{ fontSize: 12, color: palette.er }}>{d.problem}</Text> : <Text style={{ fontSize: 12, color: palette.d }}>The checked-out branch stays.</Text>}
         </Modal>
       );
     }

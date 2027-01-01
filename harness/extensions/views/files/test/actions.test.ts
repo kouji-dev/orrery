@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Agent, Caller, DeskPane } from "@getorrery/app";
 import { createDouble, execOk, fail, refuse, type Double } from "@getorrery/app/testing";
-import { ACTIONS, PANE_SAVE, resolvePath, serveActions, sessionOf } from "../views/actions";
+import { ACTIONS, PANE_SAVE, resolvePath, serveActions, sessionOf, WRITE } from "../views/actions";
 import { EDITOR, openOf } from "../views/files";
 
 const agent = (id: string, cwd: string, machine = "local"): Agent => ({ id, name: id, command: "claude", args: [], cwd, machine, state: "running" });
@@ -192,6 +192,38 @@ describe("files.save", () => {
   });
 });
 
+describe("files.write", () => {
+  const ext: Caller = { kind: "extension" };
+  const write = (path: string, text?: string, base = "old") => call("write", { root: "/p/api", path, base, ...(text === undefined ? {} : { text }) }, ext);
+  it("writes for another view while the file holds what it read; with no text it only answers", async () => {
+    setup({ "read /p/api/b.ts": "old" });
+    expect(await write("b.ts")).toEqual({ ok: true, value: { written: false } });
+    expect(d!.writes).toEqual([]);
+    expect(await write("b.ts", "new")).toEqual({ ok: true, value: { written: true } });
+    expect(d!.writes).toContainEqual({ path: "/p/api/b.ts", text: "new" });
+  });
+  it("leaves a file with unsaved edits in a pane, or another text on disk, and says so", async () => {
+    setup({ "read /p/api/a.ts": "old", "read /p/api/b.ts": "the agent's" });
+    expect(await write("a.ts", "new")).toMatchObject({ ok: true, value: { written: false, why: expect.stringContaining("unsaved edits") } });
+    expect(await write("b.ts", "new")).toMatchObject({ ok: true, value: { written: false, why: expect.stringContaining("changed on disk") } });
+    expect(d!.writes).toEqual([]);
+  });
+  it("writes nothing for a view that read the file on another machine than the session in front", async () => {
+    setup({ "read /p/api/b.ts": "old" });
+    expect(await call("write", { root: "/p/api", path: "b.ts", base: "old", text: "new", machine: "mac" }, ext)).toMatchObject({ ok: true, value: { written: false, why: expect.stringContaining("on mac") } });
+    expect(d!.writes).toEqual([]);
+  });
+  it("refuses a path outside its root and a call without base, and is no agent's", async () => {
+    setup({ "read /p/shop/c.ts": "old" });
+    expect(why(await write("../shop/c.ts", "new"))).toMatch(/outside/);
+    expect(why(await write("/p/shop/c.ts", "new"))).toMatch(/outside/);
+    expect((await call("write", { root: "/p/api", path: "b.ts", text: "new" }, ext)).ok).toBe(false);
+    expect(d!.writes).toEqual([]);
+    expect(WRITE.exposed).toBeFalsy();
+    expect(manifest().write).toBeUndefined();
+  });
+});
+
 describe("files.new-file", () => {
   it("writes an empty file in an existing folder, refusing a taken name, a missing folder and a path outside", async () => {
     setup({ "list /p/api": entries("a.ts") });
@@ -258,6 +290,19 @@ describe("files.reveal-in-file-manager", () => {
     d!.setState({ agents: [SHOP, agent("t-02", "/p/api", "build-box")] });
     expect(why(await call("reveal-in-file-manager", {}))).toMatch(/build-box/);
     expect(ran("reveal")).toHaveLength(1);
+  });
+});
+
+describe("a session on another machine than the tree reads", () => {
+  it("is refused, and nothing is read or written", async () => {
+    setup({ "list /p/api": entries("a.ts") });
+    d!.setState({ agents: [SHOP, agent("t-02", "/p/api", "build-box")] });
+    const inputs = { open: { path: "a.ts" }, "reveal-in-tree": { path: "a.ts" }, "new-file": { path: "b.ts" }, "new-folder": { path: "b" }, rename: { path: "a.ts", name: "b.ts" }, delete: { path: "a.ts", confirm: true }, "show-changes": { path: "a.ts" } };
+    for (const [id, input] of Object.entries(inputs)) expect(why(await call(id, input)), id).toMatch(/Focus a session on build-box/);
+    expect(d!.calls.filter((c) => ["run", "listDir", "tabsAsk"].includes(c.fn))).toEqual([]);
+    // In front, it is the one the tree reads.
+    d!.setState({ focused: agent("t-02", "/p/api", "build-box") });
+    expect((await call("open", { path: "a.ts" })).ok).toBe(true);
   });
 });
 

@@ -6,7 +6,7 @@
 
 import { followed, notify, sessionLabel } from "@getorrery/app";
 import { Button, Chip, cleanup, computed, cutMiddle, ds, effect, Empty, Field, focusRing, Icon, IconButton, keymap, Loading, Modal, Muted, Notice, palette, Scroll, signal, Text, tip, untracked, View, ViewBar } from "@getorrery/app/ui";
-import { byFile, countHits, FILE_ROW, LINE_ROW, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, rowTop, search, segments, type Found, type Match, type Options } from "./search";
+import { byFile, cannotReplace, countHits, FILE_ROW, leftText, LINE_ROW, MAX, openMatch, replaceAll, replaceInFile, replaceQuestion, rowTop, search, segments, type Found, type Match, type Options } from "./search";
 
 const name = (p: string) => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
 const dir = (p: string) => p.slice(0, Math.max(0, p.length - name(p).length - 1));
@@ -23,10 +23,13 @@ export default function DesktopSearch() {
   const confirming = signal(false);
   const busy = signal(false);
   const cwd = computed(() => followed()?.cwd);
-  const matches = () => {
+  const place = computed(() => `${followed()?.machine}\n${cwd()}`);
+  /** What was found, with where. */
+  const shown = () => {
     const f = found();
-    return f && typeof f === "object" && f.ok ? f.matches : [];
+    return f && typeof f === "object" && f.ok ? f : undefined;
   };
+  const matches = () => shown()?.matches ?? [];
   /** Bumped by every search and by stop: an answer for an older one is dropped. */
   let gen = 0;
 
@@ -52,36 +55,57 @@ export default function DesktopSearch() {
   };
   const flip = (k: "caseSensitive" | "wholeWord" | "regex") => set({ [k]: !opts()[k] });
   const open = async (m: Match) => {
-    const c = cwd();
-    if (c) why.set((await openMatch(c, m)) ?? "");
+    const f = shown();
+    if (f) why.set((await openMatch(f.cwd, m)) ?? "");
   };
 
-  /** Replace on the lines given (one line, or a file's), then search again. */
-  const replaceSome = async (path: string, lines: number[] | "all") => {
-    const c = cwd();
-    if (!c || busy()) return;
+  /** Replace on the matches given (one line, or a file's), then search again. */
+  const replaceSome = async (ms: Match[]) => {
+    const f = shown();
+    if (!f || busy()) return;
     busy.set(true);
-    const r = await replaceInFile(c, path, query(), opts(), by(), lines);
+    const path = ms[0].path;
+    const r = await replaceInFile(f, ms, query(), opts(), by());
     busy.set(false);
-    if (!r.ok) return why.set(`${r.why} ${r.fix}`);
-    notify(r.count ? `Replaced ${r.count} in ${name(path)}` : `${name(path)}: nothing left to replace`);
-    void go();
+    if (r.ok) notify(r.count ? `Replaced ${r.count} in ${name(path)}` : `${name(path)}: nothing left to replace`);
+    again(f, r.ok ? "" : `${path}: ${r.why} ${r.fix}`);
+  };
+  /** After a replace in `f`: search again and show what was left; with another session in front, only say it. */
+  const again = (f: Found, left: string) => {
+    if (untracked(shown) !== f) return left ? notify(left) : undefined;
+    void go(); // it clears what was said
+    why.set(left);
+  };
+  const askEvery = async () => {
+    const f = shown();
+    if (!f?.matches.length || busy()) return;
+    busy.set(true);
+    const no = await cannotReplace(f, f.matches[0].path);
+    busy.set(false);
+    if (untracked(shown) !== f) return;
+    why.set(no ?? "");
+    if (!no) confirming.set(true);
   };
   const replaceEvery = async () => {
-    const c = cwd();
+    const f = shown();
     confirming.set(false);
-    if (!c || busy()) return;
+    if (!f || busy()) return;
     busy.set(true);
-    const r = await replaceAll(c, matches(), query(), opts(), by());
+    const r = await replaceAll(f, f.matches, query(), opts(), by());
     busy.set(false);
-    why.set(r.failed.join("\n"));
     notify(`Replaced ${r.count} in ${r.files} ${r.files === 1 ? "file" : "files"}`);
-    void go();
+    again(f, leftText(r.left));
   };
 
   effect(() => {
-    cwd();
-    found.set(undefined); // a new folder: the old matches are not its
+    // Another folder or machine: what was found, and a search still running, are not its.
+    place();
+    untracked(() => {
+      gen++;
+      found.set(undefined);
+      confirming.set(false);
+      why.set("");
+    });
   });
   cleanup(
     keymap.bind(
@@ -146,7 +170,7 @@ export default function DesktopSearch() {
         {replacing() ? (
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, paddingLeft: 30 }}>
             <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 140 }}>{field(by, (v) => by.set(v), opts().regex ? "Replace with ($1 for a group)…" : "Replace with…", async () => {})}</View>
-            <Button text="Replace all" size="sm" disabled={!matches().length || busy()} onPress={() => confirming.set(true)} />
+            <Button text="Replace all" size="sm" disabled={!matches().length || busy()} onPress={() => void askEvery()} />
           </View>
         ) : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 30 }}>
@@ -172,7 +196,7 @@ export default function DesktopSearch() {
           footer={[<Button text="Cancel" onPress={() => confirming.set(false)} />, <Button text="Replace all" kind="danger" onPress={() => void replaceEvery()} />]}
         >
           <Text style={{ color: palette.ink }}>{replaceQuestion(matches(), query(), opts(), by())}</Text>
-          <Text style={{ color: palette.d2 }}>Each file is written at once. Undo it with git, or by replacing back.</Text>
+          <Text style={{ color: palette.d2 }}>Each file is kept in its Local history first. One that changed since the search is left alone.</Text>
         </Modal>
       ) : null}
     </View>
@@ -202,13 +226,13 @@ export default function DesktopSearch() {
   }
 
   function body() {
-    if (!cwd()) return <Empty icon="search" text="No session open" body="Open a session to search its folder." />;
+    if (!cwd()) return <Empty icon="search" text="No session open" />;
     const f = found();
     if (!f) return <Empty icon="search" text="Search in files" />;
     if (f === "searching") return <View style={{ padding: 12 }}><Loading rows={4} /></View>;
-    if (f === "stopped") return <Empty icon="stop" text="Stopped" body="Press enter to search again." />;
+    if (f === "stopped") return <Empty icon="stop" text="Stopped" />;
     if (!f.ok) return <Empty tone="error" text={f.why} body={f.fix} action={<Button text="Try again" icon="refresh" onPress={() => void go()} />} />;
-    if (f.matches.length === 0) return <Empty icon="search" text={`No match for “${query()}”`} body={`Searched with ${f.tool}.`} />;
+    if (f.matches.length === 0) return <Empty icon="search" text={`No match for “${query()}”`} />;
     const index = new Map(f.matches.map((m, i) => [m, i]));
     const o = opts();
     const q = query();
@@ -220,7 +244,7 @@ export default function DesktopSearch() {
               <Icon name="file" size={14} />
               <Text style={{ numberOfLines: 1, flexShrink: 0, maxWidth: "70%", color: palette.ink }}>{name(g.path)}</Text>
               <Text tooltip={tip(cutMiddle(dir(g.path), 48) === dir(g.path) ? undefined : g.path)} style={{ numberOfLines: 1, minWidth: 0, flexGrow: 1, flexShrink: 1, fontSize: 12, color: palette.d }}>{cutMiddle(dir(g.path), 48)}</Text>
-              {replacing() ? <IconButton icon="check" size="sm" title="Replace in this file" onPress={() => void replaceSome(g.path, g.matches.map((m) => m.line))} /> : null}
+              {replacing() ? <IconButton icon="check" size="sm" title="Replace in this file" onPress={() => void replaceSome(g.matches)} /> : null}
               <Text style={{ fontSize: 12, color: palette.d }}>{String(g.matches.length)}</Text>
             </View>
             {g.matches.map((m) => {
@@ -263,7 +287,7 @@ export default function DesktopSearch() {
                       ),
                     )}
                   </Text>
-                  {replacing() ? <IconButton icon="check" size="sm" title="Replace on this line" onPress={() => void replaceSome(m.path, [m.line])} /> : null}
+                  {replacing() ? <IconButton icon="check" size="sm" title="Replace on this line" onPress={() => void replaceSome([m])} /> : null}
                 </View>
               );
             })}

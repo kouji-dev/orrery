@@ -75,9 +75,13 @@ impl App {
 
     /// Asks as the agent in `api`'s terminal and gives the `value` of the answer.
     fn act(&mut self, what: &str, input: Value) -> Value {
+        self.act_as(&json!("t-01"), what, input)
+    }
+    /// The same as the agent of the tab `caller`.
+    fn act_as(&mut self, caller: &Value, what: &str, input: Value) -> Value {
         self.asked += 1;
         let id = self.asked;
-        let caller = json!({ "kind": "agent", "session": "t-01", "node": null });
+        let caller = json!({ "kind": "agent", "session": caller, "node": null });
         self.app
             .send_host_event(
                 "session.act",
@@ -157,6 +161,44 @@ fn rename_changes_the_row_and_the_terminal_and_shows_who_with_undo() {
     );
 }
 
+/// Orrery's own agent has no terminal: it is known by its tab, and its line says its session's name.
+#[test]
+fn orrerys_own_agent_is_named_by_its_session() {
+    let node = Node::new();
+    let file = HostFile::new(
+        &node,
+        "[[sessions]]\nid = \"s-own00000\"\nname = \"own\"\nrun = \"orrery\"\n\n[[sessions]]\nid = \"s-scratch0\"\nname = \"scratch\"\n\n[[tabs]]\npanes = [\"own\"]\nshown = true\n",
+    );
+    node.answer(
+        "launchers",
+        json!([{ "ext": "orrery", "id": "orrery", "title": "Orrery", "command": "orrery", "args": [], "found": true }]),
+    );
+    let said: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let heard = said.clone();
+    node.channel.handle("orrery.sessionActions", move |call| {
+        heard.lock().unwrap().push(call.data().clone());
+        call.resolve(json!({ "ok": true }));
+    });
+    let mut app = start(&node);
+    app.wait_for("label:Pane own").unwrap();
+    app.press("label:Start session").unwrap();
+    let tab = node.wait_call(&mut app, "session.open", |_| true)["key"].clone();
+    let mut a = App {
+        node,
+        file,
+        app,
+        said,
+        asked: 0,
+    };
+    a.wait_said(|d| d["op"] == "asker");
+    a.act_as(
+        &tab,
+        "rename",
+        json!({ "id": "s-scratch0", "name": "stripe-retry" }),
+    );
+    a.app.wait_for("text:/Session “own” renamed/").unwrap();
+}
+
 #[test]
 fn a_running_session_renamed_in_its_tab_still_runs_under_the_new_name() {
     let mut a = App::new(false);
@@ -191,6 +233,45 @@ fn open_starts_a_stopped_session_and_leaves_the_front_tab() {
         "api stays in front"
     );
     assert!(a.app.screen().id("label:Pane scratch").is_err());
+}
+
+/// The press in a view that asks gives that view the keys: only another one's hold the session back.
+#[test]
+fn a_view_that_asks_for_a_session_does_not_hold_its_own_keys_against_it() {
+    let mut a = App::new(true);
+    a.app
+        .send_host_event("view.focus", json!({ "key": "board:list" }))
+        .unwrap();
+    let ask = |a: &mut App, n: u64, ext: &str| {
+        let caller = json!({ "kind": "extension", "ext": ext, "title": "Board" });
+        a.app
+            .send_host_event("session.act", json!({ "id": n, "what": "focus", "input": { "id": "s-scratch0" }, "caller": caller }))
+            .unwrap();
+        a.wait_said(|d| d["op"] == "answer" && d["id"] == n)["value"].clone()
+    };
+    let other = ask(&mut a, 901, "notes");
+    assert_eq!(other["shown"], false, "{other}");
+    a.app.wait_for("label:Show").unwrap();
+    let own = ask(&mut a, 902, "board");
+    assert_eq!(
+        (&own["shown"], &own["keys"]),
+        (&json!(true), &json!(true)),
+        "{own}"
+    );
+    a.app.wait_for("label:Pane scratch").unwrap();
+    // In front already: the view gives its keys up all the same.
+    a.app
+        .send_host_event("view.focus", json!({ "key": "board:list" }))
+        .unwrap();
+    a.app.wait(Duration::from_millis(100)).unwrap();
+    let told = a.node.calls("viewFocus").len();
+    assert_eq!(ask(&mut a, 903, "board")["keys"], true);
+    a.app.wait(Duration::from_millis(100)).unwrap();
+    let after = a.node.calls("viewFocus");
+    assert!(
+        after.len() > told && after.last().unwrap()["key"].is_null(),
+        "{after:?}"
+    );
 }
 
 #[test]

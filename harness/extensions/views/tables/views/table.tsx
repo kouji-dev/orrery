@@ -206,7 +206,7 @@ export default function Table() {
     const s = said();
     if (s) return <Empty text={s.text} body={s.body} tone={s.error ? "error" : undefined} icon={s.error ? undefined : "grid"} />;
     // The props come a moment after the view starts: a pane with no file is one that has them.
-    if (desk.pane() && !path()) return <Empty text="Open a CSV file from Files." icon="grid" />;
+    if (desk.pane() && !path()) return <Empty text="No file open" icon="grid" />;
     return <Loading rows={6} />;
   };
   return (

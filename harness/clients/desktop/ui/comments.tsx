@@ -1,4 +1,4 @@
-// Comments (decision 0217, proposed; boards #comments-*): the list of every session, the list of one, a thread, and the
+// Comments (decisions 0217 and 0218, proposed; boards #comments-*): the list of every session, the list of one, a thread, and the
 // box to write in. One flyout over the views and the terminals, as the switcher is: opened from the shell's buttons, or
 // by a view's `threads.write` and `threads.open`. Only here is a comment typed, changed, sent or resolved: a view draws
 // words and circles, never a field. The rules are `threads.ts`'s, the threads and Send `thread-store.ts`'s.
@@ -7,6 +7,7 @@ import { cleanup, computed, effect, List, signal, Text, untracked, View } from "
 import { Badge, Button, Field, Icon, IconButton, Markdown, Notice, Scroll, Seg, ThreadMark, clockText, ds, focusRing, fs, keyText, keymap, palette, radius, threadPlace, tip, whoTone } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
 import { popup, refocus, say, screen, viewFocus, views } from "app/state.js";
+import { findPlace } from "app/sdk/places.js";
 import { threadsAsked } from "app/wiring.js";
 import { isChanges } from "./arrange.js";
 import { escCloses, flyoutAt, launchers, loadLaunchers, markOf, question } from "./bits.js";
@@ -16,13 +17,16 @@ import { plainLine } from "./lines.js";
 import { ago } from "./needs.js";
 import { changesFor, fileChanges, openChanges } from "./pane.js";
 import { openFile } from "./screens/goto.js";
+import { joining } from "./session-actions.js";
+import { whoOf } from "./session-acts.js";
 import { folderOf, sessionOfId, sessions } from "./sessions.js";
 import { H, PANE_HEAD, TOP, W, dirOf, footerBlocks, paneIdOf, paneRect, popupFrame, repoOf, sessionTab, viewBlocks } from "./shell.js";
 import { sidebarBlocks } from "./sidebar.js";
+import { callerOffer } from "./statusbar.js";
 import { Mark } from "./switcher.js";
 import { showSession } from "./tabs.js";
 import { entries, entryFor, left, notSent, problems, runningTab, sendComments, threadIn } from "./thread-store.js";
-import { Drafts, badge, counts, nextOpen, plural, rowsOf, toSendIn, toneOf, unsent, type By, type Comment, type Entry, type Filter, type Place, type Row, type Thread } from "./threads.js";
+import { Drafts, answeredLine, badge, counts, headOf, nextOpen, nowOf, plural, rowsOf, toSendIn, toneOf, turnIn, unsent, type By, type Comment, type Entry, type Filter, type Now, type Place, type Row, type Thread } from "./threads.js";
 
 /** A point of the window. */
 type At = { x: number; y: number };
@@ -145,7 +149,7 @@ function Face(p: { of: () => ReturnType<typeof writer>; size: number }) {
 
 /**
  * The button of the top bar (no `session`), of a session's header and of the Changes dialog's title: the number to
- * send, else the number open. There only while a comment is open; the top bar's also while a file of comments does not
+ * send, else the threads where it is your turn, else the number open. There only while a comment is open; the top bar's also while a file of comments does not
  * read, or some have no session any more.
  */
 export function CommentsButton(p: { session?: () => string | undefined; bar?: boolean }) {
@@ -153,7 +157,7 @@ export function CommentsButton(p: { session?: () => string | undefined; bar?: bo
   const n = () => badge(mine());
   const wrong = () => !p.session && problems().length + left().length > 0;
   const here = () => shown()?.list === (p.session ? p.session() : "all");
-  const says = () => (n().n ? `Comments: ${n().n} ${n().send ? "to send" : "open"}` : "Comments: something needs you");
+  const says = () => (!n().n ? "Comments: something needs you" : n().what === "turn" ? `Comments: your turn on ${n().n}` : `Comments: ${n().n} ${n().what === "send" ? "to send" : "open"}`);
   return (
     <Each of={mine().some((e) => e.open) || wrong() ? [1] : []}>
       {() => (
@@ -165,7 +169,7 @@ export function CommentsButton(p: { session?: () => string | undefined; bar?: bo
           focusVisibleStyle={focusRing()}
           style={{ height: p.bar ? 26 : 24, flexDirection: "row", alignItems: "center", gap: p.bar ? 6 : 5, paddingHorizontal: p.bar ? 8 : 6, borderRadius: 5, borderWidth: 1, borderColor: p.bar || here() ? ds.hair : "transparent", backgroundColor: here() ? palette.chip : p.bar ? palette.bar : "transparent", cursor: "pointer", flexShrink: 0 }}
         >
-          <Icon name="chat" size={p.bar ? 14 : 13} tone={n().send || here() ? "ac" : "d"} />
+          <Icon name="chat" size={p.bar ? 14 : 13} tone={n().what !== "open" || here() ? "ac" : "d"} />
           {p.bar ? null : <Text style={{ numberOfLines: 1, fontSize: fs.badge, color: here() ? palette.ink : palette.d }}>Comments</Text>}
           <Text style={{ fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{n().n ? String(n().n) : "!"}</Text>
         </View>
@@ -194,11 +198,32 @@ async function asked(a: { key: string; ext: string; what: string; args: any }): 
   return show({ thread: { session, id: thread }, at: from, key: a.key }), {};
 }
 
+/** `threads.answered`: `threads` hold the new words, `begun` of them are the agent's own. */
+type Answered = { session: string; name: string; threads: string[]; begun: number };
 const MARGIN = 8;
 /** Mounted once, last: over the terminals, a view's dialog and the panes. */
 export function ThreadsHost() {
   threadsAsked.show = asked;
   cleanup(() => (threadsAsked.show = undefined));
+  // An agent wrote, in a call this window took: one line, which the session's next calls join. Not for what is on screen.
+  const line = joining<Answered>();
+  cleanup(
+    on("threads.answered", (a: Answered) => {
+      const s = untracked(shown);
+      // An answered thread is under Open only.
+      if (s?.list === a.session && !s.thread && untracked(filter) === "open") return;
+      const threads = a.threads.filter((id) => id !== s?.thread?.id);
+      if (!threads.length) return;
+      const ids = (all: Answered[]) => [...new Set(all.flatMap((x) => x.threads))];
+      const text = (all: Answered[]) => {
+        const begun = all.reduce((n, x) => n + x.begun, 0);
+        return answeredLine(whoOf({ kind: "agent" }, sessionOfId(a.session)?.name ?? a.name), ids(all).length - begun, begun);
+      };
+      const all = line.add(a.session, { ...a, threads }, text);
+      const of = ids(all);
+      callerOffer(text(all), "Show", () => (of.length === 1 ? toThread(a.session, a.session, of[0]) : openComments(a.session)), undefined, undefined, undefined, `answered:${a.session}`);
+    }),
+  );
   // A press in a view. Another app in front (`away`) leaves it: people copy from there into their comment.
   cleanup(on("menu.close", (d) => void (d?.away || shut(true))));
   // A pane or a view opened under it (a thread's own file) is given the keys as it opens: what is typed for the comment
@@ -240,6 +265,8 @@ export function ThreadsHost() {
 function Flyout(p: { s: () => Show }) {
   const first = untracked(p.s);
   const tall = signal(0);
+  /** A thread's card is drawn once the lines as they are now are known: they stand above what is read. */
+  const ready = signal(!first.thread);
   const w = () => Math.min(W() - 2 * MARGIN, first.list === "all" ? 480 : first.list ? 380 : 400);
   const at = (): At => {
     const s = p.s();
@@ -266,9 +293,9 @@ function Flyout(p: { s: () => Show }) {
         focusable={false}
         accessibilityLabel={first.thread ? "Comment thread" : first.box ? "Write a comment" : "Comments list"}
         onLayout={(e: any) => tall.set(Math.round(e?.bounds?.size?.height ?? 0))}
-        style={{ position: "absolute", left: x(), top: y(), width: w(), maxHeight: most(), flexDirection: "column", overflow: "hidden", borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.lg, backgroundColor: ds.elev, boxShadow: ds.shadow, fontFamily: ds.ui }}
+        style={{ position: "absolute", left: x(), top: y(), width: w(), maxHeight: most(), opacity: ready() ? 1 : 0, flexDirection: "column", overflow: "hidden", borderWidth: 1, borderColor: ds.hair2, borderRadius: radius.lg, backgroundColor: ds.elev, boxShadow: ds.shadow, fontFamily: ds.ui }}
       >
-        {first.thread ? <Card at={first.thread} list={first.list} /> : first.box ? <Box box={first.box} /> : <Lists only={first.list === "all" ? undefined : first.list} w={w()} most={most()} />}
+        {first.thread ? <Card at={first.thread} list={first.list} onReady={() => ready.set(true)} /> : first.box ? <Box box={first.box} /> : <Lists only={first.list === "all" ? undefined : first.list} w={w()} most={most()} />}
       </View>
     </View>
   );
@@ -283,8 +310,12 @@ const Head = (p: { children?: any }) => (
 const Title = (p: { text: string }) => <Text tooltip={tip(p.text)} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontSize: 13, fontWeight: "600", color: palette.ink }}>{p.text}</Text>;
 const Sub = (p: { text: string; tip?: string }) => <Text tooltip={tip(p.tip)} style={{ numberOfLines: 1, flexShrink: 100, minWidth: 0, fontSize: 12, color: palette.d }}>{p.text}</Text>;
 const Grow = () => <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} />;
-const Quote = (p: { text: string }) => (
-  <Scroll style={{ maxHeight: 128, flexShrink: 0, marginHorizontal: 12, marginBottom: 10, borderWidth: 1, borderColor: ds.hair, borderRadius: radius.sm, backgroundColor: ds.well }}>
+/** The rows a box of lines shows at most; the rest scrolls, so the comments keep their room. */
+const QUOTE_ROWS = 4;
+const tallOf = (rows: number) => rows * 18 + 18;
+/** Four rows of lines at most, or `rows` of them whatever it holds. In a low window it gives way once the comments have (`COMMENTS_MIN`). */
+const Quote = (p: { text: string; rows?: number; label?: string }) => (
+  <Scroll accessibilityLabel={p.label} style={{ ...(p.rows ? { height: tallOf(p.rows) } : { maxHeight: tallOf(QUOTE_ROWS) }), minHeight: 0, flexShrink: 1, marginHorizontal: 12, marginBottom: 10, borderWidth: 1, borderColor: ds.hair, borderRadius: radius.sm, backgroundColor: ds.well }}>
     <Text style={{ paddingVertical: 8, paddingHorizontal: 10, fontFamily: ds.mono, fontSize: 12, lineHeight: 18, color: palette.d2 }}>{p.text}</Text>
   </Scroll>
 );
@@ -350,7 +381,7 @@ function Lists(p: { only?: string; w: number; most: number }) {
       <Head>
         <Icon name="chat" size={14} tone="ac" />
         <Title text="Comments" />
-        {p.w < 420 && !p.only ? null : <Sub text={p.only ? (e()?.name ?? "") : "in every session"} />}
+        {p.only ? <Sub text={e()?.name ?? ""} /> : null}
         <Grow />
         {p.only && filter() === "resolved" && n().resolved ? <Button text="Clear resolved" icon="trash" kind="ghost" size="sm" onPress={clear} /> : null}
         {p.only && filter() !== "resolved" && e()?.toSend && !stoppedNow(e()!) ? <Button text={`Send ${e()!.toSend}`} icon="send" kind="primary" size="sm" onPress={() => void sendComments(e()!.session)} /> : null}
@@ -366,8 +397,6 @@ function Lists(p: { only?: string; w: number; most: number }) {
             pick.set(null);
           }}
         />
-        <Grow />
-        {p.w < 380 ? null : <Sub text="Newest first" />}
       </View>
       {why() ? <View style={{ padding: 8, flexShrink: 0 }}><Notice kind="er" text={why()} /></View> : null}
       {rows().length ? (
@@ -375,7 +404,7 @@ function Lists(p: { only?: string; w: number; most: number }) {
           {(r: () => Row) => <View style={{ height: TALL[r().k], flexShrink: 0 }}>{rowOf(r(), () => on() === r().id, () => go(r()), p.w)}</View>}
         </List>
       ) : (
-        <Text style={{ padding: 28, textAlign: "center", fontSize: 13, color: palette.d }}>{mine().length ? NONE[filter()] : "No comment yet: press + beside a line in Changes, Files or Review."}</Text>
+        <Text style={{ padding: 28, textAlign: "center", fontSize: 13, color: palette.d }}>{mine().length ? NONE[filter()] : "No comment yet"}</Text>
       )}
     </>
   );
@@ -383,7 +412,7 @@ function Lists(p: { only?: string; w: number; most: number }) {
 
 const LINE = { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: ds.hair } as const;
 function rowOf(r: Row, on: () => boolean, go: () => void, w: number) {
-  if (r.k === "thread") return <ThreadRow t={r.t} on={on} onPress={go} />;
+  if (r.k === "thread") return <ThreadRow e={r.e} t={r.t} on={on} onPress={go} />;
   if (r.k === "session") return <SessionRow e={r.e} w={w} />;
   if (r.k === "apart") return <View style={{ ...LINE, height: TALL.apart }}><Sub text="Not in the list" /></View>;
   if (r.k === "stopped")
@@ -430,7 +459,8 @@ function SessionRow(p: { e: Entry; w: number }) {
       {/* The first to go in a narrow window. */}
       {p.w < 420 ? null : <Sub text={`${p.e.listed ? `${folderOf(p.e.name)} · ` : ""}${ago(p.e.newest, Date.now())}`} />}
       <Grow />
-      {p.e.toSend ? <Badge text={`${p.e.toSend} to send`} tint="at" /> : <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{p.e.threads.some((t) => t.comments.some(unsent)) ? "none to send" : "all sent"}</Text>}
+      {p.e.toSend ? <Badge text={`${p.e.toSend} to send`} tint="at" /> : null}
+      {headOf(p.e) && (p.w >= 420 || !p.e.toSend) ? <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{headOf(p.e)}</Text> : null}
       {p.w < 420 ? null : <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{`${p.e.open} open`}</Text>}
       {p.e.listed && p.e.toSend && !stoppedNow(p.e) ? <Button text="Send" icon="send" kind="primary" size="sm" onPress={() => void sendComments(p.e.session)} /> : null}
     </View>
@@ -444,13 +474,14 @@ function standing(t: Thread): string {
   return sent.length ? `sent ${clockText(Math.max(...sent), Date.now())}` : "";
 }
 const isFile = (p: Place): p is Extract<Place, { file: string }> => "file" in p;
-function ThreadRow(p: { t: Thread; on: () => boolean; onPress: () => void }) {
+function ThreadRow(p: { e: Entry; t: Thread; on: () => boolean; onPress: () => void }) {
+  const turn = () => turnIn(p.e, p.t);
   const where = () => threadPlace(p.t.place as any);
   /** Each writer once. */
   const faces = () => [...new Map(p.t.comments.map((c) => [JSON.stringify(c.by), writer(c.by, c.moved)])).values()].slice(0, 4);
   return (
     <View
-      accessibilityLabel={`Thread ${gist(p.t)}`}
+      accessibilityLabel={[`Thread ${gist(p.t)}`, turn()].filter(Boolean).join(", ")}
       onPress={p.onPress}
       hoverStyle={{ backgroundColor: palette.sel }}
       focusVisibleStyle={focusRing()}
@@ -465,7 +496,9 @@ function ThreadRow(p: { t: Thread; on: () => boolean; onPress: () => void }) {
         </View>
         <View style={{ height: 18, flexDirection: "row", alignItems: "center", gap: 6 }}>
           {faces().map((f) => <Face of={() => f} size={16} />)}
-          {toSendIn(p.t) ? <Badge text="to send" tint="at" /> : <Sub text={standing(p.t)} />}
+          {toSendIn(p.t) ? <Badge text="to send" tint="at" /> : null}
+          {turn() ? <Badge text={turn()} tint="ac" /> : null}
+          {toSendIn(p.t) || turn() ? null : <Sub text={standing(p.t)} />}
         </View>
       </View>
     </View>
@@ -475,8 +508,9 @@ function ThreadRow(p: { t: Thread; on: () => boolean; onPress: () => void }) {
 // ── A thread, and the box ───────────────────────────────────────────────────────────────────────────────────
 
 /** The field and its button. What is typed stays for the next time at that place; a refusal keeps it too. */
-function Write(p: { draft: string; hint: string; yes: () => string; save: (text: string) => Promise<unknown>; label: string }) {
+function Write(p: { draft: string; hint: string; yes: () => string; save: (text: string) => Promise<unknown>; label: string; typing?: (on: boolean) => void }) {
   const text = signal(drafts.get(p.draft));
+  effect(() => p.typing?.(!!text()));
   const failed = signal("");
   let busy = false;
   const write = () => {
@@ -501,7 +535,8 @@ function Write(p: { draft: string; hint: string; yes: () => string; save: (text:
   cleanup(keymap.bind({ "ctrl+enter": write }, { when: "always" }));
   return (
     <View style={{ flexDirection: "column", gap: 8, flexShrink: 0, paddingVertical: 10, paddingHorizontal: 12, borderTopWidth: 1, borderColor: ds.hair }}>
-      {failed() ? <Notice kind="er" text={`Not written: ${failed()}`} /> : null}
+      {/* Bounded, or in a low window it would push the button out of the card. */}
+      {failed() ? <Scroll style={{ maxHeight: 60, flexShrink: 0 }}><Notice kind="er" text={`Not written: ${failed()}`} /></Scroll> : null}
       <Field
         multiline
         autoFocus
@@ -516,10 +551,11 @@ function Write(p: { draft: string; hint: string; yes: () => string; save: (text:
         style={{ height: 72, paddingVertical: 7 }}
       />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Sub text={`Markdown · ${keyText("ctrl+enter")}`} />
         <Grow />
         {editing() ? <Button text="Cancel" kind="ghost" size="sm" onPress={() => (drafts.set(p.draft, ""), editing.set(null))} /> : null}
-        <Button text={p.yes()} kind="primary" size="sm" disabled={!text().trim()} onPress={write} />
+        <View tooltip={tip(keyText("ctrl+enter"))}>
+          <Button text={p.yes()} kind="primary" size="sm" disabled={!text().trim()} onPress={write} />
+        </View>
       </View>
     </View>
   );
@@ -549,10 +585,18 @@ function Box(p: { box: NonNullable<Show["box"]> }) {
   );
 }
 
-function Card(p: { at: { session: string; id: string }; list?: string }) {
+/** What the comments keep of the card, whatever the lines over them take: one of them. */
+const COMMENTS_MIN = 64;
+/** What the comments of a sent thread have from the start: an answer that comes in stands there. */
+const ROOM = 200;
+/** Under this height Now's lines start folded: there is no room for them and the comments. */
+const LOW = 560;
+/** The card waits this long for Now at most; what comes later comes folded, in the row kept for it. */
+const NOW_WAIT = 250;
+function Card(p: { at: { session: string; id: string }; list?: string; onReady: () => void }) {
   const now = () => threadIn(p.at.session, p.at.id);
   let was = untracked(now);
-  if (!was) return setTimeout(back, 0), null;
+  if (!was) return p.onReady(), setTimeout(back, 0), null;
   // The last one known: a thread deleted meanwhile stays drawn for the moment its card takes to close.
   const t = computed(() => (was = now() ?? was!));
   const e = () => entryFor(p.at.session);
@@ -578,11 +622,111 @@ function Card(p: { at: { session: string; id: string }; list?: string }) {
   const place = (): Place => t().place;
   const quote = () => String((place() as { quote?: string }).quote ?? "");
   const words = () => t().comments.map((c) => `${writer(c.by, c.moved).label}: ${c.text}`).join("\n\n");
-  let scroller: any;
-  // The newest in view, and again as one is written.
+  // The lines as they are now, under the lines as they were: once an agent wrote, asked as the card opens and after each
+  // answer. They stand above what is read and typed, so nothing of theirs moves it: one row is kept from the start, the
+  // lines show under it as the card opens or by a press, and keep their height when the next answer changes them.
+  const current = signal<Now | null>(null);
+  /** The rows Now's lines have; 0: folded. */
+  const nowRows = signal(0);
+  const hasNow = untracked(() => {
+    const at = place();
+    // Of a thread an agent answered, or can: it was sent.
+    return isFile(at) && !!at.lines && !!at.quote && at.side !== "old" && t().comments.some((c) => c.by.kind === "agent" || c.sent.length);
+  });
+  // Drawn once Now is known and the comments are measured: their height is the one they keep.
+  let opening = true;
+  let laid = false;
+  const ready = () => {
+    opening = false;
+    if (laid) p.onReady();
+  };
+  const wait = setTimeout(() => {
+    laid = true;
+    ready();
+  }, NOW_WAIT);
+  cleanup(() => clearTimeout(wait));
+  // About 48 letters stand on a row.
+  const unfold = () => nowRows.set(Math.min(QUOTE_ROWS, untracked(nowText).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 48)), 0)));
+  const answers = computed(() => t().comments.filter((c) => c.by.kind === "agent").length);
   effect(() => {
-    t().comments.length;
-    const wait = setTimeout(() => scroller?.scrollToEnd?.({ animated: false }), 0);
+    const at = untracked(place);
+    if (!answers() || !hasNow) return ready();
+    let over = false;
+    cleanup(() => (over = true));
+    const got = (now: Now | null) => {
+      if (over) return;
+      current.set(now);
+      if (opening && now && "text" in now && untracked(H) >= LOW) unfold();
+      ready();
+    };
+    call<{ text?: string } | null>("threads", { op: "now", session: p.at.session, thread: p.at.id }).then(
+      (r) => got(typeof r?.text === "string" ? nowOf(at as any, findPlace(at as any, r.text), r.text) : null),
+      () => got(null),
+    );
+  });
+  const nowSays = () => {
+    const c = current();
+    return !c ? "" : "says" in c ? c.says : threadPlace({ file: "Now", lines: c.lines });
+  };
+  const nowText = () => {
+    const c = current();
+    return c && "text" in c ? c.text : "";
+  };
+  // The list is as tall as what it opened with, `ROOM` at least once an agent can answer: what comes in later stands in
+  // what is left of it, then under its end, so neither what is read nor the field moves.
+  const ids = () => t().comments.map((c) => c.id).join();
+  const first = untracked(ids);
+  const answerable = computed(() => listed() && !resolved() && t().comments.some((c) => c.by.kind === "agent" || c.sent.length));
+  let room = untracked(answerable) ? ROOM : 0;
+  const tall = signal(room);
+  /** Words are in the field under it. */
+  const typing = signal(false);
+  // Sent while it is open: that room now, once, and never under what is being typed.
+  effect(() => {
+    if (room || !answerable() || typing()) return;
+    room = ROOM;
+    tall.update((h) => Math.max(h, ROOM));
+  });
+  /** The height of the comments, and of what is seen of them. */
+  const full = signal(0);
+  const seen = signal(0);
+  /** An answer came that was not scrolled to. */
+  const fresh = signal(false);
+  const under = () => fresh() && full() > seen() + 1;
+  let scroller: any;
+  let atEnd = true;
+  const onScroll = (e: any) => {
+    const v = e?.nativeEvent ?? e ?? {};
+    if (typeof v.contentHeight !== "number") return;
+    atEnd = v.contentHeight - (v.y ?? 0) - (v.height ?? 0) < 48;
+    if (atEnd) fresh.set(false);
+  };
+  const onWords = (e: any) => {
+    const h = Math.ceil(e?.bounds?.size?.height ?? 0);
+    full.set(h);
+    if (untracked(ids) === first) tall.set(Math.max(room, h));
+    if (untracked(under)) atEnd = false;
+    laid = true;
+    if (!opening) p.onReady();
+  };
+  const toEnd = () => {
+    fresh.set(false);
+    atEnd = true;
+    scroller?.scrollToEnd?.({ animated: false });
+  };
+  // The newest in view as it opens, and again as you write one or Now takes room; an answer moves nothing.
+  const lastId = computed(() => t().comments[t().comments.length - 1]?.id ?? "");
+  let known: string[] | null = null;
+  effect(() => {
+    nowRows();
+    const id = lastId();
+    // The last one can also be an older one, once the one under it was deleted.
+    const came = known !== null && !known.includes(id);
+    known = untracked(t).comments.map((c) => c.id);
+    const yours = came && untracked(t).comments.find((c) => c.id === id)?.by.kind === "person";
+    if (came && !yours) return fresh.set(true);
+    if (!atEnd && !yours) return;
+    const wait = setTimeout(toEnd, 0);
     cleanup(() => clearTimeout(wait));
   });
   const changing = () => t().comments.find((c) => c.id === editing());
@@ -602,11 +746,24 @@ function Card(p: { at: { session: string; id: string }; list?: string }) {
         {listed() && isFile(place()) ? <Button text="Open" icon="external" size="sm" onPress={() => seek.set({ name: e()!.name, place: place() })} /> : null}
       </View>
       {quote() ? <Quote text={quote()} /> : null}
-      <Scroll ref={(r: any) => (scroller = r)} style={{ flexShrink: 1, minHeight: 0, borderTopWidth: 1, borderColor: ds.hair }}>
-        <Each of={t().comments} key={(c: Comment) => c.id}>
-          {(c: () => Comment) => <Said c={c} closed={resolved} mine={() => listed() && !resolved() && c().by.kind === "person" && unsent(c())} onDelete={() => remove(c())} />}
-        </Each>
-      </Scroll>
+      {hasNow ? (
+        <View style={{ height: 24, marginTop: -8, marginBottom: 2, flexDirection: "row", alignItems: "center", flexShrink: 0, paddingLeft: 12, paddingRight: 8 }}>
+          <Sub text={nowSays()} tip={nowSays()} />
+          <Grow />
+          {nowText() || nowRows() ? <Button text={nowRows() ? "Hide" : "Show"} kind="ghost" size="sm" onPress={() => (nowRows() ? nowRows.set(0) : unfold())} /> : null}
+        </View>
+      ) : null}
+      {nowRows() ? <Quote text={nowText() || nowSays() || "The file cannot be read now."} rows={nowRows()} label="The lines as they are now" /> : null}
+      <View style={{ height: tall() + 1, flexShrink: 1000, minHeight: COMMENTS_MIN, flexDirection: "column" }}>
+        <Scroll accessibilityLabel="Comments of the thread" ref={(r: any) => (scroller = r)} onScroll={onScroll} onLayout={(e: any) => seen.set(Math.round(e?.bounds?.size?.height ?? 0))} style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, borderTopWidth: 1, borderColor: ds.hair }}>
+          <View onLayout={onWords} style={{ flexDirection: "column", flexShrink: 0 }}>
+            <Each of={t().comments} key={(c: Comment) => c.id}>
+              {(c: () => Comment) => <Said c={c} closed={resolved} mine={() => listed() && !resolved() && c().by.kind === "person" && unsent(c())} onDelete={() => remove(c())} />}
+            </Each>
+          </View>
+        </Scroll>
+        <NewAnswer on={under} onPress={toEnd} />
+      </View>
       {failed() ? <View style={{ paddingHorizontal: 12, paddingVertical: 8, flexShrink: 0 }}><Notice kind="er" text={failed()} /></View> : null}
       {!listed() ? null : resolved() ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0, paddingVertical: 8, paddingHorizontal: 12 }}>
@@ -626,6 +783,7 @@ function Card(p: { at: { session: string; id: string }; list?: string }) {
                 hint="Reply…"
                 label={id ? "Your comment, changed" : "Your reply"}
                 yes={() => (id ? "Save" : "Reply")}
+                typing={(on) => typing.set(on)}
                 save={(text) => call("threads", { op: id ? "edit" : "write", session: p.at.session, thread: p.at.id, ...(id ? { comment: id } : {}), text }).then(() => void (id && editing.set(null)))}
               />
             );
@@ -636,10 +794,23 @@ function Card(p: { at: { session: string; id: string }; list?: string }) {
   );
 }
 
+/** Over the end of the comments, so that it moves nothing. */
+const NewAnswer = (p: { on: () => boolean; onPress: () => void }) => (
+  <Each of={p.on() ? [1] : []}>
+    {() => (
+      <View style={{ position: "absolute", right: 12, bottom: 8, borderRadius: radius.sm, backgroundColor: ds.elev, boxShadow: ds.shadow }}>
+        <Button text="New answer" icon="arrow-down" size="sm" onPress={p.onPress} />
+      </View>
+    )}
+  </Each>
+);
+
 /** One comment: who, when, the words, whether they were sent; your own unsent ones can still change. */
 function Said(p: { c: () => Comment; closed: () => boolean; mine: () => boolean; onDelete: () => void }) {
   const who = () => writer(p.c().by, p.c().moved);
   const sent = () => p.c().sent.at(-1);
+  // Read once: it never changes, and the words keep their selection.
+  const agent = untracked(p.c).by.kind === "agent";
   return (
     <View style={{ flexDirection: "row", gap: 10, padding: 12, borderBottomWidth: 1, borderColor: ds.hair }}>
       <Face of={who} size={24} />
@@ -650,8 +821,10 @@ function Said(p: { c: () => Comment; closed: () => boolean; mine: () => boolean;
           <Text style={{ flexShrink: 0, fontSize: 12, color: palette.d }}>{clockText(p.c().at, Date.now())}</Text>
         </View>
         {/* No picture is loaded: a comment is words. nsh shows a link's address while the pointer is on it, whatever its words say. */}
-        <Markdown markdown={p.c().text} selectable loadImage={() => Promise.resolve(undefined)} />
+        {/* An agent's are plain text: no mark hides what it wrote, and no link can be pressed. */}
+        {agent ? <Text selectable style={{ fontSize: fs.body, lineHeight: 22, color: palette.ink }}>{p.c().text}</Text> : <Markdown markdown={p.c().text} selectable loadImage={() => Promise.resolve(undefined)} />}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {p.c().done ? <Sub text="says it is done" /> : null}
           {sent() ? <Sub text={`sent ${clockText(sent()!.at, Date.now())}`} /> : !unsent(p.c()) ? null : p.closed() ? <Sub text="not sent" /> : <Badge text="to send" tint="at" />}
           {p.mine() ? <Button text="Edit" icon="edit" kind="ghost" size="sm" onPress={() => editing.set(p.c().id)} /> : null}
           {p.mine() ? <Button text="Delete" icon="trash" kind="ghost" size="sm" onPress={p.onDelete} /> : null}

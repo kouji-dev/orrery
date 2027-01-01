@@ -376,6 +376,9 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0215](decisions/0215-an-extension-can-have-a-folder.md) | Proposed. An extension's page may fill a folder of its own (`[app.folder]`, `desk.openFolder`), with no session in it; only the person pins, closes or deletes one. Amends 0184 §5 and 0208. |
 | [0216](decisions/0216-allow-answers-only-a-named-tool.md) | Proposed. Needs you offers Allow and Deny only for a tool the launcher lists, named to the node by `orrery node asking` before the prompt; every other prompt is answered in the conversation. Amends 0173 point 6. |
 | [0217](decisions/0217-comments-are-threads-of-a-session.md) | Proposed. Comments are threads of a session, kept by the app until the person resolves and clears them; the app takes the words in its own box, the host says who wrote, a view reads places, and every send of comments asks. Amends 0153 §1 and 0197 §3. |
+| [0218](decisions/0218-an-agent-answers-in-its-own-threads.md) | Proposed. An agent answers in the threads of its own session, under a proof its node made for that terminal (`ORRERY_SESSION_PROOF`); it sees only what was sent to it, the app quotes the file, and only the person resolves. Amends 0217, 0187 §7 and 0188. |
+| [0219](decisions/0219-a-views-calls-stay-on-its-session.md) | Proposed. A pane, a view's tab and a dialog keep the session they were opened on: `focused()` and every machine call are that session's, whatever is in front; one whose session is gone is refused, never sent elsewhere. Amends 0143 §2 and a consequence of 0178. |
+| [0223](decisions/0223-the-sidebar-has-groups.md) | Proposed. The sidebar has three groups, Pinned, Apps and Others, and that order is the app's one order of folders; a drag into Pinned pins; a folder's and a session's menu offer Describe it with your agent, whose first press asks. Amends 0208, 0210 §3, 0213 and 0215. |
 
 ## 6 · Open questions
 

@@ -143,10 +143,7 @@ impl Store {
             }
             "folderPin" => {
                 for f in folders.iter_mut().filter(|f| f["name"] == d["name"]) {
-                    match d["pinned"].as_bool() {
-                        Some(true) => f["pinned"] = json!(true),
-                        _ => drop(f.as_object_mut().unwrap().remove("pinned")),
-                    }
+                    pin(f, d["pinned"] == true);
                 }
             }
             // A folder's line by its name, a session's by its id; an empty one goes.
@@ -165,8 +162,11 @@ impl Store {
                 }
             }
             "folderMove" => {
-                let f = take_out(folders, d["name"].as_str().unwrap_or_default())
+                let mut f = take_out(folders, d["name"].as_str().unwrap_or_default())
                     .ok_or("no such folder")?;
+                if let Some(on) = d["pinned"].as_bool() {
+                    pin(&mut f, on);
+                }
                 put(folders, f, &d["before"]);
             }
             _ => {}
@@ -227,6 +227,15 @@ pub fn pages(node: &Node) -> Arc<Mutex<Vec<Value>>> {
         log.lock().unwrap().push(call.data()["panes"].clone());
     });
     posts
+}
+
+fn pin(folder: &mut Value, on: bool) {
+    folder["open"] = json!(true);
+    if on {
+        folder["pinned"] = json!(true);
+    } else {
+        folder.as_object_mut().unwrap().remove("pinned");
+    }
 }
 
 /// Two loose sessions (a shell at home, docs-site in a repository), payments with api, infra with tf.

@@ -62,7 +62,7 @@ import { Outline } from "./outline";
 import * as kit from "@getorrery/app/ui";
 import { askPicked, asking, marks, picked, read, reading, type Box } from "./comment";
 import type { Spot } from "./review";
-import { baseName, hasLongLine, openInPane, sessionAt, tooMany, type Doc } from "./files";
+import { baseName, hasLongLine, LONG_DIFF_LINE, openInPane, sessionAt, tooMany, type Doc } from "./files";
 import {
   age,
   committed,
@@ -426,7 +426,7 @@ export function Preview(p: { spots: () => Spot[]; text: () => string; path: stri
             {(b: () => Block) => block(b)}
           </Each>
         ) : (
-          <Empty text="Nothing to preview" icon="file" body="The file is empty: type in Source to see it here." />
+          <Empty text="Nothing to preview" icon="file" />
         )}
       </View>
     </Scroll>
@@ -448,11 +448,11 @@ export function Preview(p: { spots: () => Spot[]; text: () => string; path: stri
 
 // ── The frame of a panel ────────────────────────────────────────────────────
 
-function Frame(p: { title: string; note?: string; children?: unknown; onClose: () => void; hint?: string }) {
+function Frame(p: { title: string; children?: unknown; onClose: () => void; hint?: string }) {
   const on = remote();
   return (
     <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: "column" }}>
-      <Section title={`${p.title}${on ? ` · on ${on}` : ""}${p.note ? ` · ${p.note}` : ""}`} right={<Close onPress={p.onClose} />} />
+      <Section title={`${p.title}${on ? ` · on ${on}` : ""}`} right={<Close onPress={p.onClose} />} />
       {p.children}
       {desktop || !p.hint ? null : <Muted numberOfLines={1}>{p.hint}</Muted>}
     </View>
@@ -550,27 +550,27 @@ type Form = "Changes" | "File";
 function version(d: Doc | undefined, path: string, now: () => string, label: string, form: Form, setForm: (f: Form) => void, onRestore: (text: string) => void) {
   if (!d) return <View style={{ padding: desktop ? 12 : 0 }}><Loading text={`Reading ${label}…`} /></View>;
   if (!d.ok) return <Empty text={d.why} icon="file" body={d.fix} />;
-  const language = hasLongLine(d.text) ? undefined : baseName(path);
+  const colours = (long: boolean) => (long ? undefined : baseName(path));
   const heavy = computed(() => form === "Changes" && tooMany(d.text, now()));
   return (
     <View style={{ flexGrow: 1, flexBasis: 0, flexDirection: "column", ...(desktop ? { borderTopWidth: 1, borderColor: ds.hair } : {}) }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: desktop ? 8 : CW, height: desktop ? 36 : CH, paddingHorizontal: desktop ? 10 : 0 }}>
         <Toggle options={["Changes", "File"]} value={form} onChange={(v) => setForm(v as Form)} />
         <Text style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, ...(desktop ? { numberOfLines: 1, fontSize: 12, color: palette.d } : {}) }}>
-          {form === "Changes" ? " then → now in the tab" : " as it was then, read only"}
+          {desktop ? "" : form === "Changes" ? " then → now in the tab" : " as it was then, read only"}
         </Text>
         <Button text="Restore this version" size="sm" onPress={() => onRestore(d.text)} />
       </View>
       {form === "Changes" ? (
         <View style={{ flexGrow: 1, flexBasis: 0 }}>
           {heavy() ? (
-            <Empty text="Too many lines changed to compare the whole file" icon="diff" body="Press File to read this version." />
+            <Empty text="Too many lines changed to compare the whole file" icon="diff" />
           ) : (
-            <Diff style={{ flexGrow: 1 }} oldValue={d.text} newValue={now()} language={language} layout="unified" indicators="classic" />
+            <Diff style={{ flexGrow: 1 }} oldValue={d.text} newValue={now()} language={colours(hasLongLine(d.text, LONG_DIFF_LINE) || hasLongLine(now(), LONG_DIFF_LINE))} layout="unified" indicators="classic" />
           )}
         </View>
       ) : (
-        <Editor style={{ flexGrow: 1 }} value={d.text} readOnly language={language} softWrap />
+        <Editor style={{ flexGrow: 1 }} value={d.text} readOnly language={colours(hasLongLine(d.text))} softWrap />
       )}
     </View>
   );
@@ -580,7 +580,6 @@ function version(d: Doc | undefined, path: string, now: () => string, label: str
 function Versions<T>(p: {
   panel: PanelProps;
   title: string;
-  note?: string;
   what: string;
   got: () => Got<T[]> | undefined;
   read: () => void;
@@ -619,7 +618,7 @@ function Versions<T>(p: {
       </Frame>
     );
   return (
-    <Frame title={p.title} note={p.note} onClose={p.panel.onClose} hint={p.hint}>
+    <Frame title={p.title} onClose={p.panel.onClose} hint={p.hint}>
       {failure(p.got(), p.what, p.read)}
       {p.got()?.ok && !list().length ? <Empty text={p.empty.text} icon="clock" body={p.empty.body} /> : null}
       <Scroll style={LIST}>
@@ -630,7 +629,7 @@ function Versions<T>(p: {
       </Scroll>
       {(() => {
         const v = list()[picked()];
-        if (!v) return list().length ? <Muted style={desktop ? { padding: 12 } : undefined}>{desktop ? "Pick a version to compare it with the tab." : " alt+j pick a version"}</Muted> : null;
+        if (!v) return list().length && !desktop ? <Muted>{" alt+j pick a version"}</Muted> : null;
         const label = p.row(v).label;
         return version(shown(), p.panel.path, p.panel.now, label, form(), form.set, (text) => p.panel.onRestore(text, label));
       })()}
@@ -661,11 +660,10 @@ export function LocalPanel(p: PanelProps) {
     <Versions
       panel={p}
       title="Local history"
-      note="a copy at each save"
       what="the copies kept"
       got={got}
       read={() => void read()}
-      empty={{ text: "No copy yet", body: "A copy is kept each time you save (ctrl+s), the newest 30, in the folder's .orrery/history." }}
+      empty={{ text: "No copy yet", body: "" }}
       row={(s) => ({ text: when(s.at), note: `${age(s.at / 1000)} · ${size(s.bytes)}`, label: `the copy of ${when(s.at)}` })}
       load={(s) => readSnap(p.root, p.path, s)}
       hint="alt+j/k pick a copy · Restore asks first · alt+l close"

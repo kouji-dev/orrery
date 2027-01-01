@@ -237,13 +237,13 @@ Each shared pattern, when to use it, and where it is used.
 - **Used by:** `orrery.feedback`, the six `orrery.session.*` actions (`create` and `remove` wait 35 s).
 - **Limit:** a call that timed out may still be carried out by the window.
 
-## A pinned folder reads as open everywhere, and one function puts pinned first
+## A pinned folder reads as open everywhere, and one function orders the folders
 
-- **What:** `pinned` wins over `open` in what the host answers, and the order "pinned first, then the file's order" is written once.
+- **What:** `pinned` wins over `open` in what the host answers, and the order "pinned folders, places, others, each in the file's order" is written once.
 - **When:** anything that lists the open folders, draws them, or closes, deletes, moves or renames one for someone else.
-- **How:** `list` in `clients/app/src/sessions.rs` answers `open` for a pinned folder; `pinnedFirst` in `clients/desktop/ui/pins.ts`, through `openFolders()`. A close or delete is refused by the row's `pinned` in the host.
-- **Used by:** the top bar, next and previous folder, the folder shown after a close; `folderOpen`, `folderRemove`.
-- **Limit:** `folders()` stays in the file's order: the sidebar and "the first folder" do not move with a pin.
+- **How:** `list` in `clients/app/src/sessions.rs` answers `open` for a pinned folder; `inOrder` in `clients/desktop/ui/pins.ts`, through `shownFolders`. Pinned or unpinned and moved in one save: `folderMove` with `pinned`. A close or delete is refused by the row's `pinned` in the host.
+- **Used by:** the sidebar and its groups, the top bar, next and previous folder, the folder shown after a close, Go to, the lists of folders in menus and dialogs; `folderOpen`, `folderRemove`.
+- **Limit:** `folders()` and `drawnFolders()` stay in the file's order: "the first folder" does not move with a pin, and a view is not told what is pinned.
 
 ## One start of a session
 
@@ -346,8 +346,16 @@ Each shared pattern, when to use it, and where it is used.
 - **What:** words that count as the person's are taken by the app's own box. A view asks for it and learns only that it closed.
 - **When:** a view wants the person to write something that is kept, or sent to an agent, in their name.
 - **How:** `app.threads.write` in `@getorrery/app`; `view` in `clients/app/src/threads.rs` checks that the view has the keys (`view_focus`, from the window's own events), then asks the shell (`view.ask`). The writer is set by the host from the caller.
-- **Used by:** threads.
+- **Used by:** threads. An agent's words come by its own actions (`clients/app/src/threads/agents.rs`), under its session's name, and never count as the person's.
 - **Limit:** a view cannot fill in the words. On Linux the window does not say which view was pressed.
+
+## A name is shown only under a proof
+
+- **What:** what is kept or shown under a session's name comes from a caller that was shown to be that session. The node signs the id it gave a terminal; the window's own seal, which comes back with the call, says that the node checked it.
+- **When:** an action writes in a session's name, or gives one session what no other may read. Opening or showing something needs none: there the id is a choice of target.
+- **How:** `Proofs` in `orrery-transport/src/actions.rs`, `ORRERY_SESSION_PROOF` in the terminal; `caller_of` in `clients/app/src/host.rs` sets `proved`; `proved` in `clients/app/src/threads/agents.rs` refuses with what to do. No field of the input names a writer.
+- **Used by:** `orrery.thread.list`, `add` and `reply`.
+- **Limit:** not for another computer. A program with the person's rights can still read a terminal's environment.
 
 ## A place is found by its text, and never guessed
 
@@ -380,7 +388,7 @@ Each shared pattern, when to use it, and where it is used.
   the system's trash); if that fails, nothing is written or the question says it is for good.
 - **When:** any write, discard or delete in a view. A watch is a hint, never the check: it can be late, and hidden tabs have none.
 - **Where:** `write` and `checkDisk` in the Files view (Save, Save all, autosave, Keep mine, Restore, `files.save`); Delete in Files; Delete and
-  Discard in Changes. Every way out of the app asks from one list, `unsavedNow()` in the desktop's `tabs.ts`. Not yet: Replace in Search.
+  Discard in Changes. Every way out of the app asks from one list, `unsavedNow()` in the desktop's `tabs.ts`.
   Delete session's worktree: `lookAt` in the desktop's `lifecycle.ts`, before the question and again after the stop; a difference asks again. The host
   checks once more what git would lose without a word (`inside` in `fsops.rs`).
 

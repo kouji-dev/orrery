@@ -1,6 +1,5 @@
-//! Settings › Updates, as the old ADE's: the Version row ("Orrery v… · stable channel · checked …", Check now, See
-//! what changed), under it the update card (Install and restart, What's new), "You're up to date" or the failed
-//! check; then New versions and Channel as word switches (`Seg`) that write their key once a press.
+//! Settings › Updates, as the old ADE's: the Version row ("Up to date · checked …", Check now, See
+//! what changed), under it the update card (Install and restart, What's new) or the failed check; then New versions and Channel as word switches (`Seg`) that write their key once a press.
 
 use crate::common;
 
@@ -102,9 +101,7 @@ fn the_version_row_comes_first_with_the_last_check() {
     let mut app = updates(&node);
     app.wait_for("text:/^Version$/").unwrap();
     app.wait_for("text:v0.30.0 · STABLE").unwrap();
-    app.wait_for("text:/^Orrery v0.30.0 · stable channel · checked .* ago$/")
-        .unwrap();
-    app.wait_for("text:/^You're up to date · checked .* ago$/")
+    app.wait_for("text:/^Up to date · checked .* ago$/")
         .unwrap();
     assert!(
         rect(&app, "text:/^Version$/").y < rect(&app, "text:/^New versions$/").y,
@@ -120,7 +117,7 @@ fn the_version_row_comes_first_with_the_last_check() {
     let mut app = updates(&node);
     app.wait_for("text:The last check failed: GitHub did not answer")
         .unwrap();
-    assert!(!app.shows("text:/^You're up to date/"));
+    assert!(app.screen().id("text:/^Up to date/").is_err());
 }
 
 /// 0.31.0 is out, its notes' first line the summary.

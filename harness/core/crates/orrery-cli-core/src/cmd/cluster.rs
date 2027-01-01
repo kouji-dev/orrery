@@ -221,6 +221,11 @@ fn started_before(start_secs: u64, written_ms: u64) -> bool {
 pub use orrery_config::node::DEFAULT_NODE_KEY;
 pub use orrery_proto::terminal::{NODE_ID_ENV, SESSION_ENV};
 
+/// Programs whose server keeps the variables of whoever started it, for every pane it opens later: the variable that says
+/// a program runs inside one, and its name.
+pub const MULTIPLEXERS: [(&str, &str); 3] =
+    [("TMUX", "tmux"), ("STY", "screen"), ("ZELLIJ", "zellij")];
+
 /// Where the node a command reaches was named.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeFrom {

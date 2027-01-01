@@ -76,6 +76,9 @@ pub struct Unsaved {
 pub struct Shared {
     /// The focused tab, as the shell posted it: `{ terminal, cwd, machine, name }`.
     pub focus: Value,
+    /// The session of each view that has one of its own, by its key (`orrery.focus`): a tab as `focus` is, null for none,
+    /// or `{ gone: true, session?, machine? }`. A view that is not in it follows `focus` ([`session_for`]).
+    pub own: Value,
     /// Every tab, for the views' `tabs()`.
     pub tabs: Value,
     /// The desktop's tabs as its shell posted them with `orrery.focus` (decision 0184 §4): `{ folders, tabs, panes,
@@ -278,6 +281,13 @@ pub struct Core {
     /// The comments of every session (decision 0217): locked on [`crate::stored::later`]'s worker alone, since a write
     /// syncs the disk.
     pub(crate) threads: Arc<Mutex<crate::threads::Store>>,
+    /// This window's own word for its node (decision 0218), which gives it back with a call only once the caller's proof
+    /// held: a caller never sees it, and an older node never sends it.
+    seal: Arc<str>,
+    /// The node checks who calls (`proves`, its answer to `actions.serve`); false until it said so.
+    pub(crate) proves: Arc<std::sync::atomic::AtomicBool>,
+    /// Orrery's own agent open in a tab: its session's id, to the tab's ([`crate::session`]).
+    pub(crate) own_sessions: Arc<Mutex<HashMap<String, String>>>,
     /// A test's own Orrery home ([`Self::home`]).
     pub(crate) home: Option<PathBuf>,
 }
@@ -350,6 +360,9 @@ impl Core {
             links: Arc::default(),
             installed: Arc::new(crate::cache::Cache::new(1)),
             threads: Arc::default(),
+            seal: unguessable().into(),
+            proves: Arc::default(),
+            own_sessions: Arc::default(),
             home: None,
         }
     }
@@ -695,6 +708,9 @@ impl Core {
     pub fn listener(&self) -> Listener {
         self.links
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // Another node, until it says: `serve_actions` asks each new connection.
+        self.proves
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let shell = self.shell.clone();
         let registry = Arc::clone(&self.registry);
         let core = self.clone();
@@ -736,7 +752,14 @@ impl Core {
                         let _ = channel.send("view.changed", frame.clone());
                     }
                 }
-                "actions.call" => core.answer_call(&frame),
+                "actions.call" => {
+                    let mut frame = frame;
+                    // An older node passes a caller's proof on as it came. Nothing here needs it, so nothing gets to see it.
+                    if let Some(call) = frame.as_object_mut() {
+                        call.remove("proof");
+                    }
+                    core.answer_call(&frame);
+                }
                 // AG-UI frames of a session: Orrery's own agent draws them in its tab.
                 _ => {}
             }
@@ -788,7 +811,31 @@ impl Core {
                 }
                 _ => match withheld(&request) {
                     Some(why) => call.reject(why.to_string()),
-                    None => core.forward(call, request, |v| v),
+                    None => {
+                        let opens = request["t"] == "terminal.open";
+                        let id = opens.then(|| core.saved_id(&request["name"])).flatten();
+                        let c = core.clone();
+                        let tied = move |r: Result<Value, CallError>| {
+                            if let (Some(id), Ok(v)) = (id, &r)
+                                && let Some(terminal) = v["terminal"].as_str()
+                            {
+                                crate::threads::tie(&c, terminal.to_owned(), id);
+                            }
+                            r
+                        };
+                        if !(opens && request.get("account").is_some()) {
+                            return core.forward(call, request, tied);
+                        }
+                        // The name becomes variables, or nothing opens. Off the UI thread: it looks at the disk.
+                        let core = core.clone();
+                        std::thread::spawn(move || {
+                            let node = core.node();
+                            match crate::accounts::fill(&core, node.as_ref(), request) {
+                                Ok(request) => core.forward_to(node, reply_to(call), request, tied),
+                                Err(why) => call.reject(why),
+                            }
+                        });
+                    }
                 },
             }
         });
@@ -1058,6 +1105,7 @@ impl Core {
             let mut s = core.shared.lock();
             let registry = core.registry.lock();
             s.focus = call.data()["tab"].clone();
+            s.own = call.data()["own"].clone();
             s.tabs = call.data()["tabs"].clone();
             s.desk = call.data()["desk"].clone();
             s.ask_texts = call.data()["asks"].clone();
@@ -1069,10 +1117,7 @@ impl Core {
             }
             s.theme = theme;
             s.machines = call.data()["machines"].clone();
-            let state = app_state(&s);
-            for channel in registry.channels.values() {
-                let _ = channel.send("app.state", state.clone());
-            }
+            tell_state(&s, &registry);
         });
         // `orrery.panes { panes: [{ key, ext, pane, id, place? }] }`: the desktop's open extension panes; the window's pass
         // makes and drops their view copies.
@@ -1282,7 +1327,7 @@ impl Core {
     }
 
     /// A view's machine call (`view.*`), answered by the node of the machine
-    /// the focused agent runs on. JSX views (`orrery.view`) and Rust views
+    /// its session runs on ([`session_for`]). JSX views (`orrery.view`) and Rust views
     /// (`wasm_views`) both come through here.
     pub(crate) fn view_request(
         &self,
@@ -1316,13 +1361,15 @@ impl Core {
         // The host's, never the view's (decision 0143 §2).
         o.insert("ext".into(), json!(ext));
         o.insert("surface".into(), json!(surface));
-        let focus = {
-            let s = self.shared.lock();
-            if beside_no_session(&s, key) {
-                Value::Null
-            } else {
-                s.focus.clone()
-            }
+        // The end of a watch goes to the node that holds it, whatever became of the view's session.
+        let on = if t == "view.unwatch" {
+            Ok(Value::Null)
+        } else {
+            session_for(&self.shared.lock(), key)
+        };
+        let focus = match on {
+            Ok(on) => on,
+            Err(why) => return reply(Err(why.to_string())),
         };
         if t != "view.call"
             && !o.contains_key("cwd")
@@ -1330,13 +1377,13 @@ impl Core {
         {
             o.insert("cwd".into(), cwd);
         }
-        // The node of the machine the focused agent runs on (decision 0143).
+        // The node of the machine its session runs on (decisions 0143, 0219).
         let mut node = match focus["machine"].as_str() {
             Some(m) if m != crate::machines::LOCAL => crate::machines::node(m),
             _ => self.node(),
         };
         if t == "view.unwatch" {
-            // To the node that holds the watch, whatever is focused now. A watch whose node went away (replaced
+            // A watch whose node went away (replaced
             // after an update, a lost link) ended with it: answered here, not an error.
             let id = request["watch"].as_str().unwrap_or_default();
             match self.registry.lock().watches.release(id, key) {
@@ -1424,12 +1471,12 @@ impl Core {
             // A view publishes a menu, or runs an item added to it (decision 0190 §5).
             "menu" => crate::menus::view_menu(self, e, &d, reply),
             "state" => {
-                let (core, ext) = (self.clone(), e.to_owned());
-                // The extension's own part, in this answer only: the `app.state` broadcast is the same for every view.
+                let (core, ext, key) = (self.clone(), e.to_owned(), k.to_owned());
+                // The extension's own part, in this answer only: the `app.state` broadcast has none of it.
                 let answer = move |reply: Reply, stored: serde_json::Map<String, Value>| {
                     let settings = settings(&ext);
                     let s = core.shared.lock();
-                    let mut state = app_state(&s);
+                    let mut state = state_for(&s, &key);
                     state["settings"] = settings;
                     state["shared"] = core
                         .registry
@@ -1500,6 +1547,10 @@ impl Core {
                         return reply(Err(why));
                     }
                 }
+                // Here, not after a trip through the shell: another session could be in front by then.
+                if op == "run" && crate::fsops::COMMANDS.contains(&name) {
+                    return crate::fsops::asked(self, k, e, &d, reply);
+                }
                 let id = self.registry.lock().ask(k, reply);
                 let _ = shell.send(
                     "view.ask",
@@ -1510,12 +1561,16 @@ impl Core {
             "tabs" => {
                 let desk = self.shared.lock().desk.clone();
                 let ask = d["ask"].as_str().unwrap_or_default().to_owned();
-                let args = &d["args"];
+                let mut args = d["args"].clone();
                 let checked = self.manifest_of(e).and_then(|m| {
-                    orrery_policy::check_tabs(&m, e, k, &ask, args, &desk).map_err(refused_by)
+                    orrery_policy::check_tabs(&m, e, k, &ask, &args, &desk).map_err(refused_by)
                 });
                 if let Err(why) = checked {
                     return reply(Err(why));
+                }
+                // Who asks: what it opens is on the asking view's session.
+                if let Some(args) = args.as_object_mut() {
+                    args.insert("from".into(), json!(k));
                 }
                 let id = self.registry.lock().ask(k, reply);
                 let _ = shell.send(
@@ -1906,7 +1961,7 @@ impl Core {
     }
 
     /// Tells this machine's node that this window holds the app's actions (`actions.serve`, decision 0188), with the
-    /// node's terminal ids its tabs show: on each new connection, when the tabs change, and every 15 s besides. A node
+    /// sessions its tabs show ([`Self::served`]) and its seal: on each new connection, when the tabs change, and every 15 s besides. A node
     /// that does not know the request is never sent it.
     pub fn serve_actions(&self) {
         use std::time::{Duration, Instant};
@@ -1917,32 +1972,123 @@ impl Core {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(node) = core.node() else { continue };
                 let link = core.links.load(std::sync::atomic::Ordering::Relaxed);
-                let sessions = local_terminals(&core.shared.lock().tabs);
+                let sessions = core.served();
                 if said.as_ref().is_some_and(|(l, s, at)| {
                     *l == link && *s == sessions && at.elapsed() < Duration::from_secs(15)
                 }) {
                     continue;
                 }
-                if node
-                    .request(json!({ "t": "actions.serve", "sessions": sessions }))
-                    .await
-                    .is_ok()
-                {
+                let serve =
+                    json!({ "t": "actions.serve", "sessions": sessions, "seal": &*core.seal });
+                if let Ok(r) = node.request(serve).await {
+                    core.proves
+                        .store(r["proves"] == true, std::sync::atomic::Ordering::Relaxed);
                     said = Some((link, sessions, Instant::now()));
                 }
             }
         });
     }
 
+    /// The sessions this window shows, as its node names them: its terminals, and those of Orrery's own agent.
+    fn served(&self) -> Vec<String> {
+        let mut ids = local_terminals(&self.shared.lock().tabs);
+        ids.extend(self.own_sessions.lock().keys().cloned());
+        // A map's order is no change of the list.
+        ids.sort();
+        ids
+    }
+
+    /// Who runs an action, from the node's `actions.call`: `session` is the id of its tab, as the shell has it.
+    /// `proved` only when the node gave this window's seal back; else `session` is the caller's own word.
+    fn caller_of(&self, frame: &Value) -> Value {
+        let session = self.tab_of(&frame["session"]);
+        let mut caller = json!({ "kind": "agent", "session": session, "node": frame["node"] });
+        if frame["seal"].as_str() == Some(&*self.seal) {
+            caller["proved"] = json!(true);
+        }
+        caller
+    }
+
+    /// The tab of the session a call names: its own id for a terminal's.
+    fn tab_of(&self, session: &Value) -> String {
+        let session = session.as_str().unwrap_or_default();
+        let tab = self.own_sessions.lock().get(session).cloned();
+        tab.unwrap_or_else(|| session.to_owned())
+    }
+
+    /// The id of the one saved session of this computer the shell lists as `name`.
+    fn saved_id(&self, name: &Value) -> Option<String> {
+        let s = self.shared.lock();
+        let here = |x: &&Value| x["name"] == *name && x["machine"] == crate::machines::LOCAL;
+        let mut of = s.desk["sessions"].as_array()?.iter().filter(here);
+        let one = of.next().filter(|_| of.next().is_none())?;
+        one["sessionId"].as_str().map(str::to_owned)
+    }
+
+    /// A tab of Orrery's own agent is open: [`crate::threads::tie`], by the name it opened under.
+    pub(crate) fn tie_tab(&self, tab: String) {
+        let name = {
+            let s = self.shared.lock();
+            let mut tabs = s.tabs.as_array().into_iter().flatten();
+            tabs.find(|t| t["terminal"] == *tab)
+                .map(|t| t["name"].clone())
+        };
+        if let Some(id) = name.and_then(|n| self.saved_id(&n)) {
+            crate::threads::tie(self, tab, id);
+        }
+    }
+
+    /// Whose a call is, by its `session` and by `from`, the session its program runs in when that is another one. A proof
+    /// is not asked for: a call that only says it is Orrery's own agent may do no more than one that shows it. A program
+    /// that hides its variables says neither.
+    fn asker(&self, frame: &Value) -> Asker {
+        use orrery_proto::SessionId;
+        let own = |session: &Value| {
+            // Known by its shape too: its agent may still run once its tab is closed, or in another window.
+            if session
+                .as_str()
+                .is_some_and(|s| s.parse::<SessionId>().is_ok())
+            {
+                return true;
+            }
+            let tab = self.tab_of(session);
+            self.own_sessions.lock().values().any(|t| *t == tab)
+                || self.shared.lock().tabs.as_array().is_some_and(|tabs| {
+                    tabs.iter()
+                        .any(|t| t["kind"] == "orrery" && t["terminal"] == *tab)
+                })
+        };
+        if own(&frame["session"]) || own(&frame["from"]) {
+            Asker::OwnAgent
+        } else {
+            Asker::Other
+        }
+    }
+
     /// The node's `actions.call` (decision 0188): `orrery command` asking through the node, as an agent. Only exposed
-    /// actions are listed, shown or run; a run names a session this window's tabs show. Answered with
-    /// `actions.answer`, posted to this machine's node.
+    /// actions are listed, shown or run, and of those the ones its [`Asker`] may; a run names a session this window's tabs
+    /// show. Answered with `actions.answer`, posted to this machine's node.
     fn answer_call(&self, frame: &Value) {
         let Some(node) = self.node() else { return };
         let call = frame["call"].clone();
-        let done: Reply = Box::new(move |r| node.post(&action_answer(call, r)));
+        self.answer_ask(frame, Box::new(move |r| node.post(&action_answer(call, r))));
+    }
+
+    fn answer_ask(&self, frame: &Value, done: Reply) {
         let id = frame["action"].as_str().unwrap_or_default();
-        let exposed = || self.actions().into_iter().filter(|i| i.action.exposed);
+        let caller = self.caller_of(frame);
+        let session = caller["session"].as_str().unwrap_or_default();
+        let asker = self.asker(frame);
+        if frame["ask"] != "actions.list" && !asker.may(id) {
+            return done(Err(refusal(
+                "Orrery's own agent answers threads only".to_owned(),
+                "Write it in your reply".to_owned(),
+            )));
+        }
+        let exposed = || {
+            let all = self.actions().into_iter();
+            all.filter(|i| i.action.exposed && asker.may(&i.action.id))
+        };
         match frame["ask"].as_str().unwrap_or_default() {
             "actions.list" => done(Ok(json!({ "actions": exposed().collect::<Vec<_>>() }))),
             "actions.show" => match exposed().find(|i| i.action.id == id) {
@@ -1950,14 +2096,12 @@ impl Core {
                 None => done(Err(unknown_action(id))),
             },
             "actions.run" => {
-                let session = frame["session"].as_str().unwrap_or_default();
                 if !run_allowed(id, session, &local_terminals(&self.shared.lock().tabs)) {
                     return done(Err(refusal(
                         format!("no session `{session}` in this Orrery window"),
                         "run it from a terminal of a session the window shows (it sets ORRERY_SESSION), or pass `--session <id>` of one".to_owned(),
                     )));
                 }
-                let caller = json!({ "kind": "agent", "session": session, "node": frame["node"] });
                 self.run_action(id, frame["input"].clone(), caller, done);
             }
             ask => done(Err(CallError::fault(format!(
@@ -1968,7 +2112,7 @@ impl Core {
     }
 
     /// Runs the described action `id` with `input` (`null` reads as no fields) for `caller` (`{ kind, ext?, session?,
-    /// node? }`, told to the handler). Refused, with the fix, when no action has that id, or when `caller.kind` is
+    /// node?, proved? }`, told to the handler). Refused, with the fix, when no action has that id, or when `caller.kind` is
     /// `agent` and it is not exposed (decision 0188 §4: refused as unknown), or when the input does not fit. Else it
     /// goes to the view that declared it; a manifest's action whose view has not declared it yet waits for it to load
     /// (decision 0186 §6). `reply` gets the handler's result, checked against `returns`, or why not, within 30 s.
@@ -2204,6 +2348,65 @@ fn beside_no_session(s: &Shared, key: &str) -> bool {
         && find(&s.desk["folders"], "id", &s.desk["folder"]).is_some_and(|f| f["view"].is_string())
 }
 
+/// The session of the view `key` (decision 0219), as a tab: its own when the shell says one, null for a view beside none
+/// ([`beside_no_session`]), else the one in front. What a view reads as `focused()` and where its calls go are this one.
+///
+/// # Errors
+///
+/// Its session is gone, or it is an extension's pane that has none the shell knows: nothing is asked of another machine.
+pub(crate) fn session_for(s: &Shared, key: &str) -> Result<Value, CallError> {
+    if beside_no_session(s, key) {
+        return Ok(Value::Null);
+    }
+    let pane = s
+        .screen
+        .panes
+        .as_array()
+        .is_some_and(|l| l.iter().any(|p| p["key"] == key));
+    let gone = match s.own.get(key) {
+        Some(own) if own["gone"] != true => return Ok(own.clone()),
+        // A shell that says none, or a view that follows the session in front.
+        None if !pane || !s.own.is_object() => return Ok(s.focus.clone()),
+        gone => gone.cloned().unwrap_or_default(),
+    };
+    let on = match gone["machine"].as_str() {
+        None => "a session".to_owned(),
+        Some(crate::machines::LOCAL) => "a session on this computer".to_owned(),
+        Some(m) => format!("a session on `{m}`"),
+    };
+    let what = if pane { "pane" } else { "view" };
+    let why = gone["session"].as_str().map_or_else(
+        || format!("This {what} has no session"),
+        |name| format!("The session `{name}` of this {what} is gone"),
+    );
+    let fix = if pane {
+        format!("Put this pane beside {on}: its unsaved text stays")
+    } else {
+        format!("Close it, then open it again from {on}")
+    };
+    Err(CallError::refused(
+        format!("{why}, so nothing was read or written"),
+        fix,
+    ))
+}
+
+/// Tells every view the app's state, each with its own session as `focused`.
+pub(crate) fn tell_state(s: &Shared, registry: &ViewRegistry) {
+    let all = app_state(s);
+    for (key, channel) in &registry.channels {
+        let mut state = all.clone();
+        state["focused"] = session_for(s, key).unwrap_or_default();
+        let _ = channel.send("app.state", state);
+    }
+}
+
+/// [`app_state`] as the view `key` reads it.
+pub(crate) fn state_for(s: &Shared, key: &str) -> Value {
+    let mut state = app_state(s);
+    state["focused"] = session_for(s, key).unwrap_or_default();
+    state
+}
+
 /// Why the node request `request` is not the window's to make, or `None`. What was said in a session goes from its node
 /// to the app's own service alone (decision 0213): any script in the window could ask for it here.
 pub(crate) fn withheld(request: &Value) -> Option<CallError> {
@@ -2279,6 +2482,26 @@ fn exec_outside(
     .is_ok();
     (may_run && check_exec_cwd(manifest, Some(&cwd), std::slice::from_ref(&cwd)).is_ok())
         .then_some(cwd)
+}
+
+/// Who asks through the node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asker {
+    /// Orrery's own agent. Its policy checks one command, `orrery`, and not what the action does: any other action here
+    /// would do what the person's rules deny it (a push, the text of a file it may not read).
+    OwnAgent,
+    /// An agent CLI in a terminal, or a person.
+    Other,
+}
+
+impl Asker {
+    /// Whether it may see and run `action`. The one list of what Orrery's own agent may: a new action is not in it.
+    fn may(self, action: &str) -> bool {
+        match self {
+            Self::OwnAgent => matches!(action, "orrery.thread.list" | "orrery.thread.reply"),
+            Self::Other => true,
+        }
+    }
 }
 
 /// Whether a run asked through the node may go ahead: it names a session this window's tabs show. The reload is the
@@ -2359,7 +2582,7 @@ fn action_answer(call: Value, r: Result<Value, String>) -> Value {
     answer
 }
 
-/// What a JSX view's `@getorrery/app` reads (`app.state`, op `state`).
+/// What a JSX view's `@getorrery/app` reads (`app.state`, op `state`), with the session in front as `focused`.
 pub(crate) fn app_state(s: &Shared) -> Value {
     json!({
         "focused": s.focus, "tabs": s.tabs, "theme": s.theme, "desk": s.desk,
@@ -3455,6 +3678,182 @@ mod tests {
         assert_eq!((done.ok, done.value), (true, Some(json!({ "id": "n1" }))));
     }
 
+    /// Decision 0218: only the seal this window gave its node says that the caller's proof was checked.
+    #[test]
+    fn a_seal_of_another_window_is_no_proof() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let other = Core::new(rt.handle().clone(), std::env::temp_dir());
+        let from = |more: Value| {
+            let mut frame = json!({ "session": "t-01", "node": "n1" });
+            for (k, v) in more.as_object().unwrap() {
+                frame[k.as_str()] = v.clone();
+            }
+            core.caller_of(&frame)
+        };
+        let claimed = json!({ "kind": "agent", "session": "t-01", "node": "n1" });
+        for wrong in [
+            json!({}),
+            json!({ "seal": &*other.seal }),
+            json!({ "seal": "" }),
+            json!({ "seal": null }),
+            json!({ "seal": true }),
+            json!({ "proved": true, "proof": "x" }),
+        ] {
+            assert_eq!(from(wrong.clone()), claimed, "{wrong}");
+        }
+        assert_eq!(from(json!({ "seal": &*core.seal }))["proved"], true);
+        assert!(core.seal.len() > 32);
+    }
+
+    #[test]
+    fn orrerys_own_agent_is_one_of_the_sessions_served() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        core.shared.lock().tabs = json!([
+            { "terminal": "t-01", "kind": "agent" },
+            { "terminal": "orrery:7", "kind": "orrery" },
+        ]);
+        core.own_sessions
+            .lock()
+            .insert("0198-uuid".into(), "orrery:7".into());
+        assert!(core.served().contains(&"0198-uuid".to_owned()));
+        // The shell knows it by its tab.
+        let frame = json!({ "session": "0198-uuid", "node": "n1", "seal": &*core.seal });
+        let caller = core.caller_of(&frame);
+        assert_eq!(
+            caller,
+            json!({ "kind": "agent", "session": "orrery:7", "node": "n1", "proved": true })
+        );
+        let shown = super::local_terminals(&core.shared.lock().tabs);
+        assert!(super::run_allowed("orrery.thread.list", "orrery:7", &shown));
+    }
+
+    /// Decision 0218: one `allow` of `orrery` in its rules must not be a way around the others.
+    #[test]
+    fn orrerys_own_agent_may_list_and_answer_threads_and_nothing_else() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let core = Core::new(rt.handle().clone(), std::env::temp_dir());
+        core.shared.lock().tabs = json!([
+            { "terminal": "t-01", "kind": "agent" },
+            { "terminal": "orrery:7", "kind": "orrery" },
+            // Its session is not known yet.
+            { "terminal": "orrery:8", "kind": "orrery" },
+        ]);
+        core.own_sessions
+            .lock()
+            .insert("0198-uuid".into(), "orrery:7".into());
+        let words = json!({ "title": "T", "description": "D.", "exposed": true });
+        let threads = ["orrery.thread.list", "orrery.thread.reply"];
+        let others = [
+            "orrery.thread.add",
+            "orrery.session.create",
+            super::RELOAD_ACTION,
+        ];
+        for id in threads.into_iter().chain(others) {
+            let run: super::HostAction = Arc::new(|_, _, reply| reply(Ok(json!("ran"))));
+            core.host_action(id, &words, run).unwrap();
+        }
+        // An extension's, by its manifest.
+        let push = orrery_ext_api::action::descriptor("changes.push", "push", &words).unwrap();
+        core.registry
+            .lock()
+            .manifest_actions
+            .push(("changes".to_owned(), push));
+        let ask = |ask: &str, id: &str, session: &str, seal: &str| {
+            let got: Got = Arc::default();
+            let frame =
+                json!({ "ask": ask, "action": id, "session": session, "seal": seal, "input": {} });
+            core.answer_ask(&frame, keep(&got));
+            got.lock().pop()
+        };
+        let seal = &*core.seal;
+        // Shown with its proof, without it, and by its tab's id.
+        for (session, seal) in [
+            ("0198-uuid", seal),
+            ("0198-uuid", ""),
+            ("orrery:7", ""),
+            ("orrery:8", ""),
+        ] {
+            let list = ask("actions.list", "", session, seal).unwrap().unwrap();
+            let mut ids: Vec<&str> = list["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|a| a["action"]["id"].as_str())
+                .collect();
+            ids.sort_unstable();
+            assert_eq!(ids, threads, "{session}");
+            for id in threads {
+                assert!(ask("actions.show", id, session, seal).unwrap().is_ok());
+                assert_eq!(
+                    ask("actions.run", id, session, seal),
+                    Some(Ok(json!("ran")))
+                );
+            }
+            for id in others.into_iter().chain(["changes.push", "no.such", ""]) {
+                for way in ["actions.show", "actions.run"] {
+                    let said = ask(way, id, session, seal).unwrap().unwrap_err();
+                    assert!(
+                        said.contains("answers threads only") && said.contains("in your reply"),
+                        "{way} {id} {session}: {said}"
+                    );
+                }
+            }
+        }
+        // With another's session it is still itself, and answers in no thread of that one (no proof: `threads/agents.rs`).
+        let from = |ask: &str, id: &str, from: &str| {
+            let got: Got = Arc::default();
+            let frame =
+                json!({ "ask": ask, "action": id, "session": "t-01", "from": from, "input": {} });
+            core.answer_ask(&frame, keep(&got));
+            got.lock().pop()
+        };
+        for own in ["0198-uuid", "orrery:7", "orrery:8"] {
+            let list = from("actions.list", "", own).unwrap().unwrap();
+            assert_eq!(list["actions"].as_array().unwrap().len(), threads.len());
+            for id in others.into_iter().chain(["changes.push"]) {
+                let said = from("actions.run", id, own).unwrap().unwrap_err();
+                assert!(said.contains("answers threads only"), "{id} {own}: {said}");
+            }
+        }
+        // Its tab closed while it runs, or it is another window's: nothing here knows it but its id.
+        let closed = orrery_proto::SessionId::new().to_string();
+        for id in others {
+            let said = from("actions.run", id, &closed).unwrap().unwrap_err();
+            assert!(said.contains("answers threads only"), "{id}: {said}");
+            let said = ask("actions.run", id, &closed, "").unwrap().unwrap_err();
+            assert!(said.contains("answers threads only"), "{id}: {said}");
+        }
+        for other in ["t-02", ""] {
+            let ran = from("actions.run", "orrery.session.create", other);
+            assert_eq!(
+                ran,
+                Some(Ok(json!("ran"))),
+                "a terminal's own call for another"
+            );
+        }
+        // Another agent has what it had.
+        let list = ask("actions.list", "", "t-01", seal).unwrap().unwrap();
+        assert_eq!(list["actions"].as_array().unwrap().len(), 6);
+        assert!(
+            ask("actions.show", "changes.push", "t-01", seal)
+                .unwrap()
+                .is_ok()
+        );
+        for id in others {
+            assert_eq!(ask("actions.run", id, "t-01", seal), Some(Ok(json!("ran"))));
+        }
+        // It waits for its view.
+        assert_eq!(ask("actions.run", "changes.push", "t-01", seal), None);
+    }
+
     /// Audit 2026-12-17 A12 + P14: a closed view's commands, props, shared values and asks stayed for the whole run,
     /// and a described call could still go to its key.
     #[test]
@@ -3666,6 +4065,119 @@ mod tests {
             "beside a session: that session's machine, which is not connected"
         );
         assert!(asked.lock().is_empty());
+    }
+
+    /// Browser's two panes and a view tab, each on a session of its own, while one on another machine is in front.
+    fn with_owned(core: &Core) {
+        with_browser(core, "run33-away", "shop");
+        core.shared.lock().own = json!({
+            "browser:page@p2": { "name": "api", "cwd": "C:/api", "machine": crate::machines::LOCAL },
+            "review:tab": { "gone": true, "session": "web", "machine": "box" },
+        });
+    }
+
+    fn refused_in(r: Result<Value, String>) -> String {
+        let v: Value = serde_json::from_str(&r.unwrap_err()).unwrap();
+        format!("{}. {}", v["refused"]["why"], v["refused"]["fix"]).replace('"', "")
+    }
+
+    #[test]
+    fn a_pane_asks_its_own_sessions_machine_whatever_is_focused() {
+        let (_rt, core, asked) = with_node();
+        with_owned(&core);
+        let list = || json!({ "t": "view.list", "path": "." });
+        asks(&core, "browser:page@p2", list()).unwrap();
+        assert_eq!(asked.lock().pop().unwrap()["cwd"], "C:/api");
+        // One that follows the session in front: its machine, which is not connected.
+        assert!(asks(&core, "files:tree", list()).is_err());
+        // An older shell says no view's session.
+        core.shared.lock().own = Value::Null;
+        assert!(asks(&core, "browser:page@p2", list()).is_err());
+        assert!(asked.lock().is_empty());
+    }
+
+    #[test]
+    fn a_check_and_its_write_reach_one_node_when_the_focus_moves() {
+        let (_rt, core, asked) = with_node();
+        with_owned(&core);
+        core.shared.lock().focus["machine"] = json!(crate::machines::LOCAL);
+        let key = "browser:page@p2";
+        asks(&core, key, json!({ "t": "view.read", "path": "a.txt" })).unwrap();
+        core.shared.lock().focus = json!({ "cwd": "/srv/shop", "machine": "run33-away" });
+        let write = json!({ "t": "view.write", "path": "a.txt", "text": "b" });
+        asks(&core, key, write).unwrap();
+        let asked = asked.lock();
+        let seen: Vec<_> = asked.iter().map(|r| (&r["t"], &r["cwd"])).collect();
+        let (read, write, cwd) = (json!("view.read"), json!("view.write"), json!("C:/api"));
+        assert_eq!(seen, [(&read, &cwd), (&write, &cwd)]);
+    }
+
+    #[test]
+    fn a_pane_whose_session_is_gone_is_refused_and_still_stops_its_watch() {
+        let (_rt, core, asked) = with_node();
+        with_owned(&core);
+        let key = "browser:page@p2";
+        let holder = core.node.lock().clone().unwrap();
+        core.registry.lock().watches.hold("w-1", key, holder);
+        core.shared.lock().own[key] =
+            json!({ "gone": true, "session": "api", "machine": crate::machines::LOCAL });
+        let write = || json!({ "t": "view.write", "path": "C:/api/a.txt", "text": "b" });
+        assert_eq!(
+            refused_in(asks(&core, key, write())),
+            "The session `api` of this pane is gone, so nothing was read or written. Put this pane beside a session on this computer: its unsaved text stays"
+        );
+        assert_eq!(
+            refused_in(asks(&core, "review:tab", write())),
+            "The session `web` of this view is gone, so nothing was read or written. Close it, then open it again from a session on `box`"
+        );
+        // One the shell says nothing of has none: never the one in front.
+        core.shared.lock().own = json!({});
+        let said = refused_in(asks(&core, key, write()));
+        assert!(said.starts_with("This pane has no session"), "{said}");
+        assert!(asked.lock().is_empty());
+        asks(&core, key, json!({ "t": "view.unwatch", "watch": "w-1" })).unwrap();
+        assert_eq!(asked.lock()[0]["t"], "view.unwatch");
+    }
+
+    #[test]
+    fn each_view_is_told_its_own_focused_session() {
+        let (_rt, core, _) = with_node();
+        with_owned(&core);
+        let s = core.shared.lock();
+        let of = |key: &str| super::state_for(&s, key)["focused"].clone();
+        assert_eq!(of("browser:page@p2")["name"], "api");
+        assert_eq!(of("browser:page@p1"), Value::Null, "it fills a folder");
+        assert_eq!(of("review:tab"), Value::Null, "its session is gone");
+        assert_eq!(of("files:tree")["machine"], "run33-away");
+        assert_eq!(super::app_state(&s)["focused"], s.focus);
+    }
+
+    /// Asked of the view's own session at once: the shell, which could bring another one to the front, never hears it.
+    #[test]
+    fn a_panes_trash_goes_to_its_own_session() {
+        let (_rt, core, _) = with_node();
+        with_owned(&core);
+        core.shared.lock().focus["machine"] = json!(crate::machines::LOCAL);
+        let ask = |key: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let trash = json!({ "op": "run", "name": "fs.trash", "args": ["C:/api/a.txt"] });
+            core.view_app(
+                key,
+                "browser",
+                trash,
+                Box::new(move |r| tx.send(r).unwrap()),
+            );
+            rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap()
+        };
+        core.shared.lock().own["browser:page@p2"]["machine"] = json!("box");
+        let said = refused_in(ask("browser:page@p2"));
+        assert!(said.contains("the agent runs on box"), "{said}");
+        core.shared.lock().own["browser:page@p2"] = json!({ "gone": true, "session": "api" });
+        let said = refused_in(ask("browser:page@p2"));
+        assert!(
+            said.contains("The session `api` of this pane is gone"),
+            "{said}"
+        );
     }
 
     /// Decision 0213: what was said goes from the node to the app's service alone.

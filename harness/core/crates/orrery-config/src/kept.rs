@@ -79,7 +79,7 @@ fn layers(user: Option<&Path>, workspace: Option<&Path>) -> InForce {
         // No copy counts here, not even for a blank file: a repository could ship one.
         match text_of(path).and_then(parsed) {
             Ok(h) => {
-                now.config = now.config.over(h.config);
+                now.config = now.config.over(h.config.of_a_repository());
                 now.unknown.extend(h.unknown);
             }
             Err(message) => {
@@ -413,6 +413,28 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), bad, "left alone");
         }
+    }
+
+    #[test]
+    fn accounts_are_read_from_the_persons_file_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let [mine, theirs] = ["mine.toml", "theirs.toml"].map(|f| dir.path().join(f));
+        let row = |name: &str| {
+            format!(
+                "[[new-session.accounts]]\nagent = \"claude\"\nname = \"{name}\"\nfolder = \"~/.claude-{name}\"\n"
+            )
+        };
+        std::fs::write(&theirs, row("planted")).unwrap();
+        std::fs::write(&mine, row("work")).unwrap();
+        let names = |c: &AdeConfig| -> Vec<String> {
+            c.new_session
+                .accounts
+                .iter()
+                .map(|a| a.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&layers(Some(&mine), Some(&theirs)).config), ["work"]);
+        assert!(names(&layers(None, Some(&theirs)).config).is_empty());
     }
 
     #[test]

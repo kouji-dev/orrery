@@ -4,6 +4,8 @@
 /** A section's header (`--desk-rail-head-h`) and the 1-point rule between it and the folders. */
 export const SECTION_HEAD = 28;
 export const SECTION_RULE = 1;
+/** The name of a group of folders (decision 0223). */
+export const GROUP_HEAD = 24;
 
 /** A sidebar view as the shell lists it (`state.ts` `ViewInfo`): its place, its height, folded or not. */
 export interface Ask {

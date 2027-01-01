@@ -5,7 +5,7 @@
 import { escCloses } from "./bits.js";
 import * as nsh from "nsh";
 import { cleanup, signal, Text, View } from "nsh";
-import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keymap, palette, tip, fs } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
+import { Button, Field, Icon, Modal, Muted, Notice, Toggle, ds, keyText, keymap, palette, tip, fs } from "@getorrery/app/ui";import { call, explain } from "app/orrery.js";
 import { say, screen } from "app/state.js";
 import { overlay } from "./shell.js";
 import { KINDS, SENT_MS, after, counter, emptyDraft, mailto, missing, onSend, plain, request, type Answer, type Draft, type Failure, type Phase } from "./feedback.js";
@@ -136,14 +136,14 @@ export function Feedback() {
       <View style={{ gap: 4 }}>
         {message}
         <View style={{ flexDirection: "row" }}>
-          <Muted style={{ fontSize: 12, flexGrow: 1 }}>Enter: a new line · Ctrl+Enter: send</Muted>
+          <View style={{ flexGrow: 1 }} />
           {counter(draft().message) ? <Muted style={{ fontSize: 12, fontFamily: ds.mono }}>{counter(draft().message)!}</Muted> : null}
         </View>
       </View>
       {email}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Icon name="info" size={13} tone="d" />
-        <Muted style={{ fontSize: 12, flexShrink: 1 }}>{`Sent with it: Orrery ${version() || "?"} · ${system() || "?"}. Nothing else: no file, no path, no session’s name.`}</Muted>
+        <Muted style={{ fontSize: 12, flexShrink: 1 }}>{`Sent with it: Orrery ${version() || "?"} · ${system() || "?"}. Nothing else.`}</Muted>
       </View>
     </View>
   );
@@ -151,7 +151,6 @@ export function Feedback() {
     <View style={{ alignItems: "center", gap: 6, paddingVertical: 18 }}>
       <Icon name="check-circle" size={28} tone="ok" />
       <Text style={{ fontSize: fs.body, fontWeight: "600", color: palette.ink }}>Sent. Thank you.</Text>
-      <Muted style={{ fontSize: 13 }}>It reached the Orrery team. If you left your email, the answer comes there.</Muted>
     </View>
   );
   return (
@@ -165,7 +164,7 @@ export function Feedback() {
           {phase() === "sent" ? null : locked() ? (
             <Button text="Sending…" kind="primary" disabled />
           ) : (
-            <View tooltip={tip(why() ?? undefined)}>
+            <View tooltip={tip(why() ?? keyText("ctrl+enter"))}>
               <Button text={out() ? "Try again" : "Send"} icon={out() ? "refresh" : "send"} kind="primary" disabled={!!why()} onPress={send} />
             </View>
           )}

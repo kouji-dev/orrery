@@ -39,10 +39,8 @@ export function Machines() {
     <Frame
       icon="machines"
       title="Machines"
-      sub="Every computer Orrery runs agents on"
       nav={<Nav adding={false} />}
       head="Machines"
-      headSub="Reached over your own SSH, or through the relay"
       right={<Button text="+ Add a machine" kind="primary" onPress={() => screen.set("machine-add")} />}
     >
       {failed() ? <Notice kind="er" text={failed()!} /> : null}
@@ -80,7 +78,6 @@ export function Machines() {
           )}
         </Each>
       </Scroll>
-      {machines().length === 1 ? <Muted>Run agents on another computer: Add a machine, with the address you give ssh.</Muted> : null}
     </Frame>
   );
 }
@@ -99,11 +96,10 @@ export function AddMachine() {
   const { name, address, step, back, connect, install } = machineForm();
   const st = () => step() as any;
   return (
-    <Frame icon="machines" title="Machines" sub="Every computer Orrery runs agents on" nav={<Nav adding />} head="Add a machine" headSub="Orrery checks the other side, then installs itself there only if you say yes">
+    <Frame icon="machines" title="Machines" nav={<Nav adding />} head="Add a machine">
       <View style={{ width: 520, maxWidth: "100%", gap: 12 }}>
         <Field label="Name" value={name()} onChange={({ value }: any) => name.set(value)} placeholder="devbox" accessibilityLabel="Name" autoFocus />
         <Field label="SSH address" value={address()} onChange={({ value }: any) => address.set(value)} onSubmit={connect} placeholder="me@devbox.example" accessibilityLabel="SSH address" />
-        <Muted style={{ fontSize: 12 }}>Uses your ssh config and keys. Orrery stores no password.</Muted>
         {st().s === "checking" ? <Muted>⠋ Connecting over SSH…</Muted> : null}
         {st().s === "installing" ? <Muted>{`⠋ Installing Orrery on ${name()}…`}</Muted> : null}
         {st().s === "missing" || st().s === "installing" ? (

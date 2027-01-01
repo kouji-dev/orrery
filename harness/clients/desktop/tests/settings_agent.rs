@@ -186,12 +186,12 @@ fn an_agent_that_is_gone_is_said_once() {
 }
 
 #[test]
-fn the_first_yes_says_who_pays_and_writes_the_agent_then_the_switch() {
+fn the_first_yes_says_who_pays_and_when_and_writes_the_switch_last() {
     let node = Node::new();
     let ask = Ask::new(&node, status(false, json!({ "key": "ANTHROPIC_API_KEY" })));
     let mut app = open(&node, WIDE);
     app.wait_for("text:Off").unwrap();
-    let title = "text:Let Claude Code write these lines?";
+    let title = "text:Let Claude Code describe folders and sessions?";
     assert!(
         !app.screen().matches(title).unwrap(),
         "it never opens by itself"
@@ -204,6 +204,8 @@ fn the_first_yes_says_who_pays_and_writes_the_agent_then_the_switch() {
         .unwrap();
     app.wait_for("text:/^The API key in ANTHROPIC_API_KEY pays for it, not your plan/")
         .unwrap();
+    // From Settings it starts on what the page says.
+    app.wait_for("text:When an agent finishes or asks").unwrap();
     assert!(written(&node).is_empty());
     *ask.status.lock().unwrap() = status(true, json!({ "key": "ANTHROPIC_API_KEY" }));
     app.press("text:Use Claude Code").unwrap();
@@ -212,6 +214,7 @@ fn the_first_yes_says_who_pays_and_writes_the_agent_then_the_switch() {
     assert_eq!(
         written(&node),
         [
+            ("new-session.ask.lines".into(), "finish".into()),
             ("new-session.ask.agent".into(), "claude".into()),
             ("new-session.ask.on".into(), "true".into())
         ]
@@ -271,8 +274,8 @@ fn the_choices_and_try_again_reach_the_host() {
     node.wait_call(&mut app, "setting", |d| {
         d["key"] == json!(["new-session", "ask", "simple", "model"]) && d["value"] == "opus"
     });
-    app.press("label:When it writes the lines").unwrap();
-    app.press("label:Never").unwrap();
+    app.press("label:When it writes them").unwrap();
+    app.press("label:Only when I ask").unwrap();
     node.wait_call(&mut app, "setting", |d| {
         d["key"] == json!(["new-session", "ask", "lines"]) && d["value"] == "never"
     });
@@ -295,7 +298,7 @@ fn your_agent_fits_the_smallest_window() {
     assert!(model.y > agent.y);
     for label in [
         "label:Simple work: Agent",
-        "label:When it writes the lines",
+        "label:When it writes them",
         "text:On",
     ] {
         let r = rect(&app, label);

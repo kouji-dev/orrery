@@ -8,12 +8,20 @@
 //! `actions.run`); the node relays it to an Orrery window, which checks
 //! `exposed` and the input and answers (`orrery_transport::actions`).
 //!
+//! A run in a session's own terminal also shows the node that session's proof
+//! (`ORRERY_SESSION_PROOF`), so an action that writes in a session's name can
+//! tell it from one that only says the name. It is never printed, and not shown
+//! from inside tmux, screen or zellij: a pane there may have the proof of the
+//! session that started their server.
+//!
 //! Exit codes: 2 a usage mistake (bad `--input`, no node, no session), 4 refused
 //! by the node or the window (no window, unknown action, bad input, no answer in
 //! time), 6 the node could not be reached. The fix is on stderr every time.
 
+use std::io::{IsTerminal as _, Read};
 use std::time::Duration;
 
+use orrery_proto::terminal::PROOF_ENV;
 use serde_json::{Value, json};
 
 use crate::args::{Cli, CommandCommand};
@@ -39,7 +47,13 @@ pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
             node,
             session,
         } => {
-            let input = parse_input(input.as_deref()).unwrap_or_else(|why| fail(Exit::Usage, why));
+            let piped = (input.as_deref() == Some("-")).then(|| {
+                let stdin = std::io::stdin();
+                read_input(stdin.lock(), stdin.is_terminal())
+                    .unwrap_or_else(|why| fail(Exit::Usage, why))
+            });
+            let input = parse_input(piped.as_deref().or(input.as_deref()))
+                .unwrap_or_else(|why| fail(Exit::Usage, why));
             let session = cluster::resolve_session(session.as_deref())
                 .unwrap_or_else(|why| fail(Exit::Usage, why));
             let request =
@@ -54,6 +68,24 @@ pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
         && let Ok(session) = cluster::resolve_session(None)
     {
         request["session"] = json!(session);
+    }
+    let env = |name: &str| std::env::var(name).ok();
+    if let Some(from) = other_session(&request["session"], env) {
+        request["from"] = json!(from);
+    }
+    let mut held_back = String::new();
+    if let CommandCommand::Run { .. } = command
+        && let Some(session) = request["session"].as_str()
+        && let Some(proof) = proof_for(session, &node.id, env)
+    {
+        match multiplexer(env) {
+            None => request["proof"] = json!(proof),
+            Some(inside) => {
+                held_back = format!(
+                    "\ninside {inside} Orrery cannot tell which session this is, so it did not say. An action that needs to know: run it outside {inside}"
+                );
+            }
+        }
     }
     let (status, body) = post(&node.file.http, &request, wait).unwrap_or_else(|e| {
         fail(
@@ -70,7 +102,7 @@ pub fn dispatch(cli: &Cli, command: &CommandCommand) -> ! {
         } else {
             body.trim().to_owned()
         };
-        fail(Exit::Denied, said);
+        fail(Exit::Denied, format!("{said}{held_back}"));
     }
     let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| {
         fail(
@@ -156,6 +188,60 @@ fn no_node(named: Option<&str>) -> Reloaded {
     }
 }
 
+/// This program's own session (`env`), when it asks for another one: the window holds it to the limits of the session it
+/// is in. A program that clears its variables does not say it: the proof is what cannot be made up.
+fn other_session(asked: &Value, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    env(cluster::SESSION_ENV).filter(|own| !own.trim().is_empty() && *asked != own.trim())
+}
+
+/// The proof to show `node` for `session`: this program's own (`env`), when it is a program of that session on that
+/// node. For another one it would not hold, so it is not sent.
+fn proof_for(session: &str, node: &str, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let is = |name: &str, value: &str| env(name).is_some_and(|v| v.trim() == value);
+    env(PROOF_ENV)
+        .filter(|p| !p.is_empty())
+        .filter(|_| is(cluster::SESSION_ENV, session) && is(cluster::NODE_ID_ENV, node))
+}
+
+/// The terminal multiplexer this program runs in, by name.
+fn multiplexer(env: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+    cluster::MULTIPLEXERS
+        .iter()
+        .find(|(name, _)| env(name).is_some_and(|v| !v.is_empty()))
+        .map(|(_, inside)| *inside)
+}
+
+/// The most `--input -` reads.
+const INPUT_MAX: usize = 1024 * 1024;
+
+/// `--input -`: the JSON on standard input. `terminal`: that is a keyboard, which would leave the command waiting.
+fn read_input(from: impl Read, terminal: bool) -> Result<String, String> {
+    if terminal {
+        return Err(
+            "`--input -` reads the JSON from a pipe, and nothing is piped in: `orrery command run <id> --input - < input.json`, or give the JSON itself as `--input`"
+                .to_owned(),
+        );
+    }
+    let mut bytes = Vec::new();
+    from.take(INPUT_MAX as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            format!("`--input -` could not read standard input ({e}): pipe the JSON in again")
+        })?;
+    if bytes.len() > INPUT_MAX {
+        return Err(
+            "`--input -` takes at most 1 MB: send less in one call, or name a file in the input"
+                .to_owned(),
+        );
+    }
+    let text = String::from_utf8(bytes).map_err(|_| {
+        "`--input -` reads UTF-8, and standard input is not: save or pipe the JSON as UTF-8, or write such letters as `\\u00e9`"
+            .to_owned()
+    })?;
+    // Windows programs put a byte order mark first, which JSON does not allow.
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+}
+
 /// `--input`: a JSON object; absent, `{}`.
 fn parse_input(given: Option<&str>) -> Result<Value, String> {
     let Some(text) = given else {
@@ -164,7 +250,8 @@ fn parse_input(given: Option<&str>) -> Result<Value, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(v @ Value::Object(_)) => Ok(v),
         Ok(other) => Err(format!(
-            "`--input` is JSON but not an object (`{other}`): give the action's fields as one, like --input '{{\"path\":\"a.rs\"}}'"
+            "`--input` is JSON but not an object (`{}`): give the action's fields as one, like --input '{{\"path\":\"a.rs\"}}'",
+            other.to_string().chars().take(60).collect::<String>()
         )),
         Err(e) => Err(format!(
             "`--input` is not JSON ({e}): give an object, like --input '{{\"path\":\"a.rs\"}}' (single quotes keep the shell off it)"
@@ -272,7 +359,10 @@ fn post(base: &str, body: &Value, wait: Duration) -> std::io::Result<(u16, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{Reloaded, list_text, parse_input, reload_answer, reload_request, show_text};
+    use super::{
+        INPUT_MAX, Reloaded, cluster, list_text, multiplexer, other_session, parse_input,
+        proof_for, read_input, reload_answer, reload_request, show_text,
+    };
     use serde_json::json;
 
     #[test]
@@ -318,6 +408,72 @@ mod tests {
         );
         let list = parse_input(Some("[1]")).unwrap_err();
         assert!(list.contains("not an object"), "{list}");
+    }
+
+    #[test]
+    fn a_proof_is_shown_for_its_own_session_and_node_only() {
+        let env = |name: &str| {
+            Some(match name {
+                "ORRERY_SESSION" => "t-01".to_owned(),
+                "ORRERY_NODE_ID" => "node-a".to_owned(),
+                "ORRERY_SESSION_PROOF" => "p".to_owned(),
+                _ => return None,
+            })
+        };
+        assert_eq!(proof_for("t-01", "node-a", env).as_deref(), Some("p"));
+        assert_eq!(proof_for("t-02", "node-a", env), None, "`--session`");
+        assert_eq!(proof_for("t-01", "node-b", env), None, "`--node`");
+        assert_eq!(proof_for("t-01", "node-a", |_| None), None);
+    }
+
+    #[test]
+    fn a_call_for_another_session_says_whose_it_is() {
+        let own = |id: &'static str| {
+            move |name: &str| (name == cluster::SESSION_ENV).then(|| id.to_owned())
+        };
+        assert_eq!(
+            other_session(&json!("t-02"), own("t-01")),
+            Some("t-01".to_owned())
+        );
+        assert_eq!(other_session(&json!("t-01"), own("t-01")), None);
+        assert_eq!(other_session(&json!("t-01"), own(" ")), None);
+        assert_eq!(other_session(&json!("t-01"), |_| None), None);
+    }
+
+    #[test]
+    fn a_multiplexer_is_known_by_its_variable() {
+        let set = |only: &'static str, value: &'static str| {
+            move |name: &str| (name == only).then(|| value.to_owned())
+        };
+        assert_eq!(multiplexer(set("TMUX", "/tmp/t,1,0")), Some("tmux"));
+        assert_eq!(multiplexer(set("STY", "1.pts-0.box")), Some("screen"));
+        assert_eq!(multiplexer(set("ZELLIJ", "0")), Some("zellij"));
+        assert_eq!(multiplexer(set("TMUX", "")), None);
+        assert_eq!(multiplexer(|_| None), None);
+    }
+
+    #[test]
+    fn standard_input_is_utf_8_up_to_1_mb() {
+        let read = |bytes: &[u8]| read_input(bytes, false);
+        assert_eq!(read(b"{}").unwrap(), "{}");
+        assert_eq!(
+            read("\u{feff}{}".as_bytes()).unwrap(),
+            "{}",
+            "no byte order mark"
+        );
+        assert!(read(&vec![b' '; INPUT_MAX]).is_ok());
+        assert!(
+            read(&vec![b' '; INPUT_MAX + 1])
+                .unwrap_err()
+                .contains("at most 1 MB")
+        );
+        assert!(read(&[b'"', 0xe9, b'"']).unwrap_err().contains("UTF-8"));
+        assert!(
+            read_input(std::io::empty(), true)
+                .unwrap_err()
+                .contains("from a pipe")
+        );
+        assert!(parse_input(Some("")).unwrap_err().contains("is not JSON"));
     }
 
     #[test]

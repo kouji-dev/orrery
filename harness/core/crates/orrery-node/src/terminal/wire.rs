@@ -7,11 +7,12 @@
 use base64::Engine as _;
 pub use orrery_proto::terminal::TerminalSaid;
 use orrery_proto::terminal::{
-    AskKind as WireAskKind, AttachReply, InputGuard, LEFT_MAX, LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE,
-    LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE, StateRoute, TERMINAL_ANSWER_MAX,
-    TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES, TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX,
-    TerminalAsk, TerminalFrame, TerminalInfo, TerminalRequest, TerminalState, Words, plain_line,
-    plain_text, tool_name,
+    ACCOUNT_NAME_MAX, ACCOUNT_UNSET_MAX, AskKind as WireAskKind, AttachReply, InputGuard, LEFT_MAX,
+    LEFT_NAME_MAX, LEFT_UNKNOWN_MESSAGE, LeftProgram, LeftWhy, NODE_PROCESSES, NOT_ASKING_MESSAGE,
+    StateRoute, TERMINAL_ANSWER_MAX, TERMINAL_ASK_TEXT_MAX, TERMINAL_KEPT_BYTES,
+    TERMINAL_PROMPT_MAX, TERMINAL_SAID_ANSWER_MAX, TerminalAccount, TerminalAsk, TerminalFrame,
+    TerminalInfo, TerminalRequest, TerminalState, Words, account_variable, plain_line, plain_text,
+    tool_name,
 };
 use serde_json::{Value, json};
 
@@ -42,6 +43,7 @@ pub enum Ask {
         route: Route,
         session: Option<String>,
         env: std::collections::BTreeMap<String, String>,
+        account: Option<TerminalAccount>,
     },
     /// Keys, or with a `guard` text plus Enter.
     Input {
@@ -124,6 +126,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             state,
             session,
             env,
+            account: on,
         } => Ask::Open {
             command,
             args,
@@ -137,6 +140,7 @@ pub fn read(raw: &Value) -> Result<Ask, String> {
             },
             session,
             env,
+            account: on.map(account).transpose()?,
         },
         TerminalRequest::Input {
             terminal,
@@ -352,6 +356,38 @@ fn state(activity: Activity) -> TerminalState {
     }
 }
 
+/// The account of a `terminal.open`, or why nothing opens: a part of it dropped quietly would start the agent on the usual
+/// account.
+fn account(on: TerminalAccount) -> Result<TerminalAccount, String> {
+    let why = if plain_line(&on.name, ACCOUNT_NAME_MAX).as_ref() != Some(&on.name) {
+        format!("its `name` is one line of 1 to {ACCOUNT_NAME_MAX} characters")
+    } else if on.env.len() != 1 {
+        "its `env` has one variable, the one that moves the agent to it".to_owned()
+    } else if on.unset.len() > ACCOUNT_UNSET_MAX {
+        format!("its `unset` has at most {ACCOUNT_UNSET_MAX} names")
+    } else if let Some(name) = on
+        .env
+        .keys()
+        .chain(&on.unset)
+        .find(|name| !account_variable(name))
+    {
+        format!(
+            "`{name}` is not one it may set or take away: name a variable of the agent, never `PATH`, `HOME` or `ORRERY_*`"
+        )
+    } else if let Some((name, folder)) = on
+        .env
+        .iter()
+        .find(|(_, v)| v.contains('\0') || !std::path::Path::new(v).is_absolute())
+    {
+        format!("`{name}` is the account's folder by its whole path, not \"{folder}\"")
+    } else {
+        return Ok(on);
+    };
+    Err(format!(
+        "terminal.open: `account`: {why}. Nothing was opened"
+    ))
+}
+
 /// One row of `terminal.list`.
 pub struct Row<'a> {
     pub terminal: &'a str,
@@ -362,6 +398,7 @@ pub struct Row<'a> {
     pub activity: Activity,
     pub ask: Option<&'a Asked>,
     pub exit: Option<i64>,
+    pub account: Option<&'a str>,
 }
 
 /// `terminal.list`'s answer.
@@ -378,6 +415,7 @@ pub fn list(rows: &[Row<'_>]) -> Value {
             state: state(r.activity),
             ask: r.ask.map(ask),
             exit: r.exit,
+            account: r.account.map(str::to_owned),
         })
         .collect();
     json!({ "terminals": rows })
@@ -565,6 +603,47 @@ mod tests {
         assert!(left.contains("`end: true`"), "{left}");
         let app = read(&json!({ "t": "node.processes", "app": "me" })).unwrap_err();
         assert!(app.contains("a process id or null"), "{app}");
+    }
+
+    /// What cannot be put whole opens nothing: the agent would run on the usual account.
+    #[test]
+    fn an_account_that_does_not_hold_opens_nothing() {
+        let open = |account: Value| {
+            read(&json!({ "t": "terminal.open", "command": "claude", "account": account }))
+        };
+        let folder = std::env::temp_dir();
+        let work = json!({ "name": "Work", "env": { "CLAUDE_CONFIG_DIR": folder }, "unset": ["ANTHROPIC_API_KEY"] });
+        assert!(matches!(
+            open(work.clone()),
+            Ok(Ask::Open {
+                account: Some(_),
+                ..
+            })
+        ));
+        let many: Vec<String> = (0..=ACCOUNT_UNSET_MAX).map(|n| format!("A{n}")).collect();
+        for (key, value) in [
+            ("name", json!("")),
+            ("name", json!("Wo\nrk")),
+            ("name", json!("W".repeat(ACCOUNT_NAME_MAX + 1))),
+            ("env", json!({})),
+            ("env", json!({ "PATH": folder })),
+            ("env", json!({ "orrery_session_proof": folder })),
+            ("env", json!({ "A,B": folder })),
+            ("env", json!({ "A": format!("{}\u{0}", folder.display()) })),
+            ("env", json!({ "A": folder, "B": folder })),
+            ("env", json!({ "A": "" })),
+            ("env", json!({ "A": "w" })),
+            ("env", json!({ "A": "~/w" })),
+            ("unset", json!(["ORRERY_SESSION_PROOF"])),
+            ("unset", json!(["path"])),
+            ("unset", json!([""])),
+            ("unset", json!(many)),
+        ] {
+            let mut bad = work.clone();
+            bad[key] = value.clone();
+            let why = open(bad).expect_err(key);
+            assert!(why.contains("Nothing was opened"), "{key} {value}: {why}");
+        }
     }
 
     /// Decision 0173: what a hook says it asks, and an answer's limits.

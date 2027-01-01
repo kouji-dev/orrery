@@ -398,6 +398,11 @@ export declare function ThreadNote(p: { of: ThreadInfo; at?: Found | null; onOpe
  */
 export declare function ThreadsLost(p: { of: ThreadInfo[]; found: string[]; onPress: (e?: PressAt) => void }): El;
 /**
+ * A pane that holds a `List` and shows only while `on`: hidden, never taken out. A `List` taken out of the tree and put
+ * back can show blank rows. Make it once, outside any expression. An older app has none: ask for `kit.Kept`, from `import * as kit`.
+ */
+export declare function Kept(p: { on: boolean; style?: any; children?: any }): El;
+/**
  * nsh's `DiffView` (the same props, events and `ref`) for texts that change while they are read: a new `oldValue`,
  * `newValue` or `patch` keeps the change at the top of the view at its height, where `DiffView` keeps the distance from
  * the top. It fills its box, however few its lines. Make one per file. An older app has none: `kit.DiffStay ?? DiffView`, from `import * as kit`.

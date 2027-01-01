@@ -36,7 +36,7 @@ const openLog = () =>
 const HISTORY = () => NO_LEADER.map((what): ListEntry => ({ key: chords()[what] ?? "", title: COMMANDS.find(([c]) => c === what)![1], what, leader: false }));
 
 /** The board's palette box, near the top of the window over a scrim; a press outside closes it. */
-function Frame(p: { children?: any; foot: string }) {
+function Frame(p: { children?: any }) {
   return (
     <View onPress={shut} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, alignItems: "center", paddingTop: 72, backgroundColor: ds.scrim }}>
       <View
@@ -44,9 +44,6 @@ function Frame(p: { children?: any; foot: string }) {
         style={{ width: 620, maxHeight: 460, flexDirection: "column", backgroundColor: ds.panel, borderWidth: 1, borderColor: ds.hair2, borderRadius: 12, overflow: "hidden", boxShadow: ds.shadow }}
       >
         {p.children}
-        <View style={{ height: 30, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderTopWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
-          <Text style={{ fontSize: 11, color: palette.d }}>{p.foot}</Text>
-        </View>
       </View>
     </View>
   );
@@ -90,7 +87,7 @@ function Commands(props: { run: (what: string) => void }) {
     }, { when: "always" }),
   );
   return (
-    <Frame foot="↑↓ move  ·  enter run  ·  esc close">
+    <Frame>
       <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <Icon name="search" />
         <Input
@@ -128,7 +125,7 @@ function Commands(props: { run: (what: string) => void }) {
             );
           }}
         </Each>
-        {shown().length ? null : <Muted style={{ padding: 14, fontSize: 13 }}>{`No command matches “${q().trim()}”. Esc closes; ? lists the keys.`}</Muted>}
+        {shown().length ? null : <Muted style={{ padding: 14, fontSize: 13 }}>{`No command matches “${q().trim()}”`}</Muted>}
       </Scroll>
     </Frame>
   );
@@ -150,11 +147,11 @@ function Keys() {
   ];
   const groups = ["Sessions", "Views", "Screens"].map((g) => [g, all.filter((e) => (GROUP[e.what] ?? "Sessions") === g)] as const);
   return (
-    <Frame foot="esc close">
+    <Frame>
       <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: ds.hair, flexShrink: 0 }}>
         <Text style={{ fontWeight: "600" }}>Keys</Text>
         <Kbd k={params.leader} />
-        <Muted style={{ fontSize: 13 }}>{Object.keys(chords()).length ? "then one key, or the chord before it. Every other key goes to the terminal." : "then one key. Every other key goes to the terminal."}</Muted>
+        <Muted style={{ fontSize: 13 }}>{Object.keys(chords()).length ? "then one key, or the chord before it" : "then one key"}</Muted>
       </View>
       <Scroll style={{ flexShrink: 1, paddingVertical: 6 }}>
         {groups.map(([g, list]) => (

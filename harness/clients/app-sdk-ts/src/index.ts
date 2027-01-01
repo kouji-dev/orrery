@@ -167,7 +167,7 @@ export interface Theme {
 // ── Machine ─────────────────────────────────────────────────────────────────
 
 export interface ExecOptions {
-  /** Where the command runs, on the machine. Default: the focused agent's folder. */
+  /** Where the command runs, on the machine. Default: the folder of `focused()`. */
   cwd?: string;
 }
 
@@ -477,12 +477,14 @@ export interface MarkBy {
   face: string;
   tone: 0 | 1 | 2 | 3 | 4;
 }
-/** One comment's words. `at`: milliseconds since 1970; `text` is Markdown. */
+/** One comment's words. `at`: milliseconds since 1970; `text` is Markdown, an agent's is plain text. */
 export interface MarkWords {
   by: MarkBy;
   at: number;
   text: string;
   sent: boolean;
+  /** An agent says it did what was asked. Its word: the thread stays open until the person resolves it. */
+  done?: true;
 }
 /**
  * A thread as a view sees it. `words` is there when the view's extension may read the workspace, or when the place is
@@ -602,7 +604,10 @@ function bridge(): AppBridge {
 export const agents = (): Agent[] => bridge().agents();
 /** Every tab, in order. */
 export const tabs = (): Tab[] => bridge().tabs();
-/** The agent of the focused tab, or `undefined` when the focused tab is not an agent's. */
+/**
+ * The agent this view is on, or `undefined`: a pane's, a tab's and a dialog's own (none once its session is gone), else the
+ * focused tab's. Machine calls run on its machine.
+ */
 export const focused = (): Agent | undefined => bridge().focused();
 /** This computer and every machine in `config-ade.toml`. */
 export const machines = (): Machine[] => bridge().machines();
@@ -667,7 +672,7 @@ export const openTab = (surface: string, props: Record<string, unknown> = {}): P
  */
 export const openUrl = (url: string): Promise<Result<void>> => bridge().openUrl(url);
 
-// ── Machine (on the node of the focused agent's machine, checked against `[requires]`) ──
+// ── Machine (on the node of the machine of `focused()`, checked against `[requires]`) ──
 
 /** Run a program to its end (needs `[requires] spawn`). Not a terminal: output comes when it exits, capped at 4 MiB. */
 export const exec = (cmd: string, args: string[] = [], options: ExecOptions = {}): Promise<Result<ExecResult>> =>

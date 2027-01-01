@@ -847,7 +847,7 @@ fn a_config_that_does_not_read_refuses_and_url_empty_is_off() {
 
 const MESSAGE: &str =
     "text:What happened, or what would you like? Links are welcome; images are not.";
-const HINT: &str = "Enter: a new line · Ctrl+Enter: send";
+const SENT_WITH: &str = "Sent with it: Orrery 0.30.0 · Windows. Nothing else.";
 const FOOTER: &str = "label:Send feedback";
 
 fn up(node: &Node) -> nsh_testing::Headless {
@@ -864,7 +864,7 @@ fn up(node: &Node) -> nsh_testing::Headless {
 fn opened(node: &Node) -> nsh_testing::Headless {
     let mut app = up(node);
     app.press(FOOTER).unwrap();
-    app.wait_for(&format!("text:{HINT}")).unwrap();
+    app.wait_for(&format!("text:{SENT_WITH}")).unwrap();
     app
 }
 
@@ -882,7 +882,6 @@ fn the_footer_opens_it_and_send_is_off_until_a_kind_and_a_message() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let node = Node::new();
     let mut app = opened(&node);
-    app.wait_for("text:Sent with it: Orrery 0.30.0 · Windows. Nothing else: no file, no path, no session’s name.").unwrap();
     app.press("text:Send").unwrap();
     app.type_text(MESSAGE, "A tab is lost.").unwrap();
     app.press("text:Send").unwrap();
@@ -911,13 +910,13 @@ fn ctrl_enter_sends_and_sent_closes_and_the_footer_says_so() {
     });
     app.wait_for("text:Sent. Thank you.").unwrap();
     app.wait_for("text:✓ Feedback sent. Thank you.").unwrap();
-    app.wait_for_gone(&format!("text:{HINT}"), Duration::from_secs(4))
+    app.wait_for_gone(&format!("text:{SENT_WITH}"), Duration::from_secs(4))
         .unwrap();
     app.wait_for_gone("text:Sent. Thank you.", Duration::from_secs(4))
         .unwrap();
     // The text went with it: a new dialog is empty.
     app.press(FOOTER).unwrap();
-    app.wait_for(&format!("text:{HINT}")).unwrap();
+    app.wait_for(&format!("text:{SENT_WITH}")).unwrap();
     assert!(!app.shows("Pin a session."));
 }
 
@@ -992,10 +991,11 @@ fn esc_cancels_and_the_draft_waits_for_the_next_open() {
     app.press("text:Other").unwrap();
     app.type_text(MESSAGE, "Half a thought").unwrap();
     app.press_key("escape").unwrap();
-    app.wait_for_gone(&format!("text:{HINT}"), GONE).unwrap();
+    app.wait_for_gone(&format!("text:{SENT_WITH}"), GONE)
+        .unwrap();
     assert!(sends(&node).is_empty());
     app.press(FOOTER).unwrap();
-    app.wait_for(&format!("text:{HINT}")).unwrap();
+    app.wait_for(&format!("text:{SENT_WITH}")).unwrap();
     // The draft is still in the dialog: Send, on only with a kind and a message, sends it.
     app.press("text:Send").unwrap();
     app.wait(GONE / 4).unwrap();
@@ -1016,13 +1016,14 @@ fn commands_and_settings_open_the_same_dialog() {
     app.wait_for("text:Type a command").unwrap();
     app.type_text("text:Type a command", "feedback").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for(&format!("text:{HINT}")).unwrap();
+    app.wait_for(&format!("text:{SENT_WITH}")).unwrap();
     app.press_key("escape").unwrap();
-    app.wait_for_gone(&format!("text:{HINT}"), GONE).unwrap();
+    app.wait_for_gone(&format!("text:{SENT_WITH}"), GONE)
+        .unwrap();
     app.press(&bar_icon(&app, SETTINGS)).unwrap();
     app.press("text:About").unwrap();
     app.press("text:Send feedback…").unwrap();
-    app.wait_for(&format!("text:{HINT}")).unwrap();
+    app.wait_for(&format!("text:{SENT_WITH}")).unwrap();
     assert!(
         app.screen().opened_urls().is_empty(),
         "no mail app while sending is on"
@@ -1039,7 +1040,7 @@ fn with_sending_off_the_footer_opens_the_mail_app_and_no_dialog() {
     let mut app = up(&node);
     app.press(FOOTER).unwrap();
     app.wait(GONE / 4).unwrap();
-    assert!(!app.shows(HINT));
+    assert!(!app.shows(SENT_WITH));
     let urls = app.screen().opened_urls().to_vec();
     assert!(
         urls.len() == 1 && urls[0].starts_with("mailto:maintainer@example.test?"),

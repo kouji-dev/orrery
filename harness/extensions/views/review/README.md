@@ -3,8 +3,9 @@
 The agent's diff, a comment on any line. It runs git and writes nothing.
 
 In an app that keeps the comments (`threads`, decision 0217) Review keeps none: it draws the session's threads between the
-lines and opens the app's box, and what `review.comment` and `review.add` queue is moved into threads by the app. In an
-older app Review keeps its own queue, sent to the agent's terminal as one message from **Feedback**.
+lines and opens the app's box, and what `review.comment` queues is moved into threads by the app. `review.add` is refused
+there: an agent writes in its own name with `orrery.thread.add` (decision 0218). In an older app Review keeps its own
+queue, sent to the agent's terminal as one message from **Feedback**.
 
 ## Commands it serves
 

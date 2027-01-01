@@ -101,6 +101,23 @@ impl SpawnSpec {
     }
 }
 
+/// Variables for the processes that inherit the environment, on top of it. `Debug` shows the names alone: one of the
+/// values is a session's proof.
+#[derive(Clone, Default)]
+pub struct ChildEnv(BTreeMap<String, String>);
+
+impl std::fmt::Debug for ChildEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+impl From<BTreeMap<String, String>> for ChildEnv {
+    fn from(vars: BTreeMap<String, String>) -> Self {
+        Self(vars)
+    }
+}
+
 /// Variables a child never inherits: the ones config names as `"$VAR"`.
 static HIDDEN: std::sync::RwLock<std::collections::BTreeSet<String>> =
     std::sync::RwLock::new(std::collections::BTreeSet::new());
@@ -175,6 +192,23 @@ impl Child {
         output_ceiling: u64,
         memory_bytes: Option<u64>,
     ) -> Result<Self, BrokerError> {
+        Self::spawn_with(
+            spec,
+            &ChildEnv::default(),
+            wall_clock,
+            output_ceiling,
+            memory_bytes,
+        )
+    }
+
+    /// [`Self::spawn`], with `added` for a process that inherits the environment.
+    pub(crate) fn spawn_with(
+        spec: &SpawnSpec,
+        added: &ChildEnv,
+        wall_clock: Duration,
+        output_ceiling: u64,
+        memory_bytes: Option<u64>,
+    ) -> Result<Self, BrokerError> {
         let mut command = orrery_ext_api::proc::tokio_command(&spec.program);
         add_args(&mut command, spec);
         command
@@ -195,6 +229,7 @@ impl Child {
             {
                 command.env_remove(name);
             }
+            command.envs(&added.0);
         } else {
             command.env_clear().envs(&spec.env);
         }

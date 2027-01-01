@@ -245,6 +245,34 @@ fn changes_opens_as_the_dialog_and_esc_closes_it() {
     blocks_when(&node, &mut app, |b| b["popup"].is_null());
 }
 
+/// Decision 0219: what is discarded there is the session's whose changes are shown.
+#[test]
+fn changes_stays_on_the_session_it_opened_on() {
+    let (node, mut app) = open(
+        json!([{ "name": "alpha", "dir": "C:/p/alpha", "run": "claude" }, { "name": "beta", "dir": "C:/p/beta", "run": "claude" }]),
+        json!([
+            term("t-01", "alpha", "C:/p/alpha", "claude"),
+            term("t-02", "beta", "C:/p/beta", "claude")
+        ]),
+    );
+    app.wait_for("label:Changes").unwrap();
+    app.press("label:Changes").unwrap();
+    app.wait_for("text:Changes · alpha").unwrap();
+    node.wait_call(&mut app, "focus", |f| {
+        f["own"]["changes:panel"]["name"] == "alpha"
+    });
+    app.send_host_event("session.show", json!({ "name": "beta" }))
+        .unwrap();
+    node.wait_call(&mut app, "focus", |f| f["tab"]["name"] == "beta");
+    let last = node.calls("focus").pop().unwrap();
+    assert_eq!(last["own"]["changes:panel"]["name"], "alpha");
+    app.wait_for("text:Changes · alpha").unwrap();
+    app.send_host_event("popup.close", json!({})).unwrap();
+    node.wait_call(&mut app, "focus", |f| {
+        f["own"].as_object().is_some_and(serde_json::Map::is_empty) && f["tab"]["name"] == "beta"
+    });
+}
+
 /// A view's tab read back from `[[tabs]]` draws its view when it is shown, not an empty page.
 #[test]
 fn a_restored_view_tab_draws_its_view() {
@@ -260,6 +288,146 @@ fn a_restored_view_tab_draws_its_view() {
     app.wait_for("text:Git graph · alpha").unwrap();
     node.wait_call(&mut app, "focus", |f| f["tab"]["name"] == "alpha");
     assert_eq!(node.calls("focus").pop().unwrap()["tab"]["name"], "alpha");
+}
+
+/// The session the shell last told the host for the view `key`.
+fn on(node: &Node, key: &str) -> Value {
+    node.calls("focus")
+        .pop()
+        .map_or(Value::Null, |f| f["own"][key].clone())
+}
+/// `ask` of the view `key`, as the host relays it.
+fn asked(app: &mut nsh_testing::Headless, key: &str, ask: Value) {
+    let ext = key.split(':').next().unwrap();
+    let mut event = json!({ "id": "a-1", "key": key, "ext": ext });
+    event
+        .as_object_mut()
+        .unwrap()
+        .extend(ask.as_object().unwrap().clone());
+    app.send_host_event("view.ask", event).unwrap();
+}
+fn front(node: &Node, app: &mut nsh_testing::Headless, name: &str) {
+    app.send_host_event("session.show", json!({ "name": name }))
+        .unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(node.calls("focus").pop().unwrap()["tab"]["name"], name);
+}
+fn two() -> (Value, Value) {
+    (
+        json!([{ "name": "alpha", "dir": "C:/p/alpha", "run": "claude" }, { "name": "beta", "dir": "C:/p/beta", "run": "claude" }]),
+        json!([
+            term("t-01", "alpha", "C:/p/alpha", "claude"),
+            term("t-02", "beta", "C:/p/beta", "claude")
+        ]),
+    )
+}
+
+/// The first tab in front at start is a view's: no session was in front before it, and it is on one all the same.
+#[test]
+fn a_view_tab_in_front_at_start_stays_on_one_session() {
+    let (list, terminals) = two();
+    let (node, mut app) = open_tabs(
+        list,
+        terminals,
+        Some(json!([{ "view": "graph:graph", "shown": true }, { "panes": ["beta"] }])),
+    );
+    app.wait_for("text:Git graph · alpha").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(on(&node, "graph:graph")["name"], "alpha");
+    front(&node, &mut app, "beta");
+    assert_eq!(on(&node, "graph:graph")["name"], "alpha");
+}
+
+/// A view that holds unsaved text stays on its session: there, the same path is another session's file.
+#[test]
+fn a_view_tab_with_unsaved_text_keeps_its_session() {
+    let (list, terminals) = two();
+    let (node, mut app) = open(list, terminals);
+    app.wait_for("label:Pane alpha").unwrap();
+    let graph = || json!({ "ask": { "op": "openTab", "surface": "graph" } });
+    asked(&mut app, "graph:graph", graph());
+    app.wait_for("text:Git graph · alpha").unwrap();
+    let unsaved = |names: Value| json!({ "ext": "graph", "key": "unsaved", "value": names });
+    app.send_host_event("view.shared", unsaved(json!(["a.ts"])))
+        .unwrap();
+    front(&node, &mut app, "beta");
+    asked(&mut app, "graph:graph", graph());
+    app.wait_for("text:✗ Git graph stays on alpha: a.ts has unsaved changes. Save first, then open it again from beta.")
+        .unwrap();
+    assert_eq!(on(&node, "graph:graph")["name"], "alpha");
+    app.send_host_event("view.shared", unsaved(json!([])))
+        .unwrap();
+    front(&node, &mut app, "beta");
+    asked(&mut app, "graph:graph", graph());
+    app.wait_for("text:Git graph · beta").unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(on(&node, "graph:graph")["name"], "beta");
+}
+
+/// A Files pane alone in its tab: the tree still lists the session last in front, so what is pressed there is that one's.
+/// Its session closed and none left, what the tree still shows of another machine is never opened on this computer.
+#[test]
+fn a_file_pressed_beside_a_pane_alone_opens_on_the_session_the_tree_lists() {
+    const EDITOR: &str = "files:editor";
+    let node = Node::new();
+    sessions(
+        &node,
+        json!([
+            { "name": "near", "dir": "C:/p/near", "run": "claude" },
+            { "name": "far", "dir": "/home/me/far", "machine": "devbox", "run": "claude" }
+        ]),
+        Some(
+            json!([{ "panes": ["near"] }, { "panes": ["far"], "shown": true }, { "panes": [EDITOR] }]),
+        ),
+    );
+    views(&node);
+    node.answer("paneKinds", json!({ "kinds": [{ "kind": EDITOR, "ext": "files", "pane": "editor", "title": "Editor", "items": true }], "actions": [] }));
+    node.answer("machines", json!([
+        { "name": orrery_app::machines::LOCAL, "ssh": null, "how": "local", "detail": null, "unused": false, "local": true, "state": "connected" },
+        { "name": "devbox", "ssh": "me@devbox.example", "how": "ssh", "detail": "me@devbox.example", "unused": false, "local": false, "state": "connected" },
+    ]));
+    node.channel.handle("orrery.machineRequest", |call| {
+        let answer = match call.data()["request"]["t"].as_str() {
+            Some("terminal.list") => {
+                json!({ "terminals": [term("t-07", "far", "/home/me/far", "claude")] })
+            }
+            Some("terminal.attach") => json!({ "terminal": "t-07", "sub": 1, "seq": 0 }),
+            _ => json!({}),
+        };
+        call.resolve(answer);
+    });
+    node.terminals(json!([term("t-01", "near", "C:/p/near", "claude")]));
+    let mut app = start(&node);
+    app.wait_for("label:Pane far").unwrap();
+    node.wait_call(&mut app, "focus", |f| f["tab"]["machine"] == "devbox");
+    app.press(&format!("label:Tab {EDITOR}")).unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(node.calls("focus").pop().unwrap()["tab"]["name"], "far");
+    let open = |app: &mut nsh_testing::Headless, path: &str| {
+        let before = node.calls("answer").len();
+        let args = json!({ "kind": EDITOR, "item": { "id": path }, "once": "folder", "from": "files:tree" });
+        asked(
+            app,
+            "files:tree",
+            json!({ "ask": "tabs", "what": "openItem", "args": args }),
+        );
+        app.wait(GONE / 4).unwrap();
+        let answer = node.calls("answer")[before].clone();
+        assert_eq!(answer["ok"], true, "{answer}");
+        format!("{EDITOR}@{}", answer["value"]["pane"].as_str().unwrap())
+    };
+    let key = open(&mut app, "/home/me/far/a.ts");
+    assert_eq!(
+        (&on(&node, &key)["name"], &on(&node, &key)["machine"]),
+        (&json!("far"), &json!("devbox"))
+    );
+    // devbox went, and its name is another computer's now: the pane is on none, its text goes nowhere.
+    app.send_host_event("machine.state", json!({ "name": "devbox", "ssh": "me@other.example", "how": "ssh", "detail": "me@other.example", "unused": false, "local": false, "state": "connecting" }))
+        .unwrap();
+    app.wait(GONE / 4).unwrap();
+    assert_eq!(on(&node, &key)["gone"], true, "{}", on(&node, &key));
+    let other = open(&mut app, "/home/me/far/b.ts");
+    assert_ne!(other, key, "a file of the other computer has its own pane");
 }
 
 /// With nothing running (after a restart), the dialog still says whose changes these are, and where.
@@ -379,10 +547,9 @@ fn the_header_says_what_a_waiting_agent_asked_for() {
     );
     app.wait_for("label:Pane stripe-retry").unwrap();
     // The rail's row no longer says it: the pane's header does, after the directory (the queue is closed).
-    app.wait_for("text:A permission, a question or a reply that failed")
-        .unwrap();
+    app.wait_for("text:Needs you").unwrap();
     let close = rect(&app, "label:Close pane");
-    let note = rect(&app, "text:A permission, a question or a reply that failed");
+    let note = rect(&app, "text:Needs you");
     assert!(
         (note.y + note.h / 2.0 - close.y - close.h / 2.0).abs() < 4.0 && note.x < close.x,
         "the note is not in the header: {note:?} {close:?}"

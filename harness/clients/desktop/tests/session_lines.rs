@@ -66,8 +66,8 @@ fn the_header_shows_the_title_then_your_line() {
     assert!(line.x > path.x + path.w, "after the directory: {line:?}");
     // The person's own takes its place, and the title comes back once it is cleared.
     app.right_click("id:tabstrip >> label:Tab api").unwrap();
-    app.press("id:menu >> label:Line…").unwrap();
-    let field = "label:The session's line";
+    app.press("id:menu >> label:Description…").unwrap();
+    let field = "label:The session's description";
     app.wait_for(field).unwrap();
     app.type_text(field, "Rework refunds").unwrap();
     app.submit(field).unwrap();
@@ -75,7 +75,7 @@ fn the_header_shows_the_title_then_your_line() {
     app.wait_for_gone("text:Refund partial captures", GONE)
         .unwrap();
     app.right_click("id:tabstrip >> label:Tab api").unwrap();
-    app.press("id:menu >> label:Line…").unwrap();
+    app.press("id:menu >> label:Description…").unwrap();
     app.wait_for(field).unwrap();
     app.clear(field).unwrap();
     app.submit(field).unwrap();
@@ -122,8 +122,8 @@ fn line_is_typed_in_the_header_and_saved() {
     let node = Node::new();
     let (store, mut app) = opened(&node, "running", None);
     app.right_click("id:tabstrip >> label:Tab api").unwrap();
-    app.press("id:menu >> label:Line…").unwrap();
-    let field = "label:The session's line";
+    app.press("id:menu >> label:Description…").unwrap();
+    let field = "label:The session's description";
     app.wait_for(field).unwrap();
     assert!(
         rect(&app, field).y < rect(&app, "id:term:t-01").y,
@@ -133,7 +133,7 @@ fn line_is_typed_in_the_header_and_saved() {
     app.wait_for_gone(field, GONE).unwrap();
     store.never(&mut app, "lineSave");
     app.right_click("id:tabstrip >> label:Tab api").unwrap();
-    app.press("id:menu >> label:Line…").unwrap();
+    app.press("id:menu >> label:Description…").unwrap();
     app.wait_for(field).unwrap();
     app.type_text(field, "Rework refunds").unwrap();
     app.submit(field).unwrap();

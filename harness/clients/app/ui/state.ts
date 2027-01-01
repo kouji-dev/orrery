@@ -58,6 +58,9 @@ export interface Tab {
   /** The model and the effort its launcher was started with, when the shell picked them (this run only: a restart forgets both). */
   model?: string;
   effort?: string;
+  /** The person's account its process was started on, by its name (the node keeps it), and the variables taken away for it (this run only). Neither: the usual one. */
+  account?: string;
+  without?: string[];
   status: Signal<Status>;
   /** What its needs-you asks, while it holds; `null` once a state comes with none. Agents' tabs only. */
   ask?: Signal<Ask | null>;
@@ -113,6 +116,8 @@ export interface MachineInfo {
   /** The route (decision 0161): `detail` is the SSH address or the relay's host. */
   how?: "local" | "ssh" | "relay";
   detail?: string | null;
+  /** The relay's id for it. */
+  id?: string | null;
   /** An SSH entry the relay also lists: kept, never dialled (rule 3). */
   unused?: boolean;
   local: boolean;
@@ -159,6 +164,8 @@ export const hostViews = signal<ViewInfo[]>([]);
 export const jsonViews = signal<ViewInfo[]>([]);
 /** Rises after a press in a JSON surface: the agent's terminal takes the keys back. */
 export const refocus = signal(0);
+/** True while the shell hears that the person pressed in it: what was pressed has the keys, so no terminal asks for them. */
+export const pressing = { now: false };
 export const viewsHidden = signal(false);
 export const leaderPending = signal(false);
 /** A line for the status row: what just happened, or what failed. */
@@ -200,6 +207,8 @@ export const mono = params.mono === true;
 export const cols = computed(() => Math.max(20, Math.floor(windowSize().width / CW)));
 export const rows = computed(() => Math.max(8, Math.floor(windowSize().height / CH)));
 export const current = computed<Tab | undefined>(() => tabs()[active()]);
+/** The tab the views that follow the focus read (`trackFocus`' last post): a session's, or a view's when no session is there. */
+export const followed = signal<Tab | null>(null);
 
 /** The board's colours (`./sdk/ui.js`'s `palette`, which every view shares). */
 export const GRAPHITE = palette;

@@ -12,10 +12,12 @@
 //!   ask `{ op: "answer", id, ok: true, value }` or `{ op: "answer", id, ok: false, refused: { why, fix }, declined? }`
 //!   (`declined: true`: the person said no), answered `{ ok }` (false: the ask had ended).
 //!
-//! A create's `input`: `agent`, and when given `name`, `model`, `effort`, `folder`, `path`, `worktree`, `prompt`.
+//! A create's `input`: `agent`, and when given `account`, `name`, `model`, `effort`, `folder`, `path`, `worktree`,
+//! `prompt`.
 //! `path` is the folder as the person's file or an open terminal has it ([`orrery_app::fsops::working_folder`]),
-//! never the caller's text. Whether `agent` is a launcher found here, `model` and `effort` are ones it lists and
-//! `folder` exists is the shell's to say: it has the lists.
+//! never the caller's text. Whether `agent` is a launcher found here, `account` is one of the person's for it, `model`
+//! and `effort` are ones it lists and `folder` exists is the shell's to say: it has the lists. Another account than the
+//! session would get is asked of the person there too.
 //!
 //! Limits: the window must be open and its shell loaded; [`MOST`] calls wait at once; an answer later than 20 s (35 s
 //! for a create or a remove, which hold a question to the person and the work after it) is dropped and the caller is
@@ -70,7 +72,7 @@ fn descriptors() -> [(&'static str, Value); 6] {
             "list",
             action(
                 "List sessions",
-                "Lists the sessions of the app with their id, name, state and folder; `current` is the id of the session that asks.",
+                "Lists the sessions of the app with their id, name, state and folder, and their account when it is not the agent's usual one; `current` is the id of the session that asks.",
                 json!({}),
                 json!({ "sessions": "array", "current": maybe("string") }),
             ),
@@ -109,6 +111,7 @@ fn descriptors() -> [(&'static str, Value); 6] {
                 "Creates a session that runs an agent and starts it in a tab behind the one in front; the app says who did it and offers Undo. A first prompt is sent with no press only when the session is in no new worktree, the same agent has worked in that folder and takes pasted text and asks nothing, and the text starts with no `!` or `/` and hides nothing; else the person presses Send, and `note` says which.",
                 json!({
                     "agent": text("The id of an agent installed here, never a shell."),
+                    "account": or_not("The name of one of the person's accounts of that agent; left out: the caller's own when it runs the same agent, else the folder's, else the usual one. Another than that one asks the person first."),
                     "name": or_not("Its name; left out: its folder's last part, with a number when taken."),
                     "model": or_not("A model the agent lists; left out: the person's default, else the agent's own."),
                     "effort": or_not("An effort the agent lists; left out: the person's default, else the agent's own."),
@@ -181,6 +184,11 @@ fn agent_fits(a: &str) -> bool {
         })
 }
 
+/// An account's name: a row of `[[new-session.accounts]]` takes 32 characters.
+fn account_fits(n: &str) -> bool {
+    name_fits(n) && n.chars().count() <= 32
+}
+
 /// A value a launcher may list as a model or an effort: no space and no leading `-`, so it is never an option.
 fn pick_fits(v: &str) -> bool {
     (1..=128).contains(&v.len())
@@ -229,12 +237,18 @@ const NO_FIX: &str = "do not run it again unless the person asks you to";
 /// A field of a create: whether its text fits, and the refusal when it does not. No refusal repeats the value.
 type Rule = (&'static str, fn(&str) -> bool, &'static str, &'static str);
 
-const CREATE: [Rule; 8] = [
+const CREATE: [Rule; 9] = [
     (
         "agent",
         agent_fits,
         "agent is not an agent's id (1 to 64 of a-z, 0-9, -, _ and .)",
         "pass the id of an agent installed here; a shell is never started this way",
+    ),
+    (
+        "account",
+        account_fits,
+        "account is not an account's name: 1 to 32 characters on one line, with no hidden or direction character",
+        "pass the name of one of the person's accounts of that agent, or leave it out",
     ),
     (
         "name",
@@ -723,6 +737,7 @@ mod tests {
         assert_eq!(
             input("orrery.session.create"),
             named(&[
+                ("account", true),
                 ("agent", false),
                 ("effort", true),
                 ("folder", true),
@@ -1232,7 +1247,12 @@ mod tests {
         let long_name = "a".repeat(81);
         let long_branch = "b".repeat(201);
         let long_pick = "m".repeat(129);
-        let cases: [(&str, &[&str], &str); 7] = [
+        let cases: [(&str, &[&str], &str); 8] = [
+            (
+                "account",
+                &["", &long_name, "a\nb", "a\u{202e}b"],
+                "account is not an account's name",
+            ),
             (
                 "prompt",
                 &["", &long_prompt, "do it\u{1b}[201~", "a\u{0}b", "a\u{7f}b"],
@@ -1337,7 +1357,7 @@ mod tests {
         assert!(checked("create", &json!("codex")).is_err());
         // What fits reaches the window (which does not listen here), with nothing but the described fields.
         let whole = json!({
-            "agent": "claude-code", "name": "refunds api é", "model": "gpt-5.3-codex", "effort": "high",
+            "agent": "claude-code", "account": "Work é", "name": "refunds api é", "model": "gpt-5.3-codex", "effort": "high",
             "folder": "Shop", "path": "C:\\w\\shop", "worktree": "fix/refunds-2", "prompt": "Fix it.\n\tThen say so.\r\n",
         });
         assert_eq!(checked("create", &whole).unwrap(), whole);

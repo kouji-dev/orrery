@@ -39,7 +39,7 @@ test("the_agent_of_simple_work_is_the_one_that_answers", () => {
   const s = { ...status({ agent: null, tiers: { simple: { agent: "mine" } } }), candidates: [claude, codex, mine] };
   eq([answering(s), answering(status()), said(s)], ["mine", "claude", ["ready", "Mine · signed in"]], "its own first");
   eq(said({ ...s, tiers: { intelligent: { agent: "mine" } } })[0], "ready", "hard work alone has one: the switch is on");
-  eq(turnOn(s, "claude").map(([k, v]) => `${k.slice(2).join(".")}=${v}`), ["simple.agent=", "agent=claude", "on=true"], "a yes to one sends nothing to another");
+  eq(turnOn(s, "claude", "finish").map(([k, v]) => `${k.slice(2).join(".")}=${v}`), ["lines=finish", "simple.agent=", "agent=claude", "on=true"], "a yes to one sends nothing to another");
 });
 
 test("who_pays_is_said", () => {
@@ -52,9 +52,9 @@ test("who_pays_is_said", () => {
 
 test("the_first_yes_names_the_company_and_the_text", () => {
   const c = consent(claude, "Codex");
-  eq([c.title, c.yes, c.lines[1].text], ["Let Claude Code write these lines?", "Use Claude Code", "They go to Anthropic, those of a Codex session too."], "who");
+  eq([c.title, c.yes, c.lines[1].text], ["Let Claude Code describe folders and sessions?", "Use Claude Code", "They go to Anthropic, those of a Codex session too."], "who");
   eq([consent(claude).lines.length, consent(mine).lines.at(-1)!.text], [4, "It says it answers without tools. Orrery cannot check that."], "a third party's word is said to be one");
-  eq(turnOn(status(), "claude").map(([k, v]) => `${k.join(".")}=${v}`), ["new-session.ask.agent=claude", "new-session.ask.on=true"], "the agent before the switch");
+  eq(turnOn(status(), "claude", "never").map(([k, v]) => `${k.join(".")}=${v}`), ["new-session.ask.lines=never", "new-session.ask.agent=claude", "new-session.ask.on=true"], "when it writes, then the agent, the switch last");
   eq(turnOff(), [[["new-session", "ask", "on"], "false"]], "off keeps the agent");
 });
 

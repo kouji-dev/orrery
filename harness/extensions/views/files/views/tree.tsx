@@ -535,7 +535,6 @@ export default function Files() {
     const l = cwd ? listings().get(cwd) : undefined;
     return !l ? "" : l.ok ? (l.entries.length ? "full" : "empty") : `✗${l.why}\0${l.fix}`;
   });
-  const hasGit = computed(() => status() !== NO_STATUS);
 
   // Made once, outside the expressions that redraw: typing in it never makes it again (it would lose the keys).
   const filterRow = desktop ? (
@@ -618,7 +617,7 @@ export default function Files() {
           accessibilityLabel={label}
         />
         {typedWhy() ? <Text style={{ color: palette.er, fontSize: desktop ? 12 : undefined }}>{typedWhy()}</Text> : null}
-        <Muted>enter save · esc cancel</Muted>
+        {desktop ? null : <Muted>enter save · esc cancel</Muted>}
       </View>
     );
   }
@@ -768,7 +767,7 @@ export default function Files() {
       </View>
     );
     const again = <Button text="Try again" size="sm" onPress={refresh} />;
-    if (!cwd) return quiet("folder", "Open a session to see its folder.");
+    if (!cwd) return quiet("folder", "No session open");
     if (offline()) return quiet(undefined, `${machine()} is not connected.`, "Connect it in Machines, then try again.", again, "error");
     // The folder's state as a word: what it holds redraws the Tree's items alone, never this body (a drag's row stays).
     const state = topState();
@@ -899,7 +898,7 @@ export default function Files() {
         {f ? (
           found()
         ) : state === "empty" ? (
-          <Empty text="This folder is empty" icon="folder" body="Files written in it appear here." action={<Button text="New file" icon="plus" onPress={() => ask("file")} />} />
+          <Empty text="This folder is empty" icon="folder" action={<Button text="New file" icon="plus" onPress={() => ask("file")} />} />
         ) : (
           // Outlined while a drag aims at the folder itself (below the rows).
           <View style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, borderWidth: 1, borderColor: dragged() && aimed() === cwd ? palette.pri : "transparent" }}>

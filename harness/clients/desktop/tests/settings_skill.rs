@@ -67,8 +67,6 @@ fn the_first_start_asks_and_all_agents_found_installs_at_once() {
     let node = Node::new();
     let mut app = open(&node, &home.0, &home.config());
     app.wait_for(TITLE).unwrap();
-    app.wait_for("text:So your agents can use Orrery's commands. Nothing else is changed.")
-        .unwrap();
     app.wait_for("text:Not now").unwrap();
     app.press("text:/^Install$/").unwrap();
     app.wait_for_gone(TITLE, Duration::from_secs(5)).unwrap();

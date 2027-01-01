@@ -86,6 +86,18 @@ The tree (always loaded) serves them. `files.save` asks the Files pane for the t
 pane describes in code and does not expose; `show-*` hand the form to the pane as the item's `form` prop.
 `open-file` (what other views run) is unchanged.
 
+`files.write` `{ root, path, base, text?, machine? }` is for another extension's view (Search's Replace) and never an agent's: not
+exposed, and refused unless that extension asks for `ui = ["run:files.write"]`. It writes `text` only while the file holds
+`base`, after a copy of it went to local history, and answers `{ written, why?, fix? }`. With no `text` it writes nothing:
+the answer says Files is there.
+- It leaves a file with unsaved edits in a pane, changed or gone on disk, over 2 MB or not UTF-8, and one it could not keep a
+  copy of. Unsaved text in another extension's editor is not seen.
+- It reads the disk again once the copy is kept: what an agent wrote meanwhile stays. A write in the instant between that
+  read and Files' own is not seen.
+- With `machine`, a file read on another machine than the focused session's is refused.
+- An agent's action that reads or writes the disk is refused for a session on another machine than the focused one's: focus one there first.
+- `path` stays under `root`; the node checks both against the folders agents work in, as for a save.
+
 Limits:
 
 - A file opens in the Files pane of the tab in front, not of the asking session's tab.

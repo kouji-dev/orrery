@@ -69,7 +69,12 @@ test("Go to: a session's row carries its state, and its word matches", () => {
   eq([it.state, it.sub], ["needs-you", "shop · ~/code/shop"], "state and note");
   const hit = search([it], "needs you").filter((r) => !isHead(r)) as Hit[];
   eq(hit.map((h) => h.item.id), ["session:api"], "found by its state's word");
+  const far = sessionItem({ name: "far", folder: "shop" }, "/home/me", "running", "", "", "devbox");
+  const found = (q: string) => (search([it, far], q).filter((r) => !isHead(r)) as Hit[]).map((h) => h.item.id);
+  eq([far.state, far.away], [undefined, "devbox"], "its machine is away: no state is claimed");
+  eq([found("running"), found("not connected"), found("devbox")], [[], ["session:far"], ["session:far"]], "found by what the row says");
   eq(sessionItem({ name: "sh" }, "~", "stopped").sub, "~", "no folder: the directory alone");
+  eq(sessionItem({ name: "api", folder: "shop" }, "~/code/shop", "working", "", "Work").sub, "shop · Work · ~/code/shop", "its account after its folder");
 });
 
 test("Go to: a session's terminal is the running one of its name, else the last, and each tab is read once", () => {

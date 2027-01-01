@@ -10,7 +10,7 @@ import { say, screen } from "app/state.js";
 import { InstallSteps, installing, stepLabel } from "./addons.js";
 import { Grants } from "./addons-run.js";
 import { offeredRows } from "./welcome-offer.js";
-import { answerSkill, skillDue, skills } from "../skills.js";
+import { answerSkill, skillAgents, skillDue } from "../skills.js";
 
 /** The starter views, in the order offered. */
 const STARTERS = ["files", "changes", "search", "review", "worktrees", "git-graph", "pull-requests", "backlog"];
@@ -70,8 +70,7 @@ export function Welcome() {
   // Orrery's skill (decision 0189 §6), asked here rather than in a dialog after Welcome (UX A29): the same choices and
   // keys. Start an agent answers it; Skip and × are its Not now.
   const skillPick = signal<"all" | "some" | "off">("all");
-  const skillTicked = signal<string[]>((skills()?.agents ?? []).map((a) => a.id));
-  const skillAgents = () => skills()?.agents ?? [];
+  const skillTicked = signal<string[]>(skillAgents().map((a) => a.id));
   const finish = (start = false) => {
     if (busy()) return;
     if (skillDue()) answerSkill(!start || skillPick() === "off" || (skillPick() === "some" && !skillTicked().length) ? "off" : skillPick() === "some" ? skillTicked() : undefined);
@@ -121,11 +120,6 @@ export function Welcome() {
           <Button text="Start an agent" kind="primary" disabled={busy()} onPress={() => finish(true)} />,
         ]}
       >
-        <View style={{ gap: 2 }}>
-          <Text style={{ color: palette.ink }}>Orrery runs your agent CLIs in tabs, on this computer or another one.</Text>
-          <Muted>Views beside them show files, changes, a diff and more: each is an extension you choose.</Muted>
-        </View>
-
         <View style={{ gap: 6 }}>
           {label("Agent CLIs on this computer")}
           {lookFailed() ? <Notice kind="er" text={`Could not look for agent CLIs: ${lookFailed()}. New agent looks again.`} /> : null}
@@ -155,7 +149,6 @@ export function Welcome() {
         {skillDue() ? (
           <View style={{ gap: 2 }}>
             {label("Orrery's skill for your agents")}
-            <Muted style={{ fontSize: 12, marginBottom: 4 }}>So your agents can use Orrery's commands. Nothing else is changed.</Muted>
             <Check checked={skillPick() === "all"} label={`All agents found (${skillAgents().length})`} onChange={() => skillPick.set("all")} />
             <Check
               checked={skillPick() === "some"}
@@ -179,7 +172,7 @@ export function Welcome() {
 
         <View style={{ gap: 2 }}>
           <Check checked={reports()} label="Send error reports" onChange={tickReports} />
-          <Muted style={{ fontSize: 12, paddingLeft: 30 }}>Orrery's own warnings and errors, with its version and your system. Keys, tokens and your home folder are masked first.</Muted>
+          <Muted style={{ fontSize: 12, paddingLeft: 30 }}>Orrery's warnings and errors, its version and your system. Keys, tokens and your home folder are masked.</Muted>
         </View>
 
         <View style={{ gap: 6 }}>
@@ -277,7 +270,6 @@ function Consent(p: { rows: Row[]; cancel: () => void; allow: () => void }) {
           </View>
         );
       })}
-      <Muted>Each can use only what it asks for here.</Muted>
     </Modal>
   );
 }

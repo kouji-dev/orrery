@@ -1,6 +1,7 @@
 //! Orrery Desktop's engine (decisions 0140–0148, 0163): the host, the node's connection, extensions' views and the
 //! window. `orrery-desktop` is the program; the headless tests drive the same parts.
 
+pub mod accounts;
 pub mod agent_ask;
 pub mod agent_lines;
 pub mod ask_usage;
@@ -82,6 +83,7 @@ pub fn start(args: &Start) -> Result<Started, String> {
         // `orrery` this app runs) sees the same home.
         unsafe { std::env::set_var("ORRERY_HOME", home) };
     }
+    accounts::leave_a_session();
     let cwd = std::env::current_dir().ok();
     let workspace = args
         .workspace

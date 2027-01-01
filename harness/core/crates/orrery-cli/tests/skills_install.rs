@@ -92,3 +92,47 @@ fn install_yes_json_installs_every_agent_found_and_uninstall_takes_it_back() {
     let config = std::fs::read_to_string(home.path().join(".orrery/config.toml")).unwrap();
     assert!(config.contains("install = \"off\""), "{config}");
 }
+
+/// The folder of a second account is one more place; a row that does not hold is said and written nowhere.
+#[test]
+fn an_accounts_folder_gets_the_skill_and_gives_it_back() {
+    let home = tempfile::tempdir().unwrap();
+    let work = home.path().join(".claude-work");
+    for dir in [&home.path().join(".claude"), &work] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::create_dir_all(home.path().join(".orrery")).unwrap();
+    std::fs::write(
+        home.path().join(".orrery/config-ade.toml"),
+        "[[new-session.accounts]]\nagent = \"claude\"\nname = \"Work\"\nfolder = \"~/.claude-work\"\n\
+         [[new-session.accounts]]\nagent = \"claude\"\nname = \"Same\"\nfolder = \"~/.claude\"\n",
+    )
+    .unwrap();
+    let out = orrery(home.path(), &["--json", "skills", "install", "--yes"]);
+    let accounts = |out: &Output| -> Vec<serde_json::Value> {
+        lines(out)
+            .into_iter()
+            .filter(|r| r["id"] == "claude")
+            .map(|r| r["account"].clone())
+            .collect()
+    };
+    assert_eq!(accounts(&out), [serde_json::Value::Null, "Work".into()]);
+    assert!(work.join("skills/orrery/SKILL.md").is_file() && work.join("CLAUDE.md").is_file());
+
+    // Taken out of the usual folder by the person: the account's own is still kept up to date, and only that one.
+    std::fs::remove_dir_all(home.path().join(".claude/skills")).unwrap();
+    std::fs::remove_file(home.path().join(".claude/CLAUDE.md")).unwrap();
+    std::fs::remove_file(work.join("CLAUDE.md")).unwrap();
+    let out = orrery(home.path(), &["--json", "skills", "update"]);
+    assert_eq!(accounts(&out), ["Work"]);
+    assert!(work.join("CLAUDE.md").is_file() && !home.path().join(".claude/CLAUDE.md").exists());
+
+    let status = orrery(home.path(), &["skills", "status"]);
+    let said = String::from_utf8_lossy(&status.stdout);
+    assert!(said.contains("Claude Code, Work"), "{said}");
+    let warned = String::from_utf8_lossy(&status.stderr);
+    assert!(warned.contains("`Same` is not used"), "{warned}");
+
+    orrery(home.path(), &["skills", "uninstall", "--yes"]);
+    assert!(!work.join("skills").exists() && !work.join("CLAUDE.md").exists());
+}

@@ -14,6 +14,8 @@ export interface Row {
   folder?: string;
   /** Set in a repository's own config-ade.toml, not the person's. */
   workspace?: boolean;
+  /** The person's account it is on; none: the usual one. */
+  account?: string;
 }
 
 /** A key reached a terminal less than this ago: the person is typing. */
@@ -22,7 +24,7 @@ export const TYPING_MS = 5000;
 export const MAX_STARTS = 4;
 
 /**
- * `list`'s answer: each session's id, name, state and folder's name, and nothing else of its row (never its directory,
+ * `list`'s answer: each session's id, name, state, folder's name and account (an added one), and nothing else of its row (never its directory,
  * branch, machine, launcher, shell or the agent CLI's own conversation id). `live`: each running session's state by
  * name; `folders`: the folders' names, in order (a session naming none that exists reads as the first one, as the
  * sidebar shows it). `caller`: the asking session's name; `current` is its id, absent when it is no saved session.
@@ -33,7 +35,7 @@ export function listOf(sessions: Row[], live: Map<string, string>, folders: stri
   let current: string | undefined;
   const rows = sessions.map((s) => {
     if (s.name === caller) current = s.id;
-    return { id: s.id, name: s.name, state: live.get(s.name) ?? "stopped", folder: s.folder && known.has(s.folder) ? s.folder : first };
+    return { id: s.id, name: s.name, state: live.get(s.name) ?? "stopped", folder: s.folder && known.has(s.folder) ? s.folder : first, ...(s.account ? { account: s.account } : {}) };
   });
   return current === undefined ? { sessions: rows } : { sessions: rows, current };
 }
@@ -162,6 +164,8 @@ export interface Made {
   agent: string;
   model?: string;
   effort?: string;
+  /** The account it is on, once its agent has more than one. */
+  account?: string;
 }
 /** An agent with its model and effort, when picked: `Codex, gpt-5.3-codex, high`. */
 export const agentWords = (m: { agent: string; model?: string; effort?: string }): string => [m.agent, m.model, m.effort].filter(Boolean).join(", ");
@@ -169,7 +173,7 @@ export const agentWords = (m: { agent: string; model?: string; effort?: string }
  * The footer's line after a caller's creates, one line per caller while it shows: the one session with its agent, or
  * how many (its Undo then removes them all).
  */
-export const createdLine = (who: string, made: Made[]): string => (made.length === 1 ? `${who} created “${made[0].name}” · ${agentWords(made[0])}` : `${who} created ${made.length} sessions`);
+export const createdLine = (who: string, made: Made[]): string => (made.length === 1 ? `${who} created “${made[0].name}” · ${agentWords(made[0])}${made[0].account ? ` · ${made[0].account}` : ""}` : `${who} created ${made.length} sessions`);
 /** The footer's line after a caller's deletes of stopped sessions, one line per caller while it shows: its Undo brings them all back. */
 export const deletedLine = (who: string, names: string[]): string => (names.length === 1 ? `${who} deleted “${names[0]}”` : `${who} deleted ${names.length} sessions`);
 /**
@@ -208,10 +212,11 @@ export const promptAsks = (text: string): boolean => /^\s*[!/]/.test(text) || /[
  * folder before it reads a prompt: a session of the same launcher, in the same directory (compared as text) on this
  * computer, whose terminal says it is working or has finished a turn. A conversation id is no evidence (Orrery may
  * give one at the start), nor is a terminal that only runs or waits for an answer.
+ * On the same `account` too: each keeps its own answers about folders.
  * Limit: only what is running now counts; a session that worked there yesterday and is stopped does not.
  */
-export const workedThere = (rows: { run?: string; dir: string; state?: string }[], agent: string, dir: string): boolean =>
-  rows.some((r) => r.run === agent && r.dir === dir && (r.state === "working" || r.state === "done"));
+export const workedThere = (rows: { run?: string; dir: string; state?: string; account?: string }[], agent: string, dir: string, account = ""): boolean =>
+  rows.some((r) => r.run === agent && r.dir === dir && (r.account ?? "") === account && (r.state === "working" || r.state === "done"));
 /** `remove`'s `note` for a session made with its own worktree. */
 export const WORKTREE_STAYS = "its worktree stays on disk";
 
@@ -262,18 +267,20 @@ export interface Limit {
   per: string;
 }
 export const limitWords = (done: "created" | "deleted", l: Limit): string => `Agents and extensions have ${done} ${l.n} sessions in ${l.per}.`;
+/** A caller named another account than the session would get: which one pays is the person's to say. */
+export const accountWords = (named: string, would: string): string => `It would be on ${would}. This asks for ${named}, which is what pays then.`;
 /** The most of a folder or a prompt a question draws, on one line. */
 const LINE = 120;
 /**
- * The question before a create past a limit. It shows what the person says yes to: the agent, the directory it starts
+ * The question before a create past a limit, or on another account. It shows what the person says yes to: the agent, the directory it starts
  * in (its end, when long: that is what tells two apart) and the first prompt (its start, on one line, with how long it
- * is). `limit`: `limitWords`.
+ * is). `limit`: `limitWords`, `accountWords` or both.
  */
 export function createQuestion(who: string, limit: string, what: Made & { folder: string; dir: string; worktree?: string; prompt: string }): Asking {
   const dir = [...what.dir];
   const prompt = [...what.prompt.trim().replace(/\s+/g, " ")];
   const lines = [
-    `“${what.name}”: ${agentWords(what)}${what.folder ? ` in ${what.folder}` : ""}`,
+    `“${what.name}”: ${agentWords(what)}${what.account ? ` on ${what.account}` : ""}${what.folder ? ` in ${what.folder}` : ""}`,
     `It starts in ${what.worktree ? `a new worktree of ${what.worktree}, made from ` : ""}${!dir.length ? "your home folder" : dir.length > LINE ? `…${dir.slice(1 - LINE).join("")}` : what.dir}`,
     ...(prompt.length ? [`Its first prompt, ${[...what.prompt].length} characters: ${prompt.length > LINE ? `${prompt.slice(0, LINE - 1).join("")}…` : prompt.join("")}`] : []),
   ];

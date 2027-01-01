@@ -6,7 +6,7 @@ order: 18.6
 
 # Launchers
 
-[Orrery Desktop](../use/desktop.md) knows no agent by itself. Every agent its New agent dialog offers comes from an extension
+[Orrery Desktop](../use/desktop.md) knows no agent by itself. Every agent its New session dialog offers comes from an extension
 that declares a **launcher**: the command to run, how to tell it is installed, and where to install it. Orrery
 ships seven, and anyone can publish another.
 
@@ -21,7 +21,7 @@ ships seven, and anyone can publish another.
 | `orrery` | Orrery | `orrery` (Orrery's own agent) | `orrery --version` runs |
 
 They come with Orrery and are removed like any extension: `orrery remove codex`. Removing one only takes it out
-of New agent; the CLI stays installed.
+of New session; the CLI stays installed.
 
 One extension per agent product: `claude-code` and `gemini` also carry a provider, so Orrery's own agent can use
 your Claude Code login or the Gemini API. They are listed in both groups, Workspace and Orrery agent, and removing
@@ -57,7 +57,7 @@ spawn = ["mytool"]
 | Key | Meaning |
 |---|---|
 | `id` | The launcher's id, unique within the extension. |
-| `title` | What New agent and the tab show. |
+| `title` | What New session and the tab show. |
 | `command` · `args` | What runs in the agent's terminal, in the folder the person picks. `command` is a program on `PATH` or a path inside the package. |
 | `detect` | A command run to tell whether the CLI is installed: exit code 0 means it is. Left out, the launcher is taken as installed. |
 | `install` | An `https://` page that says how to install it, shown when `detect` fails. Any other address is refused at load. |
@@ -66,8 +66,8 @@ spawn = ["mytool"]
 | `continue` | The arguments, added after `args`, that pick up the CLI's last conversation in the directory (`["--continue"]`). Left out, the session has no Continue. See [Continue](#continue). |
 | `glyph` | Its icon where a list has no room for its title: one character, the nearest to its logo, like `"✻"`. Left out, the first letter of `title`. More than one character is refused at load. |
 | `color` | The glyph's colour, its brand's, as `#rrggbb` (`"#d97757"`). Left out, the text's colour. Any other form is refused at load. |
-| `models` · `model` | The model ids the CLI takes, offered as **Model** in New agent, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
-| `efforts` · `effort` | The same for the effort levels: **Effort** in New agent, `{effort}` replaced (`["--effort", "{effort}"]`). |
+| `models` · `model` | The model ids the CLI takes, offered as **Model** in New session, and the arguments a pick adds after `args`, `{model}` replaced by the id (`["--model", "{model}"]`). See [Model and effort](#model-and-effort). |
+| `efforts` · `effort` | The same for the effort levels: **Effort** in New session, `{effort}` replaced (`["--effort", "{effort}"]`). |
 | `env` | Variables the CLI is started with: `env = { PI_PROGRAM_STATUS = "1" }`. Letters, digits and `_` in a name. `PATH` and `ORRERY_*` are refused at load: Orrery sets them. |
 | `ask` | How the CLI answers one question with no tools, for the lines Orrery Desktop writes. Left out, it is never asked. See [Ask](#ask). |
 
@@ -185,7 +185,7 @@ asked something else, or the agent moved on, nothing is typed and the list says 
 ## Resume
 
 A saved agent (`[[agents]]` in `config-ade.toml`, brought over from the old ADE by `orrery ade import`) can carry
-its CLI's `session`. Opened from New agent, it runs `command`, then `args`, then `resume` with `{session}` replaced:
+its CLI's `session`. Opened from New session, it runs `command`, then `args`, then `resume` with `{session}` replaced:
 
 ```toml
 [[provides.launchers]]
@@ -196,7 +196,7 @@ resume  = ["--resume", "{session}"]
 ```
 
 runs `claude --resume 0b6c1f2e` in the agent's folder. A launcher without `resume`, or an agent without a
-`session`, opens the CLI fresh in its folder, and New agent says so. The launchers of Claude Code, Cursor and
+`session`, opens the CLI fresh in its folder, and New session says so. The launchers of Claude Code, Cursor and
 GitHub Copilot have it; Copilot's takes the id after `=` (`resume = ["--resume={session}"]`).
 
 ## Continue
@@ -225,7 +225,7 @@ whose launcher has neither, shows no Continue.
 
 ## Model and effort
 
-A launcher may list the models and the effort levels its CLI takes. New agent then shows **Model** and **Effort**, each starting at **default**: nothing is added, and the CLI
+A launcher may list the models and the effort levels its CLI takes. New session then shows **Model** and **Effort**, each starting at **default**: nothing is added, and the CLI
 runs on its own default. A pick adds its arguments after `args` and before a saved agent's `resume`:
 
 ```toml
@@ -309,18 +309,58 @@ To have lines for your CLI's sessions too, give their words from its hooks: `orr
 | Claude Code | Yes | Yes |
 | Codex · Gemini CLI · Cursor · GitHub Copilot · pi · Orrery | Not yet | No |
 
-## What New agent lists
+## Account
+
+*Optional.* Some CLIs keep their settings, their conversations and their sign-in in one folder, and read which one from a variable. A
+launcher that says so lets the person give each account a folder of its own, and run them at the same time. This is Claude
+Code's, shortened, in a table of the launcher's `id` beside the launchers:
+
+```toml
+[provides.accounts.claude]
+folder = "CLAUDE_CONFIG_DIR"
+usual  = "~/.claude"
+ready  = ["auth", "status"]
+signed-out = '"loggedIn": false'
+unset  = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `folder` | Yes | The variable that moves the folder, **the sign-in included**. A CLI whose sign-in stays elsewhere would show two names for one account: leave `account` out. |
+| `usual` | Yes | The folder without the variable, from the home folder: `~/…`. No account may use it, be in it or hold it. |
+| `ready` | No | Arguments that exit with 0 when that folder is signed in, cost nothing and change nothing. Not the program's name: it is always `command`. Left out, nobody knows before it runs. |
+| `signed-out` | With `ready` | What `ready` prints when that folder is signed out, whatever the spaces between. A failure that does not print it is no answer: Orrery says it could not check, and adds no account on it. |
+| `unset` | No | The variables that would win over the folder's sign-in, 64 at most. They are taken away from a session on an added account, never from one on the usual account. |
+
+`PATH`, `HOME`, `USERPROFILE`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `ORRERY_*` are refused in `folder` and `unset`, and so is a name that is in `env` too. The manifest names no
+account: the accounts are the person's, in [`config-ade.toml`](../reference/config-keys.md#config-adetoml).
+
+| Launcher | `folder` | `ready` | `unset` |
+|---|---|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` | `auth status` | Its keys, tokens and base address, and the switches to a cloud's sign-in |
+| Codex | `CODEX_HOME` | `login status` | Its two keys and its two federation variables; read in its source, not tried |
+| pi | `PI_CODING_AGENT_DIR` | None: it has no such command | The key variables of its providers page |
+| Orrery · Cursor · Gemini CLI · GitHub Copilot | None | | |
+
+## What New session lists
 
 1. The launchers whose `detect` succeeds, by title.
 2. The launchers whose `detect` fails, each with its `install` link.
-3. **Other command…**, which runs any command, with no extension.
+3. A shell of the machine, with no extension. Any other command runs in it.
 
-A launcher never opens a terminal by itself: the person picks it in New agent, or opens an agent they saved
+A launcher never opens a terminal by itself: the person picks it in New session, or opens an agent they saved
 (Resume or Run on it), and that is the consent.
 
 ## Limits
 
-- **`ask` needs the Orrery release that has it** (Orrery Desktop 0.30.22): an older one refuses the manifest for an unknown key.
+- **A key newer than the reader's Orrery is dropped with a warning,** and the launcher still loads: there it is never asked,
+  has one account, or misses what the key gives. Orrery 0.6.1 and older drop one such key of a launcher and refuse the
+  manifest when it has two. `[provides.accounts]` is a table of its own for that reason, and does not count.
+- **A key that `[provides.accounts.<launcher>]` does not know drops that whole table,** with a warning: the agent then has one
+  account. A misspelled `unset` kept aside alone would let the shell's own key pay under the other account's name.
+- **`unset` is a list you keep:** a CLI that starts to read a new variable wins over the folder until the list has it. A
+  sign-in of the computer (AWS, Google Cloud, Azure) is not taken away.
+- **`ask` needs the Orrery release that has it** (Orrery Desktop 0.30.22): an older one never asks it.
 - **An `ask` counts only from the person's own extensions** and Orrery's: one that comes with a repository is never asked. Two extensions
   that declare the same launcher id are both refused, saying to remove one.
 - **An answer over 64 KB or an output over 1 MB is refused,** and a question over 32 KB is not sent.
@@ -329,20 +369,17 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   what their terminal says (`osc`): "needs you" shows only when the CLI rings or sets its title. Their `resume`
   arguments are the ones the CLIs document; neither CLI was installed where the launchers were written, so a
   resume that opens fresh is the CLI refusing the id, not the launcher.
-- **`detect` runs a process** on each opening of New agent, once per launcher, and gets 2 seconds. A slow CLI may
+- **`detect` runs a process** on each opening of New session, once per launcher, and gets 2 seconds. A slow CLI may
   show as not installed.
-- **`glyph` and `color` need the Orrery release that has them**: an older one refuses the manifest for an unknown
-  key. Pick a character
+- **`glyph`**: pick a character
   most fonts have, and not one the app draws as a status (`●` `◆` `✓` `■` `◌`): that mark would take your colour.
 - **The real marks are fixed in the app**, keyed by launcher id. A launcher cannot ship its own logo: an id that is
   not in the list keeps its `glyph`, and a third-party launcher that reuses one of the ids (`pi`, say) gets that
   agent's logo. The marks are single-colour (only Claude Code keeps its brand colour) and are drawn as vectors, so
   they stay sharp at every size; with no colour the mark is still drawn, in the text's colour.
-- **`models`, `model`, `efforts` and `effort` need the Orrery release that has them**: an older one refuses the
-  manifest for an unknown key, as for `glyph`.
 - **The lists are fixed when the launcher is written.** A model the CLI gains later is not offered until the
-  launcher is updated, and one your account or plan cannot run fails in the CLI, not in New agent. There is no free
-  text: run it with **Other command…** (`claude --model my-model`). Codex, GitHub Copilot, Gemini CLI and pi were not
+  launcher is updated, and one your account or plan cannot run fails in the CLI, not in New session. There is no free
+  text: type the command in a shell session (`claude --model my-model`). Codex, GitHub Copilot, Gemini CLI and pi were not
   installed where theirs were written: their flags and ids come from the old ADE, not from the CLIs themselves.
 - **An effort is offered for every model**, though a model may take fewer levels (Claude's Haiku takes none): the CLI
   says so when it starts.
@@ -355,7 +392,7 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   `claude.cmd` is found as `claude`.
 - **States are what the CLI says.** A CLI that never rings, prints no OSC and has no hooks shows running; one that
   never clears its OSC progress stays working.
-- **`continue` needs the Orrery release that has it**: an older one refuses the manifest for an unknown key.
+- **`continue` needs the Orrery release that has it**: an older one shows no Continue.
 - **Continue is the CLI's own "last conversation"**: the most recent one in that directory, whoever started it. Two
   sessions in the same directory running the same CLI continue the same conversation; a CLI that keeps none there
   starts fresh. Claude Code's, Cursor's and pi's flags were read from their `--help`; Codex's, Copilot's and Gemini
@@ -374,7 +411,7 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   pi is told with `PI_PROGRAM_STATUS`, from pi 1.1.0.
 - **Esc is read as the end of working** for a CLI with `hooks`. When it only closed a menu, the tab shows running until the
   next report; a report sent just before Esc can bring working back until the next one.
-- **`env` needs the Orrery release that has it**: an older one refuses the manifest for an unknown key.
+- **`env` needs the Orrery release that has it**: an older one starts the CLI without the variables.
 - **Hooks run the node's own `orrery`.** The node puts its own folder first on the `PATH` of every terminal it
   starts, so `orrery node notify` is the program that hosts the terminal, whatever other `orrery` the machine
   holds (an old `cargo install`, an earlier release). A CLI that rebuilds its `PATH` before it runs a hook would
@@ -383,7 +420,7 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
 - **Hooks passed with `--settings` add to your own Claude Code hooks**; they do not replace them.
 - **On Windows**, `claude.cmd` passes the settings through `cmd.exe`, so a launcher's JSON must hold no `|`, `&`,
   `<`, `>` or `^`.
-- **On another machine** `detect` is not run: New agent offers every launcher there, found or not.
+- **On another machine** `detect` is not run: New session offers every launcher there, found or not.
 - **`answers` keys are the CLI's own**, and can change with its version. Claude Code's (`1` for Yes, Esc to decline)
   were seen in its dialog, not read in its docs: a version that renumbers the dialog makes Allow pick another
   option. Update the launcher when the CLI changes.
@@ -404,5 +441,4 @@ A launcher never opens a terminal by itself: the person picks it in New agent, o
   `PreToolUse`.
 - **A CLI with no hook for its prompt cannot say what it asks**: its needs you comes from the bell or OSC and offers
   no Allow or Deny. A bell after the hook keeps the question standing.
-- **`answers` and `--ask` need the Orrery release that has them**: an older one refuses the manifest for an unknown
-  key, and an older `orrery node notify` refuses `--ask` (its hook fails; Claude Code shows the error and goes on).
+- **`answers` and `--ask` need the Orrery release that has them**: an older one shows no buttons, and an older `orrery node notify` refuses `--ask` (its hook fails; Claude Code shows the error and goes on).

@@ -17,7 +17,7 @@ import { copyKey, isExt, paneKind, paneName, paneless } from "./arrange.js";
 import { ticker } from "./raildata.js";
 import { iconOf } from "./pane.js";
 import { StatusMark } from "./status-mark.js";
-import { renameSession, renamingSession, sessionAct, sessionEntries, sessionLine, sessionSubject, sessionWriter } from "./session-menu.js";
+import { renameSession, renamingSession, sessionAccount, sessionAct, sessionEntries, sessionLine, sessionSubject, sessionWriter } from "./session-menu.js";
 
 /** The board's `.ss-tab`: a tab fits its mark, name and ✕, from 96 to 220 points (the name then ends in an ellipsis). */
 const TAB_MIN = 96;
@@ -93,7 +93,7 @@ function deskTabMenu(t: DeskTab, rename: () => void, e?: any) {
   }, e);
 }
 
-const stateWord = (r: Run) => (r === "needs-you" ? "needs you" : r);
+const stateWord = (r: Run | "away") => (r === "needs-you" ? "needs you" : r === "away" ? "not connected" : r);
 
 /** The folder in front's tabs, the folder's unopened sessions, and New session. */
 export function Strip() {
@@ -109,7 +109,7 @@ export function Strip() {
   // The folder's sessions no tab shows: Open ones are tabs already.
   const closed = () => sessions().filter((s) => folderOf(s.name) === shownFolder() && !whereOpen(s.name));
   effect(() => {
-    followWorking("strip", tabs().some((t) => t.panes.some((x) => paneKind(x) === "terminal" && stateOf(x.session) === "working")));
+    followWorking("strip", tabs().some((t) => t.panes.some((x) => paneKind(x) === "terminal" && markOf(x.session) === "working")));
   });
   cleanup(() => followWorking("strip", false));
   // Crowded, the tabs shrink toward their minimum; past it only the tabs that fit are drawn, from `first`, and the
@@ -147,7 +147,7 @@ export function Strip() {
     );
   const unopened = (e: any) =>
     popup(
-      closed().map((s) => ({ id: s.name, label: `${s.name} · ${stateWord(stateOf(s.name))}`, icon: "terminal" })),
+      closed().map((s) => ({ id: s.name, label: `${s.name} · ${stateWord(markOf(s.name) === "away" ? "away" : stateOf(s.name))}`, icon: "terminal" })),
       openSession,
       e,
       { w: SESSIONS_W, h: 24 },
@@ -229,7 +229,7 @@ export function Strip() {
               onContextMenu={(e: any) => deskTabMenu(t(), () => naming.set(t().id), e)}
               onLayout={(e: any) => laid(t().id, e?.bounds)}
               accessibilityLabel={`Tab ${tabName(t())}`}
-              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : [tabName(t()), sole() && sessionLine(sole()!), sole() && sessionWriter(sole()!)].filter(Boolean).join("\n"))}
+              tooltip={tip(t().view ? [t().view!.title, viewSession()].filter(Boolean).join(" · ") : group() ? t().panes.map(paneName).join(" · ") : [tabName(t()), sole() && sessionAccount(sole()!).name && `Account: ${sessionAccount(sole()!).name}`, sole() && sessionLine(sole()!), sole() && sessionWriter(sole()!)].filter(Boolean).join("\n"))}
               hoverStyle={deskTab(on()).hoverStyle}
               focusVisibleStyle={focusRing()}
               {...drag(t)}

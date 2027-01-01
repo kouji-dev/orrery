@@ -9,6 +9,7 @@ import { call, explain } from "app/orrery.js";
 import { LOCAL, active, machineLabel, machines, newFolder, say, screen, tabs } from "app/state.js";
 import { newPrompt } from "app/wiring.js";
 import { act, defaultShell, defaults, draft, home, load, loaded, saveFolder, saveSession, sessionFolders, sessions, shells, type Session } from "../sessions.js";
+import { inOrder } from "../pins.js";
 import { closeForGood, refusal, start, startSession } from "../lifecycle.js";
 import { saveRefusal } from "../trouble.js";
 import { FieldButton, PathField } from "../path-field.js";
@@ -30,6 +31,7 @@ import {
   worktreeDir,
 } from "../spawn.js";
 import { addWorktree, git, startSaved, type Ran } from "../create.js";
+import { AccountField, AddAccount, accountModel } from "./add-account.js";
 
 // ── What the rail asks of the part that starts terminals ──────────────────────────────────────────────────────────
 
@@ -215,6 +217,11 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     return r.s === "repo" && inWorktree() && chosen() ? worktreeDir(r.top, chosen(), where(), home()) : null;
   };
 
+  const account = accountModel({ launcher, agent, local: () => machine() === LOCAL, folder: () => (folder() === NEW_FOLDER ? "" : folder()), editing, locked: () => busy() && !checking() });
+  /** Why the first prompt cannot go yet, beside it, and that this is being asked. */
+  const promptWaits = signal<string | null>(null);
+  const checking = signal(false);
+
   const taken = computed(() => sessions().map((s) => s.name).filter((n) => n !== editing?.name));
   const namePh = () => editing?.name ?? defaultName(dir(), home(), agent() ?? shellNow() ?? "shell", taken());
   /** The session as the dialog would save it (the worktree's directory once it is added). */
@@ -229,7 +236,8 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     if (b) s.branch = b;
     if (agent()) s.run = agent()!;
     else if (shellNow() && shellNow() !== defaultShell()) s.shell = shellNow()!;
-    // The CLI's own session goes on while the same agent runs in the same place.
+    if (account.saved()) s.account = account.saved();
+    // The CLI's own session goes on while the same agent runs in the same place, on the same account.
     if (editing?.session && editing.run === s.run && !needsRestart(editing, { ...s, shell: editing.shell })) s.session = editing.session;
     if (machine() !== LOCAL) s.machine = machine();
     // Only when made now; an edited one's mark is kept by the host while its folder and branch stay (audit A18).
@@ -239,8 +247,9 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const changed = () => !!editing && (inWorktree() || needsRestart(editing, result(null)));
 
   const create = async () => {
-    if (busy()) return;
+    if (busy() || account.adding()) return;
     failed.set(null);
+    promptWaits.set(null);
     // Before a worktree is made: the session could not be saved after.
     const held = saveRefusal();
     if (held) return failed.set(held);
@@ -250,15 +259,28 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
     if (folder() === NEW_FOLDER && !newFolderName().trim()) return failed.set("Type the new folder’s name, or pick another folder.");
     if (!editing && prompt().trim() && !agent()) return failed.set("A first prompt goes to an agent: pick one under Run, or clear the prompt.");
     if (!editing && machine() !== LOCAL && !dir().trim()) return failed.set(`Type the directory on ${machineLabel(machine())} the session starts in, like /home/me/project.`);
+    const stops = account.stops();
+    if (stops) return failed.set(stops);
     const r = repo();
     let wt: string | null = null;
     busy.set(true);
     try {
+      // The agent's sign-in screen would take the prompt: asked first, and the words stay here.
+      if (!editing && agent() && prompt().trim()) {
+        const asked = agent();
+        checking.set(true);
+        const waits = await account.promptWaits();
+        checking.set(false);
+        // Another Run was picked meanwhile: all of it is checked again.
+        if (agent() !== asked) return (busy.set(false), await create());
+        if (waits) return (busy.set(false), promptWaits.set(waits));
+      }
       if (r.s === "repo" && inWorktree()) wt = await addWorktree({ machine: machine(), top: r.top, branch: chosen(), making: making(), where: where() });
       const restarting = changed() && restart();
       const s = result(wt);
       if (folder() === NEW_FOLDER) await saveFolder(s.folder!);
       await saveSession(s, editing?.name);
+      if (!editing) account.remember(s.folder);
       busy.set(false);
       done();
       if (editing) {
@@ -301,7 +323,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
 
   const inPrompt = signal(false);
   effect(() => {
-    if (inPrompt()) return;
+    if (inPrompt() || account.adding()) return;
     cleanup(keymap.bind({ enter: () => void create() }));
   });
   const cancel = () => {
@@ -375,7 +397,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   });
   const shown = () => wtDir() ?? (dir().trim() || "~");
   const dest = () => {
-    if (editing) return changed() ? `${restart() ? "Restarts in " : "On restart: "}${shown()}` : "Name and folder change at once";
+    if (editing) return changed() ? `${restart() ? "Restarts in " : "On restart: "}${shown()}` : "";
     return agent() ? `Runs ${launcher()?.title ?? agent()} in ${shown()}` : `Opens your shell in ${shown()}`;
   };
 
@@ -383,7 +405,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   const nameField = <Field value={name()} onChange={({ value }: any) => name.set(value)} onSubmit={() => void create()} placeholder={namePh()} autoFocus />;
   const folderPick = (
     <Pick
-      options={[...(sessionFolders().length ? [] : [{ value: "", label: "home" }]), ...sessionFolders().map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
+      options={[...(sessionFolders().length ? [] : [{ value: "", label: "home" }]), ...inOrder(sessionFolders()).map((f) => ({ value: f.name, label: f.name })), { value: NEW_FOLDER, label: "New folder…" }]}
       value={folder()}
       onChange={(v) => folder.set(v)}
     />
@@ -414,9 +436,11 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
   );
   // Machine: New session only, and only while another machine is connected or Machines › Open set one.
   const machinePick = <Pick options={places().map((x) => ({ value: x, label: machineLabel(x) }))} value={on()} onChange={(v) => goTo(v)} />;
+  const accountField = <AccountField model={account} launcher={launcher} />;
   const hint = (t: string) => <Muted style={{ fontSize: 12 }}>{t}</Muted>;
 
   return (
+    <>
     <Modal
       title={editing ? "Edit session" : "New session"}
       size="md"
@@ -425,7 +449,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
         <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text style={{ numberOfLines: 1, flexGrow: 1, flexBasis: 0, minWidth: 0, height: 16, overflow: "hidden", fontFamily: ds.mono, fontSize: 12, color: palette.d }} tooltip={tip(cutMiddle(dest(), 44) === dest() ? undefined : dest())}>{cutMiddle(dest(), 44)}</Text>
           <Button text="Cancel" onPress={cancel} />
-          <Button text={busy() ? "Adding the worktree…" : editing ? "Save" : "Create"} kind="primary" disabled={busy()} onPress={() => void create()} />
+          <Button text={checking() ? "Checking…" : busy() ? "Adding the worktree…" : editing ? "Save" : "Create"} kind="primary" disabled={busy()} onPress={() => void create()} />
         </View>
       }
     >
@@ -452,9 +476,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       <View style={{ gap: 4 }}>
         {dirField}
         {repo().s === "asking" ? hint("Reading the directory’s branches…") : null}
-        {repo().s === "none" ? hint("Any directory. Not a repository, so no branch to pick.") : null}
-        {repo().s === "repo" ? hint("A repository: pick its branch, or a new worktree.") : null}
-        {repo().s === "nohost" ? hint("Branch and a new worktree need a newer Orrery: this one cannot run git here. The session starts in the directory as it is.") : null}
+        {repo().s === "nohost" ? hint("Branch and a new worktree need a newer Orrery: this one cannot run git here.") : null}
         {repo().s === "failed" ? <Notice kind="at" panel text={`The branches could not be read: ${(repo() as { why: string }).why}`} /> : null}
       </View>
       {repo().s === "repo" ? (
@@ -522,6 +544,13 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
         </View>
         {launchers() === null && !failed() ? hint("Checking which agent CLIs are installed…") : null}
       </View>
+      {account.shown() ? (
+        <View style={{ gap: 4 }}>
+          {label("Account")}
+          {accountField}
+        </View>
+      ) : null}
+      {account.drops() ? hint(`Accounts are for this computer: saved, this session is on none, no longer on ${account.drops()}.`) : null}
       {agent() && (models().length || efforts().length) ? (
         <View style={{ flexDirection: "row", gap: 12 }}>
           {models().length ? (
@@ -541,6 +570,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
         </View>
       ) : null}
       {(agent() || seeded) && !editing ? promptField : null}
+      {promptWaits() ? <Notice kind="er" panel text={promptWaits()!} /> : null}
       {changed() ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: `${palette.at}66`, backgroundColor: `${palette.at}1a` }}>
           <Icon name="refresh" size={14} color={palette.at} />
@@ -550,5 +580,7 @@ export function NewAgent(p: { first: boolean; size: () => { cols: number; rows: 
       ) : null}
       {failed() ? <Notice kind="er" panel text={failed()!} /> : null}
     </Modal>
+    {account.adding() && launcher()?.account ? <AddAccount launcher={launcher()!} onClose={account.close} onAdded={account.took} /> : null}
+    </>
   );
 }

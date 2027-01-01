@@ -26,8 +26,9 @@
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
+use orrery_config::ade::Accounts;
 use orrery_config::skills_install::{self, SkillsInstall};
-use orrery_skills::agents;
+use orrery_skills::agents::{self, Place};
 use orrery_skills::discover::Settings;
 use orrery_skills::{SkillRef, SkillSettings};
 
@@ -53,6 +54,20 @@ fn home() -> PathBuf {
     <orrery_platform::Os as orrery_platform::Paths>::home().unwrap_or_else(|| {
         crate::exit::fail(Exit::Usage, "no home directory: set HOME or USERPROFILE")
     })
+}
+
+/// The person's accounts whose folders get the skill too, and the rows that do not hold.
+fn accounts(home: &Path) -> Accounts {
+    orrery_config::ade::accounts(|id| agents::agent(id).map(|a| a.usual(home)))
+}
+
+/// Every place of each of `agents`, its accounts' included.
+fn places(chosen: &[&'static agents::Agent], home: &Path) -> Vec<Place> {
+    let accounts = accounts(home).rows;
+    chosen
+        .iter()
+        .flat_map(|a| agents::places(a, home, &accounts))
+        .collect()
 }
 
 /// `~/.orrery/config.toml` (`ORRERY_HOME` when set), where `skills.install` is written.
@@ -175,7 +190,12 @@ fn install(cli: &Cli, ids: &[String], yes: bool) -> ! {
     if found.is_empty() {
         none_found(cli);
     }
-    let code = run(cli, &chosen, &home, agents::install, "installed");
+    let code = run(
+        cli,
+        &places(&chosen, &home),
+        agents::install_at,
+        "installed",
+    );
     // The answer is the setup (decision 0003): every agent found is "all", so one installed later is too.
     let config = config_file();
     let answer = if ids.is_empty() && chosen.len() == found.len() {
@@ -198,18 +218,24 @@ fn install(cli: &Cli, ids: &[String], yes: bool) -> ! {
     code.exit()
 }
 
-/// `orrery skills update`: the current text where it is installed (decision 0189 §4).
+/// `orrery skills update`: the current text where it is installed (decision 0189 §4), and in the accounts of an agent whose
+/// usual folder has it.
 fn update(cli: &Cli, ids: &[String]) -> ! {
     let home = home();
     let chosen: Vec<_> = if ids.is_empty() {
+        let has = |p: &Place| agents::status_at(p).state != agents::State::NotInstalled;
         agents::found(&home)
             .into_iter()
-            .filter(|a| agents::status_of(a, &home).state != agents::State::NotInstalled)
+            .flat_map(|a| {
+                let all = places(&[a], &home);
+                let usual = has(&all[0]);
+                all.into_iter().filter(move |p| usual || has(p))
+            })
             .collect()
     } else {
-        named(ids, &home)
+        places(&named(ids, &home), &home)
     };
-    run(cli, &chosen, &home, agents::install, "updated").exit()
+    run(cli, &chosen, agents::install_at, "updated").exit()
 }
 
 /// `orrery skills uninstall`: exactly what `install` wrote, removed (decision 0189 §4).
@@ -217,7 +243,11 @@ fn uninstall(cli: &Cli, ids: &[String], yes: bool) -> ! {
     let home = home();
     let installed: Vec<_> = agents::found(&home)
         .into_iter()
-        .filter(|a| agents::status_of(a, &home).state != agents::State::NotInstalled)
+        .filter(|a| {
+            places(&[a], &home)
+                .iter()
+                .any(|p| agents::status_at(p).state != agents::State::NotInstalled)
+        })
         .collect();
     let chosen = if !ids.is_empty() {
         named(ids, &home)
@@ -244,7 +274,12 @@ fn uninstall(cli: &Cli, ids: &[String], yes: bool) -> ! {
         }
         installed.clone()
     };
-    let code = run(cli, &chosen, &home, agents::uninstall, "removed");
+    let code = run(
+        cli,
+        &places(&chosen, &home),
+        agents::uninstall_at,
+        "removed",
+    );
     let config = config_file();
     let answer = if ids.is_empty() {
         Some(SkillsInstall::Off)
@@ -299,18 +334,17 @@ fn none_found(cli: &Cli) -> ! {
     Exit::Ok.exit()
 }
 
-/// Run `act` for each agent and say what it did: one JSON line each with `--json`.
+/// Run `act` in each place and say what it did: one JSON line each with `--json`.
 fn run(
     cli: &Cli,
-    chosen: &[&'static agents::Agent],
-    home: &Path,
-    act: fn(&'static agents::Agent, &Path) -> Result<agents::Outcome, String>,
+    chosen: &[Place],
+    act: fn(&Place) -> Result<agents::Outcome, String>,
     done: &str,
 ) -> Exit {
     let json = layers::wants_json(cli);
     let mut code = Exit::Ok;
-    for agent in chosen {
-        match act(agent, home) {
+    for place in chosen {
+        match act(place) {
             Ok(out) if json => println!("{}", serde_json::to_value(&out).unwrap_or_default()),
             Ok(out) => {
                 let what = if out.changed.is_empty() {
@@ -318,7 +352,7 @@ fn run(
                 } else {
                     style::good(done)
                 };
-                println!("{}  {what}", style::id(&format!("{:<14}", agent.title)));
+                println!("{}  {what}", style::id(&format!("{:<14}", place.title())));
                 for path in &out.changed {
                     println!("  {}", style::path(&path.display().to_string()));
                 }
@@ -329,9 +363,13 @@ fn run(
             Err(why) => {
                 code = Exit::Usage;
                 if json {
-                    println!("{}", serde_json::json!({ "id": agent.id, "error": why }));
+                    let mut row = serde_json::json!({ "id": place.agent.id, "error": why });
+                    if let Some(account) = &place.account {
+                        row["account"] = serde_json::json!(account);
+                    }
+                    println!("{row}");
                 }
-                style::Report::failure(format!("{}: nothing changed", agent.title))
+                style::Report::failure(format!("{}: nothing changed", place.title()))
                     .note(why)
                     .eprint();
             }
@@ -341,9 +379,20 @@ fn run(
 }
 
 /// `orrery skills status`: each agent CLI's row (decision 0189 §7). `--json`: every known agent, found
-/// or not, one line each.
+/// or not, one line each. Then its accounts whose folder is there; a row that is wrong is said.
 fn status(cli: &Cli) -> ! {
-    let rows = agents::status(&home());
+    let home = home();
+    let accounts = accounts(&home);
+    let rows: Vec<_> = agents::AGENTS
+        .iter()
+        .flat_map(|a| agents::places(a, &home, &accounts.rows))
+        .map(|p| agents::status_at(&p))
+        .collect();
+    for (row, why) in &accounts.wrong {
+        style::Report::warning(format!("the account `{}` is not used", row.name))
+            .note(why.clone())
+            .eprint();
+    }
     if layers::wants_json(cli) {
         for row in &rows {
             println!("{}", serde_json::to_value(row).unwrap_or_default());
@@ -362,7 +411,7 @@ fn status(cli: &Cli) -> ! {
             agents::State::Changed => style::caution("changed by you, kept"),
             agents::State::Damaged => style::bad("markers damaged"),
         };
-        println!("{}  {state}", style::id(&format!("{:<14}", row.title)));
+        println!("{}  {state}", style::id(&format!("{:<14}", row.heading())));
         if let Some(problem) = &row.problem {
             println!("  {}", style::quiet(problem));
         }

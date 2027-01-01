@@ -22,6 +22,7 @@ import {
   snapshot,
   toPrune,
   utf8,
+  writeOver,
 } from "../views/history";
 
 const A = "a".repeat(40);
@@ -206,6 +207,34 @@ describe("local history", () => {
       { path: `${DIR}/${now}-3.txt`, text: "one" },
       { path: `${DIR}/${now + 1}-3.txt`, text: "two" },
     ]);
+  });
+
+  it("writeOver: a copy of what the file held, then the text; nothing over another text, a missing or a large one, or with no copy", async () => {
+    const wrote = () => d.writes.map((w) => [w.path === FILE ? "file" : "copy", w.text]);
+    let d = install({ [`read ${FILE}`]: "old", [`list ${DIR}`]: [] });
+    expect(await writeOver(ROOT, FILE, "old", "new")).toEqual({ ok: true });
+    expect(wrote()).toEqual([["copy", "old"], ["file", "new"], ["copy", "new"]]);
+
+    d = install({ [`read ${FILE}`]: "the agent's" });
+    expect(await writeOver(ROOT, FILE, "old", "new")).toMatchObject({ ok: false, why: "It changed on disk since it was read." });
+    d.answers[`read ${FILE}`] = fail("No such file", "missing");
+    expect(await writeOver(ROOT, FILE, "old", "new")).toMatchObject({ ok: false, why: "It is gone from the disk." });
+    expect(await writeOver(ROOT, FILE, "x".repeat(2 * 1024 * 1024 + 1), "new")).toMatchObject({ ok: false, why: expect.stringContaining("over 2 MB") });
+    d.answers[`read ${FILE}`] = "new";
+    expect(await writeOver(ROOT, FILE, "old", "new")).toEqual({ ok: true });
+    expect(d.writes).toEqual([]);
+
+    // An agent writes while the copy is made: its text stays.
+    d = install({ [`read ${FILE}`]: "old", [`list ${DIR}`]: [] });
+    const write = d.bridge.writeTextFile;
+    d.bridge.writeTextFile = (p, text) => ((d.answers[`read ${FILE}`] = "the agent's"), write(p, text));
+    expect(await writeOver(ROOT, FILE, "old", "new")).toMatchObject({ ok: false, why: "It changed on disk since it was read." });
+    expect(wrote()).toEqual([["copy", "old"]]);
+
+    // No copy, no write: another root's folder keeps none of this file.
+    d = install({ [`read ${FILE}`]: "old" });
+    expect(await writeOver("/p/api", FILE, "old", "new")).toMatchObject({ ok: false, why: expect.stringContaining("local history first") });
+    expect(d.writes).toEqual([]);
   });
 
   it("lists none before the first copy, says a refusal, and reads a copy", async () => {

@@ -30,6 +30,14 @@
 //! {"t":"reply","reqId":"r12","ok":true,"value":{"prompt":"Rework refunds","answer":"Refunds now keep the order's currency."}}
 //! ```
 //!
+//! An agent on another of the person's accounts: the node takes `unset` away, puts the account's `env`, and names what
+//! was there and is gone, never a value. A node that does this lists [`TERMINAL_OPEN_ACCOUNT`] in `node.info`:
+//!
+//! ```json
+//! {"t":"terminal.open","id":"r13","command":"claude","account":{"name":"Work","env":{"CLAUDE_CONFIG_DIR":"C:/Users/me/.claude-work"},"unset":["ANTHROPIC_API_KEY"]}}
+//! {"t":"reply","reqId":"r13","ok":true,"value":{"terminal":"t-01","started":1767139200000,"without":["ANTHROPIC_API_KEY"]}}
+//! ```
+//!
 //! A Stop that ends what the program started, and what it left running (named, never ended by the Stop):
 //!
 //! ```json
@@ -57,8 +65,9 @@
 //! `bell` (a bell is `needs-you`), `osc` (the default: the bell, and OSC 9;4
 //! progress and OSC 9 / 777 notifications), or `hooks` (the bell, and what
 //! the CLI's own hooks report with `orrery node notify`). Every terminal's
-//! process gets its id in `ORRERY_TERMINAL`, its session in [`SESSION_ENV`]
-//! and its node's id in [`NODE_ID_ENV`] (decision 0187).
+//! process gets its id in `ORRERY_TERMINAL`, its session in [`SESSION_ENV`],
+//! its node's id in [`NODE_ID_ENV`] (decision 0187) and its proof in
+//! [`PROOF_ENV`].
 //!
 //! The request's `id` is read by the transport, not here.
 
@@ -74,6 +83,39 @@ pub const SESSION_ENV: &str = "ORRERY_SESSION";
 /// The variable a terminal's process finds the id of the node that started it in
 /// (decision 0187).
 pub const NODE_ID_ENV: &str = "ORRERY_NODE_ID";
+
+/// The variable a session's programs find their proof in: what shows the node that `orrery command` really runs in
+/// that session. Its name has none of the words agent CLIs hide variables by (`KEY`, `SECRET`, `TOKEN`, `AUTH`, …).
+/// Never printed, logged or listed.
+pub const PROOF_ENV: &str = "ORRERY_SESSION_PROOF";
+
+/// The variables that put a terminal on an account, by name and joined by `,`: a node started from inside that terminal
+/// leaves them behind.
+pub const ACCOUNT_VARS_ENV: &str = "ORRERY_ACCOUNT_VARS";
+
+/// What `node.info` lists, beside the requests, when `terminal.open` takes an `account`. A node that does not list it
+/// ignores the field and would start the agent on the usual account: send it none.
+pub const TERMINAL_OPEN_ACCOUNT: &str = "terminal.open.account";
+
+/// The longest name of an account, in characters.
+pub const ACCOUNT_NAME_MAX: usize = 32;
+
+/// Whether an account may move or take away the variable `name`: one of its agent's own. Never what the node says
+/// (`ORRERY_*`), nor what other programs than the agent live by or are loaded with.
+#[must_use]
+pub fn account_variable(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !["PATH", "HOME", "USERPROFILE", "NODE_OPTIONS"].contains(&upper.as_str())
+        && !["ORRERY_", "LD_", "DYLD_"]
+            .iter()
+            .any(|own| upper.starts_with(own))
+}
+
+/// The most variables an account takes away.
+pub const ACCOUNT_UNSET_MAX: usize = 64;
 
 /// What Orrery runs on the node's machine (decision 0160 §8), answered by the
 /// node's terminal table beside `terminal.*`: `{"t":"node.processes","app":24608}`
@@ -136,6 +178,9 @@ pub enum TerminalRequest {
         /// (decision 0205). The node's (`ORRERY_*`, `PATH`) win.
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         env: std::collections::BTreeMap<String, String>,
+        /// The person's account its agent runs on. Absent: the usual one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<TerminalAccount>,
     },
     /// What a terminal's CLI says it is doing (`orrery node notify`, from its
     /// hooks): `working`, `needs-you` or `done`. Answers `{}`.
@@ -565,6 +610,29 @@ pub enum TerminalState {
     Exited,
 }
 
+/// The account an agent is started on: its variables win over the launcher's `env`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalAccount {
+    /// What the person calls it.
+    pub name: String,
+    /// What moves the agent to it.
+    pub env: std::collections::BTreeMap<String, String>,
+    /// What would win over it, taken away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset: Vec<String>,
+}
+
+/// The names of its variables, never a value.
+impl std::fmt::Debug for TerminalAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TerminalAccount")
+            .field("name", &self.name)
+            .field("env", &self.env.keys())
+            .field("unset", &self.unset)
+            .finish()
+    }
+}
+
 /// One row of `terminal.list`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalInfo {
@@ -586,6 +654,9 @@ pub struct TerminalInfo {
     /// Its exit code, once exited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<i64>,
+    /// The name of the account it was started on; the usual one when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// A frame a terminal streams to an attached connection.
@@ -675,6 +746,29 @@ mod tests {
     }
 
     #[test]
+    fn an_account_moves_its_agents_variables_alone() {
+        for own in ["CLAUDE_CONFIG_DIR", "HOMEBREW_X", "LDX", "a1"] {
+            assert!(account_variable(own), "{own}");
+        }
+        for not in [
+            "PATH",
+            "Path",
+            "HOME",
+            "UserProfile",
+            "NODE_OPTIONS",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "ORRERY_SESSION_PROOF",
+            "",
+            "1A",
+            "A=B",
+            "A,B",
+        ] {
+            assert!(!account_variable(not), "{not}");
+        }
+    }
+
+    #[test]
     fn a_plain_text_keeps_its_line_breaks_and_nothing_hidden() {
         assert_eq!(
             plain_text(
@@ -717,6 +811,31 @@ mod tests {
         for shown in [format!("{done:?}"), format!("{said:?}")] {
             assert!(!shown.contains("refunds"), "{shown}");
         }
+    }
+
+    /// With no account the message is the one of before, and an account's values show in no `Debug`.
+    #[test]
+    fn an_account_reads_and_its_values_are_never_printed() {
+        let read = |text: &str| serde_json::from_str::<TerminalRequest>(text).unwrap();
+        let old = r#"{"t":"terminal.open","command":"claude","args":[],"cols":80,"rows":24}"#;
+        assert_eq!(serde_json::to_string(&read(old)).unwrap(), old);
+        let work = read(
+            r#"{"t":"terminal.open","command":"claude","account":{"name":"Work","env":{"CLAUDE_CONFIG_DIR":"C:/work"},"unset":["ANTHROPIC_API_KEY"]}}"#,
+        );
+        let TerminalRequest::Open {
+            account: Some(account),
+            ..
+        } = &work
+        else {
+            panic!("{work:?}")
+        };
+        assert_eq!(account.env["CLAUDE_CONFIG_DIR"], "C:/work");
+        assert_eq!(account.unset, ["ANTHROPIC_API_KEY"]);
+        let shown = format!("{work:?}");
+        assert!(
+            shown.contains("CLAUDE_CONFIG_DIR") && !shown.contains("C:/work"),
+            "{shown}"
+        );
     }
 
     /// An older app sends no `tree` and gets the close it always had.
@@ -876,8 +995,10 @@ mod tests {
             state: TerminalState::Running,
             ask: None,
             exit: None,
+            account: None,
         };
-        assert!(serde_json::to_value(&row).unwrap().get("ask").is_none());
+        let row = serde_json::to_value(&row).unwrap();
+        assert!(row.get("ask").is_none() && row.get("account").is_none());
     }
 
     /// Decision 0216: the tool of an ask, and what an older node or hook leaves out.
