@@ -718,7 +718,8 @@ function Card(p: { at: { session: string; id: string }; list?: string; onReady: 
   const onWords = (e: any) => {
     const h = Math.ceil(e?.bounds?.size?.height ?? 0);
     full.set(h);
-    if (untracked(ids) === first) tall.set(Math.max(room, h));
+    // A comment that was sent loses its buttons and is lower: the field does not move up under what is typed.
+    if (untracked(ids) === first) tall.set(Math.max(room, h, untracked(typing) ? untracked(tall) : 0));
     if (untracked(under)) atEnd = false;
     laid = true;
     if (!opening) p.onReady();

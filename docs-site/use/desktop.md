@@ -883,6 +883,9 @@ Press a part of the page your agent builds, and write what is wrong with it. The
 
 **Limits**
 
+- **Not tried in a real window yet,** on Windows or on a Mac: that a press does not reach the page, that the box shows over
+  it, and that no letter goes to a page that keeps asking for the keys. Until then, do not press a button that pays or
+  deletes for real.
 - **Pages of this computer only:** `localhost`, `127.0.0.1`, `[::1]` and files. Not on Linux, where no web page shows.
 - **On a Mac** the page is blank while the box or a card is over it: what you comment on is quoted in the box. The press
   on the next part closes the box, and a second one takes the part.

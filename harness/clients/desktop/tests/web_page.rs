@@ -411,6 +411,8 @@ fn comment_mode_goes_off_every_way_and_stays_over_a_load() {
     loaded(&mut app);
     app.wait(Duration::from_millis(200)).unwrap();
     app.wait_for(LAYER).unwrap();
+    // The test window's field keeps no selection: what is typed would go after the address.
+    app.clear("label:Address").unwrap();
     app.type_text("label:Address", "https://example.com").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_gone(LAYER, GONE).unwrap();

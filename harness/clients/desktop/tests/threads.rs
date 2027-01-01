@@ -20,6 +20,8 @@ const CARD: &str = "label:Comment thread";
 const LIST: &str = "label:Comments list";
 const NOW: &str = "label:The lines as they are now";
 const SAID: &str = "label:Comments of the thread";
+/// The comment itself: the card's head has the same words.
+const KEEP: &str = "label:Comments of the thread >> text:Keep it.";
 
 /// The host's comments: what `list` answers, and every call but that one, in order.
 #[derive(Clone, Default)]
@@ -1038,7 +1040,7 @@ fn an_answer_moves_neither_the_field_nor_what_is_read() {
     let one = comment("k-1", 9, "Keep it.", true);
     let (_node, _kept, mut app) = card(json!([one]));
     let places = |app: &Headless| {
-        ["text:Keep it.", "label:Your reply", "text:Reply", CARD].map(|s| {
+        [KEEP, "label:Your reply", "text:Reply", CARD].map(|s| {
             let at = rect(app, s);
             (at.y, at.h)
         })
@@ -1182,7 +1184,7 @@ fn now_comes_in_and_nothing_moves() {
     let (_node, kept, mut app) = card_of(placed(0), file("  retries: number\n"), 800.0);
     app.type_text("label:Your reply", "half a thought").unwrap();
     let still =
-        |app: &Headless| ["text:Keep it.", "label:Your reply", CARD].map(|s| rect(app, s).y);
+        |app: &Headless| [KEEP, "label:Your reply", CARD].map(|s| rect(app, s).y);
     let opened = still(&app);
     *kept.hold.lock().unwrap() = Some("now");
     changed(&mut app, "s-1", json!([placed(1)]), json!([]));
@@ -1190,7 +1192,7 @@ fn now_comes_in_and_nothing_moves() {
     app.wait(Duration::from_millis(300)).unwrap();
     assert_eq!(still(&app), opened, "the answer itself");
     let places = |app: &Headless| {
-        ["text:Keep it.", "text:Answer 0", "label:Your reply", CARD].map(|s| rect(app, s).y)
+        [KEEP, "text:Answer 0", "label:Your reply", CARD].map(|s| rect(app, s).y)
     };
     let before = places(&app);
     kept.release(json!({ "text": file("  retries: number\n").unwrap() }));
