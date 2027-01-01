@@ -41,6 +41,8 @@ node .orrery/loop.mjs check | prove       (used by the script and by a build ses
 - `git diff` on a run's card shows its own change alone. Three answers: `deliver`, `sendback`, `drop`.
 - `deliver RUN` is your yes, said once: the run goes to `base` on origin with the runs it is built on, and the `base` of this computer moves too. It is a fast-forward and never forced. Nothing goes during a release.
 - When `base` has moved on origin, `deliver` merges it in and runs on the bench the tests that cover all that goes. A conflict or a failing test stops it with nothing pushed.
+- Runs that wait for your answer, and runs that are parked, never hold the next one. `build` prints a line as each run lands or is parked: follow its output to read a card while it goes on.
+- A run that is sent back after newer runs landed beside it (a parked run, most often) first takes the newest one in. It is then built and proven on top of it, and the next run starts from it. When the two do not merge it stays where it was, and `runs` names it.
 - The build does not wait for your answer: it goes on with the next items. An idea that waited for a delivered one (`after`) is free at once, before this folder pulls.
 - `loop.startFrom` names a branch that joins runs by hand, for runs that are not built on each other. The next run starts there, and runs that do not hold that branch are passed over. Once `base` holds the branch the key does nothing; a branch that does not exist stops the build with that message.
 - A run that later runs are built on cannot be dropped: its work is in them. Drop the newest first, or send it back.
@@ -156,7 +158,9 @@ ideate({ max }) -> Promise<{ rounds, added }>
 - **The gate takes a build's reason as given.** It checks that `outside` and `unchanged` carry one, not that it is true: the reviewer and you judge it. Docs pages, boards and changelogs pass with no reason at all, so a build can change one the run has nothing to do with.
 - **A run that fails `rounds` rounds is parked,** not forced through. Its branch stays when it holds work.
 - **Runs are built on each other, so they are reviewed in their order.** A run cannot be accepted without the runs under it, and a fault in one is in every run after it until it is fixed.
-- **A run that is sent back after a later run started from it** gets a commit that the later runs lack, and so does a parked run that lands late. `runs` names them. Merge them with the newest run into one branch and name it in `loop.startFrom`, or they meet only in `base`, with a merge.
+- **A run that is sent back after a later run started from it** gets a commit that the later runs lack. So does a late run when another run lands during its send-back, or when the two do not merge. `runs` names them. They meet in `base` when both are delivered, with a merge that is proven; to join them before that, merge them into one branch and name it in `loop.startFrom`.
+- **A run that took another in is more than one commit:** its own, the merge, and its `wip: parked` commit when it had one.
+- **Past `unreviewed` runs that wait (15), the build takes fixes and kept items of priority 1 only.** That is the one way waiting runs slow it down.
 - **The chain does not follow `base`.** What reaches `base` while runs wait is not in the next run, and merging the runs is then a merge, not a fast-forward.
 - **An idea that waits for another idea (`after`)** waits until that one is in `base`: a landed run that you have not accepted does not free it.
 - **`deliver` is the approval.** The script does not know what you agreed to: whoever types the command says so, for the run and for every run under it. It never runs by itself, and a run is never delivered because it landed.

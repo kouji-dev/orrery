@@ -31,7 +31,11 @@ export function chain() {
   if (from && !exists(home, from)) throw Error(`There is no branch ${from}. Name a branch that exists in loop.startFrom (.orrery/config.json), or take the key out`)
   const joined = from && !within(from, base) ? from : undefined, waiting = new Set(unreviewed())
   const landed = listRuns().filter(r => r.status === 'landed' && waiting.has(r.branch))
-  const ref = landed.filter(r => !joined || within(joined, r.branch)).at(-1)?.branch ?? joined ?? base
+  // The newest by its number, unless a run that landed late took it in (reopen): then that one is on top
+  const held = landed.filter(r => !joined || within(joined, r.branch))
+  let top = held.at(-1)
+  for (const r of held) if (r !== top && within(top.branch, r.branch)) top = r
+  const ref = top?.branch ?? joined ?? base
   return { ref, lacks: landed.filter(r => !within(r.branch, ref)).map(r => r.id) }
 }
 
@@ -82,7 +86,16 @@ export function reopen(run) {
   if (!['landed', 'parked'].includes(run.status)) throw Error(`${run.id} is ${run.status}. Only a landed or parked run can be sent back`)
   if (!exists(home, run.branch)) throw Error(`${run.branch} is gone: the run held no work. Drop it, then its items wait again: node .orrery/loop.mjs drop ${run.id} "why"`)
   if (!unreviewed().includes(run.branch)) throw Error(`${run.branch} is already in ${conf.base}. Add a new item to the bucket instead`)
-  if (!isTree(run)) { git(home, 'worktree', 'add', '-q', run.dir, run.branch); warm(run.dir) }
+  if (!isTree(run)) {
+    git(home, 'worktree', 'add', '-q', run.dir, run.branch); warm(run.dir)
+    // Runs landed beside it while it waited (it was parked, most often): it takes the newest in, lands on top of it, and the next run
+    // starts from it. Not when that one is built on this run: there is nothing to take. When they do not merge, it stays where it was.
+    const { ref } = chain()
+    if (!within(ref, run.branch) && !within(run.branch, ref)) {
+      if (quiet(() => (git(run.dir, 'merge', '-q', '--no-edit', ref), true))) Object.assign(run, { base: ref, start: git(home, 'rev-parse', ref) })
+      else quiet(() => git(run.dir, 'merge', '--abort'))
+    }
+  }
   git(run.dir, 'checkout', '-q', '--detach')
   git(run.dir, 'reset', '-q', run.start ?? git(home, 'merge-base', run.base, run.branch))
   return saveRun(Object.assign(run, { status: 'open', reason: undefined, pid: process.pid }))

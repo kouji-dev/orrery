@@ -117,6 +117,29 @@ test('a run starts from the newest landed run, and a run that others are built o
   assert.deepEqual(runs.chain(), { ref: 'main', lacks: [] })
 })
 
+test('a run that lands late takes in what landed while it waited, and the next run starts from it', async (t) => {
+  const { git, runs } = await setup(t), sh = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const open = (n, file, text = 'x') => { const run = runs.openRun({ subject: 'x' + n, items: [item('F' + n)] }); writeFileSync(join(run.dir, file), text); return run }
+  runs.land(open(1, 'f1.txt'), { subject: 'fix: x1' })
+  const late = open(2, 'half.txt'); runs.park(late, 'tests fail')
+  // The builder went on: the parked run is not in the chain, so the third starts from the first
+  const three = open(3, 'f3.txt'); runs.land(three, { subject: 'fix: x3' })
+  assert.deepEqual([three.base, runs.chain()], ['run/run1', { ref: 'run/run3', lacks: [] }])
+  runs.reopen(late)
+  assert.deepEqual([late.base, late.start, existsSync(join(late.dir, 'f3.txt')), sh(late.dir, 'status', '--porcelain', '--untracked-files=all')], ['run/run3', three.sha, true, '?? half.txt'], 'on top of the third, and its own work alone is seen')
+  writeFileSync(join(late.dir, 'rest.txt'), 'x'); runs.land(late, { subject: 'fix: x2' })
+  assert.deepEqual(runs.chain(), { ref: 'run/run2', lacks: [] })
+  assert.deepEqual(git('diff', '--name-only', 'run/run3', 'run/run2').split('\n'), ['half.txt', 'product/bucket-builder.jsonl', 'rest.txt'])
+  assert.match(runs.card(runs.loadRun('run2')), /git diff run\/run3\.\.\.run\/run2/)
+  // The two do not merge: the late one stays where it was, and it is named
+  const apart = open(4, 'same.txt', 'a'); runs.park(apart, 'tests fail')
+  runs.land(open(5, 'same.txt', 'b'), { subject: 'fix: x5' })
+  runs.reopen(apart)
+  assert.deepEqual([apart.base, sh(apart.dir, 'status', '--porcelain', '--untracked-files=all')], ['run/run2', '?? same.txt'])
+  runs.land(apart, { subject: 'fix: x4' })
+  assert.deepEqual(runs.chain(), { ref: 'run/run5', lacks: ['run4'] })
+})
+
 test('runs from before the chain are passed over for the branch that joins them, until the base holds it', async (t) => {
   const { git, runs } = await setup(t, { startFrom: 'joined' })
   assert.throws(() => runs.chain(), /There is no branch joined\. Name a branch that exists in loop\.startFrom/)
