@@ -67,7 +67,7 @@ export interface Ask {
 }
 
 /** A failed call said as one line: the refusal's why and fix, or the error. */
-const failText = (r: Result<unknown>) => (r.ok ? "" : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
+export const failText = (r: Result<unknown>) => (r.ok ? "" : "refused" in r ? `${r.refused.why}: ${r.refused.fix}` : r.error);
 
 /** The session a comment on `a` goes to: the one in front when it is of that folder, stopped or not, else one running there. */
 export const session = (a: { root: string; path: string }) => sessionAt(a.root, a.path, agents(), focused());

@@ -102,7 +102,8 @@ A view's keys work while its block has the focus; every other key stays the agen
     folder; below the rows, the agent's folder itself. The folder aimed at is outlined, a closed one opens after
     600 ms under the pointer, and `esc` cancels. A note says what moved where, with **Undo** for 10 seconds.
   - **Images:** a png, jpg, jpeg, gif, webp or svg opens in its tab as the picture, fitted to the tab and
-    never drawn larger than its own size, with its pixel size and file size in the header. No editor.
+    never drawn larger than its own size, with its pixel size and file size in the header. No editor. On a png or a
+    jpg you can [comment on a spot](#comment-on-a-picture).
   - **Autosave:** `[extensions.files] autosave` in `config.toml`: `"off"` (the default; only `ctrl+s`), `"focus"`
     (when the text or its tab loses the focus) or `"delay"` (a second after the last edit). It says nothing when
     it works, and says why when a save fails, as `ctrl+s` does.
@@ -313,6 +314,38 @@ comments of the session, in one list in the app, from which you send them to its
   text and says "moved from line 40"; when the text itself changed, it says "changed since".
 - **On a ticket,** open the ticket and press the comment button. The title is the comment's place and the notes are
   quoted. Its circle is on the ticket's row until the comment is resolved.
+
+### Comment on a picture
+
+Show your agent the place instead of describing it.
+
+1. Open a png or a jpg in Files and press **Comment** in its header, or `alt+m`. After you paste a screenshot into a session,
+   **Comment on it** at the bottom of the window does both.
+2. Press a place on the picture. A ring stands there and the box opens: write, then `ctrl+enter`.
+3. The comment's number stays on the spot. Press the next place, and so on. **Done**, `esc` or `alt+m` ends it.
+4. Send the comments from **Comments**, as any other. The message gives each number, its place in percent, and the path of a
+   copy of the picture with the numbers drawn on it.
+
+Press a number to read its words. In **Comments** the row says `shots/login.png · number 2`, and a press opens the picture you
+commented on, also when the file has changed since.
+
+**Limits:**
+
+- **png and jpg only,** up to 5 MB and 40 million pixels. For any other picture **Comment** is off and says why.
+- **A point only:** no box, no arrow, no comment on the whole picture. It needs a pointer.
+- **No zoom:** widen the pane to see a large picture larger.
+- **20 pictures a session, 5 in one message.** At the 21st, resolve some comments, then press **Clear resolved**. The
+  comments on a sixth picture stay **to send**: send again.
+- **When the file changes,** its numbers are not drawn on the new picture. *2 comments cannot be found here now* opens the list,
+  which still opens the earlier picture.
+- **Pictures of this computer only.** Your agent must be able to read the path: one in a container or in WSL does not
+  see it, and has the percents.
+- **The picture can be missing from the message,** when the disk is full or the copy is gone. The words and the percents go, and the
+  message says `No picture goes with picture A` and why.
+- **Orrery keeps a copy of each picture you comment on,** on this computer, until its comments are cleared. The path in an older
+  message is gone then.
+- **A photo that a phone stored on its side** is turned upright, so its numbered copy is not the same file.
+- **An Orrery from before this** does not show the comments of a session that has one on a picture. It leaves them as they are.
 
 ### Limits
 

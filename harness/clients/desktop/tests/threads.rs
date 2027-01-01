@@ -106,6 +106,7 @@ impl Kept {
                 }
                 "targets" => json!([{ "session": "s-2", "name": "refunds-api" }]),
                 "clear" => json!({ "gone": [] }),
+                "picture-path" => json!({ "path": "C:/p/refunds/shots/login.png" }),
                 "now" => match &*me.file.lock().unwrap() {
                     Some(text) => json!({ "text": text }),
                     None => json!({}),
@@ -876,6 +877,43 @@ fn a_thread_on_an_extensions_thing_opens_there() {
             assert_eq!(given, json!({ "at": "pin 4", "label": "Pin 4", "quote": "Near: the bridge" }));
             assert!(!d.to_string().contains("Move this pin"), "{d}");
         }
+    }
+}
+
+/// A comment on a picture: its row names the number, and the picture that was commented on opens with its session in front.
+/// One that is gone leaves the thread's card, with its words.
+#[test]
+fn a_thread_on_a_picture_opens_its_picture() {
+    let place = json!({ "file": "shots/login.png", "picture": { "id": "abcdefgh234567ab", "x": 41.2, "y": 18.5, "n": 2 } });
+    let one = json!({ "id": "c-9", "place": place, "state": "open", "at": 1, "comments": [comment("k-9", 9, "Two fields.", true)] });
+    for gone in [false, true] {
+        let (node, kept, mut app) = window_commands(
+            json!([entry("s-2", "refunds-api", true, json!([one]))]),
+            json!([{ "key": "files:tree", "ext": "files", "name": "open-picture" }]),
+        );
+        *kept.refuse.lock().unwrap() = gone.then_some("picture-path");
+        open_list(&mut app);
+        app.wait_for("text:shots/login.png · number 2").unwrap();
+        app.press("text:Two fields.").unwrap();
+        app.wait_for(CARD).unwrap();
+        app.wait_for("label:Pane refunds-api").unwrap();
+        let asked = kept.wait(&mut app, "picture-path");
+        assert_eq!(
+            (&asked["session"], &asked["thread"]),
+            (&json!("s-2"), &json!("c-9"))
+        );
+        if gone {
+            node.never(&mut app, "viewCommand", |_| true);
+        } else {
+            let open = node.wait_call(&mut app, "viewCommand", |d| d["name"] == "open-picture");
+            assert_eq!(open["key"], "files:tree");
+            assert_eq!(
+                open["args"],
+                json!(["C:/p/refunds/shots/login.png", "C:/p/refunds"])
+            );
+        }
+        app.wait_for(CARD).unwrap();
+        app.wait_for("text:Two fields.").unwrap();
     }
 }
 

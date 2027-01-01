@@ -104,6 +104,7 @@ import {
   movePath,
   type Spot,
   serveOpenFile,
+  serveOpenPicture,
   targetDir,
   gitPath,
   reachable,
@@ -470,6 +471,7 @@ export default function Files() {
   };
 
   cleanup(serveOpenFile(root));
+  cleanup(serveOpenPicture(root));
   // The described actions an agent runs (`orrery command run files.<id>`, views/actions.ts): here because this surface is always loaded.
   cleanup(
     serveActions({

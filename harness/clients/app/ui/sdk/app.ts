@@ -24,6 +24,7 @@ import type {
   OpenFolderOptions,
   PaneItem,
   PaneStatus,
+  Picture,
   Place,
   PressAt,
   Processes,
@@ -457,6 +458,12 @@ export const threads = {
     const id = lasting(session);
     if (!id) return Promise.resolve({ ok: false, refused: NO_SESSION });
     return app("threads", { ask: "open", ...(thread ? { thread } : {}), ...(at ? { at: pointOf(at) } : {}), session: id });
+  },
+  /** A png or jpg to comment on, upright, with the id its places name. */
+  picture: (path: string, session?: string): Promise<Result<Picture>> => {
+    const id = lasting(session);
+    // With no session the app still answers its own copies, whose path says theirs.
+    return app("threads", { ask: "picture", path, ...(id ? { session: id } : {}) });
   },
   /** Where a place stands in a text now, or null. */
   find: findPlace,

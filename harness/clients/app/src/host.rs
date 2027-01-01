@@ -906,13 +906,13 @@ impl Core {
             call.resolve(text.map_or(Value::Null, Value::from));
         });
         // `orrery.pasteImage`: a paste with no text in a session's terminal. The clipboard's PNG saved under
-        // `<home>/tmp/paste`, `{ path }`; `{ path: null }` when it holds no image. Old pastes go at start and at each one.
+        // `<home>/tmp/paste` ([`paste_image`]). Old pastes go at start and at each one.
         ch.handle("orrery.pasteImage", |call| {
-            std::thread::spawn(move || call.reply(paste_image().map(|p| json!({ "path": p }))));
+            std::thread::spawn(move || call.reply(paste_image()));
         });
         std::thread::spawn(|| {
-            if let Some(dir) = paste_dir() {
-                prune_pasted(&dir, std::time::SystemTime::now());
+            if let Some(home) = orrery_config::layer::user_dir() {
+                prune_pasted(&paste_dir(&home), std::time::SystemTime::now());
             }
         });
         let core = self.clone();
@@ -2847,18 +2847,26 @@ const PASTE_KEEP: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Where pasted images are kept: `<ORRERY_HOME>/tmp/paste`.
-fn paste_dir() -> Option<PathBuf> {
-    Some(orrery_config::layer::user_dir()?.join("tmp").join("paste"))
+pub(crate) fn paste_dir(home: &std::path::Path) -> PathBuf {
+    home.join("tmp").join("paste")
 }
 
-/// The clipboard's image saved for a paste, its path; `None` when the clipboard holds no image.
-fn paste_image() -> Result<Option<String>, String> {
+/// Whether a file there is named as [`save_pasted`] names one.
+pub(crate) fn is_paste(name: &str) -> bool {
+    name.starts_with("paste-") && name.ends_with(".png")
+}
+
+/// The clipboard's image saved for a paste: `{ path, comments }`, `comments` when it can be commented on; `path` is null
+/// when the clipboard holds no image.
+fn paste_image() -> Result<Value, String> {
     let Some(png) = clipboard_png()? else {
-        return Ok(None);
+        return Ok(json!({ "path": null }));
     };
-    let dir =
-        paste_dir().ok_or("No Orrery home was found: set ORRERY_HOME, or HOME / USERPROFILE")?;
-    save_pasted(&dir, &png, std::time::SystemTime::now()).map(|p| Some(p.display().to_string()))
+    let home = orrery_config::layer::user_dir()
+        .ok_or("No Orrery home was found: set ORRERY_HOME, or HOME / USERPROFILE")?;
+    let path = save_pasted(&paste_dir(&home), &png, std::time::SystemTime::now())?;
+    let comments = png.len() <= crate::threads::PICTURE_MAX;
+    Ok(json!({ "path": path.display().to_string(), "comments": comments }))
 }
 
 /// Writes `png` as a new `paste-<ms>-<n>.png` in `dir` (made when missing), after removing the pastes there older
@@ -2922,10 +2930,7 @@ pub fn prune_pasted(dir: &std::path::Path, now: std::time::SystemTime) {
         return;
     };
     for e in entries.flatten() {
-        let ours = e
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.starts_with("paste-") && n.ends_with(".png"));
+        let ours = e.file_name().to_str().is_some_and(is_paste);
         let old = e
             .metadata()
             .and_then(|m| m.modified())

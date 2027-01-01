@@ -177,6 +177,17 @@ test("a_draft_comes_back_at_its_place", () => {
   eq(d.get(at), "", "written or emptied, it is gone");
 });
 
+test("two spots of one picture keep their own drafts", () => {
+  const spot = (x: number, y: number, n?: number) => ({ file: "shots/login.png", picture: { id: "a1", x, y, ...(n ? { n } : {}) } });
+  const d = new Drafts();
+  d.set(Drafts.at("s-1", { place: spot(41.2, 18.5) }), "one field");
+  eq(d.get(Drafts.at("s-1", { place: spot(41.2, 18.5) })), "one field", "the same spot");
+  eq([d.get(Drafts.at("s-1", { place: spot(41.2, 60) })), d.get(Drafts.at("s-1", { place: spot(7, 18.5) })), d.get(Drafts.at("s-1", { place: { ...spot(41.2, 18.5), picture: { id: "b2", x: 41.2, y: 18.5 } } }))], ["", "", ""], "no other spot, nor another picture");
+  const on = (id: string, n: number): Thread => ({ ...thread(id, 20 - n), place: spot(1, 1, n) });
+  const one = entryOf("s-1", "api", true, [on("c-10", 10), on("c-2", 2), on("c-1", 1)]);
+  eq([nextOpen([one])?.thread, nextOpen([one], "c-1")?.thread, nextOpen([one], "c-2")?.thread], ["c-1", "c-2", "c-10"], "by number");
+});
+
 test("what_changed_is_taken_in", () => {
   const more = changed(all, "s-1", [thread("c-a", 60)], ["c-b"], { name: "api", listed: true });
   eq(more.map((e) => [e.name, e.threads.map((t) => t.id)]), [["api", ["c-a", "c-r"]], ["web", ["c-w"]], ["old-api", ["c-o"]]], "one changed, one gone, and its session first");

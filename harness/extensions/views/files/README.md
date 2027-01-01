@@ -8,6 +8,7 @@ as its changes, or, for an image on the desktop, shown as the picture. How to us
 | --- | --- |
 | `views/tree.tsx` | The tree: rows, git colours, the row menu; on the desktop the filter row and drag to move. |
 | `views/file.tsx` | The File tab: tabs, Editor, Changes, find, go to a line, images, autosave. |
+| `views/image.tsx`, `picture.ts` | An image in the File tab, and the comments on a png or jpg. |
 | `views/actions.ts` | The described actions an agent runs (`orrery command run files.<id>`), served by the tree. |
 | `views/files.ts` | Listing, reading, saving, git status, the tree's changes (new, rename, move, delete), images. |
 | `views/filter.ts` | The filter: git's list of the folder, the subsequence match, the filtered tree. |
@@ -43,6 +44,11 @@ name it. In an older app, with no `threads`, it goes into Review's queue instead
 - A line with an open thread has a bar in its writer's colour; on the thread's last line the pointer shows its circle in
   the +'s place, and a press floats its words beside the line. A preview's block has the circle in its margin.
 - "1 comment cannot be found here now", over the file: its text stands nowhere in it. A press opens the app's list.
+- A png or jpg, on the desktop (`views/image.tsx`, rules in `views/picture.ts`): Comment in its header, or alt+m, then press
+  a place. The box opens there, and the comment's number stays on the spot. The mode stays on for the next press; esc, Done
+  or alt+m ends it. A press on a number floats its words. The app gives the picture (`threads.picture`), keeps it as it was
+  and numbers the spots. Once the file changed its numbers are not drawn: the line above counts them, and Comments opens
+  the picture as it was. The app runs `open-picture [path, folder, "comment"?]` to show one.
 - Older app, the dialog: "Comment on <file> · <lines>", the quote, the note; enter or Add adds ("Added to Review"), esc or
   Cancel drops it. With no session in the folder nothing opens: a notice says to start one.
 - Older app, after: a commented line keeps a bar in the Editor's gutter, a commented block a mark in the preview's margin (its
@@ -121,7 +127,7 @@ Limits:
 
 ## Tests
 
-- `pnpm exec vitest run test` (logic: the match, the move rules, autosave timing, images; `test/review.test.ts`: a
+- `pnpm exec vitest run test` (logic: the match, the move rules, autosave timing, images; `test/picture.test.ts`: places on a picture; `test/review.test.ts`: a
   drag's lines either way, the line under the pointer, a selection's lines, the quote, the gutter mark's range).
 - `cargo test -p orrery-desktop --test it -- files_changes::` (the views headless on the desktop: the filter narrows, a
   drag moves, an image shows, autosave writes once).
@@ -173,6 +179,8 @@ Limits:
   inside the tree's own window.
 - Images: up to 5 MiB, png, jpg, jpeg, gif, webp, svg; desktop only. Sized in points, so a screen scaled over 100%
   draws a small image at its pixel count in points.
+- Comments on a picture: png and jpg only, up to 5 MB and 40 million pixels, 20 pictures a session, in a session of this
+  computer. Points only, with a pointer; no zoom (widen the pane). Comment says why when it is off.
 - The preview draws a block at a time: a selection stays inside one block, list items sit a little further apart
   than in one list, a list item's paragraph after a blank line is a block of its own, and footnotes do not resolve
   across blocks. A preview comment names the whole block's lines (in the first 256 KB), not the selected words'.

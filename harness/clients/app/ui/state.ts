@@ -107,6 +107,8 @@ export const desktopCommands: {
   tabs?: (what: string, args: unknown) => Promise<unknown>;
   /** A view's notice with its one action: the desktop's footer offer (its Undo's line); absent in the terminal, which says the text. */
   offer?: (text: string, label: string, act: () => void) => void;
+  /** A picture was pasted in `tab` and its path typed: the desktop offers to comment on it. */
+  pasted?: (tab: Tab, path: string) => void;
 } = {};
 
 /** What `machines.rs` says of a machine. */

@@ -91,6 +91,7 @@ export interface DoubleOptions {
    * `setStored <key>` and `closeSelf` answer ok when absent; `worktreePath <top> <branch>` answers an error.
    * `threads.write`: `null` when the person closes the box; absent, a comment "Comment" by the person is added to the
    * session's threads. `threads.open` answers ok when absent. Both need a session in `state.desk`, as in the app.
+   * `threads.picture <path>` answers an error when absent.
    */
   answers?: Record<string, Answer>;
   state?: Partial<DoubleState>;
@@ -339,6 +340,7 @@ export function createDouble(options: DoubleOptions = {}): Double {
     async threadsAsk(ask, args) {
       record("threadsAsk", ask, args);
       if (ask === "open") return answer<void>("threads.open", () => undefined);
+      if (ask === "picture") return answer(`threads.picture ${args.path}`);
       return answer("threads.write", () => {
         const session = String(args.session);
         const had = state.threads[session] ?? [];

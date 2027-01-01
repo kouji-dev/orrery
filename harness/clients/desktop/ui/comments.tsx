@@ -6,7 +6,7 @@ import * as nsh from "nsh";
 import { cleanup, computed, effect, List, signal, Text, untracked, View } from "nsh";
 import { Badge, Button, Field, Icon, IconButton, Markdown, Notice, Scroll, Seg, ThreadMark, clockText, ds, focusRing, fs, keyText, keymap, palette, radius, threadPlace, tip, whoTone } from "@getorrery/app/ui";
 import { call, explain, on, post } from "app/orrery.js";
-import { extCommands, hiddenViews, LOCAL, popup, refocus, say, screen, viewFocus, views, viewsHidden } from "app/state.js";
+import { desktopCommands, extCommands, hiddenViews, LOCAL, popup, refocus, say, screen, viewFocus, views, viewsHidden } from "app/state.js";
 import { findPlace } from "app/sdk/places.js";
 import { threadsAsked } from "app/wiring.js";
 import { isChanges } from "./arrange.js";
@@ -104,9 +104,40 @@ function toThread(list: string, session: string, id: string) {
   show({ list, thread: { session, id } });
   if (!s || !t) return;
   showSession(s.name);
-  if ("file" in t.place) seek.set({ name: s.name, place: t.place });
+  if ("picture" in t.place) openPicture(s.name, session, id);
+  else if ("file" in t.place) seek.set({ name: s.name, place: t.place });
   else if (showerOf(t.place)) openThing(s.name, t.place);
 }
+/** What opens a picture with its comments (Files' `open-picture`); none in an older Files, or while it is closed. */
+const pictureOpener = () => untracked(() => extCommands().find((c) => c.name === "open-picture" && !viewsHidden() && !hiddenViews().includes(c.key)));
+function runOpenPicture(name: string, path: string, comment: boolean) {
+  const by = pictureOpener();
+  if (!by) return;
+  popup.set(null);
+  post("viewCommand", { key: by.key, name: by.name, args: [path, dirOf(sessionTab(name)), ...(comment ? ["comment"] : [])] });
+}
+/** The picture a thread is on, as it was commented on. One that is gone opens nothing: the thread's card says its words. */
+function openPicture(name: string, session: string, thread: string) {
+  if (!pictureOpener()) return;
+  call<{ path: string }>("threads", { op: "picture-path", session, thread }).then(
+    (r) => runOpenPicture(name, r.path, false),
+    () => undefined,
+  );
+}
+/** A pasted picture is kept first: the paste's own file is removed after 7 days. */
+desktopCommands.pasted = (tab, path) => {
+  const session = untracked(sessions).find((s) => s.name === tab.name)?.id;
+  if (!session || !pictureOpener()) return;
+  callerOffer("Picture pasted", "Comment on it", () =>
+    void call<{ path: string }>("threads", { op: "keep", session, path }).then(
+      (r) => {
+        showSession(tab.name);
+        runOpenPicture(tab.name, r.path, true);
+      },
+      (e) => say(`✗ The picture did not open for comments: ${explain(e)}`),
+    ),
+  );
+};
 /** An extension that can show the thing a comment is about declares `<its id>.show-comment` itself (decision 0225). */
 const showerOf = (p: Place) => ("view" in p ? extCommands().find((c) => c.ext === p.view && c.name === `${p.view}.show-comment`) : undefined);
 /** The session to the front, then its thing: the extension is told the place and no word of the comment. */
@@ -121,7 +152,7 @@ function openThing(name: string, place: Place) {
   post("viewCommand", { key: by.key, name: by.name, args: [name, JSON.stringify({ at, label, quote })] });
 }
 function openPlace(name: string, place: Place, top: string) {
-  if (!("file" in place)) return;
+  if (!isFile(place)) return;
   const t = sessionTab(name);
   const path = inFolder(top, String(place.file));
   // A deleted line stands in Changes only. The dialog open already: it shows the file, or it would hide it.
@@ -498,7 +529,8 @@ function standing(t: Thread, session: string): string {
   const sent = t.comments.flatMap((c) => c.sent);
   return sent.length ? sentSays(sent.reduce((a, b) => (b.at > a.at ? b : a)), session) : "";
 }
-const isFile = (p: Place): p is Extract<Place, { file: string }> => "file" in p;
+const isFile = (p: Place): p is Extract<Place, { file: string }> => "file" in p && !("picture" in p);
+const iconOf = (p: Place) => (isFile(p) || "picture" in p ? "file" : "tag");
 function ThreadRow(p: { e: Entry; t: Thread; on: () => boolean; onPress: () => void }) {
   const turn = () => turnIn(p.e, p.t);
   const where = () => threadPlace(p.t.place as any);
@@ -516,7 +548,7 @@ function ThreadRow(p: { e: Entry; t: Thread; on: () => boolean; onPress: () => v
       <View style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column" }}>
         <Text style={{ numberOfLines: 1, fontSize: 13, lineHeight: 19, color: palette.ink }}>{gist(p.t)}</Text>
         <View style={{ height: 18, flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Icon name={isFile(p.t.place) ? "file" : "tag"} size={12} tone="d" />
+          <Icon name={iconOf(p.t.place)} size={12} tone="d" />
           <Sub text={W() < 420 && isFile(p.t.place) ? p.t.place.file : where()} tip={where()} />
         </View>
         <View style={{ height: 18, flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -596,7 +628,7 @@ function Write(p: { draft: string; hint: string; yes: () => string; save: (text:
 function Box(p: { box: NonNullable<Show["box"]> }) {
   const { session, place, via, done } = p.box;
   const name = () => sessionOfId(session)?.name ?? "";
-  const title = isFile(place) ? threadPlace({ ...place, file: place.file.split("/").pop() ?? place.file } as any) : "at" in place ? plainLine(String(place.label)) : "the whole work";
+  const title = isFile(place) || "picture" in place ? threadPlace({ ...place, ...(place.file ? { file: String(place.file).split("/").pop() } : {}) } as any) : "at" in place ? plainLine(String(place.label)) : "the whole work";
   const write = async (text: string) => {
     const r = await call<{ thread: string }>("threads", { op: "write", session, place, text, via });
     done({ thread: r.thread });
@@ -805,10 +837,11 @@ function Card(p: { at: { session: string; id: string }; list?: string; onReady: 
         {!listed() ? <Button text="Copy" icon="copy" size="sm" onPress={() => copy(words(), "Copied the comments")} /> : !resolved() ? <Button text="Resolve" icon="check" size="sm" onPress={() => resolve(false)} /> : <Button text="Open again" icon="refresh" size="sm" onPress={() => resolve(true)} />}
       </Head>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, paddingTop: 10, paddingBottom: 8, paddingHorizontal: 12 }}>
-        <Icon name={isFile(place()) ? "file" : "tag"} size={12} tone="d" />
+        <Icon name={iconOf(place())} size={12} tone="d" />
         <Text tooltip={tip(threadPlace(place() as any))} style={{ numberOfLines: 1, flexShrink: 1, minWidth: 0, fontFamily: ds.mono, fontSize: 12, color: palette.ink }}>{threadPlace(place() as any)}</Text>
         <Grow />
         {listed() && (isFile(place()) || showerOf(place())) ? <Button text="Open" icon="external" size="sm" onPress={() => (isFile(place()) ? seek.set({ name: e()!.name, place: place() }) : openThing(e()!.name, place()))} /> : null}
+        {listed() && "picture" in place() && pictureOpener() ? <Button text="Open" icon="external" size="sm" onPress={() => openPicture(e()!.name, p.at.session, p.at.id)} /> : null}
       </View>
       {quote() ? <Quote text={quote()} /> : null}
       {hasNow ? (
